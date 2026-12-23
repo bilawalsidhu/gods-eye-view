@@ -70,7 +70,9 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "de": [
     "1 min/s",
@@ -352,7 +354,8 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "es": [
     "1 min/s",
@@ -889,7 +892,8 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "it": [
     "1 min/s",
@@ -1175,7 +1179,9 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ja": [
     "1090 MHz",
@@ -1285,7 +1291,8 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "pt": [
     "1 min/s",
@@ -1519,7 +1526,9 @@
     "Status",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ru": [
     "1900–1945",
@@ -1856,7 +1865,9 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1961,7 +1972,9 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2066,7 +2079,9 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "he": [
     "1090 MHz",

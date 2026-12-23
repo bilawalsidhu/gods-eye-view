@@ -5705,5 +5705,20 @@
     "other": "{count} fichiers ajoutés · {name} converti depuis {system}."
   },
   "Converted from {system}": "Converti depuis {system}",
-  "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}"
+  "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}",
+  "SMN · {station} · {distance}": "SMN · Station {station} · {distance}",
+  "{distance} KM FROM QUERY": "À {distance} KM DU POINT DEMANDÉ",
+  "WIND {speed} KM/H {direction}": "VENT {speed} KM/H {direction}",
+  "UNKNOWN STATION": "STATION INCONNUE",
+  "MODEL {time} UTC": "MODÈLE {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "Modèle atmosphérique par Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · OBSERVATION DE STATION SMN",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "Station au sol {id} ; les conditions peuvent différer à la position sélectionnée et à l’altitude de vol.",
+  "RH {percent}%": "HR {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "{station} · {distance} KM FROM LOCATION": "{station} · À {distance} KM DU LIEU",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · OBSERVATION DE STATION",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · MÉTÉO INDISPONIBLE",
+  "SMN OBS": "OBS. SMN",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "SIGNALÉ À {time} · FUSEAU HORAIRE NON PRÉCISÉ"
 }

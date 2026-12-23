@@ -5335,5 +5335,20 @@
     "other": "已添加 {count} 個文件 · {name} 已從 {system} 轉換。"
   },
   "Converted from {system}": "已從 {system} 轉換",
-  "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項"
+  "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項",
+  "SMN · {station} · {distance}": "SMN · {station} · {distance}",
+  "{distance} KM FROM QUERY": "距查詢點 {distance} km",
+  "WIND {speed} KM/H {direction}": "風速 {speed} km/h {direction}",
+  "UNKNOWN STATION": "未知氣象站",
+  "MODEL {time} UTC": "模式 {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "大氣模式由 Open-Meteo.com 提供",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · SMN 氣象站觀測",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "地面氣象站 {id}；所選位置及飛行高度處的氣象條件可能不同。",
+  "RH {percent}%": "相對溼度 {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "{station} · {distance} KM FROM LOCATION": "{station} · 距所選位置 {distance} km",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · 氣象站觀測",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · 氣象數據不可用",
+  "SMN OBS": "SMN 觀測",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "報告時間 {time} · 時區未註明"
 }

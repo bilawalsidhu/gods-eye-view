@@ -5520,5 +5520,20 @@
     "other": "Lade till {count} filer · {name} konverterad från {system}."
   },
   "Converted from {system}": "Konverterad från {system}",
-  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}"
+  "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
+  "SMN · {station} · {distance}": "SMN · Station {station} · {distance}",
+  "{distance} KM FROM QUERY": "{distance} KM FRÅN SÖKPUNKTEN",
+  "WIND {speed} KM/H {direction}": "VIND {speed} KM/H {direction}",
+  "UNKNOWN STATION": "OKÄND STATION",
+  "MODEL {time} UTC": "MODELL {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "Atmosfärsmodell från Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · OBSERVATION FRÅN SMN-STATION",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "Markstation {id}. Förhållandena kan skilja sig på den valda platsen och på flyghöjd.",
+  "RH {percent}%": "RELATIV FUKTIGHET {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC-TID",
+  "{station} · {distance} KM FROM LOCATION": "{station} · {distance} KM FRÅN PLATSEN",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · STATIONSOBSERVATION",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · VÄDERDATA SAKNAS",
+  "SMN OBS": "SMN-OBS",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "RAPPORTERAT {time} · TIDSZON EJ ANGIVEN"
 }

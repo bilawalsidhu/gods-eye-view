@@ -5520,5 +5520,20 @@
     "other": "{count} Dateien hinzugefügt · {name} aus {system} umgerechnet."
   },
   "Converted from {system}": "Aus {system} umgerechnet",
-  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}"
+  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
+  "SMN · {station} · {distance}": "SMN · Station {station} · {distance}",
+  "{distance} KM FROM QUERY": "{distance} KM VOM ABFRAGEPUNKT",
+  "WIND {speed} KM/H {direction}": "WIND {speed} KM/ST {direction}",
+  "UNKNOWN STATION": "UNBEKANNTE STATION",
+  "MODEL {time} UTC": "MODELL {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "Atmosphärenmodell von Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · SMN-STATIONSBEOBACHTUNG",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "Bodenstation {id}; die Bedingungen können am ausgewählten Standort und auf Flughöhe abweichen.",
+  "RH {percent}%": "REL. FEUCHTE {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "{station} · {distance} KM FROM LOCATION": "{station} · {distance} KM VOM STANDORT",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · STATIONSBEOBACHTUNG",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · WETTER NICHT VERFÜGBAR",
+  "SMN OBS": "SMN-BEOB.",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "GEMELDET {time} · ZEITZONE NICHT ANGEGEBEN"
 }
