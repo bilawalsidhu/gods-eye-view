@@ -560,6 +560,10 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
     ['548123000', 'PH'],
     ['620123000', 'KM'],
     ['770123000', 'UY'],
+    ['501123000', 'TF'],
+    ['607123000', 'TF'],
+    ['618123000', 'TF'],
+    ['635123000', 'TF'],
     ['306123000', null],
     ['200123000', null],
   ])

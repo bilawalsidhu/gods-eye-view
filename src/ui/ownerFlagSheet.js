@@ -204,6 +204,7 @@ export const OWNER_FLAG_SHEET = Object.freeze({
     'SZ',
     'TC',
     'TD',
+    'TF',
     'TG',
     'TH',
     'TJ',
