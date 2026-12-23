@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnalystEngine, selectAnalystRows } from './analystEngine.js';
+import { scenes } from '../testSupport/cameraPoses.mjs';
 import { prepareArea } from './areaGeometry.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
@@ -114,7 +115,11 @@ test('analyst: every scope names itself in words', async () => {
   const inView = await makeEngine().query({
     layers: ['flights'], scope: { kind: 'view' }, limit: 1,
   });
-  assert.equal(inView.scopeLabel, 'in view');
+  assert.equal(inView.scopeLabel, 'within 150 km of the view centre');
+  assert.equal(inView.display.scope, inView.scopeLabel);
+  assert.equal(inView.coverage.scope, 'view:150km');
+  assert.equal(inView.count, 3);
+  assert.deepEqual(inView.items.map((row) => row.id), ['SWA1']);
 
   const region = await makeEngine().query({
     layers: ['flights'], scope: { kind: 'region', name: 'Texland' }, limit: 1,
@@ -125,6 +130,59 @@ test('analyst: every scope names itself in words', async () => {
     layers: ['flights'], scope: { kind: 'anywhere' }, limit: 1,
   });
   assert.equal(anywhere.scopeLabel, 'anywhere in the loaded data');
+});
+
+const viewQuery = { layers: ['flights', 'earthquakes'], scope: { kind: 'view' }, limit: 50 };
+
+function assertMatches(result, expected) {
+  assert.equal(result.count, expected.length);
+  assert.deepEqual(result.items.map((row) => row.id).sort(), expected);
+}
+
+for (const [name, scene] of Object.entries(scenes)) {
+  test(`analyst: in view tests each record at its height (${name})`, async () => {
+    const result = await createAnalystEngine(scene).query(viewQuery);
+    assertMatches(result, Object.values(scene.expected).flat().sort());
+    assert.equal(result.scopeLabel, 'in view');
+    assert.equal(result.display.scope, 'in view');
+    assert.equal(result.coverage.scope, 'view:frame');
+  });
+}
+
+test('analyst: grounded and unknown heights use the ground, drawn heights take precedence', async () => {
+  const records = [
+    { id: 'grounded', onGround: true, altitudeM: 11000 },
+    { id: 'unknown', altitudeM: null },
+    { id: 'drawn', onGround: false, altitudeM: null, renderAltitudeM: 11000 },
+    { id: 'lower', altitudeM: 11000, renderAltitudeM: 100 },
+  ].map((row) => ({ ...row, lat: 45, lon: 16.35 }));
+  const engine = createAnalystEngine({ ...scenes.flight, getRecords: () => records });
+  assertMatches(await engine.query({ layers: ['flights'] }), ['drawn']);
+});
+
+test('analyst: a follow-up keeps the in-view scope and its records', async () => {
+  const engine = createAnalystEngine(scenes.globe);
+  const ids = ['3100km-east', '40deg-north', 'air-3100km', 'centre'];
+  assertMatches(await engine.query(viewQuery), ids);
+  const result = await engine.query({ followUp: true, sortBy: 'distance' });
+  assertMatches(result, ids);
+  assert.equal(result.scopeLabel, 'in view');
+  assert.equal(result.coverage.scope, 'view:frame');
+});
+
+test('analyst: explicit radius, region and pointer scopes ignore the frame', async () => {
+  const engine = createAnalystEngine({
+    ...scenes.globe,
+    resolveRegionRing: () => ({ name: 'East', ring: [[29, 19], [31, 19], [31, 21], [29, 21]] }),
+  });
+  for (const fromPointer of [false, true]) {
+    const scope = { kind: 'radius', center: { lat: 20, lon: 0 }, km: 100, fromPointer };
+    const result = await engine.query({ ...viewQuery, scope });
+    assertMatches(result, ['centre']);
+    assert.equal(result.scopeLabel, 'within 100 km');
+  }
+  const result = await engine.query({ ...viewQuery, scope: { kind: 'region', name: 'East' } });
+  assertMatches(result, ['3100km-east', 'air-3100km']);
 });
 
 test('analyst: count flights over a region', async () => {

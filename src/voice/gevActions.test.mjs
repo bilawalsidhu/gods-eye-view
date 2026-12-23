@@ -75,12 +75,20 @@ import { presentResult } from './resultDisplay.js';
 import { searchAndFlyTo } from '../locations.js';
 import { placesNearViewRecovery } from '../annotations/annotationResolver.js';
 import { withEntityRecord } from '../data/entityRecords.js';
-import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import {
+  bindFakeCesiumCamera,
+  fakeCameraPort,
+} from '../testSupport/fakeCameraPort.mjs';
+import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { seenHeightM, viewFrameTest } from '../geo/viewFrame.js';
+import { mapAnalystRecord } from '../data/flights.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
 import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
 import { bindRenderer, cameraOf } from '../render/rendererOf.js';
 import { entityFollowTarget, isFollowing } from '../data/followed.js';
 import {
   beginSpotlightReconcile,
+  buildSpotlightPredicate,
   clearSpotlight,
   endSpotlightReconcile,
   getSpotlightLiveCount,
@@ -12240,39 +12248,107 @@ test('a globe rotation in the same reply as a fly-to waits for the flight to lan
   assert.equal(rotationDone(), true);
 });
 
-function vesselDestinationRunner(vessels) {
+function viewRunner(pose, layer, rows) {
+  const canvas = { addEventListener() {}, removeEventListener() {} };
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
-    scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
-    camera: {
-      moveEnd: { addEventListener() {} },
-      // Over Texas, far from the Bay Area.
-      positionCartographic: {
-        height: 300_000,
-        latitude: 0.52,
-        longitude: -1.71,
-      },
-    },
+    scene: { canvas },
   };
+  bindRenderer(viewer, { camera: fakeCameraPort({ pose }).port, canvas });
   return createGevActionRunner({
     viewer,
     styleManager: {},
     dataManager: {
-      layers: new Map([
-        ['ais-live-vessels', { module: { getAnalystRecords: () => vessels } }],
-      ]),
-      isEnabled: (id) => id === 'ais-live-vessels',
+      layers: new Map([[layer, { module: { getAnalystRecords: () => rows } }]]),
+      isEnabled: (id) => id === layer,
       getAll: () => [
         {
-          id: 'ais-live-vessels',
-          name: 'Ships',
+          id: layer,
+          name: layer,
           enabled: true,
-          stats: { count: vessels.length },
+          stats: { count: rows.length },
         },
       ],
     },
   });
 }
+
+function vesselDestinationRunner(vessels) {
+  return viewRunner(poseAt(29.8, -98, 300000), 'ais-live-vessels', vessels);
+}
+
+test('highlighting an in-view answer keeps a live, shareable frame predicate', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  const { pose, records } = scenes.tilt;
+  const live = records.flights.map(({ id, lat, lon, altitudeM }) => ({
+    id,
+    rawLat: lat,
+    rawLon: lon,
+    renderAltitudeM: altitudeM,
+    onGround: false,
+  }));
+  const rows = live.map((a) => mapAnalystRecord(a.id, a));
+  const run = viewRunner(pose, 'flights', rows);
+  t.after(() => run.dispose());
+  const query = {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  };
+  const result = await run('analyst_query', query);
+  assert.equal(result.count, 1);
+  assert.equal(result.scopeLabel, 'in view');
+  assert.deepEqual(
+    result.items.map((row) => row.id),
+    ['far-airliner'],
+  );
+  const { spec, matchCount } = getSpotlightState();
+  assert.equal(matchCount, 1);
+  assert.equal(spec.idScopedOnly, undefined);
+  await createAnalystEngine(scenes.tilt).query(query, {
+    beforeCommit: (_, { resolvedScope }) => {
+      assert.deepEqual(spec.region, resolvedScope);
+    },
+  });
+  const matches = buildSpotlightPredicate(spec);
+  assert.deepEqual(
+    live.filter((a) => matches('flights', a)).map((a) => a.id),
+    ['far-airliner'],
+  );
+});
+
+test('the in-view count and highlight agree on 500 aircraft', () => {
+  let seed = 42;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  const aircraft = Array.from({ length: 500 }, (_, i) => ({
+    id: String(i),
+    rawLat: 29 + random() * 6,
+    rawLon: -100 + random() * 5,
+    altitude: 10000,
+    renderAltitudeM: random() * 12000,
+    onGround: random() < 0.2,
+  }));
+  const { frame } = scenes.tilt.getViewContext();
+  const visible = viewFrameTest(frame);
+  const matches = buildSpotlightPredicate({
+    layers: ['flights'],
+    region: { frame },
+  });
+  const rows = aircraft.map((a) => mapAnalystRecord(a.id, a));
+  const counted = rows
+    .filter((row) => visible(row, seenHeightM(row)))
+    .map((row) => row.id);
+  const highlighted = aircraft
+    .filter((a) => matches('flights', a))
+    .map((a) => a.id);
+  assert.equal(counted.length, 243);
+  assert.deepEqual(counted.slice(0, 5), ['2', '5', '8', '9', '12']);
+  assert.deepEqual(highlighted, counted);
+});
 
 const HEADED_TO_OAKLAND = {
   layers: ['ais-live-vessels'],
