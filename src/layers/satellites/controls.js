@@ -54,6 +54,7 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.altitudeM = Number.NaN;
     this.klass = '';
     this.salience = 0;
     this.cardSourceId = undefined;
@@ -403,6 +404,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
+      const inFrame = Boolean(getSpotlightState()?.spec?.region?.frame);
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
         let cat = layerState._catalog.get(noradId);
@@ -484,6 +486,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         toLonLatInto(markLonLat, markLonLat);
         object.lon = markLonLat.lon;
         object.lat = markLonLat.lat;
+        object.altitudeM =
+          (inFrame ? toLonLatH(position)?.height : null) ?? Number.NaN;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;
