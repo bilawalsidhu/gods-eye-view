@@ -11636,15 +11636,31 @@ test('with a layer on, zoomed in, the weather block shows the reading the local 
   assertSourceChip($('.view-context__tiles--facts .view-context__tile'));
 });
 
-test('with a layer on, a spot whose weather cannot be read says so', async (t) => {
+test('with a layer on, a spot whose weather cannot be read shows no weather', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { $, point } = fixture(t, [flightsOn([])], { brief: async () => null });
   point({ lat: 59.91, lon: 10.75 });
   await settleWeather(t);
-  assert.match(
-    $('.view-context__weather').textContent,
-    /No weather reading here/,
+  assert.ok(!$('.view-context__weather'));
+});
+
+test('with a weather layer on, a failed spot reading keeps the layer rows', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { $, point } = fixture(
+    t,
+    [{ id: 'wind', name: 'Wind', enabled: true }],
+    { brief: async () => null },
   );
+  point({ lat: 59.91, lon: 10.75 });
+  await settleWeather(t);
+  const card = $('.view-context__weather');
+  assert.ok(card.classList.contains('view-context__weather--globe'));
+  assert.equal(
+    card.querySelector('.view-context__weather-title').textContent,
+    'Weather',
+  );
+  assert.ok(card.querySelector('[data-layer="wind"]'));
+  assert.ok(!$('.spot-conditions__weather-wait'));
 });
 
 test('Nearby names a remembered photo with no title as its card does, in the language shown', async (t) => {

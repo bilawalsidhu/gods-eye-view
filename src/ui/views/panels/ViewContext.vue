@@ -4,7 +4,7 @@ import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
-import { computed, defineComponent, h, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
@@ -67,7 +67,7 @@ const { view, viewWeather } = storeToRefs(store);
 const counts = useLayerCountsStore();
 const missions = useSpaceMissionsStore();
 const props = defineProps({ listSearchMatches: Boolean, inlineCamera: Boolean, inlineSpatialCard: Boolean });
-const emit = defineEmits(['keyboardSelection']);
+const emit = defineEmits(['keyboardSelection', 'layerCardOpened']);
 const tick = ref(0);
 const replayAt = shallowRef(null);
 const replaying = computed(() => replayAt.value !== null);
@@ -144,7 +144,7 @@ function toggleHeaderPin() {
 }
 
 const weather = computed(() => viewWeather.value?.reading ?? null);
-const weatherFailed = computed(() => Boolean(viewWeather.value?.failed && !viewWeather.value.pending));
+const weatherFailed = computed(() => Boolean(viewWeather.value?.failed));
 const viewZone = computed(() => {
   const point = weatherPoint(view.value?.center);
   const zone = viewWeather.value?.zone;
@@ -199,7 +199,7 @@ const clock = computed(() => {
   const point = weatherPoint(view.value?.center);
   if (globeView.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
-  const loading = observation?.pending || (!observation?.reading && !observation?.failed);
+  const loading = !observation?.failed && (observation?.pending || !observation?.reading);
   return clockLine(sceneZone.value, now, loading);
 });
 const cameraText = computed(() => {
@@ -421,10 +421,9 @@ const weatherRows = computed(() => {
 // rows and facts, and the weather card renders again only for a change.
 const weatherCard = computed((previous) => {
   const next = {
-    pointWeather: pointWeather.value,
+    pointWeather: pointWeather.value && !weatherFailed.value,
     weatherRows: weatherRows.value,
     weatherNow: weatherNow.value,
-    weatherFailed: weatherFailed.value,
     weatherIcon: look.value.icon,
   };
   return sameValue(previous, next, 6) ? previous : next;
@@ -739,7 +738,6 @@ const layerCardsInOrder = computed((previous) => {
       ...tile,
       beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
-      stateWord: !sentence && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countStatus(card)),
       scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
       rows,
       beyond,
@@ -969,6 +967,7 @@ function tileOpens(tile) {
   return tile.id in LIST_CARDS || cardIds.value.has(tile.id);
 }
 function showLayerCard(id) {
+  emit('layerCardOpened');
   store.leadLayer = id;
   const ids = new Set([...layerCards.value.map((card) => card.id), ...Object.keys(LIST_CARDS), id]);
   if (missions.enabled) ids.add(MISSIONS_LAYER);
@@ -1080,20 +1079,16 @@ const placeFacts = computed(() => {
   // Globe view shows no place facts; with layers on, only replay adds Daylight.
   if (globeView.value || (anyOn.value && !replaying.value)) return [];
   const facts = [];
-  if (!anyOn.value) {
-    const now = weather.value;
-    const failure = weatherFailed.value ? t('No weather reading here.') : '';
+  if (!anyOn.value && !weatherFailed.value) {
+    const now = weatherNow.value;
     facts.push({
       label: t('Weather'),
       section: 'weather',
-      value: Number.isFinite(now?.temperatureC)
-        ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
-        : failure || '…',
-      title: failure || (now ? t(look.value.label) : ''),
-      failure,
-      weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
-      note: Number.isFinite(now?.temperatureC) ? weatherNote.value : '',
-      busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
+      value: now?.temperature ?? '…',
+      title: weather.value ? t(look.value.label) : '',
+      weatherCredit: Boolean(now?.weatherCredit),
+      note: now?.note ?? '',
+      busy: !now,
     });
   }
   const center = view.value?.center;
@@ -1126,6 +1121,7 @@ const imageryRow = computed(() => {
 // The Imagery readout shows in its run's panel (Context ▸ Runs) on its next
 // panel frame. After the timeout, focus stays where the row's removal put it.
 const IMAGERY_SHOW_WAIT_MS = 2_000;
+const supersedeWeatherReveal = inject('supersedeWeatherReveal', null);
 // The layer's own search lists the days. Focus waits on the day list until
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
@@ -1133,6 +1129,7 @@ const IMAGERY_DAY_WAIT_MS = 15_000;
 // The row opens Recent imagery's Setup. Without the workflow the layer turns
 // on: when the row goes, hand its focus to the imagery days unless the user moved it.
 async function openImagery(event) {
+  supersedeWeatherReveal?.();
   const button = event.currentTarget;
   const doc = globalThis.document;
   const held = button?.contains(doc?.activeElement);
@@ -1260,7 +1257,7 @@ function openSuggested() {
     <div v-if="!anyOn || placeFacts.length" class="view-context__tiles view-context__tiles--facts">
       <div v-for="fact in placeFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
         <span class="view-context__tile-name">{{ fact.label }}</span>
-        <strong :class="{ 'view-context__tile-status': fact.failure }">{{ fact.value }}</strong>
+        <strong>{{ fact.value }}</strong>
         <small v-if="fact.note" class="view-context__tile-age">{{ fact.note }}</small>
         <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
       </div>
@@ -1309,7 +1306,6 @@ function openSuggested() {
           :tone="card.tone"
           :tone-text="card.toneText"
           :headline="card.headline"
-          :state-word="card.stateWord"
           :scope="card.scopeText"
           :bar="summaries[card.id] ? null : card.bar"
           :rows="card.rows"
