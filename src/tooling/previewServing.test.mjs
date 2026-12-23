@@ -13,6 +13,8 @@ test.after(() => rm(nominatimStorageDir, { recursive: true, force: true }));
 test('data providers have both hooks; credential editing stays development-only', () => {
   const plugins = localProviderPlugins({ nominatimStorageDir });
   assert.ok(plugins.some(({ name }) => name === 'fire-perimeters'));
+  assert.ok(plugins.some(({ name }) => name === 'airspace'));
+  assert.ok(plugins.some(({ name }) => name === 'tsunami'));
   assert.ok(plugins.some(({ name }) => name === 'gnss-integrity'));
   assert.ok(plugins.some(({ name }) => name === 'ghostmaps'));
   assert.ok(plugins.some(({ name }) => name === 'drone-airspace'));

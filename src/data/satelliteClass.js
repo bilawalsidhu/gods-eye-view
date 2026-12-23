@@ -113,6 +113,9 @@ const GROUP_CLASS = Object.freeze({
   noaa: Object.freeze({ klass: 'visual', subtype: 'NOAA' }),
   goes: Object.freeze({ klass: 'visual', subtype: 'GOES' }),
   military: Object.freeze({ klass: 'visual', subtype: null }),
+  // New launches: nothing is known of them yet beyond the class their name
+  // and SATCAT record give, so the group adds no subtype.
+  'last-30-days': Object.freeze({ klass: 'visual', subtype: null }),
 });
 
 /** GNSS constellations that trigger sibling constellation highlighting on selection. */

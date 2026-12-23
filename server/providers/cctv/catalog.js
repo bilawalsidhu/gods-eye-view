@@ -38,6 +38,8 @@ import {
   loadKingCountySourcesFromOpenData,
   loadWsdotSourcesFromOpenData,
   loadVegvesenSourcesFromOpenData,
+  loadColoradoSourcesFromOpenData,
+  loadAlaskaSourcesFromOpenData,
   loadNycSourcesFromOpenData,
   loadTorontoSourcesFromOpenData,
   loadFloridaSourcesFromOpenData,
@@ -172,6 +174,16 @@ const LIVE_PACKS = [
     name: 'vegvesen',
     enabled: () => envEnabled('CCTV_VEGVESEN_ENABLED'),
     load: loadVegvesenSourcesFromOpenData,
+  },
+  {
+    name: 'colorado',
+    enabled: () => envEnabled('CCTV_COLORADO_ENABLED'),
+    load: loadColoradoSourcesFromOpenData,
+  },
+  {
+    name: 'alaska',
+    enabled: () => envEnabled('CCTV_ALASKA_ENABLED'),
+    load: loadAlaskaSourcesFromOpenData,
   },
   {
     // NYC DOT requires a data-sharing agreement for this feed, so the pack is

@@ -883,12 +883,14 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'air-quality',
   }),
+  Object.freeze({ id: 'airspace', token: '03', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'ais-live-vessels',
     token: 'a',
     disposition: 'enabled+options',
     optionOwner: 'ais-live-vessels',
   }),
+  Object.freeze({ id: 'alerts', token: '04', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'alpr-cameras',
     token: 'p',
@@ -930,6 +932,11 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     optionOwner: 'flights',
   }),
   Object.freeze({
+    id: 'flood-gauges',
+    token: '05',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
     id: 'gnss-integrity',
     token: '3',
     disposition: 'enabled-only',
@@ -963,6 +970,16 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled-only',
   }),
   Object.freeze({ id: 'news', token: '00', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'night-lights',
+    token: '06',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
+    id: 'power-outages',
+    token: '07',
+    disposition: 'enabled-only',
+  }),
   Object.freeze({
     id: 'radio',
     token: 'r',
@@ -1023,6 +1040,8 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'transit',
   }),
+  Object.freeze({ id: 'tsunami', token: '08', disposition: 'enabled-only' }),
+  Object.freeze({ id: 'volcanoes', token: '09', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'weather-cyclones',
     token: 'y',

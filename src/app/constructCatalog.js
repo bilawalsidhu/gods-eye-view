@@ -30,6 +30,13 @@ import { createApplicationLocalAdsb } from './layers/localAdsb.js';
 import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
+import { createApplicationVolcanoes } from './layers/volcanoes.js';
+import { createApplicationNightLights } from './layers/nightLights.js';
+import { createApplicationPowerOutages } from './layers/powerOutages.js';
+import { createApplicationTsunami } from './layers/tsunami.js';
+import { createApplicationAirspace } from './layers/airspace.js';
+import { createApplicationAlerts } from './layers/alerts.js';
+import { createApplicationFloodGauges } from './layers/floodGauges.js';
 import { createApplicationAirQuality } from './layers/airQuality.js';
 import { createApplicationFirePerimeters } from './layers/perimeters.js';
 import { createGnssIntegrityLayer } from '../layers/gnss/index.js';
@@ -163,6 +170,24 @@ export function createApplicationCatalog({
       source: sources.satellites,
       ...(resolveAsset ? { resolveAsset } : {}),
     });
+    // Hoisted: Cross-Layer Alerts derives from these layers' records.
+    const earthquakes = createApplicationEarthquakes({
+      source: sources.earthquakes,
+      ...(layerPresentation?.earthquakes || {}),
+    });
+    const volcanoes = createApplicationVolcanoes({ source: sources.volcanoes });
+    const airspace = createApplicationAirspace({
+      surface,
+      source: sources.airspace,
+    });
+    const floodGauges = createApplicationFloodGauges({
+      source: sources['flood-gauges'],
+    });
+    const cctv = createApplicationCctv({
+      surface,
+      source: sources.cctv,
+      presentation: layerPresentation?.cctv ?? null,
+    });
     const catalog = createLayerCatalog(
       [
         createBhoteKoshiEventLayer(),
@@ -177,10 +202,11 @@ export function createApplicationCatalog({
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationEarthquakes({
-          source: sources.earthquakes,
-          ...(layerPresentation?.earthquakes || {}),
-        }),
+        earthquakes,
+        volcanoes,
+        createApplicationTsunami({ source: sources.tsunami }),
+        airspace,
+        floodGauges,
         createApplicationAirQuality({
           source: sources['air-quality'],
           // Optional: a host's model field (src/layers/airQuality/field.js).
@@ -188,6 +214,7 @@ export function createApplicationCatalog({
           // Optional: the model's value where no station is near (spotModel.js).
           modelSource: sources['air-quality-model'] ?? null,
         }),
+        createApplicationPowerOutages({ source: sources['power-outages'] }),
         createApplicationFirePerimeters({
           ...perimeterOptions,
           source: sources['fire-perimeters'],
@@ -241,11 +268,7 @@ export function createApplicationCatalog({
           source: sources.traffic,
           surface,
         }),
-        createApplicationCctv({
-          surface,
-          source: sources.cctv,
-          presentation: layerPresentation?.cctv ?? null,
-        }),
+        cctv,
         createApplicationRadio({ surface, source: sources.radio }),
         hostOr('transit', createApplicationTransit, {
           surface,
@@ -260,6 +283,7 @@ export function createApplicationCatalog({
         }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
+        createApplicationNightLights(),
         createOsmPlacesLayer({
           overlayHost,
           groundFloor: surface.groundFloor,
@@ -271,6 +295,17 @@ export function createApplicationCatalog({
           military,
           vessels,
           installations,
+        }),
+        createApplicationAlerts({
+          flights,
+          military,
+          vessels,
+          airspace,
+          cctv,
+          earthquakes,
+          volcanoes,
+          floodGauges,
+          cableSource: sources.cables,
         }),
         createWindLayer({ feed: sources.wind, clock: weatherClock }),
         createWeatherLayer({

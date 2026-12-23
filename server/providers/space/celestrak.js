@@ -63,6 +63,7 @@ export function celestrakProxy({ extraGroups = [] } = {}) {
     'planet',
     'sar',
     'science',
+    'last-30-days',
   ];
   const validatedExtras = Array.isArray(extraGroups)
     ? extraGroups.filter(

@@ -32,6 +32,11 @@ import {
 import { searchS2Days } from '../layers/recentImagery/stac.js';
 import { createSatelliteSource } from '../layers/satellites/source.js';
 import { createTrafficSource } from '../layers/traffic/source.js';
+import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
+import { createOdinOutageSource } from '../layers/powerOutages/source.js';
+import { createTsunamiSource } from '../layers/tsunami/source.js';
+import { createFaaAirspaceSource } from '../layers/airspace/source.js';
+import { createNoaaFloodGaugeSource } from '../layers/floodGauges/source.js';
 import { createTransitSource } from '../layers/transit/source.js';
 import { createWeatherSource } from '../layers/weather/source.js';
 import { createWindSource } from '../layers/wind/source.js';
@@ -71,6 +76,11 @@ export function createToolServices({
     app: { baseUrl: appUrl, fetch: fetchImpl, panelKey },
     airQuality: createAirQualitySource({ fetchImpl }),
     earthquakes: createUsgsEarthquakeSource({ fetchImpl }),
+    volcanoes: createUsgsVolcanoSource({ fetchImpl }),
+    powerOutages: createOdinOutageSource({ fetchImpl }),
+    tsunami: createTsunamiSource({ fetchImpl }),
+    airspace: createFaaAirspaceSource({ fetchImpl }),
+    floodGauges: createNoaaFloodGaugeSource({ fetchImpl }),
     fires: createFirmsSource({ fetchImpl }),
     gnss: createAdsbGnssSource({ fetchImpl }),
     launches: createLaunchSource({ fetchImpl }),

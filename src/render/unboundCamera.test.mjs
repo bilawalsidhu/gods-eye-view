@@ -128,6 +128,14 @@ const DRAW_FROM_CALLER = new Set([
   // Its layer draws and reads the view through the ports alone, and its mesh
   // floor sampler asks the camera, globe and query ports.
   './layers/transit/standalone',
+  // Their marks and volumes draw through `drawOf`; Alerts also reads the
+  // view rectangle and flies through `findCamera`.
+  './layers/volcanoes',
+  './layers/power-outages',
+  './layers/tsunami',
+  './layers/airspace',
+  './layers/flood-gauges',
+  './layers/alerts',
   // A layer's contact trails draw through `findDraw`, and none until the
   // caller's viewer has its draw port.
   './data/contact-trail-renderer',
@@ -294,6 +302,10 @@ const CAMERA_FROM_CALLER = new Set([
   // It shows its data's credits through `findCredits`, and none without the
   // caller's port.
   './data/data-credits',
+  // It drapes its tiles through `findGlobe`'s imagery and reads which
+  // surface shows through the map engine; without a globe port it reports
+  // no host.
+  './layers/night-lights',
 ]);
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));

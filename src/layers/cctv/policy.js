@@ -733,3 +733,62 @@ export const HOVER_PICK_THROTTLE_MS = 120;
 /** How long the hover card lingers after the pointer leaves the icon. */
 
 export const HOVER_RELEASE_MS = 1_000;
+
+/**
+ * Source kinds published by a department of transportation or road authority.
+ * Anything else (municipal webcams, river cameras, seeds, operator-configured
+ * sources) keeps the default marker. `src/data/cctvMarkerColor.test.mjs`
+ * holds every kind the server packs emit to one list or the other.
+ */
+export const ROAD_AGENCY_SOURCE_KINDS = Object.freeze(
+  new Set([
+    'a22-opendatahub',
+    'alaska-511',
+    'austin-open-data',
+    'calgary-open-data',
+    'caltrans-open-data',
+    'catalonia-open-data',
+    'colorado-cotrip',
+    'deldot-open-data',
+    'drivebc-open-data',
+    'eismoinfo-public',
+    'es-dgt-datex2',
+    'fintraffic-open-data',
+    'fl511-open-data',
+    'hk-td-open-data',
+    'houston-transtar',
+    'iceland-vegagerdin',
+    'illinois-gateway',
+    'kingcounty-open-data',
+    'luxembourg-cita',
+    'nsw-livetraffic',
+    'nyc-dot-tmc',
+    'ontario-511-open-data',
+    'ottawa-traffic',
+    'quebec-511-browser',
+    'singapore-traffic-images',
+    'taiwan-highway-motc',
+    'tallinn-ristmikud',
+    'tarktee-datex',
+    'tfl-open-data',
+    'toronto-rescu-open-data',
+    'tripcheck-odot',
+    'tw-freeway-motc',
+    'txdot-its',
+    'vegvesen-datex',
+    'wsdot-open-data',
+  ]),
+);
+
+/** Whether a camera comes from a road-agency traffic feed. */
+export function isRoadAgencyCamera(camera) {
+  return ROAD_AGENCY_SOURCE_KINDS.has(
+    String(camera?.sourceKind ?? '').toLowerCase(),
+  );
+}
+
+/**
+ * Traffic-cone orange for an idle road-agency camera: the sprites are white
+ * art tinted per row, so the tint alone carries the hue.
+ */
+export const ROAD_AGENCY_CAMERA_COLOR = hexColor('#ff8a33', 0.92);

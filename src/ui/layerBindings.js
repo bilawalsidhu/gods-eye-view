@@ -37,6 +37,7 @@ export class LayerBindings {
     this._dataManager = null;
     this._directionsShellModule = null;
     this._shellModules = [];
+    this._alertsShellModule = null;
     this._cctvRequestFocusHandler = null;
     this._removeCctvRequestFocusListener = null;
     this._worldRequestFocusHandler = null;
@@ -126,6 +127,18 @@ export class LayerBindings {
         this.runImmediateNavigation('route', navigate),
       floorFn: (lat, lon) => this.services.cachedGroundFloor(lat, lon),
       warmFn: (cells) => this.services.warmGroundFloor(cells),
+    });
+  }
+
+  _connectAlerts() {
+    const alerts = this._dataManager?.layers?.get('alerts')?.module ?? null;
+    if (this._alertsShellModule !== alerts)
+      this._alertsShellModule?.attachShellServices?.(null);
+    this._alertsShellModule = null;
+    if (typeof alerts?.attachShellServices !== 'function') return;
+    this._alertsShellModule = alerts;
+    alerts.attachShellServices({
+      showToast: (message) => this._showToast(message),
     });
   }
 
@@ -311,6 +324,7 @@ export class LayerBindings {
     this._streetLevelControls?.connect();
     this._connectDirectionsCamera();
     this._connectWeatherCamera();
+    this._connectAlerts();
     if (!this._awarenessSelectedHandler) {
       this._awarenessSelectedHandler = (event) =>
         this._persistAwarenessSelection(event, false);
@@ -367,5 +381,6 @@ export class LayerBindings {
     this._dataManager = null;
     this._spaceMissionsControls?.connect(null);
     this._connectWeatherCamera();
+    this._connectAlerts();
   }
 }

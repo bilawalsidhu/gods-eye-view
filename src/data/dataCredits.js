@@ -157,6 +157,36 @@ export const DATA_CREDITS = [
     html: 'Earthquakes: Data courtesy of the U.S. Geological Survey',
   },
   {
+    key: 'usgs-volcanoes',
+    html:
+      'Volcanoes: Data courtesy of the ' +
+      '<a href="https://www.usgs.gov/programs/VHP" target="_blank" rel="noopener">U.S. Geological Survey Volcano Hazards Program</a>',
+  },
+  {
+    key: 'noaa-river-gauges',
+    html:
+      'Flood gauges: ' +
+      '<a href="https://water.noaa.gov/" target="_blank" rel="noopener">NOAA National Water Prediction Service</a>',
+  },
+  {
+    key: 'noaa-tsunami',
+    html:
+      'Tsunami bulletins: ' +
+      '<a href="https://www.tsunami.gov/" target="_blank" rel="noopener">NOAA/NWS U.S. Tsunami Warning System</a>',
+  },
+  {
+    key: 'ornl-odin',
+    html:
+      'Power outages: ' +
+      '<a href="https://odin.ornl.gov/" target="_blank" rel="noopener">ORNL ODIN</a> (participating utilities only)',
+  },
+  {
+    key: 'faa-tfr',
+    html:
+      'Flight restrictions: ' +
+      '<a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA Temporary Flight Restrictions</a>. Not for navigation',
+  },
+  {
     key: 'openseamap',
     html:
       'Sea marks overlay: ' +

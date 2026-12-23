@@ -12,6 +12,8 @@ const DEFAULT_GROUPS = Object.freeze([
   'planet',
   'sar',
   'science',
+  // The last 30 days' launches: new objects before any mission group has them.
+  'last-30-days',
   // Classified satellites from amateur observers: their own route, no SATCAT.
   'classified',
 ]);

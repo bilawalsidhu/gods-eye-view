@@ -92,6 +92,7 @@ const layers = [
     query: {
       fields: {
         ...AIRCRAFT_FIELDS,
+        squawk: ['t'],
         routeOrigin: ['t'],
         routeDestination: ['t'],
       },
@@ -506,6 +507,15 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   'wildlife-sightings':
     'community observation layer; no room in the prompt budget',
   rail: 'train layer; no room in the prompt budget, and "trains" still names transit',
+  // The hazard and cross-layer additions wait for prompt room too; their
+  // query tools stay available to AI clients through src/tools.
+  volcanoes: 'US volcano alert layer; no room in the prompt budget',
+  'flood-gauges': 'US river gauge layer; no room in the prompt budget',
+  airspace: 'US TFR layer; no room in the prompt budget',
+  tsunami: 'tsunami bulletin layer; no room in the prompt budget',
+  'power-outages': 'US outage layer; no room in the prompt budget',
+  'night-lights': 'imagery-only layer; no room in the prompt budget',
+  alerts: 'derived alert layer; no room in the prompt budget',
 });
 
 const TYPE_NAMES = Object.freeze({

@@ -1,9 +1,21 @@
-/** Natural hazard queries: earthquakes and active fires. */
+/** Natural hazard queries: earthquakes, volcanoes, floods and active fires. */
 
 import { suggestView } from '../views.js';
 import { defineTool, ToolError } from '../catalog.js';
 import { AREA_SCHEMA, areaContains, resolveArea } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import {
+  FLOOD_CATEGORIES,
+  floodSeverity,
+} from '../../layers/floodGauges/records.js';
+import {
+  TSUNAMI_LEVELS,
+  tsunamiSeverity,
+} from '../../layers/tsunami/records.js';
+import {
+  VOLCANO_ALERT_LEVELS,
+  volcanoConcern,
+} from '../../layers/volcanoes/records.js';
 import {
   FIRMS_CONFIDENCE_MODES,
   MIN_FRP_MW_MAX,
@@ -84,6 +96,253 @@ export const getEarthquakes = defineTool({
           lat: event.lat,
           lon: event.lon,
           depth_km: event.depthKm,
+        })),
+      },
+    };
+  },
+});
+
+export const getVolcanoes = defineTool({
+  name: 'get_volcanoes',
+  title: 'US volcano status',
+  description:
+    'United States volcanoes from the USGS Volcano Hazards Program with their ' +
+    'current alert level (NORMAL, ADVISORY, WATCH, WARNING) and aviation colour ' +
+    'code, most concerning first. By default only volcanoes above NORMAL are ' +
+    'returned; set min_alert_level to NORMAL for all monitored volcanoes or ' +
+    'include_unmonitored for the whole catalogue. Covers US states and ' +
+    'territories only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      area: AREA_SCHEMA,
+      min_alert_level: { type: 'string', enum: [...VOLCANO_ALERT_LEVELS] },
+      include_unmonitored: { type: 'boolean' },
+      limit: LIMIT_SCHEMA,
+    },
+    additionalProperties: false,
+  },
+  requires: ['volcanoes'],
+  async run(args, { services, signal }) {
+    const area = args.area
+      ? await resolveArea(args.area, { services, signal })
+      : null;
+    const minimum = VOLCANO_ALERT_LEVELS.indexOf(
+      args.min_alert_level ?? 'ADVISORY',
+    );
+    const all = await services.volcanoes.getSnapshot({ signal });
+    const volcanoes = all
+      .filter(
+        (volcano) =>
+          (!area || areaContains(area, volcano)) &&
+          (args.include_unmonitored === true ||
+            ((volcano.alertLevel !== null || volcano.colorCode !== null) &&
+              volcanoConcern(volcano) >= minimum)),
+      )
+      .sort(
+        (a, b) =>
+          volcanoConcern(b) - volcanoConcern(a) || a.name.localeCompare(b.name),
+      );
+    const result = capRows(volcanoes, args.limit);
+    const elevated = volcanoes.filter((volcano) => volcanoConcern(volcano) > 0);
+    const where = area ? ` in ${area.label}` : ' in the United States';
+    const top = elevated[0]
+      ? `; highest ${elevated[0].name} at ${elevated[0].alertLevel ?? elevated[0].colorCode}`
+      : '';
+    return {
+      summary: `${countNoun(volcanoes.length, 'volcano', 'volcanoes')}${where}, ${elevated.length} above normal${top}.`,
+      data: {
+        view: suggestView(
+          services,
+          area
+            ? { area, layers: ['volcanoes'] }
+            : elevated[0]
+              ? {
+                  point: { lat: elevated[0].lat, lon: elevated[0].lon },
+                  altitudeM: 400_000,
+                  layers: ['volcanoes'],
+                }
+              : {
+                  point: { lat: 50, lon: -130 },
+                  altitudeM: 12_000_000,
+                  layers: ['volcanoes'],
+                },
+        ),
+        ...result,
+        rows: result.rows.map((volcano) => ({
+          id: volcano.vnum,
+          name: volcano.name,
+          alert_level: volcano.alertLevel,
+          color_code: volcano.colorCode,
+          monitored: volcano.monitored,
+          threat: volcano.threat,
+          region: volcano.region,
+          lat: volcano.lat,
+          lon: volcano.lon,
+          elevation_m: volcano.elevationM,
+          notice_time: isoTime(volcano.noticeTimeMs),
+          notice_url: volcano.noticeUrl,
+        })),
+      },
+    };
+  },
+});
+
+export const getFloodGauges = defineTool({
+  name: 'get_flood_gauges',
+  title: 'US river gauges in flood',
+  description:
+    'United States river gauges currently at or above action stage, from the ' +
+    'NOAA National Water Prediction Service, worst flooding first. Categories ' +
+    'rise action, minor, moderate, major; action is near-flood, not flooding. ' +
+    'By default only gauges in flood (minor or worse) are returned; set ' +
+    'min_category to action to include near-flood gauges. Observed stages ' +
+    'only, no forecasts. Covers US states and territories only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      area: AREA_SCHEMA,
+      min_category: { type: 'string', enum: [...FLOOD_CATEGORIES] },
+      limit: LIMIT_SCHEMA,
+    },
+    additionalProperties: false,
+  },
+  requires: ['floodGauges'],
+  async run(args, { services, signal }) {
+    const area = args.area
+      ? await resolveArea(args.area, { services, signal })
+      : null;
+    const minimum = FLOOD_CATEGORIES.indexOf(args.min_category ?? 'minor') + 1;
+    const all = await services.floodGauges.getSnapshot({ signal });
+    const gauges = all
+      .filter(
+        (gauge) =>
+          (!area || areaContains(area, gauge)) &&
+          floodSeverity(gauge) >= minimum,
+      )
+      .sort(
+        (a, b) =>
+          floodSeverity(b) - floodSeverity(a) || a.lid.localeCompare(b.lid),
+      );
+    const result = capRows(gauges, args.limit);
+    const where = area ? ` in ${area.label}` : ' in the United States';
+    const counts = FLOOD_CATEGORIES.slice()
+      .reverse()
+      .map((category) => [
+        category,
+        gauges.filter((gauge) => gauge.category === category).length,
+      ])
+      .filter(([, count]) => count > 0)
+      .map(([category, count]) => `${count} ${category}`)
+      .join(', ');
+    return {
+      summary: `${countNoun(gauges.length, 'river gauge')} at or above ${FLOOD_CATEGORIES[minimum - 1]} stage${where}${counts ? ` (${counts})` : ''}.`,
+      data: {
+        view: suggestView(
+          services,
+          area
+            ? { area, layers: ['flood-gauges'] }
+            : gauges[0]
+              ? {
+                  point: { lat: gauges[0].lat, lon: gauges[0].lon },
+                  altitudeM: 400_000,
+                  layers: ['flood-gauges'],
+                }
+              : {
+                  point: { lat: 39, lon: -96 },
+                  altitudeM: 8_000_000,
+                  layers: ['flood-gauges'],
+                },
+        ),
+        ...result,
+        rows: result.rows.map((gauge) => ({
+          id: gauge.lid,
+          name: gauge.name,
+          waterbody: gauge.waterbody,
+          state: gauge.state,
+          category: gauge.category,
+          stage: gauge.stage,
+          units: gauge.units,
+          flood_stage: gauge.floodStage,
+          moderate_stage: gauge.moderateStage,
+          major_stage: gauge.majorStage,
+          flow_kcfs: gauge.flowKcfs,
+          lat: gauge.lat,
+          lon: gauge.lon,
+          observed_time: isoTime(gauge.observedAtMs),
+          url: gauge.url,
+        })),
+      },
+    };
+  },
+});
+
+export const getTsunamiBulletins = defineTool({
+  name: 'get_tsunami_bulletins',
+  title: 'Tsunami bulletins',
+  description:
+    'The latest bulletin from each US tsunami warning centre (NTWC for North ' +
+    'America, PTWC for the Pacific and Caribbean), highest level first: ' +
+    'INFORMATION (no threat), WATCH, ADVISORY, THREAT or WARNING, with the ' +
+    'triggering earthquake magnitude, epicentre and issue time. Each centre ' +
+    'publishes only its most recent bulletin, which may be days old; check ' +
+    'issued_time. The position is the epicentre, not the coasts covered. A ' +
+    'null level is a bulletin type this tool does not classify: read the ' +
+    'bulletin at its url.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      min_level: { type: 'string', enum: [...TSUNAMI_LEVELS] },
+    },
+    additionalProperties: false,
+  },
+  requires: ['tsunami'],
+  async run(args, { services, signal }) {
+    const minimum = TSUNAMI_LEVELS.indexOf(args.min_level ?? 'INFORMATION');
+    const all = await services.tsunami.getSnapshot({ signal });
+    const bulletins = all
+      .filter(
+        (row) =>
+          tsunamiSeverity(row) >= minimum && (minimum === 0 || row.level),
+      )
+      .sort(
+        (a, b) =>
+          tsunamiSeverity(b) - tsunamiSeverity(a) ||
+          b.issuedAtMs - a.issuedAtMs,
+      );
+    const top = bulletins[0];
+    return {
+      summary: top
+        ? `${countNoun(bulletins.length, 'tsunami bulletin')}; highest ${top.level ?? top.category ?? 'unclassified'} from ${top.center}, issued ${isoTime(top.issuedAtMs)}.`
+        : 'No tsunami bulletins at that level.',
+      data: {
+        view: suggestView(
+          services,
+          top
+            ? {
+                point: { lat: top.lat, lon: top.lon },
+                altitudeM: 3_000_000,
+                layers: ['tsunami'],
+              }
+            : {
+                point: { lat: 20, lon: -150 },
+                altitudeM: 15_000_000,
+                layers: ['tsunami'],
+              },
+        ),
+        count: bulletins.length,
+        rows: bulletins.map((row) => ({
+          id: row.stableId,
+          center: row.center,
+          level: row.level,
+          category: row.category,
+          headline: row.headline,
+          region: row.region,
+          magnitude: row.magnitude,
+          lat: row.lat,
+          lon: row.lon,
+          issued_time: isoTime(row.issuedAtMs),
+          url: row.url,
         })),
       },
     };

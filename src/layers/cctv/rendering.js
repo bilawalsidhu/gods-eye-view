@@ -21,6 +21,8 @@ import {
   GLOW_BAND_REGIONAL_CELL_PX,
   VIEW_SITE_M,
   IDLE_CAMERA_ICON,
+  ROAD_AGENCY_CAMERA_COLOR,
+  isRoadAgencyCamera,
   IDLE_CAMERA_COLOR,
   LIVE_CAMERA_COLOR,
   UNKNOWN_CAMERA_COLOR,
@@ -89,6 +91,17 @@ const ACTIVE_ICON_STYLE = Object.freeze({
   imageLod: undefined,
   color: ACTIVE_CAMERA_COLOR,
 });
+// A road-agency camera keeps its feed kind's dot, in traffic-cone orange.
+const ROAD_AGENCY_STILL_ICON_STYLE = Object.freeze({
+  image: CCTV_SOLID_DOT_ICON,
+  imageLod: CAMERA_NEAR_LOD,
+  color: ROAD_AGENCY_CAMERA_COLOR,
+});
+const ROAD_AGENCY_UNKNOWN_ICON_STYLE = Object.freeze({
+  image: CCTV_HOLLOW_DOT_ICON,
+  imageLod: CAMERA_NEAR_LOD,
+  color: ROAD_AGENCY_CAMERA_COLOR,
+});
 const STREET_VIDEO_STYLE = Object.freeze({
   image: IDLE_CAMERA_ICON,
   imageLod: undefined,
@@ -103,6 +116,12 @@ const STREET_UNKNOWN_STYLE = Object.freeze({
   image: IDLE_CAMERA_ICON,
   imageLod: undefined,
   color: UNKNOWN_CAMERA_COLOR,
+});
+// A road-agency camera's glyph up close: the same white art, tinted orange.
+const STREET_ROAD_AGENCY_STYLE = Object.freeze({
+  image: IDLE_CAMERA_ICON,
+  imageLod: undefined,
+  color: ROAD_AGENCY_CAMERA_COLOR,
 });
 /** Pre-allocated opaque white RGBA tint for baked WebGL glow sprites. */
 const WHITE_COLOR = Object.freeze([1, 1, 1, 1]);
@@ -166,6 +185,10 @@ const makeStreetGlowStyle = (style, scale) =>
 const STREET_ACTIVE_GLOW_STYLE = makeStreetGlowStyle(ACTIVE_ICON_STYLE, 1.25);
 const STREET_VIDEO_GLOW_STYLE = makeStreetGlowStyle(STREET_VIDEO_STYLE, 1.0);
 const STREET_STILL_GLOW_STYLE = makeStreetGlowStyle(STREET_STILL_STYLE, 1.0);
+const STREET_ROAD_AGENCY_GLOW_STYLE = makeStreetGlowStyle(
+  STREET_ROAD_AGENCY_STYLE,
+  1.0,
+);
 const STREET_UNKNOWN_GLOW_STYLE = makeStreetGlowStyle(
   STREET_UNKNOWN_STYLE,
   1.0,
@@ -433,6 +456,10 @@ export function createRendering({
       };
     }
     if (kind === 'video') return LIVE_ICON_STYLE;
+    if (isRoadAgencyCamera(record.camera))
+      return kind === 'still'
+        ? ROAD_AGENCY_STILL_ICON_STYLE
+        : ROAD_AGENCY_UNKNOWN_ICON_STYLE;
     if (kind === 'still') return STILL_ICON_STYLE;
     return UNKNOWN_ICON_STYLE;
   }
@@ -1235,9 +1262,11 @@ export function createRendering({
             ? STREET_ACTIVE_GLOW_STYLE
             : kind === 'video'
               ? STREET_VIDEO_GLOW_STYLE
-              : kind === 'still'
-                ? STREET_STILL_GLOW_STYLE
-                : STREET_UNKNOWN_GLOW_STYLE;
+              : isRoadAgencyCamera(record.camera)
+                ? STREET_ROAD_AGENCY_GLOW_STYLE
+                : kind === 'still'
+                  ? STREET_STILL_GLOW_STYLE
+                  : STREET_UNKNOWN_GLOW_STYLE;
         record._glowStyle = streetStyle;
         record._glowImage = streetStyle.image;
         record._glowColor = streetStyle.color;

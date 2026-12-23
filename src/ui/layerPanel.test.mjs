@@ -789,6 +789,58 @@ test('the panel lists Transit and Rail between Street Traffic and Bike Share, an
   }
 });
 
+test('the hazard layers sit with their groups: TFRs in Movement, Night Lights in Cameras, outages in Infrastructure, hazards in Events, Alerts in the Tools list', async () => {
+  // Deliberately shuffled.
+  const { container, headings, rowIds, restore } = await utilitiesFixture({
+    ids: [
+      'flood-gauges',
+      'sea-marks',
+      'street-level',
+      'tsunami',
+      'alerts',
+      'ais-live-vessels',
+      'volcanoes',
+      'night-lights',
+      'directions',
+      'local-adsb',
+      'power-outages',
+      'cctv',
+      'airspace',
+      'earthquakes',
+      'local-firms',
+    ],
+  });
+  try {
+    assert.deepEqual(rowIds(container), [
+      'local-adsb',
+      'airspace',
+      'ais-live-vessels',
+      'cctv',
+      'night-lights',
+      'street-level',
+      'power-outages',
+      'sea-marks',
+      'earthquakes',
+      'volcanoes',
+      'tsunami',
+      'flood-gauges',
+      'local-firms',
+    ]);
+    assert.deepEqual(headings(container), [
+      'Movement',
+      'Cameras',
+      'Infrastructure',
+      'Events',
+    ]);
+    assert.deepEqual(rowIds(document.getElementById('utilities-toggles')), [
+      'alerts',
+      'directions',
+    ]);
+  } finally {
+    restore();
+  }
+});
+
 // Each list the panel renders, counted per container.
 function countRenders(panel) {
   const renders = [];

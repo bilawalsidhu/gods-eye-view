@@ -1,4 +1,9 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
+import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
+import { createOdinOutageSource } from '../layers/powerOutages/source.js';
+import { createTsunamiSource } from '../layers/tsunami/source.js';
+import { createFaaAirspaceSource } from '../layers/airspace/source.js';
+import { createNoaaFloodGaugeSource } from '../layers/floodGauges/source.js';
 import { createAirQualitySource } from '../layers/airQuality/providers.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createDroneAirspaceSource } from '../layers/droneAirspace/source.js';
@@ -36,6 +41,11 @@ function createReferenceAirQualitySource() {
 export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
+    volcanoes: createUsgsVolcanoSource(),
+    'power-outages': createOdinOutageSource(),
+    tsunami: createTsunamiSource(),
+    airspace: createFaaAirspaceSource(),
+    'flood-gauges': createNoaaFloodGaugeSource(),
     'air-quality': createReferenceAirQualitySource(),
     'fire-perimeters': createWfigsPerimeterSource(),
     'drone-airspace': createDroneAirspaceSource(),

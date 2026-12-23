@@ -43,10 +43,15 @@ const settle = async (frames = 4) => {
 /** Offline answers: every feed is up and empty. */
 function offlineFetch(url) {
   const text = String(url);
-  if (/\/api\/(shipwrecks|drone-airspace|fire-perimeters)/.test(text))
+  if (/\/api\/(shipwrecks|drone-airspace|fire-perimeters|airspace|tsunami)/.test(text))
     return Response.json({ rows: [], records: [], fetchedAt: Date.now() });
+  // The USGS volcano catalogue and notices are plain arrays.
+  if (/hans-public/.test(text)) return Response.json([]);
   if (/usgs/.test(text))
     return Response.json({ type: 'FeatureCollection', features: [] });
+  // NOAA river gauges answer an ArcGIS feature set.
+  if (/mapservices\.weather\.noaa\.gov/.test(text))
+    return Response.json({ features: [] });
   return Response.json([]);
 }
 

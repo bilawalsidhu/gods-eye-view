@@ -14,6 +14,11 @@ test('reference factories retain compatibility without starting acquisition or s
   const second = createReferenceSources();
   assert.deepEqual(Object.keys(first), [
     'earthquakes',
+    'volcanoes',
+    'power-outages',
+    'tsunami',
+    'airspace',
+    'flood-gauges',
     'air-quality',
     'fire-perimeters',
     'drone-airspace',
@@ -29,6 +34,16 @@ test('reference factories retain compatibility without starting acquisition or s
   assert.notEqual(first.cables, second.cables);
   assert.notEqual(first['gnss-integrity'], second['gnss-integrity']);
   assert.equal(typeof first.earthquakes.getSnapshot, 'function');
+  assert.notEqual(first.volcanoes, second.volcanoes);
+  assert.equal(typeof first.volcanoes.getSnapshot, 'function');
+  assert.notEqual(first['power-outages'], second['power-outages']);
+  assert.equal(typeof first['power-outages'].getSnapshot, 'function');
+  assert.notEqual(first.tsunami, second.tsunami);
+  assert.equal(typeof first.tsunami.getSnapshot, 'function');
+  assert.notEqual(first.airspace, second.airspace);
+  assert.equal(typeof first.airspace.getSnapshot, 'function');
+  assert.notEqual(first['flood-gauges'], second['flood-gauges']);
+  assert.equal(typeof first['flood-gauges'].getSnapshot, 'function');
   assert.equal(typeof first['air-quality'].getSnapshot, 'function');
   assert.equal(typeof first['fire-perimeters'].getSnapshot, 'function');
   assert.equal(typeof first['drone-airspace'].getSnapshot, 'function');

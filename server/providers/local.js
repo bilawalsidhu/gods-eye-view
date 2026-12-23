@@ -43,6 +43,8 @@ import { inaturalistProxy } from './inaturalist/observations.js';
 import { acartiaProxy } from './acartia.js';
 import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
+import { airspaceProxy } from './airspace.js';
+import { tsunamiProxy } from './tsunami.js';
 import { libraryProxy } from './library.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
 
@@ -108,6 +110,8 @@ function localProviderPlugins({
     newsProxy(),
     inaturalistProxy(),
     acartiaProxy(),
+    airspaceProxy(),
+    tsunamiProxy(),
     layerCountsEndpoint(countReaders),
     keySetupEndpoint(),
   ];

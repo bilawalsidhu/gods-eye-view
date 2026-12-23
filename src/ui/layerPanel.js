@@ -138,6 +138,7 @@ const PANEL_GROUPS = [
       'flights',
       'military',
       'local-adsb',
+      'airspace',
       'ais-live-vessels',
       'traffic',
       'transit',
@@ -147,7 +148,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Cameras'),
-    ids: ['cctv', 'street-level'],
+    ids: ['cctv', 'night-lights', 'street-level'],
   },
   {
     label: msg('Infrastructure'),
@@ -158,6 +159,7 @@ const PANEL_GROUPS = [
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',
+      'power-outages',
       'sea-marks',
       'ski-pistes',
     ],
@@ -167,6 +169,9 @@ const PANEL_GROUPS = [
     ids: [
       'rocket-launches',
       'earthquakes',
+      'volcanoes',
+      'tsunami',
+      'flood-gauges',
       'local-firms',
       'fire-perimeters',
       'gnss-integrity',
@@ -193,7 +198,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Tools'),
-    ids: ['directions'],
+    ids: ['alerts', 'directions'],
     containerId: 'utilities-toggles',
   },
   {

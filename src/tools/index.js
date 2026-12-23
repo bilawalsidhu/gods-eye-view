@@ -8,6 +8,7 @@ import {
   findAircraft,
   getAircraftInfo,
   getAircraftTrack,
+  getFlightRestrictions,
 } from './queries/aviation.js';
 import { getAirQuality } from './queries/airQuality.js';
 import { getWeatherMap, getWind } from './queries/atmosphere.js';
@@ -24,9 +25,18 @@ import {
 } from './queries/environment.js';
 import { getBhoteKoshiFlood } from './queries/events.js';
 import { getGnssIntegrity } from './queries/gnss.js';
-import { getActiveFires, getEarthquakes } from './queries/hazards.js';
+import {
+  getActiveFires,
+  getEarthquakes,
+  getFloodGauges,
+  getTsunamiBulletins,
+  getVolcanoes,
+} from './queries/hazards.js';
 import { getRecentImagery } from './queries/imagery.js';
-import { findInfrastructure } from './queries/infrastructure.js';
+import {
+  findInfrastructure,
+  getPowerOutages,
+} from './queries/infrastructure.js';
 import {
   findVessel,
   getVesselTrack,
@@ -104,6 +114,10 @@ export {
 /** Every query Core defines, in a stable order. */
 export const coreTools = Object.freeze([
   getEarthquakes,
+  getVolcanoes,
+  getTsunamiBulletins,
+  getFloodGauges,
+  getFlightRestrictions,
   getActiveFires,
   getRecentLaunches,
   aircraftInArea,
@@ -134,6 +148,7 @@ export const coreTools = Object.freeze([
   getRecentImagery,
   findSubmarineCables,
   findInfrastructure,
+  getPowerOutages,
   getBhoteKoshiFlood,
   getRegionalBrief,
   getCyclones,
