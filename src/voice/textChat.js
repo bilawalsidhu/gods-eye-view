@@ -11,6 +11,7 @@ import {
   isGlobeViewRefusal,
   MAX_TOOL_ROUNDS,
   responseInstructionForToolResult,
+  TOOL_ROUNDS_SPENT,
 } from './realtimeProtocol.js';
 
 const encoder = new TextEncoder();
@@ -19,6 +20,8 @@ const byteSize = (value) =>
     .length;
 const HISTORY_BYTES = 180000;
 const REQUEST_BYTES = 512 * 1024;
+// Core refuses a chat request with more messages than this.
+const REQUEST_MESSAGES = 96;
 // Results from earlier turns keep their outcome and say line, not their records.
 const COMPACT_RESULT_BYTES = 1500;
 // How a stopped reply answers its calls: the one under way may have taken
@@ -29,6 +32,8 @@ const STOPPED_RUNNING = {
   reason: 'reply-stopped-while-running',
 };
 const NOT_RUN = { ok: false, skipped: true, reason: 'reply-stopped' };
+// How the calls past the turn's call limit are answered.
+const OVER_LIMIT = { ok: false, skipped: true, reason: 'tool-limit' };
 const PARTIAL_NOTE =
   'This reply stopped before it finished; the results above are final.';
 
@@ -69,13 +74,15 @@ export function createTextChat({
   const compact = (items) =>
     items.map((item) => protocol.compactResult(item, COMPACT_RESULT_BYTES));
   // Drop whole completed user turns; never separate a function call/result pair.
+  const dropOldestTurn = (items) => {
+    const next = items.findIndex(
+      (item, index) => index > 0 && protocol.isUser(item),
+    );
+    return next < 0 ? [] : items.slice(next);
+  };
   const trim = (items, maxBytes) => {
-    while (items.length && (items.length > 64 || byteSize(items) > maxBytes)) {
-      const next = items.findIndex(
-        (item, index) => index > 0 && protocol.isUser(item),
-      );
-      items = next < 0 ? [] : items.slice(next);
-    }
+    while (items.length && (items.length > 64 || byteSize(items) > maxBytes))
+      items = dropOldestTurn(items);
     return items;
   };
   // Stop ends only the reply in progress; the conversation stays.
@@ -135,21 +142,32 @@ export function createTextChat({
     turnUsage = usage;
     // A failed turn ends only itself: history, subscriptions and the session
     // stay, so the next message continues the same conversation.
-    const fail = (detail) => {
+    // `reason` says why, in one word, for telemetry.
+    const fail = (detail, reason) => {
       if (!active || turn !== owner || signal?.aborted) return;
       if (partial?.owner === owner) partial.keep();
       turn = null;
       owner.abort();
-      emit({ type: 'state', state: 'error', detail, usage: { ...usage } });
+      emit({
+        type: 'state',
+        state: 'error',
+        detail,
+        reason,
+        usage: { ...usage },
+      });
     };
     // Each upstream request and each map action gets its own deadline, so a
     // long multi-step turn is not cut off by the time its actions took.
     let deadline;
+    // Set while a capped turn's last request is out: its deadline ends the
+    // turn at the step limit, not as a timeout.
+    let finalLimit = null;
     const arm = () => {
       clearTimeout(deadline);
       deadline = setTimeout(() => {
         recordUsage(null);
-        fail(t('Connection timed out. Try again.'));
+        if (finalLimit) fail(stepLimitDetail(), finalLimit.reason);
+        else fail(t('Connection timed out. Try again.'), 'timeout');
       }, timeoutMs);
     };
     // The latest completed turn stays verbatim; older tool results shrink.
@@ -198,72 +216,156 @@ export function createTextChat({
         ];
       },
     };
-    const encode = () =>
-      JSON.stringify(protocol.request([...past, ...contents]));
+    // The last request of a capped turn asks for an answer with no tools.
+    const encode = (final = false) =>
+      JSON.stringify(
+        final
+          ? {
+              ...protocol.request([
+                ...past,
+                ...contents,
+                protocol.user(TOOL_ROUNDS_SPENT),
+              ]),
+              final: true,
+            }
+          : protocol.request([...past, ...contents]),
+      );
     let blocked = false;
     let resetFailed = false;
     let totalCalls = 0;
     let applied = 0;
     let answer = '';
-    const tooManySteps = (message) =>
-      Object.assign(new Error(message), { tooManySteps: true });
+    const tooManySteps = (message, reason) =>
+      Object.assign(new Error(message), { tooManySteps: true, reason });
+    const stepLimitDetail = () =>
+      applied
+        ? t(
+            'That request needed too many steps. Changes already made to the map stay in place.',
+          )
+        : t('That request needed too many steps. Try a simpler request.');
+    const encodeWithin = (final) => {
+      // Drop old turns until the turn and its last instruction fit.
+      while (
+        past.length &&
+        past.length + contents.length + (final ? 1 : 0) > REQUEST_MESSAGES
+      )
+        past = dropOldestTurn(past);
+      let body = encode(final);
+      if (byteSize(body) > REQUEST_BYTES) {
+        // Shorten earlier results, then drop old turns, before giving up.
+        contents = [contents[0], ...compact(contents.slice(1))];
+        past = trim(compact(past), REQUEST_BYTES - byteSize(contents) - 1024);
+        body = encode(final);
+        if (byteSize(body) > REQUEST_BYTES)
+          throw tooManySteps('Request limit', 'request_limit');
+      }
+      return body;
+    };
+    // One upstream request; callers check current() before using its data.
+    const send = async (body) => {
+      arm();
+      requestPending = true;
+      const acquisition = Promise.resolve(
+        fetchImpl(chatEndpoint || protocol.endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          signal: owner.signal,
+          redirect: 'error',
+          cache: 'no-store',
+        }),
+      );
+      void acquisition.then(
+        (response) => {
+          if (!current()) void response.body?.cancel().catch(() => {});
+        },
+        () => {},
+      );
+      const response = await waitForSignal(acquisition, owner.signal);
+      if (!current()) {
+        void response.body?.cancel().catch(() => {});
+        return undefined;
+      }
+      let data;
+      try {
+        data = await readResponseJsonCapped(response, 512 * 1024, owner.signal);
+      } catch (error) {
+        // A failed reply may carry no JSON; its status still explains it.
+        if (response.ok || owner.signal.aborted) throw error;
+      }
+      recordUsage(data?.usage);
+      if (!response.ok)
+        throw Object.assign(new Error('Request failed'), {
+          status: response.status,
+          code: typeof data?.code === 'string' ? data.code : undefined,
+          upstreamReason:
+            typeof data?.error === 'string' ? data.error : undefined,
+          retryAfter: Number(response.headers?.get?.('retry-after')) || 0,
+        });
+      return data;
+    };
+    const showAnswer = (textPart) => {
+      answer += textPart ? (answer ? '\n\n' : '') + textPart : '';
+      if (textPart)
+        emit({
+          type: 'transcript',
+          role: 'assistant',
+          text: answer,
+          final: true,
+          responseId: id,
+        });
+    };
+    const complete = () => {
+      history = [...past, ...contents];
+      turn = null;
+      state('listening');
+      if (
+        active &&
+        !turn &&
+        id === `${provider}-chat-${sequence}` &&
+        !signal?.aborted
+      )
+        emit({
+          type: 'completion',
+          status: 'completed',
+          responseId: id,
+          spoken: false,
+          usage: { ...usage },
+        });
+    };
+    // At the call or round limit the turn ends as voice does: one request
+    // with tools off answers from what was done. True once it has answered.
+    const finalReply = async (limit) => {
+      let data;
+      try {
+        const body = encodeWithin(true);
+        finalLimit = limit;
+        data = await send(body);
+      } catch {
+        return false;
+      }
+      if (!current()) return false;
+      let reply;
+      try {
+        reply = protocol.decode(data);
+      } catch {
+        return false;
+      }
+      if (reply.calls.length || !reply.text?.trim() || !reply.finished)
+        return false;
+      contents.push(reply.content);
+      showAnswer(reply.text);
+      if (current()) complete();
+      return true;
+    };
+    let limit = null;
     try {
       emit({ type: 'transcript', role: 'user', text, final: true });
       if (!current()) return;
       state('executing');
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (!current()) return;
-        let body = encode();
-        if (byteSize(body) > REQUEST_BYTES) {
-          // Shorten earlier results, then drop old turns, before giving up.
-          contents = [contents[0], ...compact(contents.slice(1))];
-          past = trim(compact(past), REQUEST_BYTES - byteSize(contents) - 1024);
-          body = encode();
-          if (byteSize(body) > REQUEST_BYTES)
-            throw tooManySteps('Request limit');
-        }
-        arm();
-        requestPending = true;
-        const acquisition = Promise.resolve(
-          fetchImpl(chatEndpoint || protocol.endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-            signal: owner.signal,
-            redirect: 'error',
-            cache: 'no-store',
-          }),
-        );
-        void acquisition.then(
-          (response) => {
-            if (!current()) void response.body?.cancel().catch(() => {});
-          },
-          () => {},
-        );
-        const response = await waitForSignal(acquisition, owner.signal);
-        if (!current()) {
-          void response.body?.cancel().catch(() => {});
-          return;
-        }
-        let data;
-        try {
-          data = await readResponseJsonCapped(
-            response,
-            512 * 1024,
-            owner.signal,
-          );
-        } catch (error) {
-          // A failed reply may carry no JSON; its status still explains it.
-          if (response.ok || owner.signal.aborted) throw error;
-        }
-        recordUsage(data?.usage);
-        if (!response.ok)
-          throw Object.assign(new Error('Request failed'), {
-            status: response.status,
-            code: typeof data?.code === 'string' ? data.code : undefined,
-            reason: typeof data?.error === 'string' ? data.error : undefined,
-            retryAfter: Number(response.headers?.get?.('retry-after')) || 0,
-          });
+        const data = await send(encodeWithin(false));
         if (!current()) return;
         const {
           content,
@@ -272,41 +374,28 @@ export function createTextChat({
           finished,
         } = protocol.decode(data);
         contents.push(content);
-        answer += textPart ? (answer ? '\n\n' : '') + textPart : '';
-        if (textPart)
-          emit({
-            type: 'transcript',
-            role: 'assistant',
-            text: answer,
-            final: true,
-            responseId: id,
-          });
+        showAnswer(textPart);
         if (!current()) return;
         if (!calls.length) {
           if (!finished)
             throw Object.assign(new Error('Incomplete response'), {
               incomplete: true,
             });
-          history = [...past, ...contents];
-          turn = null;
-          state('listening');
-          if (
-            active &&
-            !turn &&
-            id === `${provider}-chat-${sequence}` &&
-            !signal?.aborted
-          )
-            emit({
-              type: 'completion',
-              status: 'completed',
-              responseId: id,
-              spoken: false,
-              usage: { ...usage },
-            });
+          complete();
           return;
         }
         totalCalls += calls.length;
-        if (totalCalls > 16) throw tooManySteps('Tool limit');
+        if (totalCalls > 16) {
+          // None of this round runs; each call still gets its result.
+          contents.push(
+            ...protocol.results(
+              calls.map((call) => ({ call, result: OVER_LIMIT })),
+            ),
+          );
+          settled = contents.length;
+          limit = tooManySteps('Tool limit', 'tool_limit');
+          break;
+        }
         const pairs = [];
         openRound = { calls, pairs };
         const invalid = new Map(
@@ -425,9 +514,19 @@ export function createTextChat({
         settled = contents.length;
         openRound = null;
       }
-      throw tooManySteps('Round limit');
+      limit ??= tooManySteps('Round limit', 'round_limit');
+      if (await finalReply(limit)) return;
+      if (!current()) return;
+      throw limit;
     } catch (error) {
       recordUsage(null);
+      const reason = error?.tooManySteps
+        ? error.reason
+        : error?.incomplete
+          ? 'incomplete'
+          : error?.status === 504 || owner.signal.aborted
+            ? 'timeout'
+            : 'error';
       fail(
         error?.code === 'API_KEY_MISSING'
           ? t('Needs {envVars} — add it in Provider Settings', {
@@ -452,9 +551,9 @@ export function createTextChat({
                   : error?.status === 429 &&
                       error.code &&
                       error.code !== 'RATE_LIMITED' &&
-                      error.reason
+                      error.upstreamReason
                     ? // A refusal the chat server names itself, in its own words.
-                      error.reason
+                      error.upstreamReason
                     : error?.code === 'RATE_LIMITED' || error?.status === 429
                       ? t('Too many chat requests. Try again in {seconds} s.', {
                           seconds: Math.min(error.retryAfter || 60, 3600),
@@ -464,14 +563,9 @@ export function createTextChat({
                         : error?.incomplete
                           ? t('Reply interrupted. You can try again.')
                           : error?.tooManySteps
-                            ? applied
-                              ? t(
-                                  'That request needed too many steps. Changes already made to the map stay in place.',
-                                )
-                              : t(
-                                  'That request needed too many steps. Try a simpler request.',
-                                )
+                            ? stepLimitDetail()
                             : t('Could not connect. Try again.'),
+        reason,
       );
     } finally {
       recordUsage(null);

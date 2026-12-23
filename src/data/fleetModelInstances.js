@@ -23,7 +23,8 @@ import {
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import {
-  horizonFrom,
+  Horizon,
+  horizonInto,
   liftedForHorizon,
   liftedForHorizonInto,
 } from '../geo/horizon.js';
@@ -605,6 +606,8 @@ export function createFleetModelLayer({
   }
 
   const horizonScratch = vec();
+  // The frame's horizon test, made again from each frame's eye.
+  const frameHorizon = new Horizon();
 
   return {
     /** Ids whose model admission is current. */
@@ -655,7 +658,7 @@ export function createFleetModelLayer({
       // sea-level and coastal models in negative-geoid regions (e.g. US East
       // Coast / Atlantic, geoid ≈ -28 m) match GPU icon horizon culling and
       // never drop back to 2D during low-altitude close-up orbits.
-      const horizon = horizonFrom(liftedForHorizon(eye.position));
+      const horizon = horizonInto(frameHorizon, liftedForHorizon(eye.position));
       const surface = seaSurface?.() ?? null;
       const writes = [];
       let drawn = false;

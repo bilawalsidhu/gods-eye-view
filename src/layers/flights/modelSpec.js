@@ -265,6 +265,7 @@ function ownViews(key, { id, sheet, subject } = {}, icon, { colour, lengthM }) {
     id,
     sheet: Object.freeze({
       image: sheet.image,
+      ...(sheet.halfImage !== undefined ? { halfImage: sheet.halfImage } : {}),
       cellPx: sheet.cellPx,
       columns: sheet.columns,
       rows: sheet.rows,

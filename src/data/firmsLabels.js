@@ -11,7 +11,10 @@ export const FIRMS_AMBIENT_COHORT_LIMIT = 18;
 export const FIRMS_OVERLAY_SOURCE_ID = 'firms';
 
 export function isFireDetectionKey(key) {
-  return key.startsWith('firms:') || key.startsWith('conae-goes:');
+  return (
+    typeof key === 'string' &&
+    (key.startsWith('firms:') || key.startsWith('conae-goes:'))
+  );
 }
 
 /** Refetch-stable identity for one FIRMS detection, including its source feed. */
@@ -56,12 +59,31 @@ export function accentForSeverity(stopName) {
  * @returns {string}
  */
 export function formatFrpMw(frp) {
-  const digits = Number(Number(frp).toFixed(1)) >= 10 ? 0 : 1;
-  return Number(frp).toFixed(digits);
+  const value = Number(frp);
+  // At 10 or more one decimal rounds to 10 or more, and below 9.9 to less:
+  // only between is it worked out from the rounded text.
+  const digits =
+    value >= 10 ? 0 : value < 9.9 ? 1 : Number(value.toFixed(1)) >= 10 ? 0 : 1;
+  return value.toFixed(digits);
 }
+
+/** Short names by raw satellite code, worked out once each (a feed has few). */
+const shortNames = new Map();
 
 /** Raw FIRMS satellite code → short display name (N = Suomi NPP). */
 export function satelliteShortName(satellite) {
+  if (typeof satellite === 'string') {
+    let name = shortNames.get(satellite);
+    if (name === undefined) {
+      name = shortName(satellite);
+      if (shortNames.size < 64) shortNames.set(satellite, name);
+    }
+    return name;
+  }
+  return shortName(satellite);
+}
+
+function shortName(satellite) {
   const s = String(satellite || '')
     .trim()
     .toUpperCase();

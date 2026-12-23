@@ -72,6 +72,9 @@ export class VoiceCardControls {
     )
       this.announcementRevision++;
     this.state = next;
+    // A typed command only restarts the answer's results: nothing shows, so
+    // the card keeps its render and its idle deadline.
+    if (event.type === 'user-input') return;
     this.render();
     if (this.state.visible) this.scheduleIdle();
     else this.cancelIdle();

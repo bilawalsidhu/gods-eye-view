@@ -2,13 +2,16 @@
 import {
   GeoImportError,
   MAX_IMPORTED_FILES,
+  bundleShapefileFiles,
   loadGeoFile,
+  shapefilePartsFile,
 } from '../data/geoFileImport.js';
 import {
   importedDrawingPoints,
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
+import { fieldCount, fileLines } from '../data/geoImportShared.js';
 import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
 import { flyToFootprint } from './flyToDataSource.js';
@@ -36,6 +39,11 @@ function geometryPoints(geometry) {
 /** Fly to the whole footprint of one imported file's drawing. */
 const flyToDrawing = (viewer, drawing, options) =>
   flyToFootprint(viewer, importedDrawingPoints(drawing), options);
+
+// TOOLS, the panel the Import control and its over-limit card are in.
+const TOOLS_PANEL_ID = 'utilities-panel';
+// `askFit`'s answer when the card cannot show.
+const UNSHOWN = Symbol('unshown');
 
 // One color per file, in import order, from the whiteboard palette.
 const COLORS = ['#39d0ff', '#ffb547', '#5dff9f', '#ff6b6b', '#8be9ff'];
@@ -89,6 +97,8 @@ export function initGeoFileImport({
   let dragDepth = 0;
   let cameraIntent = 0;
   let hint = '';
+  // A file over the limits waiting for the person's choice (`askFit`).
+  let asking = null;
   const lifetime = new AbortController();
   let removeMapSource;
 
@@ -105,6 +115,10 @@ export function initGeoFileImport({
   let groundTimer,
     groundQueued = false,
     groundAgain = false;
+  // The queued refresh, started once: in its turn of the queue, or as soon
+  // as a file ahead of it waits for the person's choice (`askFit`).
+  let groundWaiting = false,
+    groundRun = null;
   const groundRemovers = [];
   const scheduleGround = () => {
     if (destroyed || !imports.length) return;
@@ -115,32 +129,40 @@ export function initGeoFileImport({
     clearTimeout(groundTimer);
     groundTimer = setTimeout(() => {
       groundQueued = true;
-      queue = queue
-        .catch(() => {})
-        .then(async () => {
-          try {
-            for (const item of imports) {
-              if (destroyed) return;
-              if (item.visible) await item.refreshGround?.(lifetime.signal);
-            }
-            render();
-          } catch {
-            if (!destroyed)
-              setHint(
-                t(
-                  'Ground heights could not be refreshed. Try the file again when the map has loaded.',
-                ),
-              );
-          } finally {
-            groundQueued = false;
-            if (groundAgain) {
-              groundAgain = false;
-              scheduleGround();
-            }
-          }
-        });
+      groundWaiting = true;
+      queue = queue.catch(() => {}).then(startGround);
+      // Nothing is read while a file waits for its choice: refresh now.
+      if (asking) startGround();
     }, 200);
   };
+  const startGround = () => {
+    if (!groundWaiting) return groundRun;
+    groundWaiting = false;
+    groundRun = refreshGround().finally(() => (groundRun = null));
+    return groundRun;
+  };
+  async function refreshGround() {
+    try {
+      for (const item of imports) {
+        if (destroyed) return;
+        if (item.visible) await item.refreshGround?.(lifetime.signal);
+      }
+      render();
+    } catch {
+      if (!destroyed)
+        setHint(
+          t(
+            'Ground heights could not be refreshed. Try the file again when the map has loaded.',
+          ),
+        );
+    } finally {
+      groundQueued = false;
+      if (groundAgain) {
+        groundAgain = false;
+        scheduleGround();
+      }
+    }
+  }
   removeMapSource = subscribeMapSource?.(scheduleGround);
   const camera = findCamera(viewer);
   if (camera) groundRemovers.push(camera.on('moveEnd', scheduleGround));
@@ -159,7 +181,9 @@ export function initGeoFileImport({
 
   /**
    * One file's features as areas: `import:<file>:<index>` ids, the file they
-   * came from, and their name as their only property. Kept per drawing.
+   * came from, their name as their only property, and their own fields from
+   * the file (`[name, value]` pairs, or null) with how many it has, kept or
+   * not (`fieldCount`). Kept per drawing.
    */
   function featuresOf(item) {
     if (!item?.drawing?.features) return [];
@@ -173,6 +197,8 @@ export function initGeoFileImport({
           geometry: feature.geometry,
           source: { importId: item.id, name: item.name },
           properties: feature.name ? { name: feature.name } : {},
+          fields: item.fields?.[feature.index] ?? null,
+          fieldCount: fieldCount(item.fields?.[feature.index]),
         }),
       ),
     );
@@ -182,6 +208,9 @@ export function initGeoFileImport({
   /** Publish the file list and hint; the view renders them. */
   function present() {
     return publish({
+      // A file over the limits: its counts and the fits it offers, until the
+      // person picks one (`fitGeoImport`).
+      overLimit: asking?.overLimit ?? null,
       // The files with their features, for the Areas tab. The feature lists
       // stay raw: a file may hold twenty thousand.
       files: imports.map((item) => {
@@ -191,8 +220,13 @@ export function initGeoFileImport({
           name: item.name,
           color: item.color,
           visible: Boolean(item.visible),
+          convertedFrom: item.convertedFrom,
           count: list.length,
           features: markRaw([...list]),
+          // The fields shown under each of its areas' names.
+          lines: [...item.lines],
+          ...(item.fit ? { fit: item.fit } : {}),
+          ...(item.simplified ? { simplified: item.simplified } : {}),
         };
       }),
       rows: imports.map((item) => ({
@@ -245,6 +279,15 @@ export function initGeoFileImport({
     if (item.visible) scheduleGround();
     present();
     render();
+    return true;
+  }
+
+  /** Choose the fields shown under the names of one file's areas. */
+  function setLines(id, names) {
+    const item = find(id);
+    if (!item) return false;
+    item.lines = fileLines(names);
+    present();
     return true;
   }
 
@@ -309,18 +352,25 @@ export function initGeoFileImport({
   }
 
   /**
-   * Import files, one after another. Returns one outcome per file.
+   * Import files, one after another. Returns one outcome per file, counting
+   * a Shapefile's parts chosen together as one.
    * @param {Iterable<File>} files
-   * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
-   *   [options] `restore[i]` gives `files[i]` back the id, color and shown
-   *   state it had before a reload, without flying the camera. An id already
-   *   in use is ignored and the file takes a fresh one.
+   * @param {{restore?: Array<{id: string, color: string, visible: boolean,
+   *   lines?: string[], fit?: object}>}} [options] `restore[i]` gives
+   *   `files[i]` back the id, color, shown state, chosen lines and fit to the
+   *   limits it had before a reload, without flying the camera or asking
+   *   again. An id already in use is ignored and the file takes a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
-   *   removed?: number, error?: string}>>}
+   *   removed?: number, error?: string, cancelled?: boolean}>>} `cancelled`:
+   *   a file over the limits the person chose not to load.
    */
   function importFiles(files, { restore } = {}) {
-    const list = [...(files || [])];
+    // A Shapefile's .shp, .dbf and .prj chosen together import as one file.
+    const list = bundleShapefileFiles([...(files || [])]);
     if (destroyed || !list.length) return Promise.resolve([]);
+    // These wait behind a file's over-limit card: show it again (the person
+    // may have closed TOOLS), or refuse that file when it cannot show.
+    if (asking && !revealChoice()) answer(UNSHOWN);
     // Capture the user's intent when the files are chosen, including time
     // spent waiting for an earlier batch. Later navigation must still win.
     const generation = beginAutoFly();
@@ -335,7 +385,7 @@ export function initGeoFileImport({
   async function importBatch(list, generation, intent, restore) {
     const outcomes = [];
     if (destroyed || !list.length) return outcomes;
-    for (const [position, file] of list.entries()) {
+    for (let [position, file] of list.entries()) {
       if (destroyed) break;
       const saved = Array.isArray(restore) ? restore[position] : null;
       const fileName = String(file?.name || 'file');
@@ -355,8 +405,32 @@ export function initGeoFileImport({
           ? saved.color
           : COLORS[colorAt % COLORS.length];
       let loaded;
+      let fit = saved?.fit ?? null;
       try {
-        loaded = await load(file, { viewer, color, signal: lifetime.signal });
+        // Parts picked together become one zipped file: what is kept for a
+        // reload is then that file's bytes, like any other import's.
+        if (file?.shapefileParts) file = await shapefilePartsFile(file);
+        for (;;) {
+          try {
+            loaded = await load(file, {
+              viewer,
+              color,
+              signal: lifetime.signal,
+              ...(fit ? { fit } : {}),
+            });
+            break;
+          } catch (error) {
+            // Over the limits: the person picks a fit, and it is read again.
+            if (fit || destroyed || !error?.overLimit) throw error;
+            fit = await askFit(error.overLimit);
+            // A ground refresh begun while it asked ends before any read.
+            await groundRun;
+            // A card that cannot show refuses the file with the reason.
+            if (fit === UNSHOWN) throw error;
+            if (!fit) break;
+            setHint(t('Reading {name}…', { name: fileName }));
+          }
+        }
       } catch (error) {
         outcomes.push({
           name: fileName,
@@ -371,6 +445,11 @@ export function initGeoFileImport({
                   )
               : t('That file could not be read.'),
         });
+        continue;
+      }
+      if (!loaded) {
+        if (destroyed) break;
+        outcomes.push({ name: fileName, ok: false, cancelled: true });
         continue;
       }
       if (destroyed) {
@@ -407,14 +486,19 @@ export function initGeoFileImport({
         source: file,
         name: loaded.name || fileName,
         format: loaded.format,
+        convertedFrom: loaded.convertedFrom || null,
         ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
         entityCount: loaded.entityCount,
+        fields: Array.isArray(loaded.fields) ? loaded.fields : null,
+        lines: fileLines(saved?.lines),
         removed: loaded.removed || 0,
         color,
         visible: saved ? saved.visible !== false : true,
         drawing: loaded.drawing,
         revoke: loaded.revoke,
         refreshGround: loaded.refreshGround,
+        fit: loaded.fit ?? null,
+        simplified: loaded.simplified,
       };
       imports.push(item);
       if (!item.visible) showImportedDrawing(item.drawing, false);
@@ -425,6 +509,7 @@ export function initGeoFileImport({
         ok: true,
         id: item.id,
         removed: item.removed,
+        convertedFrom: item.convertedFrom,
       });
       // Fly to the first file of a batch that lands, so a drop shows its
       // result, unless something else took the camera meanwhile.
@@ -438,6 +523,51 @@ export function initGeoFileImport({
     }
     if (!destroyed) setHint(summarize(outcomes));
     return outcomes;
+  }
+
+  /**
+   * Show a file's over-limit card and wait for the person's choice: the fit
+   * to load it with, null for Cancel (and when the import is destroyed), or
+   * UNSHOWN when the card cannot show.
+   */
+  function askFit(overLimit) {
+    if (!revealChoice()) return Promise.resolve(UNSHOWN);
+    return new Promise((resolve) => {
+      asking = { overLimit, resolve };
+      setHint('');
+      startGround();
+    });
+  }
+  /**
+   * Open TOOLS (on a phone, its sheet), where the card shows under Import,
+   * as the shell opens a panel for a feature. False when Import still has
+   * no box on the page (TOOLS hidden in Cockpit or a clean view).
+   */
+  function revealChoice() {
+    navigation?.setPanelCollapsed?.(TOOLS_PANEL_ID, false, { explicit: true });
+    navigation?.revealPanel?.(TOOLS_PANEL_ID);
+    const button = doc.getElementById('geo-import-button');
+    return !button?.getClientRects || button.getClientRects().length > 0;
+  }
+  /** End the wait for a choice with `fit`, taking the card away. */
+  function answer(fit) {
+    const { resolve } = asking;
+    asking = null;
+    present();
+    resolve(fit);
+  }
+  /** The card's buttons: 'simplify', 'first' or 'cancel'. */
+  function chooseFit(choice) {
+    if (!asking) return false;
+    const { overLimit } = asking;
+    let fit = null;
+    if (choice === 'simplify' && overLimit.simplify)
+      fit = { simplify: overLimit.simplify.tolerance };
+    else if (choice === 'first' && overLimit.first > 0)
+      fit = { first: overLimit.first };
+    else if (choice !== 'cancel') return false;
+    answer(fit);
+    return true;
   }
 
   // ---- controls ----------------------------------------------------------
@@ -470,6 +600,8 @@ export function initGeoFileImport({
     removeGeoImport: remove,
     flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
     highlightGeoImportFeature: highlightFeature,
+    setGeoImportLines: setLines,
+    fitGeoImport: chooseFit,
   });
 
   // ---- drop onto the globe ----------------------------------------------
@@ -520,15 +652,20 @@ export function initGeoFileImport({
     /** The `File` the person gave for an imported file, or null. */
     fileBytes: (id) => find(id)?.source ?? null,
     list: () =>
-      imports.map(({ id, name, format, entityCount, removed, visible }) => ({
-        id,
-        name,
-        format,
-        entityCount,
-        removed,
-        visible,
-      })),
+      imports.map(
+        ({ id, name, format, entityCount, removed, visible, lines, fit }) => ({
+          id,
+          name,
+          format,
+          entityCount,
+          removed,
+          visible,
+          lines: [...lines],
+          ...(fit ? { fit } : {}),
+        }),
+      ),
     setVisible,
+    setLines,
     flyTo,
     remove,
     /** One file's features as areas (see `featuresOf`); empty when gone. */
@@ -577,6 +714,8 @@ export function initGeoFileImport({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      asking?.resolve(null);
+      asking = null;
       disconnect();
       highlight.destroy();
       lifetime.abort();
@@ -600,15 +739,32 @@ export function initGeoFileImport({
 }
 
 /**
- * One line for the hint after an import batch.
- * @param {Array<{name: string, ok: boolean, error?: string, removed?: number}>} outcomes
+ * One line for the hint after an import batch. The first file converted
+ * from a projected system is named with that system.
+ * @param {Array<{name: string, ok: boolean, error?: string, removed?: number,
+ *   cancelled?: boolean, convertedFrom?: string|null}>} outcomes
  * @returns {string}
  */
 export function summarize(outcomes) {
-  const failed = outcomes.filter((o) => !o.ok);
-  const added = outcomes.length - failed.length;
+  // A file the person chose not to load (Cancel on its card) says nothing.
+  const failed = outcomes.filter((o) => !o.ok && !o.cancelled);
+  const added = outcomes.filter((o) => o.ok).length;
+  const converted = outcomes.find((o) => o.ok && o.convertedFrom);
   const parts = [];
-  if (added)
+  if (added && converted)
+    parts.push(
+      tn(
+        added,
+        'Added {count} file · {name} converted from {system}.',
+        'Added {count} files · {name} converted from {system}.',
+        {
+          count: formatNumber(added),
+          name: converted.name,
+          system: converted.convertedFrom,
+        },
+      ),
+    );
+  else if (added)
     parts.push(
       tn(added, 'Added {count} file.', 'Added {count} files.', {
         count: formatNumber(added),
