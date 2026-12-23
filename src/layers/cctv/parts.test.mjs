@@ -76,4 +76,11 @@ test('an unknown part name or a part that is not a function is refused', () => {
     () => createCctvLayer({ services, source, parts: { catalog: {} } }),
     { name: 'TypeError', message: /catalog must be a function/ },
   );
+  // Only the replacements' own names count: an inherited one is not a part.
+  const layer = createCctvLayer({
+    services,
+    source,
+    parts: Object.create({ catalog: 42 }),
+  });
+  assert.equal(typeof layer.getStats, 'function');
 });

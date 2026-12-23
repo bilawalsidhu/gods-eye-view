@@ -78,9 +78,12 @@ export function createCctvLayer({
   }
   // A part the caller replaces is built by its factory, on the same context
   // and in the same order; it may call Core's factory and change what it returns.
-  const build = (name) =>
-    (replacements[name] ?? CCTV_PART_FACTORIES[name])(context);
-  const state = (replacements.state ?? createState)({ services });
+  const factoryOf = (name) =>
+    Object.hasOwn(replacements, name)
+      ? replacements[name]
+      : CCTV_PART_FACTORIES[name];
+  const build = (name) => factoryOf(name)(context);
+  const state = factoryOf('state')({ services });
   const parts = {};
   const context = { state, services, parts, source, presentation };
   parts.drawSets = build('drawSets');

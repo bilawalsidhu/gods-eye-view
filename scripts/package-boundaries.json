@@ -11158,6 +11158,7 @@
       "./layers/cctv/selection",
       "./layers/cctv/source-policy",
       "./layers/cctv/state",
+      "./layers/cctv/testing",
       "./layers/cctv/video-playback",
       "./app/layers/cctv"
     ],
