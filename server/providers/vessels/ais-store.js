@@ -438,19 +438,23 @@ export function aisStreamVesselCount() {
  * first, up to a tenth of the request; then every vessel; then the rest of
  * those, then aids to navigation, stations and platforms. A capped request
  * keeps a distress signal and never gives up a ship for a buoy.
- * @returns {{rows: Array<object>, truncated: boolean}} `truncated`: the cap
- *   left out unexpired rows.
+ * @returns {{rows: Array<object>, truncated: boolean, worldwideVesselCount: ?number,
+ *   worldwideVesselCountAt: ?string}}
+ *   The worldwide ship total is unknown if any fresh ship was heard regionally.
  */
 export function aisStreamRows(maxRows) {
   const cutoff = aisExpiryCutoffMs();
   const safety = [];
   const vessels = [];
   const fixed = [];
+  let allShipsWorldwide = true;
   for (const row of _aisStreamVessels.values()) {
     if (row._updatedAt < cutoff) continue;
     const kind = row._kind;
-    if (kind === null) vessels.push(row);
-    else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
+    if (kind === null) {
+      vessels.push(row);
+      allShipsWorldwide &&= row._worldwide;
+    } else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
     else fixed.push(row);
   }
   const newestFirst = (a, b) => b._updatedAt - a._updatedAt;
@@ -468,7 +472,15 @@ export function aisStreamRows(maxRows) {
     .concat(vessels, safety, fixed)
     .slice(0, maxRows)
     .map(({ _updatedAt, _worldwide, _kind, ...row }) => row);
-  return { rows, truncated };
+  const worldwideVesselCount =
+    allShipsWorldwide && vessels.length ? vessels.length : null;
+  return {
+    rows,
+    truncated,
+    worldwideVesselCount,
+    worldwideVesselCountAt:
+      truncated && worldwideVesselCount ? newestAisPositionAt(vessels) : null,
+  };
 }
 
 /**

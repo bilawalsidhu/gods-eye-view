@@ -1289,6 +1289,8 @@ function fakeLayer(layer, seen, world) {
       return result;
     },
   };
+  // A scene may switch it off (its `_record`, as a data manager's).
+  layer._adapter = adapter;
   if (layer.port) portAdapter(adapter, layer, seen, world, byId, isFlights);
   if (byId) {
     adapter.getDetectableObjectById = (sourceId, pass) => {
@@ -3322,6 +3324,40 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * Aircraft handing a source (by id, culled past the horizon) on fast arcs
+   * across the limb, seen from a country height pitched toward it while
+   * the camera turns: every glyph is drawn, so paints between solves read
+   * the last collection again (positions made current, no collection),
+   * and the limb crosses contacts on those paints as the camera moves. Each such paint tests
+   * them against the horizon afresh: one the collection found on this side
+   * in an earlier paint is not taken as on it now.
+   */
+  portLimbReuse: {
+    camera: { lon: 0, lat: 0, height: 2_000_000, pitch: -0.6 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 40,
+    dtMs: 50,
+    build(random) {
+      const flights = portContacts(
+        random,
+        160,
+        'plr',
+        () => [-25 + random() * 50, 28 + random() * 24, 10_000],
+        (obj, i, r) => portArc(obj, 6_000 + r() * 6_000, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      return [{ id: 'flights', port: true, objects: flights }];
+    },
+    step(f, world) {
+      // The camera moves south, away from them, its limb with it.
+      world.aim({ lon: 0, lat: -f * 0.3, height: 2_000_000, pitch: -0.6 });
+    },
+    expect: { sourceFrames: 40, limbReuseFrames: 20 },
+  },
+
+  /**
    * Vessels handing a source (by id) close in, where their hulls reach
    * their true size: turned by their own heading once a hull's true size
    * on screen reaches its symbol, and as a model always for those a model
@@ -3453,6 +3489,144 @@ export const SCENES = Object.freeze({
       if (f === 30) world.moveEnd.raise();
     },
     expect: { sourceFrames: 44, satOnscreenFrames: 40 },
+  },
+
+  /**
+   * Satellites handing a source passing over aircraft callouts, the camera
+   * still, so most paints fall between solves: where a satellite crosses a
+   * painted aircraft callout the callout is cut open around it (the
+   * fly-over aperture). Many satellites over the view, many more on the
+   * far side of the globe (on the screen, past the limb), one tracked,
+   * some drawn only at level of detail, some hidden by the view for a
+   * while, and the satellites isolated by the spotlight for a while.
+   */
+  portFlyOver: {
+    camera: { lon: -100, lat: 40, height: 3_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 25,
+    build(random) {
+      const flights = portContacts(
+        random,
+        160,
+        'pa',
+        () => [-118 + random() * 36, 31 + random() * 18, 10_000],
+        (obj, i, r) => portArc(obj, 200 + r() * 300, r() * 360, 0),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      const satellites = portContacts(
+        random,
+        1_400,
+        'po',
+        (i) =>
+          i < 700
+            ? [
+                -122 + random() * 44,
+                28 + random() * 24,
+                500_000 + random() * 1_000_000,
+              ]
+            : [
+                -180 + random() * 360,
+                -80 + random() * 160,
+                400_000 + random() * 1_600_000,
+              ],
+        (obj, i, r) => portLerp(obj, 0.3 + r() * 0.6, (r() - 0.5) * 0.6, 1_000),
+        { type: 'SAT' },
+      );
+      Object.assign(satellites[0], { skipLabel: true, tracked: true });
+      for (const [i, sat] of satellites.entries()) {
+        if (i % 9 === 4) sat.pipLod = true;
+        if (i % 31 === 7) sat.salience = 2;
+      }
+      return [
+        { id: 'flights', port: true, objects: flights },
+        { id: 'satellites', port: true, objects: satellites },
+      ];
+    },
+    step(f, world) {
+      const satellites = world.layers[1].objects;
+      for (const [i, sat] of satellites.entries())
+        sat._hiddenByView = i % 23 === 5 && f >= 6 && f < 30;
+      const spot = world.core.spotlight;
+      if (f === 16)
+        spot.setSpotlight({
+          mode: 'isolate',
+          layers: ['satellites'],
+          predicate: (_layerId, record) =>
+            String(record?.sourceId ?? '').endsWith('3'),
+        });
+      if (f === 34) spot.clearSpotlight();
+    },
+    expect: { sourceFrames: 48, flyOverFrames: 24 },
+  },
+
+  /**
+   * `portFlyOver` with a layer after the satellites handing markers with
+   * no id (each named by its row's index), over the aircraft: between
+   * solves each keeps its box and label only at the index the solve gave
+   * it.
+   */
+  portFlyOverIdless: {
+    camera: { lon: -100, lat: 40, height: 3_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 25,
+    build(random) {
+      // The satellites only: a solve collects the aircraft otherwise than a
+      // paint between solves does, the markers then at other indexes.
+      const [flights, satellites] = SCENES.portFlyOver.build(random);
+      const markers = geoContacts(random, 60, 'mk', () => [
+        -116 + random() * 32,
+        32 + random() * 16,
+        10_000,
+      ]);
+      for (const obj of markers) {
+        delete obj.sourceId;
+        delete obj.id;
+      }
+      return [
+        { ...flights, objects: [] },
+        satellites,
+        { id: 'markers', objects: markers },
+      ];
+    },
+    step(f, world) {
+      SCENES.portFlyOver.step(f, world);
+    },
+    expect: { sourceFrames: 48, flyOverFrames: 24 },
+  },
+
+  /**
+   * `portFlyOver` with a layer after the satellites handing satellites of
+   * its own over the aircraft: between solves the fly-over aperture is cut
+   * around both layers' satellites, in the layers' order.
+   */
+  portFlyOverSatAfter: {
+    camera: { lon: -100, lat: 40, height: 3_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 48,
+    dtMs: 25,
+    build(random) {
+      const layers = SCENES.portFlyOver.build(random);
+      const stations = geoContacts(
+        random,
+        80,
+        'st',
+        () => [-118 + random() * 36, 31 + random() * 18, 600_000],
+        { type: 'SAT' },
+      );
+      return [...layers, { id: 'stations', objects: stations }];
+    },
+    step(f, world) {
+      SCENES.portFlyOver.step(f, world);
+    },
+    expect: { sourceFrames: 48, flyOverFrames: 24 },
   },
 
   /**
@@ -3767,7 +3941,7 @@ function installProbeLane(core, env) {
  * drawn (`allGlyphs`, as detection decides it); bracket groups; id and
  * tracked lookups; chrome, annotation and card obstacles; card paint rects.
  */
-function frameCoverage(core, world, diag, seen, overlay) {
+function frameCoverage(core, world, diag, seen, overlay, draw) {
   const cam = world.viewer.camera;
   const vp = Cesium.Matrix4.multiply(
     cam.frustum.projectionMatrix,
@@ -3830,6 +4004,12 @@ function frameCoverage(core, world, diag, seen, overlay) {
       (overlay?.probe?.annotations?.length ?? 0),
     dodges: dodgeCount(diag, overlay),
     cards: Object.values(overlay?.cards ?? {}).filter(Boolean).length,
+    // Callouts cut open around satellites crossing them on a paint between
+    // solves: the fly-over aperture's punches, each a radial gradient from
+    // opaque black.
+    flyOver:
+      diag?.didSolve === false &&
+      draw.some((line) => line.endsWith('.stop(0,rgba(0,0,0,1))')),
   };
 }
 
@@ -4075,7 +4255,7 @@ export async function runScene(
           modeChanges: modeChanges.splice(0),
         }),
       });
-      coverage.push(frameCoverage(core, world, diag, seen, overlay));
+      coverage.push(frameCoverage(core, world, diag, seen, overlay, draw));
     }
   } finally {
     probeLane?.unregister();
@@ -4113,8 +4293,9 @@ function hashSeed(name) {
  * cap (`capFrames`); with a detection source read (`sourceFrames`), one
  * read by its slots between solves (`slotFrames`), the layer's own records
  * read for the spotlight (`describeFrames`), contacts moved on the CPU
- * (`overrideFrames`) and brackets turned with their contacts
- * (`orientedFrames`).
+ * (`overrideFrames`), brackets turned with their contacts
+ * (`orientedFrames`) and callouts cut open around satellites crossing them
+ * between solves (`flyOverFrames`).
  */
 export function summarizeCoverage(coverage) {
   const count = (fn) => coverage.filter(fn).length;
@@ -4141,6 +4322,10 @@ export function summarizeCoverage(coverage) {
     describeFrames: count((c) => c.described > 0),
     overrideFrames: count((c) => c.overrides > 0),
     orientedFrames: count((c) => c.oriented > 0),
+    flyOverFrames: count((c) => c.flyOver),
+    // Every glyph drawn (paints between solves read the last collection
+    // again) with a contact past the limb.
+    limbReuseFrames: count((c) => c.allGlyphs && c.pastLimb > 0),
   };
 }
 

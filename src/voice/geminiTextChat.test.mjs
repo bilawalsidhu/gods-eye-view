@@ -143,7 +143,8 @@ test('runaway tool responses stop at the bounded turn limit', async () => {
   chat.start();
   chat.sendText('Go');
   for (let i = 0; i < 20; i++) await tick();
-  assert.equal(requests, 8);
+  // Eight tool rounds, then one request with tools off that still asks for one.
+  assert.equal(requests, 9);
   assert.ok(events.some((event) => event.state === 'error'));
   chat.stop();
 });

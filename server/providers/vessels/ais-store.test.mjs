@@ -752,6 +752,25 @@ test('the newest position time is the newest row, not an old beacon at the head'
   assert.equal(store.newestAisPositionAt(rows()), new Date(now).toISOString());
 });
 
+test('a new beacon refreshes the feed but not the capped ship total', (t) => {
+  useClock(t);
+  const { position: worldwide } = feed({
+    ingestAisStreamEnvelope: (envelope) =>
+      ingestAisStreamEnvelope(envelope, true),
+  });
+  const shipTime = new Date(now).toISOString();
+  for (let i = 0; i < 10; i++) worldwide(mmsiAt(i));
+  now += 20 * 60_000;
+  worldwide('974123456');
+  const cut = aisStreamRows(10);
+  assert.equal(cut.worldwideVesselCount, 10);
+  assert.equal(
+    store.newestAisPositionAt(cut.rows),
+    new Date(now).toISOString(),
+  );
+  assert.equal(cut.worldwideVesselCountAt, shipTime);
+});
+
 test('a one-row request gives its row to a ship, not a beacon', (t) => {
   useClock(t);
   position(mmsiAt(1));
@@ -1065,11 +1084,28 @@ test('a fresh or cut response is not certified worldwide', async (t) => {
     JSON.parse(await request('/?maxRows=30')).countScope,
     'warming-up',
   );
+  const { position: worldwidePosition } = feed({
+    ingestAisStreamEnvelope: (envelope) =>
+      ingestAisStreamEnvelope(envelope, true),
+  });
+  for (let index = 0; index < 3; index++) worldwidePosition(mmsiAt(index));
+  worldwidePosition('974123456'); // A distress beacon is not a ship.
+  const warm = JSON.parse(await request('/?maxRows=2'));
+  assert.equal(warm.countScope, 'warming-up');
+  assert.equal(warm.totalCount, 3);
+  assert.equal(warm.truncated, true);
+  assert.ok(Number.isFinite(warm.now));
+  const warmSource = createVesselSource({
+    fetchImpl: async () => Response.json(warm),
+  });
+  const warmSnapshot = await warmSource.getSnapshot();
+  assert.equal(warmSnapshot.capped, true);
+  assert.equal(warmSnapshot.totalCount, 3);
   now += AISSTREAM_STALE_MS;
   // 10 older vessels at Singapore, 20 newer ones in the North Sea.
   for (let index = 0; index < 30; index++) {
     now += 1;
-    position(
+    worldwidePosition(
       mmsiAt(index),
       index < 10 ? 1.29 : 53.4,
       index < 10 ? { longitude: 103.85 } : {},
@@ -1078,16 +1114,58 @@ test('a fresh or cut response is not certified worldwide', async (t) => {
   const whole = JSON.parse(await request('/?maxRows=30'));
   assert.equal(whole.rows.length, 30);
   assert.equal(whole.countScope, 'worldwide');
+  assert.equal(whole.truncated, false);
+  assert.equal(whole.totalCount, null);
+  assert.equal(whole.totalCountAt, null);
   const body = await request('/?maxRows=10&lat=1.29&lon=103.85&radius_km=25');
-  assert.equal(JSON.parse(body).countScope, 'truncated');
+  const cut = JSON.parse(body);
+  assert.equal(cut.countScope, 'truncated');
+  assert.equal(cut.totalCount, 30);
+  assert.ok(Number.isFinite(cut.now));
+  assert.equal(typeof cut.totalCountAt, 'string');
   const source = createVesselSource({
+    now: () => cut.now,
     fetchImpl: async () => new Response(body, { status: 200 }),
   });
   const snapshot = await source.getSnapshot({
     area: { lat: 1.29, lon: 103.85, radiusKm: 25 },
     maxRows: 10,
   });
+  assert.equal(snapshot.totalCountAt, Date.parse(cut.totalCountAt));
   assert.notEqual(snapshot.loadedCountArea, null);
+
+  async function resubscribe(boxes) {
+    plugin.closeBundle();
+    if (boxes) process.env.AISSTREAM_BOUNDING_BOXES = JSON.stringify(boxes);
+    else delete process.env.AISSTREAM_BOUNDING_BOXES;
+    const connected = once(upstream, 'connection');
+    const opening = JSON.parse(await request('/?maxRows=1'));
+    const [socket] = await connected;
+    await once(socket, 'message');
+    assert.equal(opening.totalCount, null);
+    assert.equal(opening.countScope, 'configured-region');
+  }
+  await resubscribe([
+    [
+      [0, 0],
+      [10, 10],
+    ],
+  ]);
+  now += 1;
+  position(mmsiAt(30), 4.2);
+  const regional = JSON.parse(await request('/?maxRows=1'));
+  assert.equal(regional.rows[0].mmsi, mmsiAt(30));
+  assert.equal(regional.countScope, 'configured-region');
+  assert.equal(regional.truncated, true);
+  assert.equal(regional.totalCount, null);
+  assert.equal(regional.totalCountAt, null);
+
+  await resubscribe();
+  const mixed = JSON.parse(await request('/?maxRows=1'));
+  assert.equal(mixed.countScope, 'warming-up');
+  assert.equal(mixed.truncated, true);
+  assert.equal(mixed.totalCount, null);
+  assert.equal(mixed.totalCountAt, null);
 });
 
 test('aisCountScope certifies only the world box, heard for the retention window, uncut', () => {

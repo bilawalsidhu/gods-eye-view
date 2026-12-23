@@ -1515,6 +1515,257 @@ test('AUTO chip appears only when owned and on, calls pinLayer on click, and rep
   panel.destroy();
 });
 
+test('an AUTO vessel row keeps its cap hint visible while a refresh is pending', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const style = document.head.appendChild(document.createElement('style'));
+  // Production import order (style.css); flatten lines for Happy DOM's parser.
+  style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+    .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+    .join('\n')
+    .replace(/\s+/g, ' ');
+  t.after(() => style.remove());
+  const container = document.body.appendChild(document.createElement('div'));
+  container.id = 'data-toggles';
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 18000,
+    lastUpdate: Date.now(),
+  };
+  const layer = {
+    id: 'ais-live-vessels',
+    name: 'Live Vessels',
+    icon: '⛴',
+    source: 'S',
+    enabled: true,
+    showInTogglePanel: true,
+    stats,
+  };
+  const panel = new LayerPanel({
+    getLayers: () => [layer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => true,
+    pinLayer() {},
+  });
+  t.after(() => panel.destroy());
+  panel.mount(container);
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+  await frame();
+  layer.stats = { ...stats, loading: true };
+  panel.invalidate(layer.id);
+  await frame();
+  const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+  assert.ok(row.querySelector('.data-auto-chip'));
+  assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+  const count = row.querySelector('.data-count');
+  assert.equal(count.textContent, '12K of 18K');
+  assert.notEqual(getComputedStyle(count).display, 'none');
+  assert.ok(count.classList.contains('data-count-cap'));
+  // It takes its own line under the name, clear of the AUTO and LOADING chips.
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(count).order, '1');
+  // An ordinary AUTO count still gives way to the loading badge.
+  layer.stats = { count: 12000, loading: true, lastUpdate: Date.now() };
+  panel.invalidate(layer.id);
+  await frame();
+  const plain = row.querySelector('.data-count');
+  assert.equal(plain.textContent, '12.0K');
+  assert.equal(getComputedStyle(plain).display, 'none');
+});
+
+test('a manual vessel row puts its cap hint on its own line in English, including while refreshing', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const style = document.head.appendChild(document.createElement('style'));
+  // Production import order (style.css); flatten lines for Happy DOM's parser.
+  style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+    .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+    .join('\n')
+    .replace(/\s+/g, ' ');
+  t.after(() => style.remove());
+  const container = document.body.appendChild(document.createElement('div'));
+  container.id = 'data-toggles';
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 18000,
+    lastUpdate: Date.now(),
+  };
+  const layer = {
+    id: 'ais-live-vessels',
+    name: 'Live Vessels',
+    icon: '⛴',
+    source: 'S',
+    enabled: true,
+    showInTogglePanel: true,
+    stats,
+  };
+  const panel = new LayerPanel({
+    getLayers: () => [layer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => false,
+    pinLayer() {},
+  });
+  t.after(() => panel.destroy());
+  panel.mount(container);
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+  await frame();
+  const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+  assert.equal(row.querySelector('.data-auto-chip'), null);
+  const count = row.querySelector('.data-count');
+  assert.equal(count.textContent, '12K of 18K');
+  assert.ok(count.classList.contains('data-count-cap'));
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(count).order, '1');
+  assert.notEqual(getComputedStyle(count).display, 'none');
+  assert.equal(getComputedStyle(count).textAlign, 'start');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-btn')).flexShrink,
+    '0',
+  );
+
+  layer.stats = { ...stats, loading: true };
+  panel.invalidate(layer.id);
+  await frame();
+  assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+  const refreshing = row.querySelector('.data-count');
+  assert.equal(refreshing.textContent, '12K of 18K');
+  assert.notEqual(getComputedStyle(refreshing).display, 'none');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(refreshing).order, '1');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-btn')).flexShrink,
+    '0',
+  );
+
+  layer.stats = { count: 12000, loading: false, lastUpdate: Date.now() };
+  panel.invalidate(layer.id);
+  await frame();
+  const plain = row.querySelector('.data-count');
+  assert.equal(plain.textContent, '12.0K');
+  assert.equal(plain.classList.contains('data-count-cap'), false);
+
+  // Fresh mount verifies :has(.data-count-cap) without Happy DOM's in-place class cache.
+  panel.destroy();
+  container.replaceChildren();
+  const plainLayer = { ...layer };
+  const plainPanel = new LayerPanel({
+    getLayers: () => [plainLayer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => false,
+    pinLayer() {},
+  });
+  t.after(() => plainPanel.destroy());
+  plainPanel.mount(container);
+  await frame();
+  const plainRow = container.querySelector(
+    '[data-layer-id="ais-live-vessels"]',
+  );
+  assert.equal(
+    getComputedStyle(plainRow.querySelector('.data-toggle-right')).display,
+    'flex',
+  );
+});
+
+for (const locale of ['ar', 'he']) {
+  test(`an AUTO vessel row aligns its cap hint under the name in ${locale} while refreshing`, async (t) => {
+    const { readFileSync } = await import('node:fs');
+    const { setLocale } = await import('../i18n/index.js');
+    const { LayerPanel } = await import('./layerPanel.js');
+    const prevLang = document.documentElement.lang;
+    const prevDir = document.documentElement.dir;
+    t.after(() => {
+      setLocale('en');
+      document.documentElement.lang = prevLang;
+      document.documentElement.dir = prevDir;
+    });
+    setLocale(locale);
+    document.documentElement.lang = locale;
+    document.documentElement.dir = 'rtl';
+    document.body.replaceChildren();
+    const style = document.head.appendChild(document.createElement('style'));
+    // Production import order (style.css); flatten lines for Happy DOM's parser.
+    style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+      .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+      .join('\n')
+      .replace(/\s+/g, ' ');
+    t.after(() => style.remove());
+    const container = document.body.appendChild(document.createElement('div'));
+    container.id = 'data-toggles';
+    const layer = {
+      id: 'ais-live-vessels',
+      name: 'Live Vessels',
+      icon: '⛴',
+      source: 'S',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: {
+        count: 12000,
+        capped: true,
+        totalCount: 18000,
+        loading: true,
+        lastUpdate: Date.now(),
+      },
+    };
+    const panel = new LayerPanel({
+      getLayers: () => [layer],
+      isEnabled: () => true,
+      setEnabled() {},
+      setLayerParams() {},
+      hasRowControls: () => false,
+      getRowControls: () => null,
+      isAutoLayer: () => true,
+      pinLayer() {},
+    });
+    t.after(() => panel.destroy());
+    panel.mount(container);
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+    const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+    assert.ok(row.classList.contains('data-toggle-row--count-line'));
+    assert.ok(row.querySelector('.data-auto-chip'));
+    assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+    const count = row.querySelector('.data-count');
+    assert.ok(count.classList.contains('data-count-cap'));
+    const computed = getComputedStyle(count);
+    assert.notEqual(computed.display, 'none');
+    assert.equal(computed.textAlign, 'start');
+    assert.equal(computed.paddingLeft, '0px');
+    assert.equal(computed.paddingInlineStart, '26px');
+  });
+}
+
 test('the official cyclone advisory is an external link in Data Layers', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const container = document.body.appendChild(document.createElement('div'));
@@ -1795,3 +2046,89 @@ test('a weather setting names its chips as a group', async () => {
     container.remove();
   }
 });
+
+test('a capped row compares only against its own total when enabled', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const capped = { count: 12000, capped: true, totalCountWorldwide: true };
+  // Without its own total, a cut row keeps its plain count.
+  assert.equal(presentLayerCount(capped).text, '12.0K');
+  assert.equal(presentLayerCount(capped).cap, false);
+  const stats = { ...capped, totalCount: 215047 };
+  assert.equal(presentLayerCount(stats).text, '12K of 215K');
+  assert.equal(presentLayerCount(stats).cap, true);
+  assert.equal(
+    presentLayerCount({ ...stats, atMs: 0, appliedAtMs: 0 }).text,
+    '12K of 215K',
+  );
+  assert.equal(presentLayerCount({ ...stats, appliedAtMs: 1 }).text, '12.0K');
+  assert.equal(
+    presentLayerCount({ ...stats, cappedShownCount: 9000 }).text,
+    '9K of 215K',
+  );
+  assert.equal(presentLayerCount(stats, { enabled: false }).text, '12.0K');
+  assert.equal(presentLayerCount({ ...stats, capped: false }).text, '12.0K');
+  assert.equal(
+    presentLayerCount({ ...capped, totalCount: 12000 }).text,
+    '12.0K',
+  );
+  assert.equal(
+    presentLayerCount({ ...stats, countLabel: '12 nearby' }).text,
+    '12 nearby',
+  );
+});
+
+test('a capped row uses exact counts when both compact numbers match', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const stats = { count: 12000, capped: true, totalCount: 12010 };
+  assert.equal(presentLayerCount(stats).text, '12,000 of 12,010');
+});
+
+test('a capped row keeps its hint during refresh until an error', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const stats = { count: 12000, capped: true, totalCount: 215047 };
+  const loading = { ...stats, loading: true };
+  assert.equal(presentLayerCount(loading).text, '12K of 215K');
+  assert.equal(presentLayerCount({ ...loading, count: 0 }).text, '—');
+  assert.equal(
+    presentLayerCount({ ...stats, cappedShownCount: 0 }).text,
+    '0 of 215K',
+  );
+  const filtered = { ...loading, count: 0, cappedShownCount: 0 };
+  assert.equal(
+    presentLayerCount({ ...filtered, acceptedRowCount: 12000 }).text,
+    '0 of 215K',
+  );
+  assert.equal(presentLayerCount({ ...stats, error: 'timeout' }).text, '12.0K');
+});
+
+test('capped counts use compact millions across the rounding boundary', async () => {
+  const { shortCount } = await import('./layerRowState.js');
+  assert.equal(shortCount(999950), '1M');
+  assert.equal(shortCount(1500000), '1.5M');
+});
+
+for (const locale of ['de', 'ja', 'ru']) {
+  test(`a capped row uses compact numbers in ${locale}`, async (t) => {
+    const { presentLayerCount } = await import('./layerPanel.js');
+    const { setLocale, t: translate } = await import('../i18n/index.js');
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const compact = new Intl.NumberFormat(locale, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    });
+    const row = presentLayerCount({
+      count: 12000,
+      capped: true,
+      totalCount: 215047,
+    });
+    assert.equal(row.countLine, true);
+    assert.equal(
+      row.text,
+      translate('{shown} of {total}', {
+        shown: compact.format(12000),
+        total: compact.format(215047),
+      }),
+    );
+  });
+}

@@ -240,15 +240,30 @@ test('a place waits for its floor, never at sea level, and stands on it once rea
   layer.destroy();
 });
 
-test('a floor read that brings no floor is not asked again in a loop', async () => {
+test('a floor read that brings no floor is not asked again in a loop, and its places clamp to the drawn ground', async () => {
   const floor = fakeGroundFloor({ warm: false, fails: true });
-  const { layer, points } = onFloor(floor);
+  const { layer, points, host } = onFloor(floor);
   await settleFloors();
+  assert.equal(points.items.size, 0, 'none before the first read');
   floor.release();
   await settleFloors();
   floor.release();
   await settleFloors();
-  assert.equal(floor.resolves.length, 1, 'one read');
-  assert.equal(points.items.size, 0, 'no place at sea level');
+  assert.equal(
+    floor.resolves.length,
+    2,
+    'asked once more by the clamped redraw, then no more',
+  );
+  assert.equal(points.items.size, 2);
+  for (const point of points.items.values()) {
+    assert.equal(point.height, 'clampGround');
+    assert.equal(point.floor, undefined);
+    assert.equal(point.pos.height, 0);
+  }
+  assert.equal(
+    host.calls.findLast(([name]) => name === 'setEntries')[2].length,
+    1,
+    'its name with it',
+  );
   layer.destroy();
 });

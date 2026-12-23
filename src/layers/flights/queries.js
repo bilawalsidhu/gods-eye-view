@@ -445,6 +445,9 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as, so an analyst
       // filter/superlative agrees with the triangle on screen.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      // The type as its lookup names it, for the context card's head; a
+      // converted contact's is what it renders as, like its class.
+      typeName: tr3bTypeLabel(icao24, text(info?.typeName)),
       // What picks its fleet model, for the context card's turning model.
       typeCode: text(info?.typeCode),
       category: info?.category ?? null,
@@ -1353,6 +1356,30 @@ export function createQueries({
       if (icao24)
         parts.enrichment._requestRouteEnrichment(
           String(icao24).trim().toLowerCase(),
+        );
+    },
+
+    /**
+     * Where the lookup of an aircraft's route stands: 'pending', 'found',
+     * 'missing' (answered, with no route) or 'failed'; null when it was never
+     * asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftRouteStatus(icao24) {
+      return parts.enrichment._aircraftRouteStatus(icao24);
+    },
+
+    /**
+     * Ask for an aircraft's type (its name, code and registration), as
+     * tracking does; it lands on the record when the lookup answers.
+     * @param {string} icao24
+     */
+    requestType(icao24) {
+      if (icao24)
+        parts.enrichment._requestTypeEnrichment(
+          String(icao24).trim().toLowerCase(),
+          true,
         );
     },
 
