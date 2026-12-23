@@ -1023,11 +1023,18 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
                 pulseInspector();
               });
             }
-          } else {
-            recentParamsChangeAt.delete(layerId);
+            return;
           }
-          return;
+          recentParamsChangeAt.delete(layerId);
         }
+        // Vessel cap counts can change on camera refills or selection,
+        // without a manager refresh. Only republish the displayed metadata.
+        if (
+          type === 'panel' &&
+          layerId === 'ais-live-vessels' &&
+          readViewContextShown()
+        )
+          layerRevision.value++;
         if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.
@@ -1149,20 +1156,24 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
     view.value = next ? markRaw(next) : null;
   }
-  /** Ask a flight's layer for its route and photo, so the card can show them. */
+  /** Ask a flight's layer for its route, type and photo, so the card can show
+   * them. The first asked goes out at once from an idle queue, and the last
+   * asked goes next from a busy one: the route is both.
+   */
   function requestLookups(identity) {
     if (!identity?.id || !['flights'].includes(identity.layerId)) return;
     const layer = shell.value?.dataManager?.()?.layers?.get?.(identity.layerId);
-    try {
-      layer?.module?.requestRoute?.(identity.id);
-    } catch {
-      // No route then; the card shows without one.
-    }
-    try {
-      layer?.module?.requestPhoto?.(identity.id);
-    } catch {
-      // No photo then; the card shows without one.
-    }
+    for (const request of [
+      'requestRoute',
+      'requestPhoto',
+      'requestType',
+      'requestRoute',
+    ])
+      try {
+        layer?.module?.[request]?.(identity.id);
+      } catch {
+        // Not looked up then; the card shows without it.
+      }
   }
 
   /** A layer's items in an area that pass a test (see layerMatches). */

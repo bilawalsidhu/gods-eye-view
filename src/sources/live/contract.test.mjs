@@ -384,6 +384,106 @@ test('vessel count coverage respects the returned subscription over the requeste
   assert.equal((await source.getSnapshot({ area })).loadedCountArea, null);
 });
 
+test('a truncated vessel response is a capped snapshot, with its total when given', async () => {
+  let body;
+  const source = createVesselSource({
+    fetchImpl: async () => response(body),
+  });
+  body = {
+    countScope: 'truncated',
+    totalCount: 215047,
+    status: 'live',
+    rows: [],
+  };
+  let snapshot = await source.getSnapshot();
+  assert.equal(snapshot.capped, true);
+  assert.equal(snapshot.totalCount, 215047);
+  assert.equal(snapshot.totalCountWorldwide, true);
+  body = { countScope: 'truncated', status: 'live', rows: [] };
+  snapshot = await source.getSnapshot();
+  assert.equal(snapshot.capped, true);
+  assert.equal(snapshot.totalCount, null);
+  for (const countScope of ['worldwide', 'warming-up', undefined]) {
+    body = { countScope, totalCount: 215047, status: 'live', rows: [] };
+    snapshot = await source.getSnapshot();
+    assert.equal(snapshot.capped, false, String(countScope));
+    assert.equal(snapshot.totalCount, null, String(countScope));
+  }
+});
+
+test('an invalid optional vessel total leaves valid rows intact', async () => {
+  const rows = [{ mmsi: '123456789', lat: 30, lon: -97 }];
+  for (const totalCount of [{ toString: 1 }, [5], 1.5, 2 ** 53, 0, -1, '5']) {
+    const source = createVesselSource({
+      fetchImpl: async () => response({ rows, truncated: true, totalCount }),
+    });
+    const snapshot = await source.getSnapshot();
+    assert.equal(snapshot.records.length, 1);
+    assert.equal(snapshot.totalCount, null);
+  }
+});
+
+test('vessel truncation is independent of coverage during warm-up', async () => {
+  const body = { truncated: true, totalCount: 80000, status: 'live', rows: [] };
+  const source = createVesselSource({ fetchImpl: async () => response(body) });
+  for (const countScope of [
+    'warming-up',
+    'configured-region',
+    'worldwide',
+    undefined,
+  ]) {
+    body.countScope = countScope;
+    const snapshot = await source.getSnapshot();
+    assert.equal(snapshot.capped, true);
+    assert.equal(snapshot.totalCount, 80000);
+    assert.equal(snapshot.totalCountWorldwide, countScope === 'worldwide');
+    assert.equal(snapshot.loadedCountArea, undefined);
+  }
+  body.countScope = 'truncated';
+  body.truncated = false;
+  assert.equal((await source.getSnapshot()).capped, false);
+});
+
+test('createVesselSource translates totalCountAt onto the browser clock when payload.now is present', async () => {
+  const serverNow = Date.parse('2026-12-22T12:00:00Z');
+  const browserNow = serverNow + 90 * 60_000;
+  const totalCountAtMs = serverNow - 45_000;
+  const totalCountAt = new Date(totalCountAtMs).toISOString();
+  const baseBody = {
+    rows: [],
+    truncated: true,
+    totalCount: 15_000,
+    totalCountAt,
+    countScope: 'truncated',
+    status: 'live',
+  };
+  const skewed = createVesselSource({
+    now: () => browserNow,
+    fetchImpl: async () => response({ ...baseBody, now: serverNow }),
+  });
+  assert.equal(
+    (await skewed.getSnapshot()).totalCountAt,
+    totalCountAtMs + (browserNow - serverNow),
+  );
+  const uncalibrated = createVesselSource({
+    now: () => browserNow,
+    fetchImpl: async () => response(baseBody),
+  });
+  assert.equal((await uncalibrated.getSnapshot()).totalCountAt, totalCountAtMs);
+});
+
+for (const body of ['null', '<html></html>']) {
+  test(`a successful ${body} vessel response is malformed`, async () => {
+    const source = createVesselSource({
+      fetchImpl: async () => new Response(body),
+    });
+    await assert.rejects(source.getSnapshot(), {
+      name: 'LiveSourceError',
+      code: 'malformed',
+    });
+  });
+}
+
 test('a malformed vessel row cannot prevent admission of valid positions', async () => {
   const source = createVesselSource({
     fetchImpl: async () =>

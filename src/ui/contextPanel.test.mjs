@@ -1,4 +1,8 @@
-import { ownerFlagStyle, preloadOwnerFlags } from './ownerFlag.js';
+import {
+  _resetOwnerFlagsForTest,
+  ownerFlagStyle,
+  preloadOwnerFlags,
+} from './ownerFlag.js';
 // src/ui/contextPanel.test.mjs — the Context panel: what is picked, led by
 // its hero, or situational awareness of the layers that are on, over
 // happy-dom.
@@ -391,6 +395,7 @@ function fixture(
     asked,
     close,
     notifyLayers,
+    notifyLayerActivity: shared.announceActivity,
     point,
     clickGround,
     open: () =>
@@ -7932,6 +7937,145 @@ test('a Satellites layer that is on gets no worldwide summary tile', async (t) =
   assert.match(tile().textContent, /1,272/);
 });
 
+test('opening the Vessels tile shows the same capped poll total on the globe card', async (t) => {
+  const id = 'ais-live-vessels';
+  const now = Date.now();
+  const vessels = {
+    id,
+    name: 'Vessels',
+    enabled: true,
+    records: [{ id: 'boat01', mmsi: 'boat01', name: 'BOAT', ...HERE }],
+    stats: {},
+  };
+  const { $, cards, pinia, notifyLayers } = fixture(t, [vessels]);
+  const counts = useLayerCountsStore(pinia);
+  counts.publish({
+    ...counts.state,
+    counts: { [id]: { count: 11900, at: now - 1000 } },
+  });
+  cards.setView({ center: HERE, heightM: 20_000_000 });
+  await settleInspectorIndex({ fold: true });
+  vessels.stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 14500,
+    totalCountWorldwide: true,
+    lastUpdate: now,
+  };
+  notifyLayers();
+  await settleInspectorIndex({ fold: true });
+  const tile = $('[data-count-layer="ais-live-vessels"]');
+  assert.equal(tile.querySelector('strong').textContent, '14,500');
+  tile.click();
+  await nextTick();
+  const card = $('.layer-card[data-layer="ais-live-vessels"]');
+  assert.equal(
+    card.querySelector('[aria-expanded]').getAttribute('aria-expanded'),
+    'true',
+  );
+  assert.equal(card.querySelector('strong').textContent, '14,500');
+  assert.match(card.getAttribute('aria-label'), /Total.*14,500/);
+});
+
+test('a capped Vessels layer tile shows the worldwide total and how many are shown', async (t) => {
+  const now = Date.now();
+  const vessels = {
+    id: 'ais-live-vessels',
+    enabled: true,
+    name: 'Vessels',
+    stats: {
+      count: 12000,
+      lastUpdate: now,
+      capped: true,
+      totalCount: 215047,
+      totalCountWorldwide: true,
+    },
+  };
+  const worldwide = 200000;
+  const radio = { id: 'radio', name: 'Radio', enabled: false, stats: {} };
+  const { $, cards, notifyLayers, notifyLayerActivity } = fixture(
+    t,
+    [vessels, radio],
+    {
+      fetchImpl: async (url) =>
+        String(url).includes('/api/layer-counts')
+          ? Response.json({
+              now,
+              counts: [
+                { layerId: 'ais-live-vessels', count: worldwide, at: now },
+              ],
+            })
+          : new Response('', { status: 503 }),
+    },
+  );
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  await turn();
+  await nextTick();
+  const tile = () =>
+    $('.view-context__tiles--counts [data-count-layer="ais-live-vessels"]');
+  assert.match(tile().querySelector('strong').textContent, /^215,047$/);
+  assert.match(
+    tile().querySelector('.view-context__tile-age').textContent,
+    /^Worldwide · 12K shown( · |$)/,
+  );
+  lastLoadedCounts.set('radio', { count: 750, at: now, seenAt: now });
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match($('[data-count-layer="radio"]').textContent, /Loaded/);
+  assert.match(
+    tile().querySelector('.view-context__tile-age').textContent,
+    /Worldwide · 12K shown/,
+  );
+  // The first panel event after the filter refill window still updates Context.
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  notifyLayers({ type: 'params', layerId: vessels.id });
+  await settleInspectorIndex();
+  await nextTick();
+  clock += 11000;
+  vessels.stats = { ...vessels.stats, cappedShownCount: 9000 };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.match(tile().textContent, /9K shown/);
+
+  vessels.stats = {
+    ...vessels.stats,
+    cappedShownCount: 11995,
+    totalCount: 11998,
+  };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.equal(tile().querySelector('strong').textContent, '11,998');
+  assert.match(tile().textContent, /11,995 shown/);
+
+  vessels.stats = { ...vessels.stats, cappedShownCount: 0 };
+  notifyLayerActivity({ type: 'panel', layerId: vessels.id });
+  await nextTick();
+  assert.match(tile().textContent, /Worldwide · 0 shown/);
+
+  // A cut without its own total keeps the summary as a last-known total.
+  vessels.stats = {
+    count: 12000,
+    lastUpdate: now,
+    capped: true,
+    totalCountWorldwide: true,
+  };
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match(tile().querySelector('strong').textContent, /^200,000$/);
+  assert.doesNotMatch(tile().textContent, /shown/);
+
+  vessels.stats = { count: 12000, lastUpdate: now };
+  notifyLayers();
+  await settleInspectorIndex();
+  await nextTick();
+  assert.match(tile().querySelector('strong').textContent, /^200,000$/);
+  assert.doesNotMatch(tile().textContent, /shown/);
+});
+
 test('count tiles keep the On/Off badge on its own line and name the layer in the title', async (t) => {
   const { cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
   t.after(() => setLocale('en'));
@@ -14976,10 +15120,12 @@ test('the card store hears layer changes from a data manager that arrives after 
 });
 
 test('aircraft and satellite cards use bundled flags with a named fallback', async (t) => {
+  // An earlier test's vessel card may have started the load.
+  _resetOwnerFlagsForTest();
   const { $, cards } = fixture(t, [
     flightsOn([
       flight('a00001', 30, -97),
-      { ...flight('f00001', 31, -97), originCountry: 'Cayman Islands' },
+      { ...flight('f00001', 31, -97), originCountry: 'Jersey' },
     ]),
     {
       id: 'satellites',
@@ -14996,8 +15142,8 @@ test('aircraft and satellite cards use bundled flags with a named fallback', asy
   };
   const registration = () => $('.entity-card__subtitle [role="img"]');
   await pick('flights', 'f00001');
-  assert.equal(registration()?.textContent, 'KY');
-  assert.equal(registration().getAttribute('aria-label'), 'Cayman Islands');
+  assert.equal(registration()?.textContent, 'JE');
+  assert.equal(registration().getAttribute('aria-label'), 'Jersey');
   const failedSheet = {};
   preloadOwnerFlags({ createImage: () => failedSheet });
   await pick('flights', 'a00001');

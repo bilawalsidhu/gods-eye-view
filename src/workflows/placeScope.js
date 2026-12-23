@@ -58,6 +58,18 @@ export function typedCoordinates(text) {
 export const DRAWN_WORDS =
   /^(?:my\s+area|(?:(?:the|my|this|that)\s+)?(?:(?:drawn|selected)\s+(?:area|shape|polygon|box|outline)|(?:area|shape)\s+i\s+drew|shape|selection))$/i;
 
+/** Whether a mark is a pin or shape the person drew and can see: no voice mark, no run's own, not hidden. */
+export const isShownDrawing = (mark) =>
+  mark?.manual === true && !mark.hidden && !mark.owner;
+
+/** The mark a drawn shape's own card is about (src/ui/placeCard.js drawnPlaceIdentity), or null. */
+export const cardMarkId = (card) => {
+  const id = card?.identity?.id;
+  return typeof id === 'string' && id.startsWith('drawn:')
+    ? id.slice('drawn:'.length)
+    : null;
+};
+
 /**
  * The shape those words mean, among the places a run can start
  * (src/app/workflows.js `runScopes`): the selected drawn shape, else the

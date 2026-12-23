@@ -111,6 +111,7 @@ export const COUNT_TILE_FIELDS = Object.freeze([
   'hint',
   'count',
   'countNoun',
+  'shownText',
   'age',
   'worldwide',
   'on',

@@ -6,6 +6,7 @@ import { createViewSky } from '../viewSky.js';
 import { createViewFrameRate } from '../viewFrameRate.js';
 import { createViewQuality } from '../viewQuality.js';
 import { findGlobe } from '../render/rendererOf.js';
+import { readSmartLayersEnabled } from '../smartLayers/preference.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { t } from '../i18n/index.js';
@@ -25,6 +26,10 @@ export { START_VIEW };
  * across a rebuild.
  * `startLayers` are the layer ids a bare address (one that carries no link)
  * starts with: none by default; a host may pass `['flights', 'satellites']`.
+ * While Smart Layers is switched off, those the user cleared stay off.
+ * `smartLayers: false` says the host leaves Smart Layers out (pass the same
+ * value as to `createApplicationTools`): the start layers the user cleared
+ * then always stay off.
  * `services.cockpitSubjects` adds the application's own first-person subjects
  * to the Cockpit (src/cockpitSubjectProviders.js).
  * `entityLookup`, optional, finds aircraft, ships, cameras and satellites
@@ -60,6 +65,7 @@ export function createApplicationControls({
   startView = START_VIEW,
   homeView = startView,
   startLayers = [],
+  smartLayers = undefined,
 }) {
   // Every boot starts from the same view, before share restoration flies on.
   applyStartView(viewer, startView);
@@ -88,6 +94,10 @@ export function createApplicationControls({
     localePicker,
     homeView,
     startLayers,
+    // When the host leaves Smart Layers out or the user switched it off,
+    // nothing manages the start layers, so the ones they cleared stay off.
+    keepClearedStartLayers: () =>
+      smartLayers === false || !readSmartLayersEnabled(),
   });
   defer(() => styleManager.orbitController.stop());
   defer(() => styleManager.hud.destroy());

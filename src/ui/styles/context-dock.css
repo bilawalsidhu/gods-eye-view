@@ -277,6 +277,7 @@ body.mobile-shell .context-dock-btn {
     .entity-card__route-stats,
     .entity-card__route-places,
     .entity-card__route-note,
+    .entity-card__destination,
     .entity-card__links
   ) {
   display: none;

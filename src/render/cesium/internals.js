@@ -236,6 +236,15 @@ export function rawTexture(texture) {
 }
 
 /**
+ * A Cesium CubeMap's own WebGL texture.
+ * @param {object} cubeMap Cesium CubeMap.
+ * @returns {WebGLTexture|undefined}
+ */
+export function rawCubeMap(cubeMap) {
+  return cubeMap?._texture;
+}
+
+/**
  * The WebGL binding point a Cesium Buffer was made for: `ARRAY_BUFFER` for a
  * vertex buffer, `ELEMENT_ARRAY_BUFFER` for an index buffer,
  * `PIXEL_PACK_BUFFER` for one `readPixels` writes. `bufferReadCopies.js`
@@ -719,6 +728,105 @@ export function dropFailedBuildError(primitive, owner = primitive) {
   setAsideBuilds.add(primitive);
   primitive._error = undefined;
   return error;
+}
+
+/**
+ * Write geometry made for a loaded `Primitive` over its vertex arrays, as if
+ * it had been built with it: a line that only moved draws without a new
+ * primitive. `combined` is `PrimitivePipeline.combineGeometry`'s answer for
+ * the new geometry, asked with the primitive's own options. Its attributes
+ * are written over the primitive's buffers, and its bounds set as
+ * `createVertexArray` and `Primitive._updateBoundingVolumes` set them (its
+ * model matrix is unchanged, so Cesium keeps them as they are). Not loaded,
+ * or anything that does not fit its buffers as they are (more vertices, or
+ * geometry split differently), changes nothing and answers false.
+ * Reads `_va` and `_attributeLocations`; writes `_instanceBoundingSpheres`,
+ * `_instanceBoundingSpheresCV`, `_boundingSpheres`, `_boundingSphereWC`,
+ * `_boundingSphereCV`, `_boundingSphere2D` and `_boundingSphereMorph`.
+ * @param {object} primitive A loaded Cesium `Primitive`.
+ * @param {object} combined `PrimitivePipeline.combineGeometry`'s answer.
+ * @param {boolean} scene3DOnly The scene's `scene3DOnly`.
+ * @param {{BoundingSphere: object}} Cesium The Cesium namespace.
+ * @returns {boolean} Whether it was written.
+ */
+export function rewriteLoadedGeometry(
+  primitive,
+  combined,
+  scene3DOnly,
+  { BoundingSphere },
+) {
+  const arrays = primitive._va;
+  const locations = primitive._attributeLocations;
+  const geometries = combined.geometries;
+  if (!arrays?.length || !locations || geometries?.length !== arrays.length)
+    return false;
+  // Every write found first: one that cannot be made changes nothing.
+  const writes = [];
+  for (let g = 0; g < geometries.length; g++) {
+    const va = arrays[g];
+    const attributes = geometries[g].attributes;
+    let found = 0;
+    for (const name in attributes) {
+      const values = attributes[name]?.values;
+      if (!values) continue;
+      const at = combined.attributeLocations[name];
+      if (at !== locations[name]) return false;
+      let buffer = null;
+      for (let k = 0; k < va.numberOfAttributes; k++)
+        if (va.getAttribute(k).index === at)
+          buffer = va.getAttribute(k).vertexBuffer;
+      if (!buffer || buffer.sizeInBytes !== values.byteLength) return false;
+      writes.push(buffer, values);
+      found++;
+    }
+    let kept = 0;
+    for (let k = 0; k < va.numberOfAttributes; k++)
+      if (va.getAttribute(k).vertexBuffer) kept++;
+    if (found !== kept) return false;
+    const indices = geometries[g].indices;
+    const indexBuffer = va.indexBuffer;
+    if (Boolean(indices) !== Boolean(indexBuffer)) return false;
+    if (indices) {
+      if (indexBuffer.sizeInBytes !== indices.byteLength) return false;
+      writes.push(indexBuffer, indices);
+    }
+  }
+  for (let w = 0; w < writes.length; w += 2)
+    writes[w].copyFromArrayView(writes[w + 1], 0);
+  primitive._instanceBoundingSpheres = combined.boundingSpheres;
+  primitive._instanceBoundingSpheresCV = combined.boundingSpheresCV;
+  for (let g = 0; g < geometries.length; g++) {
+    const sphere = BoundingSphere.clone(
+      geometries[g].boundingSphere,
+      primitive._boundingSpheres[g],
+    );
+    primitive._boundingSpheres[g] = sphere;
+    primitive._boundingSphereWC[g] = BoundingSphere.transform(
+      sphere,
+      primitive.modelMatrix,
+      primitive._boundingSphereWC[g],
+    );
+    if (scene3DOnly) continue;
+    const cv = geometries[g].boundingSphereCV;
+    const { x, y, z } = cv.center;
+    cv.center.x = z;
+    cv.center.y = x;
+    cv.center.z = y;
+    primitive._boundingSphereCV[g] = BoundingSphere.clone(
+      cv,
+      primitive._boundingSphereCV[g],
+    );
+    primitive._boundingSphere2D[g] = BoundingSphere.clone(
+      primitive._boundingSphereCV[g],
+      primitive._boundingSphere2D[g],
+    );
+    primitive._boundingSphereMorph[g] = BoundingSphere.union(
+      primitive._boundingSphereWC[g],
+      primitive._boundingSphereCV[g],
+      primitive._boundingSphereMorph[g],
+    );
+  }
+  return true;
 }
 
 /**

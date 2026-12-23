@@ -16,6 +16,7 @@ import {
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -128,6 +129,8 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {() => boolean} [options.keepClearedStartLayers] - whether the
+   *   start layers the user switched off stay off on a bare address.
    * @param {?Function} [options.entityLookup] - the host's lookup of things
    *   anywhere for the search box (createApplicationControls in
    *   src/app/controls.js).
@@ -144,6 +147,7 @@ export class StyleManager extends ShellFacade {
       localePicker = true,
       homeView = null,
       startLayers = [],
+      keepClearedStartLayers,
     } = {},
   ) {
     super();
@@ -364,6 +368,7 @@ export class StyleManager extends ShellFacade {
         );
       },
       startLayers,
+      keepClearedStartLayers,
     });
 
     this._visualSettings = new VisualSettings({
@@ -1029,7 +1034,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),
