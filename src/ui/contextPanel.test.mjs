@@ -13912,7 +13912,7 @@ test('the view stops its refresh ticks while Context shows another tab', async (
   assert.equal(reads, 2, 'the read comes once the view is shown again');
 });
 
-test('Radio on with no station picked: the place, then Radio, then Nearby; no worldwide counts or pointer', async (t) => {
+test('Radio on with no station picked shows the place before Radio and no Data Layers pointer', async (t) => {
   const radio = radioLayer();
   radio.emit({ selected: null });
   const { $, cards } = fixture(t, [
@@ -13939,7 +13939,7 @@ test('Radio on with no station picked: the place, then Radio, then Nearby; no wo
   assert.equal(
     $('.view-context__tiles--counts'),
     null,
-    'no worldwide count tiles while a layer is on',
+    'this fixture has no worldwide count to show',
   );
   assert.doesNotMatch(
     view.textContent,
