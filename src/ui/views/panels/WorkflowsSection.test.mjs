@@ -79,7 +79,14 @@ const DARK_SHIPS = {
 // TOOLS' section and Context's Setup, as the two panels show them.
 function mountBoth(t, pinia) {
   document.body.replaceChildren();
-  const app = createApp({ render: () => [h(WorkflowsSection), h(RunSetup)] }).use(pinia);
+  const app = createApp({
+    render: () => [
+      h(WorkflowsSection, { section: 'imagery', heading: 'Satellites & imagery' }),
+      h(WorkflowsSection, { section: 'cameras', heading: 'Cameras' }),
+      h(WorkflowsSection),
+      h(RunSetup),
+    ],
+  }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
 }
@@ -113,12 +120,11 @@ async function run(workflowId) {
   await nextTick();
 }
 
-test('Workflows is a section of rows; a row shows its Setup in Context and stays pressed while it shows', async (t) => {
+test('a section lists its rows; a row shows its Setup in Context and stays pressed while it shows', async (t) => {
   const { store } = mount(t);
-  assert.equal($('.tools-heading[data-group="workflows"]').textContent, 'Workflows');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-row .pp-label')].map((n) => n.textContent),
-    ['Live cameras here', 'Imaging passes', 'Satellite overhead pass', 'Dark ships'],
+    ['Imaging passes', 'Satellite overhead pass', 'Live cameras here', 'Dark ships'],
   );
   assert.equal(document.querySelector('.run-setup'), null, 'no Setup until a row is pressed');
   await choose('live_cameras');
@@ -502,7 +508,7 @@ test('Setup’s given place is Setup’s own: a typed run does not take it, and 
   assert.deepEqual(keys(store.scopeOptions), ['selected', 'view']);
 });
 
-test('a workflow with section imagery lists only under Imagery', async (t) => {
+test('a workflow lists only under the section it names', async (t) => {
   const registry = createWorkflowRegistry();
   for (const def of CORE_WORKFLOWS) registry.register(def);
   registry.register({
@@ -513,6 +519,8 @@ test('a workflow with section imagery lists only under Imagery', async (t) => {
     appliesTo: { scopes: ['scene'] },
     live: { start: async () => ({}), stop() {}, panel: { name: 'Stub' } },
   });
+  registry.register({ ...DARK_SHIPS, workflowId: 'plain' });
+  registry.register({ ...DARK_SHIPS, workflowId: 'kept', inTools: false });
   const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
@@ -523,17 +531,25 @@ test('a workflow with section imagery lists only under Imagery', async (t) => {
     render: () => [
       h('div', { id: 'workflows-home' }, [h(WorkflowsSection)]),
       h('div', { id: 'imagery-home' }, [h(WorkflowsSection, { section: 'imagery' })]),
+      h('div', { id: 'cameras-home' }, [h(WorkflowsSection, { section: 'cameras', heading: 'Cameras' })]),
+      h('div', { id: 'heat-home' }, [h(WorkflowsSection, { section: 'heat', heading: 'Fire & heat' })]),
     ],
   }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
   await nextTick();
   assert.equal(Boolean($('#workflows-home [data-workflow="recent_imagery"]')), false);
-  assert.equal(Boolean($('#workflows-home [data-workflow="satellite_passes"]')), true);
+  assert.equal(Boolean($('#workflows-home [data-workflow="plain"]')), true);
+  assert.equal(Boolean($('#workflows-home [data-workflow="kept"]')), false, 'nothing here can start it');
+  assert.equal($('#workflows-home .tools-heading').textContent, 'Workflows');
+  assert.equal($('#cameras-home .tools-heading').textContent, 'Cameras');
+  assert.equal($('#cameras-home section').getAttribute('aria-label'), 'Cameras');
+  assert.equal(Boolean($('#cameras-home [data-workflow="live_cameras"]')), true);
+  assert.equal($('#heat-home').children.length, 0, 'no heading over an empty section');
   const imageryRow = $('#imagery-home [data-workflow="recent_imagery"]');
   assert.equal(Boolean(imageryRow), true);
   assert.equal(Boolean($('#imagery-home .tools-heading')), false);
-  assert.equal(Boolean($('#imagery-home [data-workflow="satellite_passes"]')), false);
+  assert.equal(Boolean($('#imagery-home [data-workflow="live_cameras"]')), false);
   imageryRow.click();
   await nextTick();
   assert.equal(store.setupWorkflowId, 'recent_imagery');

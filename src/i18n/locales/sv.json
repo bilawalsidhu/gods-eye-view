@@ -4744,7 +4744,6 @@
   "Vector tile request timed out": "Förfrågan om vektorrutor överskred tidsgränsen",
   "Vector tiles unavailable": "Vektorrutor otillgängliga",
   "Vector tiles unavailable (HTTP {status})": "Vektorrutor otillgängliga (HTTP {status})",
-  "Vectors": "Vektorer",
   "vehicle": "fordon",
   "Vehicle {vehicle}": "Fordon {vehicle}",
   "vehicle motion|Stopped": "Står still",
@@ -5522,6 +5521,11 @@
   "Converted from {system}": "Konverterad från {system}",
   "Details from the file · first {kept} of {count}": "Uppgifter från filen · de första {kept} av {count}",
   "Hidden in windows 640px tall or less": "Dold i fönster som är 640px höga eller lägre",
+  "Map tools": "Kartverktyg",
+  "Satellites & imagery": "Satelliter och bilder",
+  "Ships & aircraft": "Fartyg och flygplan",
+  "Fire & heat": "Brand och värme",
+  "Places & news": "Platser och nyheter",
   "{count} pictures": {
     "one": "{count} bild",
     "other": "{count} bilder"

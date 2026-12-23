@@ -4634,7 +4634,6 @@
   "Vector tile request timed out": "ベクタータイルのリクエストがタイムアウトしました",
   "Vector tiles unavailable": "ベクタータイルを利用できません",
   "Vector tiles unavailable (HTTP {status})": "ベクタータイルを利用できません（HTTP {status}）",
-  "Vectors": "ベクター",
   "vehicle": "車両",
   "Vehicle {vehicle}": "車両 {vehicle}",
   "vehicle motion|Stopped": "停車中",
@@ -5337,6 +5336,11 @@
   "Converted from {system}": "{system}から変換",
   "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
   "Hidden in windows 640px tall or less": "高さ 640px 以下のウィンドウでは非表示",
+  "Map tools": "地図ツール",
+  "Satellites & imagery": "衛星と画像",
+  "Ships & aircraft": "船舶と航空機",
+  "Fire & heat": "火災と熱",
+  "Places & news": "場所とニュース",
   "{count} pictures": {
     "other": "画像{count}枚"
   },

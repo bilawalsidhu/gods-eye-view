@@ -4744,7 +4744,6 @@
   "Vector tile request timed out": "Zeitüberschreitung bei der Vektorkachel-Anfrage",
   "Vector tiles unavailable": "Vektorkacheln nicht verfügbar",
   "Vector tiles unavailable (HTTP {status})": "Vektorkacheln nicht verfügbar (HTTP {status})",
-  "Vectors": "Vektoren",
   "vehicle": "Fahrzeug",
   "Vehicle {vehicle}": "Fahrzeug {vehicle}",
   "vehicle motion|Stopped": "Steht",
@@ -5522,6 +5521,11 @@
   "Converted from {system}": "Aus {system} umgerechnet",
   "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
   "Hidden in windows 640px tall or less": "In Fenstern bis 640px Höhe ausgeblendet",
+  "Map tools": "Kartenwerkzeuge",
+  "Satellites & imagery": "Satelliten und Bildmaterial",
+  "Ships & aircraft": "Schiffe und Flugzeuge",
+  "Fire & heat": "Feuer und Hitze",
+  "Places & news": "Orte und Nachrichten",
   "{count} pictures": {
     "one": "{count} Bild",
     "other": "{count} Bilder"

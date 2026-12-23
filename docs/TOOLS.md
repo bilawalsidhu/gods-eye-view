@@ -73,7 +73,7 @@ reported to clients without details.
 ## Workflows and runs
 
 An analysis workflow is one catalog tool plus what the analyst UI needs to
-offer it. `src/workflows/` holds the registry and the runs; TOOLS ▸ Workflows
+offer it. `src/workflows/` holds the registry and the runs; TOOLS
 starts them and Context ▸ Runs shows them.
 
 - `defineWorkflow({ workflowId, tool, title, phrases, group, appliesTo,
@@ -167,7 +167,7 @@ on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,
 and never moving the camera on their own: Path frames the place with the
 track it draws (`pathFrame` in `src/workflows/coreWorkflows.js`). A run
-starts from TOOLS ▸ Workflows (a row opens its Setup in Context ▸ Runs, on
+starts from TOOLS (a row opens its Setup in Context ▸ Runs, on
 the selected item, a drawn shape or the view), from an area's page in
 Context ▸ Areas (a drawn shape or an imported file's feature, whose scope
 names it: `areaId`, `drawn:<markId>` or `import:<importId>:<index>`; the

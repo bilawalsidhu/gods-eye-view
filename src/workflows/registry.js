@@ -56,8 +56,18 @@ export const WORKFLOW_FRAMES = Object.freeze([
   'item',
   'none',
 ]);
-/** The TOOLS sections that list a workflow's row outside Workflows. */
-export const WORKFLOW_SECTIONS = Object.freeze(['imagery']);
+/**
+ * The TOOLS sections that list a workflow's row outside Workflows, in panel
+ * order: what the workflow looks at.
+ */
+export const WORKFLOW_SECTIONS = Object.freeze([
+  'map',
+  'imagery',
+  'movement',
+  'heat',
+  'places',
+  'cameras',
+]);
 /** The control kinds that pick among their `options`. */
 const OPTION_KINDS = Object.freeze([
   'select',
@@ -221,6 +231,8 @@ function defineControl(id, control) {
  *   (optional).
  * - `section`: the TOOLS section that lists its row, one of
  *   WORKFLOW_SECTIONS; without it, the row is under Workflows.
+ * - `inTools`: false for a workflow that nothing in TOOLS can start (its runs
+ *   come from a button elsewhere): it gets no row there. True by default.
  * - `runWhenSet`: for a workflow placed by its own `place` fields (its only
  *   scope is `global`; `placedByFields` on the definition), Setup runs it as
  *   soon as the last place is set, unless another field was changed first.
@@ -266,6 +278,7 @@ export function defineWorkflow({
   live,
   frame,
   section,
+  inTools = true,
   buffer = true,
   runWhenSet = false,
   timeLimitMs,
@@ -307,6 +320,7 @@ export function defineWorkflow({
     fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
   if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
     fail(id, `section must be one of ${WORKFLOW_SECTIONS.join(', ')}`);
+  if (typeof inTools !== 'boolean') fail(id, 'inTools must be true or false');
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
   for (const [key, value] of Object.entries({ summary, icon }))
     if (value !== undefined && (typeof value !== 'string' || !value))
@@ -425,6 +439,7 @@ export function defineWorkflow({
     ...(timeLimitMs === undefined ? {} : { timeLimitMs }),
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
+    ...(inTools ? {} : { inTools: false }),
     ...(toArgs ? { toArgs } : {}),
     ...(toolFor ? { toolFor } : {}),
     ...(collect ? { collect } : {}),

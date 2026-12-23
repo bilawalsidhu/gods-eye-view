@@ -144,6 +144,7 @@ export const liveCamerasWorkflow = defineWorkflow({
     'cctv cameras',
   ],
   group: 'verify',
+  section: 'cameras',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
   controls: [
     {
@@ -346,6 +347,7 @@ export const satellitePassWorkflow = defineWorkflow({
     'next iss pass': { satellite: 'ISS', category: ['stations'] },
   },
   group: 'monitor',
+  section: 'imagery',
   // The observer stands still: a selected aircraft or satellite is not one.
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
@@ -788,6 +790,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   // Its name before it was Imaging passes still finds it.
   phrases: ['satellite passes over', 'satellite passes', 'satellites passing'],
   group: 'monitor',
+  section: 'imagery',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {

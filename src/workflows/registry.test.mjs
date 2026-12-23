@@ -553,6 +553,23 @@ test('frame and section are checked', () => {
   assert.equal('section' in plain, false);
 });
 
+test('a workflow is in TOOLS unless its definition says it is not', () => {
+  assert.throws(() => defineWorkflow(cctv({ inTools: 'no' })), /inTools/);
+  assert.equal('inTools' in defineWorkflow(cctv()), false);
+  assert.equal(defineWorkflow(cctv({ inTools: false })).inTools, false);
+});
+
+test('each of the app\u2019s own workflows names a TOOLS section', () => {
+  assert.deepEqual(
+    CORE_WORKFLOWS.map((def) => [def.workflowId, def.section]),
+    [
+      ['live_cameras', 'cameras'],
+      ['satellite_passes', 'imagery'],
+      ['satellite_pass', 'imagery'],
+    ],
+  );
+});
+
 test('buffers is on for area workflows and off when a definition says buffer: false', () => {
   assert.equal(defineWorkflow(cctv()).buffers, true);
   assert.equal(

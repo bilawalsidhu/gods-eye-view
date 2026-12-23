@@ -4634,7 +4634,6 @@
   "Vector tile request timed out": "矢量瓦片请求超时",
   "Vector tiles unavailable": "矢量瓦片不可用",
   "Vector tiles unavailable (HTTP {status})": "矢量瓦片不可用（HTTP {status}）",
-  "Vectors": "矢量",
   "vehicle": "车辆",
   "Vehicle {vehicle}": "车辆 {vehicle}",
   "vehicle motion|Stopped": "已停车",
@@ -5337,6 +5336,11 @@
   "Converted from {system}": "已从 {system} 转换",
   "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
   "Hidden in windows 640px tall or less": "在高度不超过 640px 的窗口中隐藏",
+  "Map tools": "地图工具",
+  "Satellites & imagery": "卫星与影像",
+  "Ships & aircraft": "船舶与飞机",
+  "Fire & heat": "火情与热力",
+  "Places & news": "地点与新闻",
   "{count} pictures": {
     "other": "{count} 张图片"
   },

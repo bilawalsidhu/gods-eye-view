@@ -389,8 +389,8 @@ test('Tools gives its sections a level-two parent heading', (t) => {
     headings.map((heading) => [heading.tagName, heading.textContent.trim()]),
     [
       ['H2', 'TOOLS'],
-      ['H3', 'Vectors'],
-      ['H3', 'Imagery'],
+      ['H3', 'Map tools'],
+      ['H3', 'Satellites & imagery'],
     ],
   );
 });
