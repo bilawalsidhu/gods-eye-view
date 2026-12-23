@@ -1357,7 +1357,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
-                <template #cameras><div ref="cameraListHost"></div></template>
+                <template #cameras><div ref="cameraListHost" class="view-context__cameras"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>

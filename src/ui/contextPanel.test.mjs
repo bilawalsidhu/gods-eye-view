@@ -14506,6 +14506,29 @@ test('a pin from a removed layer still opens its saved card without an enable ac
   assert.equal($('[data-enable-pinned-layer]'), null);
 });
 
+test('the empty Cameras host takes no grid space between layer cards', async (t) => {
+  const style = document.createElement('style');
+  style.textContent = fs.readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
+  document.head.append(style);
+  t.after(() => style.remove());
+  const cameras = { id: 'cctv', name: 'Cameras', enabled: true, records: [] };
+  const { $, cards, notifyLayers } = fixture(t, [flightsOn([]), cameras]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const host = $('.view-context__cards [data-list-card="cctv"]').parentElement;
+  assert.notEqual(getComputedStyle(host).display, 'none');
+  cameras.enabled = false;
+  notifyLayers();
+  await settleInspectorIndex();
+  assert.ok(host.isConnected);
+  assert.equal(host.childElementCount, 0);
+  assert.equal(host.textContent, '');
+  assert.equal(getComputedStyle(host).display, 'none');
+});
+
 test('whether a layer is off is read again when a layer changes, in views that stay open', async (t) => {
   const cameras = { id: 'cctv', name: 'Cameras', enabled: false, records: [] };
   const { cards, notifyLayers } = fixture(t, [cameras]);
