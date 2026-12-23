@@ -288,16 +288,14 @@ function rowClick(group, row) {
   if (row.source === 'drawn') setTick('shape', row.id, !tickedShapes.value.has(row.id));
   else setTick('file', row.importId, !tickedFiles.value.has(row.importId));
 }
-// Setup's "Select area…": the row picked becomes that Setup's place (a
-// drawn shape by its mark, an imported feature by its outline), and Setup
-// comes back; Cancel brings it back as it was.
-// A picture's click: its tick in Remove mode, else its page. It is no place
-// for a Setup to pick.
+// A picture's click: its tick in Remove mode, else its page.
 function pictureClick(picture) {
-  if (picking.value) return;
   if (selecting.value) setTick('file', picture.id, !tickedFiles.value.has(picture.id));
   else areas.openArea(picture.areaId);
 }
+// Setup's "Select area…": the row picked becomes that Setup's place (a
+// drawn shape by its mark, an imported feature by its outline), and Setup
+// comes back; Cancel brings it back as it was.
 const editOf = (pick) => (pick.editRunId ? { editRunId: pick.editRunId } : {});
 function pickArea(id) {
   const pick = picking.value;
@@ -441,7 +439,8 @@ function pick() {
           <UiButton variant="action" tone="danger" data-areas-confirm-remove @click="deleteSelected">{{ t('Remove') }}</UiButton>
           <UiButton variant="action" data-areas-keep @click="confirming = false">{{ t('Cancel') }}</UiButton>
         </div>
-        <ul v-if="model.pictures.length" class="areas-group__rows view-context__block-rows" data-area-pictures>
+        <!-- A picture is no place for a Setup to pick. -->
+        <ul v-if="model.pictures.length && !picking" class="areas-group__rows view-context__block-rows" data-area-pictures>
           <li v-for="picture in model.pictures" :key="picture.id" class="areas-rows__item" :class="{ 'areas-row--hidden': picture.hidden }">
             <UiCheckbox v-if="selecting" class="areas-tick" :model-value="tickedFiles.has(picture.id)" :input-attrs="{ 'data-area-tick-file': picture.id, 'aria-label': t('Select {name}', { name: picture.name }) }" @update:model-value="(on) => setTick('file', picture.id, on)" />
             <UiButton class="areas-row" :data-area-picture="picture.id" @click="pictureClick(picture)">
@@ -452,7 +451,7 @@ function pick() {
               </span>
               <span v-if="picture.warning" class="areas-row__warning" role="img" :aria-label="picture.warning" :title="picture.warning"><UiIcon name="warning" :size="null" /></span>
             </UiButton>
-            <template v-if="!selecting && !picking">
+            <template v-if="!selecting">
               <UiButton v-if="picture.hasPlace" class="areas-group__action" data-area-visibility :pressed="!picture.hidden" :label="picture.hidden ? t('Show {name}', { name: picture.name }) : t('Hide {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)"><UiIcon :name="picture.hidden ? 'visibility_off' : 'visibility'" :size="null" /></UiButton>
               <UiButton class="areas-group__action areas-row__more" data-area-more :aria-expanded="String(menuFor === picture.id)" :label="t('More for {name}', { name: picture.name })" @click="toggleMenu(picture)"><UiIcon name="more_vert" :size="null" /></UiButton>
             </template>

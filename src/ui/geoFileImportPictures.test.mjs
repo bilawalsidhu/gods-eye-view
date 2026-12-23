@@ -114,6 +114,15 @@ test('a picture goes to the application, opens its page and moves no camera', as
   assert.equal(file.row.note, '0 points');
 });
 
+test('a picture’s name is shortened for the list as any file’s', async (t) => {
+  const s = setup(t);
+  await s.tool.importFiles([png(`${'a'.repeat(80)}.png`), png('')]);
+  assert.deepEqual(
+    s.display.geoImport.files.map((file) => file.name),
+    [`${'a'.repeat(57)}…`, 'Imported file'],
+  );
+});
+
 test('without the hook, or while it takes none, a picture is read as any file', async (t) => {
   for (const options of [{ hook: false }, { offered: false }]) {
     const s = setup(t, options);

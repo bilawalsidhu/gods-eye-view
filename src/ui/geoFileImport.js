@@ -5,6 +5,7 @@ import {
   bundleShapefileFiles,
   loadGeoFile,
   shapefilePartsFile,
+  importDisplayName,
 } from '../data/geoFileImport.js';
 import {
   importedDrawingPoints,
@@ -229,7 +230,7 @@ export function initGeoFileImport({
       },
     });
     return {
-      name: String(file.name || 'picture'),
+      name: importDisplayName(file.name),
       format: 'picture',
       entityCount: 0,
       drawing: picture.drawing,

@@ -941,6 +941,18 @@ test('a picture the application places has a row of its own, and its page is the
   assert.ok($('[data-areas-empty]'));
 });
 
+test('a picture is not offered while Setup picks an area', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Area 1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  assert.ok($('[data-area-pictures]'));
+  areas.startPick({ workflowId: 'passes', label: 'Imaging passes' });
+  await settle();
+  assert.ok($('[data-area-id="drawn:anno-1"]'));
+  assert.equal($$('[data-area-pictures]').length, 0);
+});
+
 test('Remove mode ticks a picture and removes it with the files', async (t) => {
   const { display, calls } = mount(t);
   display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
