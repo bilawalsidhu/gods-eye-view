@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
   applyShareFollowOffset,
+  ownCameraPose,
   placeFollowEye,
   readShareFollowSubject,
 } from './shareFollow.js';
@@ -14,6 +15,8 @@ import { withEntityRecord } from '../data/entityRecords.js';
 import { entityFollowTarget, followedOf } from '../data/followed.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera, rendererOf } from '../render/rendererOf.js';
+import { ShareLinkManager } from '../sharelink.js';
+import { readCameraTargetFrame } from './cameraOrientationControls.js';
 import { createStubRenderer } from '../render/stub/index.js';
 
 function realCamera() {
@@ -214,4 +217,53 @@ test('a link made with the follow lifted above a phone sheet carries the user’
   camera.followLift = 0.3;
   testing.tick();
   assert.deepEqual(readShareFollowSubject({ viewer }).offset, own);
+});
+
+test('a place link and the compass read the user’s own view under a lifted follow', () => {
+  for (const pitch of [-20, -88]) {
+    const renderer = createStubRenderer({
+      viewport: { width: 390, height: 844 },
+    });
+    const viewer = {};
+    bindRenderer(viewer, renderer);
+    const { camera, testing } = renderer;
+    const { east, north, up } = followOffsetToEnu({
+      range: 6000,
+      heading: 40,
+      pitch,
+    });
+    // A train: a link cannot name it, so it is a link to the place.
+    camera.follow({
+      key: 'rail:ice-42',
+      position: () => ({ x: TARGET.x, y: TARGET.y, z: TARGET.z }),
+      frame: 'enu',
+      viewFrom: { x: east, y: north, z: up },
+    });
+    testing.tick();
+    assert.equal(readShareFollowSubject({ viewer }), null);
+    const manager = new ShareLinkManager({}, { camera });
+    const link = () => {
+      const hash = new URLSearchParams(manager.snapshotHash());
+      // A roll of 360 degrees is none.
+      return [
+        ...['lat', 'lon', 'alt', 'heading', 'pitch'].map((key) =>
+          hash.get(key),
+        ),
+        Number(hash.get('roll')) % 360,
+      ];
+    };
+    const before = { link: link(), frame: readCameraTargetFrame(viewer) };
+    camera.followLift = 0.3;
+    testing.tick();
+    assert.notDeepEqual(
+      camera.pose().direction,
+      ownCameraPose(camera).direction,
+    );
+    assert.deepEqual(link(), before.link);
+    const { range, heading, pitch: seen } = readCameraTargetFrame(viewer);
+    assert.ok(Math.abs(range - before.frame.range) < 0.01);
+    assert.ok(Math.abs(heading - before.frame.heading) < 1e-4);
+    assert.ok(Math.abs(seen - before.frame.pitch) < 1e-6);
+    manager.destroy();
+  }
 });
