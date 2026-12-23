@@ -660,6 +660,91 @@ test('a city that shares a name with its state keeps the box, as the geocoder ty
   ]);
 });
 
+test('a town that shares a name with its island or peninsula keeps the box', async () => {
+  const outlines = createBundledOutlineService();
+  for (const [name, point, id] of [
+    ['Ibiza', { lat: 38.91, lon: 1.43 }, 'ne:ibiza'],
+    ['Coromandel', { lat: -36.8, lon: 175.5 }, 'ne:coromandel'],
+  ]) {
+    for (const type of [
+      'locality',
+      'postal_town',
+      'sublocality',
+      'neighborhood',
+    ])
+      assert.equal(
+        await outlines.resolve(name, { point, types: [type, 'political'] }),
+        null,
+        `${name} as ${type}`,
+      );
+    const region = await outlines.resolve(name, {
+      point,
+      types: ['natural_feature'],
+    });
+    assert.equal(region?.id, id);
+  }
+});
+
+test('a country the geocoder types as a state is counted inside its outline', async () => {
+  const outlines = createBundledOutlineService();
+  const types = ['administrative_area_level_1', 'political'];
+  const box = { west: -6.4, south: 49.8, east: 1.8, north: 55.9 };
+  const ask = async (point) => {
+    const result = await composeCatalog({
+      tools: coreTools,
+      services: {
+        aircraft: feed([
+          record('london', 51.47, -0.45),
+          record('cardiff', 51.48, -3.18),
+        ]),
+        places: placedAt('England, UK', point, box, types),
+        outlines,
+      },
+    }).call('aircraft_in_area', { area: { place: 'England' } });
+    return result.data;
+  };
+  const england = await ask({ lat: 52.53, lon: -1.26 });
+  assert.equal(england.counted_over.kind, 'place_outline');
+  assert.equal(
+    england.counted_over.area_id,
+    'ne:country:united-kingdom-england',
+  );
+  assert.deepEqual(
+    england.rows.map((row) => row.id),
+    ['london'],
+  );
+  // In Wales: inside the outline's box, but not inside the outline.
+  const elsewhere = await ask({ lat: 52.3, lon: -3.7 });
+  assert.equal(elsewhere.counted_over.kind, 'place_box');
+});
+
+test('a country is found by another name the pack gives it', async () => {
+  const outlines = createBundledOutlineService();
+  for (const [name, point, id] of [
+    [
+      'Serbia',
+      { lat: 44.15, lon: 20.55 },
+      'ne:country:republic-of-serbia-republic-of-serbia',
+    ],
+    [
+      'Cape Verde',
+      { lat: 15.1, lon: -23.6 },
+      'ne:country:cabo-verde-cabo-verde',
+    ],
+    [
+      'Timor-Leste',
+      { lat: -8.5, lon: 126 },
+      'ne:country:east-timor-east-timor',
+    ],
+  ]) {
+    const outline = await outlines.resolve(name, {
+      point,
+      types: ['country', 'political'],
+    });
+    assert.equal(outline?.id, id, name);
+  }
+});
+
 test('a count for a box or a radius names that area as given', async () => {
   const catalog = composeCatalog({
     tools: coreTools,

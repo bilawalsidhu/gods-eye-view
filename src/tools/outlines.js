@@ -33,11 +33,29 @@ const LEVEL_TYPES = Object.freeze({
   admin1: 'administrative_area_level_1',
 });
 
+/** Types of a town or a part of one, which no natural region is. */
+const SETTLEMENT_TYPES = Object.freeze([
+  'locality',
+  'postal_town',
+  'sublocality',
+  'neighborhood',
+]);
+
 // A geocoder that says what kind of place it found must have found this
-// kind: "New York" the city is not the state's outline.
-const kindFits = (record, types) => {
+// kind: "New York" the city is not the state's outline, and "Ibiza" the town
+// is not the island's. The packs have England and Puerto Rico as countries;
+// geocoders type them as states, so such a place must lie inside the outline.
+const kindFits = (record, types, point) => {
+  if (!types?.length) return true;
   const wanted = LEVEL_TYPES[record.level];
-  return !wanted || !types?.length || types.includes(wanted);
+  if (!wanted) return !SETTLEMENT_TYPES.some((type) => types.includes(type));
+  if (types.includes(wanted)) return true;
+  return (
+    record.level === 'country' &&
+    types.includes(LEVEL_TYPES.admin1) &&
+    Boolean(point) &&
+    holds(record, point)
+  );
 };
 
 const holds = (record, point) =>
@@ -78,7 +96,8 @@ export function createBundledOutlineService({
      *   ("Georgia") is the one that holds it.
      * @param {string[]} [options.types] What the geocoder says the place is,
      *   in Google's type names. A country's or a state's outline answers
-     *   only a place of that kind.
+     *   only a place of that kind, or a country's a place typed as a state
+     *   that lies inside it (England); a natural region's answers no town.
      * @param {AbortSignal} [options.signal]
      */
     async resolve(name, { point = null, types = null, signal } = {}) {
@@ -86,7 +105,8 @@ export function createBundledOutlineService({
         Number.isFinite(point?.lat) && Number.isFinite(point?.lon)
           ? point
           : null;
-      const usable = (record) => !record.approximate && kindFits(record, types);
+      const usable = (record) =>
+        !record.approximate && kindFits(record, types, placed);
       try {
         const found = await ask({ query: name }, signal);
         if (found.ok)

@@ -2346,8 +2346,9 @@ with its country) and `counted_over` is `place_outline` with the outline's
 name, source, level, box and `area_id`, the id `analyst_query` gives the same
 area, so for the same aircraft at the same positions the two counts agree. The
 outline answers only the place the geocoder found: one that holds the
-geocoder's point, and for a country or a state one the geocoder types as such,
-so a city that shares a name with its state ("New York") keeps its box. Any
+geocoder's point, and for a country or a state one the geocoder types as such
+(England, a country in the packs, may be typed as a state), so a city that
+shares a name with its state ("New York") or its island ("Ibiza") keeps its box. Any
 other place name, and a name the packs do not carry (they match English
 names), is counted over a box around it, and the summary says so ("in a box
 around Copenhagen, not its outline") with `counted_over` `place_box`.

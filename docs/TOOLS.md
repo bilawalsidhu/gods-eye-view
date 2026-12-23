@@ -215,7 +215,9 @@ area id in both. The packs load on the first lookup, fetched in a browser and re
 Node, so the local MCP server has them too. An outline answers only the place the geocoder found:
 its box must hold the geocoder's point, a name several units share ("Georgia") is the one that
 holds it, and a country's or a state's outline needs a place the geocoder types as one, so "New
-York" the city keeps its box. `aircraft_in_area` is the tool that counts by it; without the
+York" the city keeps its box. A country's outline also answers a place typed as a state that lies
+inside it (the packs have England and Puerto Rico as countries), and a natural region's answers no
+town, so "Ibiza" the town keeps its box. `aircraft_in_area` is the tool that counts by it; without the
 service, or without an outline for the name, a place name is counted over its box.
 
 ## Views
