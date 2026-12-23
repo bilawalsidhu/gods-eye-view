@@ -9,16 +9,21 @@ import * as picking from '../../data/pickRegistry.js';
 import * as focus from '../../data/focusDeemphasis.js';
 import * as render from '../../renderGovernor.js';
 
-/** Construct one layer using the application scene owners and a supplied source. */
+/**
+ * Construct one layer using the application scene owners and a supplied source;
+ * `parts` replaces layer parts by name (see `createCctvLayer`).
+ */
 export function createApplicationCctv({
   surface,
   source,
   presentation = null,
+  parts = {},
 }) {
   const { terrain, groundFloor: ground, meshFloor: mesh } = surface;
   return createCctvLayer({
     source,
     presentation,
+    parts,
     services: {
       credits,
       sprites,

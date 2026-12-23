@@ -98,6 +98,8 @@ export async function createCesiumSceneRenderer({
     !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
   )
     capabilities.delete('zoomAnchor');
+  if (capabilities.has('followLift') && !('followLift' in ports.camera))
+    capabilities.delete('followLift');
   const input = createCesiumInput(widget, {
     query: ports.query,
     report: ports.report,
