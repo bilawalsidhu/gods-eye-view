@@ -2200,7 +2200,7 @@ Directions; Radio and Cameras count. Parts show in this order, top to bottom.
 | Back to live | during replay with no Timeline coverage | the same |
 | Count tiles | yes, at every zoom | yes, at every zoom |
 | Recent Imagery row | below globe, when a clear day is found | the same, while Recent Imagery is off |
-| Weather | below globe: a Weather tile (`…` while it loads, **No weather reading here.** when it fails) | from Regional band down: the weather card; at any zoom, one row per weather layer that is on |
+| Weather | below globe: a Weather tile (`…` while it loads), hidden while the reading cannot be read | from Regional band down: the weather card, hidden the same way; at any zoom, one row per weather layer that is on |
 | Daylight | below globe | below globe, only during replay |
 | Elevation | below globe, when the ground height is known | no |
 | Camera height | yes | no |
@@ -2246,7 +2246,8 @@ leads until the next pick. With three or more cards, they start folded.
 
 A field layer shows its value, **No value at the centre of the view** or its
 feed state; an overlay shows `…`, **Updated {age}** or **No imagery**; point
-weather shows **Reading conditions here…** or **No weather reading here.**
+weather shows **Reading conditions here…**, and nothing while the reading cannot
+be read.
 
 **Transitions.**
 
