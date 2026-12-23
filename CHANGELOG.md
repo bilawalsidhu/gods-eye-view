@@ -2,10 +2,6 @@
 
 ## [Unreleased]
 
-- An application can place its own section of an item's Context card under the
-  item's name, above its figures: `addContextCardSection(component, { place:
-  'head' })`. Without it a section stays under the actions (Denis Groshev,
-  @ZloyS).
 - The Cockpit's Regional News lists the 24 hours before the world time its
   brief was asked at, with headline ages counted from that time, so a brief
   asked at a past time keeps its headlines; a seek clears them until the new

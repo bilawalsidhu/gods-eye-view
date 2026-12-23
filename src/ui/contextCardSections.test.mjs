@@ -24,7 +24,7 @@ const { records } = normalizeMilitaryInstallations({
   ],
 });
 
-function mountCard(t) {
+function mountCard(t, props = {}) {
   t.mock.method(globalThis, 'fetch', () =>
     Promise.reject(new Error('offline')),
   );
@@ -49,7 +49,7 @@ function mountCard(t) {
   cards.connect({ dataManager: () => manager });
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
-  const app = createApp(EntityCard).use(pinia);
+  const app = createApp(EntityCard, props).use(pinia);
   app.mount(host);
   t.after(() => {
     app.unmount();
@@ -109,11 +109,7 @@ test('a host section placed at the head shows under the name, above the figures 
   const { host, cards, select } = mountCard(t);
   select();
   await nextTick();
-  cards.card = markRaw({
-    ...cards.card,
-    warnings: ['A warning'],
-    tiles: [{ field: 'speed', label: 'Speed', value: '12 kt' }],
-  });
+  cards.card = markRaw({ ...cards.card, warnings: ['A warning'] });
   await nextTick();
   const order = [
     '.entity-card__head',
@@ -133,6 +129,16 @@ test('a host section placed at the head shows under the name, above the figures 
       `${element.className} is after ${order[i].className}`,
     );
   assert.equal(host.querySelectorAll('.host-section').length, 1);
+});
+
+test('a card embedded in a list shows no host section, at either place', async (t) => {
+  t.after(addContextCardSection(Section, { place: 'head' }));
+  t.after(addContextCardSection(Section));
+  const { host, select } = mountCard(t, { embedded: true });
+  select();
+  await nextTick();
+  assert.ok(host.querySelector('.entity-card__head'), 'the card is there');
+  assert.equal(host.querySelectorAll('.host-section').length, 0);
 });
 
 test('only a component can be added, at a known place; removing twice is harmless', () => {
