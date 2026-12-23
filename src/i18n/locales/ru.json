@@ -5891,5 +5891,6 @@
   },
   "Converted from {system}": "Преобразовано из {system}",
   "Details from the file · first {kept} of {count}": "Сведения из файла · первые {kept} из {count}",
-  "Hidden in windows 640px tall or less": "Скрыто в окнах высотой 640px и меньше"
+  "Hidden in windows 640px tall or less": "Скрыто в окнах высотой 640px и меньше",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Запуск занял больше {minutes} мин и был остановлен. Повторите попытку или выберите область поменьше."
 }

@@ -330,8 +330,11 @@ test('a moving item is not where Satellite overhead pass runs', async (t) => {
     label: 'Selected: Ever Given',
     scope: { kind: 'entity', layer: 'ais-live-vessels', id: '353136000', position: { lat: 30, lon: 32.5 }, name: 'Ever Given', moving: true },
   };
-  const { runs } = mount(t, { scopes: [ship, VIEW] });
+  const { store, runs } = mount(t, { scopes: [ship, VIEW] });
   await choose('satellite_pass');
+  assert.equal(store.setupScopeKey, 'view', 'Setup opens on the view instead');
+  store.setupScopeKey = 'selected';
+  await nextTick();
   await run('satellite_pass');
   assert.equal(runs.list().length, 0);
   assert.equal($('.workflow-message').textContent, 'Satellite overhead pass cannot run on Selected: Ever Given.');

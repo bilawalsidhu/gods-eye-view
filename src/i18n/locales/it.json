@@ -5706,5 +5706,6 @@
   },
   "Converted from {system}": "Convertito da {system}",
   "Details from the file · first {kept} of {count}": "Dettagli dal file · i primi {kept} di {count}",
-  "Hidden in windows 640px tall or less": "Nascosto nelle finestre alte 640px o meno"
+  "Hidden in windows 640px tall or less": "Nascosto nelle finestre alte 640px o meno",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Questa esecuzione ha richiesto più di {minutes} minuti ed è stata interrotta. Riprova, oppure eseguila su un'area più piccola."
 }
