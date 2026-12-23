@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
-import { heightsOf } from './heights.js';
+import { heightsOf, viewGroundHeight } from './heights.js';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -260,6 +260,33 @@ test('one service per host', () => {
   const { viewer } = bound();
   assert.equal(heightsOf(viewer), heightsOf(viewer));
   assert.notEqual(heightsOf(viewer), heightsOf(bound().viewer));
+});
+
+test('a view is tested at the ground floor under Google 3D, at what is drawn until its cell loads', () => {
+  const { calls, port } = bound({ height: 302 });
+  const viewer = {};
+  let floor = -18;
+  let globeShown = false;
+  const warmed = [];
+  const floors = {
+    cachedGroundFloor: (lat, lon) =>
+      lat === AUSTIN.lat && lon === AUSTIN.lon ? floor : null,
+    warmGroundFloor: (points) => warmed.push(...points),
+  };
+  bindRenderer(viewer, {
+    query: port,
+    capabilities: new Set(['sampleHeight']),
+    globe: { isGlobeVisible: () => globeShown },
+  });
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), -18);
+  assert.deepEqual([calls, warmed], [[], []]);
+  floor = null;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
+  assert.deepEqual(warmed, [AUSTIN]);
+  floor = -18;
+  globeShown = true;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
+  assert.deepEqual(calls.at(-1), ['now', AUSTIN, { against: 'terrain' }]);
 });
 
 test('height queries go through the service', () => {

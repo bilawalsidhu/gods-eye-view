@@ -12248,7 +12248,7 @@ test('a globe rotation in the same reply as a fly-to waits for the flight to lan
   assert.equal(rotationDone(), true);
 });
 
-function viewRunner(pose, layer, rows, ports = {}) {
+function viewRunner(pose, layer, rows, { floorServices, ...ports } = {}) {
   const canvas = { addEventListener() {}, removeEventListener() {} };
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
@@ -12261,6 +12261,7 @@ function viewRunner(pose, layer, rows, ports = {}) {
   });
   return createGevActionRunner({
     viewer,
+    floorServices,
     styleManager: {},
     dataManager: {
       layers: new Map([[layer, { module: { getAnalystRecords: () => rows } }]]),
@@ -12341,6 +12342,7 @@ for (const globeShown of [false, true]) {
           sampleHeightNow: (_, { against } = {}) =>
             (against === 'terrain') === globeShown ? 1600 : null,
         },
+        floorServices: { cachedGroundFloor: () => null, warmGroundFloor() {} },
       },
     );
     t.after(() => run.dispose());
@@ -12356,6 +12358,38 @@ for (const globeShown of [false, true]) {
       'n650',
     ]);
     assert.equal(getSpotlightState().spec.region.frame.groundM, 1600);
+  });
+}
+
+for (const [name, eye, drawn, floorM] of [
+  ['a tower under a high eye', [40.75, -73.98, 600, 0, -89], 302, -18],
+  ['a canopy over a street eye', [40.75, -73.98, -31, 0, -5], -20, -33],
+]) {
+  test(`with Google 3D drawn, ${name} is not the ground of the view`, async (t) => {
+    clearSpotlight();
+    t.after(() => clearSpotlight());
+    const run = viewRunner(
+      poseAt(...eye),
+      'earthquakes',
+      [{ id: 'q', lat: 40.751, lon: -73.98 }],
+      {
+        globe: { isGlobeVisible: () => false },
+        query: { sampleHeightNow: () => drawn },
+        floorServices: {
+          cachedGroundFloor: () => floorM,
+          warmGroundFloor() {},
+        },
+      },
+    );
+    t.after(() => run.dispose());
+    const result = await run('analyst_query', {
+      layers: ['earthquakes'],
+      scope: { kind: 'view' },
+      show: 'highlight',
+    });
+    assert.equal(result.scopeLabel, 'in view');
+    assert.equal(result.count, 1);
+    assert.equal(getSpotlightState().spec.region.frame.groundM, floorM);
   });
 }
 

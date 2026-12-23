@@ -141,6 +141,25 @@ export function loadedSurfaceHeight(host, point) {
       : undefined;
 }
 
+/**
+ * The ground height a view's frame is tested at (`viewFrameOf`), one rule for
+ * every count of what is in view. Google 3D draws roofs and trees too, so with
+ * the globe hidden the shared ground floor, where ground records are drawn,
+ * comes first. A cell not loaded yet is asked for, and what is drawn stands in.
+ * @param {object|undefined} host
+ * @param {{lon: number, lat: number}} at Degrees.
+ * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [floors]
+ * @returns {number|null|undefined}
+ */
+export function viewGroundHeight(host, at, floors) {
+  if (floors && findGlobe(host)?.isGlobeVisible?.() === false) {
+    const floor = floors.cachedGroundFloor(at.lat, at.lon);
+    if (Number.isFinite(floor)) return floor;
+    floors.warmGroundFloor([at]);
+  }
+  return loadedSurfaceHeight(host, at);
+}
+
 function createHeights(host) {
   const query = () => findQuery(host);
   /** The port for an asynchronous query: a destroyed scene fails it. */
