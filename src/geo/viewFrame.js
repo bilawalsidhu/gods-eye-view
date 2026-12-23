@@ -152,9 +152,10 @@ const drawnPoints = new Map();
 
 /**
  * Say where a layer draws its records. `read(record, id, out)` writes the
- * drawn point (ECEF) into `out` and answers true, or false for a record it
- * is not drawing. `record` is the layer's own or an analyst row; `id`, when
- * given, is the layer's own key.
+ * drawn point (ECEF) into `out` and answers true. For a record it is not
+ * drawing it answers the place it has moved it on to (`{lat, lon}`), or false
+ * to test it at its own. `record` is the layer's own or an analyst row; `id`,
+ * when given, is the layer's own key.
  */
 export function setDrawnPoint(layerId, read) {
   drawnPoints.set(layerId, read);
@@ -163,16 +164,18 @@ export function setDrawnPoint(layerId, read) {
 /**
  * Whether a layer's record is in the frame: tested where the layer draws it,
  * else at `at` (the record's own position by default) and its seen height.
- * One test for the voice count, the highlight and the panel.
+ * One test for the voice count and the highlight.
  */
 export function recordFrameTest(frame) {
   const tests = frameTests(frame);
   if (!tests) return null;
   const drawn = { x: 0, y: 0, z: 0 };
-  return (layerId, record, id = null, at = record) =>
-    drawnPoints.get(layerId)?.(record, id, drawn)
+  return (layerId, record, id = null, at = record) => {
+    const read = drawnPoints.get(layerId)?.(record, id, drawn);
+    return read === true
       ? tests.drawn(drawn)
-      : tests.place(at, seenHeightM(record));
+      : tests.place(read || at, seenHeightM(record));
+  };
 }
 
 /** Live aircraft and analyst rows share the drawn height. Zero means ground. */

@@ -166,5 +166,10 @@ test('a record is tested where its layer draws it, else at its own position', (t
   drawn = fromDegrees(pose.lon, 40, 5);
   assert.equal(inView('test-layer', { ...inside, id: 'b' }), false);
   assert.equal(inView('test-layer', inside), true);
+  // Not drawn, but moved on by its layer.
+  setDrawnPoint('test-layer', () => inside);
+  assert.equal(inView('test-layer', outside), true);
+  setDrawnPoint('test-layer', () => outside);
+  assert.equal(inView('test-layer', inside), false);
   assert.equal(recordFrameTest(null), null);
 });

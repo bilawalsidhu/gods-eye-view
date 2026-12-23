@@ -875,12 +875,13 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender('transit-views');
   }
 
-  // A vehicle glides between its reports. Rows carry the layer's own `key`.
+  // A vehicle glides between its reports, out of view too, where its marker
+  // is hidden and left behind. Rows carry the layer's own `key`.
   setDrawnPoint('transit', (record, _id, out) => {
     const entry = state._vehicles.get(record?.key);
     const marker = entry?.marker;
     if (!marker || (marker.show === false && entry.modelOwnsVisual !== true))
-      return false;
+      return Number.isFinite(entry?.sample?.lat) && entry.sample;
     out.x = marker.position.x;
     out.y = marker.position.y;
     out.z = marker.position.z;

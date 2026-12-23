@@ -158,13 +158,20 @@ test('a new route type repaints the vehicle as its model’s view', async (t) =>
   assert.equal(item('bus').image.first, TRANSIT_VIEWS.subjects.double_decker);
 });
 
-test('a vehicle is in view where it is drawn, and at its report while it is not', (t) => {
+test('a vehicle is in view where it is drawn, or has got to while it is hidden, not at its report', (t) => {
   const { add } = vehicles(t);
   const entry = add('bus', { mode: 'bus', toCart: fromDegrees(4, 52, 10) });
   const reported = { key: 'bus', lat: 52.02, lon: 4 };
   const over = (lat) => recordFrameTest(viewFrameOf(poseAt(lat, 4, 600)));
   assert.equal(over(52)('transit', reported), true);
   assert.equal(over(52.02)('transit', reported), false);
+  // Out of view its marker is hidden where it left; its playback goes on.
   entry.marker.show = false;
+  entry.sample = { lat: 52.04, lon: 4 };
+  assert.equal(over(52.04)('transit', reported), true);
+  assert.equal(over(52.02)('transit', reported), false);
+  assert.equal(over(52)('transit', reported), false);
+  // Not placed yet: its report stands in.
+  entry.sample = { lat: NaN, lon: NaN };
   assert.equal(over(52.02)('transit', reported), true);
 });
