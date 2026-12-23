@@ -1693,6 +1693,8 @@ temperature, feels-like, wind, cloud, visibility and precipitation, with an
 Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
+A place's card shows “…” in its Weather tile until its first reading comes, and
+“No weather reading here.” when that reading fails.
 
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
@@ -5846,7 +5848,9 @@ identifies expanded titles on both side rails.
 At 720px and narrower, `src/ui/mobileShell.js` keeps the globe full screen and
 shows a bottom tab bar: Layers (Data Layers, with Authoring collapsed below),
 Context (Global Context and its lists) and More (Visual, with its presets and Map Source). A tab opens one bottom sheet; the same tab, the backdrop
-or Escape closes it, and focus moves into the sheet and back to its tab. A
+or Escape closes it, and focus moves into the sheet and back to its tab. When
+a tap on the map opens a sheet, the click that ends that tap falls on the new
+backdrop and closes nothing. A
 downward swipe of at least 64px on non-control sheet content also closes it,
 when every scroll container under the finger starts at the top. Ordinary
 vertical scrolling, horizontal gestures, controls and multitouch stay native;
