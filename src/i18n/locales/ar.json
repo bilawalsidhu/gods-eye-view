@@ -6260,5 +6260,6 @@
     "other": "أُضيف {count} ملف · حُوِّل {name} من {system}."
   },
   "Converted from {system}": "حُوِّل من {system}",
-  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}"
+  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
+  "Hidden in windows 640px tall or less": "مخفي في النوافذ بارتفاع 640px أو أقل"
 }

@@ -332,8 +332,15 @@ body.mobile-shell:is(.has-world-timeline *, #world-timeline) {
 body.mobile-shell #world-timeline {
   bottom: calc(var(--mobile-tab-space) + 6px);
   flex-wrap: wrap;
-  row-gap: 4px;
+  row-gap: 2px;
   height: auto;
+}
+
+/* Break after play and live. The two gaps around the break add up to 4px. */
+body.mobile-shell #world-timeline::after {
+  content: '';
+  flex-basis: 100%;
+  height: 0;
 }
 
 /* The bubble rises into the first row, clear of play on its left. */
@@ -344,7 +351,8 @@ body.mobile-shell #world-timeline .world-timeline-time {
 /* The speed sits on the track's row, a full-size target beside it. */
 body.mobile-shell #world-timeline .world-timeline-track {
   order: 1;
-  flex: 1 1 calc(100% - 96px);
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 body.mobile-shell #world-timeline .world-timeline-live {

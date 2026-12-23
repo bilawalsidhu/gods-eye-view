@@ -1745,11 +1745,26 @@ export class StyleManager extends ShellFacade {
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
    */
   getControlState() {
+    const hudEl = globalThis.document?.getElementById?.('intel-hud');
+    const hudStyle =
+      hudEl?.ownerDocument?.defaultView?.getComputedStyle?.(hudEl);
+    const hudObscured = hudEl?.classList?.contains?.('active')
+      ? hudStyle?.visibility === 'hidden'
+      : Boolean(
+          hudEl?.ownerDocument?.body?.classList?.contains?.('stories-mode'),
+        );
+    const hudDisplayed =
+      !!hudEl &&
+      !!this.hud?.visible &&
+      this.hud?.displayed !== false &&
+      hudStyle?.display !== 'none' &&
+      !hudObscured;
     return {
       style: this.activeStyle || 'normal',
       mapStack: this.mapStackController?.getActiveId?.() || null,
       hud: {
         visible: !!this.hud?.visible,
+        displayed: hudDisplayed,
         layout: this.hud?.getVariant?.() || null,
         style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
