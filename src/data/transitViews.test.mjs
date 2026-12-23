@@ -139,7 +139,9 @@ test('TRANSIT_VIEWS is consistent: a block a subject, every block on the sheet, 
 
 test('the sheet registers once per draw port, only on a renderer that draws views', () => {
   const calls = [];
-  const port = { views: (id, sheet) => calls.push([id, sheet.image]) };
+  const port = {
+    views: (id, sheet) => calls.push([id, sheet.image, sheet.halfImage]),
+  };
   const views = new Set(['viewSheets']);
   assert.equal(registerTransitViews(port, new Set()), false);
   assert.equal(registerTransitViews({}, views), false);
@@ -150,6 +152,10 @@ test('the sheet registers once per draw port, only on a renderer that draws view
   );
   assert.equal(registerTransitViews(port, views), true);
   assert.deepEqual(calls, [
-    ['transit-views', 'cdn/sprites/transit-views.webp'],
+    [
+      'transit-views',
+      'cdn/sprites/transit-views.webp',
+      'cdn/sprites/transit-views-half.webp',
+    ],
   ]);
 });

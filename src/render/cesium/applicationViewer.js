@@ -2,6 +2,7 @@ import * as Cesium from 'cesium';
 import { applyModelAtmosphereWorkaround } from '../../app/atmosphereCompat.js';
 import { frameRateCap } from '../../renderGovernor.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
+import { keepBufferReadCopies } from './bufferReadCopies.js';
 import { capGeometryWorkers } from './internals.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
@@ -145,9 +146,13 @@ export function applicationViewerOptions(
     // The globe is 3D-only; skips 2D/Columbus polyline & geometry duplication.
     scene3DOnly: true,
     // Cesium renders into its own MSAA FBO (`msaaSamples`) and blits to the
-    // default canvas backbuffer, so canvas-level antialias is redundant.
+    // default canvas backbuffer, so canvas-level antialias is redundant. The
+    // drawing buffer is not kept: every reader of the globe's pixels draws a
+    // frame and reads it in the same task (`capture`, `readPixels` after
+    // `frame.renderNow()`), so keeping it would only copy the whole frame
+    // each time one is presented.
     contextOptions: {
-      webgl: { preserveDrawingBuffer: true, antialias: false },
+      webgl: { preserveDrawingBuffer: false, antialias: false },
     },
     showRenderLoopErrors,
   };
@@ -158,7 +163,9 @@ export function applicationViewerOptions(
  * `msaa` as `applicationViewerOptions` takes it. On a device short of memory
  * (`isConstrainedMemoryClass`) the first call caps Cesium's primitive geometry
  * at 2 workers for the whole Cesium instance, every viewer on it included,
- * for the rest of the page: destroying the viewer does not lift it.
+ * for the rest of the page: destroying the viewer does not lift it. The first
+ * call also has Cesium keep each vertex and index buffer it reads back
+ * (`keepBufferReadCopies`, `bufferReadCopies.js`), for the page as well.
  */
 export function createApplicationViewer({
   container,
@@ -171,6 +178,8 @@ export function createApplicationViewer({
   // Before the first primitive: Cesium never stops a geometry worker it
   // has started.
   capGeometryWorkersOnce();
+  // For the page: each vertex and index buffer read back is read once.
+  keepBufferReadCopies(Cesium);
   const viewer = new Cesium.Viewer(
     container,
     applicationViewerOptions(creditContainer, {

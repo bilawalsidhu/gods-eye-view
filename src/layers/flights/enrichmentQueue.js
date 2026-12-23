@@ -45,9 +45,11 @@ function enrichCooldownMs(error) {
  * after ENRICH_RETRY_COOLDOWN_MS, or after a rate-limit refusal's own
  * `retryAfterMs` (see enrichCooldownMs). Answers (found or not) and permanent
  * refusals are final. Fan-out is bounded by ENRICH_MAX_INFLIGHT and
- * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front. A job's
+ * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front, and a job
+ * already waiting goes there when it is asked again with priority. A job's
  * `onData` gets a found answer; its optional `onMiss` is called instead when
- * the answer found nothing or the lookup failed (finally or for now).
+ * the answer found nothing, or with the error when the lookup failed (finally
+ * or for now).
  */
 export function createEnrichmentQueue({
   source,
@@ -78,7 +80,12 @@ export function createEnrichmentQueue({
     read = null,
     onMiss = null,
   ) {
-    if (signal().aborted || held(key)) return false;
+    if (signal().aborted) return false;
+    if (held(key)) {
+      const waiting = priority ? queue.findIndex((job) => job.key === key) : -1;
+      if (waiting > 0) queue.unshift(...queue.splice(waiting, 1));
+      return false;
+    }
     seen.add(key);
     const job = { key, query, onData, read, onMiss };
     if (priority) queue.unshift(job);
@@ -122,7 +129,7 @@ export function createEnrichmentQueue({
               seen.delete(job.key);
               retryAfter.set(job.key, now() + enrichCooldownMs(error));
             }
-            job.onMiss?.();
+            job.onMiss?.(error);
           },
         )
         .catch(() => {

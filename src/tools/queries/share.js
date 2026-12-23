@@ -120,6 +120,8 @@ export async function resolveViewArguments(args, { services, signal, tools }) {
       follow,
       annotations: args.annotations ?? base.annotations ?? [],
       street_level: streetLevel,
+      // Its area belongs to the place the passed-through view showed.
+      recent_imagery: moved ? null : base.recent_imagery,
     });
   } catch (error) {
     // A view passed through can hold anything; report it as bad arguments.

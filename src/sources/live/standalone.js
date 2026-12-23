@@ -1,4 +1,5 @@
 import {
+  epoch,
   finite,
   httpError,
   LiveSourceError,
@@ -365,6 +366,7 @@ export function createVesselSource({
   fetchImpl = defaultFetch,
   apiUrl = '/api/vessels',
   origin = () => globalThis.location?.origin || 'http://localhost',
+  now = () => Date.now(),
 } = {}) {
   return {
     // i18n-ignore: feed source name, replaced by the provider from each snapshot and reported to AI tools
@@ -403,11 +405,38 @@ export function createVesselSource({
         if (payload?.status === 'missing-key') error.code = 'key-required';
         throw error;
       }
+      const capped =
+        typeof payload?.truncated === 'boolean'
+          ? payload.truncated
+          : payload?.countScope === 'truncated';
+      const totalCount =
+        capped &&
+        Number.isSafeInteger(payload.totalCount) &&
+        payload.totalCount > 0
+          ? payload.totalCount
+          : null;
+      const clockOffsetMs = Number.isFinite(payload?.now)
+        ? now() - payload.now
+        : 0;
+      const rawTotalCountAt =
+        totalCount && typeof payload.totalCountAt === 'string'
+          ? epoch(Date.parse(payload.totalCountAt))
+          : null;
       return {
         ...vesselSnapshot(payload, { source: feedSource(response, 'Vessels') }),
         // Require the endpoint to confirm worldwide coverage before Context
         // uses it to certify a count.
-        loadedCountArea: payload.countScope === 'worldwide' ? null : undefined,
+        loadedCountArea:
+          !capped && payload?.countScope === 'worldwide' ? null : undefined,
+        capped,
+        totalCount,
+        totalCountAt:
+          rawTotalCountAt === null ? null : rawTotalCountAt + clockOffsetMs,
+        // Only a response's own total is compared with its rows. A cut that
+        // omits it never borrows the separately configured summary.
+        totalCountWorldwide:
+          totalCount !== null &&
+          ['truncated', 'worldwide'].includes(payload.countScope),
         status: response.status,
       };
     },
