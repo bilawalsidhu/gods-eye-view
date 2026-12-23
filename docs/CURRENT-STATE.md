@@ -1804,14 +1804,17 @@ Selecting an item uses the card's radius for **Nearby**, measured from the
 item only: what lies within the radius, else **None nearby** with the closest
 items, up to 100, five to a page, and their distance under **Beyond N km**,
 within 250 km or three times the radius, whichever is greater (the camera's
-height plays no part); the view never stands in. Flights always answers on a card:
-aircraft within the radius, else the closest ones with their distance, else
-**No nearby aircraft**, or why there is none: **Loading**, **Unavailable**,
-**Updated {age}** or **Degraded**, as its Inspector tile says
-(`flightsFeedStatus`, `src/ui/layerRowState.js`). A camera shown inline in Inspect has the
-panel's only Nearby and its only radius slider. A saved 2,500 km radius is
-read as 1,000 km. GeoJSON line distance uses the nearest mapped part. Cable distance uses samples along the line and can miss a
-segment near the radius boundary.
+height plays no part); the view never stands in. Except on a satellite's card
+or during a search, Flights always answers: aircraft within the radius, else
+the closest ones with their distance, else **No nearby aircraft**, or why there
+is none: **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, as its
+Inspector tile says (`flightsFeedStatus`, `src/ui/layerRowState.js`). A
+satellite's card lists items past its radius or swath for some layers only
+(`SATELLITE_NEARBY_LAYERS`, `src/ui/spotConditions.js`), at most five a layer.
+A camera shown inline in Inspect has the panel's only Nearby and its only radius
+slider. A saved 2,500 km radius is read as 1,000 km. GeoJSON line distance uses
+the nearest mapped part. Cable distance uses samples along the line and can miss
+a segment near the radius boundary.
 
 Standalone field tiles appear under “At the centre of the view”. Wind and Air Quality show their centre readings in the Weather card.
 Air Quality’s row shows the station count only while it has no reading. Its layer card lists the stations. Air Quality and GNSS include observation age when available. Overlay
@@ -2158,10 +2161,12 @@ and with nothing selected `ViewContext.vue` fills it from the zoom and the
 layers that are on. The store publishes the surface as `panelSurface`
 (`hidden`, `view`, `item` or `mission`).
 
-The panel reads and counts only while it shows: open, the page visible, on a
-phone the Context sheet open, and not in Cockpit, Clean View, recording,
-Stories, embed mode or under the Bhote Koshi panel. Hidden, it keeps the
-selection and reads nothing but the position a moving item's ring follows.
+The overview, Nearby and Conditions here are read only while the panel shows:
+open, the page visible, on a phone the Context sheet open, and not in Cockpit,
+Clean View, recording, Stories, embed mode or under the Bhote Koshi panel.
+Folded, the panel keeps the selection and reads nothing but the position a
+moving item's ring follows. Open but hidden, a selected item's card still
+refreshes its item and rereads the hazards every five minutes.
 
 | Tab | Shows while |
 | --- | --- |
@@ -2237,7 +2242,7 @@ except a card with only closest rows.
 | Count tiles, Recent Imagery row | hidden |
 | Weather | something that stays put: under More details; exceptions below. A moving item: none |
 | Conditions here | each field layer that is on, read at the item |
-| Nearby | the Radius slider (25 to 1,000 km, 250 by default), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers. A satellite with a known swath lists **Inside the swath** and has no slider |
+| Nearby | the Radius slider (25 to 1,000 km, 250 by default), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers, except on a satellite's card or during a search. A satellite with a known swath lists **Inside the swath** and has no slider |
 | Overhead range | under Radius while Flights or Local ADS-B is on; not on a satellite's card or during a search |
 | Order | image, name and source, figures, buttons, More details, charts, Conditions here, Radius, Nearby, hazards |
 
@@ -2252,9 +2257,9 @@ below globe.
 | Not read yet | `…`, or **Loading** when the layer reports it | **Loading** |
 | Read, none in scope | **None in view** with `0`, or with the number of closest rows listed past the view | **None nearby**, with the number of closest rows listed past the radius; with no rows at all, see below |
 | Cannot be read | **Unavailable** | **Unavailable** |
-| Stopped updating | its count; with none, **Updated {age}**. A quiet line under the cards gives the source and age | its count |
-| Degraded | its count; with none, **Degraded** | its count |
-| Fallback or partial | its count, also when it is 0 | its count |
+| Stopped updating | its count, or the number of closest rows past the view; with neither, **Updated {age}**. A quiet line under the cards gives the source and age | its count |
+| Degraded | its count, or the number of closest rows past the view; with neither, **Degraded** | its count |
+| Fallback or partial | its count, or the number of closest rows past the view; with neither, `0` | its count |
 | Says why it is empty | its sentence under the name ("Zoom in to load mapped cameras") | not shown |
 | Flights with no aircraft | **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, else **No nearby aircraft** | the same, as one line in place of the card |
 | Globe, total known but sample failed | the total, and **Loaded · Unavailable** | not applicable |
