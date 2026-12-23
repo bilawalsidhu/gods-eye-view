@@ -790,6 +790,7 @@ export class StyleManager extends ShellFacade {
         _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
+        _resetCyberSonar: () => this._visualSettings._resetCyberSonar(),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
         _setDetectionAllocation: (...args) =>
           this._setDetectionAllocation(...args),

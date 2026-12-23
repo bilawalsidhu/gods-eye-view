@@ -67,6 +67,7 @@ function styleOwner(t, initialVariant = 'tactical') {
     activeStyle: 'normal',
     store: { publish() {} },
     readHud: () => hud,
+    readCockpit: () => null,
     readShareLinks: () => ({ onStyleChange() {} }),
     _visualEffects: {
       stages: Object.fromEntries(

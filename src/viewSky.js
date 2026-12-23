@@ -17,6 +17,7 @@ const SKY_SWITCHES = Object.freeze([
   'moon',
   'stars',
 ]);
+const SKY_KEYS = Object.freeze([...SKY_SWITCHES, 'milkyWay']);
 
 /** The saved choice: only the settings the user set, each checked. */
 function readSaved(storage) {
@@ -41,19 +42,33 @@ function readSaved(storage) {
  * @param {{publishSky: Function, connect: Function, detach: Function}} options.store
  *   The Display store: the panel's Sky group and its controls.
  * @param {Storage} [options.storage]
+ * @param {() => number} [options.milkyWayScale] Factor applied when writing
+ *   the Milky Way brightness to the renderer (for Anime fades).
  * @returns {{destroy: () => void}}
  */
 export function createViewSky(
   viewer,
-  { store, storage = globalThis.localStorage },
+  { store, storage = globalThis.localStorage, milkyWayScale = () => 1 },
 ) {
   const sky = findGlobe(viewer)?.sky ?? null;
   if (!sky) {
     store.publishSky(null);
     return { destroy() {} };
   }
+  const defaults = Object.fromEntries(
+    Object.entries(sky.get()).filter(([key]) => SKY_KEYS.includes(key)),
+  );
+  function rendered(change) {
+    if (!Object.hasOwn(change, 'milkyWay')) return change;
+    const scale = Number(milkyWayScale());
+    const factor = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
+    return { ...change, milkyWay: change.milkyWay * factor };
+  }
   const choice = readSaved(storage);
-  if (Object.keys(choice).length) sky.set(choice);
+  if (Object.keys(choice).length) sky.set(rendered(choice));
+
+  // The renderer's current brightness can include a temporary Anime fade.
+  const getSkyMilkyWay = () => choice.milkyWay ?? defaults.milkyWay;
 
   function publish() {
     const shown = sky.get();
@@ -61,7 +76,7 @@ export function createViewSky(
       switches: Object.fromEntries(
         SKY_SWITCHES.map((key) => [key, Boolean(shown[key])]),
       ),
-      milkyWay: Math.round((shown.milkyWay ?? 0) * 100),
+      milkyWay: Math.round((getSkyMilkyWay() ?? 0) * 100),
     });
   }
 
@@ -75,12 +90,18 @@ export function createViewSky(
 
   function apply(change) {
     Object.assign(choice, change);
-    sky.set(change);
+    sky.set(rendered(change));
     save();
     publish();
   }
 
   const token = store.connect({
+    resetSky() {
+      for (const key of Object.keys(choice)) delete choice[key];
+      save();
+      sky.set(rendered(defaults));
+      publish();
+    },
     setSkySwitch(key, on) {
       if (!SKY_SWITCHES.includes(key)) return;
       apply({ [key]: Boolean(on) });

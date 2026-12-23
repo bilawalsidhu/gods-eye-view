@@ -21,7 +21,7 @@ export { CYBER_SONAR_PERIOD_MS, cyberSonarAngleDeg };
 // contacts still compose after layer updates on each actual draw so owner
 // color writes cannot flash through during camera/fleet animation.
 export const CYBER_SONAR_RENDER_INTERVAL_MS = 80;
-const CYBER_SONAR_DEFAULTS = Object.freeze({
+export const CYBER_SONAR_DEFAULTS = Object.freeze({
   rings: 8,
   range: 100,
   intensity: 70,
