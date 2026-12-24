@@ -329,6 +329,46 @@ export function globeTilesDrawn(globe) {
   return globe?._surface?._tilesToRender ?? [];
 }
 
+/**
+ * The globe's surface shader set, whose base fragment source Cesium rebuilds
+ * when the globe's material or terrain changes. `dayNight.js` edits that
+ * source (Cesium's `GlobeFS`) as it is set.
+ * @param {object} globe Cesium Globe.
+ * @returns {object|undefined} Cesium `GlobeSurfaceShaderSet`.
+ */
+export function globeSurfaceShaderSet(globe) {
+  return globe?._surfaceShaderSet;
+}
+
+/**
+ * Drops the shader programs a surface shader set has built, so the next
+ * frame builds them from its current base source.
+ * @param {object} set Cesium `GlobeSurfaceShaderSet`.
+ */
+export function dropGlobeSurfaceShaders(set) {
+  if (set) set._shadersByTexturesFlags = [];
+}
+
+/**
+ * The compute command a Sun builds its sprite texture with, present only on
+ * the update that (re)builds it; `dayNight.js` swaps its fragment shader.
+ * @param {object} sun Cesium Sun.
+ * @returns {object|undefined} Cesium `ComputeCommand`.
+ */
+export function sunTextureCommand(sun) {
+  return sun?._commands?.computeCommand;
+}
+
+/**
+ * The material of the Moon's ellipsoid, whose `color` uniform scales its
+ * texture; `dayNight.js` brightens it.
+ * @param {object} moon Cesium Moon.
+ * @returns {object|undefined} Cesium `Material`.
+ */
+export function moonMaterial(moon) {
+  return moon?._ellipsoidPrimitive?.material;
+}
+
 const NO_CREDITS = Object.freeze([]);
 
 /**

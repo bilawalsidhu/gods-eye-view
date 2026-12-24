@@ -5701,8 +5701,8 @@ provides its confirmed toggle, taxa presets and fixed-order, nonempty legend.
 
 ## Sky background
 
-`src/render/cesium/starrySky.js` fills Cesium's `Scene#skyBox` slot with 9,096 Yale
-Bright Star Catalogue stars and a soft ESO/S. Brunier Milky Way. Both layers
+`src/render/cesium/starrySky.js` fills Cesium's `Scene#skyBox` slot with 61,816
+HYG database stars (to V 8.5) and a dim ESO/S. Brunier Milky Way. Both layers
 rotate from ICRF/J2000 into the Earth-fixed frame at the scene clock, with
 a TEME fallback while Cesium's IAU 2006 tables load. The precise rotation reaches
 Cesium-free code (the celestial ring) through `src/sky/icrf.js`. Bundled assets and
@@ -5713,6 +5713,25 @@ intensity to avoid cel-shaded bands, while the Sky slider continues to display
 that chosen value; the catalogue stars remain. A separate black 1×1 cube map preserves
 model environment lighting independently of the visible sky. The adapter
 is validated against Cesium 1.138.0 and must be revalidated on upgrades.
+
+## Day and night
+
+`src/render/cesium/dayNight.js` (attached by `createApplicationViewer`)
+turns sun lighting on by default; a saved Display-panel choice wins. With it
+on, the night side keeps ~4% of daylight at every camera distance, on both
+of Cesium's lighting paths (terrain with and without vertex normals, through
+edits of Cesium's `GlobeFS` that `dayNight.test.mjs` checks against the
+installed Cesium), and shows NASA Black Marble 2016 city lights from the GIBS
+geographic WMS, drawn unlit. The photorealistic tiles get the same day,
+night and city lights through a custom shader with the bundled Earth at night
+(`sky/earth_at_night.jpg`); while they are the base they dissolve into the
+globe between 2,500 and 6,000 km, where a NASA Blue Marble layer (GIBS,
+colour-matched to the tiles) shows the far-out Earth. The Sun is drawn as a
+white disc in a soft glare, the Moon brighter than Cesium's, and the Milky
+Way and stars dim while the Sun or the sunlit Earth is in view
+(`StarrySky#starVisibility`). The Bloom slider's glow only grows with the
+slider: Cesium's contrast-bias pass runs at a fixed contrast while its
+threshold falls (`bloomUniforms`, `src/render/cesium/effects.js`).
 
 `scripts/qa-anime-sky.mjs` checks asset readiness, visible Normal sky and
 Anime band coverage against a Vite dev server.

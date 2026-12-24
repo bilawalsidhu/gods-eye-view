@@ -44,5 +44,15 @@ export const MILKY_WAY_FACE_URLS = Object.freeze({
   ),
 });
 
+/**
+ * Earth at night for the photorealistic 3D tiles' night side: NASA Black
+ * Marble 2016 (VIIRS) city lights, one 8192×4096 equirectangular image,
+ * longitude −180° at the left edge and +90° at the top.
+ */
+export const EARTH_AT_NIGHT_URL = new URL(
+  '../data/local_data/sky/earth_at_night.jpg',
+  import.meta.url,
+);
+
 /** The Milky Way glow's brightness at `SkySettings.milkyWay` 1: the stars carry the sky. */
-export const MILKY_WAY_INTENSITY = 0.4;
+export const MILKY_WAY_INTENSITY = 0.12;
