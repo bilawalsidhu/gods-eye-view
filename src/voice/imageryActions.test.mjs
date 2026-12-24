@@ -400,14 +400,14 @@ test('another source over an area wider than 200 km searches as usual', async ()
   assert.equal(result.shown.date, '2026-09-18');
 });
 
-test('a box the layer refuses is refused with its reason, and the layer is turned on first', async () => {
+test('a box the layer refuses is refused with its reason, and the layer stays off', async () => {
   const layer = fakeLayer({ refuse: 'Box is 1,200 km wide · limit 1,000 km' });
   const { value, toggles } = deps(layer, { enabled: false });
   const result = await findImagery(value, {});
   assert.equal(result.ok, false);
   assert.equal(result.code, 'BOX_REFUSED');
   assert.match(result.error, /limit 1,000 km/);
-  assert.deepEqual(toggles, [true]);
+  assert.deepEqual(toggles, []);
 });
 
 test('a refused box leaves the operator panel sources and mode as they were', async () => {
