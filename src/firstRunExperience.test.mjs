@@ -1010,12 +1010,19 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
   // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
+  // run_workflow's where names drawn ("my area").
+  // run_workflow adds satellite, for a workflow whose Setup takes one, then
+  // params, for any other input a workflow takes.
+  // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  // annotate_map targets take "referent:n", and osm_query says how to mark
+  // the answer to "which one". Its color is left out for the highlight green.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '91f60d290579254801a389c6c60ee5badcdc5c2d0edcdad5ccc290ac87cfb075',
+    'b67a12c7d96d8719ef77f15655e5b472d77d0fe559cac25da8f7223d3779bf92',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1072,6 +1079,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // A mark's color is left out for the highlight green; restore the list of
+  // colors to keep the pin.
+  legacyTools.find(
+    (tool) => tool.name === 'annotate_map',
+  ).parameters.properties.annotations.items.properties.color.description =
+    'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.';
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
   const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
@@ -1160,10 +1173,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
-  assert.equal(block.length, 31831, 'serialized tool schema length drifted');
+  // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  assert.equal(block.length, 32004, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'b201073e696e625611355770f53ce9dec49a0d14ad20de2282fae382ce929073',
+    '88d7847be14d316403117028842f217b1eaac2398c0b03af048b4682782e41af',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

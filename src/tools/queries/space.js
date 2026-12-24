@@ -194,7 +194,7 @@ async function readCatalog(services, group, signal) {
   if (!result.ok)
     throw new ToolError(
       'unavailable',
-      `The ${group} satellite catalog is unavailable (HTTP ${result.status})`,
+      `The satellite list (${group}) could not be read. Try again in a moment.`,
     );
   const entries = parseOrbitalElements(result.text).flatMap((entry) => {
     try {
@@ -716,7 +716,7 @@ export async function candidatesFor(args, services, signal) {
 
 export const nextSatellitePass = defineTool({
   name: 'next_satellite_pass',
-  title: 'Next pass of a satellite',
+  title: 'Satellite overhead pass',
   description:
     'When a satellite next rises over an observer, with rise, peak and set ' +
     'times, peak elevation, rise direction and naked-eye visibility. Defaults ' +

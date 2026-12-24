@@ -661,6 +661,9 @@ function toResult(scored, candidateCount) {
     region: null,
     regionCode: feature.postal || null,
     country: feature.country,
+    // The other names the pack gives a country ("Serbia" for the Republic of
+    // Serbia).
+    ...(entry.kind === 'country' ? { altNames: feature.alt || [] } : {}),
     id: feature.iso || null,
     source: 'natural-earth',
     polygons,
@@ -786,7 +789,7 @@ async function stateCandidates(parsed, { allowAmbiguous = false } = {}) {
  *   source:'natural-earth'|'us-census',
  *   polygons:Array<Array<Array<[number,number]>>>, ring:Array<[number,number]>,
  *   bbox:number[], areaKm2:number, label:{lat:number, lon:number},
- *   candidates:number}} AdminArea
+ *   candidates:number, altNames?:string[]}} AdminArea
  */
 export async function findAdminArea(query, { near = null } = {}) {
   const parsed = parseAdminQuery(query);

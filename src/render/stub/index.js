@@ -279,6 +279,7 @@ export function createStubRenderer(options = {}) {
   camera.setViewRectangle(viewRectangle);
   if (capabilities.has('followFrame'))
     camera.port.followFrame = camera.eyeFrame;
+  if (!capabilities.has('followLift')) delete camera.port.followLift;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
   if (capabilities.has('eyeHeight'))
@@ -641,6 +642,23 @@ export function createStubRenderer(options = {}) {
         if (options?.requestRender !== false) requestRender('draw');
         return true;
       };
+    // `flooredItems`: a floored point or icon stands at its floor here (the
+    // stub reads no ground, so it never clamps).
+    if (capabilities.has('flooredItems'))
+      handle.flooredHeight = (id) => {
+        if (kind !== 'points' && kind !== 'icons') return null;
+        const item = record.items.get(id);
+        if (
+          !item ||
+          (item.height !== 'clampGround' && item.height !== 'relativeGround') ||
+          !Number.isFinite(item.floor)
+        )
+          return null;
+        return (
+          item.floor +
+          (item.height === 'relativeGround' ? (item.pos?.height ?? 0) : 0)
+        );
+      };
     // A clustered set clusters again in the next frame drawn after a change.
     record.version = 0;
     for (const name of [
@@ -669,6 +687,13 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `backgroundLines`: the stub builds every write at once, a line set
+    // made with `build: 'background'` too, so every set is ready.
+    if (capabilities.has('backgroundLines'))
+      Object.defineProperty(handle, 'ready', {
+        get: () => true,
+        enumerable: true,
+      });
     // `setDrawn`: a shape or line set's latest write is drawn by the next
     // render while the set shows: 'drawn' then, once.
     if (
@@ -1679,6 +1704,20 @@ export function createStubRenderer(options = {}) {
       return rayEllipsoid(ray);
     },
   };
+  // Depth reads without waiting: the stub's depth is the ellipsoid, answered
+  // as the reads a renderer resolves later would be.
+  if (capabilities.has('pickPosition'))
+    query.pickPositionsAsync = (points) =>
+      Promise.resolve(
+        points.map(({ x, y }) => {
+          const ellipsoid = query.pickEllipsoid(x, y);
+          return {
+            position: query.pickPosition(x, y),
+            ellipsoid,
+            globe: ellipsoid ? null : query.pickGlobe(pickRay(x, y)),
+          };
+        }),
+      );
   // The stub's only surface is the ellipsoid: a point is hidden behind its
   // horizon, answered at once.
   if (capabilities.has('occlusionTest'))

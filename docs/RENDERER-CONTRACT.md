@@ -85,6 +85,15 @@ optional:
   target's east-north-up frame, or the identity. `setView` keeps that frame
   while it places a world pose. A share link's follow offset is
   re-expressed in it, satellites included.
+- `camera.followLift` (capability `followLift`) is how far above the canvas's
+  middle a follow shows its target, as a share of the canvas's height (0, the
+  middle, to under 0.5). The view turns down from the user's own eye, and only
+  where that would take it past straight down does the eye move too
+  (`render/camera/followLift.js`). `followOffset` stays the user's eye, which
+  looks at the target, and gestures act on it: the Cesium port gives it back
+  to the camera before each frame's input and shows the lifted one from the
+  end of the frame's updates. The application sets it above a phone's open
+  sheet (`src/ui/followAboveSheet.js`).
 - `camera.visiblePoints(points, horizonMarginM)` (capability `pointVisibility`)
   is whether any of the points may be on screen: `false` only when their
   bounding sphere is outside the view or all of them are below the horizon
@@ -202,6 +211,24 @@ optional:
   (`swapReady`), any other after the next frame drawn. The stub tells it
   after the next frame rendered while the set shows. The check
   `draw.sets.drawn` covers it on a shape set and a line set.
+- Renderers with the `backgroundLines` capability build a line set made with
+  `SetSpec.build: 'background'` off the frame: each write that builds the
+  set anew is built over the frames that follow instead of in one, even
+  while the set is hidden (`show: false`, `alpha: 0`), and draws once all
+  of it is built, the same as a set built at once draws it; until then the
+  set draws what it drew before. `DrawSet.ready`, on every set of such a
+  renderer, says whether the latest write is built: false while it builds,
+  true once it is (a failed build counts), at once for a write that draws
+  nothing, and always for any other set. Reading it allocates nothing, so a
+  layer can make a set hidden, poll `ready` each frame, and show it once it
+  is ready. The default, `build: 'sync'`, builds as before. The Cesium port
+  lists it: a background set's lines drawn over the surface (a batch of
+  plain ones, a line in runs batched, a line with a depth-fail style) are
+  built by Cesium's workers (`asynchronous: true`, all else the same), its
+  host hidden and updated hidden until they are built, its old host drawn
+  until then (`draw.js`); lines changed in place are still built at once.
+  `drawn` waits for the build too. The stub lists it, every set ready at
+  once. The check `draw.lines.background` covers it.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws
@@ -283,6 +310,16 @@ optional:
   (`createDepthOcclusionTest`, given a `DepthSource`: depth packed into
   RGBA8 or a depth texture, standard or logarithmic, with the view it was
   drawn from).
+- `query.pickPositionsAsync(points)` (optional) answers `pickPosition`,
+  `pickEllipsoid` and the globe pick along each point's ray for several
+  points of one drawn frame, a frame or two later, without the main thread
+  waiting on the GPU; null where the renderer cannot (the synchronous picks
+  answer there). Its promise resolves null when the renderer is disposed
+  first and rejects when the read fails. The Cesium port copies the pick-depth texels into a pixel
+  buffer after the frame, fences them and decodes them as Cesium's own
+  `pickPosition` would in that frame (`render/cesium/depthReadback.js`),
+  with WebGL 2, depth textures and opaque depth picking in 3D. Context's
+  Inspect reads its view's centre and corners this way.
 - `RendererPlugin.applicationHooks(renderer)` hands the application what
   lies beside the contract (`ApplicationHooks`); see
   [The application and its renderer](#the-application-and-its-renderer).
@@ -418,6 +455,31 @@ under it up to its `extrudeHeight`, a wall with its foot on the surface under
 each position and its heights above it, and an image fill where the scene
 cannot drape materials (no depth textures). The check `draw.shapes.clamped`
 draws each.
+
+A clamped point or icon given a `floor` (`Placed.floor`: the ground's height
+under it as the application knows it, its ground floor) may be drawn
+unclamped at that floor while the eye is far from it, and clamped as its
+`height` says up close. The Cesium port does this
+(`src/render/cesium/flooredItems.js`): each such item clamps once it comes
+within 2,000 m of the eye and stands on its floor again past 2,500 m, the
+band keeping it from switching back and forth at one distance. Clamped, it
+is placed where Cesium's own clamp places a billboard, by the same reads
+(one as it comes near, then one each time a tile loads under it); on its
+floor it reads nothing. The item reaches its set unclamped at the height
+chosen, so a switch moves it on the primitive that draws it and it is shown
+in every frame across the switch. A switch is not a step: the item moves
+from where it is drawn to its new height over 400 ms (`FLOOR_BLEND_MS`,
+eased), written each frame with no read and nothing allocated, frames asked
+for while it moves; it then stands where the clamp (or its floor) puts it.
+An item's distance changes by no more than the eye moves, so each is looked
+at again only once the eye has moved as far as it stood from crossing the
+band: a frame in which none can cross, writing and blending nothing, does no
+work and allocates nothing, and a write of a set's other items (none floored,
+nor ever was) is handed to the set as it is.
+With the capability `flooredItems`, `DrawSet.flooredHeight(id)` tells the
+height an item is drawn at now, blend included, so a label or card drawn at
+it follows it (`pinAnchor`, `src/data/floorPins.js`). A renderer that
+ignores `floor` clamps the item at any distance.
 
 A set clamped as an overlay (`clampTo: 'overlay'`) draws its clamped flat
 fills and outlines, and its draped lines, as a flat layer over everything:

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   countdownText,
   clockLine,
+  dayLengthForDay,
   dayLengthMinutes,
+  daylightDay,
   durationText,
   localClock,
   utcClock,
@@ -41,6 +43,22 @@ test('Tromsø keeps one daylight duration for its civil date', () => {
   assert.equal(duration('2026-11-27T22:59:00Z'), morning);
   assert.ok(morning > 0 && morning < 35);
   assert.equal(duration('2026-11-27T23:00:00Z'), 0);
+});
+
+test('daylightDay matches named zone, offset-only and solar longitude dates', () => {
+  const at = Date.UTC(2026, 2, 20, 1, 0);
+  const zoned = { lon: 0, zone: { timeZone: 'America/New_York' } };
+  const offset = { lon: 0, zone: { utcOffsetSeconds: -5 * 3600 } };
+  const solar = { lon: -45, zone: null };
+  assert.equal(daylightDay(at, zoned), Date.UTC(2026, 2, 19) / 86_400_000);
+  assert.equal(daylightDay(at, offset), Date.UTC(2026, 2, 19) / 86_400_000);
+  assert.equal(daylightDay(at, solar), Date.UTC(2026, 2, 19) / 86_400_000);
+  for (const opts of [zoned, offset, solar, { lon: 0, zone: null }]) {
+    assert.equal(
+      dayLengthForDay(70, daylightDay(at, opts)),
+      dayLengthMinutes(70, at, opts),
+    );
+  }
 });
 
 test('the time line reads local and UTC, or UTC alone until the zone is known', () => {

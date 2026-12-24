@@ -44,7 +44,12 @@ import {
   DEFAULT_CONTEXT_RADIUS_KM,
   overheadRangeKm,
 } from '../contextRadius.js';
-import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
+import {
+  completeFullLoadStats,
+  keepsFullLoad,
+  LIST_PAGE_SIZE,
+  WORLDWIDE_COUNT_LAYERS,
+} from '../contextNearby.js';
 import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
@@ -424,14 +429,10 @@ export function rememberedRows(
     if (!at || !Number.isFinite(km)) continue;
     // A cable's line can pass nearer than its samples: bound it by its paths.
     const lines = measure ? record[CONTEXT_LINES] : null;
-    const nearKm = lines
-      ? Math.min(
-          km,
-          ...lines.map(({ bounds }) =>
-            distanceToInspectorBounds(center, bounds),
-          ),
-        )
-      : km;
+    let nearKm = km;
+    if (lines)
+      for (const { bounds } of lines)
+        nearKm = Math.min(nearKm, distanceToInspectorBounds(center, bounds));
     if (nearKm > cutoff) continue;
     let inView = measure?.member(
       at.lineAnchor ? { lat: at.lat, lon: at.lon } : at,
@@ -944,6 +945,25 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       lastDirectOn.value = null;
   }
 
+  /** Each layer's last seen `stats.nearbyRevision`. */
+  const nearbyRevisions = new Map();
+
+  /** Whether a layer's off-thread Nearby records moved since last seen. */
+  function nearbyAnswerArrived(manager, layerId) {
+    const module = manager?.layers?.get?.(layerId)?.module;
+    if (typeof module?.getNearbyRecords !== 'function') return false;
+    let revision;
+    try {
+      revision = module.getStats?.()?.nearbyRevision;
+    } catch {
+      return false;
+    }
+    if (revision === undefined || nearbyRevisions.get(layerId) === revision)
+      return false;
+    nearbyRevisions.set(layerId, revision);
+    return true;
+  }
+
   function listen(manager) {
     if (subscription.manager === manager) return;
     const previous = subscription;
@@ -972,12 +992,43 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inViewMemo.clear();
     recentParamsChangeAt.clear();
     pendingPanelRefreshes.clear();
+    nearbyRevisions.clear();
+    let lastSatelliteLoad;
     try {
       next.off = manager?.subscribe?.((change) => {
         if (subscription === next) onLayerChange(change);
       });
       next.offActivity = manager?.subscribeActivity?.(({ type, layerId }) => {
         if (subscription !== next) return;
+        // A layer's Nearby records computed off the main thread arrived
+        // (getNearbyRecords): the panels read that layer again.
+        const nearbyChanged =
+          type === 'panel' && nearbyAnswerArrived(manager, layerId);
+        const tracksSatelliteLoad = type === 'panel' && keepsFullLoad(layerId);
+        if (nearbyChanged && !tracksSatelliteLoad) layerRevision.value++;
+        // Remember a complete load even when the refill already redraws Context.
+        let satelliteLoadChanged = false;
+        if (tracksSatelliteLoad) {
+          try {
+            const stats = manager.layers.get(layerId)?.module?.getStats?.();
+            const load = completeFullLoadStats(stats);
+            if (!load) {
+              lastSatelliteLoad = null;
+            } else if (
+              load.count !== lastSatelliteLoad?.count ||
+              load.completedAt !== lastSatelliteLoad?.completedAt
+            ) {
+              lastSatelliteLoad = {
+                count: load.count,
+                completedAt: load.completedAt,
+              };
+              satelliteLoadChanged = true;
+            }
+          } catch {
+            // A failed stats read cannot certify a load.
+            lastSatelliteLoad = null;
+          }
+        }
         // When a moving layer (e.g. Flights) widens/clears a filter and finishes
         // its out-of-band refill, `panel.invalidate()` publishes `type: 'panel'`.
         // Schedule a coalesced cache invalidation + Context recompute so the
@@ -1003,11 +1054,20 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
                 pulseInspector();
               });
             }
-          } else {
-            recentParamsChangeAt.delete(layerId);
+            return;
           }
-          return;
+          recentParamsChangeAt.delete(layerId);
         }
+        if (tracksSatelliteLoad && (nearbyChanged || satelliteLoadChanged))
+          layerRevision.value++;
+        // Vessel cap counts can change on camera refills or selection,
+        // without a manager refresh. Only republish the displayed metadata.
+        if (
+          type === 'panel' &&
+          layerId === 'ais-live-vessels' &&
+          readViewContextShown()
+        )
+          layerRevision.value++;
         if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.
@@ -1129,20 +1189,24 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
     view.value = next ? markRaw(next) : null;
   }
-  /** Ask a flight's layer for its route and photo, so the card can show them. */
+  /** Ask a flight's layer for its route, type and photo, so the card can show
+   * them. The first asked goes out at once from an idle queue, and the last
+   * asked goes next from a busy one: the route is both.
+   */
   function requestLookups(identity) {
     if (!identity?.id || !['flights'].includes(identity.layerId)) return;
     const layer = shell.value?.dataManager?.()?.layers?.get?.(identity.layerId);
-    try {
-      layer?.module?.requestRoute?.(identity.id);
-    } catch {
-      // No route then; the card shows without one.
-    }
-    try {
-      layer?.module?.requestPhoto?.(identity.id);
-    } catch {
-      // No photo then; the card shows without one.
-    }
+    for (const request of [
+      'requestRoute',
+      'requestPhoto',
+      'requestType',
+      'requestRoute',
+    ])
+      try {
+        layer?.module?.[request]?.(identity.id);
+      } catch {
+        // Not looked up then; the card shows without it.
+      }
   }
 
   /** A layer's items in an area that pass a test (see layerMatches). */
@@ -1217,7 +1281,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         changed = true;
       }
     for (const row of rows) {
-      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}:${row.stats?.nearbyRevision ?? ''}`;
       const kept = cache.get(row.id);
       const refreshByAge =
         entityKind(row.id).moving || row.id === 'wildlife-sightings';
@@ -1306,9 +1370,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       return null;
     const where = options.where ?? view.value;
     const tier = options.tier ?? scopeTier.value;
-    const row =
-      options.row ??
-      allLayers().find((layer) => layer.id === id && layer.enabled);
+    const row = options.row ?? liveLayer(id);
     if (!where?.center || !tier || !row) return null;
     const module = layerOf(id);
     const selected = options.anchor != null;
@@ -1803,6 +1865,30 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
+  /**
+   * The row `allLayers(dm).find((row) => row.id === id)` finds, made alone
+   * (`getLayerRow`) rather than with every other layer's.
+   */
+  function layerRowOf(id, dm) {
+    try {
+      const manager = dm ?? dataManager();
+      if (
+        typeof manager?.getAll === 'function' &&
+        typeof manager.getLayerRow === 'function'
+      )
+        return manager.getLayerRow(id) ?? undefined;
+      return (manager?.getAll?.() || []).find((row) => row.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The row `liveLayers(dm).find((row) => row.id === id)` finds. */
+  function liveLayer(id, dm) {
+    const row = layerRowOf(id, dm);
+    return row?.enabled ? row : undefined;
+  }
+
   /** What a layer's items are made of (see layerBreakdown). */
   function breakdown(layerId, options) {
     return layerBreakdown(shell.value?.dataManager?.(), layerId, options);
@@ -1963,6 +2049,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             shownLayerName,
             throwOnReadError: true,
             onSnapshotFallback,
+            // The panels read again when off-thread records arrive; an
+            // uncached read (the assistant's export) reads them here.
+            deferred: cache !== false,
           },
         ),
       NEARBY_MOVING_MAX_MS,
@@ -2091,7 +2180,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     void managerVersion.value;
     void layerRevision.value;
     void inspectorPulse.value;
-    const row = allLayers().find(({ id }) => id === layerId);
+    const row = layerRowOf(layerId);
     const module = layerModule(layerId);
     const unavailable = { state: 'unavailable' };
     const loading = { state: 'loading' };
@@ -3192,6 +3281,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     openInside,
     alertsAt,
     liveLayers,
+    liveLayer,
     allLayers,
     managerVersion,
     layerRevision,
@@ -3226,6 +3316,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refreshLayer,
     publishInspectorRows,
     publishViewWeather,
+    refreshViewWeather: () => shell.value?.refreshViewWeather?.(),
     publishViewImagery,
     openViewImagery,
     flyToPose,

@@ -7,7 +7,10 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
-import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
+import {
+  CONTEXT_SHOW_VIEW_EVENT,
+  isVisibleDialogElement,
+} from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
 import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
@@ -25,7 +28,7 @@ import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams, scopeFits } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { drawnOption, namedAreaOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -1065,8 +1068,9 @@ class ActionFailed extends Error {
 }
 
 /**
- * Start a workflow row's run on the place it names (typed coordinates, else
- * the place service, else the bundled cities), on the view when the line
+ * Start a workflow row's run on the place it names (one of your areas named
+ * so, else typed coordinates, the place service, the bundled cities), on the
+ * view when the line
  * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
  * workflow takes: the selected item, the newest drawn shape or the view. A
  * named place is flown to, so the run's marks are in sight.
@@ -1077,7 +1081,11 @@ async function runWorkflowRow(item, signal, current) {
   const refuse = (text) => new ActionFailed(text, { translated: true });
   let place = null;
   let scope = null;
-  if (item.place) {
+  const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
+  if (yours) {
+    // An area the person named so comes before the map's place.
+    scope = yours.scope;
+  } else if (item.place) {
     place = typedCoordinates(item.place);
     if (!place && suggester.enabled) {
       const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);
@@ -1092,10 +1100,10 @@ async function runWorkflowRow(item, signal, current) {
     scope = placeScope({ ...place, name: place.name || item.place });
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => scopeFits(def, option.scope));
     scope = chosen?.scope ?? null;
   }
-  if (!scope) throw refuse(workflowRefusal('nowhere'));
+  if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
@@ -1511,12 +1519,6 @@ function onKeydown(event) {
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
 
-/** Whether an element is on screen: neither it nor a container is hidden. */
-function isShown(element) {
-  if (element.closest('[hidden]')) return false;
-  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
-}
-
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
   if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
@@ -1525,7 +1527,7 @@ function onGlobalKeydown(event) {
   // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
   const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
-  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  if ([...modals].some(isVisibleDialogElement) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&

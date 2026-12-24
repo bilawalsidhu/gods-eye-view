@@ -24,6 +24,23 @@ import { unboundDrawPart } from './draw.js';
 import { drawHitOf } from './drawHit.js';
 import { rememberPick } from './pickMemo.js';
 import { createSceneOcclusionTest } from './sceneOcclusionProbe.js';
+import {
+  createDepthReadback,
+  depthReadbackSupported,
+} from './depthReadback.js';
+
+/** Each query port's own teardown (`disposeCesiumQuery`). */
+const teardowns = new WeakMap();
+
+/**
+ * Stop a query port made by `createCesiumQuery`: its pending
+ * `pickPositionsAsync` reads resolve null and free what they hold on the GPU,
+ * and later calls answer null.
+ * @param {import('../contract/query').QueryPort} query
+ */
+export function disposeCesiumQuery(query) {
+  teardowns.get(query)?.();
+}
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
@@ -232,17 +249,69 @@ export function createCesiumQuery({
   }
 
   /** Whether a set drawn as ground is in the scene, other than `exclude`. */
-  const groundSets = (exclude) =>
-    [...drawPart.sets.values()].some(
-      (record) =>
+  function groundSets(exclude) {
+    for (const record of drawPart.sets.values())
+      if (
         record.spec.includeInHeightQueries &&
         record.host?.show !== false &&
-        !exclude?.includes(record.spec.id),
-    );
+        !exclude?.includes(record.spec.id)
+      )
+        return true;
+    return false;
+  }
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
+  /** `pickPositionsAsync`'s reads, made on first use. */
+  let depthReadback = null;
+  let disposed = false;
   const globeShown = () => Boolean(scene.globe?.show);
+
+  /**
+   * The draw sets' own collections (`host`, `retiring`), as of
+   * `drawHostsVersion`: they hold the sets' items, never a tileset, so
+   * `tilesetShown` does not open them (a set of models holds one per item).
+   */
+  let drawHosts = new WeakSet();
+  let drawHostsVersion = -1;
+  function isDrawHost(primitive) {
+    if (drawHostsVersion !== drawPart.version()) {
+      drawHosts = new WeakSet();
+      for (const record of drawPart.sets.values()) {
+        if (record.host) drawHosts.add(record.host);
+        if (record.retiring) drawHosts.add(record.retiring);
+      }
+      drawHostsVersion = drawPart.version();
+    }
+    return drawHosts.has(primitive);
+  }
+
+  /** Whether `host` holds a shown 3D tileset, in collections too. */
+  function tilesetShown(host) {
+    const n = host?.length ?? 0;
+    for (let i = 0; i < n; i++) {
+      const primitive = host.get(i);
+      if (!primitive || primitive.show === false) continue;
+      if (primitive instanceof Cesium.Cesium3DTileset) return true;
+      if (
+        primitive instanceof Cesium.PrimitiveCollection &&
+        !isDrawHost(primitive) &&
+        tilesetShown(primitive)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the drawn surface is the globe alone: shown, with no 3D tiles
+   * and no set drawn as ground (other than `exclude`) over it. Its height
+   * is then the globe's, which Cesium reads from the tiles it draws; a
+   * depth sample of the scene costs a draw and a read-back, and finds only
+   * what is not ground (lines, models) besides.
+   */
+  const surfaceIsGlobe = (exclude) =>
+    globeShown() && !tilesetShown(scene.primitives) && !groundSets(exclude);
 
   /**
    * `fn` with the globe hidden, so a pick or sample sees tiles and sets
@@ -588,6 +657,9 @@ export function createCesiumQuery({
       // Terrain answers from the globe's own tiles, without depth textures.
       if (against === 'terrain') return heightNow(point, against);
       if (!can('sampleHeight')) return null;
+      // The surface, when the globe is all of it, is the terrain's height.
+      if (against === 'surface' && surfaceIsGlobe(exclude))
+        return heightNow(point, 'terrain');
       return heightNow(point, against, seeThrough(exclude));
     },
     /**
@@ -667,9 +739,50 @@ export function createCesiumQuery({
         : null;
     },
   };
+  // Present exactly with the capability, as the contract types it.
+  if (can('pickPosition')) {
+    const pickPositionsAsync = (points) => {
+      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
+        return null;
+      depthReadback ??= createDepthReadback(scene);
+      const attempt = (pick) => {
+        try {
+          return pick();
+        } catch {
+          return null;
+        }
+      };
+      // The ellipsoid and globe picks a caller falls back to, taken with the
+      // camera of the frame the depth comes from. A finite ellipsoid hit is
+      // on the surface, so the globe is asked only where the ellipsoid misses.
+      const surfaces = (x, y) => {
+        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
+        return {
+          ellipsoid,
+          globe: finite(ellipsoid)
+            ? null
+            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
+        };
+      };
+      return depthReadback.read(points, surfaces).then(
+        (answers) =>
+          answers?.map(({ position, ellipsoid, globe }) => ({
+            position: ecef(position),
+            ellipsoid,
+            globe,
+          })) ?? null,
+      );
+    };
+    query.pickPositionsAsync = pickPositionsAsync;
+  }
   // Only where the scene keeps the depth it tests against.
   if (can('occlusionTest'))
     query.occlusionTest = () => createSceneOcclusionTest(scene);
+  teardowns.set(query, () => {
+    disposed = true;
+    depthReadback?.destroy();
+    depthReadback = null;
+  });
   return query;
 }
 
@@ -702,5 +815,5 @@ provideUnboundQuery((viewer) => {
     },
     capabilities: new Set(queryCapabilities(scene)),
   });
-  return { port, dispose() {} };
+  return { port, dispose: () => disposeCesiumQuery(port) };
 });

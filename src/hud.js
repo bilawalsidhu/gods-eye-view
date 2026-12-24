@@ -1065,6 +1065,11 @@ export class IntelHUD {
     return this._visible;
   }
 
+  /** @returns {boolean} Whether the HUD view is currently on screen. */
+  get displayed() {
+    return this._displayed;
+  }
+
   attachDataManager(dataManager) {
     if (this._dataManagerUnsubscribe) {
       this._dataManagerUnsubscribe();

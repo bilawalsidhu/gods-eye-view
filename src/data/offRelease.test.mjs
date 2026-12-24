@@ -168,3 +168,31 @@ test('listeners hear memory-released when a layer is freed', async () => {
   assert.equal(await lifecycle.releaseLayerMemory('feed'), true);
   assert.deepEqual(heard, ['feed']);
 });
+
+test('releaseLayerMemory on a layer whose disable frees it says so only once it is off', async () => {
+  let started;
+  const begun = new Promise((resolve) => (started = resolve));
+  let finish = null;
+  const lifecycle = new LayerLifecycle({});
+  lifecycle.register(
+    layer([], {
+      releasesMemoryOnDisable: true,
+      disable() {
+        started();
+        return new Promise((resolve) => (finish = resolve));
+      },
+    }),
+  );
+  await lifecycle.setEnabled('feed', true);
+  assert.equal(await lifecycle.releaseLayerMemory('feed'), false, 'on');
+  const switchingOff = lifecycle.setEnabled('feed', false);
+  await begun;
+  assert.equal(
+    await lifecycle.releaseLayerMemory('feed'),
+    false,
+    'mid switch-off',
+  );
+  finish();
+  await switchingOff;
+  assert.equal(await lifecycle.releaseLayerMemory('feed'), true, 'off');
+});

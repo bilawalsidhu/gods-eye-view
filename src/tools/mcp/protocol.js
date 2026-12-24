@@ -131,7 +131,11 @@ export function createMcpServer({
               mimeType: item.mimeType,
             })),
           ],
-          structuredContent: result.data,
+          // Some clients give the model structuredContent alone, so it holds the
+          // summary too.
+          structuredContent: appOnly
+            ? result.data
+            : { summary: result.summary, ...result.data },
           isError: false,
         };
       } catch (error) {

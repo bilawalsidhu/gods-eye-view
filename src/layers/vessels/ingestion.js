@@ -1,4 +1,5 @@
 import { AIS_FIRST_CONNECT_LABEL } from './recordPolicy.js';
+import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
@@ -8,6 +9,20 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // A portable export (package.json): no i18n here. The text stays English data
 // and the layer panel shows it translated.
 const msg = (text) => text;
+
+/** A snapshot's row limit cut (source contract `capped`, `totalCount`), or null. */
+function countCapOf(snapshot) {
+  if (snapshot.capped !== true) return null;
+  const { totalCount, totalCountAt, totalCountWorldwide } = snapshot;
+  return {
+    totalCount: Number.isFinite(totalCount) ? totalCount : null,
+    ...(Number.isFinite(totalCountAt) && { totalCountAt }),
+    ...(typeof totalCountWorldwide === 'boolean' && { totalCountWorldwide }),
+  };
+}
+
+// A failed refresh hides the cap even if the last records remain.
+const visibleCap = (feed) => (feed.error ? null : feed.countCap);
 
 /**
  * `promise`, or a rejection with `signal`'s reason once it aborts first.
@@ -95,6 +110,7 @@ export function createIngestion({
   settleFirstConnect,
   now,
   setSourceLabel,
+  invalidatePanel = () => {},
   followsClock = () => false,
   reloadAtClock = () => {},
   timedAnswer = () => true,
@@ -178,21 +194,33 @@ export function createIngestion({
    * whether it was applied: `{ reachMs }`, the newest fix its records carry,
    * when they carry fixes; else true, or false when it was not.
    * @param {number} atMs
-   * @param {{signal?: AbortSignal|null, replace?: boolean,
+   * @param {{signal?: AbortSignal|null, replace?: boolean, quiet?: boolean,
    *   applying?: () => void}} [options] `applying` is called just before
    *   the snapshot's rows replace the drawn ones (snapshotTimeline).
+   *   Whether reads at the time failed is kept in the feed's `timedReads`
+   *   (timedReadFailures) for its stats.
    * @returns {Promise<boolean|{reachMs: number}>}
    */
   async function loadAt(
     atMs,
-    { signal = null, replace = false, applying = null } = {},
+    { signal = null, replace = false, quiet = false, applying = null } = {},
   ) {
     // Whatever polls or loads for another time no longer applies: the
     // timeline asks for one time at a time.
     pendingMoveRefresh = false;
     pendingMoveViewer = null;
     if (feed.loading) dropLoad();
-    return loadPositions(readViewer(), { atMs, replace, signal, applying });
+    const read = { signal, replace, quiet };
+    feed.timedReads ??= timedReadFailures();
+    feed.timedReads.starting(atMs, read);
+    const applied = await loadPositions(readViewer(), {
+      atMs,
+      replace,
+      signal,
+      applying,
+    });
+    feed.timedReads.settled(atMs, read, applied);
+    return applied;
   }
 
   async function loadPositions(
@@ -201,6 +229,9 @@ export function createIngestion({
   ) {
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
+    const previousCap = visibleCap(feed);
+    const wasReplay = Number.isFinite(feed.appliedAtMs);
+    const wasRegional = feed.loadedCountArea != null;
     feed.loading = true;
     feed.loadingAtTime = timed;
     feed.loadingLabel = feed.loaded ? 'refreshing...' : 'loading...';
@@ -317,10 +348,14 @@ export function createIngestion({
         feed.appliedAtMs = timed ? atMs : null;
         feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
       }
-      if (applied.reconciled) feed.loadedCountArea = snapshot.loadedCountArea;
-      else if (replace && applied.acceptedRowCount === 0)
+      if (applied.reconciled) {
+        feed.loadedCountArea = snapshot.loadedCountArea;
+      } else if (replace && applied.acceptedRowCount === 0) {
         // An empty replay replacement cleared the previous snapshot's records.
         feed.loadedCountArea = undefined;
+      }
+      // Only a reconciled snapshot carries a current cap; any unapplied response clears it.
+      feed.countCap = applied.reconciled ? countCapOf(snapshot) : null;
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -336,6 +371,7 @@ export function createIngestion({
         // failure is an outage, not a key to add.
         feed.transportStatus =
           error?.code === 'key-required' ? 'missing-key' : null;
+        feed.countCap = null;
         markUnavailable(error?.message || msg('AIS live load failed'));
         console.warn('[Data:ais-live-vessels]', feed.error, error);
       }
@@ -352,6 +388,16 @@ export function createIngestion({
         feed.loadingLabel =
           feed.firstConnectPhase === 'loading' ? AIS_FIRST_CONNECT_LABEL : '';
         feed.abort = null;
+        const cap = visibleCap(feed);
+        if (
+          previousCap?.totalCount !== cap?.totalCount ||
+          previousCap?.totalCountAt !== cap?.totalCountAt ||
+          previousCap?.totalCountWorldwide !== cap?.totalCountWorldwide ||
+          (cap &&
+            (wasReplay !== Number.isFinite(feed.appliedAtMs) ||
+              wasRegional !== (feed.loadedCountArea != null)))
+        )
+          invalidatePanel();
         if (pendingMoveRefresh) {
           const matchesSession = pendingMoveSessionId === requestSessionId;
           pendingMoveRefresh = false;
@@ -524,6 +570,8 @@ export function createVesselFeed() {
     acceptedRowCount: 0,
     sessionId: 0,
     firstConnectPhase: 'idle',
+    /** Whether its reads at the world clock's time failed (timedReadFailures). */
+    timedReads: timedReadFailures(),
     firstConnectStartedAt: null,
     firstConnectDeadline: null,
     firstConnectTimer: null,
@@ -538,6 +586,8 @@ export function createVesselFeed() {
     appliedGeneration: 0,
     /** Count coverage of the applied snapshot: null for worldwide, undefined when unknown (Context counts then show Unavailable). */
     loadedCountArea: undefined,
+    /** The applied snapshot's row limit cut: `{totalCount}` (null when unknown), or null when nothing was cut. */
+    countCap: null,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };

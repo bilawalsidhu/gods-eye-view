@@ -211,6 +211,17 @@ export interface SetSpec {
    * last, so its dashes hold still between them.
    */
   flowClock?: () => number;
+  /**
+   * `backgroundLines`: how a line set builds what it draws. `sync` (the
+   * default) builds each write's lines in the next frame drawn, all at
+   * once. `background` builds a write's lines off the frame, over the
+   * frames that follow, even while the set is hidden (`show: false` or
+   * `alpha: 0`); what the set drew before its latest write draws until the
+   * write is built, then the write draws, the same as a `sync` set draws it
+   * (`DrawSet.ready` says when). Set when the set is made; other kinds of
+   * set, and renderers without the capability, ignore it.
+   */
+  build?: 'sync' | 'background';
   show?: boolean;
   /**
    * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
@@ -226,6 +237,16 @@ export interface Placed {
   id: string;
   pos: Position;
   height?: HeightMode;
+  /**
+   * Points and icons: the ground's height under a clamped item
+   * (`clampGround`, `relativeGround`), metres above the ellipsoid, as the
+   * application knows it without reading the drawn scene (its ground
+   * floor). A renderer may draw the item unclamped at it while the eye is
+   * far from the ground (`relativeGround`: `pos.height` above it), where
+   * clamping would read the scene under it, and clamp it as `height` says
+   * up close, keeping it drawn across the switch. Ignored otherwise.
+   */
+  floor?: number;
   meta?: Meta;
   show?: boolean;
   /** `false`: this item never takes part in picks. */
@@ -259,6 +280,15 @@ export interface Placed {
 export interface ViewSheet {
   /** The sheet's URL. */
   image: string;
+  /**
+   * The URL of the same sheet at half size, for a device short of memory:
+   * `cellPx / 2` px cells, each texel its 2 × 2 block of `image`, colour
+   * averaged by alpha and alpha averaged. A renderer drawing sheets at half
+   * size draws this image in place of `image`, as it is, and refuses one of
+   * another size; without it, it draws `image`. Needs an even `cellPx`.
+   * [absent: `image` everywhere]
+   */
+  halfImage?: string;
   cellPx: number;
   columns: number;
   rows: number;
@@ -950,6 +980,24 @@ export interface DrawSet<T> {
   ): boolean;
   /** Change the mutable set options. */
   setOptions(options: Partial<Omit<SetSpec, 'id'>>): void;
+  /**
+   * Points and icons: the height, metres above the ellipsoid, a clamped
+   * item given a `floor` is drawn at now (its floor, its clamped ground, or
+   * between them while it switches), for what is drawn at it (a label)
+   * to follow; null for any other item. Optional: without it, what follows
+   * an item stands at its floor.
+   */
+  flooredHeight?(id: string): number | null;
+  /**
+   * `backgroundLines`: whether what the set's latest write draws is built.
+   * False while a line set made with `build: 'background'` builds its
+   * latest write (`set`, or any write that builds the set anew), true once
+   * every part of it is built (a failed build counts as built) and from
+   * the next frame drawn; at once for a write that draws nothing; always
+   * true for any other set. Reading it allocates nothing, so it can be
+   * polled each frame.
+   */
+  readonly ready?: boolean;
   /** Items in the set. */
   size(): number;
   show: boolean;

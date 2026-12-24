@@ -302,15 +302,17 @@ export function createLifecycle({
     },
 
     /**
-     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
-     * lines while the layer is disabled so constrained retirement frees memory
-     * while keeping draw-set handles alive for clean re-enable.
+     * Reclaim cached road tile snapshots, flow tile caches, the source's
+     * decoded road tiles (the shared copy too), and draped heat lines while
+     * the layer is disabled so constrained retirement frees memory while
+     * keeping draw-set handles alive for clean re-enable.
      */
     releaseMemory() {
       if (layerState._enabled) return false;
       parts.rendering.removeHeatLines();
       layerState._tileCache.clear();
       resetFlowTileCache();
+      source.releaseSharedRoadTiles?.();
       layerState._count = 0;
       layerState._lastUpdate = null;
       return true;

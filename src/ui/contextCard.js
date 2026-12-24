@@ -10,6 +10,8 @@
  * id (its `getAnalystRecords`), as it does for a click or a Nearby row.
  */
 
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
+
 let connected = null;
 
 const selectionListeners = new Set();
@@ -96,19 +98,28 @@ export function onMapSelectionChanged(cb) {
   return () => selectionListeners.delete(cb);
 }
 
+/** Where on an item's card a host's section sits. */
+const SECTION_PLACES = Object.freeze(['actions', 'head']);
+
 /**
- * Add a section of the host's own under an item card's actions. Not shown on
+ * Add a section of the host's own to an item's card: under its actions, or
+ * with `place: 'head'` under its name, above its figures. Not shown on
  * a drawn shape's card, a mission's card, a camera in the Cameras list, or
  * under a search needle. The component gets `item`: `{layerId, id, label,
  * lat, lon}` of the card's item; `lat`/`lon` are null while the card withholds
  * or blurs the position.
  * @param {object|Function} component A Vue component.
+ * @param {{place?: 'actions'|'head'}} [options]
  * @returns {() => void} Remove it again.
  */
-export function addContextCardSection(component) {
+export function addContextCardSection(component, { place = 'actions' } = {}) {
   if (!component || !['object', 'function'].includes(typeof component))
     throw new TypeError('addContextCardSection needs a component');
-  const entry = { key: `section-${sectionKey++}`, component };
+  if (!SECTION_PLACES.includes(place))
+    throw new TypeError(
+      `addContextCardSection: place is ${SECTION_PLACES.join(' or ')}`,
+    );
+  const entry = { key: `section-${sectionKey++}`, component, place };
   sections = [...sections, entry];
   sectionsChanged();
   return () => {
@@ -120,7 +131,7 @@ export function addContextCardSection(component) {
 
 let sectionKey = 0;
 
-/** The host sections as `{key, component}`, in order (the card reads them). */
+/** The host sections as `{key, component, place}`, in order (the card reads them). */
 export function _contextCardSections() {
   return sections;
 }
@@ -172,6 +183,17 @@ export function addContextListSection(listId, component) {
     );
     listSectionsChanged(listId);
   };
+}
+
+/**
+ * Show a list in Context (`news`), as the list's layer does when it steps to
+ * a report; it shows once the layer is on.
+ * @param {string} listId
+ */
+export function showContextList(listId) {
+  globalThis.dispatchEvent?.(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { list: listId } }),
+  );
 }
 
 /** A list's host sections as `{key, component}`, in order (the list reads them). */

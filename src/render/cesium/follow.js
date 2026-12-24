@@ -14,11 +14,18 @@
  * (x forward, y left, z up) for a fast target such as a satellite, ENU for
  * a slow or still one. It is not the stub's frame along the ground track,
  * so an autodetect `viewFrom` is renderer-specific.
+ *
+ * `followLift` shows the target above the canvas's middle. Cesium's input
+ * and the rules above need an eye that looks at the target (a zoom runs
+ * along the view, a tilt stops by it), so the camera has the lifted eye only
+ * from the end of a frame's updates (`showLift`) to the next frame's input,
+ * which gets the user's own eye back (`takeOwnEye`).
  */
 import * as Cesium from 'cesium';
 import { createFrameWait } from '../../time/frameWait.js';
 import { toCartesian } from './common.js';
 import { trackedEntityViewEntity } from './internals.js';
+import { followLiftEye } from '../camera/followLift.js';
 import {
   followTransitionEye,
   followTransitionFraction,
@@ -27,6 +34,14 @@ import {
 /** Frames to wait for a target's first position before giving up framing. */
 /** Drawn time (ms) to wait for the followed target's first position. */
 const MAX_POSITION_WAIT_MS = 2_000;
+/**
+ * How far the lifted eye may be from where it was put and not count as moved,
+ * per metre from the Earth's centre, and the same for its unit vectors.
+ * Reading Cesium's heading moves the camera to another frame and back, and an
+ * orbit frame's axes are off square by up to about 1e-9: so is the eye that
+ * comes back.
+ */
+const LIFT_STANDS = 1e-8;
 const TRANSPARENT = new Cesium.Color(0, 0, 0, 0);
 const ZOOM_STATES = new WeakMap();
 /** Each helper entity's FollowTarget. */
@@ -226,10 +241,86 @@ export function createCesiumFollow({
    *   releaseZoom: () => void}} */
   let current = null;
   let removePreUpdate = null;
+  let lift = 0;
+  /** While the camera has the lifted eye: that eye, and the user's own. */
+  let lifted = null;
+  let releaseInput = null;
   /** What `followChanged` last announced: it fires only when that changes. */
   let announced = null;
   const followed = () =>
     current && widget.trackedEntity === current.helper ? current.target : null;
+
+  /** The camera's eye in the frame it is in. */
+  const readEye = () => ({
+    position: plain(camera.position),
+    direction: plain(camera.direction),
+    up: plain(camera.up),
+    right: plain(camera.right),
+  });
+  function writeEye(eye) {
+    for (const key of ['position', 'direction', 'up', 'right'])
+      Cesium.Cartesian3.clone(toCartesian(eye[key]), camera[key]);
+  }
+  /** Whether nothing has moved the camera since it got the lifted eye. */
+  const liftStands = () => {
+    if (!lifted) return false;
+    const { shown } = lifted;
+    const off = (key) => Cesium.Cartesian3.distance(camera[key], shown[key]);
+    return (
+      off('position') <=
+        LIFT_STANDS * Cesium.Cartesian3.magnitude(camera.positionWC) &&
+      off('direction') <= LIFT_STANDS &&
+      off('up') <= LIFT_STANDS
+    );
+  };
+
+  /** Give the camera the user's own eye back, unless it was moved since. */
+  function takeOwnEye() {
+    if (liftStands()) writeEye(lifted.own);
+    lifted = null;
+  }
+
+  /** Give the camera the lifted eye; a transition lifts as far as it has come. */
+  function showLift() {
+    const share = current?.framed ? 1 : (current?.transition?.s ?? 0);
+    const fovy = camera.frustum?.fovy;
+    if (lifted || !(lift * share > 0) || !(fovy > 0) || !followed()) return;
+    const own = readEye();
+    const shown = followLiftEye(own, {
+      lift: lift * share,
+      fovy,
+      earthCentre: plain(
+        Cesium.Matrix4.getTranslation(
+          camera.inverseTransform,
+          new Cesium.Cartesian3(),
+        ),
+      ),
+    });
+    writeEye(shown);
+    lifted = { own, shown };
+  }
+
+  /** Have the user's own eye back in the camera before Cesium's input runs. */
+  function guardInput() {
+    const controller = scene.screenSpaceCameraController;
+    const ownUpdate = controller?.update;
+    if (releaseInput || typeof ownUpdate !== 'function') return;
+    let guarding = true;
+    const update = function (...args) {
+      if (guarding) takeOwnEye();
+      return ownUpdate.apply(this, args);
+    };
+    controller.update = update;
+    // Something may have wrapped it since: then this part only passes through.
+    releaseInput = () => {
+      guarding = false;
+      releaseInput = null;
+      if (controller.update !== update) return;
+      if (Object.getPrototypeOf(controller)?.update === ownUpdate)
+        delete controller.update;
+      else controller.update = ownUpdate;
+    };
+  }
 
   function release(entry) {
     if (!entry) return;
@@ -245,6 +336,8 @@ export function createCesiumFollow({
   // set elsewhere, the helper removed) ends a follow it replaced.
   const removeChanged = widget.trackedEntityChanged.addEventListener(
     (value) => {
+      // The camera starts from, or is left at, the eye it shows.
+      lifted = null;
       if (current && value !== current.helper) {
         const ended = current;
         current = null;
@@ -294,6 +387,7 @@ export function createCesiumFollow({
   // preUpdate on purpose: in preRender the target's drawing is already
   // prepared, so moving the eye there parts it from the target for a frame.
   function step() {
+    takeOwnEye();
     const entry = current;
     if (!entry || entry.gaveUp || widget.trackedEntity !== entry.helper) return;
     if (!entry.framed) frame(entry);
@@ -365,6 +459,7 @@ export function createCesiumFollow({
       entry.target.transitionS * 1000,
     );
     if (s >= 1) return false;
+    entry.transition.s = s;
     const eye = followTransitionEye(entry.transition.eye, plain(offset), s);
     Cesium.Cartesian3.clone(toCartesian(eye.position), camera.position);
     Cesium.Cartesian3.clone(toCartesian(eye.direction), camera.direction);
@@ -390,6 +485,9 @@ export function createCesiumFollow({
   return {
     /** @param {object|null} target A contract FollowTarget. */
     follow(target) {
+      // From the eye on screen, whichever part of the frame this is in.
+      showLift();
+      lifted = null;
       const previous = current;
       if (!target) {
         current = null;
@@ -426,17 +524,31 @@ export function createCesiumFollow({
     followOffset: Object.freeze({
       get() {
         if (!current?.framed) return null;
-        const p = camera.position;
+        const p = liftStands() ? lifted.own.position : camera.position;
         return { x: p.x, y: p.y, z: p.z };
       },
       set(offset) {
         if (!current?.framed) return;
+        lifted = null;
         camera.lookAtTransform(camera.transform, toCartesian(offset));
         Cesium.Cartesian3.clone(camera.position, current.previous);
         scene.requestRender();
       },
     }),
+    get lift() {
+      return lift;
+    },
+    set lift(value) {
+      if (!(value >= 0 && value < 0.5))
+        throw new RangeError(`no follow lift of ${value}`);
+      if (value === lift) return;
+      lift = value;
+      guardInput();
+      scene.requestRender();
+    },
+    showLift,
     dispose() {
+      releaseInput?.();
       removeChanged();
       const ended = current;
       current = null;

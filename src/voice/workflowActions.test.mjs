@@ -161,6 +161,73 @@ test('a spot said as coordinates is a point; without a place it runs here, or on
   assert.equal(none.say, 'Nothing with a position is selected.');
 });
 
+test('a spot named for a workflow that needs an area says so, and nothing runs', async () => {
+  const { workflows, runs } = setup();
+  workflows.registry.register({
+    workflowId: 'count_ships',
+    tool: 'find_cctv_cameras',
+    title: 'Count ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+  });
+  const pier = {
+    lat: 33.74,
+    lng: -118.27,
+    label: 'Pier 400',
+    exact: true,
+    types: ['point_of_interest'],
+  };
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'count ships', place: 'Pier 400' },
+    { placeSearch: placeSearch(pier) },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'WRONG_PLACE');
+  assert.equal(
+    result.say,
+    'Count ships needs an area, and Pier 400 is a single spot. Draw an area around it, or name a city or region.',
+  );
+  assert.equal(runs.list().length, 0);
+});
+
+test('a live workflow’s own summary is what chat says', async () => {
+  const { workflows } = setup();
+  workflows.registry.register({
+    workflowId: 'heat_scan',
+    title: 'Heat scan',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    live: {
+      start: async () => ({ summary: '3 hot spots in 12 passes' }),
+      stop: () => {},
+      panel: { name: 'Stub' },
+    },
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'heat scan' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.say, '3 hot spots in 12 passes');
+  assert.equal(result.summary, '3 hot spots in 12 passes');
+  assert.equal('found' in result, false, 'a live run counts nothing itself');
+});
+
+test('a tool run says how many it found, none included', async () => {
+  for (const evidence of [[{ id: 'a' }, { id: 'b' }], []]) {
+    const { workflows } = setup({
+      answer: () => ({ summary: 'Searched.', data: { evidence } }),
+    });
+    const result = await runWorkflowAction(
+      workflows,
+      { workflow: 'cameras' },
+      { placeSearch: placeSearch(null) },
+    );
+    assert.equal(result.found, evidence.length);
+  }
+});
+
 test('"the selected" is a drawn shape whose card is open', async () => {
   const yard = {
     kind: 'aoi',
@@ -185,6 +252,65 @@ test('"the selected" is a drawn shape whose card is open', async () => {
   );
   assert.equal(said.ok, true);
   assert.equal(calls[0].scope.name, 'Yard');
+});
+
+test('"drawn" is the drawn shape whose card is open, else the newest; with none drawn it says so', async () => {
+  const shape = (name) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+    name,
+  });
+  const view = {
+    kind: 'scene',
+    bounds: { west: 0, south: 0, east: 1, north: 1 },
+    name: 'This view',
+  };
+  // As runScopes lists them: the open card's shape first, then newest first.
+  const picked = setup({
+    scopes: [
+      { key: 'drawn:old', markId: 'old', selected: true, scope: shape('Yard') },
+      { key: 'drawn', markId: 'new', scope: shape('Depot') },
+      { key: 'view', scope: view },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const options = { placeSearch: placeSearch(null) };
+  await runWorkflowAction(
+    picked.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(picked.calls[0].scope.name, 'Yard', 'the open card wins');
+  const newest = setup({
+    scopes: [
+      { key: 'drawn', markId: 'new', scope: shape('Depot') },
+      { key: 'drawn:old', markId: 'old', scope: shape('Yard') },
+      { key: 'view', scope: view },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  await runWorkflowAction(
+    newest.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(newest.calls[0].scope.name, 'Depot', 'else the newest');
+  const none = setup({
+    scopes: [{ key: 'view', scope: view }],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const said = await runWorkflowAction(
+    none.workflows,
+    { workflow: 'cameras', where: 'drawn' },
+    options,
+  );
+  assert.equal(said.code, 'NO_PLACE');
+  assert.equal(said.say, 'Draw or select a shape first.');
 });
 
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
@@ -496,4 +622,243 @@ test('an ISS phrase asks for the ISS; another name for the workflow keeps its Se
   );
   assert.equal(workflows.started[1].params.satellite, '');
   assert.deepEqual(workflows.started[1].params.category, ['imaging']);
+});
+
+test('a satellite said is the run’s satellite, over the phrase’s own, on a workflow that takes one', async () => {
+  const workflows = coreWorkflows([VIEW]);
+  for (const [workflow, satellite] of [
+    ['satellite_pass', 'Landsat 9'],
+    ['satellite_passes', 'Sentinel-2B'],
+    ['next ISS pass', 'Tiangong'],
+  ])
+    await runWorkflowAction(
+      workflows,
+      { workflow, satellite: ` ${satellite} ` },
+      { placeSearch: placeSearch(null) },
+    );
+  assert.deepEqual(
+    workflows.started.map((request) => [
+      request.workflowId,
+      request.params.satellite,
+    ]),
+    [
+      ['satellite_pass', 'Landsat 9'],
+      ['satellite_passes', 'Sentinel-2B'],
+      ['satellite_pass', 'Tiangong'],
+    ],
+  );
+  // An empty one keeps the workflow's own start.
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'satellite_pass', satellite: '  ' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[3].params.satellite, '');
+});
+
+test('a satellite said for a workflow that takes none is refused before the place is looked up', async () => {
+  const { workflows, calls } = setup();
+  const search = placeSearch(austin);
+  const answer = await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', place: 'Austin', satellite: 'Landsat 9' },
+    { placeSearch: search },
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'NO_SATELLITE');
+  assert.match(answer.say, /does not take a satellite/);
+  assert.deepEqual(search.asked, []);
+  assert.deepEqual(calls, []);
+});
+
+test('a place named like one of your areas is that area: "London" or "London area" before the map', async () => {
+  const shape = (name) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 51, lon: 0 },
+      { lat: 52, lon: 0 },
+      { lat: 52, lon: 1 },
+    ],
+    name,
+  });
+  const yours = setup({
+    scopes: [
+      { key: 'drawn', markId: 'home', scope: shape('Docks') },
+      { key: 'drawn:ldn', markId: 'ldn', scope: shape('London') },
+      VIEW,
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const search = placeSearch(austin);
+  for (const place of ['London', 'london area', 'the London area']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'London', place);
+  }
+  assert.deepEqual(search.asked, [], 'never looked up on the map');
+  // Drawn-area words sent as the place are the drawn shape too.
+  for (const place of ['my area', 'the drawn area', 'this shape']) {
+    await runWorkflowAction(
+      yours.workflows,
+      { workflow: 'cameras', place },
+      { placeSearch: search },
+    );
+    assert.equal(yours.calls.at(-1).scope.name, 'Docks', place);
+  }
+  assert.deepEqual(search.asked, [], 'drawn words are never looked up');
+  // No area named Austin: looked up on the map.
+  await runWorkflowAction(
+    yours.workflows,
+    { workflow: 'cameras', place: 'Austin' },
+    { placeSearch: search },
+  );
+  assert.deepEqual(search.asked, ['Austin']);
+});
+
+// A workflow with one control of each kind a caller may set.
+function tuned() {
+  const made = setup({ answer: () => ({ summary: 'Searched.', data: {} }) });
+  const options = [{ value: 'a' }, { value: 'b' }];
+  made.workflows.registry.register({
+    workflowId: 'survey',
+    tool: 'find_cctv_cameras',
+    title: 'Survey',
+    phrases: ['long survey'],
+    phraseParams: { 'long survey': { hours: 72, tags: ['a', 'b'] } },
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    controls: [
+      { param: 'hours', kind: 'number', min: 1, max: 72, default: 24 },
+      { param: 'wide', kind: 'toggle', default: false },
+      { param: 'mode', kind: 'select', options, default: 'a' },
+      { param: 'tags', kind: 'chips', options, default: ['a'] },
+      { param: 'note', kind: 'text', default: '' },
+      { param: 'since', kind: 'date' },
+    ],
+  });
+  return made;
+}
+const SURVEY_TAKES = [
+  { param: 'hours', kind: 'number', min: 1, max: 72 },
+  { param: 'wide', kind: 'toggle' },
+  { param: 'mode', kind: 'select', options: ['a', 'b'] },
+  { param: 'tags', kind: 'chips', options: ['a', 'b'] },
+  { param: 'note', kind: 'text' },
+  { param: 'since', kind: 'date' },
+];
+
+test('params set the workflow’s own controls, over its defaults and the phrase’s', async () => {
+  const { workflows, runs } = tuned();
+  const params = {
+    hours: 72,
+    wide: true,
+    mode: 'b',
+    tags: ['b', 'a'],
+    note: 'x',
+    since: '2026-02-01',
+  };
+  const search = placeSearch(austin);
+  const all = await runWorkflowAction(
+    workflows,
+    { workflow: 'survey', params },
+    { placeSearch: search },
+  );
+  assert.equal(all.ok, true);
+  assert.deepEqual(runs.list()[0].resolvedInput.params, {
+    ...params,
+    tags: ['a', 'b'],
+  });
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'long survey', params: { hours: 1 } },
+    { placeSearch: search },
+  );
+  assert.deepEqual(runs.list()[0].resolvedInput.params, {
+    hours: 1,
+    wide: false,
+    mode: 'a',
+    tags: ['a', 'b'],
+    note: '',
+  });
+});
+
+test('a param the workflow does not take, or a value it does not, is refused with what it takes', async () => {
+  for (const [params, code, say] of [
+    [{ colour: 'red' }, 'UNKNOWN_PARAM', /^Survey does not take colour\./],
+    [{ constructor: 1 }, 'UNKNOWN_PARAM', /does not take constructor/],
+    [{ buffer_km: 2 }, 'UNKNOWN_PARAM', /does not take buffer_km/],
+    [{ hours: 73 }, 'INVALID_PARAM', /^Survey: hours must be from 1 to 72\.$/],
+    [{ hours: 0 }, 'INVALID_PARAM', /hours must be from 1 to 72/],
+    [{ hours: '24' }, 'INVALID_PARAM', /hours must be a number/],
+    [{ hours: 2, mode: 'c' }, 'INVALID_PARAM', /mode must be one of a, b/],
+    [['hours'], 'INVALID_PARAM', /params must be/],
+    ['hours=2', 'INVALID_PARAM', /params must be/],
+  ]) {
+    const { workflows, runs, calls } = tuned();
+    const search = placeSearch(austin);
+    const refused = await runWorkflowAction(
+      workflows,
+      { workflow: 'survey', place: 'Austin', params },
+      { placeSearch: search },
+    );
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, code, JSON.stringify(params));
+    assert.match(refused.say, say);
+    assert.deepEqual(refused.takes, SURVEY_TAKES);
+    assert.deepEqual(search.asked, [], 'refused before the place is looked up');
+    assert.equal(runs.list().length, 0);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('satellite and buffer_km win over the same thing in params', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'next ISS pass',
+      satellite: 'Tiangong',
+      params: { satellite: 'Landsat 9', hours: 48 },
+    },
+    {},
+  );
+  assert.equal(workflows.started[0].params.satellite, 'Tiangong');
+  assert.equal(workflows.started[0].params.hours, 48);
+  await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'live_cameras',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+      params: { limit: 5 },
+    },
+    {},
+  );
+  assert.equal(workflows.started[1].params.limit, 5);
+  assert.equal(workflows.started[1].params.buffer_km, 2);
+});
+
+test('a workflow that also runs on a place still runs with a place control left empty', async () => {
+  const { workflows, runs } = setup({
+    answer: () => ({ summary: 'Searched.', data: {} }),
+  });
+  workflows.registry.register({
+    workflowId: 'compare',
+    tool: 'find_cctv_cameras',
+    title: 'Compare',
+    group: 'detect',
+    appliesTo: { scopes: ['scene'] },
+    controls: [{ param: 'other', kind: 'place' }],
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'compare' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(runs.list()[0].resolvedInput.params.other, null);
 });

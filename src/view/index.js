@@ -10,6 +10,7 @@ import {
   createDefaultLayerState,
   decodeLayerStateParams,
   encodeLayerStateParams,
+  optionSpecs,
 } from '../data/layerState.js';
 import { encodeIdSwitches } from '../data/idSwitches.js';
 import { clamp, wrapLongitude } from '../geo/vector.js';
@@ -88,6 +89,19 @@ export const VIEW_STREET_LEVEL_PROVIDERS = Object.freeze([
 const STREET_LEVEL_MAP = Object.freeze({ google: 'photoreal' });
 const STREET_LEVEL_PARAM = 'sl';
 const EARTH_RADIUS_M = 6_371_000;
+
+const RECENT_IMAGERY_LAYER = 'recent-imagery';
+const IMAGERY_EDGES = Object.freeze(['west', 'south', 'east', 'north']);
+/** The layer's own link options, which bound the box and check the calendar. */
+const IMAGERY_SPECS = Object.freeze(
+  Object.fromEntries(
+    optionSpecs(RECENT_IMAGERY_LAYER).map((spec) => [spec.key, spec]),
+  ),
+);
+/** Links write box edges as degrees × this. */
+const IMAGERY_QUANTUM = 100_000;
+/** A day of the app's own imagery, as the layer names it: `S30:2026-09-28`. */
+const IMAGERY_DAY = /^(?:S2|S30|L30|VIIRS):\d{4}-\d{2}-\d{2}$/;
 
 /** Above this a camera frames a region, not a street: photos open under it. */
 const LOOK_AT_MAX_ALTITUDE_M = 20_000;
@@ -350,6 +364,77 @@ function annotationOf(input) {
 }
 
 /**
+ * A Recent Imagery area with up to two picked days (`S30:2026-09-28`), or
+ * null when the area is not one a link can carry. Days that are not the app's
+ * own imagery or not on the calendar are dropped.
+ */
+function recentImageryOf(input) {
+  if (!input || typeof input !== 'object') return null;
+  const edges = IMAGERY_EDGES.map((edge) =>
+    typeof input[edge] === 'number'
+      ? IMAGERY_SPECS[edge].normalize(Math.round(input[edge] * IMAGERY_QUANTUM))
+      : null,
+  );
+  if (edges.includes(null)) return null;
+  // West past east is a box across the dateline.
+  const [west, south, east, north] = edges;
+  if (south >= north || west === east) return null;
+  const days = (Array.isArray(input.days) ? input.days : []).filter(
+    (day) =>
+      typeof day === 'string' &&
+      IMAGERY_DAY.test(day) &&
+      IMAGERY_SPECS.a.normalize(day) === day,
+  );
+  return Object.freeze({
+    ...Object.fromEntries(
+      IMAGERY_EDGES.map((edge, index) => [
+        edge,
+        edges[index] / IMAGERY_QUANTUM,
+      ]),
+    ),
+    days: Object.freeze([...new Set(days)].slice(0, 2)),
+  });
+}
+
+/** The Recent Imagery area and days of a decoded layer state, or null. */
+function recentImageryFromState(state) {
+  const options = state?.options?.[RECENT_IMAGERY_LAYER];
+  if (!options || options.west === null) return null;
+  return {
+    ...Object.fromEntries(
+      IMAGERY_EDGES.map((edge) => [
+        edge,
+        options[edge] === null ? null : options[edge] / IMAGERY_QUANTUM,
+      ]),
+    ),
+    // Day B shows only in A / B.
+    days: options.mode === 2 ? [options.a, options.b] : [options.a],
+  };
+}
+
+/**
+ * The Recent Imagery layer's options for a view's `recent_imagery`: one day
+ * shows alone, two side by side, and without a day the layer picks one.
+ */
+export function recentImageryOptions({ days, ...box }) {
+  const [a = null, b = null] = days;
+  return {
+    ...createDefaultLayerState().options[RECENT_IMAGERY_LAYER],
+    ...Object.fromEntries(
+      IMAGERY_EDGES.map((edge) => [
+        edge,
+        Math.round(box[edge] * IMAGERY_QUANTUM),
+      ]),
+    ),
+    a,
+    b,
+    mode: b ? 2 : 0,
+    // The overview's days are listed only at the 250 m detail.
+    ...(days.some((day) => day.startsWith('VIIRS:')) ? { detail: '250m' } : {}),
+  };
+}
+
+/**
  * A complete view from its parts. `camera` needs lat and lon; the rest has
  * defaults: 800 km up, looking straight down, no layers, the recipient's own
  * style and map.
@@ -362,6 +447,7 @@ export function createView({
   follow = null,
   annotations = [],
   street_level: streetLevel = null,
+  recent_imagery: recentImagery = null,
 } = {}) {
   if (!Number.isFinite(camera?.lat) || !Number.isFinite(camera?.lon))
     throw new TypeError('A view needs a camera lat and lon');
@@ -436,6 +522,9 @@ export function createView({
         .filter(Boolean),
     ),
     street_level: street,
+    recent_imagery: enabled.has(RECENT_IMAGERY_LAYER)
+      ? recentImageryOf(recentImagery)
+      : null,
   });
 }
 
@@ -473,6 +562,10 @@ export function viewToParams(view) {
           ),
         ),
       };
+    if (view.recent_imagery)
+      state.options[RECENT_IMAGERY_LAYER] = recentImageryOptions(
+        view.recent_imagery,
+      );
     encodeLayerStateParams(params, state);
   }
   if (view.street_level)
@@ -574,6 +667,7 @@ export function viewFromParams(params) {
     follow,
     annotations: annotationsFromParams(params),
     street_level: street,
+    recent_imagery: recentImageryFromState(state),
   });
 }
 

@@ -31,6 +31,7 @@ import { loopAnimation } from './drawModels.js';
  * @param {Cesium.CesiumWidget|null} widget
  */
 function destroyWidget(widget) {
+  livePreviews.delete(widget);
   if (!widget || widget.isDestroyed()) return;
   let gl = null;
   try {
@@ -46,6 +47,70 @@ function destroyWidget(widget) {
   }
 }
 
+/**
+ * The preview widgets alive now, for a page screenshot to draw
+ * (`snapshotPreviews`).
+ * @type {Set<Cesium.CesiumWidget>}
+ */
+const livePreviews = new Set();
+
+/**
+ * Whether a preview's canvas shows in the page: in it, with a size, not
+ * hidden (a card's other views stay made, hidden, under the one shown) and
+ * not wholly faded out. One fading in or out over another still shows.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {boolean}
+ */
+function shownOnPage(canvas) {
+  if (!canvas?.isConnected || !canvas.clientWidth || !canvas.clientHeight)
+    return false;
+  const view = canvas.ownerDocument?.defaultView;
+  if (typeof view?.getComputedStyle !== 'function') return true;
+  if (view.getComputedStyle(canvas).visibility === 'hidden') return false;
+  for (let node = canvas; node; node = node.parentElement)
+    if (Number(view.getComputedStyle(node).opacity) === 0) return false;
+  return true;
+}
+
+/**
+ * Each shown preview's frame, drawn now and copied at once: a preview's
+ * canvas keeps no drawing buffer, and one at rest has none left to read, so
+ * a page screenshot asks for this. Each preview is drawn
+ * (`scene.requestRender()`, then `render()`) and its canvas copied onto a 2D
+ * canvas in the same task, before the browser clears the buffer. A preview
+ * not shown ({@link shownOnPage}) is left out, and is not drawn: a hidden
+ * one asks for no tiles. The pairs are what a page
+ * screenshot paints in place of each canvas.
+ * @param {{widgets?: Iterable<Cesium.CesiumWidget>, documentRef?: Document}} [options]
+ * @returns {Array<{element: HTMLCanvasElement, image: HTMLCanvasElement}>}
+ */
+export function snapshotPreviews({
+  widgets = livePreviews,
+  documentRef = globalThis.document,
+} = {}) {
+  const shots = [];
+  for (const widget of widgets) {
+    try {
+      if (widget.isDestroyed()) continue;
+      const canvas = widget.canvas;
+      if (!shownOnPage(canvas)) continue;
+      widget.resize();
+      widget.scene.requestRender();
+      widget.render();
+      const image = documentRef.createElement('canvas');
+      image.width = canvas.width;
+      image.height = canvas.height;
+      const context = image.getContext('2d');
+      if (!context) continue;
+      context.drawImage(canvas, 0, 0);
+      shots.push({ element: canvas, image });
+    } catch {
+      // A preview that cannot draw now is left to the page's own drawing.
+    }
+  }
+  return shots;
+}
+
 /** A small widget with no input, credits or render-loop error panel. */
 function createWidget(container, options) {
   const widget = new Cesium.CesiumWidget(container, {
@@ -58,6 +123,7 @@ function createWidget(container, options) {
     ...options,
   });
   widget.scene.screenSpaceCameraController.enableInputs = false;
+  livePreviews.add(widget);
   return widget;
 }
 
@@ -237,6 +303,9 @@ function modelPreview(
     scene.postRender.addEventListener(() => loop.check());
     resize = observeSize(container, () => loop.active && loop.drawOnce());
   } catch {
+    // A widget made before the failure is let go: it draws for nothing.
+    destroyWidget(widget);
+    widget = null;
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
   }
@@ -715,6 +784,9 @@ function routePreview(
       loop.check();
     });
   } catch {
+    // A widget made before the failure is let go: it draws for nothing.
+    destroyWidget(widget);
+    widget = null;
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
   }
@@ -862,6 +934,9 @@ function cockpitPreview(
     loop = renderLoopSwitch(widget);
     loop.set(active);
   } catch {
+    // A widget made before the failure is let go: it draws for nothing.
+    destroyWidget(widget);
+    widget = null;
     onFailed();
     return { setActive() {}, update() {}, destroy() {} };
   }
@@ -898,12 +973,14 @@ function cockpitPreview(
 }
 
 /**
- * The card previews, as the `cardPreviews` application hook hands them.
+ * The card previews, as the `cardPreviews` application hook hands them, and
+ * their frames for a page screenshot (`snapshot`).
  * @type {Readonly<{model: typeof modelPreview, route: typeof routePreview,
- *   cockpit: typeof cockpitPreview}>}
+ *   cockpit: typeof cockpitPreview, snapshot: typeof snapshotPreviews}>}
  */
 export const cesiumCardPreviews = Object.freeze({
   model: modelPreview,
   route: routePreview,
   cockpit: cockpitPreview,
+  snapshot: snapshotPreviews,
 });

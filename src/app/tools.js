@@ -35,6 +35,7 @@ import {
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { useAreasStore } from '../ui/stores/areas.js';
+import { installAnswerHost } from './answerHost.js';
 import { installAreaHost } from './areaHost.js';
 import { installKeepHost } from './keepHost.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
@@ -86,9 +87,27 @@ import { overlayHost } from './layers/overlayHost.js';
  * section on each area's page in Context ▸ Areas (see `./areaHost.js`); the
  * returned `areas.setAttention(on)` puts a dot on the Areas tab.
  * `areaLayerDetail(layerId)` says how a layer's row in What's inside now
- * opens: its splits, rows or own component (see `./areaHost.js`). The
+ * opens: its splits, rows, list action or own component (see `./areaHost.js`). The
  * returned `keep` lets a host keep the person's shapes, files, groups and
  * ended runs across a reload (see `./keepHost.js`).
+ * `importPictures` takes PNG, JPEG and WebP pictures that carry no place, so
+ * the application can let the person put them on the map. It is
+ * `{ offered(), subscribe(listener), open(options), page }`: `offered` says
+ * whether Import takes new pictures now, and `subscribe` hears that change.
+ * `open({ file, state, visible, signal, changed })` answers
+ * `{ drawing, row(), state() }`: `drawing` has a settable `show`, `points()`
+ * (its footprint, `[lon, lat, height]`, none while it has no place) and
+ * `destroy()`; `row()` is what its line in Context ▸ Areas says,
+ * `{ note, warning, thumbnail }`; `state()` is the plain data `keep` stores
+ * and hands back to `open`. Calling `changed()` reads both again. `page` is the
+ * component its page draws, with the published `file` (`file.picture` is what
+ * `open` answered); it emits `toggle` (show or hide), `fly` (fly to it) and
+ * `remove`. Without it Import refuses pictures as before.
+ * `voice.answerHost` (`{ presentResult, cardBodies, replyFooter,
+ * attachmentsNote }`) is an application's own look at the answers: how a tool
+ * result becomes a card, which component draws a card's body by its `kind`, a
+ * line under each reply and one over the draft's attachments (see
+ * `./answerHost.js`).
  */
 export function createApplicationTools({
   scene,
@@ -96,13 +115,14 @@ export function createApplicationTools({
   data,
   loadingScreen,
   placeSearch,
-  voice = {},
+  voice: voiceOptions = {},
   startChrome,
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
   areaPageSection = null,
   areaLayerDetail = null,
+  importPictures = null,
   library = {},
   smartLayers = undefined,
   workflowCatalog = null,
@@ -342,8 +362,12 @@ export function createApplicationTools({
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {
     pageSection: areaPageSection,
     layerDetail: areaLayerDetail,
+    picturePage: importPictures?.page ?? null,
   });
   defer(() => areaHost.destroy());
+  const { answerHost = null, ...voice } = voiceOptions ?? {};
+  const answers = answerHost ? installAnswerHost(answerHost) : null;
+  defer(() => answers?.destroy());
   // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
@@ -354,6 +378,10 @@ export function createApplicationTools({
     subscribeMapSource: (listener) => mapStackController?.subscribe?.(listener),
     publish: (view) => displayStore.publishGeoImport(view),
     connect: connectDisplay,
+    pictures: importPictures,
+    // Its Areas id (areaList.js `pictureAreaId`).
+    openPicture: (id) =>
+      useAreasStore(applicationPinia()).openArea(`picture:${id}`),
   });
   defer(() => geoFileImport?.destroy());
   // What a host keeps across a reload: shapes, files, groups, ended runs.

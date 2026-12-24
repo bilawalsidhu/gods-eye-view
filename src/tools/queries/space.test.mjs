@@ -409,7 +409,8 @@ test('a pass that never comes is a normal answer, and catalog failures are unava
   });
   await assert.rejects(
     down.call('next_satellite_pass', { location: { lat: 0, lon: 0 } }),
-    (error) => error.code === 'unavailable' && /HTTP 503/.test(error.message),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
   );
 });
 
@@ -645,7 +646,7 @@ test('satellite passes gives every satellite when asked, past the 200 rows a lis
   assert.equal(chat.data.upcoming.rows.length, 60, 'a chat answer keeps 60');
 });
 
-test('a satellite passes row gives its sensor’s field, as Next pass of a satellite does', async () => {
+test('a satellite passes row gives its sensor’s field, as Satellite overhead pass does', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const { data } = await passesOf(services, {});
   // Sentinel-2 and Landsat image straight down, a swath either side.
@@ -947,7 +948,7 @@ test('a classified satellite from the amateur observers is found by name and in 
       location: { lat: 0, lon: 0 },
       category: 'classified',
     }),
-    /classified satellite catalog is unavailable/,
+    /satellite list \(classified\) could not be read/,
   );
 });
 

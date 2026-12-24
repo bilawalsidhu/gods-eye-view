@@ -48,6 +48,8 @@ export const CAPABILITIES = Object.freeze([
   'lineTimeWindow',
   'lineBreaks',
   'setDrawn',
+  'backgroundLines',
+  'flooredItems',
   'cluster',
   'styles',
   'bloom',
@@ -62,6 +64,7 @@ export const CAPABILITIES = Object.freeze([
   'keepEarthFramed',
   'northLock',
   'zoomAnchor',
+  'followLift',
   'holdChanges',
 ]);
 
@@ -211,6 +214,7 @@ export const PORTS = deepFreeze({
       'matrices',
     ),
     ['followFrame', 'followFrame'],
+    ['followLift', 'followLift'],
     ['visiblePoints', 'pointVisibility'],
     ['eyeHeight', 'eyeHeight'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
@@ -234,6 +238,7 @@ export const PORTS = deepFreeze({
       'rayCast',
     ),
     ['occlusionTest', 'occlusionTest'],
+    ['pickPositionsAsync', 'pickPosition'],
   ]),
   input: Object.fromEntries(
     required(
@@ -292,6 +297,8 @@ export const PORTS = deepFreeze({
     ),
     ['setColumns', 'columns'],
     ['moveIcons', 'iconMoves'],
+    ['flooredHeight', 'flooredItems'],
+    ['ready', 'backgroundLines'],
   ]),
   imageryLayer: Object.fromEntries([
     ...required(

@@ -177,3 +177,80 @@ test('a data name for the model rides beside the chip name, sanitized', () => {
   assert.equal(sent.name, 'Авиабаза Балад');
   assert.equal(sent.dataName, 'Balad Air Base');
 });
+
+test("an item's own data goes with it: read when attached, again when sent, its text cleaned", () => {
+  const ui = fakeUi();
+  const attachments = bindChatAttachments({
+    ui,
+    onChange() {},
+    setStatus: assert.fail,
+  });
+  let data = {
+    picked: 2,
+    rows: [
+      ['a1', 'UAL‮64\n9'],
+      ['a2', null],
+    ],
+  };
+  ui.emit('chat-item', {
+    key: 'group:low',
+    name: '2 flights',
+    icon: 'flight',
+    itemKind: 'group',
+    layer: 'Live Flights',
+    readData: () => data,
+  });
+  assert.deepEqual(ui.state.chat.attachments, [
+    { key: 'item:group:low', name: '2 flights', icon: 'flight' },
+  ]);
+  const base = {
+    kind: 'map-item',
+    name: '2 flights',
+    itemKind: 'group',
+    layer: 'Live Flights',
+  };
+  const first = {
+    ...base,
+    data: {
+      picked: 2,
+      rows: [
+        ['a1', 'UAL64 9'],
+        ['a2', null],
+      ],
+    },
+  };
+  assert.deepEqual(attachments.snapshot(), [first], 'the icon is not sent');
+  data = { picked: 2, rows: [['a1', 'UAL650']] };
+  assert.deepEqual(attachments.snapshot(), [first]);
+  assert.deepEqual(attachments.snapshot({ resolveLocations: true }), [
+    { ...base, data },
+  ]);
+  // Nothing newer to give, or a failed read: what was read last goes.
+  data = null;
+  assert.deepEqual(attachments.snapshot({ resolveLocations: true }), [first]);
+});
+
+test("an item's data counts towards the attachments' size, and a failed read attaches nothing", () => {
+  const ui = fakeUi();
+  const said = [];
+  const attachments = bindChatAttachments({
+    ui,
+    onChange() {},
+    setStatus: (text) => said.push(text),
+  });
+  const group = (key, readData) =>
+    ui.emit('chat-item', { key, name: key, itemKind: 'group', readData });
+  group('big', () => ({ text: 'x'.repeat(9000) }));
+  group('second', () => ({ text: 'x'.repeat(2000) }));
+  assert.deepEqual(said, [
+    'Attachments are too large together. Use smaller files.',
+  ]);
+  group('broken', () => {
+    throw new Error('no feed');
+  });
+  assert.equal(said.length, 2);
+  assert.deepEqual(
+    attachments.snapshot().map((item) => item.name),
+    ['big'],
+  );
+});
