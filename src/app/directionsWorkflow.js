@@ -64,7 +64,9 @@ const DIRECTIONS_LAYER = 'directions';
  *   publish: (view: ?object) => void,
  *   connect: (actions: object) => () => void,
  *   flyTo?: ?(frame: {lat: number, lon: number, rangeM: number}) => void,
- * }} deps `flyTo` frames a route that has come (runFrame's framing).
+ *   openSetup?: ?() => void,
+ * }} deps `flyTo` frames a route that has come (runFrame's framing);
+ *   `openSetup` opens Directions' Setup when voice turns the layer on.
  * @returns {?{destroy: () => void}} null without a Directions layer.
  */
 export function installDirectionsWorkflow({
@@ -74,6 +76,7 @@ export function installDirectionsWorkflow({
   publish,
   connect,
   flyTo = null,
+  openSetup = null,
 }) {
   const layer = dataManager.layers.get(DIRECTIONS_LAYER)?.module;
   if (!workflows || typeof layer?.subscribe !== 'function') return null;
@@ -129,6 +132,10 @@ export function installDirectionsWorkflow({
       };
     await dataManager.setEnabled(DIRECTIONS_LAYER, true, { origin: 'user' });
     if (signal.aborted) return {};
+    if (dataManager.isEnabled?.(DIRECTIONS_LAYER) === false)
+      return {
+        refused: t('{name} could not start.', { name: t('Directions') }),
+      };
     // A route already shown goes; A then B makes one route request.
     const mode = params.mode ?? 'car';
     // Avoid's ticks are hidden unless Travel is Drive, and count only then.
@@ -244,14 +251,21 @@ export function installDirectionsWorkflow({
   presentation?.setRowHidden?.(DIRECTIONS_LAYER, true);
 
   // The layer switched off elsewhere (voice, a share link) lets the run go.
+  // Switched on with no run to hold it (voice, a saved state, a run removed
+  // while it came on), it goes off again: its row is hidden, so nothing could
+  // set A and B or switch it off. A person who asked for it gets Setup.
   const offManager = dataManager.subscribe?.((change) => {
     if (
-      change?.type === 'visibility' &&
-      change.layerId === DIRECTIONS_LAYER &&
-      change.enabled === false &&
-      !ownOff
+      change?.type !== 'visibility' ||
+      change.layerId !== DIRECTIONS_LAYER ||
+      ownOff
     )
-      runs.release(DIRECTIONS_WORKFLOW);
+      return;
+    if (change.enabled === false) runs.release(DIRECTIONS_WORKFLOW);
+    else if (change.enabled && !runs.liveRun(DIRECTIONS_WORKFLOW)) {
+      void turnOff().catch(() => {});
+      if (change.origin === 'voice') openSetup?.();
+    }
   });
 
   const present = () => publish(directionsRunView(layer.getSnapshot()));

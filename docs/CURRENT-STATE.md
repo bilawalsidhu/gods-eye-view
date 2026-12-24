@@ -8752,7 +8752,8 @@ refusal and the layer goes off. While the run holds the map its panel
 (`DirectionsRunPanel.vue`, `directionsRunView` in
 `src/ui/directionsRunView.js`) lists the numbered turns and FLY; Hide, Show,
 Run again and Remove are the run card's, and the layer switched off elsewhere
-lets the run go. Where workflows are not installed, the layer row's chips
+lets the run go. Switched on with no run (voice, a saved state, a run removed
+while the layer came on), it goes off again; voice opens Directions' Setup. Where workflows are not installed, the layer row's chips
 are the controls: DRIVE / WALK / BIKE
 pick the profile; SET A and SET B arm the next globe click (Escape or a
 second press cancels), placing clamped A/B markers; with both placed the layer requests
@@ -8831,7 +8832,8 @@ rate limit from the routing service is reported as one instead of as "no route
 found". Upstream failure statuses except 400 and 429, network failures, and
 unreadable, oversized or non-JSON bodies return `502 routing service unavailable`.
 Voice hears `Routing service unavailable (HTTP 502)`; Directions shows
-`Routing unavailable (HTTP 502)`. Valhalla 400 responses or successful responses
+`Routing unavailable (HTTP 502)`. Valhalla's 400 for a route past the travel
+mode's longest (error 154) returns "route too long"; its other 400 responses or successful responses
 without a usable route return "no route found". `avoid=motorways,tolls,ferries`
 shapes a drive (Valhalla's `use_highways`, `use_tolls`, `use_ferry` set to 0),
 is ignored for a walk or ride, and is part of the cache key; an unknown kind is

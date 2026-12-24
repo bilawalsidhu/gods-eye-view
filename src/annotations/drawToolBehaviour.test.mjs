@@ -1217,6 +1217,8 @@ test('a freehand outline follows the pressed pointer and finishes as a smooth ar
       });
     }
     assert.ok(h.tool.session.vertices.length > 60, 'a sample every few pixels');
+    assert.match(h.shown.view.hint, /let go to finish/);
+    assert.doesNotMatch(h.shown.view.hint, /Press and drag/);
     h.input.up({ x: 500, y: 300 });
     await settleFinish();
     assert.equal(h.tool.diagnostics().cameraHeld, false);
