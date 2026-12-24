@@ -53,7 +53,7 @@ import {
 } from '../render/rendererOf.js';
 import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
-import { viewFrameOf, viewShowsEarth } from '../geo/viewFrame.js';
+import { viewFrameOf } from '../geo/viewFrame.js';
 import { heightsOf, viewGroundHeight } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
 import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
@@ -62,7 +62,6 @@ import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
 import {
   isGlobeView,
-  isWholeWorld,
   missionCardKey,
   useEntityCardStore,
 } from './stores/entityCard.js';
@@ -1756,13 +1755,7 @@ export function installEntityContext({
       {
         center,
         rect,
-        // The rectangle is the whole world also for a view of only the sky.
-        groundFootprint:
-          middle != null ||
-          (footprint != null &&
-            (!isWholeWorld(footprint) ||
-              corners.some(Boolean) ||
-              viewShowsEarth(pose))),
+        groundFootprint: footprint != null || middle != null,
         corners: inspect ? readScreenCorners(corners, hitAt) : null,
         heightM: pose.height,
         groundM: readGround(settled),
