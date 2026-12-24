@@ -206,6 +206,32 @@ test('"me" is here, "in this view" is the view, and a time or a subject is no pl
   ]);
 });
 
+test('a second step after the place leaves the whole line to the rest of the omnibar', () => {
+  for (const line of [
+    'live cameras in Austin, then show flights',
+    'live cameras in Austin and then zoom out',
+    'live cameras here then show flights',
+  ])
+    assert.equal(ask(line), null, line);
+  assert.deepEqual(ask('live cameras in Athens, please'), [
+    'live_cameras',
+    'Athens',
+    true,
+  ]);
+});
+
+test('a workflow answers to its title in the page language, written with spaces or without', (t) => {
+  t.after(() => setLocale('en'));
+  for (const [locale, line] of [
+    ['fr', 'Caméras en direct ici'],
+    ['ja', 'この場所のライブカメラ'],
+    ['zh-CN', '此处的实时摄像头'],
+  ]) {
+    setLocale(locale);
+    assert.deepEqual(ask(line), ['live_cameras', null, true], line);
+  }
+});
+
 test('a workflow row that cannot start says why in the page language', (t) => {
   t.after(() => setLocale('en'));
   setLocale('fr');

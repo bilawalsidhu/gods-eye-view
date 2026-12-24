@@ -126,6 +126,25 @@ const pointOrFail = (scope) => {
   return point;
 };
 
+/**
+ * A drawn polygon's rings for find_cctv_cameras's `outline`; null for any
+ * other scope, or a shape past the tool's limits, which its box stands for.
+ */
+function outlineRings(scope) {
+  const { type, coordinates } = scope?.outline ?? {};
+  const rings =
+    type === 'Polygon'
+      ? coordinates
+      : type === 'MultiPolygon'
+        ? coordinates.flat()
+        : null;
+  return rings?.length &&
+    rings.length <= 64 &&
+    rings.every((ring) => ring.length >= 3 && ring.length <= 2_000)
+    ? rings.map((ring) => ring.map(([lon, lat]) => [lon, lat]))
+    : null;
+}
+
 const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
@@ -176,11 +195,14 @@ export const liveCamerasWorkflow = defineWorkflow({
       return { area: { lat, lon, radius_km: km }, limit };
     }
     const box = scopeBox(scope);
-    if (box)
+    if (box) {
+      const outline = outlineRings(scope);
       return {
         area: { bbox: [box.west, box.south, box.east, box.north] },
+        ...(outline && { outline }),
         limit,
       };
+    }
     const { lat, lon } = pointOrFail(scope);
     return {
       area: { lat, lon, radius_km: finite(params.radiusKm, 2) },
