@@ -52,7 +52,7 @@ function onChange(event) {
       class="ui-checkbox__input"
       v-bind="props.inputAttrs"
       :checked="props.modelValue"
-      :indeterminate="props.indeterminate"
+      :indeterminate="props.indeterminate || undefined"
       @change="onChange"
     />
     <slot v-if="!props.trailing" />
