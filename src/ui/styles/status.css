@@ -6,7 +6,7 @@
   z-index: 100;
   display: flex;
   gap: 8px;
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% + var(--top-actions-shift, 0px)));
 }
 
 #top-center-actions button {

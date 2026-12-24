@@ -479,6 +479,8 @@
   "{severity} only": "{severity}のみ",
   "Max cloud {max}%": "雲量の上限 {max}%",
   "{shown} of {total} shown": "{total}件中{shown}件を表示",
+  "{shown} of {total}": "{total} 件中 {shown} 件",
+  "{n} shown": "{n} 件を表示",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}の情報源",
   "{source} · {ago}": "{source} · {ago}",
@@ -706,6 +708,7 @@
   "aircraft category|Other": "その他",
   "aircraft category|Regional": "リージョナル",
   "Aircraft class": "機種区分",
+  "Aircraft type": "機種",
   "aircraft class|Aircraft": "航空機",
   "Aircraft cockpit view": "航空機コックピットビュー",
   "Aircraft positions come from ADS-B: the OpenSky Network’s worldwide snapshot, with adsb.lol where OpenSky has none.": "航空機の位置はADS-Bから取得します。OpenSky Networkの全世界スナップショットを使い、OpenSkyにデータがない場所はadsb.lolで補います。",
@@ -1425,6 +1428,7 @@
   "DEST ---°": "目的地 ---°",
   "DEST {bearing}": "目的地 {bearing}",
   "Destination": "目的地",
+  "Destination (as reported)": "目的地（申告値）",
   "Detail": "解像度",
   "Detailed outline unavailable": "詳細な輪郭を取得できません",
   "Detailed roads unavailable": "詳細な道路を利用できません",
@@ -2157,6 +2161,7 @@
   "Image fit": "画像の表示方法",
   "Image opacity; does not alter the observed values": "画像の不透明度。観測値は変わりません",
   "Image type": "画像の種類",
+  "IMO": "IMO",
   "Imagery": "画像",
   "IMAGERY": "画像",
   "Imagery catalog unavailable": "画像カタログを利用できません",
@@ -3581,7 +3586,7 @@
   "Reset to north": "北向きにリセット",
   "Reset view": "ビューをリセット",
   "Reset view reloads the app without the view restored from the address bar.": "［ビューをリセット］は、アドレスバーから復元したビューを使わずにアプリを再読み込みします。",
-  "Reset Visual to its defaults: Normal look, HUD, scope, labels and effects": "ビジュアルを既定に戻す：標準の見た目、HUD、スコープ、ラベル、エフェクト",
+  "Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "ビジュアルを既定に戻す：標準の見た目、HUD、ソナー、画質、フレームレート、空、スコープ、ラベル、エフェクト",
   "Resetting cockpit to full globe view": "コックピットを地球全体ビューに戻しています",
   "Resetting to full globe view": "地球全体ビューに戻しています",
   "Resize context panel": "コンテキストパネルのサイズを変更",
@@ -3641,6 +3646,7 @@
   "Route": "ルート",
   "Route {route}": "路線 {route}",
   "Route and altitude": "ルートと高度",
+  "Route unknown": "ルート不明",
   "ROUTE DATA UNAVAILABLE": "経路データなし",
   "route leg too long": "区間が長すぎます",
   "route proxy error": "ルート検索プロキシでエラーが発生しました",
@@ -3818,6 +3824,7 @@
   "Select one side of the dateline": "日付変更線の片側を選択してください",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "ワークフローを実行するには、地図上で何かを選択するか、図形を描くか、ビューを移動してください。",
   "selected": "選択中の",
+  "Selected": "選択中",
   "Selected · near {name}": "選択中 · {name}の周辺",
   "Selected data layers could not be cleared": "選択中のデータレイヤーを解除できませんでした",
   "Selected feature: {feature}. Choose an action.": "選択したフィーチャー：{feature}。操作を選んでください。",
@@ -5345,5 +5352,13 @@
     "other": "{count}個のファイルを追加しました · {name}を{system}から変換しました。"
   },
   "Converted from {system}": "{system}から変換",
-  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件"
+  "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
+  "Hidden in windows 640px tall or less": "高さ 640px 以下のウィンドウでは非表示",
+  "{count} pictures": {
+    "other": "画像{count}枚"
+  },
+  "Choose map files or pictures": "地図ファイルまたは画像を選択",
+  "Only PNG, JPEG and WebP pictures can be added.": "追加できるのはPNG、JPEG、WebPの画像のみです。",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "画像が大きすぎます。上限は1600万画素、一辺8,192ピクセルです。",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。"
 }

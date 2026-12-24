@@ -381,6 +381,20 @@ test('stock search and voice use the mounted list Finder', async (t) => {
   assert.equal(finder.inputs().query, 'flights');
 });
 
+test('Tools gives its sections a level-two parent heading', (t) => {
+  fixture(t);
+  const tools = document.getElementById('utilities-panel');
+  const headings = [...tools.querySelectorAll('h2, h3')].slice(0, 3);
+  assert.deepEqual(
+    headings.map((heading) => [heading.tagName, heading.textContent.trim()]),
+    [
+      ['H2', 'TOOLS'],
+      ['H3', 'Vectors'],
+      ['H3', 'Imagery'],
+    ],
+  );
+});
+
 test('asking for Directions from Context reveals its row in the phone Layers sheet', async (t) => {
   const pinia = createPinia();
   const { layers, panel } = fixture(t, pinia);

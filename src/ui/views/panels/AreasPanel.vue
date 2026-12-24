@@ -14,12 +14,13 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
-import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf } from '../../areaList.js';
+import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf, pictureAreaId } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import { importAccept } from '../../importAccept.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -33,7 +34,7 @@ const PAGE_SIZE = 10;
 const display = useDisplayStore();
 const { draw, geoImport } = storeToRefs(display);
 const areas = useAreasStore();
-const { query, sort, openId, picking, folders, members } = storeToRefs(areas);
+const { query, sort, openId, picking, folders, members, picturePage } = storeToRefs(areas);
 const runsStore = useRunsStore();
 const { runs } = storeToRefs(runsStore);
 
@@ -54,19 +55,31 @@ watch(
   () => [draw.value?.marks, geoImport.value?.files],
   () => {
     const ids = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
-    for (const file of geoImport.value?.files ?? []) for (const feature of file.features ?? []) ids.add(feature.id);
+    for (const file of geoImport.value?.files ?? []) {
+      if (file.picture) ids.add(pictureAreaId(file.id));
+      for (const feature of file.features ?? []) ids.add(feature.id);
+    }
     areas.reconcile(ids);
   },
   { immediate: true },
 );
 const drawing = computed(() => draw.value?.active === true);
-const empty = computed(() => model.value.total === 0);
+const empty = computed(() => model.value.total === 0 && model.value.pictureCount === 0);
+const takesPictures = computed(() => geoImport.value?.takesPictures === true);
+// The picture whose page is open, drawn by the application that places it.
+const openPicture = computed(() =>
+  (geoImport.value?.files ?? []).find((file) => file.picture && pictureAreaId(file.id) === openId.value) ?? null,
+);
+const picturesText = computed(() =>
+  tn(model.value.pictureCount, '{count} picture', '{count} pictures', { count: formatNumber(model.value.pictureCount) }),
+);
 const summary = computed(() => {
   // With groups of one's own: how many groups and areas, as the groups mix both.
   if (sort.value !== 'kind' && model.value.folderCount)
     return [
       tn(model.value.folderCount, '{count} group', '{count} groups', { count: formatNumber(model.value.folderCount) }),
       tn(model.value.total, '{count} area', '{count} areas', { count: formatNumber(model.value.total) }),
+      ...(model.value.pictureCount ? [picturesText.value] : []),
     ].join(' · ');
   const parts = [];
   if (model.value.drawnCount)
@@ -78,6 +91,7 @@ const summary = computed(() => {
         features: formatNumber(model.value.featureCount),
       }),
     );
+  if (model.value.pictureCount) parts.push(picturesText.value);
   return parts.join(' · ');
 });
 const sortOptions = computed(() => [
@@ -274,6 +288,11 @@ function rowClick(group, row) {
   if (row.source === 'drawn') setTick('shape', row.id, !tickedShapes.value.has(row.id));
   else setTick('file', row.importId, !tickedFiles.value.has(row.importId));
 }
+// A picture's click: its tick in Remove mode, else its page.
+function pictureClick(picture) {
+  if (selecting.value) setTick('file', picture.id, !tickedFiles.value.has(picture.id));
+  else areas.openArea(picture.areaId);
+}
 // Setup's "Select area…": the row picked becomes that Setup's place (a
 // drawn shape by its mark, an imported feature by its outline), and Setup
 // comes back; Cancel brings it back as it was.
@@ -348,6 +367,7 @@ const selectedFileLines = computed(() =>
   selectedFiles.value.map((id) => {
     const file = fileOf(id);
     const count = file?.count ?? file?.features?.length ?? 0;
+    if (file?.picture) return { id, text: file.name };
     return {
       id,
       text: tn(count, 'All of {name}: {count} feature', 'All of {name}: {count} features', { name: file?.name ?? '', count: formatNumber(count) }),
@@ -379,14 +399,18 @@ function pick() {
 
 <template>
   <section class="areas-panel" :aria-label="t('Areas')">
-    <AreaPage v-if="openId" :key="openId" :area-id="openId" />
+    <div v-if="openPicture && picturePage" class="area-page" :data-picture-page="openPicture.id">
+      <UiButton class="area-page__back" data-area-back @click="areas.closeArea()"><UiIcon name="chevron_left" :size="null" />{{ t('All areas') }}</UiButton>
+      <component :is="picturePage" :key="openPicture.id" :file="openPicture" @toggle="display.act('toggleGeoImport', openPicture.id)" @fly="display.act('flyToGeoImport', openPicture.id)" @remove="display.act('removeGeoImport', openPicture.id)" />
+    </div>
+    <AreaPage v-else-if="openId" :key="openId" :area-id="openId" />
     <div v-else class="areas-panel__list">
       <div class="areas-panel__head">
         <UiSearchField v-model="query" class="areas-panel__search" :label="t('Search areas')" :placeholder="t('Search areas')" autocomplete="off" spellcheck="false" :clear-label="t('Clear search')" />
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="new" :label="t('New area')" :disabled="!draw" @click="newArea"><UiIcon name="add" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="import" :label="t('Import a file')" :disabled="!geoImport" @click="openPicker"><UiIcon name="upload" :size="null" /></UiButton>
         <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="group" :label="t('New group')" @click="newGroup"><UiIcon name="category" :size="null" /></UiButton>
-        <input ref="picker" type="file" data-areas-picker accept=".geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg" multiple hidden :aria-label="t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')" @change="pick">
+        <input ref="picker" type="file" data-areas-picker :accept="importAccept(takesPictures)" multiple hidden :aria-label="takesPictures ? t('Choose map files or pictures') : t('Choose GeoJSON, KML, KMZ, GPX or Shapefile files')" @change="pick">
       </div>
       <DrawSettings v-if="drawing" />
       <p v-if="empty" class="areas-panel__empty" data-areas-empty>{{ t('Draw an area or import a file') }}</p>
@@ -415,6 +439,28 @@ function pick() {
           <UiButton variant="action" tone="danger" data-areas-confirm-remove @click="deleteSelected">{{ t('Remove') }}</UiButton>
           <UiButton variant="action" data-areas-keep @click="confirming = false">{{ t('Cancel') }}</UiButton>
         </div>
+        <!-- A picture is no place for a Setup to pick. -->
+        <ul v-if="model.pictures.length && !picking" class="areas-group__rows view-context__block-rows" data-area-pictures>
+          <li v-for="picture in model.pictures" :key="picture.id" class="areas-rows__item" :class="{ 'areas-row--hidden': picture.hidden }">
+            <UiCheckbox v-if="selecting" class="areas-tick" :model-value="tickedFiles.has(picture.id)" :input-attrs="{ 'data-area-tick-file': picture.id, 'aria-label': t('Select {name}', { name: picture.name }) }" @update:model-value="(on) => setTick('file', picture.id, on)" />
+            <UiButton class="areas-row" :data-area-picture="picture.id" @click="pictureClick(picture)">
+              <img v-if="picture.thumbnail" class="areas-row__thumbnail" :src="picture.thumbnail" alt="">
+              <span class="areas-row__text">
+                <span class="nearby-lists__name areas-row__name" :title="picture.name">{{ picture.name }}</span>
+                <span v-if="picture.note" class="areas-row__latest">{{ picture.note }}</span>
+              </span>
+              <span v-if="picture.warning" class="areas-row__warning" role="img" :aria-label="picture.warning" :title="picture.warning"><UiIcon name="warning" :size="null" /></span>
+            </UiButton>
+            <template v-if="!selecting">
+              <UiButton v-if="picture.hasPlace" class="areas-group__action" data-area-visibility :pressed="!picture.hidden" :label="picture.hidden ? t('Show {name}', { name: picture.name }) : t('Hide {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)"><UiIcon :name="picture.hidden ? 'visibility_off' : 'visibility'" :size="null" /></UiButton>
+              <UiButton class="areas-group__action areas-row__more" data-area-more :aria-expanded="String(menuFor === picture.id)" :label="t('More for {name}', { name: picture.name })" @click="toggleMenu(picture)"><UiIcon name="more_vert" :size="null" /></UiButton>
+            </template>
+            <div v-if="menuFor === picture.id" class="areas-group__menu areas-row__menu">
+              <UiButton v-if="picture.hasPlace" variant="action" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', picture)"><UiIcon name="my_location" :size="null" />{{ t('Fly to') }}</UiButton>
+              <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', picture)"><UiIcon name="close" :size="null" />{{ t('Remove') }}</UiButton>
+            </div>
+          </li>
+        </ul>
         <section v-for="group in model.groups" :key="group.id" class="areas-group" :data-area-group="group.id" :class="{ 'areas-group--hidden': !groupVisible(group) }">
           <div class="areas-group__head">
             <UiCheckbox v-if="selecting && group.type === 'file'" class="areas-tick" :model-value="tickedFiles.has(group.id)" :input-attrs="{ 'data-area-tick-file': group.id, 'aria-label': t('Select {name}', { name: group.title }) }" @update:model-value="(on) => setTick('file', group.id, on)" />

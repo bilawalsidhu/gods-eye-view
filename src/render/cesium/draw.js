@@ -62,6 +62,7 @@ import {
   dropFailedBuildError,
   failedBuildIn,
   materialTexture,
+  rewriteLoadedGeometry,
 } from './internals.js';
 import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
@@ -3901,6 +3902,95 @@ export function createCesiumDraw({
     }
   }
 
+  /** Line styles whose look is all in their text: no image. */
+  const PLAIN_KINDS = new Set(['solid', 'dash']);
+
+  /** A depth-fail line's geometry along `positions`, built or moved. */
+  function depthFailGeometry(item, positions) {
+    return new Cesium.PolylineGeometry({
+      positions,
+      width: item.widthPx,
+      vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
+      // Straight between the positions, as the collection's lines are
+      // (geodesic ones come densified); one drawn for a draped line
+      // follows the surface's curve between them, as draping does.
+      arcType: item.overlaid ? Cesium.ArcType.GEODESIC : Cesium.ArcType.NONE,
+    });
+  }
+
+  /**
+   * A depth-fail line's own primitive moved to where `item` now runs, in
+   * place. Its vertices are made as its build made them (its geometry
+   * through Cesium's own pipeline, with the primitive's options) and written
+   * over its buffers, with its bounds, so it draws as one built anew there
+   * would: a trail's head moves every frame, and built anew it made a
+   * primitive, vertex array, batch table and commands each frame (one that
+   * makes no line now is hidden, and moved and shown once it does). False,
+   * changing nothing, where it cannot be: not drawn yet, a line that fades,
+   * reveals or is drawn over the surface, or new vertices that do not fit
+   * its buffers (more of them, or split differently). Only a solid or
+   * dashed one, whose look is all in its text (an image's is not), and only
+   * the last of its set's: one built anew is added last, so it draws and
+   * picks after the others, and the last moved in place stays there.
+   */
+  function moveDepthFailLine(record, part, item) {
+    const primitive = part.deep;
+    const deep = record.deepLines;
+    if (
+      !primitive ||
+      !PLAIN_KINDS.has(item.style?.kind) ||
+      !PLAIN_KINDS.has(item.depthFail?.kind) ||
+      // Drawn but not in its look's text.
+      item.depthFail.outline != null ||
+      !deep ||
+      deep.isDestroyed() ||
+      deep.length === 0 ||
+      deep.get(deep.length - 1) !== primitive ||
+      part.batchedRuns ||
+      part.overlayFrom ||
+      item.overlaid ||
+      revealed(item) ||
+      aged(item) ||
+      primitive.isDestroyed() ||
+      primitive.asynchronous ||
+      primitive.interleave ||
+      !primitive.ready ||
+      !scene.context
+    )
+      return false;
+    const positions = linePositions(item);
+    // Making no line now, it draws nothing until it does again: hidden where
+    // it is, as taken away (and built anew once it makes one) it drew
+    // nothing. A track's head makes none each time its contact is drawn at
+    // its last point.
+    if (!drawable(positions)) {
+      primitive.show = false;
+      return true;
+    }
+    const geometry = Cesium.PolylineGeometry.createGeometry(
+      depthFailGeometry(item, positions),
+    );
+    if (!geometry) return false;
+    const frameState = scene.frameState;
+    const projection = frameState.mapProjection;
+    const scene3DOnly = frameState.scene3DOnly;
+    const combined = Cesium.PrimitivePipeline.combineGeometry({
+      instances: [new Cesium.GeometryInstance({ geometry, id: part.id })],
+      ellipsoid: projection.ellipsoid,
+      projection,
+      elementIndexUintSupported: scene.context.elementIndexUint,
+      scene3DOnly,
+      vertexCacheOptimize: primitive.vertexCacheOptimize,
+      compressVertices: primitive.compressVertices,
+      modelMatrix: primitive.modelMatrix,
+      createPickOffsets: false,
+    });
+    if (!rewriteLoadedGeometry(primitive, combined, scene3DOnly, Cesium))
+      return false;
+    primitive.show = item.show !== false;
+    return true;
+  }
+
   /**
    * A line not draped that has a `depthFail` style: a primitive of its own,
    * drawn in that style where the surface hides it. Built at once, so one
@@ -3924,17 +4014,7 @@ export function createCesiumDraw({
         : new Cesium.PolylineMaterialAppearance({ material: m });
     const primitive = new (primitiveFor(record.spec.pickable !== false))({
       geometryInstances: new Cesium.GeometryInstance({
-        geometry: new Cesium.PolylineGeometry({
-          positions,
-          width: item.widthPx,
-          vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
-          // Straight between the positions, as the collection's lines are
-          // (geodesic ones come densified); one drawn for a draped line
-          // follows the surface's curve between them, as draping does.
-          arcType: item.overlaid
-            ? Cesium.ArcType.GEODESIC
-            : Cesium.ArcType.NONE,
-        }),
+        geometry: depthFailGeometry(item, positions),
         id,
       }),
       appearance: look(material),
@@ -5230,10 +5310,14 @@ export function createCesiumDraw({
       }
       if (was.deep !== undefined) {
         was.id.meta = item.meta;
+        const sameLook = was.look === looks[k];
         was.look = looks[k];
         // One drawn for a draped line that runs where it ran takes its new
         // look in place (heat-lines pulse every frame).
         if (overlayRecoloured(record, was, item)) continue;
+        // One that only moved is moved in place (a trail's head, every
+        // frame).
+        if (sameLook && moveDepthFailLine(record, was, item)) continue;
         // Built anew where it now runs, under the same pick id.
         const deep = record.deepLines;
         const old = was.deep;

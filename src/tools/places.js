@@ -156,10 +156,11 @@ async function geocodeFailure(response) {
 }
 
 /** A keyless (Photon) answer in the same shape as a geocode result's. */
-function placeFromKeylessResult({ lat, lng, label, name, viewport }) {
+function placeFromKeylessResult({ lat, lng, label, name, viewport, types }) {
   return placeFromGeocodeResult({
     formatted_address: label || name || null,
     geometry: { location: { lat, lng }, ...(viewport ? { viewport } : {}) },
+    types,
   });
 }
 
@@ -193,6 +194,11 @@ export function placeFromGeocodeResult(result) {
     name: result.formatted_address || null,
     bounds,
     point: { lat: location.lat, lon: location.lng },
+    // What the geocoder says the place is, in Google's type names
+    // ("country", "locality"), when it says.
+    ...(Array.isArray(result.types) && result.types.length
+      ? { types: [...result.types] }
+      : {}),
     // Only a partial match for the name asked (Google's mark): a caller
     // acting on it alone may treat it as no match.
     ...(result.partial_match === true ? { partial_match: true } : {}),

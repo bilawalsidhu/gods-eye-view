@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Build the owner flag sheet the orbital Cockpit marks a satellite's owner
- * country with (`src/ui/ownerFlag.js`): every flag in OWNER_COUNTRY_CODES
- * (`src/layers/satellites/classes.js`), drawn from the flag-icons 4:3 SVGs
+ * country with, and a card a vessel's flag state (`src/ui/ownerFlag.js`):
+ * every flag in OWNER_COUNTRY_CODES (`src/layers/satellites/classes.js`) and
+ * MMSI_COUNTRY_CODES (`src/data/spotlight.js`), drawn from the flag-icons 4:3 SVGs
  * at twice the readout's 20 × 15 px, in one PNG the app loads at startup.
  *
  *   src/data/local_data/owner_flags/owner_flags.png   the sheet
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as prettier from 'prettier';
 import sharp from 'sharp';
+import { MMSI_COUNTRY_CODES } from '../src/data/spotlight.js';
 import { OWNER_COUNTRY_CODES } from '../src/layers/satellites/classes.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,7 +56,9 @@ async function flagCell(code) {
     .toBuffer();
 }
 
-const codes = [...OWNER_COUNTRY_CODES];
+const codes = [
+  ...new Set([...OWNER_COUNTRY_CODES, ...MMSI_COUNTRY_CODES]),
+].sort();
 const rows = Math.ceil(codes.length / COLUMNS);
 const pitchX = CELL.width + GUTTER;
 const pitchY = CELL.height + GUTTER;

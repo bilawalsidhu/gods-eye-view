@@ -100,7 +100,7 @@ onBeforeUnmount(() => stopOpenClass?.());
        Layers: Vectors (Import, Draw and Directions; where no Directions
        tool is installed, LayerPanel renders its layer row in the list below),
        Imagery (Recent Imagery's workflow row), Workflows. -->
-  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
+  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" title-tag="h2" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
     <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
       <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
       <div class="utilities-tools"><GeoImport /><DrawControls /></div>

@@ -289,16 +289,20 @@ export class LayerLifecycle {
   }
 
   _moduleStats(entry) {
-    if (!entry?.initialized || typeof entry.module?.getStats !== 'function') {
+    // Before a layer initializes, optional getInitialStats() supplies pre-init
+    // row stats without starting the layer; once initialized, getStats() takes over.
+    const hook = entry?.initialized ? 'getStats' : 'getInitialStats';
+    const getStats = entry?.module?.[hook];
+    if (typeof getStats !== 'function') {
       return { count: 0, lastUpdate: null };
     }
     try {
-      const stats = entry.module.getStats();
+      const stats = getStats.call(entry.module);
       return stats && typeof stats === 'object'
         ? stats
         : { count: 0, lastUpdate: null };
     } catch (error) {
-      console.warn(`[Data] ${entry.module.id} getStats error:`, error);
+      console.warn(`[Data] ${entry.module.id} ${hook} error:`, error);
       return { count: 0, lastUpdate: null, error };
     }
   }
@@ -1799,6 +1803,14 @@ export class LayerLifecycle {
         entry.clearVisibilityReservation = { clearBatchId, intentEpoch };
     }
     const targetIds = targets.map(({ layerId }) => layerId);
+    // Notify listeners synchronously before the first awaited disable so
+    // pending passive restores (such as serialized constrained start-up) can
+    // cancel queued layers before they start enabling mid-clear.
+    this._notifyListeners({
+      type: 'selection-clear-requested',
+      origin,
+      targetIds: [...targetIds],
+    });
     const attempts = new Map();
     try {
       for (const { layerId, intentEpoch } of targets) {
