@@ -34,8 +34,9 @@ checks completely; unsupported keywords are rejected at definition time.
 `run(args, { services, signal })` resolves to `{ summary, data }`: one sentence
 for people and a structured object for programs. A tool may also return `images`,
 each `{ mimeType, data }` with base64 data; the MCP adapter sends them as image
-content. MCP results carry the summary and the data as JSON text, plus the data
-as `structuredContent`, for clients that read only one of them.
+content. MCP results carry the summary and the data as JSON text, plus both in
+`structuredContent` (`summary` beside the data's own fields), for clients that
+read only one of them. A tool only an app may call sends its data there alone.
 
 `composeCatalog({ tools, services, replace, interceptors })` builds a catalog:
 
