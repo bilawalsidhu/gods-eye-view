@@ -112,7 +112,9 @@ export function viewFrameOf(pose, groundAt = null) {
 
 /**
  * Whether any of the Earth is on screen, asked of rays over the whole frame,
- * its edges and corners included. True for a pose that cannot say.
+ * its edges and corners included: `globeOutOfFrame` (src/globeInView.js)
+ * samples cell centres and misses a sliver at an edge. True for a pose that
+ * cannot say.
  */
 export function viewShowsEarth(pose) {
   const frame = viewFrameOf(pose);
