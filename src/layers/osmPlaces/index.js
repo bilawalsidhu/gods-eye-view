@@ -8,7 +8,7 @@ import { createFloorPins, pinAnchor } from '../../data/floorPins.js';
 export * from './model.js';
 
 const OVERLAY_SOURCE_ID = OSM_PLACES_LAYER_ID;
-/** Named results that get a map label; the rest are points. */
+/** Numbered and named results that get a map label; the rest are points. */
 const LABEL_LIMIT = 48;
 const COLOR = '#7fe3ff';
 const OUTLINE = [0, 0, 0, 0.8];
@@ -20,7 +20,9 @@ let instances = 0;
  * OSM Places: the results of the last voice OpenStreetMap search ("hospitals
  * in Kathmandu"), drawn as points (a draw set on the viewer's renderer) with
  * name labels and queryable by
- * analyst_query. It fetches nothing itself; `setResults` replaces the set.
+ * analyst_query. The places of the last numbered answer carry its numbers
+ * instead of their names (`setNumbered`), so "the second one" reads off the
+ * map. It fetches nothing itself; `setResults` replaces the set.
  * The search runs only on an operator-configured Overpass, so without one
  * the layer stays empty. Session-only: never in share links or stored layer
  * state.
@@ -47,6 +49,8 @@ export function createOsmPlacesLayer({
   let enabled = false;
   let records = [];
   let meta = null;
+  /** The last answer's list: place id → its number there. */
+  let numbers = new Map();
   let lastUpdate = null;
   /** true / false from the server's probe, null while unknown. */
   let configured = null;
@@ -61,7 +65,7 @@ export function createOsmPlacesLayer({
     if (!points) return;
     floors.begin();
     const items = [];
-    const overlay = [];
+    const labelled = [];
     for (const record of records) {
       const at = floors.place(record.lat, record.lon);
       if (at)
@@ -82,26 +86,43 @@ export function createOsmPlacesLayer({
           // showing through the globe.
           disableDepthTest: floors.grounded ? Number.POSITIVE_INFINITY : 2500,
         });
-      // A name stands at its point, and waits with it for its floor.
-      if (at && record.name && overlay.length < LABEL_LIMIT)
-        overlay.push(
-          ambientLabelEntry({
-            id: record.id,
-            // At its point as drawn, following it as it switches.
-            position: pinAnchor(
-              () => points,
-              `osm-place:${record.id}`,
-              record.lon,
-              record.lat,
-              at.height,
-            ),
-            title: record.name.slice(0, 40),
-            accent: COLOR,
-            priority: LABEL_LIMIT - overlay.length,
-            gapPx: 12,
-          }),
-        );
+      // A label stands at its point, and waits with it for its floor.
+      if (at && (record.name || numbers.has(record.id)))
+        labelled.push({ record, at });
     }
+    // Numbers first: they get a label past the limit and win a crowded spot.
+    const rank = ({ record }) => numbers.get(record.id) ?? Infinity;
+    const overlay = [
+      ...labelled
+        .filter((entry) => rank(entry) < Infinity)
+        .sort((a, b) => rank(a) - rank(b)),
+      ...labelled.filter((entry) => rank(entry) === Infinity),
+    ]
+      .slice(0, LABEL_LIMIT)
+      .map(({ record, at }, index) => ({
+        ...ambientLabelEntry({
+          id: record.id,
+          // At its point as drawn, following it as it switches.
+          position: pinAnchor(
+            () => points,
+            `osm-place:${record.id}`,
+            record.lon,
+            record.lat,
+            at.height,
+          ),
+          title: numbers.has(record.id)
+            ? String(numbers.get(record.id))
+            : record.name.slice(0, 40),
+          accent: COLOR,
+          priority: LABEL_LIMIT - index,
+          gapPx: 12,
+        }),
+        // A filled badge: a group's count on the map is a plain number too.
+        ...(numbers.has(record.id) && {
+          cardStyle: 'glass',
+          emphasis: 'spotlight',
+        }),
+      }));
     points.set(items);
     floors.warm();
     if (enabled)
@@ -178,19 +199,40 @@ export function createOsmPlacesLayer({
       points = null;
       viewer = null;
       records = [];
+      numbers = new Map();
       meta = null;
       lastUpdate = null;
     },
 
     /**
-     * Replace the result set.
+     * Replace the result set, unnumbered until `setNumbered`.
      * @param {object[]} next Records from `mapOsmFeature`.
      * @param {{kind: string, label: string, area: string}} nextMeta
      */
     setResults(next, nextMeta) {
       records = Array.isArray(next) ? next.slice() : [];
+      numbers = new Map();
       meta = nextMeta ? { ...nextMeta } : null;
       lastUpdate = Date.now();
+      render();
+    },
+
+    /**
+     * Number the pins as the last answer lists them.
+     * @param {Array<string|null>} ids Place ids in list order; null keeps a
+     *   number for something that is not a place here.
+     */
+    setNumbered(ids) {
+      const known = new Set(records.map(({ id }) => id));
+      const next = new Map(
+        ids.map((id, index) => [id, index + 1]).filter(([id]) => known.has(id)),
+      );
+      if (
+        next.size === numbers.size &&
+        [...next].every(([id, n]) => numbers.get(id) === n)
+      )
+        return;
+      numbers = next;
       render();
     },
 

@@ -8,6 +8,13 @@
  * a province is exact. An area too large to list is counted over its bounding
  * box instead, and the answer says so.
  *
+ * Optional parts narrow and order the list: `conditions` on what
+ * OpenStreetMap says about a place, `near` and `farFrom` another kind, and
+ * `sortBy` (`osmQuestion.js`). They need every place listed, so an area too
+ * large to list is refused. The other kind of a relation is a second search
+ * over the box grown by the distance; searches run one after another, as the
+ * server allows one per client, inside one time budget.
+ *
  * Bulk search needs an operator-configured Overpass (`OVERPASS_UPSTREAMS`):
  * without one the tool is left out of the voice session, and the server
  * route refuses with OVERPASS_NOT_CONFIGURED. Public Nominatim is never used
@@ -18,6 +25,15 @@
 
 import { matchOsmPreset, OSM_PRESETS } from '../data/osmPresets.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
+import { growBox } from '../data/osmRelation.js';
+import {
+  applyConditions,
+  applyRelation,
+  describeAnswer,
+  parseOsmQuestion,
+  referentDetail,
+  sortRows,
+} from './osmQuestion.js';
 import {
   dedupeOsmRecords,
   mapOsmFeature,
@@ -54,6 +70,8 @@ function singularLabel(label) {
   return label.endsWith('s') ? label.slice(0, -1) : label;
 }
 
+const maxLimitText = OSM_QUERY_LIMITS.maxLimit.toLocaleString('en-US');
+
 /** Places a result numbers for "the second one" (the card shows these). */
 const MAX_REFERENTS = 5;
 
@@ -61,6 +79,15 @@ const EXAMPLES = Object.values(OSM_PRESETS)
   .slice(0, 12)
   .map((preset) => preset.label)
   .join(', ');
+/** The box searched for a relation's other kind, or null when too large. */
+function relationBox(bbox, { key, km }) {
+  // Twice the distance, where it fits, so a far place's nearest one is found.
+  return (
+    (key === 'farFrom' ? [2 * km, km] : [km])
+      .map((grow) => growBox(bbox, grow))
+      .find((box) => boxDeg2(box) <= OSM_QUERY_LIMITS.maxFetchDeg2) || null
+  );
+}
 
 /**
  * Run one `osm_query`.
@@ -68,6 +95,8 @@ const EXAMPLES = Object.values(OSM_PRESETS)
  * @param {object} deps.dataManager
  * @param {(areaId: string) => object|null} deps.getArea
  * @param {() => number[]|null} deps.viewBox Current view as [w, s, e, n].
+ * @param {() => {lat: number, lon: number}|null} [deps.viewCenter] Ground
+ *   point `sortBy: 'distance'` measures from when no `center` is given.
  * @param {(enabled: boolean) => Promise<object>} deps.enableLayer
  * @param {Function} deps.search `/api/osm/features` client.
  * @param {() => void} [deps.onCredit] Registers the OpenStreetMap credit.
@@ -83,6 +112,7 @@ export async function osmQuery(
     dataManager,
     getArea,
     viewBox,
+    viewCenter = () => null,
     enableLayer,
     search,
     onCredit = () => {},
@@ -111,6 +141,9 @@ export async function osmQuery(
       'UNKNOWN_KIND',
       `I can search OpenStreetMap for kinds like ${EXAMPLES}. Say which.`,
     );
+  const parsed = parseOsmQuestion(args);
+  if (!parsed.ok) return fail(parsed.code, parsed.error);
+  const { question } = parsed;
 
   let bbox;
   let area = null;
@@ -136,6 +169,27 @@ export async function osmQuery(
       `${areaName} is too large to search — name a smaller area or zoom in.`,
     );
   const listable = deg2 <= OSM_QUERY_LIMITS.maxFetchDeg2;
+  if (question && !listable)
+    return fail(
+      'AREA_TOO_LARGE',
+      `${areaName} is too large to check each of its ${preset.label} — name a smaller area or zoom in.`,
+    );
+  const relations = (question?.relations || []).map((relation) => ({
+    ...relation,
+    box: relationBox(bbox, relation),
+  }));
+  const unsearchable = relations.find(({ box }) => !box);
+  if (unsearchable)
+    return fail(
+      'AREA_TOO_LARGE',
+      `${areaName} with ${unsearchable.km} km around it is too large to search for ${unsearchable.preset.label} — name a smaller area or distance.`,
+    );
+  const center =
+    question?.sort?.by === 'distance'
+      ? question.sort.center || viewCenter()
+      : null;
+  if (question?.sort?.by === 'distance' && !center)
+    return fail('NO_VIEW', 'Point the camera at the ground first.');
   const limit = Math.max(
     1,
     Math.min(
@@ -164,47 +218,64 @@ export async function osmQuery(
   const wasDisplaced = () =>
     offWatch.requested() ||
     (initiallyEnabled && !dataManager?.isEnabled?.(OSM_PLACES_LAYER_ID));
-  try {
-    progress('osm', preset.label);
-    let timer;
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ timeout: true }), budgetMs);
+  });
+  /** One search, as `{answer}`, or `{failure}` with what to return. */
+  const ask = async (kind, box, max) => {
+    progress('osm', kind.label);
     const answer = await Promise.race([
       search(
         {
-          preset: preset.id,
-          bbox,
+          preset: kind.id,
+          bbox: box,
           mode: listable ? 'features' : 'count',
-          limit,
+          limit: max,
         },
         { signal: controller.signal },
       ).catch((error) => ({ ok: false, error: error?.message })),
-      new Promise((resolve) => {
-        timer = setTimeout(() => resolve({ timeout: true }), budgetMs);
-      }),
+      deadline,
     ]);
-    clearTimeout(timer);
-    if (wasDisplaced()) return displaced();
-    if (!isCurrent()) return cancelled();
+    if (wasDisplaced()) return { failure: displaced() };
+    if (!isCurrent()) return { failure: cancelled() };
     if (answer.timeout) {
       controller.abort();
-      return fail(
-        'OSM_TIMEOUT',
-        'OpenStreetMap did not answer in time; ask again in a moment.',
-      );
+      return {
+        failure: fail(
+          'OSM_TIMEOUT',
+          'OpenStreetMap did not answer in time; ask again in a moment.',
+        ),
+      };
     }
     // The tool is only offered with an operator Overpass; if it is called
     // anyway, say so plainly rather than as a transient failure.
     if (answer.code === 'OVERPASS_NOT_CONFIGURED')
-      return fail(
-        'OVERPASS_NOT_CONFIGURED',
-        'Place search needs a configured Overpass server.',
-      );
+      return {
+        failure: fail(
+          'OVERPASS_NOT_CONFIGURED',
+          'Place search needs a configured Overpass server.',
+        ),
+      };
     if (!answer.ok)
-      return fail(
-        answer.status === 429 || answer.status === 503
-          ? 'OSM_BUSY'
-          : 'OSM_UNAVAILABLE',
-        answer.error || 'OpenStreetMap search failed.',
-      );
+      return {
+        failure: fail(
+          answer.status === 429 || answer.status === 503
+            ? 'OSM_BUSY'
+            : 'OSM_UNAVAILABLE',
+          answer.error || 'OpenStreetMap search failed.',
+        ),
+      };
+    return { answer };
+  };
+  try {
+    // Parts are checked over every place, so the limit then caps the list.
+    const { answer, failure } = await ask(
+      preset,
+      bbox,
+      question ? OSM_QUERY_LIMITS.maxLimit : limit,
+    );
+    if (failure) return failure;
 
     if (!listable) {
       if (wasDisplaced()) return displaced();
@@ -238,8 +309,79 @@ export async function osmQuery(
       .filter(inside)
       .map((feature) => mapOsmFeature(feature, preset))
       .filter(Boolean);
-    const { records, merged } = dedupeOsmRecords(mapped);
-    const complete = !answer.truncated;
+    const { records: found, merged, twins } = dedupeOsmRecords(mapped);
+    let records = found;
+    let complete = !answer.truncated;
+    let facts = [];
+    let values = new Map();
+    /** Relations whose other kind has no place in the searched box. */
+    const unmapped = [];
+    if (question) {
+      const tags = new Map(
+        answer.features.map((feature) => [String(feature.id), feature.tags]),
+      );
+      const tagsOf = ({ id }) =>
+        [id, ...(twins.get(id) || [])].map((one) => tags.get(one) || {});
+      const matched = applyConditions(found, question.conditions, tagsOf);
+      ({ rows: records, facts } = matched);
+      for (const relation of relations) {
+        // Nothing left to compare: spare the server the search.
+        if (!records.length) break;
+        const other = await ask(
+          relation.preset,
+          relation.box,
+          OSM_QUERY_LIMITS.maxLimit,
+        );
+        if (other.failure) return other.failure;
+        if (other.answer.truncated) {
+          // A place past the cut could be right next door.
+          if (relation.key === 'farFrom')
+            return fail(
+              'RELATION_INCOMPLETE',
+              `There are more than ${maxLimitText} ${relation.preset.label} around ${areaName}, so I cannot be sure what is far from them — name a smaller area.`,
+            );
+          complete = false;
+        }
+        const others = (other.answer.features || [])
+          .map((feature) => mapOsmFeature(feature, relation.preset))
+          .filter(Boolean);
+        if (!others.length)
+          unmapped.push(
+            question.relations.find(({ key }) => key === relation.key),
+          );
+        records = applyRelation(
+          records,
+          relation,
+          { records: dedupeOsmRecords(others).records, box: relation.box },
+          preset.id,
+        );
+      }
+      if (question.sort)
+        ({ rows: records, values } = sortRows(
+          records,
+          question.sort,
+          tagsOf,
+          center,
+        ));
+    }
+    const count = records.length;
+    const unnamed = `unnamed ${singularLabel(preset.label)}`;
+    const told = question
+      ? describeAnswer(question, {
+          rows: records,
+          values,
+          facts,
+          unmapped,
+          unnamed,
+        })
+      : null;
+    if (question && args.limit) {
+      // The count stays whole. "The tallest five" never fills up with places
+      // whose height nobody mapped.
+      if (question.sort)
+        records = records.filter((row) => values.get(row.id) !== null);
+      records = records.slice(0, limit);
+    }
 
     let shown = false;
     if (!args.countOnly) {
@@ -267,10 +409,23 @@ export async function osmQuery(
     // "the second one" is the second row below. A follow-up keeps naming the
     // area they were found in, as an analyst count over that area would.
     // A capped list stays capped: follow-ups count a floor, with the caveat.
-    const cappedCaveat = `listed the first ${limit}; there are more`;
+    const allListed = complete && records.length === count;
+    const cappedCaveat =
+      question && records.length === count
+        ? `checked the first ${maxLimitText}; there are more`
+        : `listed the first ${question ? records.length : limit}; there are more`;
+    // Nothing listed is no "first N".
+    const caveats = [
+      ...unmapped.map(
+        ({ preset: kind }) => `no ${kind.label} mapped around here`,
+      ),
+      ...(allListed || (question && complete && !records.length)
+        ? []
+        : [cappedCaveat]),
+    ];
     const display = {
       ...(area?.level ? { areaLevel: area.level } : {}),
-      ...(complete ? {} : { caveat: cappedCaveat }),
+      ...(caveats.length ? { caveat: caveats.join('; ') } : {}),
     };
     rememberResults(
       records,
@@ -284,13 +439,13 @@ export async function osmQuery(
           : { scopeLabel: 'in view', coverageScope: 'view' }),
         ...(Object.keys(display).length ? { display } : {}),
       },
-      { truncated: !complete },
+      { truncated: !allListed },
     );
-    const unnamed = `unnamed ${singularLabel(preset.label)}`;
-    const referents = [
-      ...records.filter((r) => r.name),
-      ...records.filter((r) => !r.name),
-    ]
+    const referents = (
+      question?.sort
+        ? records
+        : [...records.filter((r) => r.name), ...records.filter((r) => !r.name)]
+    )
       .slice(0, MAX_REFERENTS)
       .map((r, index) => ({
         n: index + 1,
@@ -299,8 +454,13 @@ export async function osmQuery(
         layerId: OSM_PLACES_LAYER_ID,
         lat: Math.round(r.lat * 1e4) / 1e4,
         lon: Math.round(r.lon * 1e4) / 1e4,
+        ...(question ? referentDetail(r, question, values) : {}),
       }));
-    const count = records.length;
+    // Said first: with none mapped, every place counts as far from them.
+    const unmeasured = unmapped.find(({ key }) => key === 'farFrom');
+    const lead = unmeasured
+      ? `No ${unmeasured.preset.label} mapped around here to measure from: `
+      : '';
     return {
       ok: true,
       action: 'osm_query',
@@ -312,17 +472,36 @@ export async function osmQuery(
       ...(area?.areaId ? { areaId: area.areaId } : {}),
       shown,
       ...(shown ? { layerId: OSM_PLACES_LAYER_ID } : {}),
+      ...(told
+        ? {
+            checked: found.length,
+            ...(told.criteria ? { criteria: told.criteria } : {}),
+            ...(told.facts.length ? { facts: told.facts } : {}),
+            ...(records.length < count ? { listed: records.length } : {}),
+          }
+        : {}),
       referents,
-      say: `${complete ? '' : 'At least '}${count.toLocaleString('en-US')} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}, per OpenStreetMap`,
+      say: [
+        `${lead}${complete ? '' : 'At least '}${count.toLocaleString('en-US')} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}${told?.criteria ? ` (${told.criteria})` : ''}, per OpenStreetMap`,
+        ...unmapped
+          .filter(({ key }) => key === 'near')
+          .map(({ preset: kind }) => `no ${kind.label} mapped around here`),
+        ...(told?.notes || []),
+        ...(told && !complete
+          ? [`only the first ${maxLimitText} of a kind were checked`]
+          : []),
+      ].join('; '),
       display: {
         source: 'OpenStreetMap',
         ...(merged ? { merged: `${merged} duplicate mappings merged` } : {}),
-        caveat: complete
-          ? 'OpenStreetMap coverage varies by place'
-          : cappedCaveat,
+        caveat: (caveats.length > unmapped.length
+          ? caveats
+          : [...caveats, 'OpenStreetMap coverage varies by place']
+        ).join('; '),
       },
     };
   } finally {
+    clearTimeout(timer);
     signal?.removeEventListener?.('abort', cancelProvider);
     offWatch.stop();
   }

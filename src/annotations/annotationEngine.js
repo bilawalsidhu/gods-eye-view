@@ -1134,6 +1134,9 @@ export function createAnnotationEngine({
       longitude: spec.longitude,
       screenX: spec.screenX,
       screenY: spec.screenY,
+      // The very OpenStreetMap object a place search listed (deixis.js).
+      osmId: typeof spec.osmId === 'string' ? spec.osmId : null,
+      osmTags: Array.isArray(spec.osmTags) ? spec.osmTags : [],
       footprint: wantFootprint,
       intent:
         spec.intent === 'around_the_thing' ? 'around_the_thing' : 'the_thing',
@@ -1559,6 +1562,14 @@ export function createAnnotationEngine({
           if ((ex.footprintKind || null) !== (anno.footprintKind || null))
             continue;
           if (!outlinesEqual(ex, anno)) continue;
+          // Two listed places side by side, neither with an outline.
+          if (
+            !ex.ring &&
+            !anno.ring &&
+            ex.osmId !== anno.osmId &&
+            (ex.osmId || anno.osmId)
+          )
+            continue;
         }
       } else if (anno.type === 'arrow') {
         if (!near(ex.to, anno.to)) continue;
@@ -1762,9 +1773,10 @@ export function createAnnotationEngine({
       outlineUnavailable: Boolean(resolved.outlineUnavailable),
       // Which THING + SHAPE was asked for — the dedup identity while geometry is still
       // pending (see findDuplicate). targetKey is the normalized place name with trailing
-      // locality qualifiers stripped ("California, United States" ≡ "California"; null for
-      // coord/pixel specs, which never pending-collapse).
-      targetKey: normalizeTargetKey(spec?.target),
+      // locality qualifiers stripped ("California, United States" ≡ "California"), or the
+      // OpenStreetMap id; null for coord/pixel specs, which never pending-collapse.
+      targetKey: normalizeTargetKey(spec?.target ?? spec?.osmId),
+      osmId: spec?.osmId ?? null,
       intentKey: spec?.intent === 'around_the_thing' ? 'around' : 'thing',
       // Places viewport (lat/lng box framing the feature) — sizes the flyTo range while
       // no ring exists yet.

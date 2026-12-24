@@ -348,9 +348,10 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   // so a new tool or rule has to fit under this ceiling or earn a raise.
   // Raised to 57,500 for semantic spotlight (spotlight_entities, clear_spotlight,
   // analyst_query.spotlight), to 61,300 for run_workflow, and to 61,500 for
-  // its areaId and buffer_km (190 chars).
+  // its areaId and buffer_km (190 chars). Raised to 63,150 for osm_query's
+  // conditions, relations and order (1,417 chars) and their analyst fields (172).
   const size = instructions.length + JSON.stringify(GEV_REALTIME_TOOLS).length;
-  assert.ok(size <= 61_500, `prompt size ${size}`);
+  assert.ok(size <= 63_150, `prompt size ${size}`);
 });
 
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {
