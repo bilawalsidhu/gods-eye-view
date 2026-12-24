@@ -984,7 +984,7 @@ test('stationMinPixelSize matches per-station dot size and docked companions fad
   );
 });
 
-test('stationHandoff override uses exact far range, suppresses dots at <= maxDistanceM, and scales minPixelSize by drawingPixelRatio', async (t) => {
+test('stationHandoff override uses exact far range, suppresses dots at <= maxDistanceM, and sends minPixelSize in CSS pixels', async (t) => {
   const f = fixture(t);
   // Retina 2x drawing buffer over 1000 CSS px viewport.
   f.state._viewer.canvas.height = 2000;
@@ -993,7 +993,8 @@ test('stationHandoff override uses exact far range, suppresses dots at <= maxDis
     noradId === STATION ? { px: 51, ownsDots: true } : null;
   await f.load();
 
-  // Just inside MAX_M: exactFarRange [MAX_M, MAX_VALUE], dot alpha 0, minPixelSize ≈ 51 * 2 = 102 drawing px.
+  // Just inside MAX_M: exactFarRange [MAX_M, MAX_VALUE], dot alpha 0, minPixelSize ≈ 51 CSS px at any ratio
+  // (Cesium's getPixelSize already applies the scene's pixel ratio).
   f.cameraAt(MAX_M - 1);
   f.tick();
   assert.deepEqual(f.parts.rendering._pointDisplayRange(STATION), [
@@ -1003,8 +1004,8 @@ test('stationHandoff override uses exact far range, suppresses dots at <= maxDis
   assert.equal(f.drawn(STATION).color[3], 0);
   assert.deepEqual(f.drawn(COMPANION).displayRange, SUPPRESSED_RANGE);
   assert.ok(
-    Math.abs(f.modelItem().minPixelSize - 102) < 0.01,
-    `Retina 2x minPixelSize ≈ 51 * 2 = 102 (got ${f.modelItem().minPixelSize})`,
+    Math.abs(f.modelItem().minPixelSize - 51) < 0.01,
+    `Retina 2x minPixelSize ≈ 51 CSS px (got ${f.modelItem().minPixelSize})`,
   );
   // Card clearance stays in CSS pixels (full 51 CSS px diameter -> 24 px anchorRadiusPx, not doubled).
   const clearPx = f.model._cardClearPx();

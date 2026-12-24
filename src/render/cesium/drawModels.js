@@ -12,7 +12,7 @@
  *
  * What Cesium has no option for runs each frame before the scene draws:
  * `maxPixelSize` (the scale capped so the bounding sphere spans at most that
- * many drawing-buffer pixels at its distance from the eye, as Cesium
+ * many CSS pixels at its distance from the eye, as Cesium
  * measures `minPixelSize`), `scaleByDistance`, `fadeByDistance` (the tint's
  * alpha), the set's `horizonCull`, and its `recede`: the tint's alpha times
  * the focus and haze (`render/recession.js`), written again once that moves
