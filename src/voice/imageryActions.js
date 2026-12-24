@@ -311,22 +311,6 @@ export async function findImagery(
         areaName ? { area: areaName } : {},
       );
     }
-    if (!dataManager.isEnabled?.(LAYER_ID)) {
-      const enabled = await enableLayer(true);
-      if (offWatch.requested()) return displaced();
-      if (!current())
-        return fail('CANCELLED', 'This request was superseded.', {
-          cancelled: true,
-        });
-      if (enabled?.ok === false)
-        return fail(
-          'LAYER_OFF',
-          enabled.error || 'Recent Imagery could not be turned on.',
-        );
-    }
-
-    // The operator's own settings, put back if the box is refused.
-    const before = layer.getSnapshot();
     const choose = () =>
       box?.pin
         ? layer.boxFromPinAt(box.pin.lon, box.pin.lat)
@@ -344,6 +328,25 @@ export async function findImagery(
       choose();
       return refused();
     }
+    if (!dataManager.isEnabled?.(LAYER_ID)) {
+      // The area goes in first: a layer that comes on without one takes the
+      // view's, and the workflow turns it off again when that is refused.
+      if (!choose()) return refused();
+      const enabled = await enableLayer(true);
+      if (offWatch.requested()) return displaced();
+      if (!current())
+        return fail('CANCELLED', 'This request was superseded.', {
+          cancelled: true,
+        });
+      if (enabled?.ok === false)
+        return fail(
+          'LAYER_OFF',
+          enabled.error || 'Recent Imagery could not be turned on.',
+        );
+    }
+
+    // The operator's own settings, put back if the box is refused.
+    const before = layer.getSnapshot();
     // A spoken search is an optical one; another kind keeps its own pins.
     const otherKind = before.kind && before.kind !== 'optical';
     if (otherKind) layer.setKind?.('optical');
