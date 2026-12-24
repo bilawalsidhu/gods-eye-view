@@ -294,7 +294,10 @@ function describeSort({ by, dir }, rows, values, unnamed) {
     // A century sorts by its middle year; the answer says what is mapped.
     const told =
       (by === 'startYear' && row.startDate) || osmFactText(by, value);
-    return { first: `first by ${osmFactLabel(by)}: ${name}, ${told}`, fact };
+    const [low, high] =
+      by === 'startYear' ? ['earliest', 'latest'] : ['lowest', 'highest'];
+    const end = dir === 'asc' ? low : high;
+    return { first: `${end} by ${osmFactLabel(by)}: ${name}, ${told}`, fact };
   }
   const bounded = by === 'farFrom' && describeBounded(dir, rows, unnamed);
   if (bounded) return { first: bounded, fact };

@@ -224,7 +224,7 @@ test('the oldest is a place whose date is known; the unknown go last', async () 
   });
   assert.match(
     oldest.result.say,
-    /^33 train stations in view, per OpenStreetMap; first by start year: Lisboa - Santa Apolónia, 1865-05-01; start year known for 8 of 33$/,
+    /^33 train stations in view, per OpenStreetMap; earliest by start year: Lisboa - Santa Apolónia, 1865-05-01; start year known for 8 of 33$/,
   );
   assert.equal(oldest.result.listed, 1);
   assert.equal(oldest.shown.at(-1).records.length, 1);
@@ -265,7 +265,7 @@ test('a century is told as mapped, not as the year it is sorted by', async () =>
       box: [0.4, 0.4, 0.7, 0.7],
     },
   );
-  assert.match(result.say, /first by start year: Old, C18$/);
+  assert.match(result.say, /earliest by start year: Old, C18$/);
 });
 
 test('distance is from the view centre, or from a given point', async () => {
@@ -420,7 +420,7 @@ test('a site mapped twice is judged by both mappings', async () => {
   );
   assert.equal(result.count, 1);
   assert.deepEqual(result.facts, [{ label: 'operator type', known: 1, of: 1 }]);
-  assert.match(result.say, /first by start year: Condessa, 1950$/);
+  assert.match(result.say, /latest by start year: Condessa, 1950$/);
   assert.equal(shown.at(-1).records[0].sector, 'public');
 });
 
@@ -689,4 +689,12 @@ test('1000 places with every kept tag full stay well under the byte limit', () =
     body.length * 3 < OSM_FEATURE_LIMITS.maxResponseBytes,
     `${body.length} characters`,
   );
+});
+
+test('an order by a number says which end it names', async () => {
+  const ordered = (sortDir) =>
+    ask({ what: 'train stations', sortBy: 'startYear', sortDir });
+  assert.match((await ordered('asc')).result.say, /earliest by start year: /);
+  // Newest first is the default: it must never pass for the oldest.
+  assert.match((await ordered()).result.say, /latest by start year: /);
 });

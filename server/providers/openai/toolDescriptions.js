@@ -666,7 +666,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   osm_query: {
     description:
-      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows them in OSM Places with numbered referents; they become the last answer. countScope bounding-box means an approximate count. OSM_TIMEOUT: retry once. Combine parts freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Say how many places a fact is known for; unknown is not "no". "Which is the tallest": sortBy heightM, limit 1.',
+      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows them in OSM Places with numbered referents; they become the last answer. countScope bounding-box means an approximate count. OSM_TIMEOUT: retry once. Combine parts freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Say how many places a fact is known for; unknown is not "no". Tallest: sortBy heightM, limit 1; oldest: startYear, sortDir asc.',
     $position: 1,
     parameters: {
       properties: {
