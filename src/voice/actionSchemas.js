@@ -1189,6 +1189,8 @@ const schemas = [
         areaId: { type: 'string' },
         buffer_km: { type: 'number', minimum: -5, maximum: 50 },
         satellite: { type: 'string', maxLength: 80 },
+        // Names and values are the workflow's own, so the runner checks them.
+        params: { type: 'object' },
       },
     },
   },

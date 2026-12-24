@@ -4,7 +4,9 @@
  * drawn shape or the view, as TOOLS ▸ Workflows offers them), and answer with
  * the run's summary once it ends, or on an area by id (one resolve_area
  * drew, or a drawn one) with a buffer. The run shows in Context ▸ Runs as
- * any other does; the camera stays where it is.
+ * any other does; the camera stays where it is, unless the workflow itself
+ * frames what it found (Directions). `params` sets the workflow's own
+ * controls by name.
  */
 import { displayParts } from '../data/areaGeometry.js';
 import { bufferable } from '../workflows/bufferRules.js';
@@ -15,8 +17,11 @@ import {
   placeScope,
 } from '../workflows/placeScope.js';
 import {
+  cleanControlValue,
+  controlProblem,
   defaultParams,
   findWorkflow,
+  placeIsSet,
   scopeFits,
 } from '../workflows/registry.js';
 
@@ -71,6 +76,89 @@ function wrongPlace(def, scope) {
 const takesSatellite = (def) =>
   (def.controls ?? []).some((control) => control.param === 'satellite');
 
+/** A workflow's controls as a refusal lists them, for the next try. */
+const takesOf = (controls) =>
+  controls.map(({ param, kind, min, max, maxLength, options }) => ({
+    param,
+    kind,
+    ...(min !== undefined && { min }),
+    ...(max !== undefined && { max }),
+    ...(maxLength !== undefined && { maxLength }),
+    ...(options && { options: options.map((option) => option.value) }),
+  }));
+
+/** Why `params` cannot set these controls, as a refusal, or null. */
+function paramsRefusal(def, controls, params) {
+  const takes = takesOf(controls);
+  if (typeof params !== 'object' || Array.isArray(params))
+    return refusal(
+      'INVALID_PARAM',
+      `${def.title}: params must be values by name.`,
+      { takes },
+    );
+  const unknown = Object.keys(params).filter(
+    (name) => !controls.some((control) => control.param === name),
+  );
+  if (unknown.length) {
+    const names = takes.map(({ param }) => param).join(', ');
+    return refusal(
+      'UNKNOWN_PARAM',
+      `${def.title} does not take ${unknown.join(', ')}. ${names ? `It takes ${names}.` : 'It takes no params.'}`,
+      { takes },
+    );
+  }
+  for (const control of controls) {
+    if (!Object.hasOwn(params, control.param)) continue;
+    const problem = controlProblem(control, params[control.param]);
+    if (problem)
+      return refusal(
+        'INVALID_PARAM',
+        `${def.title}: ${control.param} ${problem}.`,
+        { param: control.param, takes },
+      );
+  }
+  return null;
+}
+
+/**
+ * The places given by name, looked up together and set in `params` as
+ * `{label, lat, lon}`; the refusal when one is not found, else null.
+ */
+async function lookUpPlaces(places, params, { placeSearch, signal }) {
+  const named = places.filter(({ param }) => typeof params[param] === 'string');
+  if (!named.length) return null;
+  const found = await Promise.all(
+    named.map(async ({ param }) => {
+      const said = params[param].trim();
+      try {
+        const { place } = await placeSearch.geocode(said, { signal });
+        return {
+          label: place.label || place.name || said,
+          lat: place.lat,
+          lon: place.lng,
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (signal?.aborted) return superseded();
+  for (const [index, control] of named.entries()) {
+    const { param } = control;
+    if (!placeIsSet(found[index]))
+      return refusal(
+        'PLACE_NOT_FOUND',
+        `I couldn't find ${params[param].trim()} (${param}).`,
+        { param },
+      );
+    params[param] = cleanControlValue(control, found[index]);
+  }
+  return null;
+}
+
+const superseded = () =>
+  refusal('CANCELLED', 'This request was superseded.', { cancelled: true });
+
 /** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
 const AREA_VERTICES = 4000;
 
@@ -104,9 +192,12 @@ function resolvedArea(scope, record) {
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number, satellite?: string}} args
+ * @param {{workflow: string, place?: string, where?: string, areaId?: string, buffer_km?: number, satellite?: string, params?: object}} args
  *   A place may be coordinates as said; the place search reads them. An
  *   `areaId` names an area on the map and wins over place and where.
+ *   `params` sets the workflow's controls by name, a place as its name or
+ *   `{label, lat, lon}`; `satellite` and `buffer_km` win over it. A name or
+ *   value the workflow does not take is refused with what it takes.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
  *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
  *   the stored area resolve_area drew (src/data/areaStore.js).
@@ -135,12 +226,44 @@ export async function runWorkflowAction(
   const satellite = String(args.satellite ?? '').trim();
   if (satellite && !takesSatellite(def))
     return refusal('NO_SATELLITE', `${def.title} does not take a satellite.`);
+  const controls = def.controls ?? [];
+  const given = args.params ?? {};
+  const refused = paramsRefusal(def, controls, given);
+  if (refused) return refused;
+  const params = defaultParams(def, args.workflow);
+  // Checked above, so cleaning only orders a list and trims a place's name.
+  for (const control of controls)
+    if (Object.hasOwn(given, control.param))
+      params[control.param] =
+        typeof given[control.param] === 'string'
+          ? given[control.param]
+          : cleanControlValue(control, given[control.param]);
+  // Over the phrase's own satellite ("next ISS pass").
+  if (satellite) params.satellite = satellite;
+  const places = controls.filter((control) => control.kind === 'place');
+  if (def.placedByFields) {
+    const missing = places
+      .map(({ param }) => param)
+      .filter(
+        (param) =>
+          typeof params[param] !== 'string' && !placeIsSet(params[param]),
+      );
+    if (missing.length)
+      return refusal(
+        'MISSING_PARAM',
+        `${def.title} needs a place for ${missing.join(' and ')}.`,
+        { missing, takes: takesOf(controls) },
+      );
+  }
   let scope;
   const areaId = String(args.areaId ?? '').trim();
   const said = String(args.place ?? '').trim();
   // "my area" or "the drawn area" sent as the place: the drawn shape.
   const saysDrawn = DRAWN_WORDS.test(said);
-  if (areaId) {
+  if (def.placedByFields) {
+    // Its own places are where it runs, so no other is looked for.
+    scope = { kind: 'global' };
+  } else if (areaId) {
     scope = workflows
       .scopes()
       .find(
@@ -168,15 +291,9 @@ export async function runWorkflowAction(
       try {
         ({ place } = await placeSearch.geocode(said, { signal }));
       } catch {
-        if (signal?.aborted)
-          return refusal('CANCELLED', 'This request was superseded.', {
-            cancelled: true,
-          });
+        // Not found, or superseded: told apart below.
       }
-      if (signal?.aborted)
-        return refusal('CANCELLED', 'This request was superseded.', {
-          cancelled: true,
-        });
+      if (signal?.aborted) return superseded();
       scope = place ? placeScope(foundPlace(place, said)) : null;
       if (!scope) return refusal('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
     }
@@ -209,9 +326,17 @@ export async function runWorkflowAction(
   // Told before it starts, in words the person can act on.
   if (!scopeFits(def, scope))
     return refusal('WRONG_PLACE', wrongPlace(def, scope));
-  const params = defaultParams(def, args.workflow);
-  // Over the phrase's own satellite ("next ISS pass").
-  if (satellite) params.satellite = satellite;
+  const notPlaced = await lookUpPlaces(places, params, { placeSearch, signal });
+  if (notPlaced) return notPlaced;
+  // Named and framed by its places, as its Setup starts it.
+  if (def.placedByFields) {
+    const set = places.map(({ param }) => params[param]);
+    scope = {
+      kind: 'global',
+      name: set.map(({ label }) => label).join(' → '),
+      positions: set.map(({ lat, lon }) => ({ lat, lon })),
+    };
+  }
   // A buffer only where it applies: an area, line or pin, on a workflow that
   // takes one; the run checks its limits.
   if (
@@ -269,7 +394,8 @@ export async function runWorkflowAction(
     ...base,
     ok: true,
     summary: record.toolSummary || record.summary,
-    found: record.evidence.length,
+    // A live run keeps no evidence: its summary says what it found.
+    ...(record.live ? {} : { found: record.evidence.length }),
     say: record.toolSummary || record.summary || `${def.title} finished.`,
   };
 }

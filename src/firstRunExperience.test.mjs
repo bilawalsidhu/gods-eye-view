@@ -1011,14 +1011,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
   // run_workflow's where names drawn ("my area").
-  // run_workflow adds satellite, for a workflow whose Setup takes one.
+  // run_workflow adds satellite, for a workflow whose Setup takes one, then
+  // params, for any other input a workflow takes.
   // analyst_query's drawn scope names "my area" and the selected one.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd31e76c4890fc4d2481a57c5da43ff4c0cc68731beb8f38a31cd41ef058fbe07',
+    '4bfdc86cdd1f0dbe28457129f60a14badd07cfe7f0c43a8f90167671c8701bef',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

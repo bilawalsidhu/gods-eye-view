@@ -787,6 +787,10 @@ export const ACTION_DESCRIPTIONS = {
           description: 'Satellite or NORAD ID said.',
           $position: 1,
         },
+        params: {
+          description: 'Other inputs by name.',
+          $position: 1,
+        },
       },
     },
   },
