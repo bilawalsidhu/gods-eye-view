@@ -72,6 +72,7 @@ const FALLS_BACK = new Set(['src/data/followed.js']);
 const DRAW_FROM_CALLER = new Set([
   './layers/earthquakes',
   './layers/bikeshare',
+  './layers/bikeshare/selection',
   './layers/gnss',
   './layers/perimeters',
   './layers/drone-airspace',
@@ -88,6 +89,21 @@ const DRAW_FROM_CALLER = new Set([
   // Its icons, wireframes, volumes, plane and gizmo draw through `drawOf`;
   // it picks, projects and reads the eye and the globe through the ports.
   './layers/cctv',
+  // Its parts, which a host may build the layer from, and the application's
+  // constructor, which builds it: the same draws and ports.
+  './layers/cctv/calibration',
+  './layers/cctv/cards',
+  './layers/cctv/controls',
+  './layers/cctv/draw-sets',
+  './layers/cctv/frames',
+  './layers/cctv/geometry-queue',
+  './layers/cctv/ground',
+  './layers/cctv/lifecycle',
+  './layers/cctv/model',
+  './layers/cctv/navigation',
+  './layers/cctv/projection',
+  './layers/cctv/rendering',
+  './app/layers/cctv',
   // Its heat cells and fire glows draw through `drawOf`; its cards and LOD
   // watcher read the eye, projection and frames through the ports.
   './layers/firms',
@@ -183,6 +199,57 @@ const DRAW_FROM_CALLER = new Set([
   // itself too: it draws, projects and picks through the ports of the scene
   // whose renderer that host binds.
   './data/aircraft-icon-layer',
+  // The modules of the Flights, Military, Satellites, Vessels, Transit and
+  // Rail layers, which a host builds its own layers from: they draw, project
+  // and pick through the ports of the scene whose renderer that host binds.
+  './layers/flights/enrichment',
+  './layers/flights/evidence',
+  './layers/flights/icons',
+  './layers/flights/lifecycle',
+  './layers/flights/motion',
+  './layers/flights/queries',
+  './layers/flights/rendering',
+  './layers/flights/snapshot-renderer',
+  './layers/flights/testing',
+  './layers/flights/thinning',
+  './layers/flights/tracking',
+  './layers/military/icons',
+  './layers/military/lifecycle',
+  './layers/military/motion',
+  './layers/military/queries',
+  './layers/military/rendering',
+  './layers/military/snapshot-renderer',
+  './layers/military/testing',
+  './layers/military/tracking',
+  './layers/satellites/cockpit-subject',
+  './layers/satellites/interaction',
+  './layers/satellites/iss-model',
+  './layers/satellites/lifecycle',
+  './layers/satellites/rendering',
+  './layers/satellites/station-model',
+  './layers/satellites/station-panel',
+  './layers/satellites/testing',
+  './layers/satellites/tiangong-model',
+  './layers/satellites/tracking',
+  './layers/satellites/view-sprites',
+  './layers/vessels/camera-area',
+  './layers/vessels/evidence',
+  './layers/vessels/lifecycle',
+  './layers/vessels/queries',
+  './layers/vessels/rendering',
+  './layers/vessels/selection',
+  './layers/vessels/tracking',
+  './layers/transit/height',
+  './layers/transit/queries',
+  './layers/transit/rendering',
+  './layers/transit/selection',
+  './layers/transit/testing',
+  './layers/transit/trails',
+  './layers/transit/viewport',
+  './layers/rail/rendering',
+  './layers/rail/route-display',
+  './layers/rail/selection',
+  './layers/rail/viewport',
 ]);
 
 /**
@@ -257,8 +324,28 @@ function browserTarget(declaration) {
   return null;
 }
 
+// Files do not change during a run, so each is read and parsed once, each
+// specifier resolved once and each graph walked once: every test walks every
+// public entry's graph, and without these the file took four minutes.
+const sources = new Map();
+const specifiers = new Map();
+const resolved = new Map();
+const graphs = new Map();
+
+/** A repository file's text, read once. */
+function sourceOf(file) {
+  if (!sources.has(file))
+    sources.set(file, readFileSync(path.join(root, file), 'utf8'));
+  return sources.get(file);
+}
+
 function specifiersOf(file) {
-  let code = readFileSync(path.join(root, file), 'utf8');
+  if (!specifiers.has(file)) specifiers.set(file, parseSpecifiers(file));
+  return specifiers.get(file);
+}
+
+function parseSpecifiers(file) {
+  let code = sourceOf(file);
   if (file.endsWith('.vue')) {
     const { descriptor } = parseSfc(code, { filename: file });
     code = [descriptor.script, descriptor.scriptSetup]
@@ -297,6 +384,12 @@ function specifiersOf(file) {
 
 /** A relative specifier as a repository file, or null when it is a package. */
 function resolve(from, specifier) {
+  const key = `${path.dirname(from)}\0${specifier}`;
+  if (!resolved.has(key)) resolved.set(key, resolveUncached(from, specifier));
+  return resolved.get(key);
+}
+
+function resolveUncached(from, specifier) {
   const bare = specifier.split('?')[0];
   if (!bare.startsWith('.')) return null;
   const base = path.join(path.dirname(from), bare);
@@ -315,6 +408,12 @@ function resolve(from, specifier) {
  * what has loaded once the entry has, before any lazy import resolves.
  */
 function reachable(entry, { eager = false } = {}) {
+  const key = `${entry}\0${eager}`;
+  if (!graphs.has(key)) graphs.set(key, walkGraph(entry, eager));
+  return graphs.get(key);
+}
+
+function walkGraph(entry, eager) {
   const seen = new Set([entry]);
   const queue = [entry];
   while (queue.length) {
@@ -384,9 +483,7 @@ function checkLookupFactory(
   const calls = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    new RegExp(`\\b${lookup}\\b`).test(
-      readFileSync(path.join(root, file), 'utf8'),
-    );
+    new RegExp(`\\b${lookup}\\b`).test(sourceOf(file));
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
@@ -472,7 +569,7 @@ test('every public entry that reaches a findDraw caller loads the unbound draw f
   const callsFindDraw = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    /\b(findDraw|drawOf)\(/.test(readFileSync(path.join(root, file), 'utf8'));
+    /\b(findDraw|drawOf)\(/.test(sourceOf(file));
   assert.equal(
     pkg.exports['./render/cesium/unbound'],
     `./${UNBOUND}`,

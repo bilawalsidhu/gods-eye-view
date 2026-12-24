@@ -16,6 +16,7 @@ import {
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -128,6 +129,8 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {() => boolean} [options.keepClearedStartLayers] - whether the
+   *   start layers the user switched off stay off on a bare address.
    * @param {?Function} [options.entityLookup] - the host's lookup of things
    *   anywhere for the search box (createApplicationControls in
    *   src/app/controls.js).
@@ -144,6 +147,7 @@ export class StyleManager extends ShellFacade {
       localePicker = true,
       homeView = null,
       startLayers = [],
+      keepClearedStartLayers,
     } = {},
   ) {
     super();
@@ -283,6 +287,7 @@ export class StyleManager extends ShellFacade {
       getDataManager: () => this._dataManager,
       pinia,
       pickWorld: services.pickWorldFromScreen,
+      pickWorldAsync: services.pickWorldFromScreenAsync,
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
@@ -363,6 +368,7 @@ export class StyleManager extends ShellFacade {
         );
       },
       startLayers,
+      keepClearedStartLayers,
     });
 
     this._visualSettings = new VisualSettings({
@@ -784,6 +790,7 @@ export class StyleManager extends ShellFacade {
         _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
+        _resetCyberSonar: () => this._visualSettings._resetCyberSonar(),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
         _setDetectionAllocation: (...args) =>
           this._setDetectionAllocation(...args),
@@ -1028,7 +1035,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),
@@ -1595,6 +1604,24 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
+  }
+
+  /**
    * Switches the basemap stack and reports whether the switch landed.
    * @param {string} stackId - One of mapStackController.getStacks() ids.
    * @returns {Promise<{ok: boolean, activeStack?: string, error?: string|null, available?: string[]}>}
@@ -1719,11 +1746,26 @@ export class StyleManager extends ShellFacade {
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
    */
   getControlState() {
+    const hudEl = globalThis.document?.getElementById?.('intel-hud');
+    const hudStyle =
+      hudEl?.ownerDocument?.defaultView?.getComputedStyle?.(hudEl);
+    const hudObscured = hudEl?.classList?.contains?.('active')
+      ? hudStyle?.visibility === 'hidden'
+      : Boolean(
+          hudEl?.ownerDocument?.body?.classList?.contains?.('stories-mode'),
+        );
+    const hudDisplayed =
+      !!hudEl &&
+      !!this.hud?.visible &&
+      this.hud?.displayed !== false &&
+      hudStyle?.display !== 'none' &&
+      !hudObscured;
     return {
       style: this.activeStyle || 'normal',
       mapStack: this.mapStackController?.getActiveId?.() || null,
       hud: {
         visible: !!this.hud?.visible,
+        displayed: hudDisplayed,
         layout: this.hud?.getVariant?.() || null,
         style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {

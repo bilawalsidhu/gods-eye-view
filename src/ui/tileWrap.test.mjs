@@ -13,7 +13,7 @@ function tiles(t) {
       <span class="view-context__tile-name"><span>Long name</span></span><strong id="count">50</strong>
     </div></div>
     <div class="view-context__tiles view-context__tiles--facts"><div class="view-context__tile">
-      <strong id="fact">50</strong><strong class="view-context__tile-status">Unavailable</strong>
+      <strong id="fact">50</strong>
     </div></div>
     <section id="entity-card"><div class="entity-card__tile"><strong>Long value</strong></div></section>`,
   );
@@ -56,13 +56,9 @@ test('layer names and card figures wrap to two lines and the full figure remains
   assert.match(card, /class="entity-card__tile" :title="/);
 });
 
-test('facts stay on one line and their failure messages can wrap', (t) => {
+test('facts stay on one line', (t) => {
   const css = tiles(t);
   assert.equal(css('#fact').whiteSpace, 'nowrap');
-  const status = css('.view-context__tile-status');
-  assert.notEqual(status.whiteSpace, 'nowrap');
-  assert.notEqual(status.overflow, 'hidden');
-  assert.equal(status.overflowWrap, 'anywhere');
 });
 
 test('tiles stretch with their row, with figures at the foot and counts under their names', (t) => {

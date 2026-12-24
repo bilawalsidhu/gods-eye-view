@@ -527,6 +527,8 @@ export function createWeatherLayer({
     // The row and the Weather readout read the scene time; the panel reads
     // them again when it moves.
     panelFollowsTime: true,
+    /** `disable` drops the frames and the manifest: nothing is held while off. */
+    releasesMemoryOnDisable: true,
     init(nextViewer, { panel = null } = {}) {
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;

@@ -21,7 +21,19 @@ import { discardBody } from './common/http.js';
 import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
+import {
+  LUXEMBOURG_SOURCE_KIND,
+  isLuxembourgUnavailableImage,
+} from './cctv/luxembourg.js';
+import {
+  ILLINOIS_SOURCE_KIND,
+  isIllinoisUnavailableImage,
+} from './cctv/illinois.js';
 import { ottawaAuthorizedFrameUrl } from './cctv/ottawa.js';
+import {
+  createSingaporeFrameResolver,
+  SINGAPORE_SOURCE_KIND,
+} from './cctv/singapore.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
   googleServerApiKey,
@@ -169,6 +181,24 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
       });
     worldFrameInflight.set(cameraId, request);
     return request;
+  }
+
+  /**
+   * Singapore frame links change with every snapshot, so the current link is
+   * looked up at frame time (one shared request at most once a minute; see
+   * ./cctv/singapore.js). The frame fetch gets what is left of the normal
+   * frame deadline, so a slow lookup cannot push the answer past it.
+   */
+  const resolveSingaporeFrameUrl = createSingaporeFrameResolver();
+  async function fetchSingaporeFrame(cameraId, catalogUrl) {
+    const startedAt = Date.now();
+    const frameUrl = await resolveSingaporeFrameUrl(cameraId, catalogUrl);
+    return fetchCctvImageFromUpstream(frameUrl, {
+      timeoutMs: Math.max(
+        1000,
+        CCTV_FRAME_FETCH_TIMEOUT_MS - (Date.now() - startedAt),
+      ),
+    });
   }
 
   /** Update the health entry for a camera, evicting the oldest entry if at capacity. */
@@ -690,9 +720,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                 )
               : source?.sourceKind === 'txdot-its'
                 ? await fetchTxdotSnapshot(upstreamCandidate)
-                : await fetchCctvImageFromUpstream(upstreamCandidate, {
-                    allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
-                  });
+                : source?.sourceKind === SINGAPORE_SOURCE_KIND
+                  ? await fetchSingaporeFrame(cameraId, upstreamCandidate)
+                  : await fetchCctvImageFromUpstream(upstreamCandidate, {
+                      allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
+                    });
         // A docked still is labeled live. Only a current camera frame may load.
         const liveOnly = url.searchParams.get('liveOnly') === '1';
         if (
@@ -703,21 +735,38 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           res.end();
           return;
         }
-        if (
+        // A provider answers an offline camera with its own fixed picture. It
+        // is not a camera frame, so the card says so and health degrades.
+        const providerNotice =
           source?.sourceKind === 'mlit-river' &&
           isMlitRiverAdjustmentImage(upstreamImage)
-        ) {
+            ? {
+                status: 'CAMERA UNDER ADJUSTMENT',
+                label: source.provider || 'MLIT river cameras',
+                message: 'Provider camera under adjustment',
+              }
+            : (source?.sourceKind === LUXEMBOURG_SOURCE_KIND &&
+                  isLuxembourgUnavailableImage(upstreamImage)) ||
+                (source?.sourceKind === ILLINOIS_SOURCE_KIND &&
+                  isIllinoisUnavailableImage(upstreamImage))
+              ? {
+                  status: 'CAMERA UNAVAILABLE',
+                  label: source.provider,
+                  message: 'Provider reports the camera unavailable',
+                }
+              : null;
+        if (providerNotice) {
           const svg = buildSyntheticCctvSvg({
             cameraId,
             label,
             city,
-            status: 'CAMERA UNDER ADJUSTMENT',
+            status: providerNotice.status,
           });
           setHealth(cameraId, {
             status: 'degraded',
             sourceKind: 'snapshot',
-            label: source.provider || 'MLIT river cameras',
-            message: 'Provider camera under adjustment',
+            label: providerNotice.label,
+            message: providerNotice.message,
           });
           if (liveOnly) {
             res.writeHead(503, { 'Cache-Control': 'no-store' });

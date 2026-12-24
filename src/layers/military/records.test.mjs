@@ -661,9 +661,10 @@ test("military records ask for a flying contact's floor only near the camera, it
   assert.equal(warmed({ ...nearCamera, viewerLonDeg: -71 }), 0);
   // No camera: none.
   assert.equal(warmed({}), 0);
-  // The selected contact's floor, wherever the camera is.
+  // The selected contact's floors as any other's: from a whole-globe view,
+  // only the parked one's.
   assert.equal(
     warmed({ ...nearCamera, viewerHeightKm: 23_000, trackedId: 'aaa001' }),
-    2,
+    1,
   );
 });

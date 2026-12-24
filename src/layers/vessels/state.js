@@ -51,6 +51,8 @@ export function createVesselState({ source, services }) {
 
   /** Records per category, shown or hidden, at the last visibility pass. */
   vesselState.categoryCounts = new Map();
+  /** Ships present at the drawn time after category and Spotlight filters. */
+  vesselState.shownShipCount = 0;
 
   /** The panel's handle from init(), told when the row changes. */
   vesselState._panel = null;
@@ -100,6 +102,10 @@ export function createVesselState({ source, services }) {
     lastFocusUpdate: 0,
     /** Sprites whose animated emphasis remains outside the 1.0 deadband. */
     activeFocusCount: 0,
+    /** Whether the last focus pass left an emphasis still changing: the next
+     * focus pass runs even once nothing is focused, so the hold it took is let
+     * go. */
+    focusTransitioning: false,
     activeLabelCount: 0,
     selectedRecord: null,
     /** What the camera follows the selected ship with, while asked to (`followSelected`). */

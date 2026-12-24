@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
+import { updateFrameNow } from '../renderGovernor.js';
 
 /**
  * A viewer with a fake draw port, frame and query bound; `emit()` runs the
@@ -125,6 +126,20 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
     [...draw.sets.values()].filter((record) => !record.disposed).length,
     0,
   );
+});
+
+test("a route's dashes flow at the render governor's last update frame", (t) => {
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const [route] = marks();
+  renderer.add(route);
+  const lines = setsOf(draw, route).find((record) => record.kind === 'lines');
+  assert.equal(typeof lines.spec.flowClock, 'function');
+  assert.ok(
+    Number.isNaN(lines.spec.flowClock()),
+    "no governor: the renderer's own clock",
+  );
+  assert.ok(Number.isNaN(updateFrameNow('annotations')));
 });
 
 test('a fading or selected mark takes its new colours in place without pulsing', (t) => {

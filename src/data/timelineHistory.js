@@ -279,6 +279,22 @@ export function liftGroundedHistory(history, position, fromM, toM) {
 }
 
 /**
+ * Stand every fix of a contact's history at one height (a ground station's
+ * floor): each keeps its longitude and latitude, and its position is
+ * rewritten in place.
+ * @param {object[]|undefined} history
+ * @param {number} heightM The height every fix stands at.
+ */
+export function standHistoryAt(history, heightM) {
+  if (!history) return;
+  for (const entry of history) {
+    const carto = entry?.position && toCartographicRadians(entry.position);
+    if (!carto) continue;
+    copyInto(fromRadians(carto.lon, carto.lat, heightM), entry.position);
+  }
+}
+
+/**
  * The history entries a tracked contact's trail has yet to take: those after
  * its newest point (`trail` entries have `timeMs`) up to `untilMs`, the
  * snapshot's time, so the trail grows as the snapshots bring fixes.

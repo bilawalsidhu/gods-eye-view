@@ -73,6 +73,11 @@ function scopeProblem(def, scope) {
       return 'an entity scope needs its id';
     if (scope.position !== undefined && !isPoint(scope.position))
       return 'the entity position is not a point on the globe';
+    if (
+      def.appliesTo.layers.length &&
+      !def.appliesTo.layers.includes(scope.layer)
+    )
+      return `${def.workflowId} does not start from an item of ${scope.layer}`;
     if (scope.moving === true && def.appliesTo.moving === false)
       return `${def.workflowId} does not start from a moving item`;
   }
@@ -131,6 +136,23 @@ const failure = (error) =>
   error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code)
     ? { code: error.code, message: error.message }
     : { code: 'internal', message: 'The workflow stopped with an error.' };
+
+/** How long a run may take, unless its workflow says otherwise. */
+export const RUN_TIME_LIMIT_MS = 10 * 60_000;
+
+const TOO_LONG = msg(
+  'This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.',
+);
+/** A run stopped by its time limit, told as `nothingLeft` tells its buffer. */
+const tookTooLong = (limitMs) => {
+  const minutes = Math.round(limitMs / 6_000) / 10;
+  return {
+    code: 'timeout',
+    message: englishText(TOO_LONG, { minutes: String(minutes) }),
+    text: TOO_LONG,
+    values: { minutes },
+  };
+};
 
 let fallbackSeq = 0;
 const defaultId = () =>
@@ -204,6 +226,7 @@ export function createRuns({
     else update(runId, { ...patch, endedAt: now() });
     const entry = live.get(runId);
     live.delete(runId);
+    clearTimeout(entry?.timer);
     entry?.settle(records.get(runId));
   };
 
@@ -513,11 +536,23 @@ export function createRuns({
   /** Track a run as going: its abort, its `done` promise and the busy mark. */
   const track = (runId, workflowId) => {
     const controller = new AbortController();
+    const limitMs = registry.get(workflowId)?.timeLimitMs ?? RUN_TIME_LIMIT_MS;
+    const timer = setTimeout(() => {
+      controller.abort();
+      letGo(runId);
+      finish(runId, {
+        status: 'failed',
+        liveOn: false,
+        error: Object.freeze(tookTooLong(limitMs)),
+      });
+    }, limitMs);
+    // Node: a run nobody waits for does not keep the process open.
+    timer.unref?.();
     let settle;
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    live.set(runId, { controller, done, settle });
+    live.set(runId, { controller, done, settle, timer });
     busy.set(workflowId, runId);
     return controller;
   };
@@ -537,7 +572,18 @@ export function createRuns({
       });
     }
     if (controller.signal.aborted) return;
-    const tool = client?.get?.(def.tool);
+    const { params, scope: given } = records.get(runId).resolvedInput;
+    let toolName;
+    try {
+      toolName = def.toolFor?.(params) || def.tool;
+    } catch (error) {
+      // A host's tool pick that throws fails its run, not the runner.
+      return finish(runId, {
+        status: 'failed',
+        error: Object.freeze(failure(error)),
+      });
+    }
+    const tool = client?.get?.(toolName);
     if (!tool)
       return finish(runId, {
         status: 'failed',
@@ -547,7 +593,6 @@ export function createRuns({
         },
       });
     update(runId, { status: 'running', startedAt: now() });
-    const { params, scope: given } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
       label: { text: def.title },
       status,
@@ -565,7 +610,7 @@ export function createRuns({
       // The buffer is the run's, applied to the scope: a tool never sees it.
       const { buffer_km: _buffer, ...toolParams } = params;
       const args = def.toArgs ? def.toArgs(params, scope) : toolParams;
-      const result = await client.call(def.tool, args, {
+      const result = await client.call(toolName, args, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;

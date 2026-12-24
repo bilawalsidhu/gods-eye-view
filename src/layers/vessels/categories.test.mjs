@@ -3,6 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVesselLayer } from './index.js';
+import { cappedShown } from '../../ui/layerRowState.js';
+import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 import { VESSEL_CATEGORY_LABELS } from './policy.js';
 import {
@@ -104,7 +106,7 @@ const FLEET = [
   observation('974123456', { type: '' }),
 ];
 
-async function setup(records = FLEET) {
+async function setup(records = FLEET, snapshot = {}, panel = null) {
   const layer = createVesselLayer({
     source: {
       async getSnapshot() {
@@ -117,6 +119,7 @@ async function setup(records = FLEET) {
           observedAtMs: 500,
           transportStatus: 'live',
           rawRowCount: records.length,
+          ...snapshot,
         };
       },
     },
@@ -126,6 +129,7 @@ async function setup(records = FLEET) {
   layer.testing._setVesselStateForTest({
     viewer: {},
     icons,
+    panel,
   });
   layer.testing._setAisRuntimeForTest({
     now: () => 1000,
@@ -183,6 +187,122 @@ test('stations and navigation aids are Other, shown by default, and drawn as wha
   // Vessels keep their kind's hull and colour.
   assert.equal(item('366999001').image, vesselSprite('tanker'));
   assert.equal(item('366999002').image, vesselSprite('cargo'));
+});
+
+test('the cap hint counts visible ships without counting other map contacts', async () => {
+  const snapshot = { capped: false, totalCount: 10 };
+  let invalidations = 0;
+  const { layer } = await setup(FLEET, snapshot, {
+    invalidate: () => invalidations++,
+  });
+  assert.equal(layer.getStats().count, FLEET.length);
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), null);
+
+  let previous = invalidations;
+  snapshot.capped = true;
+  await layer.update();
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), 3);
+  assert.equal(layer.getStats().count, FLEET.length);
+  assert.ok(
+    invalidations > previous,
+    'a cap appears without changing the rows',
+  );
+
+  previous = invalidations;
+  snapshot.totalCount = 20;
+  await layer.update();
+  assert.ok(invalidations > previous, 'a new total repaints the capped count');
+  assert.equal(layer.getStats().totalCount, 20);
+
+  previous = invalidations;
+  snapshot.totalCountWorldwide = true;
+  await layer.update();
+  assert.ok(invalidations > previous, 'a change in coverage repaints the tile');
+  assert.equal(layer.getStats().totalCountWorldwide, true);
+
+  for (const status of ['stale', 'live']) {
+    previous = invalidations;
+    snapshot.transportStatus = status;
+    await layer.update();
+    assert.ok(invalidations > previous, status);
+    assert.equal(
+      cappedShown(layer.getStats(), snapshot.totalCount),
+      status === 'stale' ? null : 3,
+    );
+  }
+
+  assert.equal(layer.selectById('366999001'), true);
+  layer.setParams({ tankers: false, cargo: false, fishing: false });
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), 1);
+
+  previous = invalidations;
+  layer.clearSelection();
+  assert.ok(invalidations > previous, 'a deselected ship leaves the count');
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), 0);
+});
+
+test('a pinned ship missing from the capped poll stays drawn but leaves the ratio', async () => {
+  const fleet = FLEET.slice(0, 3);
+  const snapshot = { capped: true, totalCount: 4 };
+  const { layer, icons } = await setup(fleet, snapshot);
+  const expired = fleet.shift();
+  assert.equal(layer.selectById(expired.id), true);
+  snapshot.totalCount = 3;
+  await layer.update();
+  assert.equal(layer.getSelectedInfo()?.id, expired.id);
+  assert.equal(icons.item(expired.id).show, true);
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), 2);
+  layer.clearSelection();
+  assert.equal(layer.getStats().count, 3);
+  assert.equal(cappedShown(layer.getStats(), snapshot.totalCount), 2);
+  fleet.push(expired);
+  snapshot.totalCount = 4;
+  await layer.update();
+  assert.equal(layer.getStats().cappedShownCount, 3);
+});
+
+test('the capped ship count follows Spotlight isolation', async (t) => {
+  const fleet = FLEET.slice(0, 3);
+  const { layer, icons } = await setup(fleet, { capped: true, totalCount: 10 });
+  t.after(clearSpotlight);
+  applySpotlight({
+    mode: 'isolate',
+    label: 'Tankers only',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tankers',
+  });
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(icons.item(fleet[1].id).show, false);
+  assert.equal(layer.getStats().cappedShownCount, 1);
+  applySpotlight({
+    mode: 'isolate',
+    label: 'Passenger ships only',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'passenger',
+  });
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.ok(fleet.every(({ id }) => !icons.item(id).show));
+  assert.equal(cappedShown(layer.getStats(), 10), 0);
+  clearSpotlight();
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(layer.getStats().cappedShownCount, 3);
+});
+
+test('the cap excludes ships whose first fix is still ahead of replay', async () => {
+  const future = observation('366999002', {
+    fixes: [
+      { atMs: 601000, lat: 51.93, lon: 4.05 },
+      { atMs: 661000, lat: 51.94, lon: 4.05 },
+    ],
+  });
+  const { layer, icons } = await setup([FLEET[0], future], {
+    capped: true,
+    totalCount: 10,
+  });
+  layer.testing._followClockForTest(1000);
+  layer.testing.parts.rendering.updateVisibility(true);
+  assert.equal(icons.item(future.id).show, false);
+  assert.equal(layer.getStats().cappedShownCount, 1);
 });
 
 test('platforms follow the other chip', async () => {
