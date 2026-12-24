@@ -1152,6 +1152,16 @@ point and when the page goes. The returned `areas.setAttention(on)` shows a smal
 tab ("something new here") until the application clears it; the tab's
 accessible name then ends ", with something new". The standalone shell
 passes no section, so the page and tab look as before.
+`importPictures` lets an application take pictures that carry no place (PNG,
+JPEG, WebP; at most 50 MiB, 16 megapixels and 8,192 pixels a side, read from
+the header before anything decodes them) and put them on the map itself: Import
+then takes them by pick, drop and paste (not into a text field), each is a row
+under Context ▸ Areas' summary with the application's thumbnail, note and
+warning, and its page is the application's component. Show/hide, Fly to and
+Remove work as for a file once it has a place, and `keep` stores the
+application's `state` with it. The contract is on `createApplicationTools`
+(`src/app/tools.js`). The standalone shell passes none, so pictures are refused
+as before.
 `areaLayerDetail(layerId)` shapes an opened row of What's inside now:
 `{ fields?, row? }` splits the layer's items into bars (starting on a field marked
 `start`, else the first) and says how an item
@@ -1852,7 +1862,14 @@ Inspector weather and count work pauses on another Context tab or phone sheet,
 when the page is hidden, and while Cockpit, Clean View, Stories, embed mode,
 recording with panels hidden, the docked Assistant or Bhote Koshi hides the
 Inspector. Returning to the same point retains its successful weather reading
-and resumes the refresh or retry schedule.
+and resumes the refresh or retry schedule. A spot whose weather cannot be read
+keeps the point Weather fact and reading card hidden while retrying; its clock
+shows UTC and rows for enabled weather layers stay visible.
+`set_panel_open` for `weather-panel` refuses a failed spot until its retry is
+due, and waits when a retry is due or already running. In the action runner
+result, a superseded Weather request reports `cancelled: true` and records any
+change already applied to Context (`applied: true`), including scrolling to
+Weather.
 
 The Space Missions count tile opens its worldwide roster in Inspect.
 
@@ -2142,7 +2159,20 @@ tile follows each poll; the newer of the two wins, and a layer following the
 world clock to another time keeps the provider count. The browser keeps
 eligible layers’ last loaded counts for seven days in `gevLastLoadedCounts`.
 An off layer can show its last count marked Loaded. A newer, completed empty
-read clears that count. City-marker totals and local-only layers are excluded.
+read clears that count. When Satellites is off, its last complete load takes
+priority over the provider count, which covers only the core groups. A load
+with a failed, empty or stale core group is not complete, and an incomplete
+load is not saved (so without a prior complete load or provider count the off
+tile stays blank until a complete load finishes). Complete Satellites loads
+are also kept in `gevLastLoadedCounts.v2`, which earlier releases do not
+write. A newer confirmed zero clears earlier saved counts across tabs. Expired
+entries in each storage map are ignored on reload and pruned when that map is
+next written. Satellites counts saved without a completeness flag appear only
+if there is no provider count. A failed Starlink refresh leaves the saved
+count in place until the next complete load, or until the user chooses core or
+turns Starlink off (which keeps the core load's age). Reading the same
+snapshot again does not restart the seven days. City-marker totals and
+local-only layers are excluded.
 A layer whose stats say a row limit left records out (`capped: true`, with an
 optional `totalCount` of the uncut set) compares its shown count only with its
 own worldwide `totalCount`, never with a separately fetched summary; when that

@@ -44,7 +44,12 @@ import {
   DEFAULT_CONTEXT_RADIUS_KM,
   overheadRangeKm,
 } from '../contextRadius.js';
-import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
+import {
+  completeFullLoadStats,
+  keepsFullLoad,
+  LIST_PAGE_SIZE,
+  WORLDWIDE_COUNT_LAYERS,
+} from '../contextNearby.js';
 import { openImagerySetup, showImageryHere } from '../imageryHere.js';
 import { useRunsStore } from './runs.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
@@ -988,6 +993,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     recentParamsChangeAt.clear();
     pendingPanelRefreshes.clear();
     nearbyRevisions.clear();
+    let lastSatelliteLoad;
     try {
       next.off = manager?.subscribe?.((change) => {
         if (subscription === next) onLayerChange(change);
@@ -996,8 +1002,33 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         if (subscription !== next) return;
         // A layer's Nearby records computed off the main thread arrived
         // (getNearbyRecords): the panels read that layer again.
-        if (type === 'panel' && nearbyAnswerArrived(manager, layerId))
-          layerRevision.value++;
+        const nearbyChanged =
+          type === 'panel' && nearbyAnswerArrived(manager, layerId);
+        const tracksSatelliteLoad = type === 'panel' && keepsFullLoad(layerId);
+        if (nearbyChanged && !tracksSatelliteLoad) layerRevision.value++;
+        // Remember a complete load even when the refill already redraws Context.
+        let satelliteLoadChanged = false;
+        if (tracksSatelliteLoad) {
+          try {
+            const stats = manager.layers.get(layerId)?.module?.getStats?.();
+            const load = completeFullLoadStats(stats);
+            if (!load) {
+              lastSatelliteLoad = null;
+            } else if (
+              load.count !== lastSatelliteLoad?.count ||
+              load.completedAt !== lastSatelliteLoad?.completedAt
+            ) {
+              lastSatelliteLoad = {
+                count: load.count,
+                completedAt: load.completedAt,
+              };
+              satelliteLoadChanged = true;
+            }
+          } catch {
+            // A failed stats read cannot certify a load.
+            lastSatelliteLoad = null;
+          }
+        }
         // When a moving layer (e.g. Flights) widens/clears a filter and finishes
         // its out-of-band refill, `panel.invalidate()` publishes `type: 'panel'`.
         // Schedule a coalesced cache invalidation + Context recompute so the
@@ -1027,6 +1058,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           }
           recentParamsChangeAt.delete(layerId);
         }
+        if (tracksSatelliteLoad && (nearbyChanged || satelliteLoadChanged))
+          layerRevision.value++;
         // Vessel cap counts can change on camera refills or selection,
         // without a manager refresh. Only republish the displayed metadata.
         if (
@@ -3283,6 +3316,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refreshLayer,
     publishInspectorRows,
     publishViewWeather,
+    refreshViewWeather: () => shell.value?.refreshViewWeather?.(),
     publishViewImagery,
     openViewImagery,
     flyToPose,

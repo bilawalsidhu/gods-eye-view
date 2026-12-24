@@ -5336,5 +5336,12 @@
   },
   "Converted from {system}": "已從 {system} 轉換",
   "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項",
-  "Hidden in windows 640px tall or less": "在高度不超過 640px 的窗口中隱藏"
+  "Hidden in windows 640px tall or less": "在高度不超過 640px 的窗口中隱藏",
+  "{count} pictures": {
+    "other": "{count} 張圖片"
+  },
+  "Choose map files or pictures": "選擇地圖文件或圖片",
+  "Only PNG, JPEG and WebP pictures can be added.": "只能添加 PNG、JPEG 和 WebP 圖片。",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "圖片過大：最多 1600 萬像素，每邊不超過 8,192 像素。",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次運行超過 {minutes} 分鐘，已停止。請重試，或在更小的區域上運行。"
 }

@@ -757,6 +757,31 @@ test('pending tiles preserve the recency order of enabled nonpriority counts', (
   );
 });
 
+test('an off Satellites layer shows its kept load over the summary; Flights keep the summary', () => {
+  const load = { count: 3200, at: 7000, seenAt: 9000, complete: true };
+  const tile = (id, recent = () => load) =>
+    selectCountTiles([{ id, enabled: false }], {
+      worldwide: { [id]: { count: 1303, at: 8000 } },
+      recent,
+      now: 10_000,
+      toneOf: () => 'fallback',
+      kindOf: () => 'items',
+    }).find((row) => row.id === id);
+  const shown = ({ count, at, worldwide }) => ({ count, at, worldwide });
+
+  assert.deepEqual(shown(tile('satellites')), {
+    count: 3200,
+    at: 7000,
+    worldwide: false,
+  });
+  assert.deepEqual(shown(tile('satellites', () => null)), {
+    count: 1303,
+    at: 8000,
+    worldwide: true,
+  });
+  assert.equal(tile('flights').count, 1303);
+});
+
 test('a layer the server answered with zero keeps its placeholder without pending', async () => {
   const { store, live, owner } = harness();
   const counts = owner(() => ({

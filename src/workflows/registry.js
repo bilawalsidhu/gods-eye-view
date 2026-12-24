@@ -202,9 +202,12 @@ function defineControl(id, control) {
  *   Setup (optional; `msg()`-marked for translation).
  * - `icon`: a Material Symbols name for its row (optional).
  * - `group`: one of WORKFLOW_GROUPS.
+ * - `timeLimitMs`: how long a run may take before it is stopped (optional;
+ *   ten minutes otherwise).
  * - `appliesTo.scopes`: what a run may start from (at least one).
  *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
- *   it is suggested (see workflowApplies). `appliesTo.moving: false` keeps
+ *   it is suggested (see workflowApplies) and which items and shapes a run
+ *   starts from. `appliesTo.moving: false` keeps
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
@@ -265,6 +268,7 @@ export function defineWorkflow({
   section,
   buffer = true,
   runWhenSet = false,
+  timeLimitMs,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
@@ -293,6 +297,12 @@ export function defineWorkflow({
     fail(id, 'needs a tool name or live');
   if (toolFor !== undefined && typeof toolFor !== 'function')
     fail(id, 'toolFor must be a function');
+  // setTimeout fires at once above 2^31 - 1 ms.
+  if (
+    timeLimitMs !== undefined &&
+    !(Number.isFinite(timeLimitMs) && timeLimitMs > 0 && timeLimitMs < 2 ** 31)
+  )
+    fail(id, 'timeLimitMs must be a time in milliseconds');
   if (frame !== undefined && !WORKFLOW_FRAMES.includes(frame))
     fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
   if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
@@ -412,6 +422,7 @@ export function defineWorkflow({
     ...(buffer ? {} : { buffer: false }),
     placedByFields,
     runWhenSet,
+    ...(timeLimitMs === undefined ? {} : { timeLimitMs }),
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
@@ -458,6 +469,13 @@ export function scopeFits(def, scope) {
     scope.kind === 'aoi' &&
     def.appliesTo.geometry.length &&
     !def.appliesTo.geometry.includes(scope.geometry)
+  )
+    return false;
+  // A workflow that names its layers reads those items and no others.
+  if (
+    scope.kind === 'entity' &&
+    def.appliesTo.layers.length &&
+    !def.appliesTo.layers.includes(scope.layer)
   )
     return false;
   return !(scope.moving === true && def.appliesTo.moving === false);

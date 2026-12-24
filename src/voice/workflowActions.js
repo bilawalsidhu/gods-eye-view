@@ -54,6 +54,19 @@ function foundPlace(place, said) {
   };
 }
 
+/** Why a workflow cannot run on this place, and what would do instead. */
+function wrongPlace(def, scope) {
+  const { scopes, geometry } = def.appliesTo;
+  const name = scope.name || 'this place';
+  if (scope.moving === true && def.appliesTo.moving === false)
+    return `${def.title} cannot run on something that moves. Name a place instead.`;
+  if (scopes.includes('aoi') && geometry.includes('polygon'))
+    return scope.kind === 'aoi' && scope.geometry === 'point'
+      ? `${def.title} needs an area, and ${name} is a single spot. Draw an area around it, or name a city or region.`
+      : `${def.title} needs an area. Draw one, or name a city or region.`;
+  return `${def.title} cannot run on ${name}.`;
+}
+
 /** Whether a workflow's Setup has a satellite field (Satellite pass, Imaging passes). */
 const takesSatellite = (def) =>
   (def.controls ?? []).some((control) => control.param === 'satellite');
@@ -193,6 +206,9 @@ export async function runWorkflowAction(
           'There is nowhere to run it yet: name a place, select something or draw a shape.',
       );
   }
+  // Told before it starts, in words the person can act on.
+  if (!scopeFits(def, scope))
+    return refusal('WRONG_PLACE', wrongPlace(def, scope));
   const params = defaultParams(def, args.workflow);
   // Over the phrase's own satellite ("next ISS pass").
   if (satellite) params.satellite = satellite;
@@ -252,8 +268,8 @@ export async function runWorkflowAction(
   return {
     ...base,
     ok: true,
-    summary: record.toolSummary,
+    summary: record.toolSummary || record.summary,
     found: record.evidence.length,
-    say: record.toolSummary || `${def.title} finished.`,
+    say: record.toolSummary || record.summary || `${def.title} finished.`,
   };
 }

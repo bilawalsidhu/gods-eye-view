@@ -5336,5 +5336,12 @@
   },
   "Converted from {system}": "{system}から変換",
   "Details from the file · first {kept} of {count}": "ファイルの詳細 · 全{count}件中の最初の{kept}件",
-  "Hidden in windows 640px tall or less": "高さ 640px 以下のウィンドウでは非表示"
+  "Hidden in windows 640px tall or less": "高さ 640px 以下のウィンドウでは非表示",
+  "{count} pictures": {
+    "other": "画像{count}枚"
+  },
+  "Choose map files or pictures": "地図ファイルまたは画像を選択",
+  "Only PNG, JPEG and WebP pictures can be added.": "追加できるのはPNG、JPEG、WebPの画像のみです。",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "画像が大きすぎます。上限は1600万画素、一辺8,192ピクセルです。",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。"
 }

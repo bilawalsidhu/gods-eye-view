@@ -5706,5 +5706,14 @@
   },
   "Converted from {system}": "Convertido desde {system}",
   "Details from the file · first {kept} of {count}": "Detalles del archivo · los primeros {kept} de {count}",
-  "Hidden in windows 640px tall or less": "Oculto en ventanas de 640px de alto o menos"
+  "Hidden in windows 640px tall or less": "Oculto en ventanas de 640px de alto o menos",
+  "{count} pictures": {
+    "one": "{count} imagen",
+    "many": "{count} de imágenes",
+    "other": "{count} imágenes"
+  },
+  "Choose map files or pictures": "Elegir archivos de mapa o imágenes",
+  "Only PNG, JPEG and WebP pictures can be added.": "Solo se pueden añadir imágenes PNG, JPEG y WebP.",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Esa imagen es demasiado grande: hasta 16 megapíxeles y 8192 píxeles por lado.",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Esta ejecución tardó más de {minutes} minutos y se detuvo. Inténtalo de nuevo o ejecútala en un área más pequeña."
 }

@@ -59,6 +59,7 @@ export function createState({ services }) {
   state._count = 0;
 
   state._lastUpdate = null;
+  state._countCompletedAt = null;
 
   /** @type {string|null} Surfaced fatal feed error (e.g. CelesTrak unreachable). */
 
@@ -79,6 +80,8 @@ export function createState({ services }) {
   /** Group paths whose SATCAT endpoint returned 400/404 (bounded suppression). */
   state._satcatUnsupportedGroups = new Set();
   state._denseStale = false;
+  state._coreCountIncomplete = false;
+  state._denseFallback = false;
 
   state._activeUpdateControllers = new Set();
 
