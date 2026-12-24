@@ -180,7 +180,15 @@ Context, from the omnibar
 drawn area's `drawn:<markId>` or its mark id), which wins over `place` and
 `where`, and a `buffer_km`; an `areaId` not on the map is refused with code
 `AREA_NOT_FOUND`, a buffer out of its limits or step with `INVALID_BUFFER`
-and the run's reason. The answer's `found` is how many items the run's
+and the run's reason. Its `params` sets the workflow's controls by name
+(`controlProblem` in `src/workflows/registry.js` checks each value; none is
+clamped). A name the workflow has no control for is refused with
+`UNKNOWN_PARAM`, a value a control does not take with `INVALID_PARAM`, and a
+workflow placed by its own fields (Directions) with one unset with
+`MISSING_PARAM`; each refusal's `takes` lists the controls: `param`, `kind`
+and its limits or option values. A place by name is looked up;
+`PLACE_NOT_FOUND` then names its control in `param`. `satellite` and
+`buffer_km` win over `params`. The answer's `found` is how many items the run's
 evidence lists; a live run lists none, so it has no `found`, only its
 `summary`. Runs from typed chat have origin `chat`, spoken ones `voice`.
 
