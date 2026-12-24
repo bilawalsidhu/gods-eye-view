@@ -178,6 +178,18 @@ test('what is pointed at takes the highlight green, unless a colour is asked for
   );
 });
 
+test('one thing pointed at speaks in a bubble; several, or another colour, do not', async () => {
+  const { run, marks } = await conversation();
+  const pin = { type: 'pin', latitude: 38.75, longitude: -9.18, label: 'A, 1' };
+  await run('annotate_map', { annotations: [pin] });
+  await run('annotate_map', { annotations: [pin, pin] });
+  await run('annotate_map', { annotations: [{ ...pin, color: 'red' }] });
+  assert.deepEqual(
+    marks.map(({ bubble }) => bubble === true),
+    [true, false, false, false],
+  );
+});
+
 test('pins follow the last numbered list, and earlier places are marked by id', async () => {
   const { run, areaId, marks, pins, referents } = await conversation();
   const found = await run('osm_query', { what: 'hospitals', areaId });
