@@ -2237,6 +2237,22 @@ test('a drawn line that rounds up to the next unit is labelled in it, not as 100
   engine.destroy();
 });
 
+test('a mark in the highlight colour keeps it, and an unknown colour is neutral', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const pin = (longitude, color) => ({ type: 'pin', latitude: 30.27, longitude, color });
+  await engine.annotate([pin(-97.74, 'highlight'), pin(-97.9, 'mauve')], {
+    persist: true,
+  });
+  assert.deepEqual(
+    engine.list().map(({ color }) => color),
+    ['highlight', 'primary'],
+  );
+});
+
 test('hand-drawn marks: two unnamed pins close together are two pins, whatever their colours', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();

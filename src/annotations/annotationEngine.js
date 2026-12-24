@@ -27,7 +27,7 @@ import {
   recordWorkSlice,
 } from '../sources/phaseTiming.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
-import { ANNOTATION_COLORS } from './annotationPalette.js';
+import { ANNOTATION_COLORS, HIGHLIGHT_COLOR } from './annotationPalette.js';
 import { drawMarkAt } from './drawMarks.js';
 
 /**
@@ -43,7 +43,7 @@ import { drawMarkAt } from './drawMarks.js';
  */
 
 let _seq = 0;
-const COLORS = new Set(ANNOTATION_COLORS);
+const COLORS = new Set([...ANNOTATION_COLORS, HIGHLIGHT_COLOR]);
 // Entity FACTS the voice model may attach to an annotation (annotate_map.entityKind) —
 // what kind of thing the target IS, routing the resolver (e.g. point_feature keeps a
 // monument point-first). Unknown values are dropped, never guessed.

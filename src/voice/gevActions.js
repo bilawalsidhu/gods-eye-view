@@ -168,6 +168,7 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
+import { HIGHLIGHT_COLOR } from '../annotations/annotationPalette.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -4759,10 +4760,19 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+/**
+ * Whether a mark points at one thing, so it takes the highlight green when no
+ * colour is asked for. Arrows, routes and bare labels stay neutral, and a
+ * district is a boundary, which keeps its own colour.
+ */
+const pointsAtThing = ({ type, entityKind }) =>
+  ['area', 'highlight', 'pin'].includes(type) && entityKind !== 'district';
+
 /** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
+  if (!out.color && pointsAtThing(out)) out.color = HIGHLIGHT_COLOR;
   if (typeof out.target === 'string')
     out.target = clampStr(out.target, MAX_TARGET_LEN);
   if (typeof out.toTarget === 'string')

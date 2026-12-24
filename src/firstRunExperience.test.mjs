@@ -1016,13 +1016,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // analyst_query's drawn scope names "my area" and the selected one.
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
   // annotate_map targets take "referent:n", and osm_query says how to mark
-  // the answer to "which one".
+  // the answer to "which one". Its color is left out for the highlight green.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '67456d4526c8cc29f30dfcc4e730f72f67089a437291e4bed92fda7637b8bfd0',
+    'b67a12c7d96d8719ef77f15655e5b472d77d0fe559cac25da8f7223d3779bf92',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1079,6 +1079,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // A mark's color is left out for the highlight green; restore the list of
+  // colors to keep the pin.
+  legacyTools.find(
+    (tool) => tool.name === 'annotate_map',
+  ).parameters.properties.annotations.items.properties.color.description =
+    'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.';
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
   const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
