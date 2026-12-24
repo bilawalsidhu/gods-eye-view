@@ -300,6 +300,8 @@ test('the places of the last numbered list carry its numbers, first in line for 
       ['way/0', 'Hospital 0'],
     ],
   );
+  assert.equal(labels()[0].emphasis, 'spotlight', 'a filled badge');
+  assert.equal(labels()[2].emphasis, undefined);
   assert.equal(labels().length, 48);
   const priorities = labels().map(({ priority }) => priority);
   assert.deepEqual(

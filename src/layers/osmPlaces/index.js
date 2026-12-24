@@ -99,8 +99,8 @@ export function createOsmPlacesLayer({
       ...labelled.filter((entry) => rank(entry) === Infinity),
     ]
       .slice(0, LABEL_LIMIT)
-      .map(({ record, at }, index) =>
-        ambientLabelEntry({
+      .map(({ record, at }, index) => ({
+        ...ambientLabelEntry({
           id: record.id,
           // At its point as drawn, following it as it switches.
           position: pinAnchor(
@@ -117,7 +117,12 @@ export function createOsmPlacesLayer({
           priority: LABEL_LIMIT - index,
           gapPx: 12,
         }),
-      );
+        // A filled badge: a group's count on the map is a plain number too.
+        ...(numbers.has(record.id) && {
+          cardStyle: 'glass',
+          emphasis: 'spotlight',
+        }),
+      }));
     points.set(items);
     floors.warm();
     if (enabled)

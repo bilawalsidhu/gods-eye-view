@@ -2886,3 +2886,22 @@ test('a mark by OpenStreetMap id hands the id on, and a new caption replaces it'
     ['Hospital · 1901'],
   );
 });
+
+test('two listed places side by side without outlines are two marks', async (t) => {
+  installAnimationFrameStubs(t);
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer: { add() {}, remove() {}, update() {}, sync() {} },
+    resolveTarget: async () => ({ ...FIXED_POINT }),
+  });
+  t.after(() => engine.clear());
+  const mark = (osmId, label) =>
+    engine.annotate([{ type: 'area', latitude: 1, longitude: 2, osmId, label }]);
+  await mark('node/1', 'Cafe A');
+  await mark('node/2', 'Cafe B');
+  await mark('node/2', 'Cafe B · 20 m');
+  assert.deepEqual(
+    engine.list().map(({ label }) => label),
+    ['Cafe A', 'Cafe B · 20 m'],
+  );
+});
