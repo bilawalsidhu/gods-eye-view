@@ -110,6 +110,23 @@ export function viewFrameOf(pose, groundAt = null) {
   return isViewFrame(frame) ? frame : null;
 }
 
+/**
+ * Whether any of the Earth is on screen, asked of rays over the whole frame,
+ * its edges and corners included. True for a pose that cannot say.
+ */
+export function viewShowsEarth(pose) {
+  const frame = viewFrameOf(pose);
+  if (!frame) return true;
+  const { position: origin, direction, right, up, tanX, tanY } = frame;
+  for (let row = -8; row <= 8; row++)
+    for (let column = -8; column <= 8; column++) {
+      const across = scale(right, (column / 8) * tanX);
+      const ray = add(direction, add(across, scale(up, (row / 8) * tanY)));
+      if (rayEllipsoid({ origin, direction: ray }, WGS84)) return true;
+    }
+  return false;
+}
+
 /** The frame's edges and limb, for a place (degrees and height) and for a drawn point (ECEF). */
 function frameTests(frame) {
   if (!hasFrameShape(frame)) return null;

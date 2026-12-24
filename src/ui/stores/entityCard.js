@@ -237,21 +237,20 @@ const GLOBE_HEIGHT_M = VIEW_BAND_BOUNDS_M[0];
 /** Whether a view is the globe view, where "in view" is what the camera's height can see. */
 export const isGlobeView = (where) =>
   Boolean(where?.center) && (where.heightM ?? 0) >= GLOBE_HEIGHT_M;
+/** Whole-world bounds stand in when too few viewport corners hit Earth. */
+export const isWholeWorld = (rect) =>
+  rect?.west === -180 &&
+  rect.east === 180 &&
+  rect.south === -90 &&
+  rect.north === 90;
 /**
  * How the Inspector reads a view: `noGround` for a view with only sky in it,
  * `hemisphere` when what the camera's height can see stands in for the view.
  */
 export function inspectorScope(where) {
-  const rect = where.rect;
-  // Whole-world bounds stand in when too few viewport corners hit Earth.
-  const wholeGround =
-    rect?.west === -180 &&
-    rect.east === 180 &&
-    rect.south === -90 &&
-    rect.north === 90;
   return {
     noGround: where.groundFootprint === false,
-    hemisphere: isGlobeView(where) || wholeGround,
+    hemisphere: isGlobeView(where) || isWholeWorld(where.rect),
   };
 }
 

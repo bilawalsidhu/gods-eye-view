@@ -2849,6 +2849,51 @@ test('following keeps the world-space camera frame', async (t) => {
   assert.deepEqual(store.view.frustum, viewFrameOf(pose));
 });
 
+// Whole-world bounds stand for every view with fewer than two corners on the
+// Earth, the sky from near the ground included.
+for (const [view, height, pitch, hits, shown] of [
+  ['the sky from near the ground', 2000, 35, () => null, false],
+  ['the limb between the bottom corners', 300_000, -1, () => null, true],
+  [
+    'a mountain above the camera',
+    2000,
+    35,
+    (x, y) => (x === 0 && y === 1 ? { lat: 46, lon: 8, height: 4000 } : null),
+    true,
+  ],
+]) {
+  test(`whole-world bounds in a view of ${view} ${shown ? 'keep' : 'are no'} ground footprint`, (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const viewer = { scene: {} };
+    const input = fakeInput(viewer);
+    const pinia = createPinia();
+    const chrome = usePanelChromeStore(pinia);
+    const owner = chrome.connect({});
+    chrome.publish(owner, 'global-context-panel', { collapsed: false });
+    const store = useEntityCardStore(pinia);
+    const unbind = bindRenderer(viewer, {
+      camera: fakeCameraPort({
+        pose: poseAt(46, 8, height, 0, pitch),
+        viewRectangle: { west: -180, east: 180, south: -90, north: 90 },
+      }).port,
+    });
+    const disconnect = installEntityContext({
+      viewer,
+      pinia,
+      getDataManager: () => null,
+      pickWorld: (_, x, y) => hits(x, y),
+    });
+    t.after(() => {
+      disconnect();
+      chrome.detach(owner);
+      input.destroy();
+      unbind();
+    });
+    t.mock.timers.tick(0);
+    assert.equal(store.view.groundFootprint, shown);
+  });
+}
+
 // Google 3D over Denver, seen at a slant: the middle of the screen is on a
 // followed aircraft, and ground floor cells land when a test lets them.
 function coldFloorView(t) {
