@@ -168,11 +168,13 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     if (_polling || now() - _lastRefreshMs < MIL_POLL_INTERVAL_MS) return;
     const owner = lifetime;
     const requestSource = currentSource;
-    // Its own controller, not AbortSignal.any, which older browsers lack.
     const request = new AbortController();
-    const { signal } = request;
     const release = () => request.abort(owner.signal.reason);
-    owner.signal.addEventListener('abort', release, { once: true });
+    let signal = request.signal;
+    if (typeof AbortSignal.any === 'function')
+      signal = AbortSignal.any([owner.signal, request.signal]);
+    // Without it, the request's own controller takes the owner's abort.
+    else owner.signal.addEventListener('abort', release, { once: true });
     const timer = setTimeout(
       () =>
         request.abort(
