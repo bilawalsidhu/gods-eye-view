@@ -269,7 +269,8 @@ export async function runWorkflowAction(
     ...base,
     ok: true,
     summary: record.toolSummary || record.summary,
-    found: record.evidence.length,
+    // A live run keeps no evidence: its summary says what it found.
+    ...(record.live ? {} : { found: record.evidence.length }),
     say: record.toolSummary || record.summary || `${def.title} finished.`,
   };
 }

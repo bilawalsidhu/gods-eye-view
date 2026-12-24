@@ -211,6 +211,21 @@ test('a live workflow’s own summary is what chat says', async () => {
   );
   assert.equal(result.say, '3 hot spots in 12 passes');
   assert.equal(result.summary, '3 hot spots in 12 passes');
+  assert.equal('found' in result, false, 'a live run counts nothing itself');
+});
+
+test('a tool run says how many it found, none included', async () => {
+  for (const evidence of [[{ id: 'a' }, { id: 'b' }], []]) {
+    const { workflows } = setup({
+      answer: () => ({ summary: 'Searched.', data: { evidence } }),
+    });
+    const result = await runWorkflowAction(
+      workflows,
+      { workflow: 'cameras' },
+      { placeSearch: placeSearch(null) },
+    );
+    assert.equal(result.found, evidence.length);
+  }
 });
 
 test('"the selected" is a drawn shape whose card is open', async () => {

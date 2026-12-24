@@ -180,8 +180,9 @@ Context, from the omnibar
 drawn area's `drawn:<markId>` or its mark id), which wins over `place` and
 `where`, and a `buffer_km`; an `areaId` not on the map is refused with code
 `AREA_NOT_FOUND`, a buffer out of its limits or step with `INVALID_BUFFER`
-and the run's reason. Runs from typed chat have origin `chat`, spoken ones
-`voice`.
+and the run's reason. The answer's `found` is how many items the run's
+evidence lists; a live run lists none, so it has no `found`, only its
+`summary`. Runs from typed chat have origin `chat`, spoken ones `voice`.
 
 ## Services
 
