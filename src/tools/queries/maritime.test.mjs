@@ -114,6 +114,64 @@ test('vessels in an area are nearest first and filterable by type', async () => 
   );
 });
 
+test('a count for a place name says it is over a box around the place', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      vessels: vessels(),
+      places: {
+        resolve: async () => ({
+          name: 'Sweden',
+          point: { lat: 37.78, lon: -122.4 },
+          bounds: { west: -123, south: 37, east: -122, north: 38 },
+          types: ['country', 'political'],
+        }),
+      },
+    },
+  });
+  const all = await catalog.call('vessels_in_area', {
+    area: { place: 'Sweden' },
+  });
+  assert.equal(
+    all.summary,
+    '2 vessels in a box around Sweden, not its outline.',
+  );
+  assert.deepEqual(all.data.counted_over, {
+    kind: 'place_box',
+    place: 'Sweden',
+    bbox: [-123, 37, -122, 38],
+  });
+  const tankers = await catalog.call('vessels_in_area', {
+    area: { place: 'Sweden' },
+    type: 'tanker',
+    group_by: 'destination',
+  });
+  assert.equal(
+    tankers.summary,
+    '1 tanker vessel in a box around Sweden, not its outline; most by destination: OAKLAND (1).',
+  );
+  const radius = await catalog.call('vessels_in_area', { area: bay });
+  assert.deepEqual(radius.data.counted_over, {
+    kind: 'radius',
+    lat: 37.78,
+    lon: -122.4,
+    radius_km: 20,
+  });
+  const box = await catalog.call('vessels_in_area', {
+    area: { bbox: [-123, 37, -122, 38] },
+  });
+  assert.equal(box.summary, '2 vessels in the requested box.');
+  assert.deepEqual(box.data.counted_over, {
+    kind: 'bbox',
+    bbox: [-123, 37, -122, 38],
+  });
+  // The model reads the description before it calls the tool.
+  assert.match(
+    catalog.get('vessels_in_area').description,
+    /A place name is counted over a box around it, not its outline; say so in the answer\./,
+  );
+});
+
 test('vessels are found by exactly one identifier', async () => {
   const catalog = composeCatalog({
     tools: coreTools,

@@ -19,6 +19,8 @@ const props = defineProps({
   title: { type: String, required: true },
   /** The heading's tip. */
   hint: { type: String, default: undefined },
+  /** Element tag for the default title heading. */
+  titleTag: { type: String, default: 'span' },
   tag: { type: String, default: 'div' },
   collapsible: { type: Boolean, default: false },
   collapsed: { type: Boolean, default: false },
@@ -51,9 +53,12 @@ const emit = defineEmits(['update:collapsed']);
     >
       <div class="ui-panel__head panel-header">
         <slot name="title">
-          <span class="ui-panel__title panel-title" :title="props.hint">{{
-            props.title
-          }}</span>
+          <component
+            :is="props.titleTag"
+            class="ui-panel__title panel-title"
+            :title="props.hint"
+            >{{ props.title }}</component
+          >
         </slot>
         <slot name="badge" />
         <span class="panel-divider"></span>

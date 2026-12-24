@@ -1,7 +1,7 @@
 /**
  * @module vesselFacts
  * @description The facts a vessel is shown with (type, speed, course,
- * destination, MMSI, size, position time), read the
+ * destination, MMSI, IMO number, size, position time), read the
  * same way for the map callout, the Context card and the Nearby rows, so all
  * three agree. Reads a layer record (`type`, `speed`, `course`,
  * `lastPositionEpoch`) or its Context record (`shipType`, `speedKts`,
@@ -59,6 +59,21 @@ const finite = (value) =>
 const positive = (value) => (finite(value) > 0 ? value : null);
 const text = (value) => String(value ?? '').trim();
 
+/**
+ * A ship's IMO number ("IMO 9811000", 9811000) as its seven digits, or ''
+ * when its check digit does not fit: crews type it into the transponder, and
+ * a mistyped one names another ship or none.
+ * @param {*} value
+ * @returns {string}
+ */
+export function imoNumber(value) {
+  const digits = text(value).replace(/^IMO\s*/i, '');
+  if (!/^\d{7}$/.test(digits)) return '';
+  let sum = 0;
+  for (let i = 0; i < 6; i += 1) sum += (7 - i) * Number(digits[i]);
+  return sum > 0 && sum % 10 === Number(digits[6]) ? digits : '';
+}
+
 /** A speed below this many knots is not moving. */
 const VESSEL_MOVING_KN = 0.5;
 
@@ -88,7 +103,7 @@ export const beaconDevice = ({ mark, mmsi }) =>
  * a knot and the course to whole degrees, as they are shown.
  * @param {Object} [record]
  * @returns {{typeToken: string, speedKn: number|null, courseDeg: number|null,
- *   destination: string, mmsi: string, lengthM: number|null,
+ *   destination: string, mmsi: string, imo: string, lengthM: number|null,
  *   beamM: number|null, positionTime: string, mark: string|null}}
  */
 export function vesselFacts(record = {}) {
@@ -108,6 +123,7 @@ export function vesselFacts(record = {}) {
     courseDeg: roundHeadingDegrees(finite(record?.course ?? record?.courseDeg)),
     destination: text(record?.destination),
     mmsi: text(record?.mmsi),
+    imo: imoNumber(record?.imo),
     lengthM: positive(record?.length),
     beamM: positive(record?.beam),
     positionTime:
@@ -115,6 +131,27 @@ export function vesselFacts(record = {}) {
         ? date.toISOString().slice(11, 19)
         : '',
   };
+}
+
+/**
+ * What a vessels-layer Context card is when it is not a vessel: `aid`,
+ * `station`, `platform`, `aircraft` or `beacon` ({@link nonVesselKind}), read
+ * from the card's `modelSubject`. A card built without its record has none:
+ * its MMSI then says, from its facts or its vessel id, so an aid's or a
+ * station's card is never taken for a ship's. Null for a vessel and for
+ * another layer's card.
+ * @param {?{layerId?: string, modelSubject?: ?object, facts?: Array<object>,
+ *   identity?: ?{id?: *, vesselId?: *}}} card
+ * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
+ */
+export function cardNonVesselKind(card) {
+  if (card?.layerId !== 'ais-live-vessels') return null;
+  if (card.modelSubject) return nonVesselKind(card.modelSubject);
+  const mmsi =
+    card.facts?.find((fact) => fact.field === 'mmsi')?.value ??
+    card.identity?.vesselId ??
+    card.identity?.id;
+  return nonVesselKind({ mmsi });
 }
 
 /** A mark's kind, worded by `word`, and a distress beacon's device: "Distress beacon · EPIRB". */

@@ -24,7 +24,10 @@ import {
   validateLayerStateAllocations,
   validateLayerStateRegistry,
 } from './layerState.js';
-import { LayerStateCoordinator } from './layerStateCoordinator.js';
+import {
+  CLEARED_LAYERS_STORAGE_KEY,
+  LayerStateCoordinator,
+} from './layerStateCoordinator.js';
 import radioLayer from './radio.js';
 import { stampInitialShareGesture } from '../navigationPolicy.js';
 import { MAX_SINCE_DAYS } from '../layers/streetLevel/policy.js';
@@ -1381,7 +1384,15 @@ test('later explicit visibility during delayed restore wins for that layer only'
     results.find((result) => result.layerId === 'radio').cancellationReason,
     'superseded',
   );
-  assert.equal(storage.writes.length, 1);
+  assert.equal(
+    storage.writes.filter(([key]) => key === LAYER_STATE_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(
+    storage.writes.filter(([key]) => key === CLEARED_LAYERS_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(storage.writes.length, 2);
   coordinator.destroy();
 });
 
@@ -2628,6 +2639,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: 'any',
     satellite: 'any',
+    kind: 'optical',
+    show: '',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2644,6 +2657,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: '20',
     satellite: 'L9',
+    kind: 'optical',
+    show: '',
   };
   const encoded = encode(state);
   assert.ok(
@@ -2667,6 +2682,31 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
   // The codec is calendar-only: a link decodes the same whenever it is opened.
   assert.equal(imageryOptions('1.a.L19991231').a, 'L30:1999-12-31');
   assert.equal(imageryOptions('1.b.V20991231').b, 'VIIRS:2099-12-31');
+});
+
+test('recent-imagery links carry several ticked satellites, joined by -, in display order', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'].satellite = 'L9,S2C';
+  const encoded = encode(state);
+  assert.match(encoded, /1\.k\.2c-l9/);
+  assert.equal(
+    decodeLayerStateParams(new URLSearchParams(encoded)).options[
+      'recent-imagery'
+    ].satellite,
+    'S2C,L9',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9').satellite,
+    'L9',
+    'one satellite as before',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9-zz').satellite,
+    'any',
+    'an unknown code drops the filter',
+  );
+  assert.equal(imageryOptions('1.k.a').satellite, 'any');
 });
 
 test('recent-imagery rejects impossible days and out-of-range edges instead of rolling or clamping them', () => {
@@ -2733,6 +2773,8 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
   );
   // Max cloud keeps its stops; anything else is Any.

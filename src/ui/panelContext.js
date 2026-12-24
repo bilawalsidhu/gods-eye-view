@@ -96,6 +96,7 @@ import {
   viewMeasure,
   sayWords,
 } from './stores/entityCard.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 
 /**
  * What the Context panel shows now, as data for voice and chat: the open
@@ -1054,11 +1055,7 @@ async function conditionsAt(
   };
 }
 
-/**
- * The count tiles: a worldwide count from the provider when there is one,
- * else what the layer has loaded, else the last loaded count kept for a
- * layer that is off, each with its scope and age.
- */
+/** The count tiles that selectCountTiles picks (provider, loaded, or kept), with their scope and age. */
 function countTiles(cards, counts, lastLoaded, now) {
   if (cards.card) return [];
   return selectCountTiles(cards.inspectorRows || [], {
@@ -1068,12 +1065,13 @@ function countTiles(cards, counts, lastLoaded, now) {
     toneOf: (row) => presentLayerRow(row).tone,
     kindOf: (id) => layerKindOf(cards.layerModule(id)),
     settled: counts?.state?.settled || {},
-  }).map(({ id, row, count, at, worldwide, on, pending }) => {
+  }).map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     return {
       layerId: id,
       layerName: text(row.name),
       count,
+      ...(shown != null && { shown }),
       scope: worldwide ? 'worldwide' : 'loaded',
       // A worldwide count over a time window (fire detections: last 24 h).
       ...(worldwide &&
@@ -1136,9 +1134,14 @@ function layerStates(cards, fields, missionsOn, now) {
       return {
         layerId: row.id,
         layerName: text(row.name),
-        status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
+        // No frame at the chosen time asks for attention, as Inspect's dot
+        // does; it is no data that stopped updating.
+        status: noFrame ? 'attention' : tone === 'nominal' ? 'ok' : tone,
         ...(text(detail) && { detail: text(detail) }),
-        updatedAgeMs: updatedAt === null ? null : Math.max(0, now - updatedAt),
+        // How old the data is by the rule every surface ages it by: at a
+        // past time it counts from that time, as Inspect's tile does.
+        updatedAgeMs:
+          updatedAt === null ? null : layerDataAgeMs(row.stats, now),
         ...(scale && {
           scale: { label: text(scale.label), range: text(scale.range) },
         }),
@@ -1225,7 +1228,12 @@ function viewLists(cards, missionsOn, query, counts, now) {
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
         return { ...list, status: 'unavailable' };
       if (globe && !query) {
-        const known = worldwideCountOf(counts, group.layerId, tone);
+        const known = worldwideCountOf(
+          counts,
+          group.layerId,
+          tone,
+          row?.enabled ? row.stats : null,
+        );
         if (Number.isFinite(known?.count)) {
           const ageMs = Number.isFinite(known.at)
             ? Math.max(0, now - known.at)
@@ -1752,6 +1760,7 @@ async function buildPanelContext(cards, options) {
   );
   const hideWeather =
     query ||
+    published?.failed ||
     !cards.scopeTier ||
     cards.scopeTier.globe ||
     (anyOn && !showsPointWeather(cards.scopeTier));

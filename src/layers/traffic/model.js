@@ -1,5 +1,5 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { distance } from '../../geo/vector.js';
+import { distance, hypot3 } from '../../geo/vector.js';
 import { floorReaderOf, roadSurfaceChunks } from './surface.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import {
@@ -65,7 +65,7 @@ export function computeVertexRight(waypoints) {
     const fx = b.x - a.x;
     const fy = b.y - a.y;
     const fz = b.z - a.z;
-    const uLen = Math.hypot(a.x, a.y, a.z) || 1;
+    const uLen = hypot3(a.x, a.y, a.z) || 1;
     const ux = a.x / uLen;
     const uy = a.y / uLen;
     const uz = a.z / uLen;
@@ -73,7 +73,7 @@ export function computeVertexRight(waypoints) {
     const rx = fy * uz - fz * uy;
     const ry = fz * ux - fx * uz;
     const rz = fx * uy - fy * ux;
-    const rLen = Math.hypot(rx, ry, rz);
+    const rLen = hypot3(rx, ry, rz);
     segR[i] =
       rLen > 1e-6
         ? { x: rx / rLen, y: ry / rLen, z: rz / rLen }
@@ -88,7 +88,7 @@ export function computeVertexRight(waypoints) {
     const mx = p.x + q.x;
     const my = p.y + q.y;
     const mz = p.z + q.z;
-    const mLen = Math.hypot(mx, my, mz);
+    const mLen = hypot3(mx, my, mz);
     if (mLen > 1e-4) {
       const nx = mx / mLen;
       const ny = my / mLen;
@@ -454,12 +454,14 @@ export function createModel({ state: layerState, services, parts }) {
       });
       return { mode, error: degraded, loadingLabel: degraded };
     }
-    // Cached proxy tiles (TomTom budget spent or upstream failing) are not live.
+    // Cached proxy tiles (TomTom budget spent or upstream failing) are not
+    // live: the label says so, and the row's age (by the oldest tile,
+    // `oldestTileAt`) says how old they are.
     if (liveMode && stale && !fetching) {
       return {
         mode,
         error: null,
-        loadingLabel: t('STALE · Roads: {source} · Flow: cached TomTom tiles', {
+        loadingLabel: t('Roads: {source} · Flow: cached TomTom tiles', {
           source: roadSource,
         }),
       };

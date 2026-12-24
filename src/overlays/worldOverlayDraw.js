@@ -202,6 +202,9 @@ export function destroyWorldOverlayDraw() {
   clearWorldOverlayTextMeasureCache();
 }
 
+/** The most of a card's content width its status chip may take. */
+const CHIP_SHARE = 0.48;
+
 /**
  * Measure text with a font-aware cache.
  * @param {CanvasRenderingContext2D} ctx
@@ -491,15 +494,12 @@ function resolveNativeCardCache(entry) {
       const part = parts[i].trim();
       if (part) rest.push(part);
     }
-    if (
-      rest.length >= 2 &&
-      rest[rest.length - 2].toUpperCase() === 'SIGNAL LOST'
-    ) {
-      if (!chip || chip === 'STALE') chip = 'SIGNAL LOST';
-      rest.splice(rest.length - 2, 1);
-    } else if (rest.length > 0) {
+    // A status the entry carries (`status`: a tracked plane's age or SIGNAL
+    // LOST, already worded) is its chip; only a bare EMERGENCY word at the
+    // end of the title is lifted into one here.
+    if (rest.length > 0) {
       const lastUpper = rest[rest.length - 1].toUpperCase();
-      if (lastUpper === 'STALE' || lastUpper === 'EMERGENCY') {
+      if (lastUpper === 'EMERGENCY') {
         if (!chip) chip = lastUpper;
         if (chip === lastUpper) rest.pop();
       }
@@ -549,9 +549,24 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     const microW = header.micro
       ? measureWorldOverlayText(ctx, header.micro, NATIVE_CARD_STYLE.fontMicro)
       : 0;
+    // A chip whose text runs (an age) is sized by its widest form
+    // (`statusSizer`), so the card keeps one width while it counts.
     const chipW = header.chip
       ? Math.ceil(
-          measureWorldOverlayText(ctx, header.chip, NATIVE_CARD_STYLE.fontChip),
+          Math.max(
+            measureWorldOverlayText(
+              ctx,
+              header.chip,
+              NATIVE_CARD_STYLE.fontChip,
+            ),
+            entry?.statusSizer
+              ? measureWorldOverlayText(
+                  ctx,
+                  entry.statusSizer,
+                  NATIVE_CARD_STYLE.fontChip,
+                )
+              : 0,
+          ),
         ) +
         NATIVE_CARD_STYLE.chipPadX * 2
       : 0;
@@ -577,7 +592,11 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     out.dividerH = details.length > 0 ? NATIVE_CARD_STYLE.dividerHeight : 0;
     out.thumbW = 0;
     out.thumbH = 0;
-    const naturalW = Math.ceil(Math.max(headerW, detailWidth)) + out.padX * 2;
+    // The chip may take at most CHIP_SHARE of the content width, so the card
+    // grows until its chip ("SIGNAL LOST", "IL Y A 59 MIN") reads whole.
+    const naturalW =
+      Math.ceil(Math.max(headerW, detailWidth, chipW / CHIP_SHARE)) +
+      out.padX * 2;
     const minW = details.length > 0 ? NATIVE_CARD_STYLE.minWidth : 24;
     out.w = Math.max(minW, Math.min(NATIVE_CARD_STYLE.maxWidth, naturalW));
     out.h =
@@ -1497,7 +1516,7 @@ export function paintNativeCard(
         NATIVE_CARD_STYLE.fontChip,
       );
       const chipW = Math.min(
-        contentW * 0.48,
+        contentW * CHIP_SHARE,
         Math.ceil(chipTextW) + NATIVE_CARD_STYLE.chipPadX * 2,
       );
       const chipH = NATIVE_CARD_STYLE.chipHeight;

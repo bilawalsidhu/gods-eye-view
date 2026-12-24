@@ -1,4 +1,6 @@
 import { msg } from '../i18n/index.js';
+import { keepsFullLoad } from './contextNearby.js';
+import { canPairWorldwide, cappedShown } from './layerRowState.js';
 
 /** The layers that get a count tile, in this order: feeds not billed per request. */
 export const COUNT_TILE_LAYERS = Object.freeze([
@@ -20,9 +22,58 @@ const TILE_IDS = new Set(COUNT_TILE_LAYERS.map((layer) => layer.id));
 export const usesLoadedCount = (id, tone) =>
   id === 'satellites' || (id === 'flights' && tone === 'fallback');
 
-/** The worldwide count a layer's card shows at globe view; null while it counts what it loaded. */
-export const worldwideCountOf = (counts, id, tone) =>
-  usesLoadedCount(id, tone) ? null : (counts?.state?.counts?.[id] ?? null);
+/**
+ * A layer's own count when it is the whole world's, `{count, at}`: a layer
+ * whose snapshot covers the world (`loadedCountArea` null, as the live source
+ * contract says) reports the world's count each poll (`worldwideCount`, every
+ * record before filters), newer than the worldwide summary fetched every half
+ * hour. Null otherwise, while the layer counts what it
+ * loaded (`usesLoadedCount`), and while it has counted nothing.
+ * @param {string} id @param {string|null|undefined} tone
+ * @param {{worldwideCount?: number|null, lastUpdate?: number, dataAt?: number|null, loadedCountArea?: object|null, atMs?: number}|null|undefined} stats - The layer's, while it is on.
+ * @returns {{count: number, at: number|null}|null} `at` null: a snapshot of unknown time.
+ */
+export function ownWorldwideCount(id, tone, stats) {
+  if (!stats || stats.loadedCountArea !== null || usesLoadedCount(id, tone))
+    return null;
+  // Following the world clock to another time, its count is that time's.
+  if (Number.isFinite(stats.atMs)) return null;
+  // The world's count, not what is drawn: hidden categories and contacts
+  // another layer draws still count.
+  const count = stats.worldwideCount;
+  if (!(count > 0)) return null;
+  // A snapshot of unknown time (`dataAt` null) counts at no known time: any
+  // dated summary wins over it.
+  if (Object.hasOwn(stats, 'dataAt') && stats.dataAt === null)
+    return { count, at: null };
+  if (!Number.isFinite(stats.lastUpdate)) return null;
+  return { count, at: stats.lastUpdate };
+}
+
+/** A live cap and its own total describe one poll, even when its rows lack worldwide coverage. */
+function selectWorldwideCount(id, tone, stats, summary) {
+  if (stats?.capped && !stats.error && canPairWorldwide(stats))
+    return {
+      count: stats.totalCount,
+      at: Number.isFinite(stats.totalCountAt)
+        ? stats.totalCountAt
+        : Number.isFinite(stats.lastUpdate)
+          ? stats.lastUpdate
+          : null,
+    };
+  // Otherwise use the newer of a complete snapshot and the summary.
+  const own = ownWorldwideCount(id, tone, stats);
+  if (!own) return summary ?? null;
+  if (!summary || !Number.isFinite(summary.at)) return own;
+  if (own.at === null) return summary;
+  return own.at >= summary.at ? own : summary;
+}
+
+/** The worldwide count a layer's card shows at globe view; null while it counts what it loaded. `stats`: the layer's own, while it is on (`ownWorldwideCount`). */
+export const worldwideCountOf = (counts, id, tone, stats = null) =>
+  usesLoadedCount(id, tone)
+    ? null
+    : selectWorldwideCount(id, tone, stats, counts?.state?.counts?.[id]);
 
 /** A layer that never has a count tile: hidden from Data Layers, Directions, or a source that is unavailable. */
 const tileless = (row) =>
@@ -33,13 +84,16 @@ const tileless = (row) =>
 function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const { id, stats } = row;
   if (tileless(row)) return null;
-  const worldwideCount = worldwide[id];
-  const known =
-    worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
-      ? worldwideCount
-      : null;
-  const remembered = !known && !row.enabled ? recent(id, now) : null;
   const live = row.enabled ? stats : null;
+  const worldwideCount = selectWorldwideCount(id, tone, live, worldwide[id]);
+  const kept = row.enabled ? null : recent(id, now);
+  // The summary covers only the core groups. Older versions also saved
+  // partial loads, so only a verified complete load outranks the summary.
+  const loadWins = row.enabled
+    ? usesLoadedCount(id, tone)
+    : keepsFullLoad(id) && kept?.complete === true;
+  const known = worldwideCount?.count > 0 && !loadWins ? worldwideCount : null;
+  const remembered = known ? null : kept;
   const count = known?.count ?? remembered?.count ?? live?.count;
   if (
     !Number.isFinite(count) ||
@@ -62,6 +116,11 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
     count,
     at: Number.isFinite(stamp) ? stamp : null,
     worldwide: Boolean(known),
+    // A capped layer that is on shows part of its own poll's total.
+    shown:
+      known && live && canPairWorldwide(live)
+        ? cappedShown(live, known.count)
+        : null,
   };
 }
 

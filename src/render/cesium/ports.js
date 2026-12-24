@@ -22,7 +22,12 @@ import { gpuIconCapabilities } from './gpuIcons.js';
 import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
-import { createCesiumQuery, queryCapabilities } from './query.js';
+import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
+import {
+  createCesiumQuery,
+  disposeCesiumQuery,
+  queryCapabilities,
+} from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
 import {
@@ -36,6 +41,19 @@ import {
 
 export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
+
+/**
+ * The scale view sheets are drawn at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. At 0.5 a sheet with a half-size copy
+ * (`halfImage`) is drawn from that copy, uploaded as it is with no mip
+ * levels, so its texture is about a fifth of the whole one (aircraft: about
+ * 8 MiB, not 39).
+ * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
+ * @returns {number}
+ */
+export function viewSheetScale(device) {
+  return isConstrainedMemoryClass(device) ? 0.5 : 1;
+}
 
 /**
  * What every Cesium globe does: photoreal tiles, terrain, imagery draped on
@@ -91,8 +109,14 @@ export function cesiumCapabilities(scene, only) {
     'lineBreaks',
     // Shape and line sets say when their latest write is drawn (`draw.js`).
     'setDrawn',
+    // Line sets built off the frame by Cesium's workers (`draw.js`).
+    'backgroundLines',
+    // Floored points and icons tell the height they are drawn at
+    // (`flooredItems.js`).
+    'flooredItems',
     'followFrame',
     'pointVisibility',
+    'eyeHeight',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',
     'cameraChangeThreshold',
@@ -107,6 +131,12 @@ export function cesiumCapabilities(scene, only) {
     scene?.preRender &&
     scene?.postUpdate
       ? ['northLock']
+      : []),
+    // The anchored wheel zoom reads the scene's own controller.
+    ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
+    // A lifted follow gives that controller the user's own eye (`follow.js`).
+    ...(scene?.screenSpaceCameraController && scene?.postUpdate
+      ? ['followLift']
       : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
@@ -459,6 +489,7 @@ export function createCesiumPorts(
     requestRender: (reason) => frame.requestRender(reason),
     date,
     now: clockNow,
+    viewSheetScale: viewSheetScale(browserMemoryClass()),
   });
   const { port: draw, sets, tilesets } = drawPart;
 
@@ -496,6 +527,7 @@ export function createCesiumPorts(
       followFrame: capabilities.has('followFrame'),
       keepEarthFramed: capabilities.has('keepEarthFramed'),
       northLock: capabilities.has('northLock'),
+      eyeHeight: capabilities.has('eyeHeight'),
     });
   const cameraPart = controlled
     ? { port: controlled.port, dispose: () => controlled.dispose() }
@@ -516,6 +548,12 @@ export function createCesiumPorts(
   const cameraPort = cameraPart.port;
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
+  // A camera controller's port reads its own pose (it keeps the last one).
+  if (
+    capabilities.has('eyeHeight') &&
+    typeof cameraPort.eyeHeight !== 'function'
+  )
+    cameraPort.eyeHeight = () => cameraPort.pose().height;
   measureCameraChanged = cameraPart.measureChanged ?? null;
   const effectsPart = createCesiumEffects(scene, {
     capabilities,
@@ -569,7 +607,12 @@ export function createCesiumPorts(
    */
   async function capture({ type = 'png', quality, crop, scale = 1 } = {}) {
     if (disposed) throw destroyedError();
-    if (!frameKept()) scene.render(widget.clock.currentTime);
+    if (!frameKept()) {
+      // In request-render mode a scene draws only a frame asked for: asked
+      // here, the read below sees a drawn frame, not a cleared buffer.
+      scene.requestRender();
+      scene.render(widget.clock.currentTime);
+    }
     const out = document.createElement('canvas').getContext('2d');
     copyFrame(out, crop, scale);
     return new Promise((resolve, reject) =>
@@ -780,6 +823,8 @@ export function createCesiumPorts(
           () => false,
         );
         if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+        if (drawPart.buildFailed())
+          return { state: 'failed', blockers: ['draw'] };
         if (!drawn) break;
         if (modelSets().some((r) => r.host.failed > 0))
           return { state: 'failed', blockers: ['models'] };
@@ -800,6 +845,8 @@ export function createCesiumPorts(
         quiet = 0;
       }
       if (disposed) return { state: 'failed', blockers: ['destroyed'] };
+      if (drawPart.buildFailed())
+        return { state: 'failed', blockers: ['draw'] };
       const blockers = [];
       if (!globeLoaded()) blockers.push('globe');
       if (!tilesLoaded()) blockers.push('tiles');
@@ -822,6 +869,7 @@ export function createCesiumPorts(
         tilesLoaded() &&
         icons === 'settled' &&
         !drawPart.building() &&
+        !drawPart.buildFailed() &&
         !modelSets().some((r) => r.host.loading > 0 || r.host.failed > 0)
       );
     }
@@ -886,6 +934,7 @@ export function createCesiumPorts(
       effectsPart.dispose();
       globePart.dispose();
       qualityPart.dispose();
+      disposeCesiumQuery(query);
       for (const settle of [...pendingRenders]) settle(destroyedError());
     },
   };

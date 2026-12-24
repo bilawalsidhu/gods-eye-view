@@ -61,6 +61,27 @@ test('partial feed controls distinguish incomplete records from stale data and o
   assert.equal(presentLayerToggle(layer).text, 'OFF');
 });
 
+test('a row at a past time ages its data from that time', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const at = Date.now() - 365 * 86_400_000;
+  const layer = {
+    id: 'weather-radar',
+    enabled: true,
+    lifecycleState: 'enabled',
+    stats: {
+      count: 1,
+      source: 'NOAA MRMS',
+      sourceVerbatim: true,
+      lastUpdate: at - 10 * 60_000,
+      atMs: at,
+    },
+  };
+  assert.equal(
+    LayerPanel.prototype._buildMetaText(layer),
+    'NOAA MRMS · 10m ago',
+  );
+});
+
 test('a stale row dates cached data by its oldest tile, not the last load', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const panel = LayerPanel.prototype;
@@ -73,13 +94,13 @@ test('a stale row dates cached data by its oldest tile, not the last load', asyn
       mode: 'live',
       stale: true,
       count: 4,
-      lastUpdate: Date.now(),
+      lastUpdate: Date.now() - 20_000,
       oldestTileAt: Date.now() - 3 * 3600_000,
     },
   };
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · 3h ago$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 3 h ago$/);
   delete layer.stats.oldestTileAt;
-  assert.match(panel._buildMetaText(layer), /^STALE · TomTom · just now$/);
+  assert.match(panel._buildMetaText(layer), /^TomTom · Updated 2\d s ago$/);
 });
 
 test('readout rows contain only toggles and metadata; ordinary rows retain controls', async () => {
@@ -192,6 +213,202 @@ test('a hidden row leaves the panel and comes back', async () => {
     assert.equal(shown('other'), true);
     panel.setRowHidden('recent-imagery', false);
     assert.equal(shown('recent-imagery'), true);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('the age clock re-words only rows that show an age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const layers = [
+    {
+      id: 'traffic',
+      stats: { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 },
+    },
+    { id: 'other', stats: { count: 4, lastUpdate: Date.now() } },
+  ].map((layer) => ({
+    ...layer,
+    name: layer.id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows], ['traffic']);
+    // The row stops showing an age once its feed is live again.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint({ only: new Set(['traffic']) });
+    assert.deepEqual([...panel._agedRows], []);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('playing the world clock re-words a row whose age counts to it, only when its count changes', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  const tick = (ms) => {
+    worldTime += ms;
+    layers[0].stats = { ...layers[0].stats, atMs: worldTime };
+    for (const listener of [...listeners]) listener();
+  };
+  const layers = [
+    {
+      id: 'traffic',
+      name: 'traffic',
+      icon: '*',
+      source: 'Source',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: { stale: true, count: 4, lastUpdate: T - 3 * 60_000, atMs: T },
+    },
+  ];
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('traffic').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    assert.equal(listeners.size, 1);
+    // Within the same minute: nothing is re-worded.
+    tick(30_000);
+    assert.equal(panel._hasPending(), false);
+    // Two minutes of playback: the row reads its new age.
+    tick(90_000);
+    tick(30_000);
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+    // Live again: the clock is no longer followed.
+    layers[0].stats = { count: 4, lastUpdate: Date.now() };
+    panel._paint();
+    assert.equal(listeners.size, 0);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('a row shown again after the scene moved while it was filtered out reads its new age', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const T = Date.UTC(2026, 5, 1, 12);
+  let worldTime = T;
+  const listeners = new Set();
+  const clock = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    timeFor: () => () => worldTime,
+  };
+  // Each layer's stats are told at the scene time, as a layer's getStats is.
+  const layers = ['flights', 'wind'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: true,
+    showInTogglePanel: true,
+    get stats() {
+      return {
+        stale: true,
+        count: 4,
+        lastUpdate: T - 3 * 60_000,
+        atMs: worldTime,
+      };
+    },
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    worldClock: clock,
+  });
+  const chip = () => panel._rowViews.get('flights').toggle.text;
+  try {
+    panel.mount(container);
+    assert.equal(chip(), '3M AGO');
+    // Filter to Wind, move the scene two minutes with playback paused (no
+    // clock notification), then clear the filter.
+    panel.finder.pick(['wind']);
+    panel._onFinderInputs();
+    worldTime += 2 * 60_000;
+    panel.finder.clearAll();
+    panel._onFinderInputs();
+    await Promise.resolve();
+    panel.paintPending();
+    assert.equal(chip(), '5M AGO');
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
+test('only shown rows keep their age current: not one the finder leaves out, nor one that is off', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const stale = { stale: true, count: 4, lastUpdate: Date.now() - 3 * 60_000 };
+  const layers = ['traffic', 'wind', 'off'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: id !== 'off',
+    showInTogglePanel: true,
+    stats: stale,
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: (id) => id !== 'off',
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.deepEqual([...panel._agedRows].sort(), ['traffic', 'wind']);
+    // The finder picks Traffic alone: Wind is left out.
+    panel.finder.pick(['traffic']);
+    panel._onFinderInputs();
+    assert.deepEqual([...panel._agedRows], ['traffic']);
   } finally {
     panel.destroy();
     document.body.replaceChildren();
@@ -388,9 +605,9 @@ test('row text keeps a hyphenated code whole and never starts a line with the se
   assert.equal(text(name), 'Локальный ADS-B');
   assert.deepEqual(kept(name), ['ADS-B']);
 
-  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED');
-  assert.deepEqual(kept(meta), [' ·', ' ·', ' ·']);
+  const meta = rowTextRuns('UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.equal(text(meta), 'UNAVAILABLE · NASA FIRMS · KEY REQUIRED');
+  assert.deepEqual(kept(meta), [' ·', ' ·']);
   assert.ok(
     meta.every((run) => !run.text.startsWith('·')),
     'the space before each dot is held to the piece it closes',
@@ -1298,6 +1515,257 @@ test('AUTO chip appears only when owned and on, calls pinLayer on click, and rep
   panel.destroy();
 });
 
+test('an AUTO vessel row keeps its cap hint visible while a refresh is pending', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const style = document.head.appendChild(document.createElement('style'));
+  // Production import order (style.css); flatten lines for Happy DOM's parser.
+  style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+    .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+    .join('\n')
+    .replace(/\s+/g, ' ');
+  t.after(() => style.remove());
+  const container = document.body.appendChild(document.createElement('div'));
+  container.id = 'data-toggles';
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 18000,
+    lastUpdate: Date.now(),
+  };
+  const layer = {
+    id: 'ais-live-vessels',
+    name: 'Live Vessels',
+    icon: '⛴',
+    source: 'S',
+    enabled: true,
+    showInTogglePanel: true,
+    stats,
+  };
+  const panel = new LayerPanel({
+    getLayers: () => [layer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => true,
+    pinLayer() {},
+  });
+  t.after(() => panel.destroy());
+  panel.mount(container);
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+  await frame();
+  layer.stats = { ...stats, loading: true };
+  panel.invalidate(layer.id);
+  await frame();
+  const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+  assert.ok(row.querySelector('.data-auto-chip'));
+  assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+  const count = row.querySelector('.data-count');
+  assert.equal(count.textContent, '12K of 18K');
+  assert.notEqual(getComputedStyle(count).display, 'none');
+  assert.ok(count.classList.contains('data-count-cap'));
+  // It takes its own line under the name, clear of the AUTO and LOADING chips.
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(count).order, '1');
+  // An ordinary AUTO count still gives way to the loading badge.
+  layer.stats = { count: 12000, loading: true, lastUpdate: Date.now() };
+  panel.invalidate(layer.id);
+  await frame();
+  const plain = row.querySelector('.data-count');
+  assert.equal(plain.textContent, '12.0K');
+  assert.equal(getComputedStyle(plain).display, 'none');
+});
+
+test('a manual vessel row puts its cap hint on its own line in English, including while refreshing', async (t) => {
+  const { readFileSync } = await import('node:fs');
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const style = document.head.appendChild(document.createElement('style'));
+  // Production import order (style.css); flatten lines for Happy DOM's parser.
+  style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+    .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+    .join('\n')
+    .replace(/\s+/g, ' ');
+  t.after(() => style.remove());
+  const container = document.body.appendChild(document.createElement('div'));
+  container.id = 'data-toggles';
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 18000,
+    lastUpdate: Date.now(),
+  };
+  const layer = {
+    id: 'ais-live-vessels',
+    name: 'Live Vessels',
+    icon: '⛴',
+    source: 'S',
+    enabled: true,
+    showInTogglePanel: true,
+    stats,
+  };
+  const panel = new LayerPanel({
+    getLayers: () => [layer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => false,
+    pinLayer() {},
+  });
+  t.after(() => panel.destroy());
+  panel.mount(container);
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+  await frame();
+  const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+  assert.equal(row.querySelector('.data-auto-chip'), null);
+  const count = row.querySelector('.data-count');
+  assert.equal(count.textContent, '12K of 18K');
+  assert.ok(count.classList.contains('data-count-cap'));
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(count).order, '1');
+  assert.notEqual(getComputedStyle(count).display, 'none');
+  assert.equal(getComputedStyle(count).textAlign, 'start');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-btn')).flexShrink,
+    '0',
+  );
+
+  layer.stats = { ...stats, loading: true };
+  panel.invalidate(layer.id);
+  await frame();
+  assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+  const refreshing = row.querySelector('.data-count');
+  assert.equal(refreshing.textContent, '12K of 18K');
+  assert.notEqual(getComputedStyle(refreshing).display, 'none');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-right')).display,
+    'contents',
+  );
+  assert.equal(getComputedStyle(refreshing).order, '1');
+  assert.equal(
+    getComputedStyle(row.querySelector('.data-toggle-btn')).flexShrink,
+    '0',
+  );
+
+  layer.stats = { count: 12000, loading: false, lastUpdate: Date.now() };
+  panel.invalidate(layer.id);
+  await frame();
+  const plain = row.querySelector('.data-count');
+  assert.equal(plain.textContent, '12.0K');
+  assert.equal(plain.classList.contains('data-count-cap'), false);
+
+  // Fresh mount verifies :has(.data-count-cap) without Happy DOM's in-place class cache.
+  panel.destroy();
+  container.replaceChildren();
+  const plainLayer = { ...layer };
+  const plainPanel = new LayerPanel({
+    getLayers: () => [plainLayer],
+    isEnabled: () => true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: () => false,
+    pinLayer() {},
+  });
+  t.after(() => plainPanel.destroy());
+  plainPanel.mount(container);
+  await frame();
+  const plainRow = container.querySelector(
+    '[data-layer-id="ais-live-vessels"]',
+  );
+  assert.equal(
+    getComputedStyle(plainRow.querySelector('.data-toggle-right')).display,
+    'flex',
+  );
+});
+
+for (const locale of ['ar', 'he']) {
+  test(`an AUTO vessel row aligns its cap hint under the name in ${locale} while refreshing`, async (t) => {
+    const { readFileSync } = await import('node:fs');
+    const { setLocale } = await import('../i18n/index.js');
+    const { LayerPanel } = await import('./layerPanel.js');
+    const prevLang = document.documentElement.lang;
+    const prevDir = document.documentElement.dir;
+    t.after(() => {
+      setLocale('en');
+      document.documentElement.lang = prevLang;
+      document.documentElement.dir = prevDir;
+    });
+    setLocale(locale);
+    document.documentElement.lang = locale;
+    document.documentElement.dir = 'rtl';
+    document.body.replaceChildren();
+    const style = document.head.appendChild(document.createElement('style'));
+    // Production import order (style.css); flatten lines for Happy DOM's parser.
+    style.textContent = ['layers.css', 'radio.css', 'rtl.css']
+      .map((name) => readFileSync(new URL(`./styles/${name}`, import.meta.url)))
+      .join('\n')
+      .replace(/\s+/g, ' ');
+    t.after(() => style.remove());
+    const container = document.body.appendChild(document.createElement('div'));
+    container.id = 'data-toggles';
+    const layer = {
+      id: 'ais-live-vessels',
+      name: 'Live Vessels',
+      icon: '⛴',
+      source: 'S',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: {
+        count: 12000,
+        capped: true,
+        totalCount: 18000,
+        loading: true,
+        lastUpdate: Date.now(),
+      },
+    };
+    const panel = new LayerPanel({
+      getLayers: () => [layer],
+      isEnabled: () => true,
+      setEnabled() {},
+      setLayerParams() {},
+      hasRowControls: () => false,
+      getRowControls: () => null,
+      isAutoLayer: () => true,
+      pinLayer() {},
+    });
+    t.after(() => panel.destroy());
+    panel.mount(container);
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+    const row = container.querySelector('[data-layer-id="ais-live-vessels"]');
+    assert.ok(row.classList.contains('data-toggle-row--count-line'));
+    assert.ok(row.querySelector('.data-auto-chip'));
+    assert.ok(row.querySelector('.data-toggle-btn.feed-loading'));
+    const count = row.querySelector('.data-count');
+    assert.ok(count.classList.contains('data-count-cap'));
+    const computed = getComputedStyle(count);
+    assert.notEqual(computed.display, 'none');
+    assert.equal(computed.textAlign, 'start');
+    assert.equal(computed.paddingLeft, '0px');
+    assert.equal(computed.paddingInlineStart, '26px');
+  });
+}
+
 test('the official cyclone advisory is an external link in Data Layers', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const container = document.body.appendChild(document.createElement('div'));
@@ -1578,3 +2046,89 @@ test('a weather setting names its chips as a group', async () => {
     container.remove();
   }
 });
+
+test('a capped row compares only against its own total when enabled', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const capped = { count: 12000, capped: true, totalCountWorldwide: true };
+  // Without its own total, a cut row keeps its plain count.
+  assert.equal(presentLayerCount(capped).text, '12.0K');
+  assert.equal(presentLayerCount(capped).cap, false);
+  const stats = { ...capped, totalCount: 215047 };
+  assert.equal(presentLayerCount(stats).text, '12K of 215K');
+  assert.equal(presentLayerCount(stats).cap, true);
+  assert.equal(
+    presentLayerCount({ ...stats, atMs: 0, appliedAtMs: 0 }).text,
+    '12K of 215K',
+  );
+  assert.equal(presentLayerCount({ ...stats, appliedAtMs: 1 }).text, '12.0K');
+  assert.equal(
+    presentLayerCount({ ...stats, cappedShownCount: 9000 }).text,
+    '9K of 215K',
+  );
+  assert.equal(presentLayerCount(stats, { enabled: false }).text, '12.0K');
+  assert.equal(presentLayerCount({ ...stats, capped: false }).text, '12.0K');
+  assert.equal(
+    presentLayerCount({ ...capped, totalCount: 12000 }).text,
+    '12.0K',
+  );
+  assert.equal(
+    presentLayerCount({ ...stats, countLabel: '12 nearby' }).text,
+    '12 nearby',
+  );
+});
+
+test('a capped row uses exact counts when both compact numbers match', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const stats = { count: 12000, capped: true, totalCount: 12010 };
+  assert.equal(presentLayerCount(stats).text, '12,000 of 12,010');
+});
+
+test('a capped row keeps its hint during refresh until an error', async () => {
+  const { presentLayerCount } = await import('./layerPanel.js');
+  const stats = { count: 12000, capped: true, totalCount: 215047 };
+  const loading = { ...stats, loading: true };
+  assert.equal(presentLayerCount(loading).text, '12K of 215K');
+  assert.equal(presentLayerCount({ ...loading, count: 0 }).text, '—');
+  assert.equal(
+    presentLayerCount({ ...stats, cappedShownCount: 0 }).text,
+    '0 of 215K',
+  );
+  const filtered = { ...loading, count: 0, cappedShownCount: 0 };
+  assert.equal(
+    presentLayerCount({ ...filtered, acceptedRowCount: 12000 }).text,
+    '0 of 215K',
+  );
+  assert.equal(presentLayerCount({ ...stats, error: 'timeout' }).text, '12.0K');
+});
+
+test('capped counts use compact millions across the rounding boundary', async () => {
+  const { shortCount } = await import('./layerRowState.js');
+  assert.equal(shortCount(999950), '1M');
+  assert.equal(shortCount(1500000), '1.5M');
+});
+
+for (const locale of ['de', 'ja', 'ru']) {
+  test(`a capped row uses compact numbers in ${locale}`, async (t) => {
+    const { presentLayerCount } = await import('./layerPanel.js');
+    const { setLocale, t: translate } = await import('../i18n/index.js');
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const compact = new Intl.NumberFormat(locale, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    });
+    const row = presentLayerCount({
+      count: 12000,
+      capped: true,
+      totalCount: 215047,
+    });
+    assert.equal(row.countLine, true);
+    assert.equal(
+      row.text,
+      translate('{shown} of {total}', {
+        shown: compact.format(12000),
+        total: compact.format(215047),
+      }),
+    );
+  });
+}

@@ -86,7 +86,7 @@ export function createHttpGeospatialProvider({
       reverseGeocode: 'Google',
       textSearch: 'Google',
       nearby: 'Google',
-      route: 'OpenStreetMap / OSRM',
+      route: 'OpenStreetMap / Valhalla',
     },
     routeProfiles: ['foot', 'car', 'bike'],
     async reverseGeocode(latitude, longitude, options) {

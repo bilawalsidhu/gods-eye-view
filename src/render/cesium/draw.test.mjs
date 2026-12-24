@@ -13,6 +13,8 @@ import {
   unboundDrawPart,
 } from './draw.js';
 import { drawHitOf } from './drawHit.js';
+import { failBuild, failInnerBuild } from './failedBuildFixture.mjs';
+import { setAsideFailedBuilds } from './failedBuilds.js';
 import { MODEL_RETRY_MS } from './drawModels.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { until } from '../../testSupport/until.mjs';
@@ -242,6 +244,255 @@ test('draped lines are ground polylines; a rebuild keeps the old ones until the 
   set.dispose();
   assert.equal(scene.added.length, 0);
 });
+
+test('a failed ground outline leaves a healthy fill visible', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const scene = fakeScene();
+  const draw = createCesiumDraw({ scene, capabilities: new Set(['setDrawn']) });
+  const rectangle = (id, fill) => ({
+    id,
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    height: 'clampGround',
+    ...(fill ? { fill: '#fff' } : {}),
+    outline: '#fff',
+  });
+  function fail(primitive, host) {
+    failInnerBuild(primitive, new Error('outline worker failed'));
+    Object.defineProperty(primitive, 'ready', { value: true });
+    assert.equal(setAsideFailedBuilds({ primitives: host }).length, 1);
+  }
+  const mixed = draw.port.shapes({ id: 'mixed' });
+  let drawn = 0;
+  mixed.on('drawn', () => (drawn += 1));
+  mixed.set([rectangle('fill', true)]);
+  const mixedHost = scene.added[0];
+  const fill = mixedHost.get(1);
+  const outline = mixedHost.get(2);
+  assert.ok(fill instanceof Cesium.GroundPrimitive);
+  assert.ok(outline instanceof Cesium.GroundPolylinePrimitive);
+  Object.defineProperty(fill, 'ready', { value: true });
+  fail(outline, mixedHost);
+  draw.afterRender();
+  assert.equal(fill.show, true);
+  assert.equal(outline.show, false);
+  assert.equal(drawn, 0);
+  mixed.dispose();
+});
+
+test('a moved draped line stays in view during the next ground handoff', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const draw = createCesiumDraw({ scene });
+    const set = draw.port.lines({ id: 'moved-line' });
+    const line = (lon, widthPx = 3) => ({
+      id: 'line',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon, lat: 1 },
+      ],
+      widthPx,
+      mode: 'draped',
+      style: { kind: 'dash', color: '#fff', length: 16 },
+    });
+    set.set([line(1)]);
+    const old = scene.added[0];
+    Object.defineProperty(old.get(1), 'ready', { value: true });
+    draw.afterRender();
+    withTerrainHeights(() => set.upsert([line(2)]));
+    const solo = old.get(old.length - 1);
+    assert.ok(solo instanceof Cesium.GroundPolylinePrimitive);
+    set.set([line(2, 5)]);
+    assert.ok(scene.added.includes(old), 'the moved line stays until the swap');
+    assert.equal(solo.isDestroyed(), false);
+    const next = scene.added.find((host) => host !== old);
+    Object.defineProperty(next.get(1), 'ready', { value: true });
+    draw.afterRender();
+    assert.deepEqual(scene.added, [next]);
+    set.dispose();
+  }));
+
+test('resubmitting unchanged segments retries a failed ground line', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const scene = fakeScene();
+  const draw = createCesiumDraw({ scene });
+  const set = draw.port.lines({ id: 'retry-segments' });
+  const item = {
+    id: 'line',
+    positions: [
+      { lon: 0, lat: 0 },
+      { lon: 1, lat: 1 },
+    ],
+    mode: 'draped',
+    widthPx: 2,
+    style: { kind: 'solid', color: '#fff' },
+    segmentColors: ['#fff'],
+    segmentShow: [true],
+  };
+  set.set([item]);
+  const failedHost = scene.added[0];
+  const ground = failedHost.get(1);
+  failInnerBuild(ground, new Error('ground-line worker failed'));
+  setAsideFailedBuilds({ primitives: failedHost });
+  draw.afterRender();
+  assert.equal(draw.buildFailed(), true);
+  set.upsert([{ ...item, segmentColors: ['#fff'], segmentShow: [true] }]);
+  assert.ok(scene.added.some((host) => host !== failedHost));
+  set.dispose();
+});
+
+test('updating a draped line styles its healthy run after another run fails', (t) =>
+  withImageClasses(() => {
+    t.mock.method(console, 'warn', () => {});
+    const scene = fakeScene();
+    const draw = createCesiumDraw({
+      scene,
+      capabilities: new Set(['lineBreaks']),
+    });
+    const set = draw.port.lines({ id: 'runs' });
+    const line = {
+      id: 'line',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon: 1, lat: 1 },
+        { lon: 2, lat: 2 },
+        { lon: 3, lat: 3 },
+      ],
+      breaks: [2],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'glow', power: 0.25, color: '#fff' },
+      segmentColors: ['#fff', '#fff', '#fff'],
+      segmentShow: [true, true, false],
+    };
+    set.set([line]);
+    const host = scene.added[0];
+    const failed = host.get(1);
+    const healthy = host.get(2);
+    assert.ok(healthy instanceof Cesium.GroundPolylinePrimitive);
+    failInnerBuild(failed, new Error('first run failed'));
+    setAsideFailedBuilds({ primitives: host });
+    Object.defineProperty(healthy, 'ready', { value: true });
+    healthy.getGeometryInstanceAttributes = () => ({
+      show: new Uint8Array([1]),
+    });
+    draw.afterRender();
+    const { uniforms } = healthy.appearance.material;
+    assert.equal(uniforms.color.green, 1);
+    line.segmentColors.fill('#f00');
+    set.upsert([line]);
+    assert.deepEqual(scene.added, [host]);
+    assert.equal(uniforms.color.green, 0, 'the healthy run changes color');
+    assert.equal(failed.show, false);
+    set.dispose();
+  }));
+
+test('a failed ground replacement omits that line and only acknowledges a successful retry', (t) =>
+  withImageClasses(() => {
+    t.mock.method(console, 'warn', () => {});
+    const scene = fakeScene();
+    const draw = createCesiumDraw({
+      scene,
+      capabilities: new Set(['setDrawn']),
+    });
+    const set = draw.port.lines({ id: 'ground-handoff' });
+    const line = (id) => ({
+      id,
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon: 1, lat: 1 },
+      ],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'solid', color: '#fff' },
+    });
+    const drawn = [];
+    set.on('drawn', () => drawn.push('drawn'));
+    set.set([line('before')]);
+    const originalHost = scene.added[0];
+    Object.defineProperty(originalHost.get(1), 'ready', { value: true });
+    draw.afterRender();
+    assert.deepEqual(drawn, ['drawn']);
+
+    set.set([{ ...line('before'), widthPx: 3 }]);
+    const failedHost = scene.added[1];
+    const failed = failedHost.get(1);
+    const buildError = new Error('ground-line worker failed');
+    failInnerBuild(failed, buildError);
+    Object.defineProperty(failed, 'ready', { value: true });
+    assert.deepEqual(setAsideFailedBuilds({ primitives: failedHost }), [
+      buildError,
+    ]);
+    draw.afterRender();
+    assert.deepEqual(
+      drawn,
+      ['drawn'],
+      'a failed replacement is not acknowledged',
+    );
+    assert.ok(
+      !scene.added.includes(originalHost),
+      'only current ready shapes remain',
+    );
+    assert.equal(
+      draw.building(),
+      false,
+      'the failed attempt does not keep the scene busy',
+    );
+    assert.equal(draw.buildFailed(), true, 'visible geometry is missing');
+    assert.equal(failed.show, false);
+
+    set.upsert([{ ...line('before'), widthPx: 3 }]);
+    const replacementHost = scene.added.find((host) => host !== originalHost);
+    assert.notEqual(
+      replacementHost,
+      failedHost,
+      'the next write can retry the build',
+    );
+    Object.defineProperty(replacementHost.get(1), 'ready', { value: true });
+    draw.afterRender();
+    assert.deepEqual(drawn, ['drawn', 'drawn']);
+    assert.deepEqual(scene.added, [replacementHost]);
+
+    const mixed = {
+      ...line('undraped'),
+      mode: '3d',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon: 1, lat: 1 },
+        { lon: 2, lat: 2 },
+        { lon: 3, lat: 3 },
+      ],
+      breaks: [2],
+    };
+    set.set([
+      mixed,
+      line('before'),
+      { ...line('hidden'), show: false, clampTo: 'terrain' },
+    ]);
+    const hiddenHost = scene.added.find((host) => host !== replacementHost);
+    const healthy = hiddenHost.get(1);
+    Object.defineProperty(healthy, 'ready', { value: true });
+    const hidden = hiddenHost.get(2);
+    failInnerBuild(hidden, buildError);
+    Object.defineProperty(hidden, 'ready', { value: true });
+    setAsideFailedBuilds({ primitives: hiddenHost });
+    draw.afterRender();
+    assert.equal(draw.buildFailed(), false, 'no visible item failed');
+    assert.equal(healthy.show, true, 'the healthy replacement draws');
+    assert.equal(hidden.show, false);
+    assert.deepEqual(drawn, ['drawn', 'drawn', 'drawn']);
+    assert.deepEqual(scene.added, [hiddenHost]);
+    const workingId = healthy.geometryInstances[0].id;
+    healthy.getGeometryInstanceAttributes = () => ({
+      show: new Uint8Array([1]),
+    });
+    set.upsert([{ ...line('before'), meta: 'still visible' }]);
+    assert.deepEqual(scene.added, [hiddenHost], 'healthy writes stay in place');
+    assert.equal(workingId.meta, 'still visible');
+    set.dispose();
+  }));
 
 for (const kind of ['lines', 'shapes'])
   test(`${kind}: the last ready ground draws through rebuilds queued before the next is ready`, () => {
@@ -622,6 +873,81 @@ test('a set that never picks keeps its ground fills and draped lines out of pick
       draped = host.get(i);
   assert.equal(draped.allowPicking, false);
   lines.dispose();
+  assert.equal(scene.added.length, 0);
+});
+
+test('a set that never picks keeps its overlay fills and lines out of picks', () => {
+  // Cesium draws a primitive made with `allowPicking: false` in the pick
+  // pass in its own colour: drawn over the surface with no depth test, an
+  // overlay would cover everything under it from picks.
+  const { scene, draw } = drawOver();
+  const primitivesOf = (host) => {
+    const found = [];
+    for (let i = 0; i < host.length; i++) {
+      const kid = host.get(i);
+      if (kid instanceof Cesium.PrimitiveCollection)
+        found.push(...primitivesOf(kid));
+      else if (kid instanceof Cesium.Primitive) found.push(kid);
+    }
+    return found;
+  };
+  const passes = (primitive) => {
+    const seen = [];
+    const update = Cesium.Primitive.prototype.update;
+    Cesium.Primitive.prototype.update = function (frameState) {
+      seen.push(frameState.passes.pick ? 'pick' : 'render');
+    };
+    try {
+      primitive.update({ passes: { pick: true } });
+      primitive.update({ passes: { render: true } });
+    } finally {
+      Cesium.Primitive.prototype.update = update;
+    }
+    return seen;
+  };
+  const cell = {
+    id: 'a',
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    fill: [1, 0, 0, 0.3],
+    height: 'clampGround',
+  };
+  const edge = {
+    id: 'e',
+    positions: [
+      Cesium.Cartesian3.fromDegrees(0, 0),
+      Cesium.Cartesian3.fromDegrees(1, 0),
+    ],
+    widthPx: 2,
+    mode: 'draped',
+    style: { kind: 'solid', color: '#fff' },
+  };
+  for (const pickable of [false, true]) {
+    const fills = draw.shapes({ id: 'cells', clampTo: 'overlay', pickable });
+    fills.set([cell]);
+    const [fill] = primitivesOf(scene.added.at(-1));
+    assert.equal(fill.allowPicking, pickable);
+    assert.deepEqual(
+      passes(fill),
+      pickable ? ['pick', 'render'] : ['render'],
+      `overlay fill, pickable: ${pickable}`,
+    );
+    fills.dispose();
+
+    const lines = draw.lines({ id: 'edges', clampTo: 'overlay', pickable });
+    withImageClasses(() => lines.set([edge]));
+    const drawn = primitivesOf(scene.added.at(-1));
+    assert.ok(drawn.length > 0, 'the edge is drawn over the surface');
+    for (const line of drawn)
+      assert.deepEqual(
+        passes(line),
+        pickable ? ['pick', 'render'] : ['render'],
+        `overlay line, pickable: ${pickable}`,
+      );
+    lines.dispose();
+  }
   assert.equal(scene.added.length, 0);
 });
 
@@ -2842,6 +3168,19 @@ test('the GNSS layer draws its cells as an overlay over the 3D tiles, out of the
   assert.equal(fills.length, 1, 'one overlay primitive for every cell');
   const [fill] = fills;
   assert.equal(fill.allowPicking, false);
+  // Not drawn in the pick pass at all: the aircraft under a cell stay
+  // pickable.
+  const update = Cesium.Primitive.prototype.update;
+  const passes = [];
+  Cesium.Primitive.prototype.update = (frameState) =>
+    passes.push(frameState.passes.pick ? 'pick' : 'render');
+  try {
+    fill.update({ passes: { pick: true } });
+    fill.update({ passes: { render: true } });
+  } finally {
+    Cesium.Primitive.prototype.update = update;
+  }
+  assert.deepEqual(passes, ['render']);
   const { renderState } = fill.appearance;
   assert.equal(renderState.depthTest.enabled, false, 'over the tiles');
   assert.equal(renderState.depthMask, false);
@@ -3064,7 +3403,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
       ],
     ],
   });
-  const records = [record('a', -97), record('b', -98)];
+  // In view of the fake scene's eye (over 0°, 0°): the dot sets are culled
+  // past the horizon.
+  const records = [record('a', 3), record('b', 2)];
   const state = {
     viewer,
     enabled: true,
@@ -3115,12 +3456,9 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   const dotsId = state.sets.dots.id;
   const dots = billboards(dotsId);
   assert.equal(dots.length, 2);
-  assert.ok(dots.every((dot) => dot instanceof Cesium.Billboard));
-  assert.ok(
-    dots.every(
-      (dot) => dot.heightReference === Cesium.HeightReference.CLAMP_TO_GROUND,
-    ),
-  );
+  // On the ground floor, not clamped: points, which read nothing from the
+  // drawn scene.
+  assert.ok(dots.every((dot) => dot instanceof Cesium.PointPrimitive));
   assert.ok(dots.every((dot) => dot.id.meta?.installationId));
   // Selecting a site hides its dot where it is and draws the selected one
   // in its own set: no other dot is drawn again.
@@ -3135,7 +3473,7 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   assert.equal(after.find((dot) => dot.id.id === 'b').show, false);
   assert.equal(after.find((dot) => dot.id.id === 'a').show, true);
   const [selected] = billboards(state.sets.selected.id);
-  assert.ok(selected instanceof Cesium.Billboard);
+  assert.ok(selected instanceof Cesium.PointPrimitive);
   assert.equal(selected.id.id, 'b');
   assert.equal(selected.id.meta, dots.find((dot) => dot.id.id === 'b').id.meta);
   rendering.detach();
@@ -3822,29 +4160,37 @@ test('a settling line set rebuilt or gone while its batch builds, or after the v
     set.dispose();
   }));
 
+// A line set whose static batch is still building.
+function failingStaticBatch(t) {
+  timeFrames(t);
+  const scene = fakeScene();
+  const reported = [];
+  const part = createCesiumDraw({
+    scene,
+    report: (error) => reported.push(error),
+  });
+  const afterFrame = () => {
+    frameClock.ms += FRAME_MS;
+    part.afterRender();
+  };
+  const set = part.port.lines({ id: 'failing' });
+  set.set([settleStem('a', 100)]);
+  for (let i = 0; i < SETTLE_FRAMES; i++) afterFrame();
+  const host = scene.added[0];
+  const batch = host.get(1);
+  assert.ok(batch, 'building');
+  return { reported, afterFrame, set, host, batch };
+}
+
 test('a static batch that fails to build is reported once, and its lines stay in the collection', (t) =>
   withImageClasses(() => {
-    timeFrames(t);
-    const scene = fakeScene();
-    const reported = [];
-    const part = createCesiumDraw({
-      scene,
-      report: (error) => reported.push(error),
-    });
-    const afterFrame = () => {
-      frameClock.ms += FRAME_MS;
-      part.afterRender();
-    };
-    const set = part.port.lines({ id: 'failing' });
-    set.set([settleStem('a', 100)]);
-    for (let i = 0; i < SETTLE_FRAMES; i++) afterFrame();
-    const host = scene.added[0];
-    const batch = host.get(1);
-    assert.ok(batch, 'building');
-    // Its build throws, as a primitive whose workers failed does: the
-    // batch keeps the error rather than throw it every frame.
+    const { reported, afterFrame, set, host, batch } = failingStaticBatch(t);
+    const buildError = new Error('line worker failed');
+    failBuild(batch, buildError);
+    assert.deepEqual(setAsideFailedBuilds({ primitives: host }), []);
+    // StaticLines handles the error before the normal batch swap.
     batch.update({ passes: { render: true }, mode: Cesium.SceneMode.SCENE3D });
-    assert.ok(batch.failed, 'kept');
+    assert.equal(batch.failed, buildError);
     afterFrame();
     assert.deepEqual(reported, [batch.failed]);
     assert.equal(host.length, 1, 'the build is gone');
@@ -3852,6 +4198,26 @@ test('a static batch that fails to build is reported once, and its lines stay in
     for (let i = 0; i < SETTLE_FRAMES * 2; i++) afterFrame();
     assert.equal(host.length, 1, 'it settles no more');
     assert.equal(reported.length, 1);
+    set.dispose();
+  }));
+
+test('a static batch that fails while its set is hidden is dropped once, and its lines show again', (t) =>
+  withImageClasses(() => {
+    const { reported, afterFrame, set, host, batch } = failingStaticBatch(t);
+    const buildError = new Error('line worker failed');
+    set.show = false;
+    assert.equal(host.show, false);
+    failBuild(batch, buildError);
+    afterFrame();
+    assert.deepEqual(reported, [buildError]);
+    assert.equal(host.length, 1, 'the build is gone');
+    for (let i = 0; i < SETTLE_FRAMES * 2; i++) afterFrame();
+    assert.equal(reported.length, 1);
+    set.show = true;
+    const lines = host.get(0);
+    assert.equal(lines.length, 1);
+    assert.equal(lines.get(0).id.id, 'a');
+    assert.ok(host.show && lines.show && lines.get(0).show);
     set.dispose();
   }));
 
@@ -5570,6 +5936,254 @@ test('a line with a depth-fail colour draws it behind the surface, and moves in 
     assert.equal(scene.added.length, 0);
   }));
 
+/**
+ * `primitive` loaded as Cesium loads one (`Primitive` `loadSynchronous`,
+ * `createVertexArray` and `_updateBoundingVolumes`): its vertices made
+ * from its own geometry by Cesium's pipeline, held in stand-in buffers
+ * that keep what is written to them.
+ */
+function loadAsCesium(primitive, scene) {
+  const instance = primitive.geometryInstances;
+  const projection = scene.frameState.mapProjection;
+  const combined = Cesium.PrimitivePipeline.combineGeometry({
+    instances: [
+      new Cesium.GeometryInstance({
+        geometry: Cesium.PolylineGeometry.createGeometry(instance.geometry),
+        id: instance.id,
+      }),
+    ],
+    ellipsoid: projection.ellipsoid,
+    projection,
+    elementIndexUintSupported: scene.context.elementIndexUint,
+    scene3DOnly: scene.frameState.scene3DOnly,
+    vertexCacheOptimize: primitive.vertexCacheOptimize,
+    compressVertices: primitive.compressVertices,
+    modelMatrix: primitive.modelMatrix,
+    createPickOffsets: false,
+  });
+  const buffer = (values) => ({
+    sizeInBytes: values.byteLength,
+    bytes: new Uint8Array(
+      values.buffer,
+      values.byteOffset,
+      values.byteLength,
+    ).slice(),
+    copyFromArrayView(view, offset) {
+      assert.equal(offset, 0);
+      assert.equal(view.byteLength, this.sizeInBytes);
+      this.bytes = new Uint8Array(
+        view.buffer,
+        view.byteOffset,
+        view.byteLength,
+      ).slice();
+    },
+  });
+  primitive._attributeLocations = combined.attributeLocations;
+  primitive._va = combined.geometries.map((geometry) => {
+    const attributes = Object.entries(geometry.attributes)
+      .filter(([, attribute]) => attribute?.values)
+      .map(([name, attribute]) => ({
+        name,
+        index: combined.attributeLocations[name],
+        vertexBuffer: buffer(attribute.values),
+      }));
+    return {
+      numberOfAttributes: attributes.length,
+      getAttribute: (k) => attributes[k],
+      indexBuffer: geometry.indices ? buffer(geometry.indices) : undefined,
+      destroy() {},
+    };
+  });
+  for (const geometry of combined.geometries) {
+    const sphere = Cesium.BoundingSphere.clone(geometry.boundingSphere);
+    primitive._boundingSpheres.push(sphere);
+    primitive._boundingSphereWC.push(
+      Cesium.BoundingSphere.transform(sphere, primitive.modelMatrix),
+    );
+    if (scene.frameState.scene3DOnly) continue;
+    const cv = geometry.boundingSphereCV;
+    const { x, y, z } = cv.center;
+    cv.center = new Cesium.Cartesian3(z, x, y);
+    primitive._boundingSphereCV.push(Cesium.BoundingSphere.clone(cv));
+    primitive._boundingSphere2D.push(Cesium.BoundingSphere.clone(cv));
+    primitive._boundingSphereMorph.push(
+      Cesium.BoundingSphere.union(primitive._boundingSphereWC.at(-1), cv),
+    );
+  }
+  primitive._ready = true;
+}
+
+/** What a loaded primitive draws: its buffers' bytes and its bounds. */
+function drawnBy(primitive) {
+  return {
+    buffers: primitive._va.map((va) => ({
+      attributes: Array.from({ length: va.numberOfAttributes }, (_, k) => [
+        va.getAttribute(k).name,
+        va.getAttribute(k).vertexBuffer.bytes,
+      ]),
+      indices: va.indexBuffer?.bytes,
+    })),
+    spheres: [
+      primitive._boundingSphereWC,
+      primitive._boundingSphereCV,
+      primitive._boundingSphere2D,
+      primitive._boundingSphereMorph,
+    ].map((list) =>
+      list.map((s) => [s.center.x, s.center.y, s.center.z, s.radius]),
+    ),
+  };
+}
+
+test('a drawn depth-fail line that moves is moved in place, drawing as one built anew there', () =>
+  withImageClasses(() => {
+    const head = (height, extra = {}) => ({
+      id: 'gev-trail:head',
+      positions: [
+        Cesium.Cartesian3.fromDegrees(-73.78, 40.64, 100),
+        Cesium.Cartesian3.fromDegrees(-73.77, 40.65, height),
+      ],
+      widthPx: 3,
+      mode: '3d',
+      style: { kind: 'solid', color: [1, 0, 1, 0.9] },
+      depthFail: { kind: 'solid', color: [1, 0, 1, 0.45] },
+      meta: height,
+      ...extra,
+    });
+    const over = () => {
+      const { scene, draw } = drawOver();
+      scene.context = { elementIndexUint: true };
+      scene.frameState = {
+        mapProjection: new Cesium.GeographicProjection(),
+        scene3DOnly: false,
+      };
+      return { scene, set: draw.lines({ id: 'head' }) };
+    };
+    const { scene, set } = over();
+    set.set([head(200)]);
+    // The set's collection of lines with a primitive each.
+    const deepOf = (host) => {
+      for (let i = 0; i < host.length; i++)
+        if (host.get(i) instanceof Cesium.PrimitiveCollection)
+          return host.get(i);
+      return null;
+    };
+    const deep = () => deepOf(scene.added[0]);
+    const first = deep().get(0);
+    loadAsCesium(first, scene);
+    const id = first.geometryInstances?.id;
+    const before = drawnBy(first);
+
+    set.upsert([head(300)]);
+    assert.equal(deep().length, 1);
+    assert.ok(deep().get(0) === first, 'the same primitive');
+    assert.equal(id.meta, 300, 'with its new meta');
+    // Built anew there, and loaded as Cesium loads it, it draws the same.
+    const fresh = over();
+    fresh.set.set([head(300)]);
+    const built = deepOf(fresh.scene.added[0]).get(0);
+    loadAsCesium(built, fresh.scene);
+    assert.deepEqual(drawnBy(first), drawnBy(built));
+    assert.notDeepEqual(drawnBy(first), before, 'it moved');
+
+    // Making no line (its contact at its last point): hidden in place, and
+    // moved and shown once it makes one again, drawing as one built anew.
+    set.upsert([
+      head(300, {
+        positions: [head(300).positions[1], head(300).positions[1]],
+      }),
+    ]);
+    assert.equal(deep().length, 1);
+    assert.ok(deep().get(0) === first, 'hidden in place');
+    assert.equal(first.show, false);
+    set.upsert([head(300)]);
+    assert.ok(deep().get(0) === first, 'shown again in place');
+    assert.equal(first.show, true);
+    assert.deepEqual(drawnBy(first), drawnBy(built));
+    // Hidden as it moves: still in place.
+    set.upsert([head(350, { show: false })]);
+    assert.ok(deep().get(0) === first, 'still in place');
+    assert.equal(first.show, false);
+    set.upsert([head(360)]);
+    assert.equal(first.show, true);
+
+    // More vertices than its buffers hold: built anew.
+    set.upsert([
+      head(400, {
+        positions: [
+          Cesium.Cartesian3.fromDegrees(-73.79, 40.63, 50),
+          ...head(400).positions,
+        ],
+      }),
+    ]);
+    const rebuilt = deep().get(0);
+    assert.ok(rebuilt !== first, 'built anew');
+    // Not drawn yet: built anew.
+    set.upsert([head(410)]);
+    assert.ok(deep().get(0) !== rebuilt, 'built anew');
+    set.dispose();
+  }));
+
+test('only the last drawn solid or dashed depth-fail line moves in place, keeping draw order', () =>
+  withImageClasses(() => {
+    const line = (id, height, extra = {}) => ({
+      id,
+      positions: [
+        Cesium.Cartesian3.fromDegrees(-73.78, 40.64, 100),
+        Cesium.Cartesian3.fromDegrees(-73.77, 40.65, height),
+      ],
+      widthPx: 3,
+      mode: '3d',
+      style: { kind: 'dash', color: [1, 0, 1, 0.9], length: 16 },
+      depthFail: { kind: 'solid', color: [1, 0, 1, 0.45] },
+      ...extra,
+    });
+    const { scene, draw } = drawOver();
+    scene.context = { elementIndexUint: true };
+    scene.frameState = {
+      mapProjection: new Cesium.GeographicProjection(),
+      scene3DOnly: true,
+    };
+    const set = draw.lines({ id: 'pair' });
+    set.set([line('a', 200), line('b', 300)]);
+    // The set's collection of lines with a primitive each (a new look
+    // builds the set anew).
+    let deep = null;
+    const find = () => {
+      const host = scene.added[0];
+      for (let i = 0; i < host.length; i++)
+        if (host.get(i) instanceof Cesium.PrimitiveCollection)
+          deep = host.get(i);
+    };
+    find();
+    const [a, b] = [deep.get(0), deep.get(1)];
+    loadAsCesium(a, scene);
+    loadAsCesium(b, scene);
+    // Not the last: built anew, and added last, as before.
+    set.upsert([line('a', 250)]);
+    assert.ok(deep.get(1) !== a, 'built anew: deep.get(1)');
+    assert.ok(deep.get(0) === b, 'kept: deep.get(0)');
+    const a2 = deep.get(1);
+    loadAsCesium(a2, scene);
+    // The last, drawn: moved in place, the order kept.
+    set.upsert([line('a', 260)]);
+    assert.ok(deep.get(1) === a2, 'kept: deep.get(1)');
+    assert.ok(deep.get(0) === b, 'kept: deep.get(0)');
+    // A patterned one, last and drawn (an image may not be in its look's
+    // text): built anew.
+    const patterned = (height) =>
+      line('a', height, {
+        style: { kind: 'pattern', image: 'a.png', repeat: 2 },
+      });
+    set.set([patterned(270)]);
+    find();
+    const p = deep.get(0);
+    assert.equal(deep.length, 1);
+    loadAsCesium(p, scene);
+    set.upsert([patterned(280)]);
+    assert.ok(deep.get(0) !== p, 'built anew: the patterned one');
+    set.dispose();
+  }));
+
 test('a dashed depth-fail style dashes the parts behind the surface, in its colour', () =>
   withImageClasses(() => {
     const { scene, draw } = drawOver();
@@ -5625,6 +6239,36 @@ test('a dashed depth-fail style dashes the parts behind the surface, in its colo
     const solid = scene.added[0].get(1).get(0).depthFailAppearance.material;
     assert.equal(solid.type, 'Color');
     set.dispose();
+  }));
+
+test("flow lines with a clock of their own flow at its time, held between the owner's updates", () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw, frame } = drawOver(scene);
+    let at = 1_000;
+    const set = draw.lines({ id: 'owned-flow', flowClock: () => at });
+    const style = {
+      kind: 'flow',
+      color: [0.2, 0.8, 1, 0.95],
+      repeat: 64,
+      duty: 0.46,
+      speed: 0.5,
+    };
+    const positions = [
+      { lon: 0, lat: 0 },
+      { lon: 1, lat: 1 },
+    ];
+    set.set([{ id: 'route', positions, widthPx: 9, mode: '3d', style }]);
+    const first = scene.added[0].get(0);
+    const material = (first.get ? first.get(0) : first).material;
+    frame();
+    // 1 s at half a cell a second: half a cell, a second into the cell.
+    assert.equal(material.uniforms.time, 1);
+    frame();
+    assert.equal(material.uniforms.time, 1, 'the same time: held still');
+    at = 1_500;
+    frame();
+    assert.equal(material.uniforms.time, 1.5);
   }));
 
 test('a draped flow line still drawing while its rebuilds build keeps flowing', () =>
@@ -5716,6 +6360,8 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
           governorRequestRender: noop,
           holdContinuousRender: noop,
           releaseContinuousRender: noop,
+          // The render governor's last update frame: the dashes flow then.
+          updateFrameNow: () => 2_000,
         },
         sprites: {
           spriteDrawOrder: (layerId) => {
@@ -5770,6 +6416,10 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
       [flow.repeat, flow.duty, flow.speed, flow.color.alpha],
       [64, 0.46, 0.55, 0.95],
     );
+    // They flow at the last update frame's time, not the page's clock.
+    scene.preRender.raiseEvent(scene);
+    const cells = 2 * 0.55;
+    assert.equal(flow.time, (cells - Math.floor(cells)) / 0.55);
     // One maneuver dot, at its junction on the ground floor, at the
     // directions' draw order.
     const steps = hostOf(':steps');
@@ -7424,6 +8074,28 @@ test('a set of draped flow lines only asks for the frames they flow on', () =>
     asked = 0;
     frame();
     assert.ok(asked > 0, 'it flows on in the frames that follow');
+    // Zero-speed flow (e.g. prefers-reduced-motion) must not spin frames.
+    set.upsert([
+      {
+        id: 'route',
+        positions: [
+          { lon: 0, lat: 0 },
+          { lon: 1, lat: 1 },
+        ],
+        widthPx: 9,
+        mode: 'draped',
+        style: {
+          kind: 'flow',
+          color: '#39d0ff',
+          repeat: 8,
+          duty: 0.5,
+          speed: 0,
+        },
+      },
+    ]);
+    asked = 0;
+    frame();
+    assert.equal(asked, 0, 'zero-speed flow stops requesting frames');
     set.dispose();
   }));
 
@@ -8538,6 +9210,81 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
     }
   }));
 
+test('a video quad set disposed after its scene was destroyed stops its timer, frame callback and listeners', (t) =>
+  withImageClasses(() => {
+    const realVideo = globalThis.HTMLVideoElement;
+    globalThis.HTMLVideoElement = class extends EventTarget {};
+    t.after(() => {
+      globalThis.HTMLVideoElement = realVideo;
+    });
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    // The quads' safety-net timers, while they run.
+    const running = new Set();
+    const setInterval = globalThis.setInterval;
+    const clearInterval = globalThis.clearInterval;
+    t.mock.method(globalThis, 'setInterval', (callback, ms) => {
+      const id = setInterval(callback, ms);
+      if (callback.name === 'safetyNetTick') running.add(id);
+      return id;
+    });
+    t.mock.method(globalThis, 'clearInterval', (id) => {
+      running.delete(id);
+      return clearInterval(id);
+    });
+    const scene = fakeScene();
+    scene.requestRender = () => {};
+    const part = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const set = part.port.quads({ id: 'feeds' });
+    const video = Object.assign(new globalThis.HTMLVideoElement(), {
+      readyState: 4,
+      paused: false,
+      ended: false,
+      videoWidth: 640,
+      videoHeight: 360,
+      callbacks: new Set(),
+      listeners: 0,
+    });
+    video.requestVideoFrameCallback = (callback) => {
+      video.callbacks.add(callback);
+      return callback;
+    };
+    video.cancelVideoFrameCallback = (id) => video.callbacks.delete(id);
+    const add = video.addEventListener.bind(video);
+    const remove = video.removeEventListener.bind(video);
+    video.addEventListener = (name, listener) => {
+      video.listeners += 1;
+      add(name, listener);
+    };
+    video.removeEventListener = (name, listener) => {
+      video.listeners -= 1;
+      remove(name, listener);
+    };
+    set.set([
+      {
+        id: 'v',
+        center: { x: 6378137, y: 0, z: 0 },
+        orientation: { x: 0, y: 0, z: 0, w: 1 },
+        size: [16, 9],
+        source: { video },
+        alpha: 0.95,
+      },
+    ]);
+    part.beforeRender();
+    part.afterRender();
+    assert.equal(running.size, 1, 'a playing video is followed');
+    assert.equal(video.callbacks.size, 1);
+    assert.ok(video.listeners > 0);
+    // The scene goes first; the layer disposes its set after.
+    scene.destroyed = true;
+    set.dispose();
+    assert.equal(running.size, 0, 'no timer left');
+    assert.equal(video.callbacks.size, 0, 'no frame callback left');
+    assert.equal(video.listeners, 0, 'no listener left');
+  }));
+
 test('a quad given another canvas asks for the frames that bind it, then none', () =>
   withImageClasses(() => {
     const scene = fakeScene();
@@ -9002,6 +9749,61 @@ const firstGround = (host) => {
     if (host.get(i) instanceof Cesium.GroundPrimitive) return host.get(i);
   return null;
 };
+
+test('a moved clamped fill keeps drawing when its failed batch is rebuilt', (t) =>
+  withTerrainHeights(() => {
+    t.mock.method(console, 'warn', () => {});
+    timeFrames(t);
+    const { scene, draw, frame } = drawOver();
+    const set = draw.shapes({ id: 'moving-ground-box' });
+    set.set([groundBox('box', 1)]);
+    const host = scene.added[0];
+    const batch = firstGround(host);
+    set.upsert([groundBox('box', 1.5)]);
+    const solo = host.get(host.length - 1);
+    assert.ok(solo instanceof Cesium.GroundPrimitive && solo !== batch);
+    failInnerBuild(batch, new Error('ground-fill worker failed'));
+    setAsideFailedBuilds({ primitives: host });
+    Object.defineProperty(solo, 'ready', { value: true });
+    const attributes = {
+      show: solo.geometryInstances[0].attributes.show.value.slice(),
+    };
+    solo.getGeometryInstanceAttributes = () => attributes;
+    frame();
+    for (let i = 0; i < SETTLE_FRAMES + 2; i++) frame();
+    const replacement = scene.added.find((next) => next !== host);
+    assert.ok(replacement, 'the replacement builds');
+    assert.ok(
+      scene.added.includes(host) && host.contains(solo),
+      'the retiring host still holds the moved fill',
+    );
+    assert.ok(
+      host.show && solo.show && attributes.show[0] === 1,
+      'the moved fill stays visible while the replacement builds',
+    );
+
+    groundsReadyById(replacement);
+    frame();
+    assert.deepEqual(scene.added, [replacement], 'the retiring host leaves');
+    const ground = firstGround(replacement);
+    const [fill] = ground.geometryInstances;
+    assert.equal(fill.id.id, 'box');
+    assert.ok(
+      replacement.show &&
+        ground.show &&
+        ground.getGeometryInstanceAttributes(fill.id).show[0] === 1,
+      'the replacement fill is visible',
+    );
+    assert.ok(
+      Cesium.Rectangle.equalsEpsilon(
+        fill.geometry._rectangle,
+        Cesium.Rectangle.fromDegrees(0, 0, 1.5, 1),
+        1e-12,
+      ),
+      'the replacement keeps the moved position',
+    );
+    set.dispose();
+  }));
 
 test('moved clamped fills go back into a rebuilt batch once they have been still for a while', (t) =>
   withTerrainHeights(() => {
@@ -10536,3 +11338,48 @@ test('beforeRender skips billboard dissolve scans for static icon sets and retir
   dissolveSet.dispose();
   staticSet.dispose();
 });
+
+test('hidden lines of no length are kept out of the collection, and settle once they have length and show', (t) =>
+  withImageClasses(() => {
+    timeFrames(t);
+    const s = settlingSet();
+    const { set } = s;
+    const flush = (id) =>
+      settleStem(id, 0, {
+        show: false,
+        positions: [
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+          Cesium.Cartesian3.fromDegrees(0, 0, 0),
+        ],
+      });
+    set.set([flush('a'), flush('b'), settleStem('c', 300, { show: false })]);
+    const polylines = s.polylines();
+    assert.equal(polylines.length, 1, 'only the hidden line with length');
+    // Flat positions of no length too.
+    set.upsert([
+      { ...flush('b'), positions: new Float64Array([1, 2, 3, 1, 2, 3]) },
+    ]);
+    assert.equal(polylines.length, 1);
+    // A stem that rises and shows is drawn, then settles with the others.
+    set.upsert([settleStem('a', 100)]);
+    assert.equal(polylines.length, 2, 'drawn at once');
+    s.settle();
+    const [batch] = s.batches();
+    assert.deepEqual(
+      batch.geometryInstances.map((one) => one.id.id),
+      ['a', 'c'],
+      'the lines with length settle; the flush one stays parked',
+    );
+    // Flush and hidden while that batch builds: parked, and the batch,
+    // which would draw it as it was, is dropped.
+    set.upsert([flush('c')]);
+    assert.equal(polylines.length, 1, 'parked');
+    assert.equal(s.batches().length, 0, 'the building batch is dropped');
+    // The others settle again without it.
+    s.settle();
+    assert.deepEqual(
+      s.batches()[0].geometryInstances.map((one) => one.id.id),
+      ['a'],
+    );
+    set.dispose();
+  }));

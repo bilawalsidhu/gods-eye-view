@@ -444,6 +444,30 @@ test('a stale or degraded radio directory is reported', async () => {
   assert.equal(result.data.degraded, true);
 });
 
+test('a camera list that cannot be read says so, not a generic error', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      cctv: {
+        getCatalog: async () => {
+          throw new Error('HTTP 502');
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    catalog.call('find_cctv_cameras', {
+      area: { lat: 51.51, lon: -0.12, radius_km: 5 },
+    }),
+    {
+      name: 'ToolError',
+      code: 'unavailable',
+      message:
+        'The list of public cameras could not be read. Try again in a moment.',
+    },
+  );
+});
+
 test('cameras from a trimmed catalog pack are reported as partial', async () => {
   const catalog = composeCatalog({
     tools: coreTools,

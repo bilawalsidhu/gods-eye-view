@@ -3,16 +3,28 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, nextTick } from 'vue';
+import { createApp, h, nextTick, shallowRef } from 'vue';
 import { createPinia } from 'pinia';
 import { worldClock } from '../../../time/worldClock.js';
 import WorldTimeline from './WorldTimeline.vue';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
 
-function mount(t) {
+// The wall clock, held there for each test; play's clock moves only when the
+// test moves it.
+const NOW = Date.UTC(2026, 10, 30, 17, 30);
+let monotonicMs = 0;
+/** Move play's clock on by `ms`. */
+const elapse = (ms) => {
+  monotonicMs += ms;
+};
+
+function mount(t, props) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
   document.body.replaceChildren();
   const pinia = createPinia();
-  const app = createApp(WorldTimeline).use(pinia);
+  const app = createApp(WorldTimeline, props).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => {
     app.unmount();
@@ -112,6 +124,104 @@ test('the hidden timeline does not redraw as the world time moves', async (t) =>
   }
   assert.equal(bar(), null);
   assert.equal(renders, 0, 'nothing drawn, nothing redrawn');
+});
+
+/** DOM writes (attribute, text and child-list changes) in the page over `count` clock moves. */
+async function writesOver(count, move) {
+  let writes = 0;
+  const observer = new MutationObserver((records) => {
+    writes += records.length;
+  });
+  observer.observe(document.body, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  for (let i = 1; i <= count; i += 1) {
+    move(i);
+    await nextTick();
+  }
+  writes += observer.takeRecords().length;
+  observer.disconnect();
+  return writes;
+}
+
+test('with its controls off, the bar keeps its place and draws nothing as the clock moves', async (t) => {
+  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
+  const replay = (i) => worldClock.seek(at - 3_600_000 + i * 30_000);
+  const counts = {};
+  for (const controls of [true, false]) {
+    await t.test(`controls ${controls ? 'shown' : 'off'}`, async (each) => {
+      const bar = mount(each, { controls });
+      const release = supportingLayer(each, at);
+      worldClock.seek(at - 3_600_000);
+      await nextTick();
+      assert.ok(bar(), 'the bar shows with a layer that has time to show');
+      assert.ok(
+        document.documentElement.classList.contains('has-world-timeline'),
+      );
+      counts[controls ? 'shown' : 'off'] = await writesOver(100, replay);
+      release();
+      await nextTick();
+      assert.equal(bar(), null, 'and goes with it, controls or not');
+    });
+  }
+  t.diagnostic(
+    `DOM writes per 100 clock moves: controls shown ${counts.shown}, off ${counts.off}`,
+  );
+  assert.ok(counts.shown > 0);
+  assert.equal(counts.off, 0);
+});
+
+test('with its controls off, the view does not render again; on, it shows the time at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
+  document.body.replaceChildren();
+  const controls = shallowRef(false);
+  const pinia = createPinia();
+  const app = createApp({
+    render: () => h(WorldTimeline, { controls: controls.value }),
+  }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    useWorldTimeStore(pinia).$dispose();
+    worldClock.goLive();
+    worldClock.setRate(1);
+  });
+  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
+  supportingLayer(t, at);
+  worldClock.seek(at - 3_600_000);
+  await nextTick();
+  const bar = () => document.getElementById('world-timeline');
+  assert.ok(bar());
+  const view = app._instance.subTree.component;
+  let renders = 0;
+  const run = view.effect.run;
+  view.effect.run = function (...args) {
+    renders += 1;
+    return run.apply(this, args);
+  };
+  for (let i = 1; i <= 100; i += 1) {
+    worldClock.seek(at - 3_600_000 + i * 30_000);
+    await nextTick();
+  }
+  assert.equal(renders, 0, 'nothing drawn again');
+  const end = at - 3_600_000 + 100 * 30_000;
+  assert.notEqual(
+    bar().querySelector('time').getAttribute('datetime'),
+    new Date(end).toISOString(),
+  );
+
+  controls.value = true;
+  await nextTick();
+  assert.equal(
+    bar().querySelector('time').getAttribute('datetime'),
+    new Date(end).toISOString(),
+  );
+  assert.equal(Number(bar().querySelector('input').value), end);
 });
 
 test('the track runs over the time the layers show, to now, and scrubs', async (t) => {
@@ -233,19 +343,19 @@ test('play does nothing at live, and runs in real time from a time in the past',
   await nextTick();
   assert.equal(worldClock.isLive(), true, 'play at live stays live');
   assert.equal(worldClock.isPlaying(), false, 'and plays nothing');
-  assert.ok(Math.abs(worldClock.now() - Date.now()) < 60_000, 'still at now');
+  assert.equal(worldClock.now(), NOW, 'still at now');
 
   // Paused in the past, play runs from there.
   const from = start + 86_400_000;
   worldClock.seek(from);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
   await nextTick();
   assert.deepEqual(stepped, []);
-  const rate = worldClock.getRate();
-  assert.ok(Math.abs(worldClock.now() - from) < rate * 1_000, 'from where it was');
-  assert.equal(rate, 1, 'real time to start with');
+  assert.equal(worldClock.now(), from + 1_000, 'on a second from where it was');
+  assert.equal(worldClock.getRate(), 1, 'real time to start with');
   worldClock.play({ continuous: true });
 
   // Playing on to now goes live.
@@ -276,8 +386,9 @@ test('play holds at the end of a track that reaches past now', async (t) => {
   await nextTick();
   const from = worldClock.now();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= from, 'plays on from where it was');
+  assert.equal(worldClock.now(), from + 1_000, 'plays on from where it was');
   worldClock.play();
   worldClock.seek(end + 60_000);
   await nextTick();
@@ -354,7 +465,9 @@ test('a speed chosen while weather replay steps takes playback over', async (t) 
   assert.equal(worldClock.getState().stepping, false);
   assert.equal(worldClock.isPlaying(), true);
   assert.equal(worldClock.getRate(), 3_600);
-  assert.ok(worldClock.now() - (at - 600_000) < 3_600 * 1_000, 'on from where it was');
+  assert.equal(worldClock.now(), at - 600_000, 'on from where it was');
+  elapse(100);
+  assert.equal(worldClock.now(), at - 600_000 + 3_600 * 100, 'an hour a second');
   worldClock.pause();
 });
 
@@ -375,8 +488,9 @@ test('paused just before the end, play carries on rather than restarting', async
   worldClock.seek(end - 4_000);
   await nextTick();
   bar().querySelector('.world-timeline-play').click();
+  elapse(1_000);
   worldClock.pause();
-  assert.ok(worldClock.now() >= end - 4_000, 'not back to the start');
+  assert.equal(worldClock.now(), end - 3_000, 'on from there, not back to the start');
 });
 
 test('the track zooms around the handle, follows it, and shows it all again', async (t) => {

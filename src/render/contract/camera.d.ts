@@ -237,6 +237,33 @@ export interface CameraControls {
    * crossing a pole never snaps back). Off by default on raw controls.
    */
   northLocked?: boolean;
+  /**
+   * `zoomAnchor`: the selected thing a wheel zoom can head for. A wheel
+   * gesture that starts zooming in with the cursor on the point it answers
+   * zooms toward that point instead of the surface under the cursor, keeping
+   * it on the same pixel, and stops `render/camera/anchoredZoom.js`'s
+   * stand-off short of it (ten seconds of `speedMps`, that part at most
+   * 100 km, never under `minRangeM`), holding there when it starts inside
+   * it. The gesture stays on the thing it started on (`key`) until the wheel
+   * rests, and a camera command ends its moves. Answer null when nothing
+   * selected can be zoomed on. Null (the default) leaves the wheel as it is.
+   */
+  zoomAnchor?: (() => ZoomAnchor | null) | null;
+}
+
+/** What a wheel zoom on the selected thing heads for (`zoomAnchor`). */
+export interface ZoomAnchor {
+  /** Where the thing is drawn, ECEF metres. */
+  position: Ecef;
+  /**
+   * Which thing it is: a gesture that started on one never heads for
+   * another. Without it a changed selection is not told apart.
+   */
+  key?: string;
+  /** The closest the eye should come, metres (the follow minimum). */
+  minRangeM?: number;
+  /** How fast it moves on screen, metres per second (at the playback rate). */
+  speedMps?: number;
 }
 
 export type CameraEvent =
@@ -253,6 +280,12 @@ export interface CameraPort {
    */
   visiblePoints?(points: Ecef[], horizonMarginM: number): boolean | null;
   pose(): CameraPose;
+  /**
+   * The eye's height above the ellipsoid, metres: `pose().height`, read
+   * without making a pose of the caller's own, so a check that runs on
+   * every frame allocates nothing while the camera stands.
+   */
+  eyeHeight?(): number;
   /**
    * Place the eye. A position with a `{direction, up}` orientation is placed
    * exactly as given (`up` made square to `direction`), never rounded
@@ -321,6 +354,18 @@ export interface CameraPort {
    * Read-only, handed again while it holds, as `matrices()` are.
    */
   followFrame?(): Float64Array;
+  /**
+   * `followLift`: how far above the canvas's middle a follow shows its
+   * target, as a share of the canvas's height, 0 (the default, the middle) up
+   * to but not including 0.5; anything else throws a RangeError. It holds for
+   * every follow until it is set again, at once: a caller that wants it to
+   * glide sets it frame by frame. Only the view moves
+   * (`render/camera/followLift.js`): `followOffset` stays the eye the user
+   * orbits and zooms, which looks at the target, and their input acts on that
+   * eye as it does without a lift. `pose` is the eye on screen. A `transitionS`
+   * brings the target to the lifted place rather than to the middle.
+   */
+  followLift?: number;
   readonly controls: CameraControls;
   /**
    * `threshold` (`cameraChangeThreshold`): the fraction of change, as the

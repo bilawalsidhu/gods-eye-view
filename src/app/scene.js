@@ -1,5 +1,7 @@
 import { createApplicationOperations } from './operations.js';
 import { registerDataCredits } from '../data/dataCredits.js';
+import { selectionZoomAnchor } from '../data/selectionZoomAnchor.js';
+import { blockFloorTopM, warmFloorBlock } from '../data/groundFloor.js';
 import { mountCreditsView } from '../ui/creditsView.js';
 import { trackCreditLineHeight } from '../ui/creditLineHeight.js';
 import { MapStackController } from '../mapStackController.js';
@@ -37,7 +39,10 @@ import {
   ringAreaKm2,
   ringPolylines,
 } from '../ui/cockpitOrbitalGeo.js';
-import { registerWorldOverlayPaintLane } from '../overlays/worldOverlay.js';
+import {
+  registerWorldOverlayPaintLane,
+  subscribeAnnotationCalloutRects,
+} from '../overlays/worldOverlay.js';
 
 let defaultLoad = null;
 
@@ -141,6 +146,13 @@ export async function createApplicationScene({
       rendererPlugin.applicationHooks(renderer),
     );
   const hooks = applicationHooksOf(renderer);
+  // The renderer bounds the ground under its camera by the terrain floor.
+  if (typeof hooks.terrainFloor === 'function')
+    defer(
+      hooks.terrainFloor(
+        Object.freeze({ topM: blockFloorTopM, warm: warmFloorBlock }),
+      ),
+    );
   // The renderer follows its container's size (`Renderer.resize`).
   if (typeof ResizeObserver === 'function' && container) {
     const resizes = new ResizeObserver(() => renderer.resize());
@@ -155,6 +167,14 @@ export async function createApplicationScene({
   const { controls } = renderer.camera;
   if (!controls.zoomInputs.includes('ctrlWheel'))
     controls.zoomInputs = [...controls.zoomInputs, 'ctrlWheel'];
+  // A wheel zoom with the cursor on the selected plane, satellite or vessel
+  // heads for it, not for the ground under it.
+  if (renderer.capabilities.has('zoomAnchor')) {
+    controls.zoomAnchor = selectionZoomAnchor;
+    defer(() => {
+      controls.zoomAnchor = null;
+    });
+  }
   // The user's outward zooms stop at a whole-Earth view, which stays framed.
   if (renderer.capabilities.has('keepEarthFramed')) {
     controls.keepEarthFramed = true;
@@ -287,6 +307,7 @@ export async function createApplicationScene({
       labelPoint,
       ringAreaKm2,
       registerWorldOverlayPaintLane,
+      subscribeAnnotationCalloutRects,
     }),
   };
 }

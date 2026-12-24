@@ -68,6 +68,18 @@ export const APPLICATION_LAYER_METADATA = Object.freeze([
  * without InciWeb links, and the layer never asks InciWeb.
  * `contactModels`: the models a Flights contact may bring of its own, by
  * key (`contactModelSpecs` in ../layers/flights/modelSpec.js), or null.
+ * `layerFactories`: a host's own constructors for the Flights, Military,
+ * Vessels, Traffic, Transit, Rail, Satellites, Bikeshare and CCTV layers
+ * (`flights`, `military`, `vessels`, `traffic`, `transit`, `rail`,
+ * `satellites`, `bikeshare`, `cctv`), each called with the arguments this
+ * catalog's own constructor (`createApplicationFlights`,
+ * `createApplicationMilitary`, `createApplicationVessels`,
+ * `createApplicationTraffic`, `createApplicationTransit`,
+ * `createApplicationRail`, `createApplicationSatellites`,
+ * `createApplicationBikeshare`, `createApplicationCctv`) takes, and with
+ * `placementProvider`, the provider the layer's guarded `placement` was made
+ * from (`placement` here), for a host that guards it itself; each returns a
+ * layer of the same shape. A layer without one is built by this catalog's own.
  */
 export function createApplicationCatalog({
   surface,
@@ -83,6 +95,7 @@ export function createApplicationCatalog({
   placement = null,
   seaSurface = null,
   contactModels = null,
+  layerFactories = null,
 }) {
   if (!signal?.addEventListener)
     throw new TypeError('An application lifetime signal is required');
@@ -111,22 +124,28 @@ export function createApplicationCatalog({
   try {
     if (sourceComposition.isConfigured('military'))
       militaryRegistry.configureSource(sources.military, { signal });
-    const flights = createApplicationFlights({
+    // A layer the host builds itself, else this catalog's own.
+    const hostOr = (id, build, args) =>
+      layerFactories?.[id]
+        ? layerFactories[id]({ ...args, placementProvider: placement })
+        : build(args);
+    const flightsArgs = {
       surface,
       source: sources.flights,
       placement: layerPlacement(placement, 'aircraft'),
       militaryRegistry,
       resolveAsset,
       contactModels,
-    });
-    const military = createApplicationMilitary({
+    };
+    const flights = hostOr('flights', createApplicationFlights, flightsArgs);
+    const military = hostOr('military', createApplicationMilitary, {
       surface,
       source: sources.military,
       placement: layerPlacement(placement, 'military'),
       militaryRegistry,
       resolveAsset,
     });
-    const vessels = createApplicationVessels({
+    const vesselsArgs = {
       surface,
       source: sources.vessels,
       placement: layerPlacement(placement, 'vessels'),
@@ -134,13 +153,14 @@ export function createApplicationCatalog({
       displayParams: () => flights.getParams(),
       ...(resolveAsset ? { resolveAsset } : {}),
       seaSurface,
-    });
+    };
+    const vessels = hostOr('vessels', createApplicationVessels, vesselsArgs);
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,
       presentation: layerPresentation?.installations ?? null,
     });
-    const satellites = createApplicationSatellites({
+    const satellites = hostOr('satellites', createApplicationSatellites, {
       source: sources.satellites,
       ...(resolveAsset ? { resolveAsset } : {}),
     });
@@ -196,6 +216,7 @@ export function createApplicationCatalog({
           now: worldClock.timeFor(NEWS_LAYER_ID),
           ...newsOptions,
           source: sources.news,
+          groundFloor: surface.groundFloor,
         }),
         createApplicationWildlifeSightings({
           source: sources['wildlife-sightings'],
@@ -217,24 +238,33 @@ export function createApplicationCatalog({
           satellites,
           groundFloor: surface.groundFloor,
         }),
-        createApplicationTraffic({ source: sources.traffic, surface }),
-        createApplicationCctv({
+        hostOr('traffic', createApplicationTraffic, {
+          source: sources.traffic,
+          surface,
+        }),
+        hostOr('cctv', createApplicationCctv, {
           surface,
           source: sources.cctv,
           presentation: layerPresentation?.cctv ?? null,
         }),
         createApplicationRadio({ surface, source: sources.radio }),
-        createApplicationTransit({
+        hostOr('transit', createApplicationTransit, {
           surface,
           source: sources.transit,
           placement: layerPlacement(placement, 'transit'),
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationBikeshare({ surface, source: sources.bikeshare }),
+        hostOr('bikeshare', createApplicationBikeshare, {
+          surface,
+          source: sources.bikeshare,
+        }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
-        createOsmPlacesLayer({ overlayHost }),
+        createOsmPlacesLayer({
+          overlayHost,
+          groundFloor: surface.groundFloor,
+        }),
         vessels,
         installations,
         createApplicationAwareness({
@@ -262,6 +292,7 @@ export function createApplicationCatalog({
         createCyclonesLayer({
           context: typeof window !== 'undefined' ? context : null,
           feed: sources.cyclones,
+          groundFloor: surface.groundFloor,
         }),
         ...createOsmOverlayLayers(),
         ...createInfrastructureLayers(
@@ -269,7 +300,7 @@ export function createApplicationCatalog({
           layerPresentation?.infrastructure,
         ),
         createApplicationCables({ source: sources.cables, surface }),
-        createApplicationRail({
+        hostOr('rail', createApplicationRail, {
           surface,
           source: sources.rail,
           placement: layerPlacement(placement, 'rail'),
@@ -281,7 +312,9 @@ export function createApplicationCatalog({
           id: 'local-firms',
           name: 'FIRMS Active Fires',
           icon: '▲',
-          source: 'NASA FIRMS · LIVE',
+          // The provider alone: the row adds the feed's state (LIVE, an age,
+          // KEY REQUIRED), so a source naming LIVE reads it twice.
+          source: 'NASA FIRMS',
           feed: sources.firms,
         }),
       ],

@@ -2,14 +2,33 @@
 // clean-view exit and the Visual panel's presets call the Display controls'
 // owner through the display store, and only while it is connected.
 import '../testSupport/registerDom.mjs';
+import '../testSupport/stubMgrs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createApplication } from 'gods-eye-view/application';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia, getActivePinia } from 'pinia';
+import { fakeInput } from '../input/testDoubles.mjs';
+import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
+import { shellServices } from '../testSupport/shellServices.mjs';
+import {
+  CYBER_SONAR_DEFAULTS,
+  applyCyberSonarSettings,
+  isCyberSonarEnabled,
+  readCyberSonarSettings,
+  setCyberSonarEnabled,
+} from '../cyberSonar.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { createStubRenderer } from '../render/stub/index.js';
+import { createViewFrameRate } from '../viewFrameRate.js';
+import { createViewQuality } from '../viewQuality.js';
+import { createViewSky } from '../viewSky.js';
 import { useAreasStore } from './stores/areas.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
 import { VisualSettings } from './visualSettings.js';
+import { applicationPinia } from './vueRuntime.js';
 import CommandDockView from './views/CommandDockView.vue';
 import DisplayControlsView from './views/DisplayControlsView.vue';
 import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
@@ -126,7 +145,19 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   assert.equal(areas.shown, true, 'turning Draw on shows Context ▸ Areas');
   assert.equal(areas.openId, null, 'on its list, where Draw’s settings are');
   assert.equal(areas.revealRevision, revealed + 1, 'brought forward');
+  assert.equal(
+    document.querySelector('[data-shape="rect"]').getAttribute('aria-label'),
+    'Box',
+    'the rectangle shape is called Box',
+  );
   document.querySelector('[data-shape="pin"]').click();
+  assert.equal(
+    document.querySelector('#draw-colors'),
+    null,
+    'one circle, no row of colours',
+  );
+  document.querySelector('#draw-mode-row .color-bubble__circle').click();
+  await nextTick();
   document.querySelector('#draw-colors [data-color="red"]').click();
   assert.deepEqual(calls, [
     ['toggleDraw'],
@@ -145,9 +176,12 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   const line = document.querySelector('[data-shape="line"]');
   assert.equal(line.getAttribute('aria-checked'), 'true');
   assert.ok(line.classList.contains('active'));
-  const green = document.querySelector('#draw-colors [data-color="green"]');
-  assert.equal(green.getAttribute('aria-checked'), 'true');
-  assert.ok(green.classList.contains('active'));
+  assert.equal(
+    document.querySelector('#draw-mode-row .color-bubble__circle').dataset
+      .color,
+    'green',
+    'the circle shows the next shape’s colour',
+  );
   assert.equal($('draw-hint').textContent, 'Click to add points.');
   assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
   $('draw-toggle').click();
@@ -304,17 +338,27 @@ test('the Visual panel’s scope opacity, reset and presets call their actions',
   );
 });
 
-test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
+function resetFixture(t) {
   const store = mount(t);
   const calls = [];
+  const settings = { sonarReset: 0 };
+  store.connect({
+    resetQualityPreset: () => calls.push(['resetQualityPreset']),
+    resetFrameRate: () => calls.push(['resetFrameRate']),
+    resetSky: () => calls.push(['resetSky']),
+  });
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
       _resetStyleParams: () => calls.push(['styleParams']),
-      _applyGlobalPostDefaults: (options) =>
-        calls.push(['postDefaults', options]),
+      _setHudStyle: (value) => (settings.hudStyle = value),
+      _resetCyberSonar: () => {
+        settings.sonarReset++;
+        calls.push(['resetCyberSonar']);
+      },
+      _applyGlobalPostDefaults: () => calls.push(['postDefaults']),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
       _setScope: (scope) => calls.push(['scope', scope]),
       _setModels3dEnabled: (on) => calls.push(['models3d', on]),
@@ -334,6 +378,11 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   bindings._initUI();
   t.after(() => bindings.destroy());
   calls.length = 0;
+  return { bindings, store, calls, settings };
+}
+
+test('DisplayBindings sets the scope opacity and resets Visual to its defaults', (t) => {
+  const { calls, settings } = resetFixture(t);
   input($('scope-opacity-slider'), 65);
   assert.deepEqual(calls, [
     ['claim', 'visual'],
@@ -342,11 +391,19 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   ]);
   calls.length = 0;
   document.querySelector('#pp-toggles .pp-reset-btn').click();
+  assert.deepEqual(settings, {
+    hudStyle: 'dual-reg',
+    sonarReset: 1,
+  });
   assert.deepEqual(calls, [
     ['claim', 'visual'],
     ['style', 'normal', undefined],
     ['styleParams'],
-    ['postDefaults', { keepHudVariant: true }],
+    ['postDefaults'],
+    ['resetCyberSonar'],
+    ['resetQualityPreset'],
+    ['resetFrameRate'],
+    ['resetSky'],
     ['allocation', 'WEIGHTED'],
     ['scope', { enabled: true, featherPct: 100, opacityPct: 100 }],
     ['models3d', true],
@@ -356,6 +413,157 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['adoptDetection'],
     ['share'],
   ]);
+});
+
+test('Visual reset persists Auto and 60 even if another tab changed storage', (t) => {
+  const { store } = resetFixture(t);
+  const storage = memoryStorage();
+  const quality = createViewQuality({ store, storage, quality: { set() {} } });
+  const rate = createViewFrameRate({ store, storage, apply() {} });
+  t.after(() => {
+    quality.destroy();
+    rate.destroy();
+  });
+  const keys = ['godsEyeView.qualityPreset', 'godsEyeView.frameRate'];
+  storage.setItem(keys[0], 'low');
+  storage.setItem(keys[1], '120');
+  store.act('setQualityPreset', 'auto');
+  store.act('setFrameRate', 60);
+  assert.deepEqual(keys.map(storage.getItem), ['low', '120']);
+  store.act('resetVisual');
+  assert.deepEqual(keys.map(storage.getItem), ['auto', '60']);
+});
+
+test('Visual reset restores HUD layout, style and Sonar defaults', (t) => {
+  const { bindings, store } = resetFixture(t);
+  const hud = {
+    variant: 'minimal',
+    style: 'vault',
+    visible: false,
+    getVariant() {
+      return this.variant;
+    },
+    setVariant(value) {
+      this.variant = value;
+    },
+    getHudStyle() {
+      return this.style;
+    },
+    setHudStyle(value) {
+      this.style = value;
+    },
+    setMode(value) {
+      this.visible = value === 'on';
+    },
+  };
+  const savedSonarEnabled = isCyberSonarEnabled();
+  const savedSonarSettings = readCyberSonarSettings();
+  t.after(() => {
+    setCyberSonarEnabled(savedSonarEnabled);
+    applyCyberSonarSettings(savedSonarSettings);
+  });
+  const owner = new VisualSettings({
+    viewer: null,
+    store,
+    readHud: () => hud,
+    operations: {
+      _layoutRightPanels() {},
+      _setDetectionAllocation() {},
+      _setDetectionDensity() {},
+      _setDetectionFade() {},
+      _setDetectionMode() {},
+      _scheduleAdaptivePanelLayout() {},
+      _syncShareState() {},
+      setCelestialRingEnabled() {},
+    },
+    services: {
+      governorRequestRender() {},
+      holdContinuousRender() {},
+      releaseContinuousRender() {},
+    },
+  });
+  t.after(() => owner.destroy());
+  bindings._applyGlobalPostDefaults = () => owner._applyGlobalPostDefaults();
+  bindings._setHudStyle = (value) => owner._setHudStyle(value);
+  bindings._resetCyberSonar = () => owner._resetCyberSonar();
+  setCyberSonarEnabled(true);
+  applyCyberSonarSettings({ ...CYBER_SONAR_DEFAULTS, rings: 12, opacity: 50 });
+  owner._syncHudControls();
+  owner._syncCyberSonarControl();
+  assert.equal(store.view.hud.variant, 'minimal');
+  assert.equal(store.view.sonar.enabled, true);
+  store.act('resetVisual');
+  assert.equal(hud.variant, 'tactical');
+  assert.equal(hud.style, 'dual-reg');
+  assert.equal(store.view.hud.variant, 'tactical');
+  assert.equal(store.view.hud.style, 'dual-reg');
+  assert.equal(isCyberSonarEnabled(), false);
+  assert.deepEqual(readCyberSonarSettings(), CYBER_SONAR_DEFAULTS);
+  assert.equal(store.view.sonar.enabled, false);
+});
+
+test('Anime fade scales the chosen Milky Way brightness across slider moves and resetSky', (t) => {
+  const store = mount(t);
+  const renderer = createStubRenderer();
+  const host = {};
+  const unbind = bindRenderer(host, renderer);
+  const boot = renderer.globe.sky.get();
+  const storage = memoryStorage();
+  const owner = new VisualSettings({
+    viewer: host,
+    store,
+    readHud: () => ({
+      getVariant: () => 'tactical',
+      setVariant() {},
+      getHudStyle: () => 'dual-reg',
+      setHudStyle() {},
+      setMode() {},
+    }),
+    operations: {
+      _layoutRightPanels() {},
+      _setDetectionAllocation() {},
+      _setDetectionDensity() {},
+      _setDetectionFade() {},
+      _setDetectionMode() {},
+      _scheduleAdaptivePanelLayout() {},
+      _syncShareState() {},
+      setCelestialRingEnabled() {},
+    },
+    services: {
+      governorRequestRender() {},
+      holdContinuousRender() {},
+      releaseContinuousRender() {},
+    },
+  });
+  owner._initStages();
+  const sky = createViewSky(host, {
+    store,
+    storage,
+    milkyWayScale: () => 1 - (owner.stages.anime.uniforms.intensity ?? 0),
+  });
+  t.after(() => {
+    sky.destroy();
+    owner.destroy();
+    unbind();
+    renderer.destroy();
+  });
+
+  store.act('setSkyMilkyWay', 20);
+  owner._setStageIntensity(owner.stages.anime, 0.5);
+  assert.ok(Math.abs(renderer.globe.sky.get().milkyWay - 0.1) < 1e-9);
+  assert.equal(store.sky.milkyWay, 20);
+
+  owner._setStageIntensity(owner.stages.anime, 1);
+  store.act('setSkyMilkyWay', 80);
+  assert.equal(renderer.globe.sky.get().milkyWay, 0);
+  assert.equal(store.sky.milkyWay, 80);
+
+  owner._setStageIntensity(owner.stages.anime, 0.5);
+  store.act('resetSky');
+  assert.ok(
+    Math.abs(renderer.globe.sky.get().milkyWay - boot.milkyWay * 0.5) < 1e-9,
+  );
+  assert.equal(store.sky.milkyWay, Math.round(boot.milkyWay * 100));
 });
 
 test('a reset inside Contacts makes the shown detection what leaving puts back', () => {
@@ -407,4 +615,116 @@ test('the HUD style select is shown for Tactical HUD and dispatches setHudStyle'
   });
   await nextTick();
   assert.equal($('hud-style-row').classList.contains('visible'), false);
+  assert.ok($('hud-short-window-note'));
+  assert.equal(
+    $('hud-short-window-note').textContent,
+    'Hidden in windows 640px tall or less',
+  );
+
+  store.publish({
+    ...base,
+    hud: { visible: false, variant: 'minimal', style: 'vault' },
+  });
+  await nextTick();
+  assert.equal($('hud-short-window-note'), null);
+});
+
+test('StyleManager DisplayBindings wires _resetCyberSonar into resetVisual and resets following controls', async (t) => {
+  const storage = memoryStorage();
+  const priorStorage = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'localStorage',
+  );
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  });
+  const savedSonarEnabled = isCyberSonarEnabled();
+  const savedSonarSettings = readCyberSonarSettings();
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(null, { status: 503 }),
+  );
+  document.body.replaceChildren();
+  const renderer = createStubRenderer();
+  const boot = renderer.globe.sky.get();
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const noop = () => {};
+  const { port } = fakeCameraPort({ pose: { height: 20_000_000 } });
+  const unbind = bindRenderer(viewer, {
+    ...renderer,
+    camera: {
+      ...renderer.camera,
+      ...port,
+      setView: noop,
+      cancelFlight: noop,
+      flyToBounds: noop,
+    },
+    globe: { ...renderer.globe, weather: {} },
+  });
+  const services = shellServices();
+  const app = createApplication({
+    createScene: () => ({
+      viewer,
+      renderer,
+      operations: { surface: { controlServices: {} }, requests: {} },
+    }),
+    createControls: async ({ scene, defer }) => {
+      const { createApplicationControls } =
+        await import('gods-eye-view/application/controls');
+      return createApplicationControls({
+        scene,
+        defer,
+        services,
+        catalog: {
+          get: (id) =>
+            id === 'wildlife-sightings'
+              ? { subscribeSelection: () => noop }
+              : { id, endTuning: noop },
+        },
+        loaderStatus: document.createElement('span'),
+      });
+    },
+    createData: noop,
+    createTools: noop,
+  });
+  t.after(async () => {
+    try {
+      await app.destroy();
+    } finally {
+      unbind();
+      input.destroy();
+      renderer.destroy();
+      setCyberSonarEnabled(savedSonarEnabled);
+      applyCyberSonarSettings(savedSonarSettings);
+      if (priorStorage)
+        Object.defineProperty(globalThis, 'localStorage', priorStorage);
+      else delete globalThis.localStorage;
+    }
+  });
+  await app.start();
+  const store = useDisplayStore(applicationPinia());
+  store.act('toggleSonar');
+  store.act('setSonarRings', 12);
+  store.act('setSonarOpacity', 50);
+  store.act('setQualityPreset', 'low');
+  store.act('setFrameRate', 30);
+  store.act('setSkyMilkyWay', 80);
+  assert.equal(isCyberSonarEnabled(), true);
+  assert.equal(readCyberSonarSettings().rings, 12);
+  assert.equal(readCyberSonarSettings().opacity, 50);
+  assert.equal(store.quality.preset, 'low');
+  assert.equal(store.frameRate.fps, 30);
+  assert.equal(store.sky.milkyWay, 80);
+
+  store.act('resetVisual');
+  assert.equal(isCyberSonarEnabled(), false);
+  assert.equal(store.view.sonar.enabled, false);
+  assert.equal(readCyberSonarSettings().rings, CYBER_SONAR_DEFAULTS.rings);
+  assert.equal(readCyberSonarSettings().opacity, CYBER_SONAR_DEFAULTS.opacity);
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(store.frameRate.fps, 60);
+  assert.equal(store.sky.milkyWay, Math.round(boot.milkyWay * 100));
 });

@@ -381,6 +381,20 @@ test('stock search and voice use the mounted list Finder', async (t) => {
   assert.equal(finder.inputs().query, 'flights');
 });
 
+test('Tools gives its sections a level-two parent heading', (t) => {
+  fixture(t);
+  const tools = document.getElementById('utilities-panel');
+  const headings = [...tools.querySelectorAll('h2, h3')].slice(0, 3);
+  assert.deepEqual(
+    headings.map((heading) => [heading.tagName, heading.textContent.trim()]),
+    [
+      ['H2', 'TOOLS'],
+      ['H3', 'Vectors'],
+      ['H3', 'Imagery'],
+    ],
+  );
+});
+
 test('asking for Directions from Context reveals its row in the phone Layers sheet', async (t) => {
   const pinia = createPinia();
   const { layers, panel } = fixture(t, pinia);
@@ -495,4 +509,15 @@ test('a layer row is found in Data layers, in Tools, or in Tools’ imagery list
   for (const id of ['flights', 'directions', 'recent-imagery'])
     assert.equal(findDataLayerRow(doc, id)?.dataset.layerId, id);
   assert.equal(findDataLayerRow(doc, 'nope'), null);
+});
+
+test('a layer whose row a TOOLS switch stands for is found at its switch', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="utilities-panel" data-panel-id="utilities">
+      <div class="utilities-tools"><button id="directions-toggle" data-tool-layer="directions"></button></div>
+      <div id="utilities-toggles"></div>
+    </div>`;
+  assert.equal(findDataLayerRow(doc, 'directions')?.id, 'directions-toggle');
+  assert.equal(findDataLayerRow(doc, 'flights'), null);
 });

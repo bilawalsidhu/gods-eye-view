@@ -24,12 +24,25 @@
  * and only `--strict` fails it.
  *
  * `--all-capabilities` gives the stub every capability instead, to see what
- * the layers draw where a renderer has them all.
+ * the layers draw where a renderer has them all. `--shard i/n` runs every
+ * nth layer, from the ith, so CI can run them as several jobs; each boots the
+ * application and checks it as a whole run does.
+ *
+ * `--fixtures dir` answers every feed request (the dev server's `/api/`,
+ * or another origin) from a recording, and fails any it has none for, so
+ * the run needs no network and every layer draws what it drew when it was
+ * recorded; the page's clock is set back to the recording's, so the
+ * recorded data is as fresh as it was then. `--record dir` makes that
+ * recording from the live feeds, each large JSON answer cut to the start of
+ * its longest list. CI replays `scripts/fixtures/stub-boot`: to record it
+ * again, run with `--record scripts/fixtures/stub-boot` where the feeds are
+ * reachable, and check the layers still draw what they did.
  *
  *   npm run qa:stub-boot [-- --url http://127.0.0.1:5280] [--strict]
- *     [--settle-ms 20000] [--json path] [--all-capabilities]
+ *     [--settle-ms 20000] [--json path] [--all-capabilities] [--shard i/n]
+ *     [--fixtures dir | --record dir]
  */
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
@@ -102,9 +115,164 @@ function parseArgs(argv) {
     else if (arg === '--settle-ms') args.settleMs = Number(argv[++i]);
     else if (arg === '--json') args.json = argv[++i];
     else if (arg === '--all-capabilities') args.allCapabilities = true;
-    else throw new Error(`Unknown argument: ${arg}`);
+    else if (arg === '--fixtures') args.fixtures = argv[++i];
+    else if (arg === '--record') args.record = argv[++i];
+    else if (arg === '--shard') {
+      const value = argv[++i] ?? '';
+      const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
+      if (!match || Number(match[1]) > Number(match[2])) {
+        throw new Error(
+          `--shard takes <index>/<total>, index 1 to total: got ${value || 'nothing'}`,
+        );
+      }
+      args.shard = { index: Number(match[1]), total: Number(match[2]) };
+    } else throw new Error(`Unknown argument: ${arg}`);
   }
+  if (args.fixtures && args.record)
+    throw new Error(
+      '--fixtures replays a recording, --record makes one: not both',
+    );
   return args;
+}
+
+/**
+ * A feed's request: one of the dev server's providers (`/api/`) or another
+ * origin. The application's own modules and assets are not.
+ */
+export const isFeedRequest = (url, base) => {
+  const address = new URL(url);
+  if (!/^https?:$/.test(address.protocol)) return false;
+  return (
+    address.origin !== new URL(base).origin ||
+    address.pathname.startsWith('/api/')
+  );
+};
+
+/** The key a feed request is recorded and answered under: its method and URL without origin when same-origin. */
+export const feedKey = (method, url, base) => {
+  const address = new URL(url);
+  const where =
+    address.origin === new URL(base).origin
+      ? `${address.pathname}${address.search}`
+      : address.href;
+  return `${method} ${where}`;
+};
+
+/** The same key with no query, the fallback when no exact URL was recorded. */
+const pathKey = (key) => key.replace(/\?.*$/, '');
+
+/** A recording of feed responses, written by `--record`, read by `--fixtures`. */
+export function createRecording() {
+  return { recordedAt: new Date().toISOString(), responses: [] };
+}
+
+/**
+ * How long a layer's feeds stay quiet, every request answered and no new
+ * one, before a layer that has drawn nothing is taken as done.
+ */
+const QUIET_MS = 4_000;
+
+/** A JSON answer over this size keeps only the start of its longest list. */
+const TRIM_OVER_BYTES = 100_000;
+/** How much of that list it keeps. */
+const TRIM_TO_ITEMS = 300;
+
+/**
+ * A JSON body cut down for the repository: its longest list, at the top or
+ * one level in (aircraft states, camera sources, wreck records), keeps its
+ * first `TRIM_TO_ITEMS`. The layers still draw real records, fewer of them.
+ */
+export function trimJson(value) {
+  let longest = null;
+  const consider = (list, set) => {
+    if (
+      Array.isArray(list) &&
+      list.length > (longest?.list.length ?? TRIM_TO_ITEMS)
+    )
+      longest = { list, set };
+  };
+  if (Array.isArray(value)) consider(value, (kept) => (value = kept));
+  else if (value && typeof value === 'object')
+    for (const key of Object.keys(value))
+      consider(value[key], (kept) => (value[key] = kept));
+  longest?.set(longest.list.slice(0, TRIM_TO_ITEMS));
+  return value;
+}
+
+/** A response as a recording keeps it: text as text, the rest as base64. */
+export function recordedResponse({ key, status, contentType, body }) {
+  let text = null;
+  if (/json|text|javascript|xml|csv/i.test(contentType ?? '')) {
+    text = body.toString('utf8');
+    if (body.length > TRIM_OVER_BYTES)
+      try {
+        text = JSON.stringify(trimJson(JSON.parse(text)));
+      } catch {
+        // Not JSON: kept whole.
+      }
+  }
+  return text == null
+    ? { key, status, contentType, base64: body.toString('base64') }
+    : { key, status, contentType, text };
+}
+
+/** A recorded response's body as bytes. */
+const bodyOf = (recorded) =>
+  recorded.text != null
+    ? Buffer.from(recorded.text, 'utf8')
+    : Buffer.from(recorded.base64 ?? recorded.body ?? '', 'base64');
+
+/** Whether a key's last path segment is an id: hex, a number. */
+const endsInId = (key) => /\/(?:[0-9a-f]{6,}|\d+)$/i.test(pathKey(key));
+
+/** The same key's folder: its path without the last segment. */
+const folderKey = (key) => pathKey(key).replace(/\/[^/]*$/, '/');
+
+/**
+ * The recorded answer for a request: the same URL, else the same path, else
+ * one from the same folder (a lookup by id, such as an aircraft's type, for
+ * an id the recording did not ask for).
+ */
+export function findRecorded(recording, key) {
+  return (
+    recording.responses.find((response) => response.key === key) ??
+    recording.responses.find(
+      (response) => pathKey(response.key) === pathKey(key),
+    ) ??
+    (endsInId(key)
+      ? recording.responses.find(
+          (response) =>
+            endsInId(response.key) &&
+            folderKey(response.key) === folderKey(key),
+        )
+      : null) ??
+    null
+  );
+}
+
+/**
+ * The recording, and after it the answers written by hand in `extra.json`
+ * (requests the recording run did not make), which a new recording keeps.
+ */
+function readRecording(dir) {
+  const recording = JSON.parse(
+    readFileSync(path.join(dir, 'recording.json'), 'utf8'),
+  );
+  let extra = [];
+  try {
+    extra = JSON.parse(readFileSync(path.join(dir, 'extra.json'), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return { ...recording, responses: [...recording.responses, ...extra] };
+}
+
+function writeRecording(dir, recording) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path.join(dir, 'recording.json'),
+    `${JSON.stringify(recording, null, 1)}\n`,
+  );
 }
 
 async function startViteServer(port) {
@@ -166,6 +334,15 @@ async function run(args) {
   });
   /** Every error the page reports, in order: `page`, `console` or `response`. */
   const errors = [];
+  const replay = args.fixtures ? readRecording(args.fixtures) : null;
+  const recording = args.record ? createRecording() : null;
+  /** Feed requests the recording has no answer for. */
+  const unanswered = [];
+  /** Feed requests the page is waiting on, and when one last started or ended. */
+  const feeds = { inFlight: new Set(), lastActivity: Date.now() };
+  const feedDone = (request) => {
+    if (feeds.inFlight.delete(request)) feeds.lastActivity = Date.now();
+  };
   const cesiumRequests = [];
   const cesiumStylesheets = [];
   const report = { url: base, layers: {}, ok: false };
@@ -188,8 +365,71 @@ async function run(args) {
     page.on('pageerror', (error) =>
       errors.push({ kind: 'page', text: String(error?.stack || error) }),
     );
+    if (replay) {
+      // The page's clock runs from the recording's moment, so what was
+      // fresh then is fresh now.
+      const offset = Date.parse(replay.recordedAt) - Date.now();
+      await page.evaluateOnNewDocument((shift) => {
+        const RealDate = Date;
+        const now = () => RealDate.now() + shift;
+        class ShiftedDate extends RealDate {
+          constructor(...values) {
+            super(...(values.length ? values : [now()]));
+          }
+          static now() {
+            return now();
+          }
+        }
+        globalThis.Date = ShiftedDate;
+      }, offset);
+    }
+    page.on('requestfinished', feedDone);
+    page.on('requestfailed', feedDone);
+    if (recording)
+      page.on('response', async (response) => {
+        const request = response.request();
+        if (!isFeedRequest(request.url(), base)) return;
+        const status = response.status();
+        if (status >= 300 && status < 400) return;
+        let body;
+        try {
+          body = await response.buffer();
+        } catch {
+          return;
+        }
+        recording.responses.push(
+          recordedResponse({
+            key: feedKey(request.method(), request.url(), base),
+            status,
+            contentType: response.headers()['content-type'] ?? null,
+            body,
+          }),
+        );
+      });
     await page.setRequestInterception(true);
     page.on('request', async (request) => {
+      if (isFeedRequest(request.url(), base)) {
+        feeds.inFlight.add(request);
+        feeds.lastActivity = Date.now();
+      }
+      if (replay && isFeedRequest(request.url(), base)) {
+        const key = feedKey(request.method(), request.url(), base);
+        const recorded = findRecorded(replay, key);
+        if (!recorded) {
+          unanswered.push(key);
+          await request.respond({ status: 404, body: '' });
+          return;
+        }
+        await request.respond({
+          status: recorded.status,
+          ...(recorded.contentType
+            ? { contentType: recorded.contentType }
+            : {}),
+          headers: { 'access-control-allow-origin': '*' },
+          body: bodyOf(recorded),
+        });
+        return;
+      }
       const url = request.url();
       if (url.startsWith(base) && isCesiumRequest(url))
         (isPluginStylesheet(url, request.resourceType())
@@ -244,21 +484,133 @@ async function run(args) {
       const visible =
         Boolean(box && box.width > 0 && box.height > 0) &&
         getComputedStyle(line).visibility !== 'hidden';
+      // Like an embedded player, the frame handles input in its own document.
+      const frame = document.createElement('iframe');
+      frame.style.cssText =
+        'position:fixed;top:0;left:0;width:40px;height:40px;z-index:2147483647;pointer-events:auto';
+      document.body.append(frame);
+      const hit = () => document.elementFromPoint(20, 20);
+      const reachable = hit() === frame;
       expand?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const listed =
         panel?.hidden === false ? panel.querySelectorAll('li').length : 0;
-      expand?.click();
+      const blocked = hit() === panel;
+      panel?.querySelector('.gev-credits-close')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const restored = hit() === frame;
+      frame.remove();
+      if (!reachable || !blocked || !restored)
+        throw new Error(
+          'Data attribution must shield the frame only while open',
+        );
       return { visible, line: line?.textContent ?? null, listed };
     });
     console.log(
       `credits: ${report.credits.visible ? 'shown' : 'NOT shown'}; line "${report.credits.line}"; ${report.credits.listed} listed`,
     );
+    // At 800x320 with Context expanded and the World Timeline shown, the globe
+    // actions shift beside Context and docked Chat must still leave Reset and
+    // its own controls hit-testable.
+    await page.setViewport({ width: 800, height: 320 });
+    report.shortWindow = await page.evaluate(async () => {
+      const settle = () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            450,
+          ),
+        );
+      const hitCenter = (element) => {
+        const rect = element?.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) return false;
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return Boolean(hit && element.contains(hit));
+      };
+      const cover = document.getElementById('loading-screen');
+      const hadCover = cover && !cover.classList.contains('hidden');
+      if (hadCover) cover.classList.add('hidden');
+      const launcher = document.getElementById('first-run-launcher');
+      const launcherWasHidden = launcher?.hidden ?? true;
+      if (launcher) launcher.hidden = true;
+      const ctxPanel = document.getElementById('global-context-panel');
+      const wasCollapsed = Boolean(ctxPanel?.classList.contains('collapsed'));
+      const collapseBtn = ctxPanel?.querySelector('.panel-collapse-btn');
+      if (wasCollapsed) {
+        if (!collapseBtn)
+          throw new Error('Missing Context collapse button for 800x320 check');
+        collapseBtn.click();
+        await settle();
+      }
+      const expandBtn = document.querySelector(
+        '#global-context-panel .context-dock-btn:not(.context-search-toggle)',
+      );
+      if (!expandBtn)
+        throw new Error('Missing Context expand button for 800x320 check');
+      const wasDocked = document.body.classList.contains('context-docked');
+      if (!wasDocked) {
+        expandBtn.click();
+        await settle();
+      }
+      const railRect = document
+        .getElementById('right-context-rail')
+        ?.getBoundingClientRect();
+      if (
+        !document.body.classList.contains('context-docked') ||
+        !(railRect?.width > 0)
+      )
+        throw new Error('Context failed to dock for 800x320 check');
+      // dev/stub-app/main.js does not expose a worldClock/timeline driver.
+      const hadTimeline =
+        document.documentElement.classList.contains('has-world-timeline');
+      document.documentElement.classList.add('has-world-timeline');
+      window.dispatchEvent(new Event('resize'));
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const reset = document.getElementById('reset-globe-view');
+      const resetBeforeChat = hitCenter(reset);
+      document.getElementById('gev-chat-button')?.click();
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const resetWithChat = hitCenter(reset);
+      const chat = document.getElementById('gev-chat-panel');
+      let chatControls = false;
+      if (chat && !chat.hidden) {
+        chat.scrollTop = 0;
+        const closeOk = hitCenter(document.getElementById('gev-chat-close'));
+        const settingsOk = hitCenter(
+          document.getElementById('gev-voice-settings-button'),
+        );
+        chat.scrollTop = chat.scrollHeight;
+        const sendOk = hitCenter(document.getElementById('gev-chat-send'));
+        chatControls = closeOk && settingsOk && sendOk;
+        chat.scrollTop = 0;
+        document.getElementById('gev-chat-close')?.click();
+      }
+      if (!wasDocked) expandBtn.click();
+      if (wasCollapsed) collapseBtn.click();
+      if (!hadTimeline)
+        document.documentElement.classList.remove('has-world-timeline');
+      if (launcher) launcher.hidden = launcherWasHidden;
+      if (hadCover) cover.classList.remove('hidden');
+      if (!resetBeforeChat || !resetWithChat || !chatControls)
+        throw new Error(
+          `800x320 short-window hit test failed (resetBeforeChat=${resetBeforeChat}, resetWithChat=${resetWithChat}, chatControls=${chatControls})`,
+        );
+      return { resetBeforeChat, resetWithChat, chatControls };
+    });
+    await page.setViewport({ width: 1280, height: 800 });
     const known = await page.evaluate(() =>
       window.__godsEyeView.dataManager.getAll().map((layer) => layer.id),
     );
     report.missingLayers = STUB_BOOT_LAYERS.filter((id) => !known.includes(id));
-    for (const id of STUB_BOOT_LAYERS) {
+    const layers = STUB_BOOT_LAYERS.filter(
+      (id, at) => !args.shard || at % args.shard.total === args.shard.index - 1,
+    );
+    for (const id of layers) {
       if (!known.includes(id)) continue;
       const errorsBefore = errors.length;
       const before = await page.evaluate(readDrawn);
@@ -278,11 +630,14 @@ async function run(args) {
             ),
         id,
       );
-      // Feeds load on their own schedule; keep ticking until they draw.
-      const deadline = Date.now() + args.settleMs;
+      // Feeds load on their own schedule; keep ticking until they draw, or
+      // until the layer's feeds have gone quiet with nothing drawn: every
+      // request answered and none for QUIET_MS, so nothing more is coming.
+      const enabledAt = Date.now();
+      const deadline = enabledAt + args.settleMs;
       let drawn = { sets: {}, imagery: 0, calls: {}, fields: 0 };
       while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        await new Promise((resolve) => setTimeout(resolve, 500));
         const now = await page.evaluate(readDrawn);
         drawn = {
           sets: Object.fromEntries(
@@ -300,6 +655,8 @@ async function run(args) {
         drawn.fields = drawn.calls['draw.field'] ?? 0;
         if (Object.keys(drawn.sets).length || drawn.imagery || drawn.fields)
           break;
+        const quietSince = Math.max(enabledAt, feeds.lastActivity);
+        if (!feeds.inFlight.size && Date.now() - quietSince >= QUIET_MS) break;
       }
       const stats = await page.evaluate((layerId) => {
         const row = window.__godsEyeView.dataManager
@@ -359,10 +716,17 @@ async function run(args) {
     // Reported with the rest below, so the report and errors are kept.
     report.failure = String(error?.stack || error);
   } finally {
+    report.unanswered = [...new Set(unanswered)];
     report.cesiumRequests = cesiumRequests;
     report.cesiumStylesheets = cesiumStylesheets;
     report.errors = errors;
     await browser.close();
+  }
+  if (recording) {
+    writeRecording(args.record, recording);
+    console.log(
+      `recorded ${recording.responses.length} feed response(s) in ${args.record}`,
+    );
   }
   const pageErrors = errors.filter((error) => error.kind === 'page');
   const consoleErrors = errors.filter((error) => error.kind === 'console');
@@ -380,6 +744,10 @@ async function run(args) {
     problems.push('the credits line is not shown, or its list is empty');
   if (cesiumRequests.length)
     problems.push(`Cesium was requested: ${cesiumRequests.join(', ')}`);
+  if (report.unanswered.length)
+    problems.push(
+      `feed requests with no recorded answer: ${report.unanswered.join(', ')}`,
+    );
   if (pageErrors.length) problems.push(`${pageErrors.length} page error(s)`);
   if (consoleErrors.length)
     problems.push(`${consoleErrors.length} console error(s)`);

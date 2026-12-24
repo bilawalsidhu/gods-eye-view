@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drawnScopeOf, runScopes } from '../app/workflows.js';
-import { placeOf } from './place.js';
+import { placeOf, placePoints } from './place.js';
 import { placeScope } from './placeScope.js';
 
 test('the view is a place with its bounds and nothing else', () => {
@@ -205,4 +205,184 @@ test('a found place over ±180° gets the narrow box, west > east; a drawn shape
   });
   assert.deepEqual(wide.bbox, { west: -100, south: 0, east: 100, north: 1 });
   assert.equal(wide.crossesAntimeridian, false);
+});
+
+test('a place’s ground is its outline’s hull or its box’s corners; a pin or a bare item has none', () => {
+  const sorted = (points) =>
+    [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const shape = (geometry, positions) =>
+    placeOf({
+      kind: 'aoi',
+      geometry,
+      positions: positions.map(([lon, lat]) => ({ lat, lon })),
+    });
+  // A freehand area's inner points add nothing across a track.
+  assert.deepEqual(
+    sorted(
+      placePoints(
+        shape('polygon', [
+          [10, 50],
+          [10.5, 50.2],
+          [11, 50],
+          [11, 51],
+          [10.5, 50.5],
+          [10, 51],
+        ]),
+      ),
+    ),
+    [
+      [10, 50],
+      [10, 51],
+      [11, 50],
+      [11, 51],
+    ],
+  );
+  // A straight line folds to its two ends; a bent one keeps its bend.
+  assert.deepEqual(
+    sorted(
+      placePoints(
+        shape('line', [
+          [0, 0],
+          [1, 1],
+          [2, 2],
+        ]),
+      ),
+    ),
+    [
+      [0, 0],
+      [2, 2],
+    ],
+  );
+  assert.equal(
+    placePoints(
+      shape('line', [
+        [0, 0],
+        [1, 2],
+        [2, 0],
+      ]),
+    ).length,
+    3,
+  );
+  assert.deepEqual(placePoints(shape('point', [[5, 5]])), []);
+  // The view and a site: their box's corners, over ±180° too.
+  assert.deepEqual(
+    sorted(
+      placePoints(
+        placeOf({
+          kind: 'scene',
+          bounds: { west: 178, south: -18, east: -179, north: -16 },
+        }),
+      ),
+    ),
+    [
+      [-179, -18],
+      [-179, -16],
+      [178, -18],
+      [178, -16],
+    ],
+  );
+  const site = {
+    kind: 'entity',
+    layer: 'bases',
+    id: '7',
+    position: { lat: 1, lon: 2 },
+    bounds: { west: 1.9, south: 0.9, east: 2.1, north: 1.1 },
+  };
+  assert.equal(placePoints(placeOf(site)).length, 4);
+  assert.deepEqual(
+    placePoints(placeOf({ ...site, bounds: undefined })),
+    [],
+    'an item with no outline is its point',
+  );
+  assert.deepEqual(placePoints(null), []);
+});
+
+test('a box half the world wide or more, or reaching a pole, has no outline to judge by: the circle stands in', () => {
+  const box = (west, south, east, north) => ({
+    kind: 'item',
+    bbox: { west, south, east, north },
+  });
+  // The whole-world view, and the view with the Arctic in it.
+  assert.deepEqual(placePoints(box(-180, -90, 180, 90)), []);
+  assert.deepEqual(placePoints(box(-180, 30, 180, 90)), []);
+  // Wider than half the world, across the antimeridian too.
+  assert.deepEqual(placePoints(box(-100, 10, 100, 50)), []);
+  assert.deepEqual(placePoints(box(100, 10, 0, 50)), []);
+  // A box short of both still has its four corners.
+  assert.equal(placePoints(box(-10, 30, 40, 70)).length, 4);
+  assert.equal(placePoints(box(170, 10, -170, 20)).length, 4);
+});
+
+test('a typed name finds the area you named so, with or without "the … area"', async () => {
+  const { namedAreaOption } = await import('./placeScope.js');
+  const area = (markId, name, extra = {}) => ({
+    key: `drawn:${markId}`,
+    markId,
+    scope: { kind: 'aoi', geometry: 'polygon', name },
+    ...extra,
+  });
+  const options = [
+    area('docks', 'Docks'),
+    area('ldn', 'London'),
+    { key: 'view', scope: { kind: 'scene', name: 'This view' } },
+  ];
+  for (const said of ['London', 'london', ' London area ', 'the London area'])
+    assert.equal(namedAreaOption(options, said)?.markId, 'ldn', said);
+  // An area really called "Bay Area" keeps its whole name.
+  assert.equal(
+    namedAreaOption([area('bay', 'Bay Area')], 'bay area')?.markId,
+    'bay',
+  );
+  assert.equal(namedAreaOption(options, 'Austin'), null);
+  assert.equal(namedAreaOption(options, 'This view'), null, 'only your areas');
+  // Two named alike: the one whose card is open, else the newest (listed first).
+  const twice = [
+    area('new', 'London'),
+    area('old', 'London', { selected: true }),
+  ];
+  assert.equal(namedAreaOption(twice, 'London').markId, 'old');
+  assert.equal(namedAreaOption(twice.slice(0, 1), 'London').markId, 'new');
+});
+
+test('"the … area" tries the name whole, without "the", then without "area"; isolates and accents do not count', async () => {
+  const { namedAreaOption } = await import('./placeScope.js');
+  const area = (markId, name) => ({
+    key: `drawn:${markId}`,
+    markId,
+    scope: { kind: 'aoi', geometry: 'polygon', name },
+  });
+  const bay = [area('bay', 'Bay Area'), area('b', 'Bay')];
+  assert.equal(namedAreaOption(bay, 'the Bay Area')?.markId, 'bay');
+  assert.equal(
+    namedAreaOption([area('h', 'The Hague')], 'the Hague area')?.markId,
+    'h',
+  );
+  // Arabic and Hebrew default names wrap the number in isolates (t()).
+  assert.equal(
+    namedAreaOption([area('a1', 'منطقة ⁨1⁩')], 'منطقة 1')?.markId,
+    'a1',
+  );
+  assert.equal(namedAreaOption([area('q', 'Québec')], 'Québec')?.markId, 'q');
+});
+
+test('"the drawn area" is a drawn shape: the selected one, else the newest shape before a pin; never an outline resolve_area drew', async () => {
+  const { drawnOption } = await import('./placeScope.js');
+  const shape = (key, markId, geometry = 'polygon', extra = {}) => ({
+    key,
+    markId,
+    scope: { kind: 'aoi', geometry, name: markId },
+    ...extra,
+  });
+  const yard = shape('drawn:yard', 'yard');
+  const pin = shape('drawn', 'pin', 'point');
+  assert.equal(drawnOption([pin, yard])?.markId, 'yard', 'a newer pin');
+  assert.equal(drawnOption([pin])?.markId, 'pin', 'only a pin');
+  assert.equal(
+    drawnOption([{ ...pin, selected: true }, yard])?.markId,
+    'pin',
+    'a pin picked on purpose',
+  );
+  const paris = shape('area:paris', 'paris', 'polygon', { selected: true });
+  assert.equal(drawnOption([paris, yard])?.markId, 'yard');
+  assert.equal(drawnOption([paris]), null);
 });

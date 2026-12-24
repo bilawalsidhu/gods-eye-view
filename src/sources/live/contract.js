@@ -8,8 +8,16 @@ import { readResponseJsonCapped } from '../httpBody.js';
  * Sources expose getSnapshot(query, { signal }) and optionally
  * getTrack(reference, { signal }). References are opaque to consumers.
  * Snapshots describe coverage and completeness independently of freshness. A vessel
- * snapshot's `loadedCountArea` is `null` for worldwide coverage; omitted,
- * coverage is unknown.
+ * or aircraft snapshot's `loadedCountArea` is `null` for worldwide coverage
+ * (its records are every one there is, so the layer's own count is the
+ * world's); omitted, coverage is unknown. A vessel snapshot's `capped` is
+ * true when a row limit left records out, and its `totalCount`, when known,
+ * is the number of ships before the cut, excluding non-ship contacts.
+ * `totalCountAt` dates the newest ship position in that set. Set
+ * `totalCountWorldwide` to true only when that `totalCount` is worldwide.
+ * Without its own total, a capped snapshot is never compared with a
+ * separately fetched worldwide summary.
+ * A worldwide total alone does not certify coverage of the returned rows.
  * Records contain observation data only, with no scene objects or transport data.
  * Every record has a stable `id` (a non-empty string) that keys it across
  * snapshots. A vessel record's `id` is whatever its source gives, such as a

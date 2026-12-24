@@ -476,3 +476,22 @@ for (const kind of AIRCRAFT_LAYERS) {
     assert.equal(app.camera.followed, app.flightState._followTarget);
   });
 }
+
+for (const kind of AIRCRAFT_LAYERS) {
+  test(`${kind.layerId}: the selected aircraft is a wheel-zoom anchor: where it is shown, and its reported speed`, (t) => {
+    const app = aircraftLayer(t, kind);
+    // The civil feed reports `velocity`, the military one `speedMps`: each
+    // layer reads its own.
+    Object.assign(app.flightState.records.data.get('abc123'), {
+      velocity: 230,
+      speedMps: 170,
+    });
+    app.click('abc123');
+    const anchor = currentSelection()?.zoomAnchor?.();
+    assert.ok(anchor, 'the selection carries an anchor');
+    assert.ok(distance(anchor.position, app.at('abc123', 0)) < 1);
+    assert.equal(anchor.speedMps, kind.layerId === 'military' ? 170 : 230);
+    assert.equal(anchor.minRangeM, 150);
+    assert.equal(anchor.clockId, kind.layerId);
+  });
+}

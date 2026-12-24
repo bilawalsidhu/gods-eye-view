@@ -8,6 +8,7 @@ import {
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
+import { createScreenSpeed, paceHzForSpeed } from '../renderPace.js';
 import * as flightsPolicy from '../layers/flights/policy.js';
 
 // The flights layer's own model policy: its radii, ceiling and caps.
@@ -99,6 +100,7 @@ function fleetFixture(
     ids: () => [...positions.keys()],
     has: (id) => positions.has(id),
     position: (id) => positions.get(id),
+    positionAt: (id) => positions.get(id),
     course: () => 90,
     alpha: () => alphaOf,
     focus: () => focusOf,
@@ -158,9 +160,12 @@ function fleetFixture(
         models._modelRegimeActive(),
     },
   };
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const models = createAircraftModels({
     state,
     services: {
+      render: { isUpdateFrame: () => frame.update },
       aircraftPresentation: { isTr3b },
       camera: { trackedModelScaleForPixelCap: ({ baseScale }) => baseScale },
       focus: { focusNowMs: () => now, getFocusTarget: () => null },
@@ -180,6 +185,7 @@ function fleetFixture(
     models,
     state,
     parts,
+    frame,
     draw: base,
     fleet: () => base.set(fleetId),
     fleetId,
@@ -409,6 +415,18 @@ test('a tuning change reaches the icons on the next frame, icons shown or not', 
   const before = f.iconRecedeSyncs();
   f.models._fleetTick();
   assert.ok(f.iconRecedeSyncs() > before, 'the icons are told');
+});
+
+test('the fleet does its own work on update frames only, while the map draws every frame', () => {
+  const f = fleetFixture(new Map([['a1', near(1)]]));
+  const before = f.iconRecedeSyncs();
+  f.frame.update = false;
+  f.models._fleetTick();
+  f.models._updateTrackedModel();
+  assert.equal(f.iconRecedeSyncs(), before, 'nothing between update frames');
+  f.frame.update = true;
+  f.models._fleetTick();
+  assert.equal(f.iconRecedeSyncs(), before + 1, 'an update frame');
 });
 
 test('a contact not there yet at the time drawn has its fleet model hidden, as one beyond the horizon', () => {
@@ -745,6 +763,7 @@ test('with iconTrueSize, eligibility uses apparent world size and dissolves smoo
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -921,6 +940,7 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -1129,6 +1149,7 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
     has: (id) => items.has(id),
     item: (id) => items.get(id),
     position: (id) => items.get(id).pos,
+    positionAt: (id) => items.get(id).pos,
     course: () => 90,
     alpha: () => 1,
     focus: () => 1,
@@ -1267,4 +1288,69 @@ test('empty sky below the 33.6 km model altitude ceiling idles instead of holdin
   // Active 3D models still hold full pace.
   f.state._models.set('a1', {});
   assert.equal(f.models._paceHz(nowMs), Infinity);
+});
+
+test('a path ending sooner is read stretched to the pace span, as a full one', () => {
+  // The fixture's camera looks along -z from its eye; each icon moves
+  // sideways (+x) in front of it, 500 km away.
+  const eye = fromDegrees(-97.71, 30.21, 3_000_000);
+  const start = { x: eye.x, y: eye.y, z: eye.z - 500_000 };
+  const hzFor = (endsInMs, metresPerMs) => {
+    const f = fleetFixture(new Map([['a', start]]), { eyeM: 3_000_000 });
+    const t0 = 1_000_000; // the fixture's display clock
+    f.state._icons.shown = () => true;
+    f.state._icons.expires = () => (endsInMs == null ? null : t0 + endsInMs);
+    f.state._icons.positionAt = (id, clock, out) => {
+      out.x = start.x + metresPerMs * (clock.t - t0);
+      out.y = start.y;
+      out.z = start.z;
+      return out;
+    };
+    return f.models._paceHz(Date.now());
+  };
+  // 1 km in the half second left reads as twice that move over the full
+  // second: what `add` reads given the move and a scale of 2.
+  const speed = createScreenSpeed();
+  speed.begin(
+    { position: eye, direction: { x: 0, y: 0, z: -1 }, fovy: Math.PI / 3 },
+    0,
+  );
+  speed.add(start, { x: start.x + 1_000, y: start.y, z: start.z }, 2);
+  const expected = paceHzForSpeed(speed.pxPerSec(1));
+  const short = hzFor(500, 2);
+  assert.ok(expected > 0, `expected: ${expected}`);
+  assert.ok(
+    Math.abs(short - expected) <= expected * 1e-9,
+    `${short} vs ${expected}`,
+  );
+  // A full path's second of the same speed reads near it (its end is a
+  // little further along).
+  assert.ok(Math.abs(hzFor(null, 2) - expected) <= expected * 1e-4);
+});
+
+test('the pace works out where an icon is now only for those whose move ends in view', () => {
+  // The fixture's camera looks along -z from its eye.
+  const eye = fromDegrees(-97.71, 30.21, 3_000_000);
+  const at = (dz) => ({ x: eye.x, y: eye.y, z: eye.z + dz });
+  const f = fleetFixture(
+    new Map([
+      ['seen', at(-500_000)],
+      ['behind', at(500_000)],
+    ]),
+    { eyeM: 3_000_000 },
+  );
+  f.state._icons.shown = () => true;
+  f.state._icons.expires = () => null;
+  const asked = [];
+  const positionAt = f.state._icons.positionAt;
+  f.state._icons.positionAt = (id, clock, out) => {
+    asked.push(id);
+    return positionAt(id, clock, out);
+  };
+  const hz = f.models._paceHz(Date.now());
+  assert.ok(Number.isFinite(hz), `hz: ${hz}`);
+  // Two positions for the icon in view (where it ends, then where it is);
+  // one for the icon behind the eye, whose move is not counted.
+  assert.equal(asked.filter((id) => id === 'seen').length, 2);
+  assert.equal(asked.filter((id) => id === 'behind').length, 1);
 });

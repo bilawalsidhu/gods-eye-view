@@ -1,11 +1,11 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { prefersReducedMotion } from '../../../reducedMotion.js';
-import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatDate, formatNumber, getLocale, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
 import { factFigure, factLabel, factValue, isCoverageLineCard, missionCardKey, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
@@ -13,7 +13,7 @@ import EntityPreview from './EntityPreview.vue';
 import ViewWeather from './ViewWeather.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import RouteProfile from './RouteProfile.vue';
-import AirportLink from './AirportLink.vue';
+import RouteLine from './RouteLine.vue';
 import LocalConditions from './LocalConditions.vue';
 import { contextNeedle, contextSearchText, matchesContextSearch } from '../../contextSearch.js';
 import { useStreetLevelStore } from '../../stores/streetLevel.js';
@@ -31,6 +31,7 @@ import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
+import { cardNonVesselKind, markLabel } from '../../../data/vesselFacts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
@@ -41,8 +42,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
-import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
-import DrawnShapeControls from './DrawnShapeControls.vue';
+import { _contextCardSections, _onContextCardSections } from '../../contextCard.js';
 import { useDisplayStore } from '../../stores/display.js';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
@@ -55,6 +55,7 @@ import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
+import { useRunsStore } from '../../stores/runs.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
 import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
@@ -92,6 +93,26 @@ const cardRoot = ref(null);
 const saveView = () => readCardView(cardRoot.value);
 store.setViewSaver(saveView);
 onBeforeUnmount(() => store.dropViewSaver(saveView));
+
+// The host's own sections (ui/context/card's addContextCardSection), with
+// the item they are on: no position the card withholds or blurs.
+const hostSections = shallowRef(_contextCardSections());
+onBeforeUnmount(_onContextCardSections((list) => (hostSections.value = list)));
+const hostSectionsAt = (place) =>
+  card.value?.place?.drawn || contextNeedle.value || props.embedded
+    ? []
+    : hostSections.value.filter((section) => section.place === place);
+const hostItem = computed(() => {
+  if (!card.value) return null;
+  const exact = !locationWithheld.value && !card.value.obscured;
+  return {
+    layerId: card.value.layerId,
+    id: card.value.identity?.id ?? null,
+    label: shownTitle.value ?? '',
+    lat: exact ? card.value.lat : null,
+    lon: exact ? card.value.lon : null,
+  };
+});
 watch(
   [restoreView, cardRoot],
   ([view, root]) => {
@@ -443,6 +464,24 @@ function toggleCameraDock() {
 // moving item is now. Nothing on Pinned refreshes it. The card stays on
 // Inspect.
 const isPinned = computed(() => Boolean(card.value && pinned.isPinned(card.value.key)));
+// A card a pass's Open showed (Runs): the way back to that run, beside the
+// lead button.
+const runsStore = useRunsStore();
+const backRunId = computed(() => (card.value ? runsStore.openedFromRun(card.value.layerId, card.value.identity?.id) : null));
+// Back to the run takes the card away with Inspect: focus that was on it
+// moves to the run's pass card (its Open, else the run's first control)
+// rather than fall to the page.
+async function backToRun(event) {
+  const hadFocus = Boolean(event?.currentTarget?.contains?.(document.activeElement));
+  if (!runsStore.backToRun() || !hadFocus) return;
+  for (let turn = 0; turn < 10; turn += 1) {
+    await nextTick();
+    const detail = document.querySelector('.run-detail');
+    const target = detail?.querySelector('[data-run-passes] [data-run-action="open"]') ?? detail?.querySelector('button');
+    if (target) return void target.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
 // A drawn line's card names a point, not a photo: Pin waits for the photo it
 // opens, which moves the card on to that photo (entityContextBridge advance).
 const pinWaits = computed(() => !isPinned.value && isCoverageLineCard(card.value));
@@ -554,6 +593,16 @@ const tiles = computed(() => {
   return [...figures, ...orbitTiles.value, ...cameraTiles.value].slice(0, 4);
 });
 
+// A vessel's head says its flag state and IMO number, and the port it reports
+// it is bound for has its own line (a dash alone names none).
+const vesselFact = (field) => (card.value?.kind === 'vessel' && card.value.facts?.find((fact) => fact.field === field)?.value) || '';
+const flagState = computed(() => (card.value?.kind === 'vessel' ? countryName(card.value.countryCode, getLocale(), null) || '' : ''));
+const imo = computed(() => vesselFact('imo'));
+const destination = computed(() => {
+  const reported = vesselFact('destination');
+  return !card.value?.route && /[\p{L}\p{N}]/u.test(reported) ? reported : '';
+});
+
 // The line under the name: who runs it and what it is. The layer is already
 // named on the line above the title.
 const subtitle = computed(() => {
@@ -569,6 +618,10 @@ const subtitle = computed(() => {
   }
   // Airspace: what it is and who controls it, as its map label reads.
   if (airspace.value) return airspace.value.subtitle;
+  // A vessel: its flag state and IMO number, which stays on one line.
+  if (current.kind === 'vessel') return [flagState.value, imo.value && `IMO\u00a0${imo.value}`].filter(Boolean).join(' · ');
+  // An aircraft's type as its source names it, else its class.
+  if (current.typeName) return [current.operator, current.typeName].filter(Boolean).join(' · ');
   const cls = current.aircraftClass;
   const clsName =
     cls === 'unknown'
@@ -600,7 +653,11 @@ const gridFacts = computed(() => {
     (fact) =>
       !shown.has(fact.field) &&
       !(card.value?.operator && fact.field === 'operator') &&
-      !(card.value?.aircraftClass && fact.field === 'aircraftClass') &&
+      // The head names an aircraft's type, else its class.
+      !(card.value?.typeName ? fact.field === 'typeName' : card.value?.aircraftClass && fact.field === 'aircraftClass') &&
+      !(imo.value && fact.field === 'imo') &&
+      !(flagState.value && fact.field === 'flag') &&
+      !(destination.value && fact.field === 'destination') &&
       // Airspace reads its type and agency under its title.
       !airspace.value?.fields.includes(fact.field),
   );
@@ -618,7 +675,10 @@ const hasMore = computed(
 const routeProgress = computed(() => {
   const current = card.value;
   const route = current?.route;
-  if (!route?.verified || !route.fromAt || !route.toAt) return null;
+  // A position in doubt or withheld places nothing on the route, and a flight
+  // back to where it started has no share to show.
+  if (!route?.verified || !route.fromAt || !route.toAt || locationWithheld.value) return null;
+  if (!(greatCircleKm(route.fromAt, route.toAt) > 1)) return null;
   const flown = greatCircleKm(route.fromAt, current);
   const left = greatCircleKm(current, route.toAt);
   if (!Number.isFinite(flown + left)) return null;
@@ -627,6 +687,21 @@ const routeProgress = computed(() => {
   const hours = speedKmh && speedKmh > 80 ? left / speedKmh : null;
   const eta = hours === null ? '' : durationText(Math.max(1, hours * 60));
   return { share: Math.min(1, Math.max(0, share)), eta };
+});
+
+const routeChart = computed(() => (card.value?.kind === 'aircraft' ? routeProgress.value : null));
+// What the route line says of the craft's place on it.
+const routeShareLabel = computed(() => (routeChart.value ? t('{n}% flown', { n: formatNumber(Math.round(routeChart.value.share * 100)) }) : ''));
+// With no route to show, an aircraft's line says that its lookup runs or that
+// it found none; a failed lookup, or none, says nothing. What never flies a
+// route (an airport vehicle, a ground station) and a simulated contact have no
+// line.
+const ROUTELESS = new Set(['vehicle', 'station', 'testtransmitter']);
+const routeLookup = computed(() => {
+  const current = card.value;
+  if (!current || current.route || current.simulated || ROUTELESS.has(current.aircraftClass)) return '';
+  if (current.routeStatus === 'pending') return lost.value ? '' : 'pending';
+  return current.routeStatus === 'missing' ? 'missing' : '';
 });
 
 // Each airport's city and state (or country), from its position, for the
@@ -658,7 +733,7 @@ watch(
   { immediate: true },
 );
 // Without a route to draw along, an aircraft keeps its altitude trace.
-const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true) && !routeProgress.value);
+const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true) && !routeChart.value);
 // The strip leaves out what the graphs below always show with their trend:
 // a satellite's altitude and speed. An aircraft keeps its altitude here, as
 // its graph waits until the aircraft moves. Out of its feed (lost) the graphs
@@ -667,7 +742,15 @@ const SATELLITE_GRAPH_FIELDS = new Set(['altitudeM', 'speedMps']);
 const stripTiles = computed(() => card.value?.kind === 'satellite' && !lost.value
   ? tiles.value.filter((tile) => !SATELLITE_GRAPH_FIELDS.has(tile.field)) : tiles.value);
 
-const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
+// What a vessel layer's item that is not a vessel is (an aid to navigation,
+// a coast station, a platform, a SAR aircraft or a distress beacon), as its
+// map callout names it; null for a vessel and every other layer's item.
+const nonVesselMark = computed(() => cardNonVesselKind(card.value));
+const kindLabel = computed(() => {
+  if (!card.value) return '';
+  const mark = nonVesselMark.value;
+  return mark ? markLabel({ mark, mmsi: card.value.modelSubject?.mmsi }, t) : t(card.value.kind);
+});
 // The mark before the kind line: the sprite the map draws the item with.
 const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.value) : ''));
 // What it is, then the layer it came from, unless the layer's name already
@@ -681,6 +764,8 @@ const kindLine = computed(() => {
   }
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
+  // Not a vessel: its own kind alone, never the vessels layer's name.
+  if (nonVesselMark.value) return kindLabel.value;
   const layer = current.layerName || '';
   const plain = (words) => words.toLowerCase().replace(/s\b/g, '');
   const shown = shownLayerName(layer, current.layerId);
@@ -744,6 +829,7 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
+          <component :is="section.component" v-for="section in hostSectionsAt('head')" :key="section.key" :item="hostItem" />
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :after="placeAfterEl" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="head" />
           <div v-if="stripTiles.length && !contextNeedle && !hazard" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
@@ -752,10 +838,42 @@ watch(
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
             </div>
           </div>
+          <!-- Where it goes, above the buttons. With the route chart below, a wide
+               card leaves this line to the chart (entity-card.css). -->
+          <template v-if="card.route && !contextNeedle">
+            <RouteLine
+              :class="{ 'entity-card__route--unverified': !card.route.verified, 'entity-card__route--charted': routeChart }"
+              :from="card.route.from"
+              :to="card.route.to"
+              :from-place="card.route.fromAt?.name || ''"
+              :to-place="card.route.toAt?.name || ''"
+              :share="routeProgress?.share ?? null"
+              :label="routeShareLabel"
+              :icon="card.icon"
+            />
+            <p
+              v-if="!card.route.verified"
+              class="entity-card__route-note"
+              :title="t('The scheduled route for this flight number does not match where the plane is; it may be another leg of the same flight.')"
+            >
+              <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
+            </p>
+          </template>
+          <p v-else-if="routeLookup && !contextNeedle" class="entity-card__route" :class="`entity-card__route--${routeLookup}`">
+            <span v-if="routeLookup === 'pending'" role="img" :aria-label="t('Loading')">…</span>
+            <template v-else>{{ t('Route unknown') }}</template>
+          </p>
+          <p v-if="destination && !contextNeedle" class="entity-card__destination" :title="destination">
+            <strong><UiIcon class="entity-card__destination-arrow" name="arrow_forward" :size="null" /><bdi>{{ destination }}</bdi></strong>
+            <small>{{ t('Destination (as reported)') }}</small>
+          </p>
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
-            <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
-              <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
-            </UiButton>
+            <div :class="backRunId ? 'entity-card__action-row entity-card__action-row--lead' : 'entity-card__lead-slot'">
+              <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
+                <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
+              </UiButton>
+              <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
+            </div>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
@@ -763,9 +881,10 @@ watch(
               <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
-              <!-- A drawn shape lives in Areas, not Pinned: its card opens its page there. -->
+              <!-- A drawn shape lives in Areas, not Pinned: Edit opens its page there,
+                   the one home of its name, colour, Hide, Remove and workflows. -->
               <UiButton v-if="drawnMarkId" class="entity-card__action" data-entity-action="areas" :title="t('Open {name}', { name: shownTitle })" @click="areas.openArea(`drawn:${drawnMarkId}`)">
-                <UiIcon name="pentagon" :size="null" />{{ t('Areas') }}
+                <UiIcon name="pentagon" :size="null" />{{ t('Edit') }}
               </UiButton>
               <UiButton v-else class="entity-card__action entity-card__action--pin" :pressed="isPinned" :disabled="pinWaits" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
                 <UiIcon name="keep" :size="null" />{{ isPinned ? t('Pinned') : t('Pin') }}
@@ -782,11 +901,9 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <!-- A drawn shape's own controls: colour, name, Hide on map, Remove. -->
-          <DrawnShapeControls v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
-          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
+          <component :is="section.component" v-for="section in hostSectionsAt('actions')" :key="section.key" :item="hostItem" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
@@ -861,29 +978,15 @@ watch(
           </div>
 
           <RouteProfile
-            v-if="routeProgress && !contextNeedle"
+            v-if="routeChart && !contextNeedle"
             :from="card.route.from"
             :to="card.route.to"
             :from-place="routePlaces.from"
             :to-place="routePlaces.to"
-            :share="routeProgress.share"
+            :share="routeChart.share"
             :altitude-m="lost ? null : card.altitudeM"
-            :eta="routeProgress.eta"
+            :eta="routeChart.eta"
           />
-          <template v-else-if="card.route && !contextNeedle">
-            <div class="entity-card__route" :class="{ 'entity-card__route--unverified': !card.route.verified }">
-              <AirportLink :code="card.route.from" flag class="entity-card__route-end"><strong>{{ card.route.from }}</strong></AirportLink>
-              <span class="entity-card__route-line" aria-hidden="true"><UiIcon name="flight" :size="null" /></span>
-              <AirportLink :code="card.route.to" flag class="entity-card__route-end"><strong>{{ card.route.to }}</strong></AirportLink>
-            </div>
-            <p
-              v-if="!card.route.verified"
-              class="entity-card__route-note"
-              :title="t('The scheduled route for this flight number does not match where the plane is; it may be another leg of the same flight.')"
-            >
-              <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
-            </p>
-          </template>
           <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :on-ground="!lost && !contextNeedle && card.onGround === true" :tick="tick" compact />
           <template v-if="card.kind === 'satellite'">
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />

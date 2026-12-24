@@ -1,5 +1,6 @@
-// The zh-Hant branches of `npm run i18n` (main in scripts/i18n.mjs), run in a
-// throwaway repository like stale-index.test.mjs.
+// `npm run i18n` (main in scripts/i18n.mjs) — its zh-Hant branches and the
+// repeated-entry check — run in a throwaway repository like
+// stale-index.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -139,6 +140,34 @@ test('without node_modules the zh-Hant check says to install and the other check
     assert.equal(result.status, 1);
     assert.match(result.stdout, /zh-Hant: .*run npm ci/);
     assert.match(result.stdout, /1 UI strings not marked for translation/);
+  } finally {
+    box.done();
+  }
+});
+
+test('a message with two entries in a catalog fails the check, unless --prune writes the catalog again', () => {
+  const repeated =
+    '{\n  "Video": "录像",\n  "Video": "视频",\n  "Server": "服务器"\n}\n';
+  const box = sandbox(ZH_CN);
+  try {
+    box.write('src/i18n/locales/zh-CN.json', repeated);
+    box.write('src/i18n/locales/zh-Hant.json', json(ZH_HANT));
+    const result = box.run();
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stdout.includes(
+        'zh-CN: "Video" has more than one entry, and only the last is read: remove the others',
+      ),
+      result.stdout,
+    );
+    // A stale entry too: --prune writes the catalog from what JSON read.
+    box.write(
+      'src/i18n/locales/zh-CN.json',
+      repeated.replace('\n}', ',\n  "Old": "旧"\n}'),
+    );
+    const pruned = box.run('--prune');
+    assert.equal(pruned.status, 0, pruned.stdout + pruned.stderr);
+    assert.equal(box.read('src/i18n/locales/zh-CN.json'), json(ZH_CN));
   } finally {
     box.done();
   }

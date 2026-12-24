@@ -5,23 +5,27 @@ import {
   createRenderPace,
   createScreenSpeed,
   IDLE_COALESCE_MIN_MS,
+  heldRateFor,
+  paceCeilingHz,
   paceHzForSpeed,
-  PACE_MAX_HZ,
   PACE_MIN_HZ,
   scheduleCoalescedIdle,
 } from './renderPace.js';
 
 /** A pace with fake timers, clock and render calls. */
-function makePace() {
+function makePace({ cap = 60 } = {}) {
   const calls = [];
   const timers = new Map();
   let nextId = 1;
   let nowMs = 0;
+  const frame = { update: true, cap };
   const pace = createRenderPace({
     owner: 'dots',
     render: {
+      isUpdateFrame: () => frame.update,
+      frameRateCap: () => frame.cap,
       holdContinuousRender: (owner, options) =>
-        calls.push(['hold', owner, options.maxFps]),
+        calls.push(['hold', owner, options.updateFps]),
       releaseContinuousRender: (owner) => calls.push(['release', owner]),
       governorRequestRender: (owner) => calls.push(['request', owner]),
     },
@@ -37,6 +41,7 @@ function makePace() {
     pace,
     calls,
     timers,
+    frame,
     advance(ms) {
       nowMs += ms;
     },
@@ -71,23 +76,60 @@ test('slow marks are drawn three times a second, one frame at a time', () => {
   assert.ok(!calls.some(([kind]) => kind === 'hold'));
 });
 
-test('fast marks hold the loop at a rate the display divides, never above 30', () => {
-  const { pace, calls, timers } = makePace();
+test('fast marks hold the loop at a rate the display divides, up to every frame at the Frame rate', () => {
+  const { pace, calls, timers, frame } = makePace();
   pace.start();
   pace.set(13);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 15]);
   assert.equal(timers.size, 0, 'held: no waits');
   pace.set(18);
   assert.deepEqual(calls.at(-1), ['hold', 'dots', 20]);
+  pace.set(25);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30]);
+  // Faster than 30 under a Frame rate of 60: every frame, no rate.
   pace.set(500);
-  assert.deepEqual(calls.at(-1), ['hold', 'dots', PACE_MAX_HZ]);
-  assert.equal(pace.state().hz, PACE_MAX_HZ);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.ok(
+    Math.abs(pace.state().hz - 33) < 1e-9,
+    'kept just above 30: every frame past it',
+  );
   pace.set(Infinity);
-  assert.equal(pace.state().heldFps, PACE_MAX_HZ);
+  assert.equal(pace.state().heldFps, 0);
   // The same rate again asks the governor for nothing.
   const before = calls.length;
   pace.set(40);
   assert.equal(calls.length, before);
+  // At 144, 40 a second is 60 a frame in two; more is every frame.
+  frame.cap = 144;
+  pace.set(40);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 60]);
+  pace.set(500);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.ok(Math.abs(pace.state().hz - 66) < 1e-9, 'kept just above 60');
+});
+
+test('unlimited, a pace rises to every frame and still falls back as marks slow', () => {
+  const { pace, calls } = makePace({ cap: 0 });
+  pace.start();
+  pace.set(Infinity);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 0]);
+  assert.ok(
+    Math.abs(pace.state().hz - 66) < 1e-9,
+    'kept just above 60, not 240',
+  );
+  // Down from there as soon as from an old peak of 30: ten readings.
+  for (let i = 0; i < 10; i++) pace.set(25);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30], 'down to its need');
+});
+
+test('the held rate is the slowest that meets the need below the Frame rate, else every frame', () => {
+  assert.equal(heldRateFor(10, 60), 15);
+  assert.equal(heldRateFor(30, 60), 30);
+  assert.equal(heldRateFor(31, 60), 0);
+  assert.equal(heldRateFor(31, 120), 60);
+  assert.equal(heldRateFor(61, 120), 0);
+  assert.equal(heldRateFor(25, 30), 0, 'at a cap of 30, 30 is every frame');
+  assert.equal(heldRateFor(25, paceCeilingHz(0)), 30);
 });
 
 test('the hold is let go below the release rate, not at the hold rate', () => {
@@ -118,6 +160,25 @@ test('marks a layer moves itself move at the pace, and on every frame while held
   pace.set(30);
   assert.equal(pace.take(), true);
   assert.equal(pace.take(), true, 'held: every drawn frame');
+});
+
+test('held, marks move on the update frames only, and the hold asks no frame rate', () => {
+  const { pace, calls, frame, advance, fire } = makePace();
+  pace.start();
+  pace.set(30);
+  assert.deepEqual(calls.at(-1), ['hold', 'dots', 30], 'updates 30 a second');
+  frame.update = false;
+  assert.equal(pace.take(), false, 'the map draws; the marks hold still');
+  frame.update = true;
+  assert.equal(pace.take(), true, 'an update frame');
+  // Not held: a wait that ends moves the marks on the next update frame.
+  for (let i = 0; i < 40; i++) pace.set(0);
+  advance(1000);
+  fire();
+  frame.update = false;
+  assert.equal(pace.take(), false);
+  frame.update = true;
+  assert.equal(pace.take(), true);
 });
 
 test('stopping lets the hold go and ends the waits; a stopped pace moves every frame', () => {
@@ -316,4 +377,58 @@ test('scheduleCoalescedIdle invokes clearTimeout without a plain-object receiver
   assert.equal(timers.size, 1);
   assert.doesNotThrow(() => cancel());
   assert.equal(timers.size, 0);
+});
+
+test('screen speed: sees(to) is true exactly for the moves add counts', () => {
+  const pose = poseAt(1000);
+  const ends = [];
+  for (let x = -3000; x <= 3000; x += 250)
+    for (let z = -2000; z <= 2000; z += 250) ends.push({ x, y: 0, z });
+  ends.push(null);
+  for (const to of ends) {
+    const speed = createScreenSpeed();
+    speed.begin(pose, 1000);
+    const from = to && { x: to.x - 10, y: to.y, z: to.z };
+    const seen = speed.sees(to);
+    speed.add(from, to);
+    assert.equal(seen, speed.pxPerSec(1) > 0, JSON.stringify(to));
+  }
+  // Before begin, nothing is seen.
+  assert.equal(createScreenSpeed().sees({ x: 0, y: 0, z: 0 }), false);
+});
+
+test('screen speed: the kept move reads as sees and add read the same points', () => {
+  const pose = {
+    position: { x: 0, y: 0, z: 1_000_000 },
+    direction: { x: 0, y: 0, z: -1 },
+    fovy: Math.PI / 3,
+  };
+  const byPoints = createScreenSpeed();
+  const byMove = createScreenSpeed();
+  for (const eyeMove of [null, { x: 3, y: -2, z: 0.5 }]) {
+    const move = byMove.move;
+    for (let x = -900_000; x <= 900_000; x += 150_000)
+      for (let y = -900_000; y <= 900_000; y += 150_000)
+        for (const z of [-5_000, 0, 400_000, 1_200_000]) {
+          // A fresh reading each move, so each is compared alone (not a
+          // running fastest).
+          byPoints.begin(pose, 900, eyeMove);
+          byMove.begin(pose, 900, eyeMove);
+          const to = { x, y, z };
+          const from = { x: x - 250.5, y: y + 75.25, z: z - 10 };
+          move.toX = to.x;
+          move.toY = to.y;
+          move.toZ = to.z;
+          assert.equal(byMove.seesMove(), byPoints.sees(to), `${x},${y},${z}`);
+          move.fromX = from.x;
+          move.fromY = from.y;
+          move.fromZ = from.z;
+          byMove.addMove();
+          byPoints.add(from, to);
+          assert.ok(
+            Object.is(byMove.pxPerSec(1), byPoints.pxPerSec(1)),
+            `${x},${y},${z}`,
+          );
+        }
+  }
 });
