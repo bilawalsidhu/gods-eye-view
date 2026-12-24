@@ -131,7 +131,7 @@ function fakeManager(layer) {
   };
 }
 
-function setup(t, layerOptions, { flyTo = null } = {}) {
+function setup(t, layerOptions, { flyTo = null, openSetup = null } = {}) {
   const layer = fakeLayer(layerOptions);
   const dataManager = fakeManager(layer);
   const registry = createWorkflowRegistry();
@@ -146,6 +146,7 @@ function setup(t, layerOptions, { flyTo = null } = {}) {
     presentation: { setRowHidden: (id, value) => hidden.push([id, value]) },
     publish: (view) => views.push(view),
     flyTo: flyTo ?? ((frame) => framed.push(frame)),
+    openSetup,
     connect: (actions) => {
       connected.push(actions);
       return () => connected.splice(connected.indexOf(actions), 1);
@@ -331,6 +332,43 @@ test('a newer run takes the map: the earlier one lets go', async (t) => {
   assert.equal(f.runs.get(second.runId).liveOn, true);
   assert.equal(f.layer.state.mode, 'bike');
   assert.equal(f.layer.state.enabled, true);
+});
+
+test('the layer switched on with no run goes off again; asked for by voice it opens Setup', async (t) => {
+  let opened = 0;
+  const f = setup(t, {}, { openSetup: () => (opened += 1) });
+  await f.dataManager.setEnabled(LAYER, true);
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false, 'a saved state restores nothing');
+  assert.equal(opened, 0);
+  await f.dataManager.setEnabled(LAYER, true, { origin: 'voice' });
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(opened, 1);
+});
+
+test('a run removed while the layer is still coming on leaves it off', async (t) => {
+  const f = setup(t);
+  const setEnabled = f.dataManager.setEnabled;
+  let cameOn;
+  f.dataManager.setEnabled = async (id, on, options) => {
+    if (on) await new Promise((resolve) => (cameOn = resolve));
+    return setEnabled(id, on, options);
+  };
+  const run = f.start();
+  await f.tick();
+  f.runs.clear(run.runId);
+  cameOn();
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+});
+
+test('a layer that refuses to turn on is the run’s reason, not a route not found', async (t) => {
+  const f = setup(t);
+  f.dataManager.setEnabled = async () => false;
+  const run = await f.runs.done(f.start().runId);
+  assert.equal(run.status, 'failed');
+  assert.match(run.error.message, /Directions could not start/);
 });
 
 test('a run refused for a missing place takes the route it took over off the map', async (t) => {

@@ -386,6 +386,17 @@ test('a satellite already overhead is not the first to rise among several', asyn
   assert.equal(alone.data.pass.rise, lone.peak, 'asked alone: overhead now');
   const among = await passOf(during, { satellite: 'Sentinel-2' });
   assert.ok(Date.parse(among.data.pass.rise) > Date.parse(lone.set));
+  // A high pass under way, and none so high in the hour after it.
+  const soon = await passOf(
+    {
+      satellites: grouped(),
+      clock: { now: () => Date.parse('2024-01-01T17:50:24Z') },
+    },
+    { satellite: 'Sentinel-2', hours: 1, min_elevation_deg: 40 },
+  );
+  assert.equal(soon.data.pass, null, 'none is still to rise');
+  assert.equal(soon.data.passes.length, 1);
+  assert.match(soon.summary, /is over .+ now; no other pass starts in the/);
 });
 
 test('a pass that never comes is a normal answer, and catalog failures are unavailable', async () => {

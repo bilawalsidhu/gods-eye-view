@@ -262,6 +262,50 @@ test('live cameras in a drawn shape search its box, and an empty answer says the
   assert.match(done.fallbacks[0].text, /covers selected regions/);
 });
 
+test('live cameras in a drawn shape are the ones inside it, not in the box round it', async () => {
+  // Austin's two test cameras: 30.2685, -97.7425 and 30.2695, -97.7535.
+  const triangle = [
+    [-97.76, 30.26],
+    [-97.74, 30.26],
+    [-97.74, 30.28],
+    [-97.76, 30.26],
+  ];
+  const shape = (outline) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    drawn: true,
+    positions: triangle.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    outline,
+  });
+  const runs = setup();
+  const run = async (outline) => {
+    const { runId } = runs.start({
+      workflowId: 'live_cameras',
+      scope: shape(outline),
+    });
+    return runs.done(runId);
+  };
+  const boxed = await run(null);
+  assert.equal(boxed.evidence.length, 2, 'both are in the box');
+  const drawn = await run({ type: 'Polygon', coordinates: [triangle] });
+  assert.equal(drawn.status, 'succeeded', JSON.stringify(drawn.error));
+  assert.deepEqual(
+    drawn.evidence.map((e) => e.open.id),
+    ['austin-1'],
+  );
+  assert.match(drawn.toolSummary, /^1 public camera /);
+  // A hole round the camera takes it out.
+  const hole = [
+    [-97.743, 30.268],
+    [-97.742, 30.268],
+    [-97.742, 30.269],
+    [-97.743, 30.269],
+    [-97.743, 30.268],
+  ];
+  const holed = await run({ type: 'Polygon', coordinates: [triangle, hole] });
+  assert.deepEqual(holed.evidence, []);
+});
+
 test('live cameras note a limit and a trimmed regional pack', async () => {
   const runs = setup({
     trimmedPacks: [

@@ -360,6 +360,7 @@ function run() {
 }
 // Run on the fields' places: each set or typed, a typed one looked up now
 // (the place search's first answer); the run's place is their names.
+let lookingUp = false;
 async function runPlaced(workflow) {
   const places = placeControls.value;
   const empty = places.find((control) => !hasText(values.value[control.param]));
@@ -367,14 +368,19 @@ async function runPlaced(workflow) {
     message.value = t('Set {name} first.', { name: labelOf(empty) });
     return;
   }
+  // A second Run while the first looks its places up adds nothing.
+  if (lookingUp) return;
   cancelPick();
   for (const control of places) {
     const value = values.value[control.param];
     if (placeIsSet(value)) continue;
     const text = value.label.trim();
+    lookingUp = true;
     const found = (await suggester.suggest(text).catch(() => [])) ?? [];
+    lookingUp = false;
     const hit = found.find((each) => Number.isFinite(each?.latitude) && Number.isFinite(each?.longitude));
-    if (def.value !== workflow) return;
+    // The field changed meanwhile: what it holds now waits for its own Run.
+    if (def.value !== workflow || values.value[control.param]?.label?.trim() !== text) return;
     if (!hit) {
       message.value = t('No place found for “{text}”.', { text });
       return;

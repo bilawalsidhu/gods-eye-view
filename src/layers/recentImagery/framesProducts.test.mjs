@@ -223,6 +223,11 @@ test("an hour's thumbnail asks for the hour's first frame", async () => {
     },
   );
   assert.match(urls[0], /TIME=2026-12-14T17:00:00Z/);
+  await source.getThumbnail(
+    { ...hour, probeMinute: 50 },
+    { west: 9.5, south: 39.5, east: 10.5, north: 40.5 },
+  );
+  assert.match(urls[1], /TIME=2026-12-14T17:50:00Z/, 'its last, when asked');
 });
 
 test('a frames tile and export ask for the open step', () => {

@@ -632,6 +632,17 @@ test('a pin replaced by hand while it loads is not narrated as still loading', a
   assert.equal(layer.getSnapshot().pins.a.key, other.key, 'their pin stays');
 });
 
+test('days the panel’s own Max cloud hides are named when nothing matches', async () => {
+  const { layer, catalog } = realLayer();
+  layer.setParams({ maxCloud: '10' });
+  const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
+  await tick();
+  catalog.resolveLast([candidate('S30', '2026-09-18', 60)]);
+  const result = await pending;
+  assert.equal(result.count, 0);
+  assert.match(result.say, /Max cloud on the panel is 10%, which hides 1 more/);
+});
+
 test('with nobody touching the panel the real layer shows the chosen day', async () => {
   const { layer, catalog } = realLayer();
   const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
