@@ -1787,8 +1787,10 @@ Empty wide-coverage point layers show up to three
 items **Closest to view**, within 250 km or three times the view scale,
 whichever is greater; aircraft are looked for at any distance. Distances of
 items out of view are measured to the edge of the visible ground when all four
-corners of the screen show ground, otherwise from the view's centre, or the
-point under the camera when the middle of the screen shows no ground. A layer that loads by viewport shows
+corners of the screen show ground. Otherwise, and for an item over that ground
+but off screen (an aircraft above the frame), they start at the view's centre,
+or at the point under the camera when the middle of the screen shows no
+ground. A layer that loads by viewport shows
 **None in view** when empty. In a tilted low view that reaches much farther
 than the view scale, the Inspector shows three nearest visible items, and an
 airborne aircraft on screen counts also when the ground under it lies short of
