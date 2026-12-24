@@ -1507,6 +1507,7 @@
     "modules": [
       "src/data/bytesKey.js",
       "src/data/cctvCalibrationWords.js",
+      "src/data/cctvFrameTime.js",
       "src/data/headingDegrees.js",
       "src/data/iconOrientation.js",
       "src/geo/ellipsoid.js",
@@ -1790,6 +1791,7 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/bytesKey.js",
@@ -4428,6 +4430,7 @@
       "src/data/cctvCards.js",
       "src/data/cctvCellCounts.js",
       "src/data/cctvFootprint.js",
+      "src/data/cctvFrameTime.js",
       "src/data/cctvGizmo.js",
       "src/data/cctvLod.js",
       "src/data/cctvViewshed.js",
@@ -5393,6 +5396,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/floorPins.js",
@@ -7177,6 +7181,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
@@ -9070,7 +9075,11 @@
   },
   "cctv-source": {
     "exports": ["./layers/cctv/source"],
-    "modules": ["src/layers/cctv/source.js", "src/layers/cctv/sourcePolicy.js"],
+    "modules": [
+      "src/data/cctvFrameTime.js",
+      "src/layers/cctv/source.js",
+      "src/layers/cctv/sourcePolicy.js"
+    ],
     "external": []
   },
   "earthquakes-source": {
@@ -10410,6 +10419,7 @@
       "src/data/areaResolver.js",
       "src/data/areaStore.js",
       "src/data/bundledJson.js",
+      "src/data/cctvFrameTime.js",
       "src/data/commonsVesselPhoto.js",
       "src/data/displayText.js",
       "src/data/flowMatch.js",
@@ -11195,6 +11205,7 @@
       "./app/layers/cctv"
     ],
     "modules": [
+      "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "src/app/layers/fleetModels.js",
       "src/app/layers/overlayHost.js",
