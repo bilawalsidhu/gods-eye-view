@@ -777,8 +777,9 @@ const fieldSummaries = computed(() => {
 // A list moves to page one when the view it is measured from settles
 // somewhere new, or the overhead range changes.
 const listPageKey = computed(() => {
-  const at = view.value?.center;
-  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
+  const where = store.settledView;
+  const at = where?.center;
+  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(where.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
 });
 // With three or more layers on, the cards start folded to their head and bar.
 const collapseCards = computed(() => layerCards.value.length >= 3);
