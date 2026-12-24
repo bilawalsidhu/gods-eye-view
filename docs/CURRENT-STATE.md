@@ -5732,7 +5732,10 @@ Pitfalls:
   the largest resolution that fits (`limitDrawingBuffer()` in
   `src/render/cesium/applicationViewer.js`); the widget's `resolutionScale`
   still reads as it was set, and is drawn again once the window is small
-  enough.
+  enough. Until then `quality.get().pixelRatio`, which the layers read, is
+  still the set ratio; the quality port's frame signals give the one drawn.
+  Models keep their size: the set ratio does not drop, and Cesium takes
+  `minimumPixelSize` in CSS pixels.
 - An error thrown outside Scene's error handling (a frame listener, `onTick`,
   a resize) stops the loop without a `renderError`. The notice wraps the
   widget's `render()` and `resize()` and raises it as one, once even with

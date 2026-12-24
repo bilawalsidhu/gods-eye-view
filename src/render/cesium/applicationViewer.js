@@ -116,6 +116,8 @@ export function limitDrawingBuffer(widget, limits = Cesium.ContextLimits) {
   const { resize } = widget;
   const fittedScale = () => {
     const { canvas } = widget;
+    // Cesium's own ratio, before `resolutionScale` is applied: the same as
+    // `configurePixelRatio` in CesiumWidget.js.
     const pixelRatio = widget.useBrowserRecommendedResolution
       ? 1
       : window.devicePixelRatio;
