@@ -112,7 +112,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query's drawn scope names "my area" and the selected one.
     // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
     // osm-places gains the facts they read as analyst fields.
-    '34f76b7901a106cf3523bfcf9939a3299d80483122278b5f1635658bc2ed77e9',
+    '7b80ac623973976b6d914ca194c41be50324771345f11d1e26f97d562b07b48e',
   );
 });
 

@@ -31,10 +31,7 @@ import {
   findGlobe,
   findQuery,
 } from '../render/rendererOf.js';
-import {
-  ANNOTATION_CASING_CSS,
-  ANNOTATION_COLOR_CSS,
-} from './annotationPalette.js';
+import { ANNOTATION_CASING_CSS, MARK_COLOR_CSS } from './annotationPalette.js';
 
 /** A label whose detailed outline could not be resolved. */
 function outlineUnavailableLabel(label) {
@@ -285,7 +282,7 @@ export function createScreenAnnotationRenderer(
   }
 
   function color(anno) {
-    return ANNOTATION_COLOR_CSS[anno.color] || ANNOTATION_COLOR_CSS.primary;
+    return MARK_COLOR_CSS[anno.color] || MARK_COLOR_CSS.primary;
   }
 
   function clearHeights() {

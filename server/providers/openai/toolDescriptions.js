@@ -538,7 +538,7 @@ export const ACTION_DESCRIPTIONS = {
               },
               color: {
                 description:
-                  'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.',
+                  'Leave out for the highlight green; only when the user asks for a color or marks need telling apart.',
                 $position: 2,
               },
               footprint: {
