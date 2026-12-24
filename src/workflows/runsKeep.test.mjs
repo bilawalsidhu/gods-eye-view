@@ -318,6 +318,32 @@ const keptRoute = () => ({
   },
 });
 
+test('a kept live run is drawn again from a narrowed view, shown or hidden', () => {
+  let drawn = [];
+  const artifacts = createRunArtifacts({
+    apply: (artifact) => {
+      drawn.push(artifact);
+      return () => (drawn = drawn.filter((each) => each !== artifact));
+    },
+  });
+  const { runs } = setup({
+    artifacts,
+    keep: () => null,
+    liveArtifacts: (view) => [{ kind: 'track', positions: view.route }],
+  });
+  runs.restore([keptRoute()]);
+  const routes = () => drawn.map((artifact) => artifact.positions);
+  const narrowed = { route: [[1, 2]] };
+  assert.equal(runs.redrawKept('k1', narrowed), true);
+  assert.deepEqual(routes(), [], 'hidden, it stays hidden');
+  runs.showArtifacts('k1');
+  assert.deepEqual(routes(), [[[1, 2]]], 'Show draws the narrowed view');
+  assert.equal(runs.redrawKept('k1'), true);
+  assert.deepEqual(routes(), [keptRoute().keptView.route], 'its own again');
+  assert.equal(runs.get('k1').artifactsShown, true);
+  assert.equal(runs.redrawKept('none'), false);
+});
+
 test('Run again on a shown kept live run takes its kept overlay off the map', async () => {
   let drawn = 0;
   const artifacts = createRunArtifacts({

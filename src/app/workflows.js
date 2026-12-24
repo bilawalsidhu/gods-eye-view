@@ -536,7 +536,9 @@ export function installWorkflows({
     start: (request) => store.start(request),
     /**
      * Draw a host's own marks with every path from now on: `marker(artifact)`
-     * gets the track artifact (`positions`, `label`, `band`, `inView`) and
+     * gets the track artifact (`positions`, `label`, `band`, and `inView`:
+     * the stretch from rise to set, `{positions, from, to}`, with `before`
+     * or `after` true where the pass goes on past the window searched) and
      * returns board specs. Returns the removal.
      */
     addPathMarks(marker) {

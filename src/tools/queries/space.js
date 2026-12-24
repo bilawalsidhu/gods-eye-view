@@ -785,9 +785,16 @@ export const nextSatellitePass = defineTool({
     const listed = ` ${passes.length} pass${passes.length === 1 ? '' : 'es'} in the next ${hours} hours${list.capped ? ` (the first ${PASS_LIST_MAX} listed)` : ''}.`;
     const searched = candidates.entries.length;
     const only = searched === 1 ? candidates.entries[0] : null;
+    // With every pass listed under way, none is still to rise; it is no
+    // answer to say there is none.
+    const under = list.found.every(({ upNow }) => upNow)
+      ? [...new Set(list.found.map(({ entry }) => entry.name))]
+      : [];
     if (!found)
       return {
-        summary: `${only ? only.name : `No satellite in ${candidates.where}`} has no ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
+        summary: under.length
+          ? `${andList(under)} ${under.length === 1 ? 'is' : 'are'} over ${point.label} now; no other ${args.visible_only ? 'visible ' : ''}pass starts in the next ${hours} hours${staleNote}.`
+          : `${only ? `${only.name} has no` : `No satellite in ${candidates.where} has a`} ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
         data: {
           view: only ? followSatellite(services, point, only) : null,
           stale,
