@@ -4,6 +4,7 @@
  * @module layers/osmPlaces/model
  */
 import { approxDistanceM } from '../../data/approxDistance.js';
+import { OSM_FACT_IDS, osmFactValue } from '../../data/osmFacts.js';
 
 export const OSM_PLACES_LAYER_ID = 'osm-places';
 /** A node and a way/relation of the same name this close are one site mapped twice. */
@@ -48,19 +49,43 @@ export function mapOsmFeature(feature, preset) {
     return null;
   const tags = feature.tags || {};
   const [osmType] = String(feature.id || '').split('/');
+  const facts = Object.fromEntries(
+    OSM_FACT_IDS.map((id) => {
+      const value = osmFactValue(id, tags);
+      return [id, typeof value === 'string' ? text(value) : value];
+    }),
+  );
   return {
+    ...facts,
     id: String(feature.id),
     lat: feature.lat,
     lon: feature.lon,
     name: text(tags['name:en']) || text(tags.name),
     kind: preset.id,
     operator: text(tags.operator) || text(tags.brand),
+    brand: text(tags.brand),
     emergency: text(tags.emergency),
     wheelchair: text(tags.wheelchair),
     openingHours: text(tags.opening_hours),
+    startDate: text(tags.start_date),
     city: text(tags['addr:city']),
     osmType: ['node', 'way', 'relation'].includes(osmType) ? osmType : null,
   };
+}
+
+/**
+ * Whether two records are one site mapped twice: a node and a way/relation
+ * with the same name within 75 m.
+ */
+export function isSameOsmSite(a, b) {
+  return Boolean(
+    a.name &&
+    a.osmType &&
+    b.osmType &&
+    (a.osmType === 'node') !== (b.osmType === 'node') &&
+    a.name.toLowerCase() === b.name?.toLowerCase() &&
+    approxDistanceM(a, b) <= SAME_SITE_M,
+  );
 }
 
 /**
@@ -86,19 +111,7 @@ export function dedupeOsmRecords(records) {
       continue;
     }
     seen.add(record.id);
-    const name = record.name?.toLowerCase();
-    const isNode = record.osmType === 'node';
-    const sameSite =
-      name &&
-      record.osmType &&
-      kept.some(
-        (other) =>
-          other.osmType &&
-          (other.osmType === 'node') !== isNode &&
-          other.name?.toLowerCase() === name &&
-          approxDistanceM(other, record) <= SAME_SITE_M,
-      );
-    if (sameSite) merged += 1;
+    if (kept.some((other) => isSameOsmSite(record, other))) merged += 1;
     else kept.push(record);
   }
   return { records: kept, merged };
