@@ -5,6 +5,9 @@ export {
 } from './featureSource.js';
 import { normalizeOverpassFeatures } from './overpassFeaturesRecords.js';
 
+/** Half the box a listed object is looked for in: a large airport or park fits. */
+const OBJECT_HALF_SIZE_M = 20_000;
+
 function validPoint(lat, lon) {
   if (
     !Number.isFinite(lat) ||
@@ -153,6 +156,28 @@ export function createOverpassFeatureSource({
         14000,
         options,
       );
+    },
+    /**
+     * One object a search listed, by its own id ("way/123"), near where it was
+     * listed. Optional: not in `FEATURE_SOURCE_METHODS`, so a source without
+     * it leaves the place a point.
+     */
+    async getObjectOutline({ id, lat, lon }, options = {}) {
+      const [, type, number] =
+        /^(way|relation)\/([1-9]\d*)$/.exec(String(id)) || [];
+      if (!type) throw new TypeError('Invalid feature geometry reference');
+      validPoint(lat, lon);
+      const found = await query(
+        `[out:json][timeout:20];${type}(${number})${geometryOutputBox(lat, lon, OBJECT_HALF_SIZE_M)};out geom;`,
+        14000,
+        options,
+      );
+      return Array.isArray(found)
+        ? found.filter(
+            ({ provenance }) =>
+              provenance.type === type && String(provenance.id) === number,
+          )
+        : found;
     },
     getStreetLines({ lat, lon }, options = {}) {
       validPoint(lat, lon);

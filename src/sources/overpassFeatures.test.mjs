@@ -7,6 +7,7 @@ import {
 } from './overpassFeatures.js';
 import { normalizeOverpassFeatures } from './overpassFeaturesRecords.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
+import { sanitizeOverpassBody } from '../../server/providers/overpass/query.js';
 
 const geometry = [
   { lat: 30, lon: -97 },
@@ -343,4 +344,90 @@ test('focus footprints keep relation members and centers', async () => {
   );
   assert.match(query, /out center geom\([-\d.,]+\);/);
   assert.doesNotMatch(query, /out tags/);
+});
+
+test('one named OpenStreetMap object is asked for by id, inside a box, and only it comes back', async () => {
+  const queries = [];
+  const source = createOverpassFeatureSource({
+    boundarySource: {
+      query: async (query) => {
+        queries.push(query);
+        return [{ ...raw, id: 41 }, raw, { ...raw, type: 'relation' }];
+      },
+    },
+  });
+  const at = { lat: 30, lon: -97 };
+  const found = await source.getObjectOutline({ id: 'way/42', ...at });
+  assert.deepEqual(
+    found.map(({ provenance }) => provenance),
+    [{ type: 'way', id: 42 }],
+  );
+  await source.getObjectOutline({ id: 'relation/42', ...at });
+  assert.match(queries[0], /;way\(42\)\(29\.\d+,-97\.\d+,30\.\d+,-96\.\d+\);/);
+  assert.match(queries[1], /;relation\(42\)\(/);
+  for (const query of queries)
+    assert.equal(
+      sanitizeOverpassBody(`data=${encodeURIComponent(query)}`).ok,
+      true,
+      'the bounded proxy takes it',
+    );
+  for (const id of ['node/42', 'way/42);out;', 'way/0', '42', null])
+    await assert.rejects(source.getObjectOutline({ id, ...at }), TypeError);
+});
+
+test('a place marked by its OpenStreetMap id gets its own outline or stays a point', async () => {
+  const asked = [];
+  let answer;
+  const { resolveAnnotationTarget } = createAnnotationResolver({
+    featureSource: featureSource({
+      getFootprints: async () => assert.fail('never a neighbour'),
+      getObjectOutline: async (ref) => {
+        asked.push(ref);
+        return answer;
+      },
+    }),
+    outlineRungs: { resolve: () => assert.fail('never the name ladder') },
+  });
+  const outline = async (osmId, reply) => {
+    answer = reply;
+    const mark = await resolveAnnotationTarget({
+      viewer: {},
+      latitude: 30.0005,
+      longitude: -96.9995,
+      osmId,
+      footprint: true,
+      deferFootprint: true,
+    });
+    assert.equal(mark.lat, 30.0005);
+    return mark.resolveOutline ? mark.resolveOutline() : 'none asked';
+  };
+  const drawn = await outline('way/42', normalizeOverpassFeatures([raw]));
+  assert.deepEqual(asked, [{ id: 'way/42', lat: 30.0005, lon: -96.9995 }]);
+  assert.equal(drawn.footprintKind, 'building');
+  assert.equal(drawn.buildingHeight, 30.48);
+  assert.deepEqual(drawn.ring[1], [-96.999, 30]);
+  const line = { ...raw, geometry: geometry.slice(0, 3) };
+  assert.equal(
+    await outline('way/42', normalizeOverpassFeatures([line])),
+    null,
+    'an open line has no outline',
+  );
+  assert.equal(await outline('way/42', []), null);
+  assert.equal(await outline('way/42', null), undefined, 'worth a retry');
+  assert.equal(await outline('node/42', []), 'none asked');
+});
+
+test('a feature source without outlines by id leaves the mark a point', async () => {
+  const { resolveAnnotationTarget } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const mark = await resolveAnnotationTarget({
+    viewer: {},
+    latitude: 30,
+    longitude: -97,
+    osmId: 'way/42',
+    footprint: true,
+    deferFootprint: true,
+  });
+  assert.equal(await mark.resolveOutline(), null);
 });

@@ -2853,3 +2853,28 @@ test('clear can keep marks: the kept ones stay selected, and undo restores only 
   assert.equal(engine.getSelectedId(), null);
   assert.equal(engine.undoCount(), 2);
 });
+
+test('a mark by OpenStreetMap id hands the id on, and a new caption replaces it', async (t) => {
+  installAnimationFrameStubs(t);
+  const asked = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer: { add() {}, remove() {}, update() {}, sync() {} },
+    resolveTarget: async (request) => {
+      asked.push(request);
+      return { ...FIXED_POINT, resolveOutline: () => new Promise(() => {}) };
+    },
+  });
+  t.after(() => engine.clear());
+  const mark = (label) =>
+    engine.annotate([
+      { type: 'area', latitude: 1, longitude: 2, osmId: 'way/42', label },
+    ]);
+  await mark('Hospital · 189 m');
+  assert.equal(asked[0].osmId, 'way/42');
+  await mark('Hospital · 1901');
+  assert.deepEqual(
+    engine.list().map(({ label }) => label),
+    ['Hospital · 1901'],
+  );
+});

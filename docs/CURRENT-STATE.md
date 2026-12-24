@@ -10620,7 +10620,10 @@ the last 5 s and send only the kind (`pointing:"aircraft"`/`"ground"`); the chip
 resolves it. Losing the pointer sends one `target:"none"` item. `deixis.js` resolves `'pointer'` in
 track_entity/fly_to_location queries, get_entity_context scope, analyst_query
 `scope.kind` and annotate_map targets, plus `referent:n` from the latest
-numbered result (`referents.js`, cleared at session end). A new result set (an analyst count) replaces
+numbered result (`referents.js`, cleared at session end). `annotate_map` takes `"referent:n"`, or the
+OpenStreetMap id of a place on the map, as a target: the mark stands on that object and an area draws
+that object's own outline (fetched by id through `/api/overpass`), or stays a labelled point. Such a mark
+keeps the list, and the OSM Places pins of the listed places show its numbers instead of names. A new result set (an analyst count) replaces
 the numbered list even when it is empty. Only the five rows numbered on the
 card are resolvable; `-1` means the fifth/last visible row. `track_entity`
 accepts either a named query or a referent, while an empty target is rejected. A reticle marks the
