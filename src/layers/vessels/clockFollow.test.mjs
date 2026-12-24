@@ -310,9 +310,11 @@ test('without AbortSignal.any a vessel request still gives up after its timeout'
   AbortSignal.any = undefined;
   try {
     let asked = 0;
+    let request;
     const probe = ingestion({
       getSnapshot: (_query, { signal }) => {
         asked += 1;
+        request = signal;
         return new Promise((_, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason)),
         );
@@ -321,8 +323,9 @@ test('without AbortSignal.any a vessel request still gives up after its timeout'
     const resumed = probe.resumeLive({});
     await Promise.resolve();
     t.mock.timers.tick(29_999);
-    assert.equal(probe.feed.loading, true);
+    assert.equal(request.aborted, false);
     t.mock.timers.tick(1);
+    assert.equal(request.aborted, true);
     assert.equal(await resumed, false);
     assert.equal(probe.feed.loading, false);
     assert.equal(asked, 1, 'the poll reached the source');
