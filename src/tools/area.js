@@ -119,6 +119,47 @@ function circleArea(lat, lon, radiusKm) {
   };
 }
 
+/** An outline by its own name; a state or province with its country. */
+const outlineName = (outline) =>
+  outline.country ? `${outline.name}, ${outline.country}` : outline.name;
+
+/**
+ * The area a count covers, in words: the outline or the box is named, so a
+ * count over a box isn't taken for a count inside the outline. `isPlace`: the
+ * area was asked for by name.
+ */
+export function countedWhere(area, isPlace) {
+  if (area.outline)
+    return `the ${area.outline.source} outline of ${outlineName(area.outline)}`;
+  return isPlace ? `a box around ${area.label}, not its outline` : area.label;
+}
+
+/** The same area as data, for a tool's `counted_over`. */
+export function countedOver(area, isPlace) {
+  if (area.outline)
+    return {
+      kind: 'place_outline',
+      // The outline's own name: the unit counted, whatever the geocoder
+      // called the place.
+      place: area.outline.name,
+      ...(area.outline.country ? { country: area.outline.country } : {}),
+      source: area.outline.source,
+      area_id: area.outline.id,
+      level: area.outline.level,
+      bbox: area.outline.bbox,
+    };
+  const bbox = [area.west, area.south, area.east, area.north];
+  if (isPlace) return { kind: 'place_box', place: area.label, bbox };
+  if (area.center)
+    return {
+      kind: 'radius',
+      lat: area.center.lat,
+      lon: area.center.lon,
+      radius_km: area.center.radiusKm,
+    };
+  return { kind: 'bbox', bbox };
+}
+
 /** JSON Schema for a single location: a place name, or lat and lon. */
 export const POINT_SCHEMA = Object.freeze({
   type: 'object',

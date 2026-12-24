@@ -2430,7 +2430,8 @@ shares a name with its state ("New York") or its island ("Ibiza") keeps its box.
 other place name, and a name the packs do not carry (they match English
 names), is counted over a box around it, and the summary says so ("in a box
 around Copenhagen, not its outline") with `counted_over` `place_box`.
-`vessels_in_area` counts every place name over its box.
+`vessels_in_area` counts every place name over its box, and its summary and
+`counted_over` say so in the same way.
 `find_submarine_cables` lists and counts each cable once: TeleGeography splits
 a few cables (2Africa, Echo) into several features under one id, and such a
 cable matches when any of its parts crosses the area.
