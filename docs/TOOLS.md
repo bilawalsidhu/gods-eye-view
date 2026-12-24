@@ -215,7 +215,10 @@ with the horizon in frame a box around the camera, so a name over Austin finds t
 is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
 geocoder maps its own to them). The local MCP server asks that keyless geocoder in English, as an
-English browser does: asked in no language, it ranks places by their local names.
+English browser does: asked in no language, it ranks places by their local names. When the first
+answer is a settlement or country under another name ("Cologne" for "Köln") and a later one matches
+the name asked for, the keyless geocoder asks once more for local names, and takes the first answer
+if it is called that there.
 
 The `outlines` service gives a place name its boundary: `resolve(name, { point, types, signal })`
 returns `{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or
