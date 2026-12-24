@@ -5417,6 +5417,7 @@
       "src/annotations/outlineRungs.js",
       "src/annotations/resolver.js",
       "src/annotations/screenAnnotationRenderer.js",
+      "src/annotations/speechBubble.js",
       "src/annotations/worldAnnotationRenderer.js",
       "src/app/answerHost.js",
       "src/ui/answerSlots.js",

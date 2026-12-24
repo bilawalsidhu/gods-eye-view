@@ -4820,6 +4820,9 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     };
   }
   const requests = raw.map(sanitizeAnnotationSpec);
+  // One thing pointed at is the answer: its label is a speech bubble.
+  if (requests.length === 1 && requests[0]?.color === HIGHLIGHT_COLOR)
+    requests[0].bubble = true;
   const firstTarget = requests.find((spec) => spec?.target || spec?.label);
   reportProgress('resolve', firstTarget?.target || firstTarget?.label || '');
   const result = await annotations.annotate(requests, {

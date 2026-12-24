@@ -1666,6 +1666,8 @@ export function createAnnotationEngine({
       // `keep(id)` flips `transient` to false in place.
       transient: spec?.transient === true,
       selected: false,
+      // The one thing a voice or chat answer points at speaks in a bubble.
+      bubble: spec?.bubble === true,
     };
 
     if (type === 'route') {
