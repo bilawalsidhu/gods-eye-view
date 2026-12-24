@@ -5,6 +5,7 @@ import {
   cameraOf,
   canvasOf,
   drawOf,
+  drawnPixelRatio,
   findCamera,
   findCredits,
   findDraw,
@@ -44,6 +45,29 @@ test("canvasOf answers with the renderer's canvas, else the host's own", () => {
   assert.equal(canvasOf(scene), drawn);
   unbind();
   assert.equal(canvasOf(scene), own);
+});
+
+test('drawnPixelRatio answers with the ratio asked for, else the one drawn', () => {
+  const canvas = {};
+  let pixelRatio;
+  const scene = {};
+  const unbind = bindRenderer(scene, {
+    canvas,
+    quality: { get: () => ({ pixelRatio }) },
+  });
+  const drawn = (height, clientHeight, asked) => {
+    Object.assign(canvas, { height, clientHeight });
+    pixelRatio = asked;
+    return drawnPixelRatio(scene);
+  };
+  assert.equal(drawn(1152, 1440, 2), 0.8);
+  assert.equal(drawn(1151, 1440, 2), 0.8, 'to hundredths');
+  // The canvas has whole pixels: 901 at 1.875 make 1689.
+  assert.equal(drawn(1689, 901, 1.875), 1.875);
+  assert.equal(drawn(901, 901, 0), 1, 'as the browser recommends');
+  assert.equal(drawn(0, 0, 2), 2, 'no size yet');
+  unbind();
+  assert.equal(drawnPixelRatio(scene), 1);
 });
 
 test('a stale unbind leaves a later binding alone', () => {

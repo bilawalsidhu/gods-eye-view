@@ -268,6 +268,23 @@ export const canvasOf = (host) =>
   rendererOf(host)?.canvas ?? host?.canvas ?? null;
 
 /**
+ * Drawing-buffer pixels per CSS pixel, as drawn on the canvas of `host`: the
+ * quality port's `pixelRatio`, or what the canvas has where the two differ, to
+ * hundredths so that a resize does not change it with every pixel.
+ * @param {object|null|undefined} host
+ * @returns {number} 1 with neither.
+ */
+export function drawnPixelRatio(host) {
+  const canvas = canvasOf(host);
+  const asked = rendererOf(host)?.quality?.get?.()?.pixelRatio;
+  if (!(canvas?.height > 0 && canvas.clientHeight > 0))
+    return asked > 0 ? asked : 1;
+  // The canvas has whole pixels: less than one off is the ratio asked for.
+  if (Math.abs(canvas.height - asked * canvas.clientHeight) < 1) return asked;
+  return Math.round((canvas.height / canvas.clientHeight) * 100) / 100;
+}
+
+/**
  * The camera port of the renderer bound to `host`; with no renderer bound,
  * one built over `host` by the provided factory and kept with it while
  * `host` lives.
