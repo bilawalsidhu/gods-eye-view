@@ -34,6 +34,7 @@ import {
   expandInspectorBounds,
   inspectorFootprintSpan,
   inspectorGroundDistance,
+  inspectorOutsideDistance,
   inspectorPointBounds,
   inspectorPointRecord,
   inspectorViewScale,
@@ -269,7 +270,7 @@ export function viewMeasure(where, globe = false) {
     eye,
     corners,
   });
-  const edgeKm = inspectorGroundDistance(where, rect, hemisphere);
+  const { edgeKm, rowKm } = inspectorOutsideDistance(where, hemisphere);
   let reachKm;
   if (hemisphere) {
     const eyeKm =
@@ -299,6 +300,7 @@ export function viewMeasure(where, globe = false) {
     member,
     frame,
     edgeKm,
+    rowKm,
     reachKm,
     rect,
     visible: (at) => member({ ...at, lineAnchor: true }),
@@ -466,7 +468,7 @@ export function rememberedRows(
         inView = true;
       }
     }
-    const rank = measure && !inView ? measure.edgeKm(at) : measure ? 0 : km;
+    const rank = measure && !inView ? measure.rowKm(at) : measure ? 0 : km;
     if (lines && !inView)
       lineRecords.push({
         record,
@@ -494,7 +496,7 @@ export function rememberedRows(
         record,
         nearest.at,
         greatCircleKm(center, nearest.at),
-        nearest.km,
+        measure.rowKm(nearest.at),
         false,
       );
     else admit(record, at, km, rank, false);
@@ -597,7 +599,7 @@ export function composeViewRows(
     beyond = cityRows(module, Infinity, center, id)
       .filter((row) => !keys.has(row.key))
       .map((row) =>
-        measure ? { ...row, distanceKm: measure.edgeKm(row.identity) } : row,
+        measure ? { ...row, distanceKm: measure.rowKm(row.identity) } : row,
       )
       .sort(byKm)
       .slice(0, Math.max(0, LIST_ROWS - rows.length));
@@ -1558,15 +1560,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             ),
           ),
         );
-      const closestKm = closest
-        ? selected
-          ? (at) => greatCircleKm(anchor, at)
-          : inspectorGroundDistance(
-              where,
-              rect,
-              inspectorScope(where).hemisphere,
-            )
-        : null;
+      const fromAnchor = (at) => greatCircleKm(anchor, at);
+      const { edgeKm: closestKm, rowKm } = !closest
+        ? {}
+        : selected
+          ? { edgeKm: fromAnchor, rowKm: fromAnchor }
+          : inspectorOutsideDistance(where, inspectorScope(where).hemisphere);
       const scope = {
         radius,
         bounds,
@@ -1601,14 +1600,16 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         nearestOnly,
         isPoint: inspectorPointRecord,
         closestLimit,
-        closest: closestKm,
+        closest: rowKm,
         closestCells:
           closestKm && source
             ? source.index.cellsByDistance(
+                // The centre can lie outside the bounds.
                 [
-                  selected
-                    ? inspectorPointBounds(anchor, closestLimit)
-                    : expandInspectorBounds(rect, closestLimit),
+                  inspectorPointBounds(anchor, closestLimit),
+                  ...(selected
+                    ? []
+                    : [expandInspectorBounds(rect, closestLimit)]),
                 ],
                 closestKm,
               )

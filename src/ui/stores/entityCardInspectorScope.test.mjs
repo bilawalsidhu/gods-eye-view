@@ -4,8 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { MOVING_REFRESH_MS, useEntityCardStore } from './entityCard.js';
-import { poseAt, scenes, viewOf } from '../../testSupport/cameraPoses.mjs';
-import { destinationPoint, wrapLon } from '../../geoDistance.js';
+import {
+  openViews,
+  poseAt,
+  scenes,
+  viewOf,
+} from '../../testSupport/cameraPoses.mjs';
+import { destinationPoint, greatCircleKm, wrapLon } from '../../geoDistance.js';
 import {
   seenHeightM,
   setDrawnPoint,
@@ -725,4 +730,65 @@ test('only the moving count expires between polls while Inspect is visible', (t)
   t.mock.timers.tick(MOVING_REFRESH_MS);
   assert.deepEqual(read(), []);
   assert.equal(reads, before);
+});
+
+/** A layer's rows past the view, once its index is built. */
+function beyondRows(t, layerId, where, records) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    { id: layerId, enabled: true, stats: { count: 1 }, records },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(where);
+  const read = () => store.inspectorGroups([layerId], { list: true })[0];
+  read();
+  t.mock.timers.tick(0);
+  const group = read();
+  assert.equal(group.count, 0);
+  return group.beyond.map((row) => [row.identity.id, row.distanceKm]);
+}
+const near = (actual, expected) =>
+  assert.ok(Math.abs(actual - expected) < 0.001, `${actual} is ${expected}`);
+
+// The date line crosses these views.
+for (const [view, pose] of Object.entries(openViews(-17, 179.9)))
+  test(`rows past the view are measured from its centre in a view of ${view}`, (t) => {
+    const where = viewOf(pose);
+    const at = (km) => {
+      const to = destinationPoint(-17, 179.9, 240, km * 1000);
+      return point(`${km}`, to.lat, wrapLon(to.lon));
+    };
+    const records = [at(90), at(5)];
+    const rows = beyondRows(t, 'earthquakes', where, records);
+    assert.deepEqual(
+      rows.map(([id]) => id),
+      ['5', '90'],
+    );
+    near(rows[0][1], greatCircleKm(where.center, records[1]));
+    near(rows[1][1], greatCircleKm(where.center, records[0]));
+  });
+
+test('rows past the view include those behind a camera outside its bounds', (t) => {
+  const where = viewOf(
+    poseAt(40.6, -74.2, 11000, 0, 12, { fovy: Math.PI / 5 }),
+  );
+  const behind = destinationPoint(40.6, -74.2, 180, 200_000);
+  assert.ok(where.rect.south > 41, 'the bounds start ahead of the camera');
+  const [[, km]] = beyondRows(t, 'earthquakes', where, [
+    point('behind', behind.lat, behind.lon),
+  ]);
+  near(km, 200);
+});
+
+test('an aircraft above the frame does not read 0 m past a view with four ground corners', (t) => {
+  const where = viewOf(
+    poseAt(40.6, -74.2, 11000, 60, -30, { fovy: Math.PI / 5 }),
+  );
+  assert.ok(where.corners.every((corner) => !corner.edge));
+  const over = destinationPoint(40.6, -74.2, 60, 25_000);
+  const [[, km]] = beyondRows(t, 'flights', where, [
+    point('over', over.lat, over.lon, { altitudeM: 11000, onGround: false }),
+  ]);
+  near(km, greatCircleKm(where.center, over));
 });

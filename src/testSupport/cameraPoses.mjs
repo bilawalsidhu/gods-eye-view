@@ -54,6 +54,35 @@ export function poseAt(
   };
 }
 
+/** The pose banked by `rollDeg` about its line of sight. */
+export function banked(pose, rollDeg) {
+  const roll = (rollDeg * Math.PI) / 180;
+  const turn = (a, b, sin) =>
+    normalize(add(scale(a, Math.cos(roll)), scale(b, sin)));
+  return {
+    ...pose,
+    roll,
+    right: turn(pose.right, pose.up, Math.sin(roll)),
+    up: turn(pose.up, pose.right, -Math.sin(roll)),
+  };
+}
+
+/** Views over a place that do not show the ground at all four corners. */
+export function openViews(lat, lon) {
+  const at = (height, pitch, roll = 0) =>
+    banked(poseAt(lat, lon, height, 60, pitch, { fovy: Math.PI / 5 }), roll);
+  return {
+    'the horizon above the middle': at(2000, -10),
+    'the horizon below the middle': at(2000, 4),
+    'a strip of ground at the bottom': at(2000, 12),
+    'a strip of ground from 11 km': at(11000, 10),
+    'the ground in one bottom corner': at(2000, 22, 45),
+    'only the sky': at(2000, 35),
+    'the limb from 300 km': at(300000, -1),
+    'a strip of the Earth from 3000 km': at(3e6, -40),
+  };
+}
+
 /** Inspector inputs with ellipsoid picks at the centre and edges. */
 export function viewOf(pose) {
   const { lat, lon, height, position, direction, right, up } = pose;

@@ -1,6 +1,6 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 import { hypot2, unitVector } from '../geo/vector.js';
-import { seenHeightM } from '../geo/viewFrame.js';
+import { isViewFrame, seenHeightM } from '../geo/viewFrame.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
@@ -138,6 +138,30 @@ export function inspectorGroundDistance(view, rect, hemisphere) {
     footprintGroundDistance(view.corners, eye, view.heightM) ??
     ((at) => distanceToInspectorBounds(at, rect))
   );
+}
+
+/**
+ * How far a record outside the view is, km. The bounds and the horizon also
+ * hold ground that the camera's frame leaves out, so with a frame only the
+ * view's four ground corners give an edge to measure from. Without that edge
+ * the distance starts at the view's centre. `edgeKm` can bound a whole cell
+ * or line; `rowKm` is what a row shows: over the ground in view but off
+ * screen (an aircraft above the frame) it starts at the centre too, never 0.
+ */
+export function inspectorOutsideDistance(view, hemisphere) {
+  const centreKm = (at) => greatCircleKm(view.center, at);
+  let edgeKm = null;
+  if (isViewFrame(view.frustum))
+    edgeKm = footprintGroundDistance(
+      view.corners,
+      view.eye ?? view.center,
+      view.heightM,
+    );
+  else if (view.rect && view.groundFootprint !== false)
+    edgeKm = inspectorGroundDistance(view, view.rect, hemisphere);
+  return edgeKm
+    ? { edgeKm, rowKm: (at) => edgeKm(at) || centreKm(at) }
+    : { edgeKm: centreKm, rowKm: centreKm };
 }
 
 const hasGeometry = (point) =>

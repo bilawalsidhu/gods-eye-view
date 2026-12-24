@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { fromDegreesInto } from '../geo/ellipsoid.js';
 import { setDrawnPoint } from '../geo/viewFrame.js';
-import { poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
+import { greatCircleKm } from '../geoDistance.js';
+import { openViews, poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
 import {
   LIST_ROWS,
   rememberedRows,
@@ -42,6 +43,33 @@ test('a remembered point drawn in view keeps its reported distance', (t) => {
   );
   assert.equal(inside.length, 1);
   assert.ok(inside[0].distanceKm > 44);
+});
+
+test('remembered points out of view are measured from the centre without four ground corners', () => {
+  for (const [view, pose] of Object.entries(openViews(0, 0))) {
+    const where = viewOf(pose);
+    const records = [
+      { id: 'far', lat: -0.4, lon: -0.7 },
+      { id: 'near', lat: -0.03, lon: -0.05 },
+    ];
+    const { inside, outside } = viewRememberedRows(
+      seenModule(records),
+      'flights',
+      where.center,
+      [],
+      2,
+      viewMeasure(where),
+    );
+    assert.equal(inside.length, 0, view);
+    assert.deepEqual(
+      outside.map((row) => [row.identity.id, row.distanceKm]),
+      [records[1], records[0]].map((record) => [
+        record.id,
+        greatCircleKm(where.center, record),
+      ]),
+      view,
+    );
+  }
 });
 
 /** A line record anchored at its first point. */
