@@ -26,6 +26,7 @@ import {
   GeoImportError,
   IMPORT_FIELDS,
   MAX_FILE_FIELD_VALUES,
+  MAX_IMPORT_BYTES,
   MAX_IMPORT_ENTITIES,
   MAX_IMPORT_FIELDS,
   boundedImport,
@@ -44,8 +45,6 @@ export {
   shapefilePartsFile,
 };
 
-/** Largest file accepted, in bytes. */
-const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 /** Largest total a KMZ may inflate to — a zip bomb stops here. */
 const MAX_KMZ_INFLATED_BYTES = 120 * 1024 * 1024;
 /** Most files on the globe at once. */

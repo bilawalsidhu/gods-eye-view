@@ -7,7 +7,10 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
-import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
+import {
+  CONTEXT_SHOW_VIEW_EVENT,
+  isVisibleDialogElement,
+} from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
 import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
@@ -1516,12 +1519,6 @@ function onKeydown(event) {
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
 
-/** Whether an element is on screen: neither it nor a container is hidden. */
-function isShown(element) {
-  if (element.closest('[hidden]')) return false;
-  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
-}
-
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
   if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
@@ -1530,7 +1527,7 @@ function onGlobalKeydown(event) {
   // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
   const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
-  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  if ([...modals].some(isVisibleDialogElement) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&

@@ -16,6 +16,7 @@ import {
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -789,6 +790,7 @@ export class StyleManager extends ShellFacade {
         _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
+        _resetCyberSonar: () => this._visualSettings._resetCyberSonar(),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
         _setDetectionAllocation: (...args) =>
           this._setDetectionAllocation(...args),
@@ -1033,7 +1035,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),
@@ -1742,11 +1746,26 @@ export class StyleManager extends ShellFacade {
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
    */
   getControlState() {
+    const hudEl = globalThis.document?.getElementById?.('intel-hud');
+    const hudStyle =
+      hudEl?.ownerDocument?.defaultView?.getComputedStyle?.(hudEl);
+    const hudObscured = hudEl?.classList?.contains?.('active')
+      ? hudStyle?.visibility === 'hidden'
+      : Boolean(
+          hudEl?.ownerDocument?.body?.classList?.contains?.('stories-mode'),
+        );
+    const hudDisplayed =
+      !!hudEl &&
+      !!this.hud?.visible &&
+      this.hud?.displayed !== false &&
+      hudStyle?.display !== 'none' &&
+      !hudObscured;
     return {
       style: this.activeStyle || 'normal',
       mapStack: this.mapStackController?.getActiveId?.() || null,
       hud: {
         visible: !!this.hud?.visible,
+        displayed: hudDisplayed,
         layout: this.hud?.getVariant?.() || null,
         style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {

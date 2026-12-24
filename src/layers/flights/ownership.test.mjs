@@ -659,6 +659,86 @@ test('a permanent refusal is final; a timeout, rate limit, outage or authorizati
   flightState.lifetime.abort();
 });
 
+test('an aircraft waiting for its type is looked up next once its card asks', async (t) => {
+  const { flightState, enrichment, queries, settle, advance } = enrichmentClock(
+    t,
+    async () => ({ found: false }),
+  );
+  for (const id of ['aaaaa1', 'aaaaa2', 'aaaaa3', 'aaaaa4'])
+    enrichment._requestTypeEnrichment(id);
+  enrichment._requestTypeEnrichment('aaaaa3', true);
+  for (const id of ['bbbbb1', 'bbbbb2', 'bbbbb3', 'bbbbb4']) {
+    await settle();
+    advance(ENRICH_DISPATCH_GAP_MS);
+    enrichment._requestTypeEnrichment(id);
+  }
+  await settle();
+  assert.deepEqual(queries, ['aaaaa1', 'aaaaa3', 'aaaaa2', 'aaaaa4', 'bbbbb1']);
+  flightState.lifetime.abort();
+});
+
+test('a route lookup is pending until it answers with a route, without one, or fails', async (t) => {
+  const answers = {
+    UAL1: {
+      found: true,
+      origin: { code: 'SFO' },
+      destination: { code: 'LHR' },
+    },
+    UAL2: { found: false },
+    // An airline without its airports is no route.
+    UAL3: {
+      found: true,
+      airline: 'United',
+      origin: null,
+      destination: null,
+    },
+  };
+  const { flightState, enrichment, settle, advance } = enrichmentClock(
+    t,
+    async ({ id }) => {
+      if (!answers[id]) throw new Error('503');
+      return answers[id];
+    },
+  );
+  const aircraft = {
+    aaaaa1: 'UAL1',
+    aaaaa2: 'UAL2',
+    aaaaa3: 'ual3 ',
+    aaaaa4: 'UAL4',
+  };
+  const status = (id) => enrichment._aircraftRouteStatus(id);
+  for (const [id, callsign] of Object.entries(aircraft)) {
+    flightState.records.data.set(id, { callsign });
+    assert.equal(status(id), null, 'never asked for');
+    enrichment._requestRouteEnrichment(id);
+    assert.equal(status(id), 'pending');
+    await settle();
+    advance(ENRICH_DISPATCH_GAP_MS);
+  }
+  assert.equal(status('aaaaa1'), 'found');
+  assert.equal(status('AAAAA2'), 'missing');
+  assert.equal(status('aaaaa3'), 'missing');
+  assert.equal(status('aaaaa4'), 'failed');
+  // Asked again after its cool-down.
+  advance(60_000);
+  answers.UAL4 = answers.UAL1;
+  enrichment._requestRouteEnrichment('aaaaa4');
+  assert.equal(status('aaaaa4'), 'pending');
+  await settle();
+  assert.equal(status('aaaaa4'), 'found');
+  // A light aircraft's callsign is never looked up, nor is a gone contact's.
+  flightState.records.data.set('aaaaa5', { callsign: 'N123AB' });
+  enrichment._requestRouteEnrichment('aaaaa5');
+  assert.equal(status('aaaaa5'), null);
+  assert.equal(status('fffff1'), null);
+  // One the layer dropped when it stopped is not left pending.
+  flightState.records.data.set('aaaaa6', { callsign: 'UAL6' });
+  enrichment._requestRouteEnrichment('aaaaa6');
+  flightState.lifetime.abort();
+  flightState._enrich.reset();
+  assert.equal(status('aaaaa6'), 'failed');
+});
+
 test('a route answer for a callsign the plane no longer flies is dropped', async (t) => {
   const pending = [];
   const { flightState, enrichment, settle, advance } = enrichmentClock(
