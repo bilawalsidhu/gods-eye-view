@@ -6,9 +6,10 @@
  * (`Globe#lightingFadeOutDistance`), so the night side reads as dusk, and
  * only from far away. Once per viewer, `attachDayNight`:
  *
- * - lets the sun light the globe at every distance and darkens the night
- *   side to ~4%, on both of Cesium's lighting paths (terrain with and without
- *   vertex normals), through a string edit of Cesium's `GlobeFS`;
+ * - darkens the night side to ~4% from far out, fading back to the ordinary
+ *   imagery as the camera comes within ~600 km, on both of Cesium's lighting
+ *   paths (terrain with and without vertex normals), through a string edit
+ *   of Cesium's `GlobeFS`;
  * - shows NASA Black Marble city lights on the night side (VIIRS 2016, NASA
  *   GIBS), drawn unlit, and keeps the ground atmosphere dark there;
  * - gives the photorealistic 3D tiles, which are unlit, the same day, night
@@ -41,6 +42,14 @@ const GIBS_WMS = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi';
 const SKY_KEY = 'godsEyeView.viewSky';
 /** Daylight share left on the night side (Cesium: 0.3). */
 export const NIGHT_FLOOR = 0.04;
+/**
+ * The night side shows from far out only: in full above 2,600 km, gone
+ * below 600 km, so zooming in on a night-side place gives the ordinary
+ * imagery. GLSL, 0 close and 1 far, by the camera's distance from the
+ * Earth's centre (6,378 km + 600 km, over 2,000 km).
+ */
+const NIGHT_ZOOM_FADE =
+  'clamp((length(czm_viewerPositionWC) - 6978000.0) / 2000000.0, 0.0, 1.0)';
 /** Camera heights (m) of the 3D tiles to globe crossfade. */
 export const BLEND_NEAR_M = 2_500_000;
 export const BLEND_FAR_M = 6_000_000;
@@ -65,21 +74,23 @@ export const GLOBE_SHADER_EDITS = [
   ],
   [
     'float nightBlend = 1.0 - clamp(czm_getLambertDiffuse(czm_lightDirectionEC, normalEC) * 5.0, 0.0, 1.0);',
-    `float nightBlend = 1.0 - clamp(czm_getLambertDiffuse(czm_lightDirectionEC, ${GEODETIC_UP_EC}) * 5.0, 0.0, 1.0);`,
+    `float nightBlend = (1.0 - clamp(czm_getLambertDiffuse(czm_lightDirectionEC, ${GEODETIC_UP_EC}) * 5.0, 0.0, 1.0)) * ${NIGHT_ZOOM_FADE};`,
   ],
   [
     'float diffuseIntensity = clamp(czm_getLambertDiffuse(czm_lightDirectionEC, normalize(v_normalEC)) * u_lambertDiffuseMultiplier + u_vertexShadowDarkness, 0.0, 1.0);',
     `float dayNightSun = czm_getLambertDiffuse(czm_lightDirectionEC, ${GEODETIC_UP_EC});
     float dayNightRelief = clamp(czm_getLambertDiffuse(czm_lightDirectionEC, normalize(v_normalEC)) / max(dayNightSun, 0.05), 0.6, 1.25);
     float diffuseIntensity = clamp(dayNightSun * 5.0 * dayNightRelief + ${NIGHT_FLOOR.toFixed(3)}, 0.0, 1.0);
+    diffuseIntensity = mix(1.0, diffuseIntensity, ${NIGHT_ZOOM_FADE});
     // dayNight.js: night imagery (city lights) is its own light.
     diffuseIntensity = mix(diffuseIntensity, 1.0, nightBlend);`,
   ],
   [
     'float diffuseIntensity = clamp(czm_getLambertDiffuse(czm_lightDirectionEC, normalEC) * 5.0 + 0.3, 0.0, 1.0);\n    diffuseIntensity = mix(1.0, diffuseIntensity, fade);',
     `float diffuseIntensity = clamp(czm_getLambertDiffuse(czm_lightDirectionEC, normalEC) * 5.0 + ${NIGHT_FLOOR.toFixed(3)}, 0.0, 1.0);
-    // dayNight.js: lit at every distance, and night imagery (city lights)
-    // is its own light.
+    // dayNight.js: dark at night from far out (NIGHT_ZOOM_FADE), and night
+    // imagery (city lights) is its own light.
+    diffuseIntensity = mix(1.0, diffuseIntensity, ${NIGHT_ZOOM_FADE});
     diffuseIntensity = mix(diffuseIntensity, 1.0, nightBlend);`,
   ],
 ];
@@ -266,8 +277,9 @@ void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material)
     vec3 up = normalize(fsInput.attributes.positionWC);
     float sun = max(dot(up, czm_sunDirectionWC), 0.0);
     // Linear light: 0.008 shows on screen like the globe's 4% night.
-    float lit = clamp(sun * 5.0 + 0.008, 0.0, 1.0);
-    float night = 1.0 - clamp(sun * 5.0, 0.0, 1.0);
+    float zoomNight = clamp((length(czm_viewerPositionWC) - 6978000.0) / 2000000.0, 0.0, 1.0);
+    float lit = mix(1.0, clamp(sun * 5.0 + 0.008, 0.0, 1.0), zoomNight);
+    float night = (1.0 - clamp(sun * 5.0, 0.0, 1.0)) * zoomNight;
     vec2 uv = vec2(atan(up.y, up.x) / czm_twoPi + 0.5, asin(clamp(up.z, -1.0, 1.0)) / czm_pi + 0.5);
     vec3 lights = texture(u_nightLights, uv).rgb;
     float grey = dot(lights, vec3(0.2125, 0.7154, 0.0721));

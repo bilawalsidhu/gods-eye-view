@@ -5718,8 +5718,9 @@ is validated against Cesium 1.138.0 and must be revalidated on upgrades.
 
 `src/render/cesium/dayNight.js` (attached by `createApplicationViewer`)
 turns sun lighting on by default; a saved Display-panel choice wins. With it
-on, the night side keeps ~4% of daylight at every camera distance, on both
-of Cesium's lighting paths (terrain with and without vertex normals, through
+on, the night side keeps ~4% of daylight from far out (in full above
+2,600 km, fading back to the ordinary imagery by 600 km), on both of
+Cesium's lighting paths (terrain with and without vertex normals, through
 edits of Cesium's `GlobeFS` that `dayNight.test.mjs` checks against the
 installed Cesium), and shows NASA Black Marble 2016 city lights from the GIBS
 geographic WMS, drawn unlit. The photorealistic tiles get the same day,
