@@ -2779,7 +2779,7 @@ function asyncViewFixture(
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort({
+  const { port, emit, setPose, stepChanged } = fakeCameraPort({
     pose,
     viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
   });
@@ -2833,6 +2833,8 @@ function asyncViewFixture(
   return {
     store,
     emit,
+    setPose,
+    stepChanged,
     reads,
     syncPicks,
     published,
@@ -2847,6 +2849,29 @@ test('following keeps the world-space camera frame', async (t) => {
   reads[0].answer();
   await setImmediate();
   assert.deepEqual(store.view.frustum, viewFrameOf(pose));
+});
+
+test('following a cruising aircraft reads the view about once a second', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (second) => poseAt(45 + (second * 221) / 111_200, 10, 16_400);
+  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  stepChanged();
+  for (let second = 1; second <= 10; second++) {
+    now += 1000;
+    setPose(at(second));
+    stepChanged();
+    t.mock.timers.tick(1000);
+    reads.at(-1).answer();
+    await setImmediate();
+    assert.deepEqual(store.view.frustum, viewFrameOf(at(second)));
+  }
+  assert.ok(reads.length <= 12, 'no more than once a second');
 });
 
 // Whole-world bounds stand for every view with fewer than two corners on the

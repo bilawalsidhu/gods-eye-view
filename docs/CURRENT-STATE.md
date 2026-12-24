@@ -1766,6 +1766,8 @@ Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
 zoom, Flights included. Point records use the same camera frame and Earth
 limb test as voice and highlights (`recordFrameTest`), including while following.
+While the camera moves, following included, the view is read at most once a
+second; the Cameras list keeps the last settled view.
 Aircraft, vessels, transit vehicles and trains count where the layer draws
 them, even when their last report lies outside the view. Row positions,
 distances and order still use the report. When a layer supplies no drawn

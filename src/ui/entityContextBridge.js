@@ -147,6 +147,12 @@ const SCREEN_CORNERS = [
 /** Where down a side a missed top corner looks for the ground, in order. */
 const SIDE_ROWS = [0.25, 0.5, 0.75];
 /**
+ * How far the camera moves before Inspect's view is read again, as the camera
+ * port measures it (travel over height). The port's 0.5 leaves a followed
+ * airliner's view up to a minute old. Reads stay at most one a second.
+ */
+const VIEW_CHANGED_THRESHOLD = 0.01;
+/**
  * Every point Inspect's view read can pick: the centre, the corners and the
  * side rows, read together where the renderer reads them without waiting.
  */
@@ -1833,7 +1839,7 @@ export function installEntityContext({
         stopQuiet();
         readView();
       }),
-      port.on('changed', onChanged),
+      port.on('changed', onChanged, { threshold: VIEW_CHANGED_THRESHOLD }),
     ];
     const globe = findGlobe(viewer);
     if (globe?.on) {
