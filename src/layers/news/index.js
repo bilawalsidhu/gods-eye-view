@@ -7,10 +7,10 @@ import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { cssColor } from '../../render/color.js';
 import {
+  drawnPixelRatio,
   findCamera,
   findDraw,
   findFrame,
-  rendererOf,
 } from '../../render/rendererOf.js';
 import {
   clickCard,
@@ -289,7 +289,8 @@ export function createNewsLayer({
     settleTimer = null,
     pulseTimer = null,
     pulseFrameOff = null,
-    removeCameraListener = null;
+    removeCameraListener = null,
+    removeFrameListener = null;
   // The ids of the reports the News list shows, in its order, as it reports
   // them, and the reports it was reported for: a feed that changed since
   // holds a list the card has not ordered yet.
@@ -328,6 +329,10 @@ export function createNewsLayer({
   let cullTargets = [];
   // The country badges drawn, by key: a click opens that country's news.
   let countryBadges = new Map();
+  // The pixels across they are painted at, and those they would be now.
+  let badgePixels = 0;
+  const badgePixelsNow = () =>
+    Math.round(COUNTRY_BADGE_PX * drawnPixelRatio(viewer));
   const contextEntities = new Map();
   // What the context store asks of a record's source: whether it shows.
   const contextSource = {
@@ -773,22 +778,11 @@ export function createNewsLayer({
     }
   }
 
-  /**
-   * Drawing-buffer pixels per CSS pixel: the renderer's own resolution
-   * scale (its quality port's `pixelRatio`, 1 while that is 0, browser
-   * recommended), not the device's.
-   */
-  function scenePixelRatio() {
-    const ratio = viewer
-      ? rendererOf(viewer)?.quality?.get?.()?.pixelRatio
-      : undefined;
-    return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
-  }
-
   // News placed no closer than a country: one badge at its centre with the
   // number of reports, in place of that many markers piled there.
   function renderCountryBadges(list, drawn, labels) {
     countryBadges = new Map();
+    badgePixels = badgePixelsNow();
     const shown = drawn.filter((r) => r.id !== selectedId && onMap(r));
     const groups = countryGroups(shown);
     // A badge none of whose reports is in the time range dims like a marker.
@@ -802,7 +796,7 @@ export function createNewsLayer({
       const dim = inRangeKeys.has(group.key) ? 1 : OUT_OF_RANGE_ALPHA;
       const position = fromDegrees(group.lon, group.lat);
       const size = COUNTRY_BADGE_PX;
-      const sprite = countSprite(group.count, size * scenePixelRatio());
+      const sprite = countSprite(group.count, badgePixels);
       const id = `${COUNTRY_PREFIX}${group.key}`;
       if (sprite)
         list.place('icons', {
@@ -1921,6 +1915,14 @@ export function createNewsLayer({
             scheduleInView();
           })) ||
         null;
+      // Badges are repainted when a resize or the quality changes their pixels.
+      removeFrameListener =
+        (viewer &&
+          findFrame(viewer)?.on('preRender', () => {
+            if (countryBadges.size && badgePixelsNow() !== badgePixels)
+              render();
+          })) ||
+        null;
     },
     disable() {
       enabled = false;
@@ -1943,6 +1945,8 @@ export function createNewsLayer({
       removeSelection();
       removeCameraListener?.();
       removeCameraListener = null;
+      removeFrameListener?.();
+      removeFrameListener = null;
       horizon.stop();
       cullTargets = [];
       stopPulse();
@@ -1962,6 +1966,7 @@ export function createNewsLayer({
       // the window.
       filters = { ...filters, range: null, area: null };
       mapReports = [];
+      countryBadges = new Map();
       if (sets)
         for (const kind of ['halos', 'points', 'icons', 'boxes']) {
           sets[kind].clear();

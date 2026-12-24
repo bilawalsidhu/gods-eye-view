@@ -70,6 +70,7 @@ function fixture(
     credits = [],
     now = () => NOW,
     quality,
+    canvas,
     pictureCards,
     hostFarView,
     showReportList,
@@ -136,10 +137,18 @@ function fixture(
       }),
     moveEnd: () => cameraPort.emit('moveEnd'),
   };
-  const viewer = {};
+  // What the layer does before a frame, done by `drawFrame`.
+  const preRender = new Set();
+  const viewer = { canvas };
   const { draw, unbind } = bindFakeDraw(viewer, {
     camera: cameraPort.port,
-    frame: { requestRender() {}, on: () => () => {} },
+    frame: {
+      requestRender() {},
+      on: (signal, fn) => {
+        if (signal === 'preRender') preRender.add(fn);
+        return () => preRender.delete(fn);
+      },
+    },
     ...(quality ? { quality } : {}),
   });
   // The items of the layer's draw set named `part` (`points`, `icons`, …).
@@ -214,6 +223,10 @@ function fixture(
     click,
     clickHandlers,
     fake,
+    preRender,
+    drawFrame: () => {
+      for (const fn of [...preRender]) fn();
+    },
   };
 }
 
@@ -1567,9 +1580,11 @@ test("a country badge is painted at the scene's pixel ratio, not the device's", 
     precision: 'country',
     mappable: true,
   };
-  const { layer, items } = fixture(t, {
+  const canvas = { height: 1800, clientHeight: 900 };
+  const { layer, entries, items, preRender, drawFrame } = fixture(t, {
     height: 1_000_000,
-    quality: { get: () => ({ pixelRatio: 2 }) },
+    canvas,
+    quality: { get: () => ({ pixelRatio: 3 }) },
     source: {
       getFeed: async () => ({
         reports: [
@@ -1592,6 +1607,26 @@ test("a country badge is painted at the scene's pixel ratio, not the device's", 
   // canvas (64/52 of it). At the device's 3 it would be 126.
   assert.equal(badge.image, 'data:image/png;test,84');
   assert.deepEqual(badge.size, [42, 42]);
+
+  // Drawn at less, as past the GPU's limit: painted anew before the next frame.
+  canvas.height = 900;
+  drawFrame();
+  assert.equal(
+    items('icons').find((item) => item.id === badge.id).image,
+    'data:image/png;test,42',
+  );
+  const drawn = entries.length;
+  drawFrame();
+  assert.equal(entries.length, drawn, 'only when their pixels change');
+
+  // Off, and on again before news is read: nothing old is painted.
+  layer.disable();
+  assert.equal(preRender.size, 0);
+  const cleared = entries.length;
+  canvas.height = 1800;
+  layer.enable();
+  drawFrame();
+  assert.equal(entries.length, cleared);
 });
 
 test('Local reports are listed an hour at most while they cannot be read again', async (t) => {
