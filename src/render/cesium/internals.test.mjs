@@ -62,6 +62,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],
     [ENGINE, 'Widget/CesiumWidget.js', '_renderLoopRunning'],
+    [ENGINE, 'Widget/CesiumWidget.js', '_resolutionScale'],
+    [ENGINE, 'Widget/CesiumWidget.js', '_forceResize'],
     [ENGINE, 'Core/Event.js', '_listeners'],
     [ENGINE, 'Core/Event.js', '_toAdd'],
     [ENGINE, 'Core/Event.js', '_toRemove'],

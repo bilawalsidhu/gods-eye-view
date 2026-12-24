@@ -56,6 +56,33 @@ export function markRenderLoopRunning(widget) {
 }
 
 /**
+ * Have the widget's next `resize` size its canvas, though its window has not
+ * changed since the last.
+ * @param {object} widget CesiumWidget.
+ */
+export function forceNextResize(widget) {
+  widget._forceResize = true;
+}
+
+/**
+ * Run a widget's `resize` with another `resolutionScale`, then give it its
+ * own back. The public setter has the next `resize` size the canvas again,
+ * so set and put back each frame it would do so every frame.
+ * @param {object} widget CesiumWidget.
+ * @param {number} scale
+ * @param {() => void} resize Cesium's own `resize`.
+ */
+export function resizeAtScale(widget, scale, resize) {
+  const own = widget._resolutionScale;
+  widget._resolutionScale = scale;
+  try {
+    resize.call(widget);
+  } finally {
+    widget._resolutionScale = own;
+  }
+}
+
+/**
  * Finish a raise a throwing listener cut short. Until a raise ends, Cesium's
  * `Event` only queues added and removed listeners (`_toAdd`, `_toRemove`);
  * apply that queue to `_listeners` and end the raise
