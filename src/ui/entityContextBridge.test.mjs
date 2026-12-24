@@ -39,6 +39,8 @@ import {
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { drawMarkAt } from '../annotations/drawMarks.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { viewFrameOf } from '../geo/viewFrame.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -2769,14 +2771,19 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
 // Inspect's centre and corners can come from the GPU a frame or two after
 // they are asked for: nothing waits for them, they are published when they
 // arrive, and the view is the one the same hits picked synchronously give.
-function asyncViewFixture(t) {
+function asyncViewFixture(
+  t,
+  pose,
+  { renderer, groundFloors, drawnAt = () => 0 } = {},
+) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort({
+  const { port, emit, setPose, stepChanged } = fakeCameraPort({
+    pose,
     viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
   });
-  const unbind = bindRenderer(viewer, { camera: port });
+  const unbind = bindRenderer(viewer, { camera: port, ...renderer });
   const pinia = createPinia();
   const store = useEntityCardStore(pinia);
   const chrome = usePanelChromeStore(pinia);
@@ -2784,12 +2791,15 @@ function asyncViewFixture(t) {
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   let skyUntil = 0.25;
   const ground = (_, x, y) =>
-    x === 1 && y < skyUntil ? null : { lat: 1 - 2 * y, lon: 2 * x - 1 };
+    x === 1 && y < skyUntil
+      ? null
+      : { lat: 1 - 2 * y, lon: 2 * x - 1, height: drawnAt(x, y) };
   const syncPicks = [];
   const reads = [];
   const disconnect = installEntityContext({
     viewer,
     pinia,
+    groundFloors,
     getDataManager: () => null,
     pickWorld: (...args) => {
       syncPicks.push(args.slice(1));
@@ -2811,7 +2821,7 @@ function asyncViewFixture(t) {
   const published = [];
   const setView = store.setView;
   store.setView = (view, options) => {
-    published.push(options.settled);
+    published.push(options?.settled ?? true);
     setView(view, options);
   };
   t.after(() => {
@@ -2823,12 +2833,133 @@ function asyncViewFixture(t) {
   return {
     store,
     emit,
+    setPose,
+    stepChanged,
     reads,
     syncPicks,
     published,
     setSky: (y) => (skyUntil = y),
   };
 }
+
+test('following keeps the world-space camera frame', async (t) => {
+  const pose = { ...poseAt(45, 10, 11000, 90, 0), frameIsIdentity: false };
+  const { store, reads } = asyncViewFixture(t, pose);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(pose));
+});
+
+test('following a cruising aircraft reads the view about once a second', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (second) => poseAt(45 + (second * 221) / 111_200, 10, 16_400);
+  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  stepChanged();
+  for (let second = 1; second <= 10; second++) {
+    now += 1000;
+    setPose(at(second));
+    stepChanged();
+    t.mock.timers.tick(1000);
+    reads.at(-1).answer();
+    await setImmediate();
+    assert.deepEqual(store.view.frustum, viewFrameOf(at(second)));
+  }
+  assert.ok(reads.length <= 12, 'no more than once a second');
+});
+
+// Google 3D over Denver, seen at a slant: the middle of the screen is on a
+// followed aircraft, and ground floor cells land when a test lets them.
+function coldFloorView(t) {
+  const loaded = new Set();
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const asked = [];
+  const warmed = [];
+  const sceneSamples = [];
+  const fixture = asyncViewFixture(t, poseAt(39.74, -104.99, 2600, 0, -45), {
+    drawnAt: (x, y) => (y === 0.5 ? 2500 : x ? 1650 : 1620),
+    renderer: {
+      globe: { isGlobeVisible: () => false },
+      capabilities: new Set(['sampleHeight']),
+      query: {
+        sampleHeightNow: (at, { against } = {}) => {
+          if (against !== 'terrain') sceneSamples.push(at);
+          return null;
+        },
+      },
+    },
+    groundFloors: {
+      cachedGroundFloor: (lat, lon) =>
+        loaded.has(cell(lat, lon)) ? 1600 : null,
+      warmGroundFloor: (points) => warmed.push(...points),
+      resolveGroundFloorCells(points) {
+        const { promise, resolve } = Promise.withResolvers();
+        asked.push({
+          land() {
+            for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+            resolve();
+          },
+          fail: resolve,
+        });
+        return promise;
+      },
+    },
+  });
+  t.mock.timers.tick(0);
+  return { ...fixture, asked, warmed, sceneSamples };
+}
+
+test('a still view over Google 3D takes its ground floor when the cells land, without a scene sample', async (t) => {
+  const { store, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  assert.equal(store.view.frustum.groundM, 1620, 'the lowest drawn point');
+  const { center, corners } = store.view;
+  // The ground of the first cells can move the centre into one more.
+  for (let i = 0; i < asked.length; i++) {
+    asked[i].land();
+    await setImmediate();
+  }
+  assert.equal(store.view.frustum.groundM, 1600);
+  assert.deepEqual([store.view.center, store.view.corners], [center, corners]);
+  assert.ok(asked.length <= 3);
+  assert.equal(reads.length, 1, 'the camera is not read again');
+  assert.ok(!published.includes(false));
+  assert.deepEqual([warmed, sceneSamples], [[], []]);
+});
+
+test('a ground floor cell that fails is not asked for again, and one that lands under a moving camera waits for its next read', async (t) => {
+  const { store, emit, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  asked[0].fail();
+  await setImmediate();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(published, [true]);
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(asked.length, 2);
+  emit('moveStart');
+  asked[1].land();
+  await setImmediate();
+  assert.deepEqual(published, [true, true]);
+  assert.equal(store.view.frustum.groundM, 1620);
+  reads[2].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, true, false]);
+  assert.equal(asked.length, 2, 'a moving read only warms');
+  assert.ok(warmed.length <= 1);
+  assert.deepEqual(sceneSamples, []);
+});
 
 test("Inspect's view read without waiting on the GPU is published when it arrives, as a synchronous read gives it", async (t) => {
   const { store, reads, syncPicks, published, emit, setSky } =
@@ -3112,7 +3243,7 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort();
+  const { port, emit } = fakeCameraPort({ pose: poseAt(0, 0, 1000) });
   let lon = 0;
   const picks = [];
   const sampleHeightNow = t.mock.fn(() => 250);
@@ -3148,6 +3279,8 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   t.mock.timers.tick(0);
   assert.equal(picks.length, 5);
   assert.equal(store.view.groundM, 250);
+  assert.equal(store.view.frustum.groundM, 250);
+  const inspectReads = sampleHeightNow.mock.callCount();
   picks.length = 0;
   for (const tab of ['lists', 'pinned']) {
     tabs.setInspectorTab(tab);
@@ -3157,12 +3290,13 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
     progress({ terrainPending: 1 });
     progress({ terrainPending: 0 });
     assert.deepEqual(picks, []);
-    assert.equal(sampleHeightNow.mock.callCount(), 1);
+    assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   }
   search.focus();
   assert.deepEqual(picks, [[0.5, 0.5]]);
   assert.equal(store.view.center.lon, 2);
-  assert.equal(sampleHeightNow.mock.callCount(), 1);
+  assert.equal(store.view.frustum, null);
+  assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   search.blur();
   picks.length = 0;
   lon++;
@@ -3239,6 +3373,58 @@ test('a stationary Inspector resamples loaded terrain and distinguishes sea leve
   disconnect();
   assert.equal(progress, null, 'disconnect releases the globe listener');
 });
+
+for (const [view, pitch, hit] of [
+  ['the ground', -90, { lat: 46, lon: 8, height: 0 }],
+  ['only sky', 20, null],
+]) {
+  test(`terrain that loads under a still camera corrects the frame of a view of ${view}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const viewer = { scene: {} };
+    const input = fakeInput(viewer);
+    const pinia = createPinia();
+    const chrome = usePanelChromeStore(pinia);
+    const owner = chrome.connect({});
+    chrome.publish(owner, 'global-context-panel', { collapsed: false });
+    const store = useEntityCardStore(pinia);
+    const pose = poseAt(46, 8, 5000, 0, pitch);
+    let terrain = null;
+    let progress;
+    const unbind = bindRenderer(viewer, {
+      camera: fakeCameraPort({ pose }).port,
+      query: { sampleHeightNow: () => terrain },
+      globe: {
+        isGlobeVisible: () => true,
+        on(_, listener) {
+          progress = listener;
+          return () => {};
+        },
+      },
+    });
+    const disconnect = installEntityContext({
+      viewer,
+      pinia,
+      getDataManager: () => null,
+      pickWorld: () => hit,
+    });
+    t.after(() => {
+      disconnect();
+      chrome.detach(owner);
+      input.destroy();
+      unbind();
+    });
+    t.mock.timers.tick(0);
+    assert.equal(store.view.frustum.groundM, 0);
+    progress({ terrainPending: 2 });
+    terrain = 4000;
+    progress({ terrainPending: 0 });
+    assert.deepEqual(
+      store.view.frustum,
+      viewFrameOf(pose, () => 4000),
+    );
+    assert.equal(store.view.groundM, hit && 4000);
+  });
+}
 
 test('on a tilted globe view, what is in view is bounded by the camera, not the middle of the screen', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

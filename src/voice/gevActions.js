@@ -78,7 +78,9 @@ import {
   streetLevelCardKey,
 } from '../ui/streetLevelEvents.js';
 import {
+  acosClamped,
   distance as chordM,
+  dot,
   fromRadians,
   toCartographicRadians,
   toDegrees,
@@ -8700,6 +8702,7 @@ async function getEntityContext(
   // A different card, surface or location permission makes the panel read stale.
   const subjectAtStart = panelSubject();
   const sharedAtStart = openCardShared();
+  const viewAtStart = panelView();
   const [scene, read] = await Promise.all([
     scenePromise,
     contextPanel(scenePromise),
@@ -8733,6 +8736,7 @@ async function getEntityContext(
       panelSubject() !== subjectAtStart ||
       !sameShared(sharedAtStart, read.shared) ||
       !sameShared(sharedAtStart, openCardShared()) ||
+      !samePanelView(viewAtStart, panelView()) ||
       openSightingMoved(dataManager, sightingsAfter));
   const panel = changed
     ? { shows: 'changed', searchActive: read.panel?.searchActive === true }
@@ -8797,7 +8801,10 @@ export function fitEntityContextResult(result, budget = TEXT_TOOL_MAX_BYTES) {
   return result;
 }
 
-/** Identify the card, surface, mission and location permission for this panel read. */
+/**
+ * Identify the card, surface, mission and location permission for this panel
+ * read. The view itself is compared apart (samePanelView).
+ */
 function panelSubject() {
   try {
     const pinia = applicationPinia();
@@ -8817,10 +8824,6 @@ function panelSubject() {
       contextNeedle.value,
       cards.panelSurface === 'view'
         ? [
-            cards.view?.center,
-            cards.view?.rect,
-            cards.view?.heightM,
-            cards.view?.pose,
             cards.inspectorLists.cameras ?? null,
             cards.inspectorLists.radio ?? null,
           ]
@@ -8834,6 +8837,38 @@ function panelSubject() {
   } catch {
     return null;
   }
+}
+
+/** The view the overview is read from and whether its camera is moving; null on another surface. */
+function panelView() {
+  try {
+    const cards = useEntityCardStore(applicationPinia());
+    return cards.panelSurface === 'view'
+      ? { where: cards.view, moving: cards.viewMoving }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether an overview read in view `a` still holds in view `b`. A camera
+ * already moving (following, an orbit) may go on during the read, by up to the
+ * camera port's own default `changed` measure: half its height, or a quarter
+ * of the vertical field of view. Any other difference is another view.
+ */
+function samePanelView(a, b) {
+  if (!a || !b) return a === b;
+  const fields = ({ where }) =>
+    JSON.stringify([where?.center, where?.rect, where?.heightM, where?.pose]);
+  if (fields(a) === fields(b)) return true;
+  const from = a.where?.frustum;
+  const to = b.where?.frustum;
+  if (!a.moving || !b.moving || !from || !to) return false;
+  return (
+    chordM(from.position, to.position) <= a.where.heightM / 2 &&
+    acosClamped(dot(from.direction, to.direction)) <= Math.atan(from.tanY) / 2
+  );
 }
 
 /**

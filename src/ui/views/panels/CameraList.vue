@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { inViewTest, recordMatches } from '../../../data/entityContext.js';
+import { isViewFrame } from '../../../geo/viewFrame.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
-import { inspectorGroundDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
+import { inspectorOutsideDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import { inspectorScope, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useCctvStore } from '../../stores/cctv.js';
@@ -83,7 +84,7 @@ const catalogState = computed(() => {
 });
 const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', loading: 'loading' })[catalogState.value]);
 // In-view cameras lead the list, nearest the centre first. The rest of the
-// catalog follows, ranked from the view edge. Globe keeps the source order.
+// catalog follows, ranked by `inspectorOutsideDistance`. Globe keeps the source order.
 const CLOSEST_CITY_SAMPLE = 3;
 const localView = computed(() => {
   const where = store.settledView;
@@ -124,19 +125,19 @@ const scoped = computed(() => {
   if (!where) return { scope: 'loaded', items };
   if (searching.value) return { scope: 'search', items: rankedCatalog.value };
   const scope = inspectorScope(where);
-  const member = scope.noGround
+  const frame = isViewFrame(where.frustum) ? where.frustum : null;
+  const member = scope.noGround && !frame
     ? () => false
     : inViewTest(where.rect, where.center, {
-        hemisphere: scope.hemisphere,
+        frame,
+        hemisphere: !frame && scope.hemisphere,
         clipViewport: true,
         heightM: where.heightM,
         eye: where.eye,
         corners: where.corners,
       });
   const centreDistance = fromCentre(where);
-  const outsideDistance = scope.noGround || !where.rect
-    ? centreDistance
-    : inspectorGroundDistance(where, where.rect, scope.hemisphere);
+  const outsideDistance = inspectorOutsideDistance(where, scope.hemisphere).rowKm;
   const inView = [];
   const outside = [];
   for (const camera of items) (member(camera) ? inView : outside).push(camera);

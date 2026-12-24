@@ -18,8 +18,10 @@ import {
   contextSearchOpen,
   contextSearchText,
 } from './contextSearch.js';
+import { distanceText } from './distanceText.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
-import { greatCircleKm } from '../geoDistance.js';
+import { openViews, poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
+import { destinationPoint, greatCircleKm } from '../geoDistance.js';
 import { readPanelContext } from './panelContext.js';
 import { CCTV_ACTIVATION_RESULT } from '../cctvFocusRequest.js';
 import { createControls } from '../layers/cctv/controls.js';
@@ -220,6 +222,47 @@ async function indexReady() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
 }
+
+test('the Cameras count includes a camera outside the tilted rectangle', async (t) => {
+  const { store } = fixture(t, [{ ...step(1), lat: 59.43, lon: 11.13 }]);
+  store.setView(viewOf(poseAt(60, 10, 50000, 135, -35)));
+  await indexReady();
+  const count = document.querySelector('[data-list-card="cctv"] h4 strong');
+  assert.equal(count.textContent.trim(), '1');
+});
+
+for (const [view, pose] of Object.entries(openViews(HERE.lat, HERE.lon)))
+  test(`cameras out of view are listed from the centre in a view of ${view}`, async (t) => {
+    // Behind the camera, this side of its horizon; the far one leads the catalog.
+    const { store, names } = fixture(
+      t,
+      [100, 7].map((km) => ({
+        ...step(km),
+        ...destinationPoint(HERE.lat, HERE.lon, 240, km * 1000),
+      })),
+    );
+    const where = viewOf(pose);
+    store.setView(where);
+    await indexReady();
+    assert.deepEqual(names(), ['Camera 7', 'Camera 100']);
+    assert.deepEqual(
+      [
+        ...document.querySelectorAll(
+          '[data-list-card="cctv"] li .nearby-lists__meta',
+        ),
+      ].map((el) => el.textContent),
+      [7, 100].map((km) =>
+        distanceText(
+          greatCircleKm(
+            where.center,
+            destinationPoint(HERE.lat, HERE.lon, 240, km * 1000),
+          ),
+        ),
+      ),
+    );
+    const count = document.querySelector('[data-list-card="cctv"] h4 strong');
+    assert.equal(count.textContent.trim(), '0');
+  });
 
 test('at globe height the Cameras list pages the loaded catalog in source order', async (t) => {
   const { store, names, layer, changeLayers } = fixture(t);

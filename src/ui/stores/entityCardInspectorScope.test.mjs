@@ -3,8 +3,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
-import { useEntityCardStore } from './entityCard.js';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import { MOVING_REFRESH_MS, useEntityCardStore } from './entityCard.js';
+import {
+  openViews,
+  poseAt,
+  scenes,
+  viewOf,
+} from '../../testSupport/cameraPoses.mjs';
+import { destinationPoint, greatCircleKm, wrapLon } from '../../geoDistance.js';
+import {
+  seenHeightM,
+  setDrawnPoint,
+  viewFrameTest,
+} from '../../geo/viewFrame.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 
 function harness(layers) {
   const rows = layers.map((layer) =>
@@ -586,4 +598,197 @@ test("an uncached read leaves the shown card's answer in place", (t) => {
   });
   assert.equal(other.count, 2);
   assert.equal(card(), shown, 'the card keeps its settled answer');
+});
+
+test('a sky-only frame counts satellites from the view reader', (t) => {
+  const satellite = point('above', 0, 7, { altitudeM: 550000 });
+  const { store } = harness([
+    {
+      id: 'satellites',
+      enabled: true,
+      module: { getViewRecords: () => [satellite] },
+    },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView({
+    ...viewOf(poseAt(0, 0, 1000, 90, 30)),
+    groundFootprint: false,
+  });
+  assert.equal(store.inspectorGroup('satellites').count, 1);
+});
+
+test('globe height keeps the loaded total including the far side', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pose, records } = scenes.globe;
+  const { store } = harness([
+    { id: 'earthquakes', enabled: true, records: records.earthquakes },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(viewOf(pose));
+  store.inspectorGroup('earthquakes');
+  t.mock.timers.tick(0);
+  const group = store.inspectorGroup('earthquakes');
+  assert.equal(group.scope, 'loaded');
+  assert.equal(group.count, records.earthquakes.length);
+});
+
+test('the same ground picks with a different field of view invalidate the count', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pose, records } = scenes.nadir;
+  const { store } = harness([
+    { id: 'earthquakes', enabled: true, records: records.earthquakes },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  const where = viewOf(pose);
+  store.setView(where);
+  store.inspectorGroup('earthquakes');
+  t.mock.timers.tick(0);
+  assert.equal(store.inspectorGroup('earthquakes').count, 2);
+  store.setView({ ...where, frustum: { ...where.frustum, tanX: 0.1 } });
+  assert.equal(store.inspectorGroup('earthquakes').count, 1);
+});
+
+test('indexed candidates retain every frame member across the date line and poles', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const pose of [
+    scenes.antimeridian.pose,
+    poseAt(88, 175, 550000, 0, -30),
+  ]) {
+    const where = viewOf(pose);
+    const visible = viewFrameTest(where.frustum);
+    const records = [];
+    for (let bearing = 0; bearing < 360; bearing += 15) {
+      for (const km of [50, 180, 300, 800, 2500, 3300, 4800]) {
+        const at = destinationPoint(pose.lat, pose.lon, bearing, km * 1000);
+        for (const altitudeM of [0, 11000, 550000])
+          records.push(
+            point(String(records.length), at.lat, wrapLon(at.lon), {
+              altitudeM,
+            }),
+          );
+      }
+    }
+    const expected = records.filter((row) => visible(row, seenHeightM(row)));
+    assert.ok(expected.length);
+    const { store } = harness([{ id: 'flights', enabled: true, records }]);
+    store.setViewContextShown(true, 1);
+    t.after(() => store.setViewContextShown(false, null));
+    store.setView(where);
+    const read = () =>
+      store.inspectorGroup('flights', undefined, { limit: records.length });
+    read();
+    t.mock.timers.tick(0);
+    const group = read();
+    assert.equal(group.count, expected.length);
+    assert.deepEqual(
+      group.items.map((item) => item.identity.id).sort(),
+      expected.map((row) => row.id).sort(),
+    );
+  }
+});
+
+test('only the moving count expires between polls while Inspect is visible', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let lat = 0;
+  let reads = 0;
+  setDrawnPoint('flights', (_record, _id, out) => {
+    reads++;
+    fromDegreesInto(0, lat, 1000, out);
+    return true;
+  });
+  t.after(() => setDrawnPoint('flights', () => false));
+  const ids = ['flights', 'earthquakes'];
+  const { store } = harness(
+    ids.map((id) => ({
+      id,
+      enabled: true,
+      stats: { count: 1 },
+      records: [point(id, 0, 0)],
+    })),
+  );
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(viewOf(poseAt(0, 0, 5000)));
+  const read = () => store.inspectorGroups(ids, { list: true });
+  read();
+  t.mock.timers.tick(0);
+  const [flights, quakes] = read();
+  assert.equal(flights.count, 1);
+  assert.equal(quakes.count, 1);
+  lat = 0.4;
+  assert.equal(read()[0], flights);
+  t.mock.timers.tick(MOVING_REFRESH_MS);
+  const [moved, still] = read();
+  assert.equal(moved.count, 0);
+  assert.equal(moved.beyond[0].identity.id, 'flights');
+  assert.equal(still, quakes);
+  store.setViewContextShown(false, null);
+  const before = reads;
+  t.mock.timers.tick(MOVING_REFRESH_MS);
+  assert.deepEqual(read(), []);
+  assert.equal(reads, before);
+});
+
+/** A layer's rows past the view, once its index is built. */
+function beyondRows(t, layerId, where, records) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    { id: layerId, enabled: true, stats: { count: 1 }, records },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(where);
+  const read = () => store.inspectorGroups([layerId], { list: true })[0];
+  read();
+  t.mock.timers.tick(0);
+  const group = read();
+  assert.equal(group.count, 0);
+  return group.beyond.map((row) => [row.identity.id, row.distanceKm]);
+}
+const near = (actual, expected) =>
+  assert.ok(Math.abs(actual - expected) < 0.001, `${actual} is ${expected}`);
+
+// The date line crosses these views.
+for (const [view, pose] of Object.entries(openViews(-17, 179.9)))
+  test(`rows past the view are measured from its centre in a view of ${view}`, (t) => {
+    const where = viewOf(pose);
+    const at = (km) => {
+      const to = destinationPoint(-17, 179.9, 240, km * 1000);
+      return point(`${km}`, to.lat, wrapLon(to.lon));
+    };
+    const records = [at(90), at(5)];
+    const rows = beyondRows(t, 'earthquakes', where, records);
+    assert.deepEqual(
+      rows.map(([id]) => id),
+      ['5', '90'],
+    );
+    near(rows[0][1], greatCircleKm(where.center, records[1]));
+    near(rows[1][1], greatCircleKm(where.center, records[0]));
+  });
+
+test('rows past the view include those behind a camera outside its bounds', (t) => {
+  const where = viewOf(
+    poseAt(40.6, -74.2, 11000, 0, 12, { fovy: Math.PI / 5 }),
+  );
+  const behind = destinationPoint(40.6, -74.2, 180, 200_000);
+  assert.ok(where.rect.south > 41, 'the bounds start ahead of the camera');
+  const [[, km]] = beyondRows(t, 'earthquakes', where, [
+    point('behind', behind.lat, behind.lon),
+  ]);
+  near(km, 200);
+});
+
+test('an aircraft above the frame does not read 0 m past a view with four ground corners', (t) => {
+  const where = viewOf(
+    poseAt(40.6, -74.2, 11000, 60, -30, { fovy: Math.PI / 5 }),
+  );
+  assert.ok(where.corners.every((corner) => !corner.edge));
+  const over = destinationPoint(40.6, -74.2, 60, 25_000);
+  const [[, km]] = beyondRows(t, 'flights', where, [
+    point('over', over.lat, over.lon, { altitudeM: 11000, onGround: false }),
+  ]);
+  near(km, greatCircleKm(where.center, over));
 });

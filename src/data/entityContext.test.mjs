@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
 import { inLocale } from '../testSupport/inLocale.mjs';
 import { baladSite } from '../testSupport/baladInstallation.mjs';
 import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
@@ -2730,4 +2730,49 @@ test('area records count inside an outline, once per record when any of its plac
   assert.deepEqual(layerCountsInside(layers, square).rows, [
     { layerId: 'news', name: 'News', count: 2 },
   ]);
+});
+
+function viewportIds(pose, id, records, framed = true) {
+  const { rect, center, eye, heightM, frustum } = viewOf(pose);
+  const data = manager({ [id]: { name: id, records } });
+  const result = viewSummaryForLayer(data, data.layers.get(id), rect, center, {
+    frame: framed ? frustum : null,
+    clipViewport: true,
+    hemisphere: false,
+    includeEmpty: true,
+    eye,
+    heightM,
+  });
+  return result.items.map((item) => item.identity.id);
+}
+
+test('a frame decides membership where the rectangle would drop it', () => {
+  const pose = poseAt(60, 10, 50000, 135, -35);
+  const points = [{ id: 'south', lat: 59.43, lon: 11.13 }];
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points), ['south']);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points, false), []);
+});
+
+test('a frame decides membership across the antimeridian', () => {
+  const pose = poseAt(0, 179.5, 800000, 90, -60);
+  const air = [
+    { id: 'air', lat: 0, lon: -158, altitudeM: 10000, onGround: false },
+  ];
+  const ground = [
+    { id: 'inside', lat: -9, lon: -172 },
+    { id: 'outside', lat: 0, lon: -160 },
+  ];
+  assert.deepEqual(viewportIds(pose, 'flights', air), []);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', ground), ['inside']);
+  assert.deepEqual(viewportIds(pose, 'flights', air, false), ['air']);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', ground, false), [
+    'outside',
+  ]);
+});
+
+test('below globe height a frame replaces the hemisphere stand-in', () => {
+  const pose = poseAt(0, 0, 5e6);
+  const points = [{ id: 'north', lat: 45, lon: 0 }];
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points), []);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points, false), ['north']);
 });

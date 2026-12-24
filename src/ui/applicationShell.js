@@ -288,6 +288,11 @@ export class StyleManager extends ShellFacade {
       pinia,
       pickWorld: services.pickWorldFromScreen,
       pickWorldAsync: services.pickWorldFromScreenAsync,
+      groundFloors: {
+        cachedGroundFloor: services.cachedGroundFloor,
+        warmGroundFloor: services.warmGroundFloor,
+        resolveGroundFloorCells: services.resolveGroundFloorCells,
+      },
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,

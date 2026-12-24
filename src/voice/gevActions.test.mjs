@@ -14192,6 +14192,84 @@ for (const change of ['search', 'view']) {
   });
 }
 
+// The place lookup can take over a second; a moving camera publishes its view
+// about once a second meanwhile.
+for (const [motion, from, to, moving, shows] of [
+  [
+    'following a cruising aircraft',
+    [45, 10, 16_400, 0, -30],
+    [45 + 331 / 111_200, 10, 16_400, 0, -30],
+    [true, true],
+    'view',
+  ],
+  [
+    'a slow orbit',
+    [45, 10, 10_000, 0, -45],
+    [45, 10.02, 10_000, -9, -45],
+    [true, true],
+    'view',
+  ],
+  [
+    'a flight under way',
+    [45, 10, 16_400, 0, -30],
+    [45.1, 10, 16_400, 0, -30],
+    [true, true],
+    'changed',
+  ],
+  [
+    'a turn to another side',
+    [45, 10, 16_400, 0, -30],
+    [45, 10, 16_400, 60, -30],
+    [true, true],
+    'changed',
+  ],
+  [
+    'a move that starts meanwhile',
+    [45, 10, 16_400, 0, -30],
+    [45.003, 10, 16_400, 0, -30],
+    [false, true],
+    'changed',
+  ],
+  [
+    'a move that ends meanwhile',
+    [45, 10, 16_400, 0, -30],
+    [45.003, 10, 16_400, 0, -30],
+    [true, false],
+    'changed',
+  ],
+]) {
+  test(`a Context overview read during ${motion} answers ${shows}`, async (t) => {
+    const { cards, run, finish } = pendingPanelRead(t);
+    cards.panelSurface = 'view';
+    const oldView = cards.view;
+    t.after(() => cards.setView(oldView));
+    const publish = (eye, isMoving) => {
+      const pose = poseAt(...eye);
+      const { lat, lon, height, heading, pitch, roll } = pose;
+      cards.setView(
+        {
+          center: { lat: lat + 0.2, lon },
+          rect: { west: lon - 1, east: lon + 1, south: lat, north: lat + 1 },
+          heightM: height,
+          eye: { lat, lon },
+          frustum: viewFrameOf(pose),
+          pose: { lat, lon, height, heading, pitch, roll },
+        },
+        { settled: !isMoving },
+      );
+    };
+    publish(from, moving[0]);
+    const pending = run('get_entity_context', {});
+    await new Promise((resolve) => setImmediate(resolve));
+    publish(to, moving[1]);
+    finish(null);
+    const { panel } = await pending;
+    assert.equal(panel.shows, shows);
+    if (shows === 'view')
+      assert.deepEqual(panel.view.center, { lat: from[0] + 0.2, lon: from[1] });
+  });
+}
+
 for (const list of ['cameras', 'radio']) {
   test(`a pending Context read follows the displayed ${list} page`, async (t) => {
     const { cards, run, finish } = pendingPanelRead(t);

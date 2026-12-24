@@ -10,6 +10,9 @@ import {
   toLonLatH,
 } from './ellipsoid.js';
 import { horizonFrom, liftedForHorizonInto } from './horizon.js';
+import { acosClamped, add, dot, scale, unitVector } from './vector.js';
+
+const EARTH_RADIUS_KM = 6371.0088;
 
 const finiteVector = (v) =>
   Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
@@ -151,8 +154,8 @@ export function viewFrameTest(frame) {
 const drawnPoints = new Map();
 
 /**
- * Say where a layer draws its records. `read(record, id, out)` writes the
- * drawn point (ECEF) into `out` and answers true. For a record it is not
+ * Say where a layer draws its records. `read(record, id, out, wallMs)` writes
+ * the drawn point (ECEF) into `out` and answers true. For a record it is not
  * drawing it answers the place it has moved it on to (`{lat, lon}`), or false
  * to test it at its own. `record` is the layer's own or an analyst row; `id`,
  * when given, is the layer's own key.
@@ -161,21 +164,57 @@ export function setDrawnPoint(layerId, read) {
   drawnPoints.set(layerId, read);
 }
 
+export function hasDrawnPoint(layerId) {
+  return drawnPoints.has(layerId);
+}
+
 /**
  * Whether a layer's record is in the frame: tested where the layer draws it,
  * else at `at` (the record's own position by default) and its seen height.
- * One test for the voice count and the highlight.
+ * One test for the voice count, the highlight and the panel. A single scan can
+ * share a wall time. Leave it out for a live highlight.
  */
-export function recordFrameTest(frame) {
+export function recordFrameTest(frame, wallMs) {
   const tests = frameTests(frame);
   if (!tests) return null;
   const drawn = { x: 0, y: 0, z: 0 };
   return (layerId, record, id = null, at = record) => {
-    const read = drawnPoints.get(layerId)?.(record, id, drawn);
+    const read = drawnPoints.get(layerId)?.(record, id, drawn, wallMs);
     return read === true
       ? tests.drawn(drawn)
       : tests.place(read || at, seenHeightM(record));
   };
+}
+
+/** Candidate radius from the eye's ground point for heights up to ceilingM. */
+export function viewFrameReachKm(frame, ceilingM = 0) {
+  if (!isViewFrame(frame)) return null;
+  const { position, direction, right, up, tanX, tanY, groundM = 0 } = frame;
+  const eye = toLonLatH(position);
+  const base = Math.min(0, groundM);
+  const limb = (height) =>
+    Math.acos(
+      EARTH_RADIUS_KM / (EARTH_RADIUS_KM + Math.max(0, height - base) / 1000),
+    );
+  // Allow for the ellipsoid and the rounded camera pose.
+  const paddedKm = (angle) => angle * EARTH_RADIUS_KM * 1.01 + 1;
+  const horizon = limb(eye.height) + limb(Math.max(ceilingM, groundM));
+  // With every corner on the limb's surface, nothing in the frame lies past
+  // the farthest one; a corner on the sky leaves the horizon as the bound.
+  const surface = limbOf(position, groundM);
+  const origin = unitVector(eye.lat, eye.lon);
+  let farthest = 0;
+  for (const x of [-tanX, tanX]) {
+    for (const y of [-tanY, tanY]) {
+      const ray = add(direction, add(scale(right, x), scale(up, y)));
+      const hit = rayEllipsoid({ origin: position, direction: ray }, surface);
+      if (!hit) return paddedKm(horizon);
+      const { lat, lon } = toLonLatH(hit);
+      const cosine = dot(origin, unitVector(lat, lon));
+      farthest = Math.max(farthest, acosClamped(cosine));
+    }
+  }
+  return paddedKm(Math.min(horizon, farthest));
 }
 
 /** Live aircraft and analyst rows share the drawn height. Zero means ground. */

@@ -3,6 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { railTrainKey } from './policy.js';
+import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import {
+  recordFrameTest,
+  setDrawnPoint,
+  viewFrameOf,
+} from '../../geo/viewFrame.js';
+import { poseAt } from '../../testSupport/cameraPoses.mjs';
 import {
   BOSTON,
   railLayerHarness as harness,
@@ -40,4 +47,19 @@ test('rail lists each counted train with a position, a key and a name', async (t
     app.layer.getAnalystRecords().length,
     app.layer.getStats().count,
   );
+});
+
+test('the frame follows the train marker between reports', async (t) => {
+  const app = harness(t, { at: BOSTON });
+  t.after(() => setDrawnPoint('rail', () => false));
+  app.feeds.set('mbta-rail', () => [train('T1', BOSTON.lat, BOSTON.lon)]);
+  await app.enable();
+  const [row] = app.layer.getAnalystRecords();
+  const inFrame = recordFrameTest(viewFrameOf(poseAt(row.lat, row.lon, 600)));
+  assert.equal(inFrame('rail', row), true);
+  const { marker } = app.entry(row.id);
+  fromDegreesInto(row.lon, row.lat + 0.02, 0, marker.position);
+  assert.equal(inFrame('rail', row), false);
+  marker.show = false;
+  assert.equal(inFrame('rail', row), true);
 });

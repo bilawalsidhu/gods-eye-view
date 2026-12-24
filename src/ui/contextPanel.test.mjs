@@ -16788,11 +16788,19 @@ test('a layer card pages its items five at a time, in view first, then past the 
   );
   assert.equal(next.getAttribute('aria-disabled'), 'true');
   assert.equal(card().querySelector('.nearby-lists__badge'), null);
-  // A view that settles somewhere new starts its list at page one.
-  cards.setView({
+  const moved = {
     ...localView({ lat: HERE.lat + 0.3, lon: HERE.lon }),
     heightM: 300_000,
-  });
+  };
+  // While the camera moves (following included) the open page stays.
+  cards.setView(moved, { settled: false });
+  await settleInspectorIndex();
+  assert.equal(
+    card().querySelector('[data-list-range]').textContent,
+    '11–15 of 15',
+  );
+  // A view that settles somewhere new starts its list at page one.
+  cards.setView(moved);
   await settleInspectorIndex();
   assert.equal(
     card().querySelector('[data-list-range]').textContent,
