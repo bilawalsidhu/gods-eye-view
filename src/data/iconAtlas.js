@@ -26,7 +26,8 @@ export const NEAR_IMAGE_DEVICE_PX = 76;
  * device switch divided by the drawing buffer's pixels per CSS pixel. That
  * is the scene's pixel ratio, which the quality port's frame signals report
  * as `pixelRatio`: on the default renderer its `pixelRatio` setting, or 1
- * while that is 0 (browser recommended). `devicePixelRatio` does not enter
+ * while that is 0 (browser recommended), and less where the canvas is drawn
+ * at less (`drawnPixelRatio`). `devicePixelRatio` does not enter
  * it. A layer drawing through the port passes the ratio its frames report
  * and rewrites its rows' switch when that changes.
  * @param {number} [pixelRatio] Drawing-buffer pixels per CSS pixel (1).

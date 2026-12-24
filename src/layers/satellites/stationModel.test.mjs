@@ -70,8 +70,12 @@ function fixture(t, { showOrbits = true } = {}) {
   const camera = fakeCameraPort({
     pose: { position: { ...stationPos }, fovy: Math.PI / 3 },
   });
-  const viewer = { canvas: { clientHeight: 1000 } };
-  const { draw, unbind } = bindFakeDraw(viewer, { camera: camera.port });
+  const viewer = { canvas: { height: 1000, clientHeight: 1000 } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    camera: camera.port,
+    // Asked for, but not what the canvas draws: its own size counts.
+    quality: { get: () => ({ pixelRatio: 3 }) },
+  });
   const state = {
     now: () => AT_MS,
     _enabled: true,

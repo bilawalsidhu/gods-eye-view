@@ -5194,10 +5194,12 @@ test('an aircraft layer draws its contacts as one GPU icon set moving on the del
     report: (error) => assert.fail(error),
   });
   const viewer = { scene };
+  const canvas = { height: 1800, clientHeight: 900 };
   const unbind = bindRenderer(viewer, {
     draw: part.port,
     capabilities: new Set(['columns', 'motionSegments', 'courseGlide']),
-    quality: { get: () => ({ pixelRatio: 2 }) },
+    canvas,
+    quality: { get: () => ({ pixelRatio: 3 }) },
   });
   const now = Date.now();
   const delayMs = 30_000;
@@ -5283,6 +5285,11 @@ test('an aircraft layer draws its contacts as one GPU icon set moving on the del
       'the near glyph at 192 px',
     );
     assert.equal(set.imageSwitch(row), nearImageSwitchPx(2));
+    // Drawn at less, as past the GPU's limit: the row's switch follows.
+    canvas.height = 900;
+    icons._syncImageSwitch();
+    await Promise.resolve();
+    assert.equal(set.imageSwitch(row), nearImageSwitchPx(1));
     assert.equal(set.width(row), 20);
     assert.ok(Math.abs(set.scale(row) - 1.25) < 1e-6);
     const flags = set.flags(row);

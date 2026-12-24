@@ -792,7 +792,7 @@ test('negative-geoid low-altitude orbit keeps 3D ship models visible instead of 
 test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symScaleCurve', () => {
   const shipSpec = vesselModelSpec(set, { type: '70', length: 100, beam: 16 });
   // Camera at 3,500 m => mpp ≈ 4.04 m/px, trueSizeM 114 m => truePx ≈ 28.2 px (inside [addPx, symPx + 8)).
-  const runWith = (pixelRatio) => {
+  const runWith = (pixelRatio, asked = pixelRatio) => {
     const viewer = {
       canvas: { clientHeight: 1000, height: 1000 * pixelRatio },
     };
@@ -800,6 +800,7 @@ test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symS
     const enu = eastNorthUp(position);
     const { draw } = bindFakeDraw(viewer, {
       capabilities: new Set(['iconTrueSize']),
+      quality: { get: () => ({ pixelRatio: asked }) },
       camera: {
         pose: () => ({
           lon: -122.4,
@@ -850,4 +851,5 @@ test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symS
     Math.abs(at2x - at1x * 2) <= 0.5,
     `expected 2x drawing-buffer minPixelSize (${at2x}) ≈ 2× 1x (${at1x})`,
   );
+  assert.equal(runWith(1, 2), at1x, 'as drawn, not as asked for');
 });

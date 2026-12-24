@@ -25,6 +25,7 @@ import { createIconBook } from '../render/motion/iconBook.js';
 import { motionCourse, motionPosition } from '../render/motion/iconMotion.js';
 import {
   drawOf,
+  drawnPixelRatio,
   findCamera,
   findQuery,
   rendererOf,
@@ -896,9 +897,7 @@ export function createAircraftIcons({
 
   /** The near-image switch in CSS px for the scene's pixel ratio. */
   function _imageSwitchPx(viewer = state._viewer) {
-    return nearImageSwitchPx(
-      rendererOf(viewer)?.quality?.get?.()?.pixelRatio ?? 1,
-    );
+    return nearImageSwitchPx(drawnPixelRatio(viewer));
   }
 
   /** Rewrite every row's image switch when the scene's pixel ratio moved. */

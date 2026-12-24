@@ -20,7 +20,12 @@ import {
   fleetModelSet,
   fleetPartTable,
 } from './fleetModels.js';
-import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
+import {
+  drawnPixelRatio,
+  findCamera,
+  findDraw,
+  rendererOf,
+} from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import {
   Horizon,
@@ -313,17 +318,6 @@ export function createFleetModelLayer({
       addPx: item.addPx ?? base.addPx,
       keepPx: item.keepPx ?? base.keepPx,
     };
-  }
-
-  function drawingPixelRatio() {
-    const renderer = rendererOf(viewer);
-    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
-    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
-    const canvas = renderer?.canvas;
-    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
-      return canvas.height / canvas.clientHeight;
-    }
-    return 1;
   }
 
   function refreshEligibility(items, prefs, eye) {
@@ -653,7 +647,7 @@ export function createFleetModelLayer({
         : 0;
       const tanHalfFovy =
         dissolveEnabled && eye.fovy > 0 ? Math.tan(eye.fovy / 2) : 0;
-      const pixelRatio = dissolveEnabled ? drawingPixelRatio() : 1;
+      const pixelRatio = dissolveEnabled ? drawnPixelRatio(viewer) : 1;
       // Lift both eye and target to at least HORIZON_LIFT_M above WGS84 so
       // sea-level and coastal models in negative-geoid regions (e.g. US East
       // Coast / Atlantic, geoid ≈ -28 m) match GPU icon horizon culling and

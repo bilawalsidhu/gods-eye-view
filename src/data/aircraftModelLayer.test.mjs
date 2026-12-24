@@ -879,10 +879,13 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
   // Widebody at z=9900 (trueSizeM=67.7, symPx=30 -> prewarm 14 / add 30 / keep 22 / exact >= 38).
   // Airport car (ZVEH) at z=9900 (trueSizeM=4.62, symPx=14 -> prewarm 12 / add 20 / keep 16 / exact >= 22).
   let eyeHeight = 12_900; // 3.0 km above target => mpp ~ 3.85 m/px => widebody truePx ~ 17.6 px (in prewarm!)
+  let asked = 1; // The pixel ratio asked for.
+  const canvas = { clientWidth: 1280, clientHeight: 900, height: 900 };
   bindRenderer(viewer, {
     draw: base,
     capabilities: new Set(['viewSheets', 'iconTrueSize']),
-    canvas: { clientWidth: 1280, clientHeight: 900 },
+    canvas,
+    quality: { get: () => ({ pixelRatio: asked }) },
     camera: {
       pose: () => ({
         position: { x: 0, y: 0, z: eyeHeight },
@@ -1055,6 +1058,14 @@ test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updat
     bandMinPx > 0,
     `handoff band sends positive minPixelSize (${bandMinPx})`,
   );
+
+  // The canvas sets the size, not the pixel ratio asked for.
+  asked = 2;
+  tick(16);
+  assert.equal(base.set(fleetId).items.get('wide').minPixelSize, bandMinPx);
+  canvas.height = 1800;
+  tick(16);
+  assert.equal(base.set(fleetId).items.get('wide').minPixelSize, bandMinPx * 2);
 
   // Advance ONLY 16 ms (well inside 80 ms FLEET_DR_INTERVAL_MS!) and zoom to deep zoom (100 m above target):
   // per-frame _syncHandoffModelSizes drops widebody minPixelSize to exact 0 immediately!

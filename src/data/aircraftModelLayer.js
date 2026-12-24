@@ -28,7 +28,12 @@ import { HELICOPTER_VIEW } from './aircraftViews.js';
 import { spriteFrameCount } from './spriteFrames.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
 import { aircraftLayerPartState } from './modelPartDrivers.js';
-import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
+import {
+  drawnPixelRatio,
+  findCamera,
+  findDraw,
+  rendererOf,
+} from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import {
   distance,
@@ -320,19 +325,11 @@ export function createAircraftModels({
   /** The renderer canvas's CSS size, and drawing-buffer pixels per CSS
    *  pixel; zero sizes without a renderer. */
   function _viewport() {
-    const renderer = rendererOf(state._viewer);
-    const canvas = renderer?.canvas;
-    const rawRatio = renderer?.quality?.get?.()?.pixelRatio;
-    const pixelRatio =
-      Number.isFinite(rawRatio) && rawRatio > 0
-        ? rawRatio
-        : canvas?.height > 0 && canvas?.clientHeight > 0
-          ? canvas.height / canvas.clientHeight
-          : 1;
+    const canvas = rendererOf(state._viewer)?.canvas;
     return {
       width: Number(canvas?.clientWidth) || 0,
       height: Number(canvas?.clientHeight) || 0,
-      pixelRatio,
+      pixelRatio: drawnPixelRatio(state._viewer),
     };
   }
 

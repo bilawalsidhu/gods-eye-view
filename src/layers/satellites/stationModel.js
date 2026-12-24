@@ -12,8 +12,8 @@ import {
 import {
   canvasOf,
   drawOf,
+  drawnPixelRatio,
   findCamera,
-  rendererOf,
 } from '../../render/rendererOf.js';
 import {
   ORBIT_CLOSE_ALPHA_FLOOR,
@@ -622,18 +622,6 @@ export function createStationModel(
     );
   }
 
-  /** Drawing-buffer pixels per CSS pixel for matching `minimumPixelSize` on high-DPI displays. */
-  function _drawingPixelRatio() {
-    const renderer = rendererOf(layerState._viewer);
-    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
-    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
-    const canvas = canvasOf(layerState._viewer);
-    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
-      return canvas.height / canvas.clientHeight;
-    }
-    return 1;
-  }
-
   /**
    * Leave the near range to the model: the station's dot, and the tracked
    * dot while the tracked satellite is the station, draw only beyond it.
@@ -1180,7 +1168,7 @@ export function createStationModel(
       spec.maxDistanceM,
       dotMatchPx,
     );
-    item.minPixelSize = currentMinPx * _drawingPixelRatio();
+    item.minPixelSize = currentMinPx * drawnPixelRatio(layerState._viewer);
     orientationTurn ^= 1;
     item.orientation = stationModelOrientationInto(
       scratchPosition,
