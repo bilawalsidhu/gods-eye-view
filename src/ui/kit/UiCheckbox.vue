@@ -10,7 +10,7 @@ import { nextTick, ref } from 'vue';
 // checked state; `change` is emitted with the event too. Without a
 // modelValue the box is the browser's own and keeps whatever is ticked.
 // `restore` puts the box back to `modelValue` after a change its owner did
-// not take, so a refused preference shows the applied value again. The kit
+// not take, so a refused preference shows the applied value again.
 // `indeterminate` shows a group's box as partly ticked. The kit
 // classes `ui-checkbox` and `ui-checkbox__input` (checkbox.css) are the
 // label's centred flex row and the box, which keeps each skin's look.
