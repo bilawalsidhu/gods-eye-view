@@ -1136,6 +1136,7 @@ export function createAnnotationEngine({
       screenY: spec.screenY,
       // The very OpenStreetMap object a place search listed (deixis.js).
       osmId: typeof spec.osmId === 'string' ? spec.osmId : null,
+      osmTags: Array.isArray(spec.osmTags) ? spec.osmTags : [],
       footprint: wantFootprint,
       intent:
         spec.intent === 'around_the_thing' ? 'around_the_thing' : 'the_thing',

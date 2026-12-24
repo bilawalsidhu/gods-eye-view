@@ -141,6 +141,7 @@ test('the answer is marked by its number, and the list and its pins stay', async
   const marked = await mark('referent:1');
   assert.equal(marked.ok, true, marked.error);
   assert.equal(marks[0].osmId, first.id);
+  assert.deepEqual(marks[0].osmTags, [['amenity', 'hospital']]);
   assert.equal(marks[0].latitude, first.lat);
   assert.equal(marks[0].target, undefined, 'nothing is looked up by name');
   assert.deepEqual(pins(), numbersOf(found.referents), 'the others stay');

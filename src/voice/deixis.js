@@ -19,6 +19,7 @@
  * from, or a plain error the model can say.
  */
 
+import { OSM_PRESETS } from '../data/osmPresets.js';
 import { finiteOrNull } from './pointerContext.js';
 import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 
@@ -297,8 +298,11 @@ function resolveAnnotate(args, context) {
     if (target) {
       if (!next.label && target.label) next.label = target.label;
       // Its own outline is drawn, never that of a neighbour or a namesake.
-      if (target.layerId === OSM_PLACES_LAYER_ID && OSM_ID.test(target.id))
+      if (target.layerId === OSM_PLACES_LAYER_ID && OSM_ID.test(target.id)) {
         next.osmId = target.id;
+        const kind = OSM_PRESETS[context.place?.(target.id)?.kind];
+        if (kind) next.osmTags = kind.tags;
+      }
     }
     ({ next } = placed(next, 'toTarget', 'toLatitude', 'toLongitude'));
     if (Array.isArray(spec.points))

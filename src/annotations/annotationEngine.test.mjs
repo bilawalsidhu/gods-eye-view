@@ -2868,10 +2868,18 @@ test('a mark by OpenStreetMap id hands the id on, and a new caption replaces it'
   t.after(() => engine.clear());
   const mark = (label) =>
     engine.annotate([
-      { type: 'area', latitude: 1, longitude: 2, osmId: 'way/42', label },
+      {
+        type: 'area',
+        latitude: 1,
+        longitude: 2,
+        osmId: 'way/42',
+        osmTags: [['amenity', 'hospital']],
+        label,
+      },
     ]);
   await mark('Hospital · 189 m');
   assert.equal(asked[0].osmId, 'way/42');
+  assert.deepEqual(asked[0].osmTags, [['amenity', 'hospital']]);
   await mark('Hospital · 1901');
   assert.deepEqual(
     engine.list().map(({ label }) => label),

@@ -214,6 +214,7 @@ export function createAnnotationResolver({
    *                                    routing and the point-first contract; never a style choice.
    * @param {string|null} [opts.osmId]  The OpenStreetMap object at the coordinates
    *                                    ("way/123"): only its own outline is drawn.
+   * @param {string[][]} [opts.osmTags] The tags of its kind, `[[key, value], …]`.
    * @param {boolean} [opts.deferFootprint]  Progressive mode: return the anchor immediately
    *                                    (ring:null) plus a `resolveOutline()` continuation the
    *                                    caller runs AFTER drawing, upgrading the mark in place.
@@ -242,6 +243,7 @@ export function createAnnotationResolver({
     screenX,
     screenY,
     osmId = null,
+    osmTags = [],
     signal,
   }) {
     // A node is a point: it has no outline of its own.
@@ -973,7 +975,7 @@ export function createAnnotationResolver({
     const resolveOwnOutline = async () => {
       if (typeof featureSource.getObjectOutline !== 'function') return null;
       const elements = await featureSource.getObjectOutline(
-        { id: osmId, lat, lon },
+        { id: osmId, tags: osmTags, lat, lon },
         { signal },
       );
       if (isUnavailableCapability(elements) || isRateLimitedOutcome(elements))
