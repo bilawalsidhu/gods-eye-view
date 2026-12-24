@@ -444,6 +444,17 @@ const NOTE_PATTERNS = [
       t('listed the first {limit}', { limit: formatNumber(countOf(limit)) }),
   ],
   [
+    // The kind is the preset's English noun, as in the card's title.
+    /^no (.+) mapped around here$/,
+    ([, kind]) =>
+      t('no {kind} mapped around here', { kind: spokenLabel(kind, 32) }),
+  ],
+  [
+    /^checked the first ([\d,]+)$/,
+    ([, limit]) =>
+      t('checked the first {limit}', { limit: formatNumber(countOf(limit)) }),
+  ],
+  [
     /^counted over the bounding box of (.+), not its outline$/,
     ([, area]) =>
       t('counted over the bounding box of {area}, not its outline', {
@@ -779,6 +790,19 @@ function osmCard(result) {
         result.area
           ? t('In {area}', { area: spokenLabel(result.area, 48) })
           : null,
+        // Like the kind, the parts and facts are the model's English data.
+        result.criteria
+          ? t('Matching: {criteria}', {
+              criteria: spokenLabel(result.criteria, 64),
+            })
+          : null,
+        ...(Array.isArray(result.facts) ? result.facts : []).map((fact) =>
+          t('{fact}: known for {known} of {total}', {
+            fact: spokenLabel(fact.label, 32),
+            known: formatNumber(fact.known),
+            total: formatNumber(fact.of),
+          }),
+        ),
         shownLine(display.merged),
       ].filter(Boolean),
       notes: notesOf(display.caveat).map(shownNote),

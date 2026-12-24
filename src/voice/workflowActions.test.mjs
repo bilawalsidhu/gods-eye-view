@@ -211,6 +211,21 @@ test('a live workflow’s own summary is what chat says', async () => {
   );
   assert.equal(result.say, '3 hot spots in 12 passes');
   assert.equal(result.summary, '3 hot spots in 12 passes');
+  assert.equal('found' in result, false, 'a live run counts nothing itself');
+});
+
+test('a tool run says how many it found, none included', async () => {
+  for (const evidence of [[{ id: 'a' }, { id: 'b' }], []]) {
+    const { workflows } = setup({
+      answer: () => ({ summary: 'Searched.', data: { evidence } }),
+    });
+    const result = await runWorkflowAction(
+      workflows,
+      { workflow: 'cameras' },
+      { placeSearch: placeSearch(null) },
+    );
+    assert.equal(result.found, evidence.length);
+  }
 });
 
 test('"the selected" is a drawn shape whose card is open', async () => {
@@ -702,4 +717,148 @@ test('a place named like one of your areas is that area: "London" or "London are
     { placeSearch: search },
   );
   assert.deepEqual(search.asked, ['Austin']);
+});
+
+// A workflow with one control of each kind a caller may set.
+function tuned() {
+  const made = setup({ answer: () => ({ summary: 'Searched.', data: {} }) });
+  const options = [{ value: 'a' }, { value: 'b' }];
+  made.workflows.registry.register({
+    workflowId: 'survey',
+    tool: 'find_cctv_cameras',
+    title: 'Survey',
+    phrases: ['long survey'],
+    phraseParams: { 'long survey': { hours: 72, tags: ['a', 'b'] } },
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    controls: [
+      { param: 'hours', kind: 'number', min: 1, max: 72, default: 24 },
+      { param: 'wide', kind: 'toggle', default: false },
+      { param: 'mode', kind: 'select', options, default: 'a' },
+      { param: 'tags', kind: 'chips', options, default: ['a'] },
+      { param: 'note', kind: 'text', default: '' },
+      { param: 'since', kind: 'date' },
+    ],
+  });
+  return made;
+}
+const SURVEY_TAKES = [
+  { param: 'hours', kind: 'number', min: 1, max: 72 },
+  { param: 'wide', kind: 'toggle' },
+  { param: 'mode', kind: 'select', options: ['a', 'b'] },
+  { param: 'tags', kind: 'chips', options: ['a', 'b'] },
+  { param: 'note', kind: 'text' },
+  { param: 'since', kind: 'date' },
+];
+
+test('params set the workflow’s own controls, over its defaults and the phrase’s', async () => {
+  const { workflows, runs } = tuned();
+  const params = {
+    hours: 72,
+    wide: true,
+    mode: 'b',
+    tags: ['b', 'a'],
+    note: 'x',
+    since: '2026-02-01',
+  };
+  const search = placeSearch(austin);
+  const all = await runWorkflowAction(
+    workflows,
+    { workflow: 'survey', params },
+    { placeSearch: search },
+  );
+  assert.equal(all.ok, true);
+  assert.deepEqual(runs.list()[0].resolvedInput.params, {
+    ...params,
+    tags: ['a', 'b'],
+  });
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'long survey', params: { hours: 1 } },
+    { placeSearch: search },
+  );
+  assert.deepEqual(runs.list()[0].resolvedInput.params, {
+    hours: 1,
+    wide: false,
+    mode: 'a',
+    tags: ['a', 'b'],
+    note: '',
+  });
+});
+
+test('a param the workflow does not take, or a value it does not, is refused with what it takes', async () => {
+  for (const [params, code, say] of [
+    [{ colour: 'red' }, 'UNKNOWN_PARAM', /^Survey does not take colour\./],
+    [{ constructor: 1 }, 'UNKNOWN_PARAM', /does not take constructor/],
+    [{ buffer_km: 2 }, 'UNKNOWN_PARAM', /does not take buffer_km/],
+    [{ hours: 73 }, 'INVALID_PARAM', /^Survey: hours must be from 1 to 72\.$/],
+    [{ hours: 0 }, 'INVALID_PARAM', /hours must be from 1 to 72/],
+    [{ hours: '24' }, 'INVALID_PARAM', /hours must be a number/],
+    [{ hours: 2, mode: 'c' }, 'INVALID_PARAM', /mode must be one of a, b/],
+    [['hours'], 'INVALID_PARAM', /params must be/],
+    ['hours=2', 'INVALID_PARAM', /params must be/],
+  ]) {
+    const { workflows, runs, calls } = tuned();
+    const search = placeSearch(austin);
+    const refused = await runWorkflowAction(
+      workflows,
+      { workflow: 'survey', place: 'Austin', params },
+      { placeSearch: search },
+    );
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, code, JSON.stringify(params));
+    assert.match(refused.say, say);
+    assert.deepEqual(refused.takes, SURVEY_TAKES);
+    assert.deepEqual(search.asked, [], 'refused before the place is looked up');
+    assert.equal(runs.list().length, 0);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('satellite and buffer_km win over the same thing in params', async () => {
+  const workflows = coreWorkflows([VIEW, RESOLVED]);
+  await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'next ISS pass',
+      satellite: 'Tiangong',
+      params: { satellite: 'Landsat 9', hours: 48 },
+    },
+    {},
+  );
+  assert.equal(workflows.started[0].params.satellite, 'Tiangong');
+  assert.equal(workflows.started[0].params.hours, 48);
+  await runWorkflowAction(
+    workflows,
+    {
+      workflow: 'live_cameras',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+      params: { limit: 5 },
+    },
+    {},
+  );
+  assert.equal(workflows.started[1].params.limit, 5);
+  assert.equal(workflows.started[1].params.buffer_km, 2);
+});
+
+test('a workflow that also runs on a place still runs with a place control left empty', async () => {
+  const { workflows, runs } = setup({
+    answer: () => ({ summary: 'Searched.', data: {} }),
+  });
+  workflows.registry.register({
+    workflowId: 'compare',
+    tool: 'find_cctv_cameras',
+    title: 'Compare',
+    group: 'detect',
+    appliesTo: { scopes: ['scene'] },
+    controls: [{ param: 'other', kind: 'place' }],
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'compare' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(runs.list()[0].resolvedInput.params.other, null);
 });
