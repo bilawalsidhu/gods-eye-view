@@ -2698,6 +2698,7 @@
   "Matching: {criteria}": "Умови: {criteria}",
   "{fact}: known for {known} of {total}": "{fact}: відомо для {known} з {total}",
   "checked the first {limit}": "перевірено перші результати: {limit}",
+  "no {kind} mapped around here": "тут не нанесено на карту: {kind}",
   "listed the first {limit}": "показано перші результати: {limit}",
   "listening": "приймання",
   "Lists": "Списки",

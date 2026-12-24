@@ -59,16 +59,15 @@ export function nearestPlace(place, others, { sameKind = false } = {}) {
 }
 
 /**
- * Whether a nearest place found inside a searched box is the nearest one
- * anywhere: nothing closer can lie past the box's edge.
+ * How far around a place a box was searched, in km: nothing nearer than this
+ * was missed.
  * @param {{lat: number, lon: number}} place
- * @param {number} km Distance to the nearest found.
  * @param {number[]} box Searched box.
  */
-export function nearestIsCertain(place, km, [west, south, east, north]) {
+export function searchedKm(place, [west, south, east, north]) {
   const toSide =
     Math.min(eastward(west, place.lon), eastward(place.lon, east)) *
     Math.cos((Math.max(Math.abs(south), Math.abs(north)) * Math.PI) / 180);
   const toPole = Math.min(place.lat - south, north - place.lat);
-  return km <= Math.min(toSide, toPole) * KM_PER_DEG;
+  return Math.min(toSide, toPole) * KM_PER_DEG;
 }

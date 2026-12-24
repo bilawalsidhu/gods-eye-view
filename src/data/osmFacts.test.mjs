@@ -30,6 +30,8 @@ test('round-the-clock opening is read from the schedule, not only from 24/7', ()
     '00:00-24:00',
     'Mo-Fr 00:00-24:00; Sa,Su 00:00-24:00',
     'Mo-Su 08:00-08:00',
+    '00:00-23:59',
+    'Mo-Su 00:00-23:59',
     'Mo-Su 00:00-12:00,12:00-24:00',
   ])
     assert.equal(open(value), 'yes', value);
@@ -43,6 +45,7 @@ test('round-the-clock opening is read from the schedule, not only from 24/7', ()
     '24/7; Su off',
     'Mo-Fr 00:00-24:00',
     'closed',
+    'Mo-Su 08:00-23:59',
     '08:30-20:30',
   ])
     assert.equal(open(value), 'no', value);
@@ -182,7 +185,26 @@ test('start dates are years or spans of years; a span that straddles is unknown'
   for (const value of ['31.03.2010', 'summer 1998', 'old', '1998-2003', '12'])
     assert.equal(before(3000, value), 'unknown', value);
   assert.equal(osmFactValue('startYear', { start_date: '1887-04-02' }), 1887);
-  assert.equal(osmFactValue('startYear', { start_date: 'before 1855' }), null);
+  for (const vague of ['before 1855', 'C18', '1860s', '~1855', '1914..1918'])
+    assert.equal(osmFactValue('startYear', { start_date: vague }), null, vague);
+});
+
+test('a second mapping of the place answers only what the first does not', () => {
+  const both = (first, second) => {
+    const { condition } = normalizeOsmCondition({
+      field: 'sector',
+      op: 'eq',
+      value: 'public',
+    });
+    return osmConditionHolds(condition, [first, second]);
+  };
+  assert.equal(both({}, { 'operator:type': 'public' }), true);
+  assert.equal(
+    both({ ownership: 'private' }, { 'operator:type': 'public' }),
+    false,
+    'a known value is never overwritten',
+  );
+  assert.equal(both({}, {}), null);
 });
 
 test('unknown fields, operators and values are refused with what is possible', () => {

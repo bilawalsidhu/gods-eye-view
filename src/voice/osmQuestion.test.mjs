@@ -244,6 +244,10 @@ test('the oldest is a place whose date is known; the unknown go last', async () 
   });
   assert.deepEqual(tallest.result.referents, [], 'no height, no tallest');
   assert.match(tallest.result.say, /height known for 0 of 40$/);
+  assert.equal(
+    tallest.result.display.caveat,
+    'OpenStreetMap coverage varies by place',
+  );
 });
 
 test('a century is told as mapped, not as the year it is sorted by', async () => {
@@ -274,11 +278,168 @@ test('distance is from the view centre, or from a given point', async () => {
     center: { lat: 38.76, lon: -9.2 },
   });
   assert.notEqual(there.result.referents[0].id, here.result.referents[0].id);
+  const texts = await ask({
+    what: 'pharmacies',
+    sortBy: 'distance',
+    center: { lat: '38.76', lon: '-9.2' },
+  });
+  assert.deepEqual(texts.result.referents, there.result.referents);
+  for (const center of [
+    { lat: null, lon: null },
+    { lat: '', lon: 'x' },
+    {},
+    '',
+  ])
+    assert.deepEqual(
+      (await ask({ what: 'pharmacies', sortBy: 'distance', limit: 3, center }))
+        .result,
+      here.result,
+      JSON.stringify(center),
+    );
   const blind = await ask(
     { what: 'pharmacies', sortBy: 'distance' },
     { viewCenter: () => null },
   );
   assert.equal(blind.result.code, 'NO_VIEW');
+});
+
+const school = (id, lat, lon, name) =>
+  el(id, lat, lon, { amenity: 'school', name });
+const station = (id, lat, lon) =>
+  el(id, lat, lon, { amenity: 'fire_station', name: `Station ${id}` });
+const FAR = {
+  what: 'schools',
+  farFrom: { what: 'fire station', km: 2 },
+  sortBy: 'farFrom',
+};
+
+test('the farthest place may have nothing in the searched box', async () => {
+  // Station at 0,0; one school 3 km away, one about 50 km away.
+  const elements = [
+    station(1, 0, 0),
+    school(2, 0.027, 0, 'Three'),
+    school(3, 0.45, 0, 'Fifty'),
+  ];
+  const box = [-0.01, 0.02, 0.01, 0.46];
+  const { result } = await ask({ ...FAR, limit: 1 }, { elements, box });
+  assert.equal(result.count, 2);
+  assert.equal(result.referents[0].label, 'Fifty');
+  assert.match(result.say, /farthest: Fifty, more than 5\.1 km from any$/);
+  const { farFromAtLeastKm, farFromKm } = result.referents[0];
+  assert.ok(farFromAtLeastKm >= 4 && farFromAtLeastKm <= 50);
+  assert.equal(farFromKm, undefined, 'no exact distance is claimed');
+
+  const closest = await ask({ ...FAR, sortDir: 'asc' }, { elements, box });
+  assert.deepEqual(
+    closest.result.referents.map((r) => r.label),
+    ['Three', 'Fifty'],
+  );
+  assert.match(closest.result.say, /closest: Three, 3 km from Station 1$/);
+});
+
+test('several places with only a lower bound have no farthest', async () => {
+  const elements = [
+    station(1, 0, 0),
+    school(2, 0.027, 0, 'Three'),
+    school(3, 0.45, 0, 'Fifty'),
+    school(4, 0.4, 0, 'Forty-four'),
+  ];
+  const { result, shown } = await ask(
+    { ...FAR, limit: 2 },
+    { elements, box: [-0.01, 0.02, 0.01, 0.46] },
+  );
+  assert.doesNotMatch(result.say, /farthest:/);
+  assert.match(
+    result.say,
+    /farthest not certain: 2 of them are more than 5\.1 km from any/,
+  );
+  assert.deepEqual(
+    shown
+      .at(-1)
+      .records.map((r) => r.name)
+      .sort(),
+    ['Fifty', 'Forty-four'],
+  );
+});
+
+test('a kind nobody mapped around here is said, not read as far away', async () => {
+  const elements = [school(1, 0.5, 0.5, 'A'), school(2, 0.51, 0.5, 'B')];
+  const box = [0.4, 0.4, 0.6, 0.6];
+  const far = await ask(FAR, { elements, box });
+  assert.equal(
+    far.result.say,
+    'No fire stations mapped around here to measure from: 2 schools in view, per OpenStreetMap',
+  );
+  assert.equal(far.result.criteria, undefined);
+  assert.match(
+    far.result.display.caveat,
+    /^no fire stations mapped around here;/,
+  );
+  assert.ok(
+    presentResult('osm_query', far.result).display.notes.includes(
+      'no fire stations mapped around here',
+    ),
+  );
+  assert.match(
+    far.remembered.at(-1).presentation.display.caveat,
+    /no fire stations mapped/,
+  );
+  const near = await ask(
+    { what: 'schools', near: { what: 'fire station', km: 2 } },
+    { elements, box },
+  );
+  assert.equal(
+    near.result.say,
+    '0 schools in view (within 2 km of fire stations), per OpenStreetMap; no fire stations mapped around here',
+  );
+});
+
+test('a site mapped twice is judged by both mappings', async () => {
+  const at2 = { lat: 38.7, lon: -9.1 };
+  const elements = [
+    el(1, at2.lat, at2.lon, { amenity: 'school', name: 'Condessa' }),
+    {
+      type: 'way',
+      id: 2,
+      center: { lat: 38.7001, lon: -9.1 },
+      tags: {
+        amenity: 'school',
+        name: 'Condessa',
+        'operator:type': 'public',
+        start_date: '1950',
+      },
+    },
+  ];
+  const { result, shown } = await ask(
+    {
+      what: 'schools',
+      conditions: [{ field: 'sector', op: 'eq', value: 'public' }],
+      sortBy: 'startYear',
+    },
+    { elements },
+  );
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.facts, [{ label: 'operator type', known: 1, of: 1 }]);
+  assert.match(result.say, /first by start year: Condessa, 1950$/);
+  assert.equal(shown.at(-1).records[0].sector, 'public');
+});
+
+test('the caveat names how many are really listed', async () => {
+  const { result } = await ask(
+    { what: 'schools', sortBy: 'startYear', limit: 5 },
+    {
+      elements: [1, 2, 3].map((id) =>
+        el(id, 0.5, 0.5 + id / 100, {
+          amenity: 'school',
+          name: `S${id}`,
+          ...(id < 3 ? { start_date: `190${id}` } : {}),
+        }),
+      ),
+      box: [0.4, 0.4, 0.6, 0.6],
+    },
+  );
+  assert.equal(result.listed, 2);
+  assert.equal(result.display.caveat, 'listed the first 2; there are more');
 });
 
 test('a neighbour just outside the searched box still counts', async () => {
@@ -394,6 +555,9 @@ test('unknown kinds, fields, orders and bad distances name what is possible', as
     const distance = await refused({ near: { what: 'schools', km } });
     assert.equal(distance.code, 'BAD_DISTANCE', String(km));
   }
+  const text = await refused({ near: 'fire station' });
+  assert.equal(text.code, 'BAD_VALUE');
+  assert.match(text.error, /near needs \{what, km\}.*"fire station"/);
   const field = await refused({
     conditions: [{ field: 'stars', op: 'gt', value: 3 }],
   });
@@ -417,6 +581,15 @@ test('empty optional parts are the plain question', async () => {
     farFrom: null,
     sortBy: '',
   });
+  for (const blank of [{ what: '', km: 0 }, { what: ' ', km: 1 }, {}, '']) {
+    const { result } = await ask({
+      what: 'hospitals',
+      near: blank,
+      farFrom: blank,
+      sortBy: ' ',
+    });
+    assert.deepEqual(result, plain.result, JSON.stringify(blank));
+  }
   assert.deepEqual(empty.result, plain.result);
   assert.deepEqual(empty.calls, plain.calls);
   assert.equal(plain.result.say, '40 hospitals in view, per OpenStreetMap');

@@ -444,6 +444,12 @@ const NOTE_PATTERNS = [
       t('listed the first {limit}', { limit: formatNumber(countOf(limit)) }),
   ],
   [
+    // The kind is the preset's English noun, as in the card's title.
+    /^no (.+) mapped around here$/,
+    ([, kind]) =>
+      t('no {kind} mapped around here', { kind: spokenLabel(kind, 32) }),
+  ],
+  [
     /^checked the first ([\d,]+)$/,
     ([, limit]) =>
       t('checked the first {limit}', { limit: formatNumber(countOf(limit)) }),

@@ -2602,6 +2602,7 @@
   "Matching: {criteria}": "קריטריונים: {criteria}",
   "{fact}: known for {known} of {total}": "{fact}: ידוע עבור {known} מתוך {total}",
   "checked the first {limit}": "נבדקו {limit} הראשונים",
+  "no {kind} mapped around here": "לא ממופה באזור הזה: {kind}",
   "listed the first {limit}": "הוצגו {limit} הראשונים",
   "listening": "מקשיב",
   "Lists": "רשימות",

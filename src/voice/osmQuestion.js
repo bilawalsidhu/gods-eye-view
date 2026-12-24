@@ -15,11 +15,11 @@ import {
   OSM_NUMERIC_FACT_IDS,
   osmConditionHolds,
   osmFactLabel,
+  osmFactOrder,
   osmFactText,
-  osmFactValue,
 } from '../data/osmFacts.js';
 import { matchOsmPreset, OSM_PRESETS } from '../data/osmPresets.js';
-import { nearestIsCertain, nearestPlace } from '../data/osmRelation.js';
+import { nearestPlace, searchedKm } from '../data/osmRelation.js';
 import { approxDistanceKm } from '../data/approxDistance.js';
 
 const MAX_CONDITIONS = 6;
@@ -28,7 +28,19 @@ const RELATIONS = Object.freeze(['near', 'farFrom']);
 
 const refuse = (code, error) => ({ ok: false, code, error });
 
+/** Models fill parts they do not use with blanks; those are absent. */
+const isBlank = (value) =>
+  value === null || value === undefined || !String(value).trim();
+const isBlankRelation = (input) =>
+  isBlank(input) ||
+  (typeof input === 'object' && !Array.isArray(input) && isBlank(input.what));
+
 function parseRelation(key, input) {
+  if (typeof input !== 'object' || Array.isArray(input))
+    return refuse(
+      'BAD_VALUE',
+      `${key} needs {what, km}, such as {what: "fire station", km: 2}, not "${input}".`,
+    );
   const preset = matchOsmPreset(input.what);
   if (!preset)
     return refuse(
@@ -39,7 +51,7 @@ function parseRelation(key, input) {
         .map(({ label }) => label)
         .join(', ')}.`,
     );
-  const km = input.km === null || input.km === '' ? NaN : Number(input.km);
+  const km = isBlank(input.km) ? NaN : Number(input.km);
   if (!(km > 0 && km <= MAX_KM))
     return refuse(
       'BAD_DISTANCE',
@@ -48,13 +60,21 @@ function parseRelation(key, input) {
   return { ok: true, relation: { key, preset, km } };
 }
 
+/** A given centre, or null when either coordinate does not read. */
+function parseCenter(center) {
+  const [lat, lon] = [center?.lat, center?.lon].map((value) =>
+    isBlank(value) ? NaN : Number(value),
+  );
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
 function parseSort(args, relations) {
   const by = args.sortBy;
   const dir = args.sortDir;
   if (dir && !['asc', 'desc'].includes(dir))
     return refuse('BAD_SORT', 'sortDir must be asc or desc.');
   if (by === 'distance') {
-    const center = args.center || null;
+    const center = parseCenter(args.center);
     if (center && !(Math.abs(center.lat) <= 90 && Math.abs(center.lon) <= 180))
       return refuse('BAD_SORT', 'center needs lat and lon in degrees.');
     return { ok: true, sort: { by, dir: dir || 'asc', center } };
@@ -96,13 +116,13 @@ export function parseOsmQuestion(args) {
   }
   const relations = [];
   for (const key of RELATIONS) {
-    if (!args[key]) continue;
+    if (isBlankRelation(args[key])) continue;
     const parsed = parseRelation(key, args[key]);
     if (!parsed.ok) return parsed;
     relations.push(parsed.relation);
   }
   let sort = null;
-  if (args.sortBy) {
+  if (!isBlank(args.sortBy)) {
     const parsed = parseSort(args, relations);
     if (!parsed.ok) return parsed;
     sort = parsed.sort;
@@ -121,7 +141,8 @@ export function parseOsmQuestion(args) {
  * each condition's fact is known.
  * @param {object[]} records
  * @param {object[]} conditions
- * @param {(record: object) => object} tagsOf A record's OpenStreetMap tags.
+ * @param {(record: object) => object[]} tagsOf A record's OpenStreetMap tags,
+ *   one set per mapping.
  */
 export function applyConditions(records, conditions, tagsOf) {
   const known = conditions.map(() => 0);
@@ -146,13 +167,15 @@ export function applyConditions(records, conditions, tagsOf) {
 
 /** The relation's record fields: `nearKm` and `nearName`, or `farFrom…`. */
 const kmField = (key) => `${key}Km`;
+/** Set instead of the distance when nothing was found as far as searched. */
+const AT_LEAST = 'farFromAtLeastKm';
 const nameField = (key) => `${key}Name`;
 
 /**
  * The places within `km` of the other kind (`near`), or farther than `km`
  * from all of it (`farFrom`), each with the nearest one's distance and name.
  * The nearest one to a far place may lie outside the searched box; then both
- * are null.
+ * are null and `farFromAtLeastKm` says how far around it none is mapped.
  * @param {object[]} records
  * @param {{key: string, preset: object, km: number}} relation
  * @param {{records: object[], box: number[]}} others The other kind, from a
@@ -167,32 +190,36 @@ export function applyRelation(records, { key, preset, km }, others, kind) {
     });
     const isNear = nearest !== null && nearest.km <= km;
     if (isNear !== (key === 'near')) continue;
-    const certain =
-      nearest !== null &&
-      (isNear || nearestIsCertain(record, nearest.km, others.box));
+    const searched = Math.max(km, searchedKm(record, others.box));
+    const certain = nearest !== null && (isNear || nearest.km <= searched);
     rows.push({
       ...record,
       [kmField(key)]: certain ? Math.round(nearest.km * 100) / 100 : null,
       [nameField(key)]: certain ? nearest.place.name : null,
+      // Rounded down: "at least" has to stay true.
+      ...(certain ? {} : { [AT_LEAST]: Math.floor(searched * 100) / 100 }),
     });
   }
   return rows;
 }
 
 /**
- * Order the matches; places without the value go last, whichever way.
+ * Order the matches; places without the value go last, whichever way. A far
+ * place with only a lower bound counts as farther than any known distance.
  * @returns {{rows: object[], values: Map<string, number|null>}}
  */
 export function sortRows(rows, { by, dir }, tagsOf, center) {
   const valueOf = (row) => {
     if (by === 'distance')
       return approxDistanceKm(center.lat, center.lon, row.lat, row.lon);
-    if (RELATIONS.includes(by)) return row[kmField(by)];
-    return osmFactValue(by, tagsOf(row));
+    if (RELATIONS.includes(by)) return row[kmField(by)] ?? row[AT_LEAST];
+    return osmFactOrder(by, tagsOf(row));
   };
   const values = new Map(rows.map((row) => [row.id, valueOf(row)]));
   const sign = dir === 'asc' ? 1 : -1;
+  const bounded = (row) => by === 'farFrom' && row[AT_LEAST] !== undefined;
   const sorted = rows.slice().sort((a, b) => {
+    if (bounded(a) !== bounded(b)) return bounded(a) ? sign : -sign;
     const [x, y] = [values.get(a.id), values.get(b.id)];
     if (x === null || y === null) return (x === null) - (y === null);
     return (x - y) * sign;
@@ -203,16 +230,48 @@ export function sortRows(rows, { by, dir }, tagsOf, center) {
 const kmText = (km) =>
   km < 1 ? `${Math.round(km * 1000)} m` : `${Math.round(km * 10) / 10} km`;
 
-/** The question's conditions and relations in words, for "(…)". */
-function describeQuestion({ conditions, relations }) {
+/** Rounded down, for "more than". */
+const boundText = (km) => kmText(km < 1 ? km : Math.floor(km * 10) / 10);
+
+/**
+ * The question's conditions and relations in words, for "(…)". Far from a
+ * kind nobody mapped here is not a finding, so it is left out.
+ */
+function describeQuestion({ conditions, relations }, unmapped) {
   return [
     ...conditions.map(describeOsmCondition),
-    ...relations.map(({ key, preset, km }) =>
-      key === 'near'
-        ? `within ${kmText(km)} of ${preset.label}`
-        : `more than ${kmText(km)} from ${preset.label}`,
-    ),
+    ...relations
+      .filter(
+        (relation) => relation.key === 'near' || !unmapped.includes(relation),
+      )
+      .map(({ key, preset, km }) =>
+        key === 'near'
+          ? `within ${kmText(km)} of ${preset.label}`
+          : `more than ${kmText(km)} from ${preset.label}`,
+      ),
   ].join(', ');
+}
+
+/**
+ * Which far place comes first, when some have only a lower bound: named only
+ * where no bound leaves it open. Null when every distance is known.
+ */
+function describeBounded(dir, rows, unnamed) {
+  const bounds = rows.map((row) => row[AT_LEAST]).filter(Number.isFinite);
+  if (!bounds.length) return null;
+  const word = dir === 'asc' ? 'closest' : 'farthest';
+  const [first, second] = rows;
+  const least = Math.min(...bounds);
+  const settled =
+    rows.length === 1 ||
+    (dir === 'asc'
+      ? first.farFromKm !== null && first.farFromKm <= least
+      : bounds.length === 1 && first[AT_LEAST] >= second.farFromKm);
+  if (!settled)
+    return `${word} not certain: ${bounds.length} of them ${bounds.length === 1 ? 'is' : 'are'} more than ${boundText(least)} from any, how much is not known`;
+  return first.farFromKm === null
+    ? `${word}: ${first.name || unnamed}, more than ${boundText(first[AT_LEAST])} from any`
+    : null;
 }
 
 /**
@@ -225,11 +284,7 @@ function describeSort({ by, dir }, rows, values, unnamed) {
   const isFact = OSM_NUMERIC_FACT_IDS.includes(by);
   const fact =
     known < rows.length
-      ? {
-          label: isFact ? osmFactLabel(by) : 'distance',
-          known,
-          of: rows.length,
-        }
+      ? { label: osmFactLabel(by), known, of: rows.length }
       : null;
   if (!known) return { first: null, fact };
   const [row] = rows;
@@ -241,6 +296,8 @@ function describeSort({ by, dir }, rows, values, unnamed) {
       (by === 'startYear' && row.startDate) || osmFactText(by, value);
     return { first: `first by ${osmFactLabel(by)}: ${name}, ${told}`, fact };
   }
+  const bounded = by === 'farFrom' && describeBounded(dir, rows, unnamed);
+  if (bounded) return { first: bounded, fact };
   const from = row[nameField(by)];
   return {
     first: `${dir === 'asc' ? 'closest' : 'farthest'}: ${name}, ${kmText(value)}${from ? ` from ${from}` : ''}`,
@@ -253,19 +310,25 @@ const n = (value) => value.toLocaleString('en-US');
 /**
  * What the answer says about a question.
  * @param {object} question
- * @param {{rows: object[], values: Map, facts: object[], unnamed: string}} found
- *   The ordered matches, their order values, and each condition's known count.
+ * @param {{rows: object[], values: Map, facts: object[], unmapped: object[], unnamed: string}} found
+ *   The ordered matches, their order values, each condition's known count,
+ *   and the relations whose other kind is not mapped around here at all.
  * @returns {{criteria: string, facts: object[], notes: string[]}} The parts
  *   in words, for how many places each fact is known, and what follows the count.
  */
-export function describeAnswer(question, { rows, values, facts, unnamed }) {
+export function describeAnswer(
+  question,
+  { rows, values, facts, unmapped, unnamed },
+) {
+  // With none mapped there is no distance to order by.
+  const orderable = !unmapped.some(({ key }) => key === question.sort?.by);
   const order =
-    question.sort && rows.length
+    question.sort && rows.length && orderable
       ? describeSort(question.sort, rows, values, unnamed)
       : null;
   const told = [...facts, order?.fact].filter((fact) => fact?.of);
   return {
-    criteria: describeQuestion(question),
+    criteria: describeQuestion(question, unmapped),
     facts: told,
     notes: [
       ...new Set(
@@ -290,13 +353,18 @@ export function referentDetail(row, { relations, sort }, values) {
     if (row[kmField(key)] !== null) {
       detail[kmField(key)] = row[kmField(key)];
       if (row[nameField(key)]) detail[nameField(key)] = row[nameField(key)];
-    }
+    } else detail[AT_LEAST] = row[AT_LEAST];
   const value = sort ? values.get(row.id) : null;
-  if (value !== null && value !== undefined && !RELATIONS.includes(sort.by))
+  if (sort?.by === 'startYear') {
+    // A century sorts by its middle, but only one definite year is a year.
+    if (row.startYear !== null) detail.startYear = row.startYear;
+    if (row.startDate) detail.startDate = row.startDate;
+  } else if (
+    value !== null &&
+    value !== undefined &&
+    !RELATIONS.includes(sort.by)
+  )
     detail[sort.by === 'distance' ? 'distanceKm' : sort.by] =
       Math.round(value * 100) / 100;
-  // "C18" sorts by its middle year; the row says what is mapped.
-  if (sort?.by === 'startYear' && row.startDate)
-    detail.startDate = row.startDate;
   return detail;
 }

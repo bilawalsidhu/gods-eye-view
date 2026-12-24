@@ -98,12 +98,16 @@ export function isSameOsmSite(a, b) {
  * - two nodes, or two ways, are always distinct places — two neighbouring
  *   cafés of one chain are two cafés — and never merge, whatever their names.
  *
+ * The first mapping is the one kept; it gains only the values it lacks.
+ *
  * @param {object[]} records
- * @returns {{records: object[], merged: number}}
+ * @returns {{records: object[], merged: number, twins: Map<string, string[]>}}
+ *   `twins` lists, per kept id, the ids of its site's other mappings.
  */
 export function dedupeOsmRecords(records) {
   const kept = [];
   const seen = new Set();
+  const twins = new Map();
   let merged = 0;
   for (const record of records) {
     if (seen.has(record.id)) {
@@ -111,8 +115,19 @@ export function dedupeOsmRecords(records) {
       continue;
     }
     seen.add(record.id);
-    if (kept.some((other) => isSameOsmSite(record, other))) merged += 1;
-    else kept.push(record);
+    const site = kept.findIndex((other) => isSameOsmSite(record, other));
+    if (site < 0) {
+      kept.push(record);
+      continue;
+    }
+    merged += 1;
+    const first = kept[site];
+    twins.set(first.id, [...(twins.get(first.id) || []), record.id]);
+    const filled = { ...first };
+    for (const key of Object.keys(first)) filled[key] ??= record[key] ?? null;
+    // A year from one mapping would contradict the other's "C18".
+    if (first.startDate) filled.startYear = first.startYear;
+    kept[site] = filled;
   }
-  return { records: kept, merged };
+  return { records: kept, merged, twins };
 }

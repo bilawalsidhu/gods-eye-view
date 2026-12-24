@@ -2506,6 +2506,7 @@
   "Matching: {criteria}": "Kriterien: {criteria}",
   "{fact}: known for {known} of {total}": "{fact}: bekannt für {known} von {total}",
   "checked the first {limit}": "die ersten {limit} geprüft",
+  "no {kind} mapped around here": "hier nicht kartiert: {kind}",
   "listed the first {limit}": "die ersten {limit} aufgelistet",
   "listening": "empfängt",
   "Lists": "Listen",

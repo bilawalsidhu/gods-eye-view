@@ -485,6 +485,7 @@ const layers = [
         nearKm: ['n', 'km'],
         nearName: ['t'],
         farFromKm: ['n', 'km'],
+        farFromAtLeastKm: ['n', 'km'],
         farFromName: ['t'],
       },
     },

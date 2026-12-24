@@ -4,7 +4,7 @@
 // Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { growBox, nearestPlace, nearestIsCertain } from './osmRelation.js';
+import { growBox, nearestPlace, searchedKm } from './osmRelation.js';
 
 const place = (id, lat, lon, name = null) => ({
   id,
@@ -58,12 +58,10 @@ test('a place is never its own neighbour, nor is its second mapping', () => {
   );
 });
 
-test('a nearest place is certain only when it is closer than the searched edge', () => {
+test('a place is searched around only as far as the nearest edge of the box', () => {
   const box = [0, 0, 1, 1];
-  assert.equal(nearestIsCertain(place('node/1', 0.5, 0.5), 40, box), true);
-  assert.equal(nearestIsCertain(place('node/1', 0.5, 0.95), 40, box), false);
-  assert.equal(
-    nearestIsCertain(place('node/1', 0.5, -179.9), 40, [179, 0, -179, 1]),
-    true,
-  );
+  assert.ok(searchedKm(place('node/1', 0.5, 0.5), box) > 50);
+  const edge = searchedKm(place('node/1', 0.5, 0.95), box);
+  assert.ok(edge > 5.5 && edge < 5.57, `${edge}`);
+  assert.ok(searchedKm(place('node/1', 0.5, -179.9), [179, 0, -179, 1]) > 50);
 });

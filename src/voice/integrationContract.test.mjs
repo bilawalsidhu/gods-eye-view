@@ -723,11 +723,11 @@ test('the Realtime prompt stays within its size budget', () => {
   // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars),
   // to 61,500 for its areaId and buffer_km (190 chars), to 61,600 for its
   // satellite (89 chars), to 61,665 for its params (65 chars), and to
-  // 63,250 for osm_query's conditions, relations and order (1,417 chars) and
-  // their analyst fields (172 chars).
+  // 63,300 for osm_query's conditions, relations and order (1,417 chars) and
+  // their analyst fields (189 chars).
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 63_250, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 63_250, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 63_300, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 63_300, `with Overpass ${size(true)} chars`);
 });

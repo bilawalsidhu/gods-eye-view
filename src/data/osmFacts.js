@@ -81,7 +81,9 @@ function readOpen24h(tags) {
         for (const times of rule[2].split(',')) {
           const [from, to] = times.split('-').map(clockMinutes);
           if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
-          spans.push([from, to > from ? to : to + DAY_MIN]);
+          // "23:59" is how many write the end of the day.
+          const end = to === DAY_MIN - 1 ? DAY_MIN : to;
+          spans.push([from, end > from ? end : end + DAY_MIN]);
         }
       // After ";" a rule replaces its days; after "," it adds to them.
       for (const day of weekdays(rule[1]))
@@ -371,15 +373,32 @@ export const osmFactText = (id, value) =>
   `${Math.round(value * 10) / 10}${FACTS[id].unit ? ` ${FACTS[id].unit}` : ''}`;
 
 /**
- * A property as one plain value for a record: a boolean, a text, or a number
- * (the middle of a span of years). Null when unknown.
+ * What a place's tags say about a property. A site mapped twice has two tag
+ * sets: the first that says anything answers.
  */
-export function osmFactValue(id, tags = {}) {
-  const got = FACTS[id].read(tags);
-  if (got === null) return null;
-  if (FACTS[id].type === 'f') return got;
+function readFact(id, tags = {}) {
+  for (const one of [tags].flat()) {
+    const got = FACTS[id].read(one);
+    if (got !== null) return got;
+  }
+  return null;
+}
+
+/**
+ * A property as one plain value for a record: a boolean, a text, or a number.
+ * Null when unknown, and for a span of years, which is no one year.
+ */
+export function osmFactValue(id, tags) {
+  const got = readFact(id, tags);
+  if (got === null || FACTS[id].type === 'f') return got;
   if (FACTS[id].type === 't') return got.join('; ');
-  const middle = got[0] === got[1] ? got[0] : Math.round((got[0] + got[1]) / 2);
+  return got[0] === got[1] ? got[0] : null;
+}
+
+/** The number a numeric property sorts by: the middle of a span of years. */
+export function osmFactOrder(id, tags) {
+  const got = readFact(id, tags);
+  const middle = got && (got[0] + got[1]) / 2;
   return Number.isFinite(middle) ? middle : null;
 }
 
@@ -476,11 +495,12 @@ function spanPasses(op, [low, high], value) {
  * not say.
  * @param {{field: string, op: string, value: *}} condition From
  *   {@link normalizeOsmCondition}.
- * @param {object} tags The place's OpenStreetMap tags.
+ * @param {object|object[]} tags The place's OpenStreetMap tags, or those of
+ *   each of its mappings, first one first.
  * @returns {boolean|null}
  */
-export function osmConditionHolds({ field, op, value }, tags = {}) {
-  const got = FACTS[field].read(tags);
+export function osmConditionHolds({ field, op, value }, tags) {
+  const got = readFact(field, tags);
   if (got === null) return null;
   let held;
   if (FACTS[field].type === 'f') held = got === value;

@@ -309,16 +309,19 @@ export async function osmQuery(
       .filter(inside)
       .map((feature) => mapOsmFeature(feature, preset))
       .filter(Boolean);
-    const { records: found, merged } = dedupeOsmRecords(mapped);
+    const { records: found, merged, twins } = dedupeOsmRecords(mapped);
     let records = found;
     let complete = !answer.truncated;
     let facts = [];
     let values = new Map();
+    /** Relations whose other kind has no place in the searched box. */
+    const unmapped = [];
     if (question) {
       const tags = new Map(
         answer.features.map((feature) => [String(feature.id), feature.tags]),
       );
-      const tagsOf = (record) => tags.get(record.id) || {};
+      const tagsOf = ({ id }) =>
+        [id, ...(twins.get(id) || [])].map((one) => tags.get(one) || {});
       const matched = applyConditions(found, question.conditions, tagsOf);
       ({ rows: records, facts } = matched);
       for (const relation of relations) {
@@ -342,6 +345,10 @@ export async function osmQuery(
         const others = (other.answer.features || [])
           .map((feature) => mapOsmFeature(feature, relation.preset))
           .filter(Boolean);
+        if (!others.length)
+          unmapped.push(
+            question.relations.find(({ key }) => key === relation.key),
+          );
         records = applyRelation(
           records,
           relation,
@@ -360,7 +367,13 @@ export async function osmQuery(
     const count = records.length;
     const unnamed = `unnamed ${singularLabel(preset.label)}`;
     const told = question
-      ? describeAnswer(question, { rows: records, values, facts, unnamed })
+      ? describeAnswer(question, {
+          rows: records,
+          values,
+          facts,
+          unmapped,
+          unnamed,
+        })
       : null;
     if (question && args.limit) {
       // The count stays whole. "The tallest five" never fills up with places
@@ -400,10 +413,19 @@ export async function osmQuery(
     const cappedCaveat =
       question && records.length === count
         ? `checked the first ${maxLimitText}; there are more`
-        : `listed the first ${limit}; there are more`;
+        : `listed the first ${question ? records.length : limit}; there are more`;
+    // Nothing listed is no "first N".
+    const caveats = [
+      ...unmapped.map(
+        ({ preset: kind }) => `no ${kind.label} mapped around here`,
+      ),
+      ...(allListed || (question && complete && !records.length)
+        ? []
+        : [cappedCaveat]),
+    ];
     const display = {
       ...(area?.level ? { areaLevel: area.level } : {}),
-      ...(allListed ? {} : { caveat: cappedCaveat }),
+      ...(caveats.length ? { caveat: caveats.join('; ') } : {}),
     };
     rememberResults(
       records,
@@ -434,6 +456,11 @@ export async function osmQuery(
         lon: Math.round(r.lon * 1e4) / 1e4,
         ...(question ? referentDetail(r, question, values) : {}),
       }));
+    // Said first: with none mapped, every place counts as far from them.
+    const unmeasured = unmapped.find(({ key }) => key === 'farFrom');
+    const lead = unmeasured
+      ? `No ${unmeasured.preset.label} mapped around here to measure from: `
+      : '';
     return {
       ok: true,
       action: 'osm_query',
@@ -455,7 +482,10 @@ export async function osmQuery(
         : {}),
       referents,
       say: [
-        `${complete ? '' : 'At least '}${count.toLocaleString('en-US')} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}${told?.criteria ? ` (${told.criteria})` : ''}, per OpenStreetMap`,
+        `${lead}${complete ? '' : 'At least '}${count.toLocaleString('en-US')} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}${told?.criteria ? ` (${told.criteria})` : ''}, per OpenStreetMap`,
+        ...unmapped
+          .filter(({ key }) => key === 'near')
+          .map(({ preset: kind }) => `no ${kind.label} mapped around here`),
         ...(told?.notes || []),
         ...(told && !complete
           ? [`only the first ${maxLimitText} of a kind were checked`]
@@ -464,9 +494,10 @@ export async function osmQuery(
       display: {
         source: 'OpenStreetMap',
         ...(merged ? { merged: `${merged} duplicate mappings merged` } : {}),
-        caveat: allListed
-          ? 'OpenStreetMap coverage varies by place'
-          : cappedCaveat,
+        caveat: (caveats.length > unmapped.length
+          ? caveats
+          : [...caveats, 'OpenStreetMap coverage varies by place']
+        ).join('; '),
       },
     };
   } finally {
