@@ -331,12 +331,21 @@ function goldenMin(f, lo, hi, tolMs = 100) {
 }
 
 function trackOf(at, riseMs, setMs, stepS = TRACK_STEP_S) {
-  const track = [];
+  // The rise and the set each have their own point, so the stretch in view
+  // ends where the pass does; a step's point right beside one gives way to it.
+  const times = [riseMs, setMs];
   for (
     let ms = riseMs - TRACK_MARGIN_S * 1000;
     ms <= setMs + TRACK_MARGIN_S * 1000;
     ms += stepS * 1000
-  ) {
+  )
+    if (
+      Math.abs(ms - riseMs) >= stepS * 250 &&
+      Math.abs(ms - setMs) >= stepS * 250
+    )
+      times.push(ms);
+  const track = [];
+  for (const ms of [...new Set(times)].sort((a, b) => a - b)) {
     const point = at(ms);
     if (point) track.push({ lat: point.lat, lon: point.lon, ms });
   }
@@ -346,8 +355,8 @@ function trackOf(at, riseMs, setMs, stepS = TRACK_STEP_S) {
 /**
  * A pass's ground track: the satellite's ground point every `stepS`
  * seconds (20 unless a long pass asks for fewer points) from two minutes
- * before its rise to two after its set, longitudes continuous, each point
- * with its time (`ms`).
+ * before its rise to two after its set, and at the rise and the set,
+ * longitudes continuous, each point with its time (`ms`).
  */
 export function passTrack(satrec, lat, lon, pass, stepS = TRACK_STEP_S) {
   return trackOf(

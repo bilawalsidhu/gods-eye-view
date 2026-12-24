@@ -3,6 +3,10 @@ import {
   FRAME_ENDPOINT,
   MEDIA_ENDPOINT,
 } from './sourcePolicy.js';
+import {
+  CCTV_FRAME_TIME_HEADER,
+  cctvFrameTimeMs,
+} from '../../data/cctvFrameTime.js';
 const FRAME_SOURCE_KINDS = new Set([
   'upstream-image',
   'hls-pull',
@@ -63,7 +67,11 @@ export function createCctvSource({
     },
     getFrameUrl: frameUrlFor,
     getMediaUrl: mediaUrlFor,
-    /** Read a registered frame and its provenance, including fallback frames. */
+    /**
+     * Read a registered frame and its provenance, including fallback frames.
+     * `capturedAt` is when the camera took it, in milliseconds since the
+     * epoch, or null when the response does not say.
+     */
     async getFrame(
       camera,
       { signal, refreshMs, snapshotOnly = false, liveOnly = false } = {},
@@ -85,6 +93,9 @@ export function createCctvSource({
         contentType: type.split(';')[0].trim().toLowerCase(),
         bytes,
         sourceKind: FRAME_SOURCE_KINDS.has(sourceKind) ? sourceKind : null,
+        capturedAt: cctvFrameTimeMs(
+          response.headers.get(CCTV_FRAME_TIME_HEADER),
+        ),
       };
     },
   };

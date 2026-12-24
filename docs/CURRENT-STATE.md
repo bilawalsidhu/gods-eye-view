@@ -1343,7 +1343,9 @@ A pass row also says which of its track's points lie between rise and set
 (`track_view`, first and last index; `trackSpan` in
 `src/data/satellitePasses.js`, whose track points carry their time `ms`),
 and the pass workflows carry it as `trackView`. Path hands that stretch to
-the overlay as the track's `inView` (`{positions, from, to}`) but Core draws
+the overlay as the track's `inView` (`{positions, from, to}`, from the exact
+rise to the exact set, with `before` or `after` true where the pass goes on
+past the window searched) but Core draws
 nothing more for it: an app marks it with `workflows.addPathMarks(marker)`
 (`installWorkflows` in `src/app/workflows.js`), whose marks, board specs,
 are drawn with every path and go with it. A board line may ask to be dashed
