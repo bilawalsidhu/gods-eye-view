@@ -52,6 +52,11 @@ export function preloadOwnerFlags({
   return load;
 }
 
+/** Test seam: forget the sheet's load, so the next caller starts one. */
+export function _resetOwnerFlagsForTest() {
+  sheetLoad = null;
+}
+
 /**
  * How to draw a flag from the sheet at a size: the sheet as the element's
  * background, scaled and shifted onto the flag's cell.

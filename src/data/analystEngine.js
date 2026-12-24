@@ -1355,10 +1355,11 @@ export function createAnalystEngine(providers) {
       resolvedScope = { ...region, prepared };
       scopeNote = `region:${region.name}`;
       scopeSource = region.source || null;
-      scopeLabel = `over ${region.name}`;
+      // An approximate area says so in the words the model speaks, too.
+      scopeLabel = `over ${region.name}${region.approximate ? ' (approximate outline)' : ''}`;
       scopeAreaLevel = region.level || null;
       const regionSource = region.sourceLabel || region.source;
-      scopeDetail = `${scopeLabel}${region.approximate ? ' (approximate outline)' : ''}${regionSource ? ` · ${regionSource}` : ''}`;
+      scopeDetail = `${scopeLabel}${regionSource ? ` · ${regionSource}` : ''}`;
     } else if (
       scope.kind === 'area' ||
       scope.kind === 'drawn' ||
@@ -1390,10 +1391,10 @@ export function createAnalystEngine(providers) {
         ...(area.approximate ? { approximate: true } : {}),
       };
       scopeNote = `area:${area.areaId || scope.kind}`;
-      scopeLabel = `inside ${area.name}`;
+      scopeLabel = `inside ${area.name}${area.approximate ? ' (approximate outline)' : ''}`;
       scopeAreaLevel = area.level || null;
       const sourceLabel = area.sourceLabel || area.source;
-      scopeDetail = `${scopeLabel}${area.approximate ? ' (approximate outline)' : ''}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
+      scopeDetail = `${scopeLabel}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
       if (area.areaId) resolvedScope.areaId = area.areaId;
     } else if (scope.kind === 'radius') {
       // An explicit center always wins. Otherwise, when Contacts is active its

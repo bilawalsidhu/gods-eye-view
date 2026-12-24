@@ -102,6 +102,14 @@ test('geocode results become bounded places', () => {
       point: { lat: 59.9, lon: 10.7 },
     },
   );
+  // What the geocoder says the place is rides along.
+  assert.deepEqual(
+    placeFromGeocodeResult({
+      geometry: { location: { lat: 62, lng: 15 } },
+      types: ['country', 'political'],
+    }).types,
+    ['country', 'political'],
+  );
   assert.deepEqual(
     placeFromGeocodeResult({ geometry: { location: { lat: 0, lng: 179.9 } } })
       .bounds,

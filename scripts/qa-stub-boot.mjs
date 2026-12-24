@@ -484,16 +484,125 @@ async function run(args) {
       const visible =
         Boolean(box && box.width > 0 && box.height > 0) &&
         getComputedStyle(line).visibility !== 'hidden';
+      // Like an embedded player, the frame handles input in its own document.
+      const frame = document.createElement('iframe');
+      frame.style.cssText =
+        'position:fixed;top:0;left:0;width:40px;height:40px;z-index:2147483647;pointer-events:auto';
+      document.body.append(frame);
+      const hit = () => document.elementFromPoint(20, 20);
+      const reachable = hit() === frame;
       expand?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const listed =
         panel?.hidden === false ? panel.querySelectorAll('li').length : 0;
-      expand?.click();
+      const blocked = hit() === panel;
+      panel?.querySelector('.gev-credits-close')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const restored = hit() === frame;
+      frame.remove();
+      if (!reachable || !blocked || !restored)
+        throw new Error(
+          'Data attribution must shield the frame only while open',
+        );
       return { visible, line: line?.textContent ?? null, listed };
     });
     console.log(
       `credits: ${report.credits.visible ? 'shown' : 'NOT shown'}; line "${report.credits.line}"; ${report.credits.listed} listed`,
     );
+    // At 800x320 with Context expanded and the World Timeline shown, the globe
+    // actions shift beside Context and docked Chat must still leave Reset and
+    // its own controls hit-testable.
+    await page.setViewport({ width: 800, height: 320 });
+    report.shortWindow = await page.evaluate(async () => {
+      const settle = () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            450,
+          ),
+        );
+      const hitCenter = (element) => {
+        const rect = element?.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) return false;
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return Boolean(hit && element.contains(hit));
+      };
+      const cover = document.getElementById('loading-screen');
+      const hadCover = cover && !cover.classList.contains('hidden');
+      if (hadCover) cover.classList.add('hidden');
+      const launcher = document.getElementById('first-run-launcher');
+      const launcherWasHidden = launcher?.hidden ?? true;
+      if (launcher) launcher.hidden = true;
+      const ctxPanel = document.getElementById('global-context-panel');
+      const wasCollapsed = Boolean(ctxPanel?.classList.contains('collapsed'));
+      const collapseBtn = ctxPanel?.querySelector('.panel-collapse-btn');
+      if (wasCollapsed) {
+        if (!collapseBtn)
+          throw new Error('Missing Context collapse button for 800x320 check');
+        collapseBtn.click();
+        await settle();
+      }
+      const expandBtn = document.querySelector(
+        '#global-context-panel .context-dock-btn:not(.context-search-toggle)',
+      );
+      if (!expandBtn)
+        throw new Error('Missing Context expand button for 800x320 check');
+      const wasDocked = document.body.classList.contains('context-docked');
+      if (!wasDocked) {
+        expandBtn.click();
+        await settle();
+      }
+      const railRect = document
+        .getElementById('right-context-rail')
+        ?.getBoundingClientRect();
+      if (
+        !document.body.classList.contains('context-docked') ||
+        !(railRect?.width > 0)
+      )
+        throw new Error('Context failed to dock for 800x320 check');
+      // dev/stub-app/main.js does not expose a worldClock/timeline driver.
+      const hadTimeline =
+        document.documentElement.classList.contains('has-world-timeline');
+      document.documentElement.classList.add('has-world-timeline');
+      window.dispatchEvent(new Event('resize'));
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const reset = document.getElementById('reset-globe-view');
+      const resetBeforeChat = hitCenter(reset);
+      document.getElementById('gev-chat-button')?.click();
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const resetWithChat = hitCenter(reset);
+      const chat = document.getElementById('gev-chat-panel');
+      let chatControls = false;
+      if (chat && !chat.hidden) {
+        chat.scrollTop = 0;
+        const closeOk = hitCenter(document.getElementById('gev-chat-close'));
+        const settingsOk = hitCenter(
+          document.getElementById('gev-voice-settings-button'),
+        );
+        chat.scrollTop = chat.scrollHeight;
+        const sendOk = hitCenter(document.getElementById('gev-chat-send'));
+        chatControls = closeOk && settingsOk && sendOk;
+        chat.scrollTop = 0;
+        document.getElementById('gev-chat-close')?.click();
+      }
+      if (!wasDocked) expandBtn.click();
+      if (wasCollapsed) collapseBtn.click();
+      if (!hadTimeline)
+        document.documentElement.classList.remove('has-world-timeline');
+      if (launcher) launcher.hidden = launcherWasHidden;
+      if (hadCover) cover.classList.remove('hidden');
+      if (!resetBeforeChat || !resetWithChat || !chatControls)
+        throw new Error(
+          `800x320 short-window hit test failed (resetBeforeChat=${resetBeforeChat}, resetWithChat=${resetWithChat}, chatControls=${chatControls})`,
+        );
+      return { resetBeforeChat, resetWithChat, chatControls };
+    });
+    await page.setViewport({ width: 1280, height: 800 });
     const known = await page.evaluate(() =>
       window.__godsEyeView.dataManager.getAll().map((layer) => layer.id),
     );

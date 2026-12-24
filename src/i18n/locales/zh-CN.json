@@ -479,6 +479,8 @@
   "{severity} only": "仅{severity}",
   "Max cloud {max}%": "最大云量 {max}%",
   "{shown} of {total} shown": "显示 {shown} / {total}",
+  "{shown} of {total}": "{shown} / {total}",
+  "{n} shown": "显示 {n}",
   "{side} {angle}": "{side} {angle}",
   "{side} sources": "{side}",
   "{source} · {ago}": "{source} · {ago}",
@@ -706,6 +708,7 @@
   "aircraft category|Other": "其他",
   "aircraft category|Regional": "支线飞机",
   "Aircraft class": "机型类别",
+  "Aircraft type": "机型",
   "aircraft class|Aircraft": "航空器",
   "Aircraft cockpit view": "飞机座舱视图",
   "Aircraft positions come from ADS-B: the OpenSky Network’s worldwide snapshot, with adsb.lol where OpenSky has none.": "飞机位置来自 ADS-B：OpenSky Network 的全球快照，OpenSky 没有数据的地方由 adsb.lol 补充。",
@@ -1425,6 +1428,7 @@
   "DEST ---°": "目的地 ---°",
   "DEST {bearing}": "目的地 {bearing}",
   "Destination": "目的地",
+  "Destination (as reported)": "目的地（船舶报告）",
   "Detail": "精细度",
   "Detailed outline unavailable": "无法获取详细轮廓",
   "Detailed roads unavailable": "详细道路不可用",
@@ -2157,6 +2161,7 @@
   "Image fit": "图像适配",
   "Image opacity; does not alter the observed values": "图像不透明度；不改变观测值",
   "Image type": "图像类型",
+  "IMO": "IMO",
   "Imagery": "影像",
   "IMAGERY": "影像",
   "Imagery catalog unavailable": "影像目录不可用",
@@ -3581,7 +3586,7 @@
   "Reset to north": "重置为正北",
   "Reset view": "重置视图",
   "Reset view reloads the app without the view restored from the address bar.": "“重置视图”会重新加载应用，不使用从地址栏恢复的视图。",
-  "Reset Visual to its defaults: Normal look, HUD, scope, labels and effects": "将视觉恢复为默认设置：常规外观、HUD、视域、标签和效果",
+  "Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "将视觉恢复为默认设置：常规外观、HUD、声呐、画质、帧率、天空、视域、标签和效果",
   "Resetting cockpit to full globe view": "正在将座舱重置为完整地球视图",
   "Resetting to full globe view": "正在重置为完整地球视图",
   "Resize context panel": "调整态势面板大小",
@@ -3641,6 +3646,7 @@
   "Route": "航线",
   "Route {route}": "线路 {route}",
   "Route and altitude": "航线与高度",
+  "Route unknown": "航线未知",
   "ROUTE DATA UNAVAILABLE": "航线数据不可用",
   "route leg too long": "路段过长",
   "route proxy error": "路线代理出错",
@@ -3818,6 +3824,7 @@
   "Select one side of the dateline": "请只选择日界线的一侧",
   "Select something on the map, draw a shape, or move the view to run a workflow.": "在地图上选择对象、绘制形状或移动视野，即可运行工作流。",
   "selected": "所选",
+  "Selected": "已选择",
   "Selected · near {name}": "已选中 · {name} 附近",
   "Selected data layers could not be cleared": "无法清除已选数据图层",
   "Selected feature: {feature}. Choose an action.": "已选要素：{feature}。请选择动作。",
@@ -5328,5 +5335,13 @@
     "other": "已添加 {count} 个文件 · {name} 已从 {system} 转换。"
   },
   "Converted from {system}": "已从 {system} 转换",
-  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项"
+  "Details from the file · first {kept} of {count}": "文件中的详细信息 · {count} 项中的前 {kept} 项",
+  "Hidden in windows 640px tall or less": "在高度不超过 640px 的窗口中隐藏",
+  "{count} pictures": {
+    "other": "{count} 张图片"
+  },
+  "Choose map files or pictures": "选择地图文件或图片",
+  "Only PNG, JPEG and WebP pictures can be added.": "只能添加 PNG、JPEG 和 WebP 图片。",
+  "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "图片过大：最多 1600 万像素，每边不超过 8,192 像素。",
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次运行超过 {minutes} 分钟，已停止。请重试，或在更小的区域上运行。"
 }

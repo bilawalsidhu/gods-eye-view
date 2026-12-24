@@ -1,3 +1,5 @@
+import { isVisibleDialogElement } from '../ui/contextEvents.js';
+
 /**
  * While Stories is open its screens own the keyboard. A key pressed inside
  * Stories reaches Stories' controls and stops at its root, before GEV's
@@ -35,4 +37,19 @@ export function guardStoriesKeyboard({ root, isOpen, win = window }) {
       root.removeEventListener(type, inside);
     }
   };
+}
+
+/**
+ * Whether a modal dialog outside Stories (the map credits' list) is open;
+ * Stories' Escape and `/` leave keys to that dialog. One in a hidden container
+ * is closed.
+ * @param {HTMLElement} root Stories' root.
+ * @returns {boolean}
+ */
+export function modalOutsideStories(root) {
+  const doc = root?.ownerDocument;
+  if (!doc) return false;
+  return [...doc.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
+    (dialog) => !root.contains(dialog) && isVisibleDialogElement(dialog),
+  );
 }

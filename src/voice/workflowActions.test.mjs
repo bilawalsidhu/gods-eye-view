@@ -161,6 +161,58 @@ test('a spot said as coordinates is a point; without a place it runs here, or on
   assert.equal(none.say, 'Nothing with a position is selected.');
 });
 
+test('a spot named for a workflow that needs an area says so, and nothing runs', async () => {
+  const { workflows, runs } = setup();
+  workflows.registry.register({
+    workflowId: 'count_ships',
+    tool: 'find_cctv_cameras',
+    title: 'Count ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+  });
+  const pier = {
+    lat: 33.74,
+    lng: -118.27,
+    label: 'Pier 400',
+    exact: true,
+    types: ['point_of_interest'],
+  };
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'count ships', place: 'Pier 400' },
+    { placeSearch: placeSearch(pier) },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'WRONG_PLACE');
+  assert.equal(
+    result.say,
+    'Count ships needs an area, and Pier 400 is a single spot. Draw an area around it, or name a city or region.',
+  );
+  assert.equal(runs.list().length, 0);
+});
+
+test('a live workflow’s own summary is what chat says', async () => {
+  const { workflows } = setup();
+  workflows.registry.register({
+    workflowId: 'heat_scan',
+    title: 'Heat scan',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    live: {
+      start: async () => ({ summary: '3 hot spots in 12 passes' }),
+      stop: () => {},
+      panel: { name: 'Stub' },
+    },
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'heat scan' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(result.say, '3 hot spots in 12 passes');
+  assert.equal(result.summary, '3 hot spots in 12 passes');
+});
+
 test('"the selected" is a drawn shape whose card is open', async () => {
   const yard = {
     kind: 'aoi',

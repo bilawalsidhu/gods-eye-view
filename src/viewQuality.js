@@ -1,4 +1,5 @@
 /** Graphics quality in the Display panel. Auto resolves once per renderer boot. */
+const DEFAULT_QUALITY_PRESET = 'auto';
 const STORAGE_KEY = 'godsEyeView.qualityPreset';
 const PRESETS = {
   low: {
@@ -103,7 +104,7 @@ function broadcastQuality(preset, resolved) {
  * @param {Storage} [options.storage]
  */
 export function createViewQuality({ quality, store, storage }) {
-  let preset = 'auto';
+  let preset = DEFAULT_QUALITY_PRESET;
   try {
     storage ??= globalThis.localStorage;
     const saved = storage?.getItem(STORAGE_KEY);
@@ -164,16 +165,23 @@ export function createViewQuality({ quality, store, storage }) {
     broadcastQuality(preset, resolved);
   }
 
+  function choosePreset(next, force = false) {
+    if (!force && preset === next) return;
+    preset = next;
+    apply();
+    try {
+      storage?.setItem(STORAGE_KEY, preset);
+    } catch {
+      // The choice lasts this visit.
+    }
+  }
+
   const token = store.connect({
     setQualityPreset(next) {
-      if (!available || !isPreset(next) || preset === next) return;
-      preset = next;
-      apply();
-      try {
-        storage?.setItem(STORAGE_KEY, preset);
-      } catch {
-        // The choice lasts this visit.
-      }
+      if (available && isPreset(next)) choosePreset(next);
+    },
+    resetQualityPreset() {
+      choosePreset(DEFAULT_QUALITY_PRESET, true);
     },
   });
   apply();

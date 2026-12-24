@@ -7,13 +7,12 @@ defineProps({
   pointWeather: Boolean,
   weatherRows: { type: Array, default: () => [] },
   weatherNow: { type: Object, default: null },
-  weatherFailed: Boolean,
   weatherIcon: { type: String, default: '' },
 });
 </script>
 
 <template>
-      <div v-if="pointWeather || weatherRows.length" class="spot-conditions__weather view-context__weather" data-context-section="weather" :class="{ 'view-context__weather--globe': !pointWeather }" :aria-busy="String(pointWeather && !weatherNow && !weatherFailed)">
+      <div v-if="pointWeather || weatherRows.length" class="spot-conditions__weather view-context__weather" data-context-section="weather" :class="{ 'view-context__weather--globe': !pointWeather }" :aria-busy="String(pointWeather && !weatherNow)">
         <h4 v-if="!pointWeather" class="view-context__label view-context__weather-title">{{ t('Weather') }}</h4>
         <template v-if="pointWeather && weatherNow">
           <div class="spot-conditions__weather-now">
@@ -21,9 +20,10 @@ defineProps({
               <UiIcon class="spot-conditions__weather-icon" :name="weatherIcon" :size="null" />
               <strong>{{ weatherNow.temperature }}</strong>
             </div>
-            <span :title="[weatherNow.conditions, weatherNow.stale].filter(Boolean).join(' · ')">{{ weatherNow.conditions }}<template v-if="weatherNow.stale"> · {{ weatherNow.stale }}</template></span>
+            <span :title="weatherNow.conditions">{{ weatherNow.conditions }}</span>
             <a v-if="weatherNow.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
           </div>
+          <small v-if="weatherNow.note" class="view-context__weather-note">{{ weatherNow.note }}</small>
           <dl v-if="weatherNow.facts.length" class="spot-conditions__weather-facts" :style="{ gridTemplateColumns: `repeat(${weatherNow.facts.length}, minmax(0, 1fr))` }">
             <div v-for="fact in weatherNow.facts" :key="fact.label" :title="`${fact.label} · ${fact.value}`">
               <dt>{{ fact.label }}</dt>
@@ -31,7 +31,7 @@ defineProps({
             </div>
           </dl>
         </template>
-        <p v-else-if="pointWeather" class="spot-conditions__loading spot-conditions__weather-wait">{{ weatherFailed ? t('No weather reading here.') : t('Reading conditions here…') }}</p>
+        <p v-else-if="pointWeather" class="spot-conditions__loading spot-conditions__weather-wait">{{ t('Reading conditions here…') }}</p>
         <ul v-if="weatherRows.length" class="view-context__weather-layers" :aria-label="t('At the centre of the view')">
           <li v-for="tile in weatherRows" :key="tile.id" :data-layer="tile.id" :title="tile.detail || undefined">
             <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>

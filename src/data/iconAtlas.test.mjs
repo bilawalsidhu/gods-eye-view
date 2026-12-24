@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAtlas, iconAtlas } from './iconAtlas.js';
+import {
+  ATLAS_MAX_LOD,
+  createAtlas,
+  iconAtlas,
+  MAX_ICON_SLOTS,
+} from './iconAtlas.js';
+
+const GUTTER_PX = 2 ** ATLAS_MAX_LOD;
 
 test('an atlas slot is one per image and size, and has() agrees with slot()', () => {
   const url = `data:image/svg+xml;charset=utf-8,${'%3Csvg%3E'.repeat(400)}#slots`;
@@ -203,37 +210,74 @@ function random(seed) {
  * and an image arriving that did not fit was left out.
  */
 function fitsLargestFirst(sizes) {
-  const cells = sizes.map((px) => px + 4).sort((a, b) => b - a);
-  let x = 0;
-  let y = 0;
+  // Count coarsest texels, leaving one clear at the rim and between cells.
+  const side = 4096 / GUTTER_PX;
+  const cells = sizes
+    .map((px) => Math.ceil(px / GUTTER_PX))
+    .sort((a, b) => b - a);
+  let x = 1;
+  let y = 1;
   let shelf = 0;
   for (const cell of cells) {
-    if (x + cell > 4096) {
-      x = 0;
-      y += shelf;
+    if (x + cell >= side) {
+      x = 1;
+      y += shelf + 1;
       shelf = 0;
     }
-    if (y + cell > 4096) return false;
-    x += cell;
+    if (y + cell >= side) return false;
+    x += cell + 1;
     shelf = Math.max(shelf, cell);
   }
   return true;
 }
 
-/** The atlas's padding around each image, in pixels. */
-const PADDING_PX = 2;
-
 /** A slot's rectangle, padding and all, lies inside a `size` px canvas. */
 function assertCellInside(rects, slot, size) {
   const o = slot * 4;
-  const left = rects[o] * size - PADDING_PX;
-  const top = rects[o + 1] * size - PADDING_PX;
-  const right = rects[o + 2] * size + PADDING_PX;
-  const bottom = rects[o + 3] * size + PADDING_PX;
+  const left = rects[o] * size - GUTTER_PX;
+  const top = rects[o + 1] * size - GUTTER_PX;
+  const right = rects[o + 2] * size + GUTTER_PX;
+  const bottom = rects[o + 3] * size + GUTTER_PX;
   assert.ok(left >= 0 && top >= 0, `slot ${slot} starts inside the canvas`);
   assert.ok(right <= size, `slot ${slot} ends inside the canvas width`);
   assert.ok(bottom <= size, `slot ${slot} ends inside the canvas height`);
 }
+
+test('all 176 slots fit with a clear texel between even the coarsest filtered cells', () => {
+  assert.equal(ATLAS_MAX_LOD, 3);
+  assert.equal(MAX_ICON_SLOTS, 176);
+  withGlobals({ OffscreenCanvas: recordingCanvas({ canvases: 0 }) }, () => {
+    for (const [sizeAt, side] of [
+      [() => 64, 1024],
+      [(i) => (i < 88 ? 64 : 192), 2048],
+      [() => 192, 4096],
+      [() => 256, 4096],
+      [(i) => 57 + (i % 8), 1024],
+    ]) {
+      const atlas = createAtlas();
+      for (let i = 0; i < MAX_ICON_SLOTS; i++) {
+        const slot = atlas.slot(`glyph-${i}`, sizeAt(i), {});
+        assert.ok(atlas.ready(slot));
+      }
+      assert.deepEqual([atlas.width, atlas.height], [side, side]);
+      const cells = [];
+      for (let i = 0; i < atlas.size; i++) {
+        assertCellInside(atlas.rects, i, side);
+        const [x, y, u, v] = atlas.rects
+          .slice(i * 4, i * 4 + 4)
+          .map((uv) => (uv * side) / GUTTER_PX);
+        assert.ok(Number.isInteger(x) && Number.isInteger(y));
+        // Count every partly covered texel as painted. Bilinear taps can
+        // reach one texel beyond that box. Finer levels only widen the gap.
+        const right = Math.ceil(u);
+        const bottom = Math.ceil(v);
+        for (const b of cells)
+          assert.ok(right < b.x || b.right < x || bottom < b.y || b.bottom < y);
+        cells.push({ x, y, right, bottom });
+      }
+    }
+  });
+});
 
 /**
  * A renderer's atlas upload, as `iconSetPrimitive`'s `_syncAtlas` makes it:
@@ -691,7 +735,7 @@ test('every image, padding and all, lies inside the canvas: exact fits stay at t
       for (let slot = 0; slot < atlas.size; slot++)
         if (atlas.ready(slot)) assertCellInside(atlas.rects, slot, size);
     };
-    const cell = 2 * PADDING_PX;
+    const cell = 2 * GUTTER_PX;
     for (const size of [1024, 2048, 4096]) {
       // One image whose cell is the whole canvas, then one a pixel wider.
       const whole = createAtlas();
@@ -710,28 +754,32 @@ test('every image, padding and all, lies inside the canvas: exact fits stay at t
         assert.equal(over.failed(wider), true);
       }
 
-      // A grid of four by four whose cells fill the canvas exactly (grown to
-      // it as they arrive), then one image more, the smallest: no room is left.
+      // Four by four. Enlarge the first cell by the three shared gutters
+      // to fill the first shelf's width and the four shelves' height exactly.
       const grid = createAtlas();
       const quarter = size / 4 - cell;
-      for (let i = 0; i < 16; i++) grid.slot(`grid-${i}.png`, quarter, {});
+      const larger = quarter + 3 * GUTTER_PX;
+      grid.slot('grid-0.png', larger, {});
+      for (let i = 1; i < 16; i++) grid.slot(`grid-${i}.png`, quarter, {});
       for (let slot = 0; slot < grid.size; slot++)
         assert.equal(grid.ready(slot), true, `${size}: grid image ${slot}`);
       assert.equal(grid.width, size, `${size}: the grid fits exactly`);
       allInside(grid);
-      const extra = grid.slot('grid-extra.png', 1, {});
+      // One pixel wider than the room left on the shorter shelves.
+      const extra = grid.slot('grid-extra.png', 2 * GUTTER_PX + 1, {});
       if (size < 4096) {
         assert.equal(grid.ready(extra), true);
         assert.equal(grid.width, size * 2, `${size}: past the grid grows`);
       } else assert.equal(grid.ready(extra), false, 'no room at the largest');
       allInside(grid);
 
-      // The last of a shelf one pixel wider than the room left: it goes on
-      // the next shelf, inside the canvas.
+      // One pixel wider on the first shelf forces its last image down.
       const shelf = createAtlas();
-      for (let i = 0; i < 3; i++) shelf.slot(`shelf-${i}.png`, quarter, {});
-      const last = shelf.slot('shelf-last.png', quarter + 1, {});
+      shelf.slot('shelf-0.png', larger + 1, {});
+      for (let i = 1; i < 3; i++) shelf.slot(`shelf-${i}.png`, quarter, {});
+      const last = shelf.slot('shelf-last.png', quarter, {});
       assert.equal(shelf.ready(last), true);
+      assert.ok(shelf.rects[last * 4 + 1] > shelf.rects[1]);
       allInside(shelf);
     }
   });
