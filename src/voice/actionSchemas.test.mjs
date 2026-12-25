@@ -46,7 +46,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // The Utilities panel (Directions, Draw, Import) adds one panel target.
+    // The Utilities panel, now Tools (Directions, Draw, Import), adds one
+    // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
     // is consolidated without changing either feature's arguments.
     // Snow leaves the set_visual_style enum.
@@ -92,8 +93,27 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area's AREA_TIMEOUT describe what they do.
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
+    // Mapped installations expose originalName to analyst queries.
+    // find_imagery's source gains s2 and its description names Sentinel-2
+    // 10 m and describes the size and sources-off refusals.
+    // Semantic spotlight adds spotlight_entities, clear_spotlight and
+    // analyst_query.spotlight.
+    // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+    // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    // Unified analyst_query.show adds show (list|highlight|only|hide), marks
+    // spotlight_entities and legacy analyst_query.spotlight internal for
+    // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
+    // and clarifies kind="region" vs kind="radius" and sortBy field names.
+    // run_workflow adds one tool, then areaId and buffer_km.
+    // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
+    // run_workflow's where names drawn ("my area").
+    // run_workflow adds satellite, for a workflow whose Setup takes one,
+    // then params, for any other input a workflow takes.
+    // analyst_query's drawn scope names "my area" and the selected one.
+    // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
+    // osm-places gains the facts they read as analyst fields.
     // Ocean Currents (HYCOM / CoastWatch / HF radar) extends the manifest.
-    '069d50c3860dc14c156aa8642c2f1be3cca2400d667ec11ac7aa1b81858f2d9a',
+    '0b9bfcbece6fdad50d6feaad02cb7e18f9e5bd32a06aead885cba2c5aecef636',
   );
 });
 
@@ -194,12 +214,17 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'open_stories',
         'control_time',
         'filter_flights',
+        'spotlight_entities',
+        'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by
   // layerManifest.test.mjs; the two shipped right-rail panels are additive.
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
+  delete property('analyst_query').show;
+  delete property('analyst_query').spotlight;
   delete property('control_cockpit').voicePanel;
   // Cockpit entry can name the aircraft to ride.
   delete property('control_cockpit').aircraft;
@@ -314,7 +339,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // Derived by applying the same removals to the 4b56d0e9 actionSchemas.
   assert.equal(
     createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),
-    '01f14fdb1523eebfcbff8b115e48e6ab99e36fa06f55a3bb13c65e198f79d758',
+    '9d91bffa0fc2b03bb6a6de276e0c08efba3d6836c5c2111207d5b4c6b06ceae2',
   );
 });
 
@@ -423,5 +448,131 @@ test('set_panel_open accepts the Space Missions panel', () => {
   assert.ok(
     validateArgs(schema, { panelId: 'space-missions', open: true }).length > 0,
     'the Context mode name is not a panel id',
+  );
+});
+
+test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, internal spotlight_entities, and clear_spotlight', () => {
+  const analyst = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'analyst_query',
+  ).parameters;
+  for (const show of ['list', 'highlight', 'only', 'hide']) {
+    assert.deepEqual(validateArgs(analyst, { layers: ['flights'], show }), []);
+  }
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], show: 'isolate' }).length > 0,
+  );
+  assert.deepEqual(
+    validateArgs(analyst, {
+      layers: ['flights'],
+      spotlight: true,
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], spotlight: 'yes' }).length > 0,
+  );
+
+  // Model-facing tool catalogs omit internal spotlight_entities and legacy
+  // analyst_query.spotlight while exposing analyst_query.show and clear_spotlight.
+  assert.equal(
+    GEV_REALTIME_TOOLS.some((tool) => tool.name === 'spotlight_entities'),
+    false,
+  );
+  const modelAnalyst = GEV_REALTIME_TOOLS.find(
+    (tool) => tool.name === 'analyst_query',
+  );
+  assert.deepEqual(modelAnalyst.parameters.properties.show.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  assert.equal(
+    Object.hasOwn(modelAnalyst.parameters.properties, 'spotlight'),
+    false,
+  );
+
+  const spotlight = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'spotlight_entities',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(spotlight, { layer: 'flights', operator: 'Delta' }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(spotlight, {
+      query: 'Delta flights',
+      callsignPrefix: 'DAL',
+      aircraftClass: 'widebody',
+      label: 'Delta flights',
+      filters: [{ field: 'altitudeM', op: 'gt', value: 9000 }],
+    }),
+    [],
+  );
+  assert.ok(validateArgs(spotlight, { unknownField: 1 }).length > 0);
+
+  const clear = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'clear_spotlight',
+  ).parameters;
+  assert.deepEqual(validateArgs(clear, {}), []);
+  assert.ok(validateArgs(clear, { layer: 'flights' }).length > 0);
+});
+
+test('run_workflow accepts a satellite name', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'satellite_pass',
+      satellite: 'Landsat 9',
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'satellite_pass', satellite: 9 }).length >
+      0,
+  );
+});
+
+test('run_workflow accepts params by name, checked against the workflow when it runs', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'directions',
+      params: { from: 'Reno', to: { lat: 38.94, lon: -119.98 } },
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'directions', params: 'Reno' }).length > 0,
+  );
+});
+
+test('run_workflow accepts areaId and buffer_km', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'recent_imagery',
+      areaId: 'osm:r42',
+      buffer_km: 2,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -5 }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: 51 }).length >
+      0,
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'recent_imagery', buffer_km: -6 }).length >
+      0,
   );
 });

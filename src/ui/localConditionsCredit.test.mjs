@@ -136,3 +136,55 @@ test('selected place and local conditions clocks use only the requested border p
     }
   }
 });
+
+test("a place's weather tile waits with an ellipsis and says when a read brought nothing", async (t) => {
+  const settle = async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  };
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const longitude = ref(1.48);
+  const first = Promise.withResolvers();
+  store.connect({
+    spotWeather: async (latitude, lon) => {
+      if (lon === 1.48) return first.promise;
+      return {
+        coordinates: { latitude, longitude: lon },
+        weather: { temperatureC: 8, weatherCode: 2, timeZone: 'UTC' },
+      };
+    },
+  });
+  const root = document.createElement('div');
+  const app = createApp({
+    render: () =>
+      h(PlaceDetails, {
+        card: {
+          key: 'place:sea',
+          title: 'Strait of Dover',
+          lat: 51.02,
+          lon: longitude.value,
+        },
+      }),
+  });
+  app.use(pinia).mount(root);
+  t.after(() => app.unmount());
+  const tile = () => root.querySelector('[data-field="weather"]');
+  const figure = () => tile().querySelector('strong').textContent;
+  await nextTick();
+  assert.equal(figure(), '…');
+  assert.equal(tile().getAttribute('aria-busy'), 'true');
+  first.resolve(null);
+  await settle();
+  assert.equal(figure(), 'No weather reading here.');
+  assert.equal(tile().getAttribute('aria-busy'), null);
+  assert.equal(
+    tile().querySelector('strong').className,
+    'entity-card__tile-status',
+  );
+  // A place that answers shows its reading.
+  longitude.value = 2.35;
+  await settle();
+  assert.equal(figure(), '8 °C');
+  assert.equal(tile().querySelector('strong').className, '');
+});

@@ -33,6 +33,10 @@ function createState() {
     _cameraFirstTickOff: null,
     _cameraDebounceTimer: null,
     _altitudeGateOpen: false,
+    /** The covered feeds' markers (coverageMarkers.js), or null. */
+    _coverage: null,
+    /** The shell's camera action for a marker's flight, or null. */
+    _runNavigation: null,
     _preRenderRemove: null,
     _renderHeld: false,
     /** Unsubscribes the train-selection click. */
@@ -132,7 +136,8 @@ function createState() {
  * `stops: null` to draw the selected line without stops.
  *
  * A train the user selects is centred once through the optional
- * `services.camera` (focus.js); the camera does not follow it.
+ * `services.camera` (focus.js); the camera follows it only when asked to (a
+ * second click on it, `trackById`), until it is deselected or leaves.
  *
  * @param {{services: object, source?: object,
  *   stops?: {stopsFor: Function, onSelect?: Function}|null}} options
@@ -213,6 +218,31 @@ export function createRailLayer({
         }
         services.render.governorRequestRender('rail-selection');
         return state._selectedKey === key;
+      },
+      /**
+       * Follow a train by the id its card has (its key) with the camera (its
+       * card's Follow): selected as a click selects it, then followed where
+       * it is drawn, its line and stops shown. The one already followed
+       * stays followed.
+       * @param {string} id
+       * @returns {boolean} Whether the camera follows it; false for a train
+       *   the layer does not show (gone, in a category turned off, or a copy
+       *   another feed draws) and while a first-person view rides one.
+       */
+      trackById(id) {
+        const key = String(id ?? '');
+        const entry = state._trains.get(key);
+        if (!state._enabled || !entry || state._cockpitSubjectKey) return false;
+        if (!parts.rendering.categoryShown(entry)) return false;
+        if (state._selectedKey !== key) {
+          state._selectedAtMs = Date.now();
+          parts.selection.selectTrain(key);
+        }
+        return parts.selection.followSelected();
+      },
+      /** Whether the camera follows the selected train now. */
+      isFollowed() {
+        return parts.selection.isSelectedFollowed();
       },
       /** Whether the train a card names is the one selected. */
       isSelected(id) {

@@ -38,13 +38,12 @@ export const RAIL_POLL_MS = 15_000;
 export const MAX_TRAINS_TOTAL = 5_000;
 
 /**
- * Where a drawn train's position may come from: the operator's GPS, or the
- * station or timing point its signalling last reported. No train is placed
- * or moved from a timetable; between reports it only glides along its line
- * behind real time, as Transit's vehicles do. Every source the registry
- * knows (RAIL_POSITION_SOURCES) is a live one.
+ * The live sources of a train's position: the operator's GPS, or the
+ * station or timing point its signalling last reported. This layer never
+ * places or moves a train from a timetable itself; between reports it only
+ * glides along its line behind real time, as Transit's vehicles do.
  */
-export const RAIL_LIVE_POSITION_SOURCES = RAIL_POSITION_SOURCES;
+export const RAIL_LIVE_POSITION_SOURCES = Object.freeze(['gps', 'event']);
 
 /**
  * Whether a feed (a registry or catalog entry) or a train record reports
@@ -55,6 +54,19 @@ export const RAIL_LIVE_POSITION_SOURCES = RAIL_POSITION_SOURCES;
  */
 export function isLiveRailPositionSource(source) {
   return RAIL_LIVE_POSITION_SOURCES.includes(source ?? 'gps');
+}
+
+/**
+ * Whether a feed or a train record has positions this layer draws: a live
+ * source, or `schedule`, a train a server placed from its timetable, which
+ * is drawn apart from a live one (dimmed, a hollow ring) and whose card
+ * says so (RAIL_POSITION_SOURCES). Without a stated source, GPS is meant.
+ * @param {string|null|undefined} source `feed.positions` or
+ *   `record.positionSource`.
+ * @returns {boolean}
+ */
+export function isDrawnRailPositionSource(source) {
+  return RAIL_POSITION_SOURCES.includes(source ?? 'gps');
 }
 /**
  * Floor cells a moving train reaches cold are warmed in batches: at most
@@ -114,6 +126,17 @@ export const TRACK_MAX_GRADE = 0.05;
 export const TRACK_SETTLE_MPS = 0.5;
 export const TRACK_SNAP_M = 2_000;
 export const MARKER_PIXEL_SIZE = 18;
+/**
+ * Shrink rail discs smoothly as the camera pulls out from District (8 km) into
+ * Regional views (80 km), so bright commuter dots stay crisp without dominating
+ * regional airspace beside aircraft icons.
+ */
+export const RAIL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 8_000,
+  nearValue: 1,
+  far: 80_000,
+  farValue: 0.45,
+});
 export const SELECTED_CARD_REFRESH_MS = 250;
 /** While a train is selected, every other train is drawn at this opacity. */
 export const UNSELECTED_TRAIN_ALPHA = 0.35;
@@ -147,7 +170,6 @@ export const STOP_REFRESH_MS = 1_000;
  * a train never reads as a bus drawn by the other layer.
  */
 export const RAIL_CATEGORY_COLORS = Object.freeze({
-  transit: '#FF7A59',
   local: '#F2D04B',
   regional: '#7BE495',
   national: '#5AB8FF',
@@ -156,18 +178,10 @@ export const RAIL_CATEGORY_COLORS = Object.freeze({
 
 /** Panel and card words for each category. */
 export const RAIL_CATEGORY_LABELS = Object.freeze({
-  transit: msg('Urban rail'),
   local: msg('Local rail'),
   regional: msg('Regional rail'),
   national: msg('National rail'),
   international: msg('International rail'),
-});
-
-/** Card words for what runs on the track, shared with the Transit layer's. */
-const RAIL_MODE_WORDS = Object.freeze({
-  rail: msg('Train'),
-  metro: msg('Subway'),
-  tram: msg('Tram'),
 });
 
 /** Default visibility: every category on. */
@@ -208,16 +222,11 @@ export function railTrainKey(feedId, trainId) {
   return `rail:${feedId}:${trainId}`;
 }
 
-/** The movement module's speed ceilings are keyed by Transit mode names. */
-export function playbackModeFor(railMode) {
-  return railMode === 'metro'
-    ? 'subway'
-    : railMode === 'tram'
-      ? 'tram'
-      : 'rail';
-}
-
-/** Card words for where a train's position comes from. */
+/**
+ * Card words for where a train's position comes from. A train placed from
+ * its timetable (`schedule`) has none here: its card says "Timetable
+ * position" where the report age goes (reportAgeText).
+ */
 const RAIL_POSITION_SOURCE_WORDS = Object.freeze({
   gps: msg('Live GPS'),
   event: msg('Estimated from station reports'),
@@ -225,6 +234,26 @@ const RAIL_POSITION_SOURCE_WORDS = Object.freeze({
 
 /** The card never grows past this many detail lines. */
 export const RAIL_CARD_MAX_LINES = 6;
+
+/**
+ * Decode Finnish Digitraffic GTFS composite route keys such as
+ * `LPV_HKI_A_HL_10` -> `A` or `OL_HKI_30_S_10` -> `S 30` so both detection
+ * badges and selected train cards show concise human-readable line names.
+ * Non-matching route IDs from all other feeds pass through unchanged.
+ * @param {string} rawLabel
+ * @returns {string}
+ */
+export function formatRailRouteLabel(rawLabel) {
+  if (typeof rawLabel !== 'string' || !rawLabel.includes('_')) return rawLabel;
+  const match = /^[A-Z]{2,4}_[A-Z]{2,4}_([A-Z0-9]{1,4})_([A-Z]{1,3})_\d+$/.exec(
+    rawLabel,
+  );
+  if (!match) return rawLabel;
+  const [, lineOrNum, kind] = match;
+  return kind === 'HL' || /^[A-Z]$/.test(lineOrNum)
+    ? lineOrNum
+    : `${kind} ${lineOrNum}`;
+}
 
 /**
  * The card's title: the route when the feed names one, else the trip's
@@ -237,7 +266,9 @@ export const RAIL_CARD_MAX_LINES = 6;
 function railCardTitle(record, headsign, t) {
   const to = headsign ? t('To {headsign}', { headsign }) : '';
   if (record.routeId) {
-    const route = t('Route {route}', { route: record.routeId });
+    const route = t('Route {route}', {
+      route: formatRailRouteLabel(record.routeId),
+    });
     return `🚆 ${to ? `${route} · ${to}` : route}`;
   }
   if (to) return `🚆 ${to}`;
@@ -302,11 +333,10 @@ export function buildRailSelectionCopy(
     null;
   const title = railCardTitle(record, headsign, t);
   const category = t(RAIL_CATEGORY_LABELS[record.category] || 'Train');
-  const mode = t(RAIL_MODE_WORDS[record.mode] || RAIL_MODE_WORDS.rail);
   /** Lines with a rank: when the card is too long, the highest ranks go. */
   const lines = [];
   const add = (rank, text) => lines.push({ rank, text });
-  add(0, `${category} · ${mode} · ${feed.name} · ${feed.region}`);
+  add(0, `${category} · ${feed.name} · ${feed.region}`);
 
   const motion = motionText(entry, nowMs, t);
   const sourceWord = RAIL_POSITION_SOURCE_WORDS[record.positionSource];
@@ -328,8 +358,6 @@ export function buildRailSelectionCopy(
   // The feed's own stop id says less than the schedule pack's stop names.
   const lastReport = haveStops ? '' : lastReportText(record, t);
   if (lastReport) add(8, lastReport);
-  if (record.mode === 'metro')
-    add(5, t('Shown at street level · depth not in the feed'));
   add(6, vehicleIdText(record, t));
 
   // Past the limit, the highest ranks go; the rest keep their order.

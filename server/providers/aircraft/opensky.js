@@ -512,6 +512,113 @@ function cachedOpenSkyCount() {
 }
 
 /**
+ * Start (or join) the one global OpenSky snapshot fetch. A successful answer
+ * fills the proxy cache; a 429 or 5xx starts the cooldown.
+ * @param {string} requestedMode Normalized OPENSKY_AUTH_MODE.
+ * @param {number} now Request time, stamped on the cache.
+ * @param {string} [warmToken] OAuth token already obtained for a count warm-up.
+ */
+function refreshOpenSkySnapshot(requestedMode, now, warmToken) {
+  return coalesceProxyRequest(_openskySnapshotInFlight, 'global', async () => {
+    const headers = { Accept: 'application/json' };
+    let usedMode = 'anon';
+    let reason = 'forced_anonymous';
+
+    if (requestedMode === 'basic') {
+      // OpenSky no longer accepts a Basic header, so sending
+      // OPENSKY_USERNAME / OPENSKY_PASSWORD would only fail; ask
+      // anonymously and say once what to configure instead.
+      if (!_openskyBasicRetiredWarned) {
+        console.warn(
+          '[OpenSky] OPENSKY_AUTH_MODE=basic: OpenSky retired username/password sign-in on 2026-03-18, so flights load anonymously (rate-limited). Use OAuth client credentials: OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET, or OPENSKY_CREDENTIALS_FILE.',
+        );
+        _openskyBasicRetiredWarned = true;
+      }
+      reason = 'basic_retired';
+    } else if (requestedMode === 'oauth' || requestedMode === 'auto') {
+      const token = warmToken ?? (await getOpenSkyToken());
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+        usedMode = 'oauth';
+        reason = 'oauth_token';
+      } else {
+        reason =
+          requestedMode === 'oauth'
+            ? 'oauth_invalid_or_missing'
+            : 'missing_oauth_creds';
+      }
+    }
+
+    const { upstream, body } = await fetchOpenSkyStates(headers);
+
+    const sourceEpochMs = upstream.ok ? openSkySourceEpochMs(body) : null;
+    // Refine the reason string to reflect the actual outcome
+    if (upstream.ok && reason === 'forced_anonymous') {
+      reason = 'anonymous_ok';
+    } else if (
+      upstream.ok &&
+      usedMode === 'oauth' &&
+      reason === 'oauth_token'
+    ) {
+      reason = 'oauth_ok';
+    }
+
+    // Only cache successful responses — error responses (401/403/429/5xx)
+    // should not be served from cache on subsequent requests
+    if (upstream.ok) {
+      // Compress before writing either slot, so a request arriving
+      // mid-refresh still reads a body with its own frame.
+      const frame = await gzipBody(body);
+      _openskyCacheBody = body;
+      _openskyCacheGzip = frame;
+      _openskyCacheStatus = upstream.status;
+      _openskyCacheTime = now;
+      _openskyCacheSourceEpochMs = sourceEpochMs;
+      _openskyCacheMeta = {
+        requestedMode,
+        usedMode,
+        reason,
+      };
+      // Credit governor: adapt the cache TTL to the remaining daily
+      // budget so a continuously-open app stretches its polls instead of
+      // exhausting the quota mid-day. Success also clears any cooldown.
+      const remaining = Number(upstream.headers.get('x-rate-limit-remaining'));
+      _openskyTtlMs = openskyAdaptiveTtlMs(remaining);
+      _openskyCooldownUntil = 0;
+    }
+
+    return {
+      upstream,
+      body,
+      usedMode,
+      reason,
+      sourceEpochMs,
+    };
+  });
+}
+
+/** True while the cached snapshot is younger than the TTL the credit governor last set. */
+const openSkyCacheFresh = (now) =>
+  Boolean(_openskyCacheBody) && now - _openskyCacheTime < _openskyTtlMs;
+
+/**
+ * Context's authenticated count warm-up: one global snapshot through the proxy's own
+ * cached path. Declines (null) while the cache is fresh, during a cooldown,
+ * or without OAuth credentials, since anonymous requests are tightly limited.
+ * @returns {Promise<unknown>|null}
+ */
+function warmOpenSkyCount() {
+  const now = Date.now();
+  if (now < _openskyCooldownUntil || openSkyCacheFresh(now)) return null;
+  const mode = normalizeOpenSkyAuthMode(process.env.OPENSKY_AUTH_MODE);
+  if (mode !== 'oauth' && mode !== 'auto') return null;
+  if (!openSkyClientCredentials()) return null;
+  return getOpenSkyToken().then((token) =>
+    token ? refreshOpenSkySnapshot(mode, Date.now(), token).promise : null,
+  );
+}
+
+/**
  * Vite plugin: OpenSky Network proxy with multi-mode auth and response caching.
  *
  * Supports four auth modes controlled by OPENSKY_AUTH_MODE env:
@@ -553,10 +660,7 @@ export function openSkyProxy() {
         // Fresh-enough cache (adaptive TTL) OR any cache during a 429
         // cooldown: serve it without touching upstream. Stale-during-cooldown
         // is deliberate (credit governor): last-good planes beat a dead layer.
-        if (
-          _openskyCacheBody &&
-          (now - _openskyCacheTime < _openskyTtlMs || inCooldown)
-        ) {
+        if (_openskyCacheBody && (openSkyCacheFresh(now) || inCooldown)) {
           if (
             openSkySourceIsStale(_openskyCacheSourceEpochMs, now) &&
             (await serveAdsbLolPointFallback(
@@ -635,96 +739,7 @@ export function openSkyProxy() {
           return;
         }
 
-        const refresh = coalesceProxyRequest(
-          _openskySnapshotInFlight,
-          'global',
-          async () => {
-            const headers = { Accept: 'application/json' };
-            let usedMode = 'anon';
-            let reason = 'forced_anonymous';
-
-            if (requestedMode === 'basic') {
-              // OpenSky no longer accepts a Basic header, so sending
-              // OPENSKY_USERNAME / OPENSKY_PASSWORD would only fail; ask
-              // anonymously and say once what to configure instead.
-              if (!_openskyBasicRetiredWarned) {
-                console.warn(
-                  '[OpenSky] OPENSKY_AUTH_MODE=basic: OpenSky retired username/password sign-in on 2026-03-18, so flights load anonymously (rate-limited). Use OAuth client credentials: OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET, or OPENSKY_CREDENTIALS_FILE.',
-                );
-                _openskyBasicRetiredWarned = true;
-              }
-              reason = 'basic_retired';
-            } else if (requestedMode === 'oauth') {
-              const token = await getOpenSkyToken();
-              if (token) {
-                headers.Authorization = `Bearer ${token}`;
-                usedMode = 'oauth';
-                reason = 'oauth_token';
-              } else {
-                reason = 'oauth_invalid_or_missing';
-              }
-            } else if (requestedMode === 'auto') {
-              const token = await getOpenSkyToken();
-              if (token) {
-                headers.Authorization = `Bearer ${token}`;
-                usedMode = 'oauth';
-                reason = 'oauth_token';
-              } else {
-                reason = 'missing_oauth_creds';
-              }
-            }
-
-            const { upstream, body } = await fetchOpenSkyStates(headers);
-
-            const sourceEpochMs = upstream.ok
-              ? openSkySourceEpochMs(body)
-              : null;
-            // Refine the reason string to reflect the actual outcome
-            if (upstream.ok && reason === 'forced_anonymous') {
-              reason = 'anonymous_ok';
-            } else if (
-              upstream.ok &&
-              usedMode === 'oauth' &&
-              reason === 'oauth_token'
-            ) {
-              reason = 'oauth_ok';
-            }
-
-            // Only cache successful responses — error responses (401/403/429/5xx)
-            // should not be served from cache on subsequent requests
-            if (upstream.ok) {
-              // Compress before writing either slot, so a request arriving
-              // mid-refresh still reads a body with its own frame.
-              const frame = await gzipBody(body);
-              _openskyCacheBody = body;
-              _openskyCacheGzip = frame;
-              _openskyCacheStatus = upstream.status;
-              _openskyCacheTime = now;
-              _openskyCacheSourceEpochMs = sourceEpochMs;
-              _openskyCacheMeta = {
-                requestedMode,
-                usedMode,
-                reason,
-              };
-              // Credit governor: adapt the cache TTL to the remaining daily
-              // budget so a continuously-open app stretches its polls instead of
-              // exhausting the quota mid-day. Success also clears any cooldown.
-              const remaining = Number(
-                upstream.headers.get('x-rate-limit-remaining'),
-              );
-              _openskyTtlMs = openskyAdaptiveTtlMs(remaining);
-              _openskyCooldownUntil = 0;
-            }
-
-            return {
-              upstream,
-              body,
-              usedMode,
-              reason,
-              sourceEpochMs,
-            };
-          },
-        );
+        const refresh = refreshOpenSkySnapshot(requestedMode, now);
         let { upstream, body, usedMode, reason, sourceEpochMs } =
           await refresh.promise;
         if (
@@ -880,7 +895,10 @@ export function openSkyProxy() {
   };
   return {
     name: 'opensky-proxy',
-    api: { readLayerCount: cachedOpenSkyCount },
+    api: {
+      readLayerCount: cachedOpenSkyCount,
+      warmLayerCount: warmOpenSkyCount,
+    },
     configureServer: installMiddleware,
     configurePreviewServer: installMiddleware,
   };

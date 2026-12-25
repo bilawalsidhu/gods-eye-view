@@ -77,6 +77,29 @@ export interface ApplicationHooks {
   }): () => void;
   /** The Context card's previews of a picked aircraft. */
   cardPreviews?: CardPreviews;
+  /**
+   * Bound the ground under the camera by the application's terrain floor,
+   * so the renderer reads its 3D tiles under the camera only near them.
+   * Returns its removal.
+   */
+  terrainFloor?(floor: TerrainFloor): () => void;
+}
+
+/**
+ * The application's terrain floor, read from its cache without waiting.
+ */
+export interface TerrainFloor {
+  /**
+   * The highest terrain height, metres above the WGS84 ellipsoid, over the
+   * point's coarse floor cell and the cells around it; null while any of
+   * them is not cached.
+   */
+  topM(lat: number, lon: number): number | null;
+  /**
+   * Ask for the cells `topM` reads around a point; settles once they are
+   * answered or have failed.
+   */
+  warm(lat: number, lon: number): Promise<void>;
 }
 
 /**
@@ -87,7 +110,7 @@ export interface CardPreviews {
   /**
    * A model turning on its own, from its GLB's bytes, starting to face
    * `heading` (degrees); `viewRange` is the camera's distance in bounding
-   * radii. `onPhase` says when it turns to wire for its scan and back;
+   * radii; `animation` names a glTF animation it loops. `onPhase` says when it turns to wire for its scan and back;
    * `onCycle` when a look and its scan end, with the drawing time they took.
    */
   model(
@@ -97,6 +120,7 @@ export interface CardPreviews {
       basePath?: string;
       heading?: number;
       viewRange?: number;
+      animation?: string;
     },
     events?: {
       onPhase?(phase: 'plain' | 'scan'): void;
@@ -117,6 +141,14 @@ export interface CardPreviews {
     craft: CardCraft,
     events?: { onFailed?(): void; onReady?(): void },
   ): CardPreview<CardCraft>;
+  /**
+   * Each shown preview drawn now and copied in the same task, for a page
+   * screenshot to paint in place of its canvas: a preview's canvas may keep
+   * no drawing buffer to read later.
+   */
+  snapshot?(options?: {
+    documentRef?: Document;
+  }): Array<{ element: HTMLCanvasElement; image: CanvasImageSource }>;
 }
 
 /** A place on a card's route: an airport's code and position, degrees. */
@@ -132,12 +164,22 @@ export interface CardRoute {
   at?: { lat: number; lon: number } | null;
 }
 
-/** An aircraft's position (degrees), height (metres) and heading (degrees). */
+/**
+ * An aircraft's position (degrees), reported altitude (metres) and heading
+ * (degrees).
+ */
 export interface CardCraft {
   lat: number;
   lon: number;
   altitudeM?: number | null;
+  /**
+   * Ellipsoid height it is drawn at, metres; the eye height without
+   * `altitudeM`.
+   */
+  renderAltitudeM?: number | null;
   heading?: number | null;
+  /** Ground speed, metres a second. */
+  speedMps?: number | null;
 }
 
 /** One preview: hidden, it rests on its last frame. */
@@ -243,8 +285,10 @@ export interface Renderer {
   /**
    * Resolves once what is in view has loaded and the last presented frame
    * shows it (no redraw of the renderer's own is pending), or the timeout
-   * passes, or a load failed for good. `blockers` names what was still loading or
-   * failed (`'tiles'`, `'imagery:<id>'`, `'models'`, ...); empty when settled.
+   * passes, or a load failed for good. `blockers` names what was still loading
+   * or failed (e.g. `'tiles'`, `'imagery:<id>'`, `'models'`, or `'draw'` for
+   * shape or field geometry still building or failed). It is empty when
+   * settled.
    */
   whenSettled(options?: { timeoutMs?: number }): Promise<SettleResult>;
   /** Follows the container's size. */

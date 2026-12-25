@@ -1,16 +1,32 @@
 import { zonedParts } from '../data/railTimeZones.js';
 import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
-import { formatDate, formatNumber, t } from '../i18n/index.js';
+import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
+
+/** Fire radiative power in MW, to one decimal below 10 MW. */
+export function frpNumber(frp) {
+  return formatNumber(frp, { maximumFractionDigits: frp < 10 ? 1 : 0 });
+}
+
+function contextAge(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return [seconds, msg('{n} s ago'), msg('{n} s')];
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return [minutes, msg('{n} min ago'), msg('{n} min')];
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return [hours, msg('{n} h ago'), msg('{n} h')];
+  return [Math.round(hours / 24), msg('{n} d ago'), msg('{n} d')];
+}
 
 /** Localized age of an elapsed observation. */
 export function contextAgeText(ms) {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return t('{n} s ago', { n: formatNumber(seconds) });
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return t('{n} min ago', { n: formatNumber(minutes) });
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return t('{n} h ago', { n: formatNumber(hours) });
-  return t('{n} d ago', { n: formatNumber(Math.round(hours / 24)) });
+  const [n, label] = contextAge(ms);
+  return t(label, { n: formatNumber(n) });
+}
+
+/** The observation's age on a count tile. */
+export function contextAgeShort(ms) {
+  const [n, , label] = contextAge(ms);
+  return t(label, { n: formatNumber(n) });
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -29,6 +45,37 @@ export function durationText(minutes) {
     h: formatNumber(Math.floor(total / 60)),
     m: formatNumber(total % 60),
   });
+}
+
+/** Seconds as "m:ss", in the page's own digits. */
+function clockSpan(seconds) {
+  return `${formatNumber(Math.floor(seconds / 60))}:${formatNumber(seconds % 60, { minimumIntegerDigits: 2 })}`;
+}
+
+/** Seconds as "m:ss" within the hour, else "{h} h {m} min". */
+const spanText = (seconds) =>
+  seconds < 3600 ? clockSpan(seconds) : durationText(seconds / 60);
+
+/**
+ * A pass's countdown at `now`: "in 2 h 14 min", "in 12:34" within the hour,
+ * "Up now · 3:20 left" (or "Up now · 3 h 12 min left") from `fromMs` to
+ * `toMs`, then its age ("3 h ago"). Without the lead (`lead: false`, a
+ * pass's row) the time left reads "3:20 left".
+ * @param {number} now
+ * @param {number} fromMs
+ * @param {number} toMs
+ * @param {{lead?: boolean}} [options]
+ */
+export function countdownText(now, fromMs, toMs, { lead = true } = {}) {
+  if (now < fromMs)
+    return t('in {time}', { time: spanText(Math.ceil((fromMs - now) / 1000)) });
+  if (now <= toMs) {
+    const time = spanText(Math.ceil((toMs - now) / 1000));
+    return lead
+      ? t('Up now · {time} left', { time })
+      : t('{time} left', { time });
+  }
+  return contextAgeText(now - toMs);
 }
 
 /** "HH:MM" in UTC. */
@@ -82,6 +129,40 @@ function sunDeclination(now) {
   return lowPrecisionSun(now).declinationRad;
 }
 
+/** Solar date at a longitude, in days since 1970-01-01. */
+export function solarDay(now, lon) {
+  return Math.floor((now + (lon / 360) * DAY_MS) / DAY_MS);
+}
+
+/** Calendar day number at `now` for the spot's zone or longitude. */
+export function daylightDay(now = Date.now(), { lon = 0, zone = null } = {}) {
+  if (zone?.timeZone) {
+    try {
+      const { year, month, day } = zonedParts(now, zone.timeZone);
+      return Date.UTC(year, month - 1, day) / DAY_MS;
+    } catch {
+      // The runtime does not know the zone. Use its offset or solar time.
+    }
+  }
+  return Number.isFinite(zone?.utcOffsetSeconds)
+    ? Math.floor((now + zone.utcOffsetSeconds * 1000) / DAY_MS)
+    : solarDay(now, lon);
+}
+
+/**
+ * Approximate daylight on a UTC day number, using one declination sample
+ * for that date and the usual 0.833° sunrise/sunset threshold.
+ */
+export function dayLengthForDay(lat, day) {
+  const dec = sunDeclination((day + 0.5) * DAY_MS);
+  const cosH =
+    (SUNRISE_ALTITUDE_SINE - Math.sin(lat * RAD) * Math.sin(dec)) /
+    (Math.cos(lat * RAD) * Math.cos(dec));
+  if (cosH >= 1) return 0;
+  if (cosH <= -1) return 1440;
+  return Math.round(((2 * Math.acos(cosH)) / RAD / 15) * 60);
+}
+
 /**
  * Approximate daylight on the spot's date, using one declination sample
  * for that date and the usual 0.833° sunrise/sunset threshold.
@@ -91,23 +172,5 @@ export function dayLengthMinutes(
   now = Date.now(),
   { lon = 0, zone = null } = {},
 ) {
-  const offsetMs = Number.isFinite(zone?.utcOffsetSeconds)
-    ? zone.utcOffsetSeconds * 1000
-    : (lon / 360) * DAY_MS;
-  let day = Math.floor((now + offsetMs) / DAY_MS);
-  if (zone?.timeZone) {
-    try {
-      const { year, month, day: date } = zonedParts(now, zone.timeZone);
-      day = Date.UTC(year, month - 1, date) / DAY_MS;
-    } catch {
-      // The runtime does not know the zone. Use its offset or solar time.
-    }
-  }
-  const dec = sunDeclination((day + 0.5) * DAY_MS);
-  const cosH =
-    (SUNRISE_ALTITUDE_SINE - Math.sin(lat * RAD) * Math.sin(dec)) /
-    (Math.cos(lat * RAD) * Math.cos(dec));
-  if (cosH >= 1) return 0;
-  if (cosH <= -1) return 1440;
-  return Math.round(((2 * Math.acos(cosH)) / RAD / 15) * 60);
+  return dayLengthForDay(lat, daylightDay(now, { lon, zone }));
 }

@@ -237,8 +237,9 @@ export function createRendering({
     const query = findQuery(layerState._viewer);
     const eye = pose();
     const points = [];
-    if (query && eye) {
-      const horizon = horizonFrom(eye.position);
+    // The pass's horizon, for the stations and the clusters kept alike.
+    const horizon = query && eye ? horizonFrom(eye.position) : null;
+    if (horizon) {
       for (const record of layerState._renderById.values()) {
         if (!record.visible || !horizon.isPointVisible(record.position))
           continue;
@@ -261,8 +262,7 @@ export function createRendering({
       eyeHeight: eye?.height ?? Number.POSITIVE_INFINITY,
       previous: clusterState,
       project: (position) => query.project(position),
-      isOccluded: (position) =>
-        !horizonFrom(eye.position).isPointVisible(position),
+      isOccluded: (position) => !horizon.isPointVisible(position),
     });
     clusterState = result.state;
     clusters = result.clusters.map(({ position, ids }) => ({

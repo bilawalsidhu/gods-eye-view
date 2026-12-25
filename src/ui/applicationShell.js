@@ -1,6 +1,8 @@
 import { findMatch } from './entityLookup.js';
 import { worldClock } from '../time/worldClock.js';
 import { readEntityRecord } from '../data/entityRecords.js';
+import { currentSelection } from '../data/clickSelect.js';
+import { followedOf } from '../data/followed.js';
 import { nextTick, watch } from 'vue';
 import { getConfiguredLayerCounts } from '../services/application.js';
 import { resolveImageryHost } from '../maps/imageryHost.js';
@@ -8,11 +10,13 @@ import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
 import { PanelChrome } from './panelChrome.js';
+import { isContextSelectionBlocked } from './mobileSheets.js';
 import {
   initMobileShell,
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -23,6 +27,7 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { clearSpotlight } from '../data/spotlight.js';
 import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useContextStore } from './stores/context.js';
 import { CctvControls } from './cctv.js';
@@ -36,7 +41,10 @@ import { RadioControls } from './radio.js';
 import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
 import { LocationNavigation } from './locationNavigation.js';
-import { bindCameraOrientationControls } from './cameraOrientationControls.js';
+import {
+  bindCameraOrientationControls,
+  hasExplicitNonZeroHeading,
+} from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
 import {
@@ -89,6 +97,7 @@ import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { focusInCard } from './cardFocus.js';
+import { cardImageryLook, setCardImagery } from './mapTiles.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -106,6 +115,7 @@ import {
 import { withPlacePacks } from './placePacksLoading.js';
 import { preloadOwnerFlags } from './ownerFlag.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
+import { hypot2 } from '../geo/vector.js';
 
 /** Builds the page's UI controllers and connects them to the scene, layers and share link. */
 export class StyleManager extends ShellFacade {
@@ -119,6 +129,8 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {() => boolean} [options.keepClearedStartLayers] - whether the
+   *   start layers the user switched off stay off on a bare address.
    * @param {?Function} [options.entityLookup] - the host's lookup of things
    *   anywhere for the search box (createApplicationControls in
    *   src/app/controls.js).
@@ -135,14 +147,19 @@ export class StyleManager extends ShellFacade {
       localePicker = true,
       homeView = null,
       startLayers = [],
+      keepClearedStartLayers,
     } = {},
   ) {
     super();
+    // Checked first, so a refused config throws before the shell starts anything.
+    const cardImagery = mapStackController?.getCardImagery?.();
+    cardImageryLook(cardImagery);
     const creditAirports = () =>
       registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
     const {
       IntelHUD,
+      trackHudCursor,
       ShareLinkManager,
       CelestialRing,
       initTrackedReadout,
@@ -214,16 +231,35 @@ export class StyleManager extends ShellFacade {
           dataManager: this._dataManager,
           setLayer: (id, enabled) =>
             this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
-          centre: (lat, lon) =>
-            this.runImmediateNavigation('target', () =>
+          centre: (lat, lon, { onCancel, bbox, kind } = {}) => {
+            let range = 6000;
+            if (kind === 'installation') {
+              if (Array.isArray(bbox) && bbox.length === 4) {
+                const [west, south, east, north] = bbox;
+                const latM = Math.abs(north - south) * 111_320;
+                const lonM =
+                  Math.abs(east - west) *
+                  111_320 *
+                  Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+                range = Math.min(
+                  45_000,
+                  Math.max(6_000, Math.round(hypot2(latM, lonM) * 1.35)),
+                );
+              } else {
+                range = 18_000;
+              }
+            }
+            return this.runImmediateNavigation('target', () =>
               this.services.flyToLandmark?.(this.viewer, lat, lon, {
-                range: 6000,
+                range,
                 pitch: -45,
                 heading: 0,
                 buildingHeight: 0,
                 duration: 2.0,
+                onCancel,
               }),
-            ),
+            );
+          },
           seek: (ms) => worldClock.seek(ms),
           signal,
         }),
@@ -251,7 +287,9 @@ export class StyleManager extends ShellFacade {
       getDataManager: () => this._dataManager,
       pinia,
       pickWorld: services.pickWorldFromScreen,
+      pickWorldAsync: services.pickWorldFromScreenAsync,
       manualCameraInputCount: services.manualCameraInputCount,
+      navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
       spotWeather: services.fetchSpotWeather,
       inspector: {
@@ -263,9 +301,11 @@ export class StyleManager extends ShellFacade {
         }),
       },
       revealContext: () => this._revealContextInspector(),
+      contextSelectionCover: () => this.contextSelectionCover(),
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,
+      setTrackedReadoutActivation: services.setTrackedReadoutActivation,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;
@@ -301,7 +341,34 @@ export class StyleManager extends ShellFacade {
       updateFeedback: () => this._updateGlobalLoadingFeedback(),
       applyFollowOffset: (followed, offset) =>
         applyShareFollowOffset(viewer, followed, offset),
+      syncTrackedCard: (result) => {
+        if (
+          this.cockpitView?.active ||
+          !result?.layerId ||
+          result.targetId == null
+        )
+          return;
+        const targetId = String(result.targetId);
+        const expectedKey = `${result.layerId}:${targetId}`;
+        const selection = currentSelection();
+        const followed = followedOf(viewer);
+        const matchesLive =
+          (selection?.layerId === result.layerId &&
+            selection.id === targetId) ||
+          String(followed?.key || '') === expectedKey;
+        if (!matchesLive) return;
+        if (
+          cards.card?.layerId === result.layerId &&
+          String(cards.card.identity?.id ?? '') === targetId
+        )
+          return;
+        cards.select(
+          { layerId: result.layerId, id: targetId },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      },
       startLayers,
+      keepClearedStartLayers,
     });
 
     this._visualSettings = new VisualSettings({
@@ -369,6 +436,8 @@ export class StyleManager extends ShellFacade {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
         cctvLayer: services.cctvLayer,
+        registerDetectionLayers: services.registerDetectionLayers,
+        markDetectionSourcesChanged: services.markDetectionSourcesChanged,
       },
       readControls: () => ({
         hud: this.hud,
@@ -467,13 +536,28 @@ export class StyleManager extends ShellFacade {
     // Intel HUD
     const hudStore = useHudStore(applicationPinia());
     this.hud = new IntelHUD(viewer, {
-      placeSearch,
-      summaryService: requestServices?.summary,
+      mapStackController: this.mapStackController,
       publish: (view) => hudStore.publish(view),
     });
     // The view says whether it is on screen; off screen the HUD does no
     // readout work.
     hudStore.connect(this.hud);
+    // The ground point under the mouse: the HUD's cursor line, read while
+    // the line is on screen (the phone layout hides its corner). P copies
+    // the point under the mouse either way.
+    const cursorLineShown = () =>
+      globalThis.document?.getElementById('hud-cursor')?.checkVisibility?.() ??
+      true;
+    this._hudCursor = trackHudCursor?.(viewer, {
+      onPoint: (point) => this.hud?.setCursor(point),
+      isActive: () =>
+        Boolean(this.hud?.visible) && hudStore.displayed && cursorLineShown(),
+    });
+    // A HUD shown again reads the point under a still mouse at once.
+    this._hudCursorUnwatch = watch(
+      () => `${Boolean(hudStore.hud?.active)}:${hudStore.displayed}`,
+      () => this._hudCursor?.refresh(),
+    );
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
@@ -486,6 +570,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,
@@ -506,6 +591,7 @@ export class StyleManager extends ShellFacade {
         fetchRegionalBrief: services.fetchRegionalBrief,
         regionalDistanceM: services.regionalDistanceM,
         weatherCodeLabel: services.weatherCodeLabel,
+        chartSources: services.bridgeChartSources,
         // Orbit reads flat Esri imagery: Google 3D tiles stay coarse from
         // hundreds of kilometres up. The lease puts the map back on exit.
         acquireOrbitImagery: () =>
@@ -586,6 +672,10 @@ export class StyleManager extends ShellFacade {
     this.shareLinkManager = new ShareLinkManager(viewer, {
       onRestore: async (state) => {
         return this._visualSettings.restoreShareState(state);
+      },
+      onExplicitHeading: (headingDeg) => {
+        if (hasExplicitNonZeroHeading(headingDeg))
+          this._cameraOrientationControls?.unlockNorthLock();
       },
       isNavigationCurrent: (generation) =>
         generation === this._navigationGeneration,
@@ -669,6 +759,7 @@ export class StyleManager extends ShellFacade {
       (modeLabel) => {
         this._updateDetectionButton(modeLabel);
       },
+      (navigate) => this.runImmediateLocationNavigation(navigate),
     );
     initTrackedReadout(viewer);
     setDetectionStyle(this.activeStyle);
@@ -689,6 +780,7 @@ export class StyleManager extends ShellFacade {
         _toggleOrbit: (...args) => this._toggleOrbit(...args),
         toggleCleanView: (...args) => this.toggleCleanView(...args),
         _toggleCctvEnabled: (...args) => this._toggleCctvEnabled(...args),
+        _copyCursorPoint: () => this._copyCursorPoint(),
         _togglePanel: (panelId) => this._panelChrome._togglePanel(panelId),
         _setBloomEnabled: (...args) => this._setBloomEnabled(...args),
         _setBloomIntensity: (...args) => this._setBloomIntensity(...args),
@@ -698,11 +790,13 @@ export class StyleManager extends ShellFacade {
         _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
+        _resetCyberSonar: () => this._visualSettings._resetCyberSonar(),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
         _setDetectionAllocation: (...args) =>
           this._setDetectionAllocation(...args),
         _setDetectionFade: (...args) => this._setDetectionFade(...args),
         _setScope: (...args) => this._visualSettings._setScope(...args),
+        _resetStyleParams: () => this._visualSettings._resetStyleParams(),
         _applyGlobalPostDefaults: (...args) =>
           this._applyGlobalPostDefaults(...args),
         _adoptDetectionAsRestore: () =>
@@ -775,6 +869,8 @@ export class StyleManager extends ShellFacade {
     // re-arms its own ticker if the batch is still running.
     this._feedback.observeVisibility();
     this._layerBindings.observeCamera();
+    // Last, so a constructor that throws leaves the card imagery as it was.
+    this._releaseCardImagery = setCardImagery(cardImagery);
   }
 
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
@@ -939,7 +1035,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),
@@ -1022,6 +1120,7 @@ export class StyleManager extends ShellFacade {
         revealPanel: (id) => this.revealPanel(id),
         claimVisualAuthority: () =>
           this.shareLinkManager?.claimRestoreLane?.('visual'),
+        clearSpotlight: () => clearSpotlight(),
         syncDetection: () => this._syncContactsDetection(),
         scheduleLayout: () => this._scheduleRightPanelLayout(),
         setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
@@ -1322,6 +1421,26 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Copy the ground point under the mouse, as "lat, lon" (the P key).
+   * @returns {Promise<boolean>} Whether a point was copied.
+   */
+  async _copyCursorPoint() {
+    const text = this._hudCursor?.copyText();
+    if (!text) {
+      this._showToast(t('Point at the ground to copy its coordinates'));
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      this._showToast(t('Copy failed'));
+      return false;
+    }
+    this._showToast(t('Copied {point}', { point: text }));
+    return true;
+  }
+
+  /**
    * Toggles the CCTV layer without moving the globe.
    * @param {boolean} [forceState] - Explicit on/off. Omit to toggle.
    * @returns {Promise<boolean>} False if the shell is disposed or the layer is unavailable.
@@ -1384,17 +1503,7 @@ export class StyleManager extends ShellFacade {
 
   /** A deliberate item pick can leave Clean View or the reconstruction. */
   exitContextSelectionView(expected) {
-    const body = document.body;
-    if (
-      [
-        'ui-embed',
-        'cockpit-mode',
-        'recording-mode',
-        'stories-mode',
-        'scene-playback-mode',
-      ].some((mode) => body.classList.contains(mode))
-    )
-      return false;
+    if (isContextSelectionBlocked(document.body)) return false;
     const bhote = useBhoteKoshiPanelStore(applicationPinia());
     const { cleanView, reconstruction } = this.contextSelectionCover();
     if (
@@ -1492,6 +1601,24 @@ export class StyleManager extends ShellFacade {
    */
   setDetection(...args) {
     return this._visualSettings.setDetection(...args);
+  }
+
+  /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
   }
 
   /**
@@ -1619,11 +1746,26 @@ export class StyleManager extends ShellFacade {
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
    */
   getControlState() {
+    const hudEl = globalThis.document?.getElementById?.('intel-hud');
+    const hudStyle =
+      hudEl?.ownerDocument?.defaultView?.getComputedStyle?.(hudEl);
+    const hudObscured = hudEl?.classList?.contains?.('active')
+      ? hudStyle?.visibility === 'hidden'
+      : Boolean(
+          hudEl?.ownerDocument?.body?.classList?.contains?.('stories-mode'),
+        );
+    const hudDisplayed =
+      !!hudEl &&
+      !!this.hud?.visible &&
+      this.hud?.displayed !== false &&
+      hudStyle?.display !== 'none' &&
+      !hudObscured;
     return {
       style: this.activeStyle || 'normal',
       mapStack: this.mapStackController?.getActiveId?.() || null,
       hud: {
         visible: !!this.hud?.visible,
+        displayed: hudDisplayed,
         layout: this.hud?.getVariant?.() || null,
         style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
@@ -1678,8 +1820,10 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   applyCameraState(cameraState, duration = 2.8) {
-    if (!cameraState) return;
-    cameraOf(this.viewer).flyTo(
+    if (!cameraState) return null;
+    if (hasExplicitNonZeroHeading(cameraState.heading))
+      this._cameraOrientationControls?.unlockNorthLock({ ifNotYielded: true });
+    return cameraOf(this.viewer).flyTo(
       { lon: cameraState.lon, lat: cameraState.lat, height: cameraState.alt },
       {
         orientation: {
@@ -1691,6 +1835,27 @@ export class StyleManager extends ShellFacade {
         easing: 'cubicInOut',
       },
     );
+  }
+
+  /**
+   * Temporarily yield Explore north-lock while an external mode (Auto-Tour,
+   * Stories) drives the camera. Returns an idempotent release callback.
+   * @param {string} reason
+   * @returns {() => void}
+   */
+  suspendNorthLock(reason) {
+    return (
+      this._cameraOrientationControls?.suspendNorthLock?.(reason) ?? (() => {})
+    );
+  }
+
+  /**
+   * Unlock Explore north-lock for the current view (e.g. an explicit non-zero
+   * bearing command).
+   * @returns {void}
+   */
+  unlockNorthLock() {
+    this._cameraOrientationControls?.unlockNorthLock?.();
   }
 
   /**
@@ -1847,6 +2012,7 @@ export class StyleManager extends ShellFacade {
     const token = store.connect({
       tilt: () => controls.tilt(),
       northUp: () => controls.northUp(),
+      toggleNorthLock: () => controls.toggleNorthLock(),
     });
     this._orientationToken = token;
     // A newer shell's controls own what the buttons show.
@@ -1856,7 +2022,12 @@ export class StyleManager extends ShellFacade {
       // here, before the store's actions run.
       publish: (state) => {
         const shown = store.camera;
-        if (shown?.tilted === state.tilted && shown.heading === state.heading)
+        if (
+          shown?.tilted === state.tilted &&
+          shown.heading === state.heading &&
+          shown.northLocked === state.northLocked &&
+          shown.blockedPulse === state.blockedPulse
+        )
           return;
         if (store.owns(token, 'tilt')) store.publishCamera(state);
       },
@@ -1946,6 +2117,9 @@ export class StyleManager extends ShellFacade {
     const { destroyTrackedReadout, destroyWorldOverlay, destroyDetection } =
       this.services;
     if (this._disposed) return;
+    // First, so a teardown step that throws cannot leave this application's card imagery drawn.
+    this._releaseCardImagery?.();
+    this._releaseCardImagery = null;
     useOmnibarStore(applicationPinia()).connect(null);
     this._removeRailEdgeScroll?.();
     this._removeEntityContext?.();
@@ -1968,6 +2142,10 @@ export class StyleManager extends ShellFacade {
     this._feedback.destroy();
 
     this._displayBindings.destroy();
+    this._hudCursorUnwatch?.();
+    this._hudCursorUnwatch = null;
+    this._hudCursor?.destroy();
+    this._hudCursor = null;
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);

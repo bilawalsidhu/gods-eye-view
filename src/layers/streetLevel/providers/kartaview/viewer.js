@@ -29,8 +29,10 @@ export function loadImage(url, options = {}) {
 }
 
 /**
- * Where KartaView photos come from. Only KartaView's image proxy can shrink
- * a 13,000 px panorama, so panoramas and flat upgrades go through it.
+ * Where KartaView photos come from: always KartaView's image proxy. The
+ * photo storage hosts (storageN.openstreetcam.org) resolve to a private
+ * address, so a browser waits out its timeout on them; the proxy reaches
+ * them, and it also shrinks a 13,000 px panorama.
  * @type {import('../../photoViewer.js').PhotoSources}
  */
 const KARTAVIEW_SOURCES = Object.freeze({
@@ -43,12 +45,17 @@ const KARTAVIEW_SOURCES = Object.freeze({
   panoSharp: (photo, size) => ({
     url: resizedImageUrl(photo.urls.pano, size),
   }),
-  // The proxy's 1,280 px version is a few hundred kB; KartaView's own
-  // "large thumbnail" can be 1.7 MB. Either serves when the other fails.
-  // A 360° photo's front view is only on storage.
+  // The full photo at 1,280 px, else KartaView's "large thumbnail": some
+  // photos have only one of the two. A 360° photo shown flat (no WebGL) is
+  // its thumbnail, the front view, else the whole panorama unrolled. Each
+  // address is asked once.
   flatFirst: (photo) => [
-    photo.isPano ? null : resizedImageUrl(photo.urls.full, FLAT_VIEW_SIZE),
-    photo.urls.view,
+    ...new Set(
+      (photo.isPano
+        ? [photo.urls.view, photo.urls.full]
+        : [photo.urls.full, photo.urls.view]
+      ).map((url) => resizedImageUrl(url, FLAT_VIEW_SIZE)),
+    ),
   ],
   // A docked viewer shows the 1,280 px version in full: the 2,560 px one
   // (~0.6 MB a photo) waits until the viewer is bigger than that.

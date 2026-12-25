@@ -7,6 +7,8 @@ import {
   displayMotion,
   applyDisplayCourse,
   displacementPlausible,
+  drawnVehicle,
+  noteReport,
 } from './transitMovement.js';
 import { buildTransitSelectionCopy } from '../layers/transit/policy.js';
 import { sampleAt } from './contactPlayback.js';
@@ -261,4 +263,46 @@ test('a refused fix is never told to the placement', () => {
   recordFix(e, fix(15000, 42.001));
   assert.equal(recordFix(e, fix(30000, 43)).accepted, false);
   assert.deepEqual(told, [42, 42.001]);
+});
+
+test('a placed vehicle’s parts follow how fast it is drawn, not the speed it reports', () => {
+  let lat = 0;
+  const e = placedEntry(
+    layerPlacement(
+      { layer: () => ({ place: () => ({ lat, lon: 0, speedMps: 7 }) }) },
+      'transit',
+    ),
+  );
+  recordFix(e, fix(0));
+  updatePlayback(e, 60_000, 60_000);
+  assert.equal(drawnVehicle(e).speedMps, 7, 'not measured yet');
+  for (let t = 60_100; t <= 61_000; t += 100) updatePlayback(e, t, t);
+  assert.equal(drawnVehicle(e).speedMps, 0);
+  for (let t = 61_100; t <= 62_000; t += 100) {
+    lat += 0.5 / 111_320;
+    updatePlayback(e, t, t);
+  }
+  assert.ok(Math.abs(drawnVehicle(e).speedMps - 5) < 0.1);
+  // After a long gap, or a step back in time, it is measured again.
+  updatePlayback(e, 90_000, 90_000);
+  assert.equal(drawnVehicle(e).speedMps, 7);
+  lat += 0.0001;
+  updatePlayback(e, 89_000, 91_000);
+  assert.equal(drawnVehicle(e).speedMps, 7);
+});
+test('a vehicle is at a stop where it reported stopping, once it is drawn there', () => {
+  const e = {};
+  const at = (lat) => drawnVehicle({ ...e, sample: { lat, lon: 0 } }).atStop;
+  const note = (status, lat) => noteReport(e, { status, lat, lon: 0 });
+  assert.equal(at(0), false, 'nothing reported');
+  note('IN_TRANSIT_TO', 0);
+  note('STOPPED_AT', 0.01);
+  note('IN_TRANSIT_TO', 0.01);
+  note('IN_TRANSIT_TO', 0.01018);
+  assert.equal(at(0), false);
+  assert.equal(at(0.005), false);
+  assert.equal(at(0.00995), true);
+  assert.equal(at(0.01018), false, 'a red light 20 m past it');
+  for (let n = 0; n < 24; n++) note('IN_TRANSIT_TO', 0.02 + n / 100);
+  assert.equal(at(0.01), false, 'long since left');
 });

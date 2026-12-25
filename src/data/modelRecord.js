@@ -11,7 +11,15 @@
  * renderer builds from the item's position and heading, so anchors on the
  * model can be read from it.
  */
-import { eastNorthUp } from '../geo/frames.js';
+import { eastNorthUpInto } from '../geo/frames.js';
+import { Vec3 } from '../geo/vector.js';
+
+const headingBasis = {
+  x: new Vec3(),
+  y: new Vec3(),
+  z: new Vec3(),
+  origin: new Vec3(),
+};
 
 /**
  * @typedef {object} ModelRecord
@@ -99,7 +107,7 @@ export function placeModel(record, position, heading) {
  * @returns {Float64Array|number[]} `out`.
  */
 export function headingFrame(origin, heading, out) {
-  const enu = eastNorthUp(origin);
+  const enu = eastNorthUpInto(origin, headingBasis);
   const c = Math.cos(heading);
   const s = Math.sin(heading);
   const e = enu.x;

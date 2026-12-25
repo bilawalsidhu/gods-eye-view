@@ -1,7 +1,9 @@
 /**
  * @module geo/vector
- * @description Three-vectors as plain `{x, y, z}` objects, and the angle
- * helpers the rest of `geo` uses. No engine.
+ * @description Three-vectors as plain `{x, y, z}` objects, shapes of their
+ * own for per-frame scratch (`Vec3`, `Rect`), `Math.hypot` without its
+ * allocation (`hypot2`, `hypot3`), and the angle helpers the rest of `geo`
+ * uses. No engine.
  */
 
 export const TWO_PI = Math.PI * 2;
@@ -30,6 +32,71 @@ export class Vec3 {
     this.z = z;
   }
 }
+/**
+ * An `{x, y, w, h}` rectangle of a shape its own, for the reason given on
+ * `Vec3`: a pooled rectangle rewritten for every item of every frame.
+ */
+export class Rect {
+  constructor(x = 0, y = 0, w = 0, h = 0) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+  }
+}
+/**
+ * `Math.hypot(x, y)` as V8 computes it for two arguments (each magnitude
+ * scaled by the larger, `Math.sqrt(a * a + b * b) * max`), allocating
+ * nothing. V8 does not optimize a `Math.hypot` call: it boxes the arguments
+ * and the result, about 48 B a call, which per-frame code pays on every
+ * item. Every return is a computed double (NaN as `ax + ay`, zero as `max`),
+ * so optimized numeric code keeps the result unboxed; a NaN input's payload
+ * comes back as it was instead of canonical, which no caller can tell apart.
+ */
+export function hypot2(x, y) {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  if (ax === Infinity || ay === Infinity) return Infinity;
+  if (ax !== ax || ay !== ay) return ax + ay;
+  const max = ax > ay ? ax : ay;
+  if (max === 0) return max;
+  const a = ax / max;
+  const b = ay / max;
+  return Math.sqrt(a * a + b * b) * max;
+}
+
+/**
+ * `Math.hypot(x, y, z)` as V8 computes it for three arguments (the third
+ * square added with the first two's rounding compensated), allocating
+ * nothing: see `hypot2`.
+ */
+export function hypot3(x, y, z) {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  if (ax === Infinity || ay === Infinity || az === Infinity) return Infinity;
+  if (ax !== ax || ay !== ay || az !== az) return ax + ay + az;
+  let max = ax > ay ? ax : ay;
+  if (az > max) max = az;
+  if (max === 0) return max;
+  let sum = 0;
+  let compensation = 0;
+  let n = ax / max;
+  let summand = n * n - compensation;
+  let preliminary = sum + summand;
+  compensation = preliminary - sum - summand;
+  sum = preliminary;
+  n = ay / max;
+  summand = n * n - compensation;
+  preliminary = sum + summand;
+  compensation = preliminary - sum - summand;
+  sum = preliminary;
+  n = az / max;
+  summand = n * n - compensation;
+  preliminary = sum + summand;
+  sum = preliminary;
+  return Math.sqrt(sum) * max;
+}
 export const clone = (a) => ({ x: a.x, y: a.y, z: a.z });
 export const add = (a, b) => vec(a.x + b.x, a.y + b.y, a.z + b.z);
 export const sub = (a, b) => vec(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -40,7 +107,7 @@ export const cross = (a, b) =>
   vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 export const magnitude = (a) => Math.sqrt(dot(a, a));
 /** Straight-line (chord) distance, not along the surface. */
-export const distance = (a, b) => magnitude(sub(a, b));
+export const distance = (a, b) => Math.sqrt(distanceSquared(a, b));
 /**
  * The squared chord distance, allocating nothing: what per-frame code
  * compares and, through `Math.sqrt`, measures with (bit for bit `distance`).
@@ -50,6 +117,19 @@ export function distanceSquared(a, b) {
     y = a.y - b.y,
     z = a.z - b.z;
   return x * x + y * y + z * z;
+}
+
+/**
+ * Whether the eye moved more than `fraction` of its height, or turned to a
+ * direction whose cosine with the previous one is under `minCos`.
+ */
+export function poseMoved(previous, now, fraction, minCos) {
+  if (!previous || !now) return true;
+  // An eye at the earth's centre has no geographic height.
+  const height = Math.max(1, Number.isFinite(now.height) ? now.height : 0);
+  if (distance(now.position, previous.position) > height * fraction)
+    return true;
+  return dot(now.direction, previous.direction) < minCos;
 }
 /** Write `from` into `out` and return it. */
 export function copyInto(from, out) {
@@ -76,6 +156,16 @@ export const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 export const toRadians = (degrees) => degrees * RADIANS_PER_DEGREE;
 export const toDegrees = (radians) => radians * DEGREES_PER_RADIAN;
+/** A point on the unit sphere, for comparing distances with one dot product. */
+export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
+  const phi = (lat * Math.PI) / 180;
+  const lambda = (lon * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  out.x = cosPhi * Math.cos(lambda);
+  out.y = cosPhi * Math.sin(lambda);
+  out.z = Math.sin(phi);
+  return out;
+}
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** `a` to `b` by `t`, written as the default renderer writes it. */
 export const lerp = (a, b, t) => (1 - t) * a + t * b;

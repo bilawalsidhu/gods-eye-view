@@ -24,7 +24,8 @@ import {
   createScreenSpeed,
   paceHzForSpeed,
 } from '../renderPace.js';
-import { ROTOR_FPS } from './rotorFrames.js';
+import { HELICOPTER_VIEW } from './aircraftViews.js';
+import { spriteFrameCount } from './spriteFrames.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
 import { aircraftLayerPartState } from './modelPartDrivers.js';
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
@@ -35,8 +36,10 @@ import {
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  Vec3,
 } from '../geo/vector.js';
 import { fleetColor } from './fleetModelDraw.js';
+import { MotionClock } from '../render/motion/iconMotion.js';
 
 /** A white tint: what an IR-boosted model draws with. */
 const WHITE = Object.freeze([1, 1, 1, 1]);
@@ -89,6 +92,20 @@ export function paceSpanMs(t, endsAt) {
 }
 
 /**
+ * The altitude a contact's gear, doors and flaps are posed by: its reported
+ * altitude, else the height it is drawn at; null when neither is known.
+ * @param {object} meta The contact's record.
+ * @returns {number|null}
+ */
+export function partsAltitudeM(meta) {
+  return (
+    [meta?.altitude, meta?.altitudeM, meta?.renderAltitudeM].find(
+      (v) => typeof v === 'number' && Number.isFinite(v),
+    ) ?? null
+  );
+}
+
+/**
  * An aircraft layer's 3D models: the fleet regime and its gap-proof handoff
  * from the icon set (`createAircraftIcons`), the standalone tracked model, and
  * the ~12 Hz fleet tick that drives both. Shared by the flights and military
@@ -121,7 +138,9 @@ export function paceSpanMs(t, endsAt) {
  *   category): the model's url, scale, geometry, tint blend and spec `key`;
  *   `headingOffsetDeg` overrides the policy's. A spec without a `url` (the
  *   fleet set not loaded yet) keeps the aircraft an icon. A spec naming a
- *   `model` of the fleet set is drawn from the set's bytes (`gltf`).
+ *   `model` of the fleet set is drawn from the set's bytes (`gltf`); one
+ *   with `gltf` bytes of its own (a contact's own model) from those, looping
+ *   its glTF `animation` when it names one.
  * @param {(icao24: string) => object} options.modelColor Model tint
  *   (`{red, green, blue, alpha}`), including the tracked contact's.
  * @param {(icao24: string) => void} [options.onModelEligible] Runs when a
@@ -173,13 +192,28 @@ export function createAircraftModels({
   // globe and hundreds from close by, so the rate follows the fastest icon
   // in view.
   const pace = createRenderPace({ owner: setPrefix, render: services.render });
+  // The map draws every frame at the user's rate; the fleet's own work runs
+  // on the render governor's update frames only (its pace's rate).
+  const updateFrame = services.render?.isUpdateFrame
+    ? () => services.render.isUpdateFrame(setPrefix)
+    : () => true;
   const screenSpeed = createScreenSpeed();
+  // Each icon's position now and a span on, as the pace reads them, and the
+  // two times they are read at, in kept clocks (MotionClock): a time worked
+  // out per icon and passed as a number would be boxed into a new heap number.
+  const paceFrom = new Vec3();
+  const paceTo = new Vec3();
+  const paceNow = new MotionClock();
+  const paceEnd = new MotionClock();
   /** How often the icons' on-screen speed is read, in ms. */
   const PACE_READ_MS = 250;
   /** While icons fade for a focus change, they are drawn this often. */
   const PACE_FADE_HZ = 20;
   /** A rotor drawn this recently is in view. */
   const PACE_ROTOR_SEEN_MS = 600;
+  /** Rotor frames a helicopter in view shows a second (its sheet's `frames.fps`). */
+  const HELICOPTER_FPS =
+    spriteFrameCount(HELICOPTER_VIEW) > 1 ? HELICOPTER_VIEW.frames.fps : 0;
   let paceReadMs = -Infinity;
   let pacePxPerSec = 0;
 
@@ -190,17 +224,52 @@ export function createAircraftModels({
    */
   function _readIconSpeed(pose) {
     const icons = state._icons;
-    if (!icons || !screenSpeed.begin(pose, _viewport().height)) return 0;
+    if (
+      !icons ||
+      typeof icons.ids !== 'function' ||
+      typeof icons.shown !== 'function' ||
+      !screenSpeed.begin(pose, _viewport().height)
+    )
+      return 0;
     const t = parts.icons._displayMs();
-    for (const id of icons.ids()) {
+    paceNow.t = t;
+    const move = screenSpeed.move;
+    // The kept id list (`idList`), not a copy of every id a reading.
+    const ids = icons.idList ? icons.idList() : icons.ids();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       if (!icons.shown(id)) continue;
       const spanMs = paceSpanMs(t, icons.expires(id));
       if (!spanMs) continue;
-      screenSpeed.add(
-        icons.position(id, t),
-        icons.position(id, t + spanMs),
-        PACE_SPAN_MS / spanMs,
-      );
+      // Where it will be first: an icon whose move ends out of view is not
+      // counted (screenSpeed.sees), so where it is now is worked out only for
+      // those in view. Written into two kept points, nothing allocated.
+      paceEnd.t = t + spanMs;
+      const to = icons.positionAt(id, paceEnd, paceTo);
+      if (!to) continue;
+      // The move's two points go into the speed's kept move
+      // (`ScreenMove`), read there from one shape.
+      move.toX = to.x;
+      move.toY = to.y;
+      move.toZ = to.z;
+      if (!screenSpeed.seesMove()) continue;
+      const from = icons.positionAt(id, paceNow, paceFrom);
+      if (!from) continue;
+      if (spanMs === PACE_SPAN_MS) {
+        move.fromX = from.x;
+        move.fromY = from.y;
+        move.fromZ = from.z;
+        screenSpeed.addMove();
+        continue;
+      }
+      // A path that ends sooner is read over what is left of it, stretched
+      // to PACE_SPAN_MS: its start is moved back along the move, so no
+      // scale number is passed (it would be boxed).
+      const scale = PACE_SPAN_MS / spanMs;
+      move.fromX = to.x - (to.x - from.x) * scale;
+      move.fromY = to.y - (to.y - from.y) * scale;
+      move.fromZ = to.z - (to.z - from.z) * scale;
+      screenSpeed.addMove();
     }
     return screenSpeed.pxPerSec(PACE_SPAN_MS / 1000);
   }
@@ -220,8 +289,7 @@ export function createAircraftModels({
       exitingModels.size ||
       trackedExit !== null ||
       (trackedDissolve &&
-        nowMs < trackedDissolve.startedAtMs + trackedDissolve.durationMs) ||
-      _modelRegimeActive(pose)
+        nowMs < trackedDissolve.startedAtMs + trackedDissolve.durationMs)
     )
       return Infinity;
     if (nowMs - paceReadMs >= PACE_READ_MS) {
@@ -230,10 +298,11 @@ export function createAircraftModels({
     }
     let hz = paceHzForSpeed(pacePxPerSec);
     if (state._iconFocusFading > 0 && hz < PACE_FADE_HZ) hz = PACE_FADE_HZ;
-    // A helicopter in view turns its rotor ROTOR_FPS times a second.
+    // A helicopter in view turns its rotor `frames.fps` times a second, as
+    // a contact drawn from its own views steps through their frames.
     const rotorAtMs = parts.icons._rotorDrawnAtMs?.() ?? -Infinity;
-    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < ROTOR_FPS)
-      hz = ROTOR_FPS;
+    const rotorFps = parts.icons._rotorDrawnFps?.() || HELICOPTER_FPS;
+    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < rotorFps) hz = rotorFps;
     return hz;
   }
   /** The ground sample's exclusions, kept while the sets they name live. */
@@ -453,6 +522,13 @@ export function createAircraftModels({
     return fromDegrees(at.lon, at.lat, h + _modelSpec(meta).bellyM);
   }
 
+  /** How far over the ground a contact's model stands, metres; undefined for
+   *  a contact not held. */
+  function _standsAtM(icao24) {
+    const meta = state.records.data.get(icao24);
+    return meta ? _modelSpec(meta).bellyM : undefined;
+  }
+
   /** How a contact's model draws now: the IR boost's flat white, or its tint. */
   function _shadingOf() {
     return state._irBoost ? 'unlit' : 'pbr';
@@ -509,7 +585,7 @@ export function createAircraftModels({
       klass: meta.klass,
       onGround: meta.onGround === true,
       heightAboveGroundM: _heightAboveGround(meta),
-      altitudeM: _finite(meta.altitude, meta.altitudeM),
+      altitudeM: partsAltitudeM(meta),
       verticalRateMps: _finite(meta.verticalRate, meta.verticalRateMps),
       speedMps: _finite(meta.velocity, meta.speedMps),
     });
@@ -524,7 +600,7 @@ export function createAircraftModels({
 
   /** The record's item, as its set draws it. */
   function _itemOf(id, record) {
-    return {
+    const item = {
       id,
       pos: { x: record.position.x, y: record.position.y, z: record.position.z },
       url: record.url,
@@ -542,6 +618,9 @@ export function createAircraftModels({
       ...(record.parts ? { parts: record.parts } : {}),
       show: record.show,
     };
+    // A contact model's own clip, looped.
+    if (record.animation) item.animation = record.animation;
+    return item;
   }
 
   /** Send a record's item when anything it draws changed. */
@@ -681,8 +760,7 @@ export function createAircraftModels({
         bellyM: spec.bellyM,
         scale: spec.scale,
       });
-      record.url = resolveAsset(spec.url);
-      record.gltf = _gltfOf(spec);
+      _drawSpec(record, spec);
       record.tint = WHITE;
       placeModel(record, pos, 0);
       record.show = false;
@@ -811,18 +889,30 @@ export function createAircraftModels({
    * @returns {boolean}
    */
 
-  function _modelOwnsVisual(icao24, record) {
+  /**
+   * The model record currently drawing `icao24`, or null when the billboard
+   * owns the visual. For the tracked aircraft, prefers the tracked model once
+   * it renders and otherwise returns the rendering fleet model while the
+   * tracked model is absent or loading.
+   * @param {string} icao24
+   * @param {import('./modelRecord.js').ModelRecord|null} [record] Resolved
+   *   fleet model record; null means absent.
+   * @returns {import('./modelRecord.js').ModelRecord|null}
+   */
+  function _visualModelRecord(icao24, record) {
     if (icao24 === state._trackedIcao) {
+      if (!parts.tracking._trackedModelRegimeActive()) return null;
       // Its fleet model draws it until the tracked model takes over.
-      return (
-        parts.tracking._trackedModelRegimeActive() &&
-        (modelIsRendering(state._trackedModel) ||
-          modelIsRendering(state._models.get(icao24)))
-      );
+      if (modelIsRendering(state._trackedModel)) return state._trackedModel;
+      const fleet = state._models.get(icao24);
+      return modelIsRendering(fleet) ? fleet : null;
     }
-    return modelIsRendering(
-      record === undefined ? state._models.get(icao24) : record,
-    );
+    const fleet = record === undefined ? state._models.get(icao24) : record;
+    return modelIsRendering(fleet) ? fleet : null;
+  }
+
+  function _modelOwnsVisual(icao24, record) {
+    return _visualModelRecord(icao24, record) !== null;
   }
 
   // A model is the visual only once it actually draws, loaded AND shown
@@ -869,9 +959,19 @@ export function createAircraftModels({
     return spec.key ?? `${spec.url}@${spec.scale}`;
   };
 
-  /** A spec's bytes in the fleet model set loaded up front, if any. */
+  /** A spec's bytes: a contact model's own, else the fleet model set's,
+   *  loaded up front, if any. */
   const _gltfOf = (spec) =>
-    spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null;
+    spec.gltf ??
+    (spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null);
+
+  /** What a record draws of its spec: the model's url, bytes and the
+   *  animation it loops. */
+  function _drawSpec(record, spec) {
+    record.url = resolveAsset(spec.url);
+    record.gltf = _gltfOf(spec);
+    record.animation = spec.animation ?? null;
+  }
 
   /** Type-change model sync (enrichment AND poll-path type/category updates): when the
    *  aircraft's model no longer matches its type's spec, drop it so the
@@ -943,8 +1043,7 @@ export function createAircraftModels({
       bellyM: spec.bellyM,
       scale: spec.scale,
     });
-    record.url = resolveAsset(spec.url);
-    record.gltf = _gltfOf(spec);
+    _drawSpec(record, spec);
     record.tint = state._irBoost ? WHITE : fleetColor(_modelColor(icao24));
     // Admitted, not yet the visual: the handoff places and shows it, and the
     // set loads it from its first write.
@@ -1254,6 +1353,7 @@ export function createAircraftModels({
    *  Selecting a contact changes neither its colour nor its size or form. */
 
   function _updateTrackedModel() {
+    if (!updateFrame()) return;
     // A failed load is let go (the icon carries the contact); the budget
     // decides when, if ever, it is loaded again.
     if (state._trackedModel?.failedAt) _releaseTrackedModel();
@@ -1307,8 +1407,7 @@ export function createAircraftModels({
             scale: spec.scale,
           });
           record.id = icao24;
-          record.url = resolveAsset(spec.url);
-          record.gltf = _gltfOf(spec);
+          _drawSpec(record, spec);
           state._trackedModel = record;
         }
         const record = state._trackedModel;
@@ -1362,8 +1461,7 @@ export function createAircraftModels({
         scale: spec.scale,
       });
       record.id = icao24;
-      record.url = resolveAsset(spec.url);
-      record.gltf = _gltfOf(spec);
+      _drawSpec(record, spec);
       state._trackedModel = record;
     }
     const record = state._trackedModel;
@@ -1424,6 +1522,7 @@ export function createAircraftModels({
    */
 
   function _fleetTick() {
+    if (!updateFrame()) return;
     // Every frame, shown or not: the tracked label's stale cue follows the
     // clock. (The tracked trail moves on in its own pass before each frame.)
     if (state._viewer) parts.tracking._staleCueTick?.();
@@ -1479,6 +1578,8 @@ export function createAircraftModels({
     if (nowMs - state._lastFleetTickMs < policy.FLEET_DR_INTERVAL_MS) return;
     state._lastFleetTickMs = nowMs;
     const pose = _pose();
+    // Following the clock, the records are for the time shown.
+    parts.timelineRecords?.pass(nowMs);
     // Every contact in this pass shares the same delayed display instant.
     const t = parts.icons._displayMs();
 
@@ -1496,7 +1597,10 @@ export function createAircraftModels({
       t,
       state._scratchFleetRenderTime,
     );
-    afterReplan(renderTime, t, nowMs, pose?.position ?? null);
+    afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
+    // Reconcile spotlight visibility (`isolate` / `exclude`) & live counts
+    // before focus de-emphasis and 3D model eligibility.
+    parts.icons._syncSpotlightHidden?.(nowMs);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).
@@ -1545,6 +1649,8 @@ export function createAircraftModels({
       // `_updateTrackedModel`), so selecting it never changes its form; in
       // cockpit it is the airframe you sit in, and takes no slot.
       if (icao === state._trackedIcao && state._cockpitContactMode) continue;
+      // Spotlight-hidden contacts (`isolate`/`exclude`) must not draw 3D models.
+      if (icons.spotlightHidden?.(icao)) continue;
       // A converted TR-3B renders as an icon and can never take a model, so
       // it must not occupy a CAP SLOT either — excluded here at selection time,
       // not just at the handoff below, or accumulated conversions would starve
@@ -1635,6 +1741,7 @@ export function createAircraftModels({
         const iconPos = icons.position(icao, t);
         if (
           icons.unseen?.(icao) ||
+          icons.spotlightHidden?.(icao) ||
           !parts.icons._aboveHorizon(iconPos, occluder)
         ) {
           exitingModels.delete(icao);
@@ -1777,6 +1884,7 @@ export function createAircraftModels({
   }
   return {
     _createModelSets,
+    _standsAtM,
     _disposeModelSets,
     _setModelsShown,
     _modelSetIds,
@@ -1787,6 +1895,7 @@ export function createAircraftModels({
     _groundSampleExclusions,
     _modelDisplayPosition,
     _driveFleetModelHandoff,
+    _visualModelRecord,
     _modelOwnsVisual,
     _modelDrawnScale,
     _drawnScaleView,

@@ -3,7 +3,9 @@ import {
   AWARENESS_RADIUS_M,
 } from '../../data/militaryAwarenessEngine.js';
 import { formatNumber, onLocaleChange, t } from '../../i18n/index.js';
+import { installationDisplayName } from '../installations/classLabel.js';
 import { sourceStatusLabel } from '../../ui/layerNames.js';
+import { sourceAgeText } from '../../ui/dataAge.js';
 import { translateStatusMessage } from '../../ui/statusText.js';
 import { formatQuantity } from '../../ui/unitLabels.js';
 import { AWARENESS_PAGE_SIZE, AWARENESS_PAGE_ROTATE_MS } from './policy.js';
@@ -115,6 +117,11 @@ export function createPanel({ state: layerState, parts }) {
     layerState.panelSignature = '';
   }
 
+  /** How old a cohort's snapshot data is, as shown; '' when not known. */
+  function cohortAge(cohort) {
+    return sourceAgeText(cohort.sourceDataAt, cohort.sourceAtMs);
+  }
+
   function presentRow(cohort) {
     const summary = cohort.summary;
     const page = layerState.cohortPages.get(cohort.id) || 0;
@@ -156,7 +163,7 @@ export function createPanel({ state: layerState, parts }) {
       relationship: summary.relationship.toLowerCase(),
       label: cohort.label,
       count: `${presentAwarenessCount(summary)}${pageLabel}`,
-      detail: `${sourceStatusLabel(cohort.source, cohort.sourceStatus)}${coverage} · ${presentAwarenessReason(summary)}`,
+      detail: `${sourceStatusLabel(cohort.source, cohort.sourceStatus, cohortAge(cohort))}${coverage} · ${presentAwarenessReason(summary)}`,
       nearest,
     };
   }
@@ -230,9 +237,15 @@ export function createPanel({ state: layerState, parts }) {
     const windowLabel = t('{distance} FLIGHT / VESSEL WINDOW', {
       distance: presentAwarenessDistance(AWARENESS_RADIUS_M),
     });
+    // A mapped site is headed by its name in the UI language.
+    const heading = installationDisplayName({
+      name: subject.label,
+      originalName: subject.originalName,
+      localNames: subject.localNames,
+    });
     publish({
       kind: 'results',
-      subject: `${subject.label} · ${windowLabel}`,
+      subject: `${heading} · ${windowLabel}`,
       subjectIdentity: { layerId: subject.layerId, id: subject.id },
       subjectLabel: subject.label,
       subjectOrigin: subject.origin,

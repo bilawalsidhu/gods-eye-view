@@ -1,3 +1,4 @@
+import { globeJumpActive, globeJumpLanded } from './globeJump.js';
 import { toRadians } from './geo/index.js';
 import { cameraOf, findCamera, frameOf } from './render/rendererOf.js';
 import {
@@ -7,7 +8,8 @@ import {
 
 /**
  * OrbitController — smooth orbit around a target point.
- * Uses the frame port's preRender for frame-rate-independent 60fps updates.
+ * Uses the frame port's preUpdate for frame-rate-independent 60fps updates
+ * before preRender label/overlay projection runs.
  * Toggle with O key; auto-stops on POI/city change.
  */
 export class OrbitController {
@@ -30,30 +32,50 @@ export class OrbitController {
    * @param {number} options.radius - Distance from target in meters
    * @param {number} options.pitch - Tilt angle in degrees (negative = looking down)
    * @param {number} options.speed - Degrees per second (default 6)
+   * @param {Function} [options.onCancel] - Runs when the orbit stops itself
+   *   because the jump it was waiting for was cancelled.
    */
   start(targetCartesian, options = {}) {
     if (!targetCartesian) return;
     // Asked for each frame, not kept: a renderer bound meanwhile replaces
     // the port.
     const pose = cameraOf(this.viewer).pose();
+    const onCancel = options.onCancel ?? null;
 
     this.target = targetCartesian;
     this.radius = options.radius || this.radius;
     this.pitch = options.pitch || this.pitch;
     this.speed = toRadians(options.speed || 6);
     this.active = true;
-    // Orbit mutates the camera from preRender — without a hold the loop
-    // starves after its first idle frame. (perf wave 2)
+    // Orbit mutates the camera from preUpdate (before preRender label/overlay
+    // projection so labels stay locked to the current frame's pose) — without
+    // a hold the loop starves after its first idle frame. (perf wave 2)
     holdContinuousRender('camera-orbit');
 
-    // Start from the camera's current heading for seamless transition
-    this.angle = pose.heading;
+    // A jump in progress supplies the starting heading when it lands.
+    let waiting = globeJumpActive();
+    if (!waiting) this.angle = pose.heading;
 
     let lastTime = Date.now();
-    this._removeListener = frameOf(this.viewer).on('preRender', () => {
+    this._removeListener = frameOf(this.viewer).on('preUpdate', () => {
       if (!this.active) return;
 
       const now = Date.now();
+      if (globeJumpActive()) {
+        waiting = true;
+        lastTime = now;
+        return;
+      }
+      if (waiting) {
+        waiting = false;
+        if (!globeJumpLanded()) {
+          this.stop();
+          onCancel?.();
+          return;
+        }
+        this.angle = cameraOf(this.viewer).pose().heading;
+        lastTime = now;
+      }
       const dt = (now - lastTime) / 1000;
       lastTime = now;
 

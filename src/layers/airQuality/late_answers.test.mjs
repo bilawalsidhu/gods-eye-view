@@ -124,22 +124,20 @@ test('switching view clears old markers and a late answer for the old view canno
   layer.destroy();
 });
 
-test('in one view, a superseded answer never replaces the newer one', async () => {
+test('in one view, a second ask joins the answer in flight', async () => {
   const { layer, held, drawnIds } = queuedLayer();
   layer.setParams({ view: 'PM2.5' });
   layer.enable();
   const first = layer.update();
   const second = layer.update();
-  assert.equal(held.length, 2);
-  held[1](stationRows('regional', 'Newer station'));
-  await second;
-  const newer = drawnIds();
-  assert.equal(newer.length, 1);
-  assert.match(newer[0], /newer-station/);
-  held[0](stationRows('regional', 'Older station'));
-  await first;
-  assert.deepEqual(drawnIds(), newer);
-  assert.equal(layer.getStats().count, 1);
+  // The same view and time are asked once, not asked again and dropped.
+  assert.equal(held.length, 1);
+  held[0](stationRows('regional', 'Only station'));
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  const drawn = drawnIds();
+  assert.equal(drawn.length, 1);
+  assert.match(drawn[0], /only-station/);
   layer.destroy();
 });
 

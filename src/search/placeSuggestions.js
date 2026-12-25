@@ -92,6 +92,8 @@ export function createPlaceSuggester({
 
   return {
     enabled,
+    /** Whether suggestions are held off after a failed request. */
+    paused: () => Date.now() < shared.pausedUntil,
     async suggest(query, { signal } = {}) {
       signal?.throwIfAborted();
       const text = String(query ?? '')

@@ -574,19 +574,21 @@ export function createLifecycle({ state, services, parts }) {
           id.startsWith('wildlife:') &&
           state.rowById.has(id.slice(9)),
       );
+      // Made once, so a camera stop makes no function to measure.
+      const cameraStopped = () => {
+        if (initialCameraDeadline && services.now() < initialCameraDeadline) {
+          initialCameraDeadline = services.now() + INITIAL_CAMERA_SETTLE_MS;
+          refreshView();
+          initialSettle?.schedule();
+        } else {
+          refreshView();
+          scheduleRefresh();
+        }
+        parts.controls.notify();
+      };
       state.removeCamera = findCamera(state.viewer)?.on('moveEnd', () => {
         if (!state.enabled) return;
-        wildlifeMeasure('moveEnd', () => {
-          if (initialCameraDeadline && services.now() < initialCameraDeadline) {
-            initialCameraDeadline = services.now() + INITIAL_CAMERA_SETTLE_MS;
-            refreshView();
-            initialSettle?.schedule();
-          } else {
-            refreshView();
-            scheduleRefresh();
-          }
-          parts.controls.notify();
-        });
+        wildlifeMeasure('moveEnd', cameraStopped);
       });
       // A debounce can expire while the manager is still enabling and cannot
       // accept refreshLayer yet. Its settled visibility event is the one

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { bearingBetweenCoordinates } from '../../../cockpitMath.js';
-import { compassName } from '../../spotConditions.js';
+import { compassName } from '../../../data/compass.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 
 // A flight's route on a small globe of its own at the top of its card: the

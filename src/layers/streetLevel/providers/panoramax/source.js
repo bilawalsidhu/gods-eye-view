@@ -110,16 +110,29 @@ export function createPanoramaxSource({
 
   /** Busy answers in a row with no readable Retry-After (the backoff grows). */
   let busyStreak = 0;
+  let searchRetryAt = 0;
+  function searchRefusal(now = Date.now()) {
+    const remaining = searchRetryAt - now;
+    if (remaining > 0)
+      return new PanoramaxSourceError(msg('Panoramax is busy'), {
+        status: 429,
+        retryAfterSec: Math.ceil(remaining / 1000),
+      });
+    return null;
+  }
 
   /**
    * GET: its headers within `timeoutMs`, then a body that may take as long
    * as it keeps arriving (silent for STREAM_IDLE_TIMEOUT_MS is given up).
    * The caller's abort wins over both.
    */
-  async function get(url, { signal, timeoutMs, empty = [] }) {
+  async function get(url, { signal, timeoutMs, empty = [], isSearch = false }) {
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal.reason);
     if (signal?.aborted) throw signal.reason;
+    // Check after the limiter admits the request: it may have queued before a refusal.
+    const refusal = isSearch && searchRefusal();
+    if (refusal) throw refusal;
     signal?.addEventListener('abort', onAbort, { once: true });
     const giveUp = () => controller.abort(new PanoramaxSourceError(NO_ANSWER));
     let timer = setTimeout(giveUp, timeoutMs);
@@ -139,6 +152,12 @@ export function createPanoramaxSource({
             BUSY_BACKOFF_BASE_SEC * 2 ** Math.min(busyStreak, 8),
           );
         busyStreak++;
+        if (isSearch) {
+          const now = Date.now();
+          const retryAt = now + wait * 1000;
+          if (retryAt > searchRetryAt) searchRetryAt = retryAt;
+          throw searchRefusal(now);
+        }
         throw new PanoramaxSourceError(msg('Panoramax is busy'), {
           status: response.status,
           retryAfterSec: wait,
@@ -177,9 +196,10 @@ export function createPanoramaxSource({
   async function search(params, { signal } = {}) {
     const url = `${root}/search?${new URLSearchParams(params)}`;
     const once = () =>
-      apiLimiter.run(() => get(url, { signal, timeoutMs: API_TIMEOUT_MS }), {
-        signal,
-      });
+      apiLimiter.run(
+        () => get(url, { signal, timeoutMs: API_TIMEOUT_MS, isSearch: true }),
+        { signal },
+      );
     let bytes;
     try {
       bytes = await once();
@@ -226,7 +246,8 @@ export function createPanoramaxSource({
      * away from the point, whatever the tolerance; a bounding box has them,
      * roughly nearest first (not exactly: the caller ranks the union).
      * `collections` keeps one sequence's, `pano` and `sinceMs` filter as
-     * the imagery filter does.
+     * the imagery filter does. `onSearchError` reports a failed search even
+     * when its sibling returns usable pictures.
      */
     async nearestItems(
       {
@@ -238,7 +259,7 @@ export function createPanoramaxSource({
         pano = 'all',
         sinceMs = null,
       },
-      { signal } = {},
+      { signal, onSearchError } = {},
     ) {
       const metres = Math.min(1000, Math.max(1, Math.round(radius)));
       const shared = {};
@@ -257,18 +278,28 @@ export function createPanoramaxSource({
         Math.min(180, lon + dLon),
         Math.min(90, lat + dLat),
       ].map((v) => v.toFixed(7));
-      // One search failing (busy, no answer) leaves the other's pictures;
-      // only both failing fails the lookup. The caller's abort stops both.
+      // One search can still provide pictures when the other fails. An empty
+      // result is conclusive only when both succeed. The caller's abort stops both.
       const both = new AbortController();
       const onAbort = () => both.abort(signal.reason);
       if (signal?.aborted) throw signal.reason;
       signal?.addEventListener('abort', onAbort, { once: true });
       const run = (params) =>
         search(params, { signal: both.signal }).catch((error) => {
-          if (!both.signal.aborted && !signal?.aborted) failures.push(error);
+          if (!both.signal.aborted && !signal?.aborted) {
+            failures.push(error);
+            onSearchError?.(error);
+          }
           throw error;
         });
       const failures = [];
+      // A busy answer, with the wait it asks for, outranks another failure.
+      const firstFailure = () =>
+        searchRefusal() ??
+        failures.find(
+          (error) => error?.status === 429 || Number(error?.retryAfterSec) > 0,
+        ) ??
+        failures[0];
       let settled;
       try {
         settled = await Promise.allSettled([
@@ -292,12 +323,14 @@ export function createPanoramaxSource({
       const found = settled
         .filter((result) => result.status === 'fulfilled')
         .map((result) => result.value);
-      if (!found.length) throw failures[0] ?? settled[0].reason;
+      if (!found.length) throw firstFailure() ?? settled[0].reason;
       const byId = new Map();
       for (const item of found.flat())
         if (item?.id != null && !byId.has(String(item.id)))
           byId.set(String(item.id), item);
-      return [...byId.values()];
+      const items = [...byId.values()];
+      if (!items.length && failures.length) throw firstFailure();
+      return items;
     },
   };
 }

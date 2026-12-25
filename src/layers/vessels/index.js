@@ -41,6 +41,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     tracking: parts.tracking,
     selection: parts.selection,
     cards: parts.cards,
+    photos: parts.photos,
     followsClock: () => followsClock(vesselState),
   });
 
@@ -51,7 +52,11 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     readArea: vesselViewArea,
     getRowLimit: parts.rendering.renderRowLimit,
     readCount: () => vesselState.state.records.all.length,
-    applyRows: parts.snapshots.reconcileVessels,
+    applyRows: (...args) => {
+      parts.snapshots.reconcileVessels(...args);
+      // The water level under the vessels now in view, if not yet known.
+      parts.tracking.warmWaterSurface();
+    },
     classifySnapshot: parts.queries.classifyAisFeedSnapshot,
     isDefinitiveTransportFailure: parts.lifecycle.isDefinitiveTransportFailure,
     isGraceEligibleTransport: parts.lifecycle.isGraceEligibleTransport,
@@ -61,6 +66,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     setSourceLabel: (source) => {
       layer.source = source;
     },
+    invalidatePanel: () => vesselState._panel?.invalidate(),
     followsClock: () => followsClock(vesselState),
     timedAnswer: snapshotAnswer,
     reloadAtClock: () => vesselState.timeline.reload(),
@@ -70,8 +76,11 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     id: 'ais-live-vessels',
     clock: worldClock,
     source: () => vesselState._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.loadAt(atMs, { signal, replace }),
+    onModeChange: () => {
+      if (vesselState.state.feed.countCap) vesselState._panel?.invalidate();
+    },
+    load: (atMs, { signal, replace, quiet, applying }) =>
+      parts.ingestion.loadAt(atMs, { signal, replace, quiet, applying }),
     clear: () => {
       const { state } = vesselState;
       if (state.viewer)
@@ -81,6 +90,10 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
         });
       state.feed.count = state.records.all.length;
       state.feed.lastUpdate = null;
+      state.feed.loadedCountArea = undefined;
+      const hadCap = Boolean(state.feed.countCap);
+      state.feed.countCap = null;
+      if (hadCap) vesselState._panel?.invalidate();
     },
     resumeLive: () => parts.ingestion.resumeLive(vesselState.state.viewer),
   });
@@ -93,9 +106,15 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
   );
   layer.source = source?.label || 'Vessels';
   Object.assign(layer, {
-    /** The vessel's Open Vessel Photos photo, once its lookup answered. */
+    /** The vessel's Wikimedia Commons photo, once its lookup found one. */
     getVesselPhoto: (id) =>
       parts.photos.vesselPhoto(vesselState.state.records.byId.get(id)),
+    /**
+     * Where the vessel's photo lookup stands: 'pending', 'found' or
+     * 'missing'; null when it was not asked for or the source has no photos.
+     */
+    getVesselPhotoStatus: (id) =>
+      parts.photos.vesselPhotoStatus(vesselState.state.records.byId.get(id)),
   });
   Object.defineProperty(layer, 'testing', { value: parts.testing });
   return layer;

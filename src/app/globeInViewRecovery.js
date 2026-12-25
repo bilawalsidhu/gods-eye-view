@@ -3,6 +3,7 @@
  * @description Turns the camera back to the planet when a move ends looking
  * away from it, through the renderer's camera and frame ports.
  */
+import { globeJumpActive } from '../globeJump.js';
 import { PI_OVER_TWO } from '../geo/vector.js';
 import {
   FREE_LOOK_MAX_HEIGHT_METERS,
@@ -105,11 +106,12 @@ export function installGlobeInViewRecovery(
   for (const [target, type, listener] of listeners)
     target?.addEventListener?.(type, listener);
 
-  // Returns false while a flight, a paused scene or a held pointer defers the
-  // check, so the caller can try again once it ends.
+  // A jump sets views directly, so the renderer only reports its own flights.
+  // Retry once the flight, paused scene or held pointer ends.
   const recover = () => {
     if (!isFreeGlobeCamera(viewer)) return true;
-    if (camera.flying || paused() || heldPointers.size > 0) return false;
+    if (camera.flying || globeJumpActive() || paused() || heldPointers.size > 0)
+      return false;
     const pose = camera.pose();
     if (
       isCentredOnSelection(pose) ||

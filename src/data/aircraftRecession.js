@@ -47,6 +47,16 @@ function aircraftRecessionFactorsResolved(
 }
 
 /**
+ * The frame aircraft recede by at this eye height (`recedeFrame` with the
+ * tuning), for a reader that works out many aircraft's scale itself
+ * (`IconSizer.recedeBy`). A kept object: read it before the next call.
+ * @param {number} cameraHeightM
+ */
+export function aircraftRecessionFrame(cameraHeightM) {
+  return recedeFrame(cameraHeightM, _params, _scratchFrame);
+}
+
+/**
  * Patch runtime taper tuning for evidence capture/A-B work.
  * @param {Partial<typeof DEFAULT_AIRCRAFT_RECESSION_PARAMS>} [patch]
  * @returns {typeof DEFAULT_AIRCRAFT_RECESSION_PARAMS}
@@ -98,6 +108,16 @@ export function aircraftRecessionFactors(
     tuning,
     { scale: 1, alpha: 1, limbRatio: null },
   );
+}
+
+/** The sprite scale alone, with kept factor storage (a detection sweep sizes through `IconSizer`). */
+export function aircraftRecessionScale(cameraDistanceM, cameraHeightM) {
+  return aircraftRecessionFactorsResolved(
+    cameraDistanceM,
+    cameraHeightM,
+    _params,
+    _scratchFactors,
+  ).scale;
 }
 
 /**

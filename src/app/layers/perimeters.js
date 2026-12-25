@@ -4,6 +4,7 @@ import {
   createInciwebPublicationSource,
 } from '../../layers/perimeters/index.js';
 import * as picking from '../../data/pickRegistry.js';
+import { openContextCard } from '../../ui/contextCard.js';
 import { openExternal, overlayHost } from './overlayHost.js';
 
 /** Wire fire perimeters into the application catalog. */
@@ -18,6 +19,7 @@ export function createApplicationFirePerimeters({
       inciwebPublications: createInciwebPublicationSource(),
     }),
     openExternal,
+    openContextCard,
     picking,
     ...options,
     // inciweb: false outranks InciWeb sources in options.

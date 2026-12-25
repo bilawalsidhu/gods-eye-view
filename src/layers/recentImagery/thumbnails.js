@@ -8,7 +8,7 @@
  * card on every render, so a read that counted would evict the visible cards
  * first). Eviction revokes the image only; what the probe proved is kept.
  */
-import { boxKey, thumbnailOrder } from './model.js';
+import { boxKey, sceneKey, thumbnailOrder } from './model.js';
 import { dataPresent } from './source.js';
 
 const EMPTY = Object.freeze({
@@ -19,6 +19,10 @@ const EMPTY = Object.freeze({
   emptyBoxes: null,
   loading: false,
 });
+
+function sameScenes(left, right) {
+  return left.granules === right.granules || sceneKey(left) === sceneKey(right);
+}
 
 /** Keep earlier halves of one answer (present or empty) unless the new probe answered them. */
 function keepProvenHalves(previous, next, opposite) {
@@ -106,10 +110,24 @@ export function createThumbnailLoader({
     let emptyBoxes = null;
     let cancelled = false;
     try {
-      const response = await requestThumbnail(entry.candidate, entry.box, {
-        size,
-        signal: controller.signal,
-      });
+      const ask = (candidate) =>
+        requestThumbnail(candidate, entry.box, {
+          size,
+          signal: controller.signal,
+        });
+      let response = await ask(entry.candidate);
+      // An hour of frames whose first picture is missing may have the rest:
+      // its last one decides whether the hour is empty.
+      if (
+        entry.candidate.lastMinute > 0 &&
+        !controller.signal.aborted &&
+        response?.ok &&
+        dataPresent(response) === 'false'
+      )
+        response = await ask({
+          ...entry.candidate,
+          probeMinute: entry.candidate.lastMinute,
+        });
       // Each half's explicit answer counts even when the shown response fails.
       availableBoxes = response?.presentBoxes ?? null;
       emptyBoxes = response?.emptyBoxes ?? null;
@@ -193,7 +211,17 @@ export function createThumbnailLoader({
     request(candidate, box, priority = 0) {
       if (destroyed || !candidate?.key || !box) return;
       const key = candidate.key;
-      const existing = entries.get(key);
+      let existing = entries.get(key);
+      const changed = existing && !sameScenes(existing.candidate, candidate);
+      if (changed) {
+        // A retry found different scenes. Probe the new list before using its evidence.
+        existing.controller?.abort();
+        revokeImage(existing);
+        const index = queue.indexOf(existing);
+        if (index >= 0) queue.splice(index, 1);
+        entries.delete(key);
+        existing = undefined;
+      }
       if (existing) {
         touch(existing);
         if (existing.loading && existing.controller?.signal.aborted) {
@@ -235,6 +263,7 @@ export function createThumbnailLoader({
       touch(entry);
       entries.set(key, entry);
       enqueue(entry);
+      if (changed) notify(key);
     },
 
     /**
@@ -304,11 +333,13 @@ export function createThumbnailLoader({
     /**
      * Read a day's state. A read is not a use: it never changes residency.
      * @param {string} key Candidate key.
+     * @param {object} [candidate] Read evidence only for this list of scenes.
      * @returns {{ status: 'unknown'|'present'|'empty'|'error', objectUrl: string | null, acquisitionTime: string | null, availableBoxes: Array<object> | null, emptyBoxes: Array<object> | null, loading: boolean }}
      */
-    get(key) {
+    get(key, candidate) {
       const entry = entries.get(key);
-      if (!entry) return EMPTY;
+      if (!entry || (candidate && !sameScenes(entry.candidate, candidate)))
+        return EMPTY;
       return {
         status: entry.status,
         objectUrl: entry.objectUrl,

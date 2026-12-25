@@ -7,12 +7,18 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
-import { roadHeightStations, viewerRoadSurface } from './surface.js';
+import {
+  floorReaderOf,
+  roadHeightStations,
+  viewerRoadSurface,
+} from './surface.js';
 import { matchFlowToRoads } from '../../data/flowMatch.js';
 import {
   DOT_HEIGHT_OFFSET,
   FAST_FETCH_ALTITUDE,
+  effectiveTrafficDotCap,
   roadDotBudget,
+  trafficTierBudget,
 } from './policy.js';
 import { msg } from '../../i18n/index.js';
 import { nextTask } from '../../sources/vectorTiles.js';
@@ -50,6 +56,8 @@ export function createFlow({ state: layerState, services, parts, source }) {
     if (code === 'RATE_LIMITED') return msg('Traffic rate limit reached');
     if (status === 503 && code && code !== 'no_key')
       return msg('Traffic service unavailable');
+    // TomTom refused the key on both of its flow endpoints.
+    if (code === 'key_rejected') return msg('TomTom key rejected');
     if (status === 503) return msg('TomTom key unavailable');
     if (status === 429) return msg('TomTom daily budget reached');
     if (status === 502 || status === 504)
@@ -315,6 +323,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
       }
     }
     if (depthHeight !== undefined) layerState._viewHeightEstimate = depthHeight;
+    const floorAt = floorReaderOf(services.ground);
     for (const road of roads) {
       road.key ||= roadIdentity(road);
       const prepared = !refining && preparedRoads.get(road.key);
@@ -323,7 +332,11 @@ export function createFlow({ state: layerState, services, parts, source }) {
           copyInto(prepared.waypoints[i], road.waypoints[i]);
       } else if (
         (!road.surfaceReady || refining) &&
-        (localHeights.length || depthHeight !== undefined)
+        (localHeights.length ||
+          depthHeight !== undefined ||
+          // false: a surface preparation failed (0 m where no floor was
+          // warm), or an earlier provisional selection set it.
+          road.surfaceReady === false)
       ) {
         road.surfaceReady = false;
         // Opposite source directions may share waypoint arrays. Provisional
@@ -331,7 +344,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
         road.waypoints = road.waypoints.map(({ x, y, z }) => ({ x, y, z }));
         for (let i = 0; i < road.coords.length; i++) {
           const [lon, lat] = road.coords[i];
-          const floor = services.ground?.cachedGroundFloor?.(lat, lon);
+          const floor = floorAt(lat, lon);
           const height =
             Number.isFinite(floor) && Math.abs(floor) <= 9000
               ? Math.max(floor, layerState._viewHeightEstimate)
@@ -344,6 +357,12 @@ export function createFlow({ state: layerState, services, parts, source }) {
       }
     }
     const camera = findCamera(layerState._viewer)?.pose().position;
+    const tierBudget = trafficTierBudget(layerState._qualityTier);
+    const useProjectMany = Boolean(
+      canvas?.clientWidth && typeof query?.projectMany === 'function',
+    );
+    let projSrc = null;
+    let projOut = null;
     const selected = parts.rendering
       .visibleRoadsForAltitude(roads, altitude)
       .filter((road) => {
@@ -367,13 +386,37 @@ export function createFlow({ state: layerState, services, parts, source }) {
           minY = Infinity,
           maxX = -Infinity,
           maxY = -Infinity;
-        for (const point of query ? road.waypoints : []) {
-          const screen = query.project(point);
-          if (!screen) continue;
-          minX = Math.min(minX, screen.x);
-          maxX = Math.max(maxX, screen.x);
-          minY = Math.min(minY, screen.y);
-          maxY = Math.max(maxY, screen.y);
+        if (useProjectMany) {
+          const n = road.waypoints.length;
+          if (!projSrc || projSrc.length < n * 3) {
+            projSrc = new Float64Array(Math.max(n * 3, 256 * 3));
+            projOut = new Float64Array(Math.max(n * 2, 256 * 2));
+          }
+          for (let i = 0; i < n; i++) {
+            const p = road.waypoints[i];
+            projSrc[i * 3] = p.x;
+            projSrc[i * 3 + 1] = p.y;
+            projSrc[i * 3 + 2] = p.z;
+          }
+          query.projectMany(projSrc.subarray(0, n * 3), projOut);
+          for (let i = 0; i < n; i++) {
+            const sx = projOut[i * 2];
+            const sy = projOut[i * 2 + 1];
+            if (!(sx === sx) || !(sy === sy)) continue;
+            if (sx < minX) minX = sx;
+            if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy;
+            if (sy > maxY) maxY = sy;
+          }
+        } else {
+          for (const point of query ? road.waypoints : []) {
+            const screen = query.project(point);
+            if (!screen) continue;
+            minX = Math.min(minX, screen.x);
+            maxX = Math.max(maxX, screen.x);
+            minY = Math.min(minY, screen.y);
+            maxY = Math.max(maxY, screen.y);
+          }
         }
         road.coverageBand = maxY < canvas.clientHeight / 2 ? 1 : 0;
         if (clamped.coverage && camera) {
@@ -391,10 +434,14 @@ export function createFlow({ state: layerState, services, parts, source }) {
           minY <= canvas.clientHeight + 100
         );
       });
+    const dotCap = effectiveTrafficDotCap(
+      layerState._qualityTier,
+      layerState._volumeCap,
+    );
     const budgets = parts.model.allocateRoadDotBudgets(
       selected,
       altitude,
-      roadDotBudget(altitude),
+      roadDotBudget(altitude, dotCap),
     );
     const admitted = selected.filter((r, i) => budgets[i] > 0);
     if (camera)
@@ -415,6 +462,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
     // as well as the dot count: a one-dot long road can otherwise cost dozens
     // of picks. Nearest roads win, and the fixed coordinate budget gives cold
     // and warm views the same deterministic coverage.
+    const stationCap = tierBudget.stationCap;
     const stations = new Set();
     const bounded = [];
     const upper = clamped.coverage
@@ -434,7 +482,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
           `${road.coords[i][0].toFixed(6)},${road.coords[i][1].toFixed(6)}`,
       );
       const fresh = [...new Set(keys)].filter((key) => !stations.has(key));
-      if (stations.size + fresh.length > 1000) continue;
+      if (stations.size + fresh.length > stationCap) continue;
       for (const key of fresh) stations.add(key);
       bounded.push(road);
     }
@@ -483,6 +531,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
       // start streaming. The one completed-mesh pass must replace those early
       // cache entries even when camera distance stayed in the same band.
       revalidate: refining,
+      maxAttempts: tierBudget.depthPickAttempts,
       onReady: (road) => {
         if (!current()) return;
         ready.push(road);
@@ -530,6 +579,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
       current() &&
       !preview &&
       !label.includes('refined') &&
+      tierBudget.revalidateSurface !== false &&
       frame &&
       (!surface.ready() ||
         prepared.pending.length ||

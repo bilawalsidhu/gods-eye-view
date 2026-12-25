@@ -282,6 +282,8 @@ export function createRendering({ state: layerState, services, parts }) {
     /** Let the ring's draw sets go, as the layer is destroyed. */
     disposeVisual: rangeRing.disposeVisual,
     renderVisual: rangeRing.renderVisual,
+    /** Keep the range ring frame-locked to a moving aircraft in `preRender`. */
+    syncVisualPosition: rangeRing.syncVisualPosition,
     /**
      * Run the range pulses again for `activeMs`, after a camera move. Call it
      * during a frame (lifecycle's preRender): that frame's postRender arms the

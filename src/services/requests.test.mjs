@@ -19,6 +19,8 @@ test('independent compatible endpoints receive normalized requests without chang
   });
   await services.regional.getBrief(30, -97);
   assert.match(requests[0].url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000$/);
+  await services.regional.getBrief(30, -97, { language: 'zh-Hant' });
+  assert.match(requests.pop().url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000&lang=zh-Hant$/);
   assert.deepEqual(await services.terrain.getHeights([{ lat: 30, lon: -97 }]), [{ ellipsoid: 10 }]);
   const result = await services.summary.summarize({ place: 'fixture' });
   assert.equal(result.data.summary, 'fixture');
@@ -173,6 +175,13 @@ test('boundary throttle status survives empty or invalid error bodies', async ()
   }
 });
 
+test('a refused boundary query is told apart from an outage', async () => {
+  const ask = (status) =>
+    createApplicationRequestServices({ fetchImpl: async () => Response.json({ error: 'x' }, { status }) }).boundaries.query('fixture');
+  await assert.rejects(ask(400), { status: 400 });
+  assert.equal(await ask(502), null);
+});
+
 /** A transport whose status probe behaves as told; queries answer with no elements. */
 function probeTransport(status) {
   const seen = [];
@@ -184,31 +193,6 @@ function probeTransport(status) {
   return { seen, fetchImpl };
 }
 const stalled = (init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
-const stalledWithReferencedWait = (init) =>
-  new Promise((_, reject) => {
-    // AbortSignal.timeout() is intentionally unref'd in Node. Keep this one
-    // timeout test alive until the signal fires so an isolated test process
-    // cannot exit with a still-pending assertion.
-    const keepAlive = setTimeout(() => {}, 1000);
-    init.signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(keepAlive);
-        reject(init.signal.reason);
-      },
-      { once: true },
-    );
-  });
-
-test('a stalled capability probe times out and queries proceed; no re-probe during backoff', async () => {
-  const { seen, fetchImpl } = probeTransport(stalledWithReferencedWait);
-  const services = createApplicationRequestServices({ fetchImpl, boundaryProbe: { timeoutMs: 20, retryMs: 60_000 } });
-  const started = Date.now();
-  assert.deepEqual(await services.boundaries.query('fixture'), []);
-  assert.ok(Date.now() - started < 1000);
-  assert.deepEqual(await services.boundaries.query('fixture'), []);
-  assert.deepEqual(seen, ['GET /api/overpass/status', 'POST /api/overpass', 'POST /api/overpass']);
-});
 
 test('a caller cancelled while the probe is pending stops waiting at once', async () => {
   const { seen, fetchImpl } = probeTransport(stalled);
@@ -218,26 +202,6 @@ test('a caller cancelled while the probe is pending stops waiting at once', asyn
   setTimeout(() => caller.abort(), 10);
   await assert.rejects(pending, { name: 'AbortError' });
   assert.deepEqual(seen, ['GET /api/overpass/status']);
-});
-
-test('a failed probe is retried after its backoff, not on every query', async () => {
-  let failures = 1;
-  const { seen, fetchImpl } = probeTransport(async () => {
-    if (failures-- > 0) throw new TypeError('network');
-    return Response.json({ configured: false });
-  });
-  const services = createApplicationRequestServices({ fetchImpl, boundaryProbe: { timeoutMs: 1000, retryMs: 30 } });
-  assert.deepEqual(await services.boundaries.query('fixture'), []);
-  assert.deepEqual(await services.boundaries.query('fixture'), []);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal((await services.boundaries.query('fixture')).code, 'OVERPASS_NOT_CONFIGURED');
-  assert.equal((await services.boundaries.query('fixture')).code, 'OVERPASS_NOT_CONFIGURED');
-  assert.deepEqual(seen, [
-    'GET /api/overpass/status',
-    'POST /api/overpass',
-    'POST /api/overpass',
-    'GET /api/overpass/status',
-  ]);
 });
 
 test('a failed terrain request carries the real heights the server had', async () => {

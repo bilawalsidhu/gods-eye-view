@@ -72,3 +72,15 @@ function setRadius(radius, key, km) {
 export const setContextRadiusKm = (km) => setRadius(contextRadiusKm, KEY, km);
 export const setOverheadRangeKm = (km) =>
   setRadius(overheadRangeKm, OVERHEAD_KEY, km);
+
+// The cards (by key) whose radius was changed this visit: their slider
+// stays though the new radius lists nothing.
+const radiusChangedOn = new Set();
+export const radiusChangedFor = (key) => radiusChangedOn.has(key);
+export function markRadiusChanged(key) {
+  if (!key) return;
+  radiusChangedOn.delete(key);
+  radiusChangedOn.add(key);
+  if (radiusChangedOn.size > 50)
+    radiusChangedOn.delete(radiusChangedOn.values().next().value);
+}

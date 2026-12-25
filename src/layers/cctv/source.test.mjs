@@ -206,6 +206,26 @@ test('frame provenance admits the proxy kinds and leaves missing or unknown head
   }
 });
 
+test('a frame says when the camera took it, or null when the response does not', async () => {
+  const taken = Date.UTC(2026, 11, 24, 6, 30);
+  for (const [header, capturedAt] of [
+    [String(taken), taken],
+    ['yesterday', null],
+    [null, null],
+  ]) {
+    const source = createCctvSource({
+      fetchImpl: async () =>
+        new Response(new Uint8Array([1]), {
+          headers: {
+            'Content-Type': 'image/png',
+            ...(header ? { 'X-CCTV-Frame-Time': header } : {}),
+          },
+        }),
+    });
+    assert.equal((await source.getFrame(camera)).capturedAt, capturedAt);
+  }
+});
+
 test('a level camera asks for pitch 0, and one without a pitch for the -10° default', () => {
   const source = createCctvSource();
   const pitch = (pitchDeg) =>

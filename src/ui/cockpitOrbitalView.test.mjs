@@ -28,7 +28,7 @@ import {
   followedEntity,
 } from '../testSupport/fakeCameraPort.mjs';
 import { followedOf } from '../data/followed.js';
-import { findDraw } from '../render/rendererOf.js';
+import { cameraOf, findDraw } from '../render/rendererOf.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeInput } from '../input/testDoubles.mjs';
 
@@ -901,12 +901,28 @@ function doubleClickNearSatellite(scene, offsetPx) {
   return { stock: handler.stockCalls > before };
 }
 
+function followIss(scene) {
+  cameraOf(scene.viewer).follow({
+    key: `satellites:${ISS.noradId}`,
+    position: () => scene.satellites.getCockpitPosition(),
+    frame: 'enu',
+  });
+}
+
 test('double-clicking the followed satellite enters the orbital view', async (t) => {
   const scene = fixture(t);
   const { store } = scene;
   const miss = doubleClickNearSatellite(scene, 60);
   assert.equal(miss.stock, true, 'a double-click elsewhere goes to Cesium');
   assert.equal(store.orbital, null);
+  doubleClickNearSatellite(scene, 20);
+  await settle();
+  assert.equal(
+    store.orbital,
+    null,
+    'a selected-only satellite stays on the map',
+  );
+  followIss(scene);
   const hit = doubleClickNearSatellite(scene, 20);
   assert.equal(hit.stock, false, 'Cesium never sees it');
   await settle();
@@ -922,6 +938,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   const scene = fixture(t, { orbitAllowed: false });
   const { cockpit, store } = scene;
   // On the track but refused: no entry, and no untracking either.
+  followIss(scene);
   assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
   assert.equal(store.orbital, null);
   cockpit.isOrbitEntryAllowed = () => true;
@@ -931,6 +948,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   doubleClickNearSatellite(scene, 0);
   assert.equal(store.orbital, null);
   releasePointer(lease);
+  followIss(scene);
   doubleClickNearSatellite(scene, 0);
   await settle();
   assert.ok(store.orbital);

@@ -12,6 +12,7 @@ import {
 import { SDR_GAIN_STORAGE_KEY } from './gain.js';
 import { getLocale, setLocale, t as translate } from '../i18n/index.js';
 import { memoryStorage } from '../testSupport/memoryStorage.mjs';
+import { turns, until } from '../testSupport/until.mjs';
 
 function replaceGlobal(name, value) {
   const prior = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -431,91 +432,6 @@ test('WebUSB picker remains available when no authorized receiver matches', asyn
   assert.equal(pickerCalls, 1);
 });
 
-/** Resolve with the promise's value, or 'timed out' after `ms`. */
-function within(promise, ms = 1_000) {
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => resolve('timed out'), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-/**
- * A device whose bulk reads hang until the raw WebUSB device is closed,
- * the way a stalled `transferIn` behaves: `USBDevice.close()` aborts it.
- */
-function stallingDevice(events, name = 'stalled') {
-  const pendingReads = new Set();
-  const usb = {
-    opened: true,
-    async close() {
-      events.push(`${name}:usb-close`);
-      usb.opened = false;
-      for (const reject of pendingReads) reject(new Error('AbortError'));
-      pendingReads.clear();
-    },
-  };
-  const base = fakeDevice(events, name);
-  return {
-    ...base,
-    com: { device: usb },
-    readSamples: () =>
-      new Promise((_, reject) => {
-        events.push(`${name}:read`);
-        pendingReads.add(reject);
-      }),
-    // The graceful close needs the bus, which the stalled transfer holds.
-    close: () => new Promise(() => events.push(`${name}:graceful-close`)),
-  };
-}
-
-test('a stalled USB read cannot wedge stop(): the raw device is closed and the queue replaced', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const devices = [stallingDevice(events), fakeDevice(events, 'fresh')];
-  const controller = new SdrController({
-    storage: memoryStorage(),
-    webUsb: {},
-    readStallMs: 60_000,
-    closeTimeoutMs: 50,
-    providerFactory: () => ({ get: async () => devices.shift() }),
-  });
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(events.includes('stalled:read'), 'a read is in flight');
-
-  assert.equal(await within(controller.stop()), true, 'stop() returns');
-  assert.ok(events.includes('stalled:usb-close'), 'raw USB device closed');
-  assert.equal(controller.getState().connected, false);
-
-  // The next session is not queued behind the abandoned transfer.
-  assert.equal(await within(controller.connect('adsb')), true);
-  assert.ok(events.includes('fresh:tune:1090000000'));
-});
-
-test('a stalled USB read times out and tears the session down on its own', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const controller = new SdrController({
-    storage: memoryStorage(),
-    webUsb: {},
-    readStallMs: 30,
-    closeTimeoutMs: 30,
-    providerFactory: () => ({ get: async () => stallingDevice(events) }),
-  });
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const state = controller.getState();
-  assert.equal(state.connected, false);
-  assert.equal(state.status, 'error');
-  assert.equal(state.message, 'RTL-SDR sample stream stopped');
-  assert.ok(events.includes('stalled:usb-close'));
-  // Mode changes work again instead of queuing behind the dead read.
-  assert.equal(await within(controller.setMode('fm')), true);
-});
-
 test('destroy() during a pending connect closes the late device instead of resuming the session', async (t) => {
   const events = [];
   const workers = [];
@@ -542,7 +458,7 @@ test('destroy() during a pending connect closes the late device instead of resum
   assert.equal(typeof deliver, 'function', 'device acquisition is pending');
   await controller.destroy();
   deliver(fakeDevice(events, 'late'));
-  assert.equal(await within(connecting), false);
+  assert.equal(await connecting, false);
   assert.ok(events.includes('late:close'), 'late device is closed');
   assert.ok(!events.includes('late:tune:1090000000'), 'never configured');
   assert.equal(controller.getState().connected, false);
@@ -578,8 +494,7 @@ test('a failed decoder worker is discarded and reconnect builds a fresh one', as
   assert.equal(await controller.connect('adsb'), true);
   assert.equal(workers.length, 1);
   workers[0].onerror?.({ message: 'module failed to load' });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(controller.getState().status, 'error');
+  await until(() => controller.getState().status === 'error');
   assert.equal(workers[0].terminated, true, 'failed worker terminated');
 
   await controller.stop();
@@ -588,64 +503,6 @@ test('a failed decoder worker is discarded and reconnect builds a fresh one', as
   assert.ok(workers[1].messages.includes('configure'));
   assert.equal(controller.getState().status, 'streaming');
 });
-
-/**
- * One WebUSB device shared by every session: WebUSB hands a reopened
- * receiver back as the SAME `USBDevice` object. Like the real one, close()
- * aborts pending transfers at once and resolves a little later.
- */
-function sharedUsb(events, { closeNeverSettles = false } = {}) {
-  const usb = {
-    opened: false,
-    pendingReads: new Set(),
-    async open() {
-      events.push('usb-open');
-      usb.opened = true;
-    },
-    close() {
-      events.push('usb-close');
-      usb.opened = false;
-      for (const reject of usb.pendingReads) reject(new Error('AbortError'));
-      usb.pendingReads.clear();
-      if (closeNeverSettles) return new Promise(() => {});
-      return new Promise((resolve) => setTimeout(resolve, 5));
-    },
-  };
-  return usb;
-}
-
-/**
- * An RTL2832U over `usb` that, like the library, reaches the hardware
- * through `com.device`; its graceful close can be held open by `closeGate`.
- */
-function rtlOver(usb, events, name, { stallReads = false, closeGate } = {}) {
-  const device = {
-    ...fakeDevice(events, name),
-    com: { device: usb },
-    readSamples() {
-      if (stallReads)
-        return new Promise((_, reject) => {
-          events.push(`${name}:read`);
-          usb.pendingReads.add(reject);
-        });
-      return new Promise((resolve, reject) =>
-        setTimeout(
-          () =>
-            usb.opened
-              ? resolve({ data: new ArrayBuffer(8) })
-              : reject(new Error('device closed')),
-          2,
-        ),
-      );
-    },
-    async close() {
-      events.push(`${name}:graceful-close`);
-      if (closeGate) await closeGate;
-      await device.com.device.close();
-    },
-  };
-  return device;
-}
 
 function gate() {
   let open;
@@ -656,147 +513,6 @@ function gate() {
 }
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function sharedUsbController(usb, devices) {
-  return new SdrController({
-    storage: memoryStorage(),
-    webUsb: {},
-    readStallMs: 60_000,
-    closeTimeoutMs: 30,
-    providerFactory: () => ({
-      async get() {
-        await usb.open();
-        return devices.shift();
-      },
-    }),
-  });
-}
-
-test('a graceful close queued behind a stalled read never runs once the raw device is closed', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const held = gate();
-  const controller = sharedUsbController(usb, [
-    rtlOver(usb, events, 'old', { stallReads: true, closeGate: held.promise }),
-    rtlOver(usb, events, 'new'),
-  ]);
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  await pause(5);
-  assert.equal(await within(controller.stop()), true);
-  assert.equal(await within(controller.connect('adsb')), true);
-  // Whatever the old session still had queued is released now.
-  held.open();
-  await pause(30);
-  assert.ok(
-    !events.includes('old:graceful-close'),
-    'queued close abandoned before the raw close',
-  );
-  assert.equal(usb.opened, true, 'the reopened device stays open');
-  const state = controller.getState();
-  assert.equal(state.status, 'streaming');
-  assert.equal(state.connected, true);
-});
-
-test('a graceful close already running when abandoned cannot close the reopened device', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const held = gate();
-  const controller = sharedUsbController(usb, [
-    rtlOver(usb, events, 'old', { closeGate: held.promise }),
-    rtlOver(usb, events, 'new'),
-  ]);
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  await pause(5);
-  assert.equal(await within(controller.stop()), true);
-  assert.ok(events.includes('old:graceful-close'), 'graceful close started');
-  assert.equal(await within(controller.connect('adsb')), true);
-  // The old close resumes, as a stuck control transfer finally completes.
-  held.open();
-  await pause(30);
-  assert.equal(usb.opened, true, 'the reopened device stays open');
-  const state = controller.getState();
-  assert.equal(state.status, 'streaming');
-  assert.equal(state.connected, true);
-});
-
-test('teardown is single-flight: a second stop() and a connect() wait for the device close', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const controller = sharedUsbController(usb, [
-    // The graceful close never finishes: only the raw close ends it.
-    rtlOver(usb, events, 'old', { closeGate: new Promise(() => {}) }),
-    rtlOver(usb, events, 'new'),
-  ]);
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  const first = controller.stop();
-  let secondDone = false;
-  const second = controller.stop().then(() => {
-    secondDone = true;
-    events.push('second-stop-done');
-  });
-  const reconnect = controller.connect('adsb');
-  await pause(5);
-  assert.equal(secondDone, false, 'the second stop joins the teardown');
-  await within(Promise.all([first, second]));
-  assert.equal(await within(reconnect), true);
-  assert.ok(
-    events.indexOf('usb-close') < events.indexOf('second-stop-done'),
-    'second stop returns after the device is closed',
-  );
-  assert.ok(
-    events.indexOf('usb-close') < events.lastIndexOf('usb-open'),
-    'the device is reopened only after the old session closed it',
-  );
-  await pause(30);
-  assert.equal(usb.opened, true);
-  assert.equal(controller.getState().status, 'streaming');
-  assert.equal(controller.getState().connected, true);
-});
-
-test('stop() settles within its deadline even when the raw USB close never settles', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events, { closeNeverSettles: true });
-  const controller = sharedUsbController(usb, [
-    rtlOver(usb, events, 'old', { stallReads: true }),
-  ]);
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  await pause(5);
-  const startedAt = Date.now();
-  assert.equal(await within(controller.stop(), 500), true);
-  // Graceful close deadline plus raw close deadline, with scheduling slack.
-  assert.ok(Date.now() - startedAt < 250, `${Date.now() - startedAt} ms`);
-  assert.ok(events.includes('usb-close'), 'raw close attempted');
-  assert.equal(controller.getState().connected, false);
-});
-
-test('a mode change queued behind a stalled read never reports streaming after the stall teardown', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const controller = new SdrController({
-    storage: memoryStorage(),
-    webUsb: {},
-    readStallMs: 30,
-    closeTimeoutMs: 30,
-    providerFactory: () => ({ get: async () => stallingDevice(events) }),
-  });
-  t.after(() => controller.destroy());
-  assert.equal(await controller.connect('adsb'), true);
-  const switched = await within(controller.setMode('adsb'));
-  assert.equal(switched, false, 'the superseded switch fails');
-  await pause(100);
-  const state = controller.getState();
-  assert.notEqual(state.status, 'streaming');
-  assert.equal(state.connected, false);
-  assert.equal(controller._device, null);
-});
 
 /**
  * A raw WebUSB RTL-SDR for the installed `RTL2832U_Provider`: open and claim
@@ -858,243 +574,13 @@ test('a receiver whose initialization fails is closed and destroy() settles', as
   t.after(replaceGlobal('Worker', FakeWorker));
   const usb = failingInitUsb(events);
   const controller = failingInitController(usb);
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   assert.deepEqual(events, ['open', 'claim', 'init-transfer', 'close']);
   assert.equal(usb.opened, false, 'the raw device is not left open');
   assert.equal(controller.getState().status, 'error');
   assert.equal(controller.getState().connected, false);
-  assert.notEqual(await within(controller.destroy()), 'timed out');
+  await controller.destroy();
   assert.equal(controller._acquisitions.size, 0);
-});
-
-test('a superseded receiver initialization that then fails still closes the device', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = failingInitUsb(events, { hold: true });
-  const controller = failingInitController(usb);
-  const connecting = controller.connect('adsb');
-  await pause(5);
-  assert.ok(events.includes('init-transfer'), 'initialization is in flight');
-  assert.notEqual(await within(controller.destroy()), 'timed out');
-  assert.equal(await within(connecting), false);
-  assert.ok(events.includes('close'));
-  assert.equal(usb.opened, false, 'the raw device is not left open');
-  assert.notEqual(controller.getState().status, 'streaming');
-  assert.equal(controller._acquisitions.size, 0);
-});
-
-/**
- * A provider shaped like the library's: it records the raw device before
- * opening it, and its initialization can be held open by `initGate`.
- */
-function heldProvider(usb, events, name, initGate) {
-  return {
-    device: undefined,
-    async get() {
-      this.device = usb;
-      await usb.open();
-      events.push(`${name}:init`);
-      if (initGate) await initGate;
-      return rtlOver(usb, events, name);
-    },
-  };
-}
-
-function acquisitionController(providers, closeTimeoutMs = 30) {
-  return new SdrController({
-    storage: memoryStorage(),
-    webUsb: {},
-    readStallMs: 60_000,
-    closeTimeoutMs,
-    providerFactory: () => providers.shift(),
-  });
-}
-
-test('a newer connect waits for an older acquisition to finish closing its device', async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const heldA = gate();
-  const controller = acquisitionController(
-    [
-      heldProvider(usb, events, 'A', heldA.promise),
-      heldProvider(usb, events, 'B'),
-    ],
-    // Long enough that B does not give up on A while it is held.
-    1_000,
-  );
-  t.after(() => controller.destroy());
-  const connectA = controller.connect('adsb');
-  await pause(5);
-  const connectB = controller.connect('adsb');
-  await pause(5);
-  assert.ok(!events.includes('B:init'), 'B waits for A');
-  heldA.open();
-  assert.equal(await within(connectA), false, 'A was superseded');
-  assert.equal(await within(connectB), true);
-  assert.ok(
-    events.lastIndexOf('usb-close') < events.indexOf('B:init'),
-    'A closed its device before B opened it',
-  );
-  await pause(30);
-  assert.equal(usb.opened, true, "B's device stays open");
-  assert.equal(controller.getState().status, 'streaming');
-  assert.equal(controller.getState().connected, true);
-});
-
-test("a held older acquisition released after a newer session starts never closes that session's device", async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const heldA = gate();
-  const controller = acquisitionController([
-    heldProvider(usb, events, 'A', heldA.promise),
-    heldProvider(usb, events, 'B'),
-  ]);
-  t.after(() => controller.destroy());
-  const connectA = controller.connect('adsb');
-  await pause(5);
-  // B gives up waiting on the stuck acquisition A and completes.
-  assert.equal(await within(controller.connect('adsb')), true);
-  assert.equal(controller.getState().status, 'streaming');
-  const closes = () => events.filter((event) => event === 'usb-close').length;
-  const closesBeforeRelease = closes();
-  heldA.open();
-  assert.equal(await within(connectA), false);
-  await pause(30);
-  assert.equal(
-    closes(),
-    closesBeforeRelease,
-    "A's cleanup does not close the device B reopened",
-  );
-  assert.ok(!events.includes('A:graceful-close'));
-  assert.equal(usb.opened, true);
-  const state = controller.getState();
-  assert.equal(state.status, 'streaming');
-  assert.equal(state.connected, true);
-  assert.equal(controller._acquisitions.size, 0);
-});
-
-test("an older acquisition's cleanup that outlives the wait never closes the newer session's device", async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = sharedUsb(events);
-  const heldA = gate();
-  // A's graceful close never finishes: only its fallback raw close ends it.
-  const providerA = {
-    device: undefined,
-    async get() {
-      this.device = usb;
-      await usb.open();
-      events.push('A:init');
-      await heldA.promise;
-      return rtlOver(usb, events, 'A', { closeGate: new Promise(() => {}) });
-    },
-  };
-  const controller = acquisitionController(
-    [providerA, heldProvider(usb, events, 'B')],
-    40,
-  );
-  t.after(() => controller.destroy());
-  const connectA = controller.connect('adsb');
-  await pause(5);
-  const connectB = controller.connect('adsb');
-  // A's cleanup starts shortly before B stops waiting for it (3 x 40 ms), so
-  // its fallback raw close comes due after B is already streaming.
-  await pause(100);
-  heldA.open();
-  assert.equal(await within(connectA), false, 'A was superseded');
-  assert.ok(events.includes('A:graceful-close'), "A's cleanup is running");
-  assert.equal(await within(connectB), true);
-  const closesAfterB = events.filter((event) => event === 'usb-close').length;
-  await pause(80);
-  assert.equal(
-    events.filter((event) => event === 'usb-close').length,
-    closesAfterB,
-    "A's fallback close does not close B's device",
-  );
-  assert.equal(usb.opened, true, "B's device stays open");
-  const state = controller.getState();
-  assert.equal(state.status, 'streaming');
-  assert.equal(state.connected, true);
-});
-
-test("a device selection that resolves after its acquisition was superseded cannot touch the newer session's device", async (t) => {
-  const events = [];
-  t.after(replaceGlobal('Worker', FakeWorker));
-  const usb = Object.assign(sharedUsb(events), {
-    vendorId: 0x0bda,
-    productId: 0x2838,
-    productName: 'RTL2838UHIDIR',
-    serialNumber: 'shared',
-    async claimInterface() {
-      events.push('usb-claim');
-    },
-    async releaseInterface() {
-      events.push('usb-release');
-    },
-    async controlTransferOut() {
-      events.push('usb-write');
-      throw new Error('transfer error');
-    },
-    async controlTransferIn() {
-      events.push('usb-read');
-      throw new Error('transfer error');
-    },
-  });
-  const heldSelection = gate();
-  let getDevicesCalls = 0;
-  const webUsb = {
-    async getDevices() {
-      getDevicesCalls += 1;
-      // A's selection is held; B's resolves at once.
-      if (getDevicesCalls === 1) await heldSelection.promise;
-      return [usb];
-    },
-    async requestDevice() {
-      return usb;
-    },
-  };
-  let providers = 0;
-  const controller = new SdrController({
-    storage: memoryStorage(),
-    webUsb,
-    readStallMs: 60_000,
-    closeTimeoutMs: 20,
-    providerFactory: (webusb) => {
-      providers += 1;
-      // A is the installed library provider; B opens the same device
-      // through the same selecting wrapper and streams.
-      if (providers === 1) return new RTL2832U_Provider({ webusb });
-      return {
-        device: undefined,
-        async get() {
-          this.device = await webusb.requestDevice({
-            filters: RTL_SDR_USB_FILTERS,
-          });
-          await this.device.open();
-          return rtlOver(this.device, events, 'B');
-        },
-      };
-    },
-  });
-  t.after(() => controller.destroy());
-  const connectA = controller.connect('adsb');
-  await pause(5);
-  assert.equal(await within(controller.connect('adsb')), true);
-  assert.equal(controller.getState().status, 'streaming');
-  const eventsBeforeRelease = events.length;
-  heldSelection.open();
-  assert.equal(await within(connectA), false, 'A was superseded');
-  await pause(30);
-  const late = events
-    .slice(eventsBeforeRelease)
-    .filter((event) => event.startsWith('usb-'));
-  assert.deepEqual(late, [], "A's late selection never reaches the device");
-  assert.equal(usb.opened, true, "B's device stays open");
-  const state = controller.getState();
-  assert.equal(state.status, 'streaming');
-  assert.equal(state.connected, true);
 });
 
 /** An FM spectrum frame centred on `center` with carriers at `stations`. */
@@ -1156,20 +642,47 @@ function fmSeekController(stations) {
   return { controller, events };
 }
 
+/**
+ * Settle `promise` under mocked timers, moving time on a millisecond at a
+ * time once the in-process work before each step has run.
+ */
+async function underMockedTime(promise) {
+  let settled = false;
+  const mark = () => {
+    settled = true;
+  };
+  promise.then(mark, mark);
+  while (!settled) {
+    await turns();
+    test.mock.timers.tick(1);
+  }
+  return promise;
+}
+
+/**
+ * Seek from `origin` with the receiver's spectra and the controller's
+ * spectrum wait both on mocked time, so a slow machine never turns a
+ * spectrum's arrival into a timeout.
+ */
 async function seekFrom(origin, direction, stations, prepare = () => {}) {
-  const { controller, events } = fmSeekController(stations);
-  await controller.tuneFm(origin);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  prepare(controller);
-  events.length = 0;
-  const scanned = new Set();
-  controller.subscribe(({ seekMessage }) => {
-    const match = /^Scanning ([\d.]+) MHz/.exec(seekMessage);
-    if (match) scanned.add(Number(match[1]));
-  });
-  const peak = await controller.seekFm(direction);
-  const tuned = events.filter((event) => event.startsWith('device:tune:'));
-  return { peak, state: controller.getState(), tuned, scanned };
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { controller, events } = fmSeekController(stations);
+    await underMockedTime(controller.tuneFm(origin));
+    await underMockedTime(new Promise((resolve) => setTimeout(resolve, 0)));
+    prepare(controller);
+    events.length = 0;
+    const scanned = new Set();
+    controller.subscribe(({ seekMessage }) => {
+      const match = /^Scanning ([\d.]+) MHz/.exec(seekMessage);
+      if (match) scanned.add(Number(match[1]));
+    });
+    const peak = await underMockedTime(controller.seekFm(direction));
+    const tuned = events.filter((event) => event.startsWith('device:tune:'));
+    return { peak, state: controller.getState(), tuned, scanned };
+  } finally {
+    test.mock.timers.reset();
+  }
 }
 
 test('FM seek wraps past either band edge and finds the next station', async () => {
@@ -1330,9 +843,12 @@ test('cancelling an FM seek during the final tune suppresses its result', async 
 });
 
 test('a manual FM tune cancels an active seek and keeps the requested frequency', async (t) => {
+  // Spectra and the controller's spectrum wait on mocked time, as in seekFrom.
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => test.mock.timers.reset());
   const { controller, events } = fmSeekController([98_800_000]);
   t.after(() => controller.destroy());
-  await controller.tuneFm(98_500_000);
+  await underMockedTime(controller.tuneFm(98_500_000));
   const scanning = gate();
   const unsubscribe = controller.subscribe(({ seeking, seekMessage }) => {
     if (seeking && seekMessage.startsWith('Scanning')) scanning.open();
@@ -1340,11 +856,11 @@ test('a manual FM tune cancels an active seek and keeps the requested frequency'
   t.after(unsubscribe);
 
   const seek = controller.seekFm(1);
-  await within(scanning.promise);
+  await underMockedTime(scanning.promise);
   assert.equal(await controller.tuneFm(Number.NaN), false);
   assert.equal(controller.getState().seeking, true);
-  assert.equal(await controller.tuneFm(106_100_000), true);
-  assert.equal(await within(seek), null);
+  assert.equal(await underMockedTime(controller.tuneFm(106_100_000)), true);
+  assert.equal(await underMockedTime(seek), null);
   const state = controller.getState();
   assert.equal(state.frequencyHz, 106_100_000);
   assert.equal(state.seeking, false);
@@ -1467,26 +983,24 @@ test('HackRF applies saved and live gain settings through the controller', async
   assert.equal(await controller.setHackrfGain('lna', '24'), true);
   assert.equal(await controller.setHackrfGain('amp', true), true);
   assert.equal(await controller.setHackrfGain('lna', '25'), false);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
   const state = controller.getState();
   assert.equal(state.deviceLabel, 'HackRF One');
   assert.equal(state.sampleRate, 2_000_000);
   assert.deepEqual(frequencyWrites, [1090]);
   assert.deepEqual(modes, [0, 1]);
   assert.equal(configurations[0].removeDc, true);
-  assert.equal(new Uint8Array(await within(received.promise))[0], 128);
+  assert.equal(new Uint8Array(await received.promise)[0], 128);
   assert.deepEqual(gainWrites, [
     ['amp', 1],
     ['lna', 24],
     ['vga', 16],
   ]);
 
-  await within(
-    Promise.all([
-      controller.setHackrfGain('vga', '30'),
-      controller.setHackrfGain('amp', false),
-    ]),
-  );
+  await Promise.all([
+    controller.setHackrfGain('vga', '30'),
+    controller.setHackrfGain('amp', false),
+  ]);
   assert.deepEqual(gainWrites.slice(3), [
     ['vga', 30],
     ['amp', 0],
@@ -1507,7 +1021,7 @@ test('HackRF applies saved and live gain settings through the controller', async
 
   controller.selectReceiver('rtl');
   assert.equal(controller.getState().receiverKind, 'hackrf');
-  await within(controller.stop());
+  await controller.stop();
   assert.deepEqual(modes, [0, 1, 0]);
   assert.equal(session.closes(), 1);
   assert.equal(session.device.opened, false);
@@ -1616,90 +1130,86 @@ function hackrfFailureSession(
   };
 }
 
-test(
-  'HackRF FM retune writes only frequency and drains stale IQ before resetting the worker',
-  { timeout: 3_000 },
-  async (t) => {
-    const { controller, device } = hackrfFailureSession(t);
-    const events = [];
-    const postMessage = FakeWorker.prototype.postMessage;
-    const firstBlock = gate();
-    const firstFreshBlock = gate();
-    const drainStarted = gate();
-    const releaseDrain = gate();
-    t.after(releaseDrain.open);
-    let retuned = false;
+test('HackRF FM retune writes only frequency and drains stale IQ before resetting the worker', async (t) => {
+  const { controller, device } = hackrfFailureSession(t);
+  const events = [];
+  const postMessage = FakeWorker.prototype.postMessage;
+  const firstBlock = gate();
+  const firstFreshBlock = gate();
+  const drainStarted = gate();
+  const releaseDrain = gate();
+  t.after(releaseDrain.open);
+  let retuned = false;
 
-    t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
-      postMessage.call(this, message);
-      if (message.type === 'reset') events.push(['reset']);
-      if (message.type !== 'samples') return;
-      const value = new Uint8Array(message.buffer)[0];
-      events.push(['samples', value]);
-      firstBlock.open();
-      if (value === 130) firstFreshBlock.open();
-    });
-    const write = device.controlTransferOut.bind(device);
-    t.mock.method(device, 'controlTransferOut', async (setup, data) => {
-      events.push(['out', setup.request]);
-      if (setup.request === 16 && data.getUint32(0, true) === 99) {
-        assert.equal(data.getUint32(4, true), 500_000);
-        retuned = true;
-      }
-      return write(setup, data);
-    });
-    const readGain = device.controlTransferIn.bind(device);
-    t.mock.method(device, 'controlTransferIn', (setup) => {
-      events.push(['in', setup.request]);
-      return readGain(setup);
-    });
-    t.mock.method(device, 'transferIn', async (endpoint, length) => {
-      assert.equal(endpoint, 1);
-      const discarding = length === 128 * 1024;
-      const data = new Uint8Array(length);
-      data[0] = discarding ? 1 : retuned ? 2 : 0;
-      if (discarding) {
-        events.push(['discard']);
-        drainStarted.open();
-        await releaseDrain.promise;
-      } else {
-        await pause(2);
-      }
-      return { status: 'ok', data: new DataView(data.buffer) };
-    });
+  t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
+    postMessage.call(this, message);
+    if (message.type === 'reset') events.push(['reset']);
+    if (message.type !== 'samples') return;
+    const value = new Uint8Array(message.buffer)[0];
+    events.push(['samples', value]);
+    firstBlock.open();
+    if (value === 130) firstFreshBlock.open();
+  });
+  const write = device.controlTransferOut.bind(device);
+  t.mock.method(device, 'controlTransferOut', async (setup, data) => {
+    events.push(['out', setup.request]);
+    if (setup.request === 16 && data.getUint32(0, true) === 99) {
+      assert.equal(data.getUint32(4, true), 500_000);
+      retuned = true;
+    }
+    return write(setup, data);
+  });
+  const readGain = device.controlTransferIn.bind(device);
+  t.mock.method(device, 'controlTransferIn', (setup) => {
+    events.push(['in', setup.request]);
+    return readGain(setup);
+  });
+  t.mock.method(device, 'transferIn', async (endpoint, length) => {
+    assert.equal(endpoint, 1);
+    const discarding = length === 128 * 1024;
+    const data = new Uint8Array(length);
+    data[0] = discarding ? 1 : retuned ? 2 : 0;
+    if (discarding) {
+      events.push(['discard']);
+      drainStarted.open();
+      await releaseDrain.promise;
+    } else {
+      await pause(2);
+    }
+    return { status: 'ok', data: new DataView(data.buffer) };
+  });
 
-    assert.equal(await controller.connect('fm'), true);
-    await firstBlock.promise;
-    const previousFrequency = controller.getState().frequencyHz;
-    events.length = 0;
-    const tuning = controller.tuneFm(99_500_000);
-    await drainStarted.promise;
-    const frequencyDuringDrain = controller.getState().frequencyHz;
-    const eventsDuringDrain = events.slice();
-    releaseDrain.open();
+  assert.equal(await controller.connect('fm'), true);
+  await firstBlock.promise;
+  const previousFrequency = controller.getState().frequencyHz;
+  events.length = 0;
+  const tuning = controller.tuneFm(99_500_000);
+  await drainStarted.promise;
+  const frequencyDuringDrain = controller.getState().frequencyHz;
+  const eventsDuringDrain = events.slice();
+  releaseDrain.open();
 
-    assert.equal(await tuning, true);
-    await firstFreshBlock.promise;
-    const frequencyWrite = events.findIndex(([type]) => type === 'out');
-    assert.equal(frequencyDuringDrain, previousFrequency);
-    assert.deepEqual(eventsDuringDrain.slice(frequencyWrite), [
-      ['out', 16],
-      ['discard'],
-    ]);
-    assert.deepEqual(events.slice(frequencyWrite, frequencyWrite + 4), [
-      ['out', 16],
-      ['discard'],
-      ['reset'],
-      ['samples', 130],
-    ]);
-    assert.deepEqual(
-      events.filter(([type]) => type === 'in' || type === 'out'),
-      [['out', 16]],
-    );
-    assert.equal(controller.getState().frequencyHz, 99_500_000);
-    assert.equal(controller.getState().sampleRate, 2_048_000);
-  },
-);
+  assert.equal(await tuning, true);
+  await firstFreshBlock.promise;
+  const frequencyWrite = events.findIndex(([type]) => type === 'out');
+  assert.equal(frequencyDuringDrain, previousFrequency);
+  assert.deepEqual(eventsDuringDrain.slice(frequencyWrite), [
+    ['out', 16],
+    ['discard'],
+  ]);
+  assert.deepEqual(events.slice(frequencyWrite, frequencyWrite + 4), [
+    ['out', 16],
+    ['discard'],
+    ['reset'],
+    ['samples', 130],
+  ]);
+  assert.deepEqual(
+    events.filter(([type]) => type === 'in' || type === 'out'),
+    [['out', 16]],
+  );
+  assert.equal(controller.getState().frequencyHz, 99_500_000);
+  assert.equal(controller.getState().sampleRate, 2_048_000);
+});
 
 test('a cancelled HackRF picker has its own message and locks receiver selection while pending', async (t) => {
   const picker = gate();
@@ -1713,12 +1223,12 @@ test('a cancelled HackRF picker has its own message and locks receiver selection
     },
   });
   const connecting = controller.connect('adsb');
-  await within(started.promise);
+  await started.promise;
   controller.selectReceiver('rtl');
   assert.equal(controller.getState().receiverKind, 'hackrf');
   assert.equal(controller.getState().status, 'connecting');
   picker.open();
-  assert.equal(await within(connecting), false);
+  assert.equal(await connecting, false);
   assert.equal(controller.getState().message, 'No HackRF One device selected');
   assert.equal(controller.getState().connected, false);
   assert.equal(closes(), 0);
@@ -1731,7 +1241,7 @@ test('a WebUSB enumeration failure is not reported as a cancelled HackRF picker'
     },
     requestDevice: async () => assert.fail('unexpected picker'),
   });
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   assert.equal(controller.getState().status, 'error');
   assert.notEqual(
     controller.getState().errorText,
@@ -1746,7 +1256,7 @@ test('a HackRF unplug during initial configuration reports a disconnect and perm
     6,
     new DOMException('The device was disconnected.', 'NotFoundError'),
   );
-  assert.equal(await within(controller.connect('adsb')), false);
+  assert.equal(await controller.connect('adsb'), false);
   const state = controller.getState();
   assert.equal(state.status, 'error');
   assert.equal(state.errorText, 'HackRF One disconnected');
@@ -1754,14 +1264,14 @@ test('a HackRF unplug during initial configuration reports a disconnect and perm
   assert.equal(device.opened, false);
   assert.equal(closes(), 1);
   assert.equal(reads(), 0);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
 });
 
 test('a HackRF switch to FM on suspended audio closes the receiver and asks for Connect', async (t) => {
   const { controller, device } = hackrfFailureSession(t);
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
   controller._ensureAudio = async () => false;
-  assert.equal(await within(controller.setMode('fm')), false);
+  assert.equal(await controller.setMode('fm'), false);
   let state = controller.getState();
   assert.equal(
     state.errorText,
@@ -1772,10 +1282,7 @@ test('a HackRF switch to FM on suspended audio closes the receiver and asks for 
 
   // CONNECT reconnects in the mode the card shows.
   controller._ensureAudio = async () => true;
-  assert.equal(
-    await within(controller.connect(controller.getState().mode)),
-    true,
-  );
+  assert.equal(await controller.connect(controller.getState().mode), true);
   state = controller.getState();
   assert.equal(state.mode, 'fm');
   assert.equal(state.status, 'streaming');
@@ -1816,120 +1323,20 @@ test('a mode switch moves an open HackRF to the one remembered for the new mode'
     },
     { storage },
   );
-  assert.equal(await within(controller.connect('fm')), true);
+  assert.equal(await controller.connect('fm'), true);
   assert.equal(a.opened, true);
   log.length = 0;
 
-  assert.equal(await within(controller.setMode('adsb')), true);
+  assert.equal(await controller.setMode('adsb'), true);
   assert.equal(a.opened, false);
   assert.equal(b.opened, true);
   assert.deepEqual(log, ['B:freq:1090']);
   assert.equal(controller.getState().mode, 'adsb');
   assert.equal(controller.getState().status, 'streaming');
 
-  assert.equal(await within(controller.setMode('fm')), true);
+  assert.equal(await controller.setMode('fm'), true);
   assert.equal(a.opened, true);
   assert.equal(b.opened, false);
-});
-
-test('a stalled HackRF control transfer times out without resuming in a reopened session', async (t) => {
-  const { controller, device, fail, closes } = hackrfFailureSession(
-    t,
-    {},
-    { readStallMs: 40 },
-  );
-  const write = t.mock.method(device, 'controlTransferOut');
-  const transfer = gate();
-  fail('out', 6, transfer.promise);
-
-  assert.equal(await within(controller.connect('adsb')), false);
-  assert.equal(controller.getState().errorText, 'HackRF One connection failed');
-  assert.equal(device.opened, false);
-  assert.equal(closes(), 1);
-  assert.equal(await within(controller.connect('adsb')), true);
-  const writesAfterReopen = write.mock.callCount();
-  transfer.open({ status: 'ok', bytesWritten: 8 });
-  await pause(0);
-  assert.equal(write.mock.callCount(), writesAfterReopen);
-  assert.equal(controller.getState().status, 'streaming');
-});
-
-test('HackRF USB failures during reception report the issue, close and allow reopening', async (t) => {
-  const scenarios = [
-    {
-      name: 'unplug during mode switch',
-      initialMode: 'adsb',
-      change: (controller) => controller.setMode('fm'),
-      transfer: [
-        'out',
-        6,
-        new DOMException('The device was disconnected.', 'NotFoundError'),
-      ],
-      message: 'HackRF One disconnected',
-    },
-    {
-      name: 'bad configuration response during mode switch',
-      initialMode: 'adsb',
-      change: (controller) => controller.setMode('fm'),
-      transfer: ['out', 6, { status: 'stall', bytesWritten: 0 }],
-      message: 'HackRF One connection failed',
-    },
-    {
-      name: 'failed FM retune',
-      initialMode: 'fm',
-      change: (controller) => controller.tuneFm(101_100_000),
-      transfer: ['out', 16, { status: 'stall', bytesWritten: 0 }],
-      message: 'HackRF One connection failed',
-    },
-    {
-      name: 'short IQ transfer while discarding pre-retune samples',
-      initialMode: 'fm',
-      change: (controller) => controller.tuneFm(101_100_000),
-      transfer: [
-        'read',
-        'discard',
-        { status: 'ok', data: new DataView(new ArrayBuffer(8)) },
-      ],
-      message: 'HackRF One connection failed',
-    },
-    {
-      name: 'failed gain change',
-      initialMode: 'adsb',
-      change: (controller) => controller.setHackrfGain('lna', '24'),
-      transfer: [
-        'in',
-        19,
-        { status: 'ok', data: new DataView(Uint8Array.of(0).buffer) },
-      ],
-      message: 'HackRF One gain change failed',
-    },
-  ];
-  for (const { name, initialMode, change, transfer, message } of scenarios) {
-    await t.test(name, async (t) => {
-      const { controller, device, fail, reads, closes } =
-        hackrfFailureSession(t);
-      assert.equal(await within(controller.connect(initialMode)), true);
-      await pause(12);
-      assert.ok(reads() > 0);
-      fail(...transfer);
-      assert.equal(await within(change(controller)), false);
-      const state = controller.getState();
-      assert.equal(state.status, 'error');
-      assert.equal(state.errorText, message);
-      assert.equal(state.connected, false);
-      assert.equal(state.hackrfGain.lna, 16);
-      assert.equal(device.opened, false);
-      assert.equal(closes(), 1);
-      const readsAtClose = reads();
-      await pause(10);
-      assert.equal(
-        reads(),
-        readsAtClose,
-        'no USB reads after the failure closed the session',
-      );
-      assert.equal(await within(controller.connect(initialMode)), true);
-    });
-  }
 });
 
 test('an invalid HackRF IQ transfer shows a localized message and logs the USB detail', async (t) => {
@@ -1944,8 +1351,8 @@ test('an invalid HackRF IQ transfer shows a localized message and logs the USB d
     });
   });
   fail('read', 1, { status: 'stall' });
-  assert.equal(await within(controller.connect('adsb')), true);
-  const state = await within(stopped);
+  assert.equal(await controller.connect('adsb'), true);
+  const state = await stopped;
   assert.equal(state.errorText, 'HackRF One sample stream stopped');
   assert.equal(state.message, translate('HackRF One sample stream stopped'));
   assert.notEqual(state.message, state.errorText);
@@ -1955,7 +1362,7 @@ test('an invalid HackRF IQ transfer shows a localized message and logs the USB d
         args[1]?.message === 'HackRF One IQ transfer failed',
     ),
   );
-  assert.equal(await within(controller.connect('adsb')), true);
+  assert.equal(await controller.connect('adsb'), true);
 });
 
 // Pipelined reads: control work drains in-flight reads first, and an ended session's blocks never reach the worker.

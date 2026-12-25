@@ -7,7 +7,7 @@ import {
   isAirportCode,
   namesAirport,
 } from '../data/airports.js';
-import { layerRecordsNear, recordTitle } from '../data/entityContext.js';
+import { layerRecordsNear, siteNames } from '../data/entityContext.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { BASES_LAYER, baseIdentity, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -91,8 +91,10 @@ export async function placeForSearch(
     } catch {
       bases = [];
     }
-    const base = bases.find(
-      ({ record }) => foldName(recordTitle(record)) === siteName,
+    const base = bases.find(({ record }) =>
+      [record.name, ...siteNames(record)].some(
+        (name) => name && foldName(name) === siteName,
+      ),
     );
     if (base) return { identity: baseIdentity(base.record), fly: false };
   }
@@ -207,7 +209,11 @@ export function installPlacePick({
     if (detail.isCurrent?.() === false) return;
     if (store.selectionGeneration() !== selectionAtPick) return;
     if (found.identity.place?.airport) creditAirports?.();
-    store.select(found.identity, { fly: found.fly, follow: false });
+    store.select(found.identity, {
+      fly: found.fly,
+      follow: false,
+      explicit: found.identity.layerId === BASES_LAYER,
+    });
   };
   target?.addEventListener?.(PLACE_PICK_EVENT, onPick);
   return () => {

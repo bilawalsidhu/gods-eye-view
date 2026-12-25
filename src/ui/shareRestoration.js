@@ -1,3 +1,8 @@
+import {
+  applySpotlight,
+  clearSpotlight,
+  getSpotlightState,
+} from '../data/spotlight.js';
 import { LayerStateCoordinator } from '../data/layerStateCoordinator.js';
 import { stampInitialShareGesture } from '../navigationPolicy.js';
 import { canPresentDeferredStatusNotice } from '../loadingFeedback.js';
@@ -167,10 +172,14 @@ export class ShareRestoration {
     feedback,
     updateFeedback,
     applyFollowOffset = null,
+    syncTrackedCard = null,
     startLayers = [],
+    keepClearedStartLayers = () => false,
   }) {
     // The layers a bare address starts with; a link names its own.
     this._startLayers = startLayers;
+    // () => boolean: whether start layers the user switched off stay off.
+    this._keepClearedStartLayers = keepClearedStartLayers;
     Object.assign(this, {
       viewer,
       navigation,
@@ -182,11 +191,16 @@ export class ShareRestoration {
       // (entity, offset) => disposer: frame a followed entity from a shared
       // follow offset (shareFollow.js).
       applyFollowOffset,
+      // (result) => void: passively adopt the restored entity into entityCardStore
+      // without forcing collapsed Context open so 3D sensor cones hydrate on cold links.
+      syncTrackedCard,
     });
     this._lifetime = new UiLifetime();
     this._disposed = false;
     this._shareTrackingAcquiringKey = null;
     this._shareTrackingNoticeGeneration = 0;
+    // The last notice this owner handed to the banner; a new link withdraws it.
+    this._presentedNotice = null;
     this._initialShareState = null;
     this._initialShareNavigationGeneration = null;
     this._initialShareRestoreTimeout = null;
@@ -216,6 +230,17 @@ export class ShareRestoration {
     if (savedState) {
       this._hasShareState = true;
       applySharedWorldTime(savedState);
+      if (savedState.layerStateInvalid) {
+        // The parser rejected the whole `l=` payload, so its layer selection
+        // is skipped: say so.
+        const noticeGeneration = ++this._shareTrackingNoticeGeneration;
+        void this.initialRestorePromise.then(() =>
+          this._presentAfterStartupCover(
+            { message: t('Shared layer selection could not be restored') },
+            noticeGeneration,
+          ),
+        );
+      }
       // Reserve camera authority now; the delayed mesh-friendly flight may
       // run only if no newer user, voice, or tracking navigation has won.
       this._initialShareNavigationGeneration =
@@ -285,6 +310,33 @@ export class ShareRestoration {
     );
   }
 
+  // Install the filter before any layer can start drawing. The coordinator
+  // still owns source availability, permission checks and layer activation.
+  _prepareSpotlight(state, { clearMissing = true } = {}) {
+    if (!state?.spotlight) {
+      if (clearMissing && state?.shareView) clearSpotlight();
+      return true;
+    }
+    if (
+      !state.spotlight.layers.every((id) => this._dataManager?.layers.has(id))
+    )
+      return false;
+    this._restoredSpotlightRevision = applySpotlight(state.spotlight).revision;
+    return true;
+  }
+
+  _reportRejectedSpotlight() {
+    this._presentAfterStartupCover(
+      {
+        message: [
+          t("This share link can't be opened"),
+          t('Data source unavailable'),
+        ].join(' · '),
+      },
+      ++this._shareTrackingNoticeGeneration,
+    );
+  }
+
   /**
    * Apply one incoming share: camera, visual, map and panels, then layers and
    * any shared Follow. Only the newest share may finish: a superseded run
@@ -299,11 +351,42 @@ export class ShareRestoration {
     const current = () =>
       !this._disposed && generation === this._shareRestoreGeneration;
     try {
+      let layers;
+      if (state.spotlight) {
+        layers = await layersPromise;
+        if (!current()) return;
+        const available =
+          this._spotlightPrepared &&
+          state.spotlight.layers.every((id) =>
+            layers?.some(
+              (row) =>
+                row.layerId === id &&
+                row.targetEnabled &&
+                row.succeeded &&
+                row.settledEnabled,
+            ),
+          );
+        if (!available) {
+          // Another requested layer may have succeeded. Its filter must remain
+          // in force even though the share as a whole could not be restored.
+          if (
+            this._spotlightPrepared &&
+            this._dataManager &&
+            getSpotlightState().revision === this._restoredSpotlightRevision &&
+            state.spotlight.layers.every(
+              (id) => !this._dataManager.isEnabled(id),
+            )
+          )
+            clearSpotlight();
+          this._reportRejectedSpotlight();
+          throw new Error('Spotlight layer unavailable');
+        }
+      }
       const share = await this.shareLinkManager.applyState(state, {
         applyCamera,
         navigationToken,
       });
-      const layers = await (layersPromise || Promise.resolve([]));
+      layers ??= await (layersPromise || Promise.resolve([]));
       if (!current()) return;
       const tracking =
         share.camera === 'applied'
@@ -350,11 +433,28 @@ export class ShareRestoration {
   _restoreNavigatedShare(state) {
     if (this._disposed || !state) return;
     this._shareRestoreGeneration += 1;
+    // Notices of the replaced link leave: those still waiting for the start-up
+    // cover, and one already handed to the banner, queued or showing.
+    this._shareTrackingNoticeGeneration += 1;
+    if (
+      this._presentedNotice &&
+      this.feedback?._globalStatusNotice === this._presentedNotice
+    ) {
+      this.feedback._globalStatusNotice = null;
+      this.updateFeedback();
+    }
+    this._presentedNotice = null;
     const settle = (result) => {
       this._navigatedShareRestoreActive = false;
       window.dispatchEvent(
         new CustomEvent('gev:share-navigation-restore-settled', {
-          detail: result,
+          detail: {
+            ...result,
+            layerOrigin: state.layerOrigin ?? null,
+            ...(typeof state.dormantShare === 'boolean'
+              ? { dormantShare: state.dormantShare }
+              : {}),
+          },
         }),
       );
     };
@@ -398,12 +498,15 @@ export class ShareRestoration {
       this.navigation._reassertNavigationHandoff(navigationToken, {
         trackingOrigin: 'programmatic',
       });
-    const layersPromise = this._layerStateCoordinator
-      ? this._layerStateCoordinator.applyShareLayerState({
-          shareLayerState: state.layerState || null,
-          shareCreatedAtMs: state.sharedAtMs ?? null,
-        })
-      : null;
+    this._spotlightPrepared = this._prepareSpotlight(state);
+    const layersPromise =
+      this._spotlightPrepared && this._layerStateCoordinator
+        ? this._layerStateCoordinator.applyShareLayerState({
+            shareLayerState: state.layerState || null,
+            shareCreatedAtMs: state.sharedAtMs ?? null,
+            ...(state.layerOrigin ? { origin: state.layerOrigin } : {}),
+          })
+        : null;
     return this._runShareRestore(state, {
       applyCamera,
       navigationToken,
@@ -422,18 +525,33 @@ export class ShareRestoration {
         this.shareLinkManager,
         {
           onDurableStateChange: (state) => this.syncModels3d(state),
+          keepClearedStartLayers: this._keepClearedStartLayers,
           onTrackingRestoreStatus: (result) =>
             this._handleShareTrackingRestoreStatus(result),
         },
       );
+      this._spotlightPrepared = this._prepareSpotlight(
+        this._initialShareState,
+        {
+          // A recreated renderer in the same page inherits its active filter.
+          // A fresh document already starts with an empty Spotlight.
+          clearMissing: false,
+        },
+      );
       this._layerStateRestorePromise = this._layerStateCoordinator.start({
-        shareLayerState: this._initialShareState?.layerState || null,
+        shareLayerState: this._spotlightPrepared
+          ? this._initialShareState?.layerState || null
+          : null,
         shareCreatedAtMs: this._initialShareState?.sharedAtMs ?? null,
         // A link restores what it carries; a bare address is a clean start
         // with the default layers. Saved layer choices never come back on
-        // their own, so clearing the address always resets the view.
+        // their own, so clearing the address always resets the view. With
+        // Smart Layers off, the start layers the user cleared stay off.
         allowLocalState: false,
         startLayerIds: this._initialShareState ? [] : this._startLayers,
+        ...(this._initialShareState?.layerOrigin
+          ? { origin: this._initialShareState.layerOrigin }
+          : {}),
       });
       if (this._initialShareSelectionSuperseded) {
         this._layerStateCoordinator.cancelPendingShareTracking(
@@ -591,6 +709,7 @@ export class ShareRestoration {
     }
     if (result.classification === 'followed') {
       this._applySharedFollowOffset(result);
+      this.syncTrackedCard?.(result);
       return;
     }
     if (result.classification === 'cancelled') return;
@@ -618,20 +737,23 @@ export class ShareRestoration {
   }
 
   /**
-   * Show a status notice once the start-up cover is gone, unless a newer
-   * notice (generation) has taken its place. A notice with a detail line is
-   * a last-known one: the sentence over the entity's id.
+   * Show a status notice once the start-up cover is gone, unless
+   * `_shareTrackingNoticeGeneration` has moved on (a newer notice or link, or
+   * teardown). A notice with a detail line is a last-known one: the sentence
+   * over the entity's id.
    * @param {{message: string, detail?: string}} notice
    * @param {number} noticeGeneration
    */
   _presentAfterStartupCover(notice, noticeGeneration) {
-    const show = () =>
-      notice.detail
-        ? this.showStatus(notice.message, {
-            state: 'last-known',
-            detail: notice.detail,
-          })
-        : this.showStatus(notice.message);
+    const show = () => {
+      if (notice.detail)
+        this.showStatus(notice.message, {
+          state: 'last-known',
+          detail: notice.detail,
+        });
+      else this.showStatus(notice.message);
+      this._presentedNotice = this.feedback?._globalStatusNotice ?? null;
+    };
     const showAfterStartupCover = () => {
       this._lifetime.frame(() => {
         if (
@@ -652,17 +774,12 @@ export class ShareRestoration {
         }
         let fallbackTimer = null;
         let removeStartupListener = () => {};
+        // Recheck after the fade or 1 s: the opening can keep the cover up
+        // longer.
         const showOnce = () => {
           removeStartupListener();
           if (fallbackTimer) this._lifetime.cancelTimeout(fallbackTimer);
-          if (
-            canPresentDeferredStatusNotice(
-              noticeGeneration,
-              this._shareTrackingNoticeGeneration,
-              this._disposed,
-            )
-          )
-            show();
+          showAfterStartupCover();
         };
         removeStartupListener = this._lifetime.listen(
           startupCover,

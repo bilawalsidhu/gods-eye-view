@@ -16,7 +16,12 @@ test('detection owns and releases the Cockpit lifecycle listener', async () => {
   assert.match(source, /removeEventListener\(\s*'gev:cockpit-mode-changed',\s*_cockpitModeListener,?\s*\)/);
   assert.match(
     source,
-    /fade \* entry\.alpha \* bracketPresentationOpacity/,
+    /_bracketPresentationAlpha = fade \* bracketPresentationOpacity/,
+    'Cockpit opacity must feed the bracket presentation alpha',
+  );
+  assert.match(
+    source,
+    /entry\.alpha \* _bracketPresentationAlpha/,
     'Cockpit opacity must multiply bracket strokes only',
   );
   assert.doesNotMatch(

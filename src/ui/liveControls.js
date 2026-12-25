@@ -4,6 +4,10 @@ import {
   youtubeWatchUrl,
 } from '../data/liveStreams.js';
 import { createYouTubeLivePlayer } from '../data/youtubeLivePlayer.js';
+import {
+  externalMediaAllowed,
+  onExternalMediaChange,
+} from '../privacy/externalMedia.js';
 import { useLiveStore } from './stores/live.js';
 import { applicationPinia } from './vueRuntime.js';
 
@@ -34,7 +38,10 @@ const LIVE_SUBJECT_REFRESH_MS = 2000;
  * the section's outside the Cockpit and the page's inside it, and goes when
  * that view is hidden (the section collapsed, Context closed, the Cockpit
  * page left: `hideLive`), when the Cockpit is entered or left, and when the
- * selection moves to an object without that stream or clears.
+ * selection moves to an object without that stream or clears. Where the
+ * host asks first (src/privacy/externalMedia.js), Play while YouTube is not
+ * allowed shows the permission notice (`consent`) instead, and the player is
+ * built once the viewer allows it.
  */
 export class LiveControls {
   /**
@@ -65,7 +72,10 @@ export class LiveControls {
     /** The streams on offer for it, and the chosen one's id. */
     this.offered = [];
     this.currentId = null;
-    /** The player, the element and stream it was built for, and its state. */
+    /**
+     * The player, the element and stream Play was pressed for (also while it
+     * waits for permission), and its state.
+     */
     this.player = null;
     this.playerHost = null;
     this.playerStreamId = null;
@@ -103,6 +113,19 @@ export class LiveControls {
       retryLive: () => this.play({ restart: true }),
       hideLive: (where) => this.hide(where),
     });
+    // A Play waiting for permission starts once YouTube is allowed. Once it is
+    // refused no YouTube player stays, whatever it shows; one loading or
+    // playing gives way to the notice.
+    this.offExternalMedia = onExternalMediaChange(() => {
+      const allowed = externalMediaAllowed('youtube');
+      const { state } = this.playback;
+      if (state === 'consent') {
+        if (allowed) this.play();
+      } else if (!allowed && this.player) {
+        this.stop();
+        if (state === 'loading' || state === 'playing') this.play();
+      }
+    });
     store.publish(null);
   }
 
@@ -120,7 +143,7 @@ export class LiveControls {
       id: detail.id,
       label: String(detail.label ?? detail.id),
     };
-    if (this.player) {
+    if (this.playerStreamId !== null) {
       const offered = liveStreamsFor(this._subjectKeys(), this.streams);
       if (offered.some((stream) => stream.id === this.playerStreamId))
         this.currentId = this.playerStreamId;
@@ -181,7 +204,9 @@ export class LiveControls {
   hide(where) {
     const id =
       where === 'cockpit' ? COCKPIT_LIVE_PLAYER_HOST_ID : LIVE_PLAYER_HOST_ID;
-    if (!this.player || this.playerHost?.id !== id) return false;
+    if (this.playerHost?.id !== id) return false;
+    // A notice out of sight is withdrawn too: an allow later plays nothing
+    // unseen.
     return this.stop();
   }
 
@@ -239,7 +264,7 @@ export class LiveControls {
     this.offered = offered;
     if (!offered.some((stream) => stream.id === this.currentId)) {
       // The chosen stream went with the selection: nothing plays on.
-      if (this.player) this.stop();
+      if (this.playerStreamId !== null) this.stop();
       this.currentId = offered[0]?.id ?? null;
     }
     this._publish();
@@ -299,7 +324,7 @@ export class LiveControls {
       (Math.max(index, 0) + (direction < 0 ? -1 : 1) + this.offered.length) %
       this.offered.length;
     this.currentId = this.offered[next].id;
-    const wasPlaying = this.player !== null;
+    const wasPlaying = this.playerStreamId !== null;
     this.stop();
     if (wasPlaying) this.play();
     else this._publish();
@@ -329,6 +354,14 @@ export class LiveControls {
     )
       return true;
     this.stop();
+    if (!externalMediaAllowed('youtube')) {
+      // Nothing from YouTube loads until the viewer allows it.
+      this.playback = { state: 'consent', reason: null };
+      this.playerHost = host;
+      this.playerStreamId = stream.id;
+      this._publish();
+      return false;
+    }
     this.playback = { state: 'loading', reason: null };
     this.playerHost = host;
     this.playerStreamId = stream.id;
@@ -367,6 +400,7 @@ export class LiveControls {
     this.stop();
     this.destroyed = true;
     this._disarm();
+    this.offExternalMedia();
     this.listeners.abort();
     this.store.detach(this.owner);
     this.store.publish(null);

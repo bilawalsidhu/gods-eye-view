@@ -322,8 +322,8 @@ test('selected rows use the shared selected treatment without duplicating photo 
     15,
     'selected names use the shared selected title metrics',
   );
-  assert.equal(measured.padX, 12);
-  assert.equal(measured.padY, 8);
+  assert.equal(measured.padX, 8);
+  assert.equal(measured.padY, 6);
 });
 
 test('selected labels normalize one bounded common-name line and stay absent when unnamed', () => {

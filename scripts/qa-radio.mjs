@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
+import { trafficFixtureResponse } from './traffic-fixtures.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -123,6 +124,13 @@ async function restoreRadioPanels(page, prior) {
 // A separate pointer assertion below exercises the rendered chips themselves.
 async function setRadioFilter(page, category) {
   await page.evaluate((value) => window.__qaRadioUi.act('setRadioFilter', value), category);
+}
+
+// Context repaints on a frame after the layer state it shows. Give the DOM
+// condition a few seconds, then report what it reads either way.
+async function domSettles(page, predicate, arg) {
+  await page.waitForFunction(predicate, { timeout: 3000 }, arg).catch(() => {});
+  return page.evaluate(predicate, arg);
 }
 
 // Native pick buffers and clustered overlay entries settle on rendered frames,
@@ -266,6 +274,16 @@ async function main() {
         return;
       }
 
+      // Keyless terrain answers bursts with HTTP 429, which the app retries.
+      // Radio is not about elevation: serve the flat terrain fixture instead.
+      if (url.hostname === 'terrain.reearth.land') {
+        Promise.resolve().then(() => request.respond(trafficFixtureResponse(request))).catch((error) => {
+          consoleErrors.push(`Terrain fixture: ${error.message}`);
+          request.abort().catch(() => {});
+        });
+        return;
+      }
+
     // These scenarios exercise Context lifecycle and keyboard ownership, not
     // live orbit accuracy. Reuse the tracking suite's fixed element sets so
     // CelesTrak outages cannot invalidate an otherwise clean UI run.
@@ -359,6 +377,15 @@ async function main() {
         });
         return;
       }
+      // Worldwide counts stay local so these checks never warm provider caches.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/layer-counts') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
       request.continue();
     });
     const consoleErrors = [];
@@ -445,7 +472,9 @@ async function main() {
         tunerLabel: document.getElementById('radio-tuner-band-label').textContent,
       };
     });
-    check('enabling Radio leaves Context and its tuner disclosure closed', !initial.panelExpanded && !initial.contextExpanded);
+    // Radio has no panel of its own: a user enable opens Context on its
+    // station list, with the tuner disclosure still folded.
+    check('enabling Radio opens Context and leaves its tuner disclosure closed', !initial.panelExpanded && initial.contextExpanded);
     check('750-station catalog renders within the browser budget', initial.state.stationCount === 750 && enableElapsedMs < 5000, `${enableElapsedMs}ms`);
     check('enable does not autoplay', initial.plays === 0 && initial.state.audioState === 'stopped');
     check(
@@ -468,9 +497,7 @@ async function main() {
       initial.tunerVisible && initial.tunerCount === 750 && initial.tunerLabel === 'DIRECTORY BAND',
       JSON.stringify({ visible: initial.tunerVisible, count: initial.tunerCount, label: initial.tunerLabel }),
     );
-    // Exercise the real late-manager publication path before helper setup:
-    // Radio is on, then the user opens Context without changing its tab/card.
-    await page.click('[data-rail-item="global-context-panel"]');
+    // The station list comes from the enable alone, before any helper setup.
     await page.waitForSelector(RADIO_STATION_ROWS, { visible: true });
     const enabledListRows = await page.$$eval(RADIO_STATION_ROWS, (rows) => rows.map((row) => row.textContent.trim()));
     check('turning Radio on publishes one filter strip and five of the 750 stations in Context without helper state',
@@ -701,6 +728,11 @@ async function main() {
     await page.waitForFunction(() => (
       window.__godsEyeView.dataManager.getLayerLifecycleState('radio')?.lifecycleState === 'enabling'
     ));
+    // The Data Layers row repaints on a frame after the manager's state; a
+    // row that never shows ENABLING still reaches the check below.
+    await page.waitForFunction((power) => (
+      document.querySelector(power)?.textContent.trim() === 'ENABLING'
+    ), { timeout: 3000 }, RADIO_POWER).catch(() => {});
     const enablingPresentation = await page.evaluate(() => ({
       manager: window.__godsEyeView.dataManager.getLayerLifecycleState('radio'),
       presentationActive: window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().presentationActive,
@@ -1458,6 +1490,62 @@ async function main() {
       )),
       JSON.stringify(parameterizedDisplayScroll),
     );
+    const firstPlayPrecondition = await page.evaluate(() => (
+      window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().selected?.id || null
+    ));
+    check('first Play scenario starts without a leaked Radio selection', firstPlayPrecondition === null,
+      `selected=${firstPlayPrecondition}`);
+    await setRadioFilter(page, 'all');
+    await page.evaluate(() => {
+      const camera = window.__godsEyeView.viewer.camera;
+      window.__qaFirstPlayCallsBefore = window.__qaRadioPlayCalls.length;
+      window.__qaFirstPlayFlyToCalls = [];
+      window.__qaFirstPlayOriginalFlyTo = camera.flyTo;
+      camera.flyTo = (options) => window.__qaFirstPlayFlyToCalls.push(options);
+    });
+    const firstPlayPanels = await revealRadioControls(page, 'radio-play-btn');
+    await page.focus('#radio-play-btn');
+    await page.click('#radio-play-btn');
+    await page.waitForFunction(() => {
+      const state = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
+      return state.audioState === 'playing' || state.audioState === 'error';
+    });
+    const firstPlay = await page.evaluate(() => {
+      const module = window.__godsEyeView.dataManager.layers.get('radio').module;
+      const state = module.getUIState();
+      const camera = window.__godsEyeView.viewer.camera;
+      const result = {
+        state,
+        calls: window.__qaRadioPlayCalls.slice(window.__qaFirstPlayCallsBefore),
+        flyToCalls: window.__qaFirstPlayFlyToCalls.length,
+      };
+      camera.flyTo = window.__qaFirstPlayOriginalFlyTo;
+      delete window.__qaFirstPlayOriginalFlyTo;
+      delete window.__qaFirstPlayCallsBefore;
+      delete window.__qaFirstPlayFlyToCalls;
+      return result;
+    });
+    await restoreRadioPanels(page, firstPlayPanels);
+    const postMicroDragPlayback = await page.evaluate(async () => {
+      const mod = window.__godsEyeView.dataManager.layers.get('radio').module;
+      let state = mod.getUIState();
+      if (state.audioState !== 'playing') {
+        await mod.play({ origin: 'user' });
+        state = mod.getUIState();
+      }
+      return { audioState: state.audioState, selectedId: state.selected?.id || null };
+    });
+    check('micro-drag release leaves the selected station playable',
+      postMicroDragPlayback.audioState === 'playing', JSON.stringify(postMicroDragPlayback));
+    await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('radio').module.stopPlayback());
+    check(
+      'first Play selects a viewport-ranked station from All and starts its stream',
+      Boolean(firstPlay.state.selected?.id) && firstPlay.state.filter === 'all'
+        && firstPlay.state.audioState === 'playing' && firstPlay.calls.length >= 1,
+      JSON.stringify({ selected: firstPlay.state.selected?.id, calls: firstPlay.calls }),
+    );
+    check('first Play never moves the camera', firstPlay.flyToCalls === 0, `${firstPlay.flyToCalls} flyTo calls`);
+
     const cockpitCompactControls = await page.evaluate(async () => {
       const hud = document.getElementById('cockpit-hud');
       const signal = document.getElementById('cockpit-signal-stream');
@@ -1528,6 +1616,7 @@ async function main() {
         })),
         storage: Object.fromEntries(Object.entries(localStorage)),
         utilityLayout: useCockpitStore().utilityLayout,
+        presence: useCockpitStore().presence,
       };
       let result = {};
       try {
@@ -1597,7 +1686,7 @@ async function main() {
           signalTop: signal.getBoundingClientRect().top,
           creditsTop: creditsRect ? creditsRect.top : null,
           passableTop: passableTops.length ? Math.min(...passableTops) : null,
-          minTop: Math.max(206, window.innerHeight * 0.22),
+          minTop: Math.max(238, window.innerHeight * 0.24),
           layoutMode: document.getElementById('left-panel-stack').dataset.layoutMode,
         });
       };
@@ -1721,6 +1810,9 @@ async function main() {
       display.click();
       await waitForLayout();
 
+      // The controller republishes its own presence, so mark it active there.
+      manager.cockpitView.presence.active = true;
+      manager.cockpitView.publishPresenceView();
       manager.cockpitView.syncSignalLayout();
       radio.click();
       await waitForLayout();
@@ -1734,14 +1826,55 @@ async function main() {
       radio.click();
       await waitForLayout();
 
-      const radioNavigationAvailable = [
-        document.getElementById('cockpit-radio-prev-btn'),
-        document.getElementById('cockpit-radio-next-btn'),
-      ].every((button) => button?.isConnected && !button.disabled);
-      // Station tags and the tuner stay in Context.
-      const detailsExcluded = !document.querySelector(
-        '#cockpit-radio-panel .city-filter__strip, #cockpit-radio-panel #radio-tuner',
+      const radioDirectory = document.querySelector('#cockpit-radio-panel [data-list-card="cockpit-radio-directory"]');
+      // Next and Previous in the cockpit mini player change the station and
+      // return to it, and the camera stays where the Cockpit holds it.
+      const stationRows = [...(radioDirectory?.querySelectorAll('[data-list-key]') ?? [])];
+      const miniName = () => document.querySelector('#cockpit-radio-mini .radio-mini__name')?.textContent.trim() ?? null;
+      const miniStep = (icon) => document.querySelector(`#cockpit-radio-mini [data-chip-icon="${icon}"]`);
+      const cameraAt = () => window.__godsEyeView.viewer.camera.positionWC.clone();
+      if (stationRows.length >= 2 && !miniName()) {
+        stationRows[0].click();
+        await waitForLayout();
+      }
+      const stepCameraBefore = cameraAt();
+      const stepStart = miniName();
+      miniStep('skip_next')?.click();
+      await waitForLayout();
+      const stepNext = miniName();
+      const stepCameraNext = cameraAt();
+      miniStep('skip_previous')?.click();
+      await waitForLayout();
+      const stepBack = miniName();
+      const stepCameraAfter = cameraAt();
+      const radioNavigationSteps = { rows: stationRows.length, stepStart, stepNext, stepBack };
+      const still = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.01;
+      const radioNavigationAvailable = stationRows.length >= 2
+        && Boolean(stepStart)
+        && Boolean(stepNext) && stepNext !== stepStart
+        && stepBack === stepStart
+        && still(stepCameraBefore, stepCameraNext) && still(stepCameraNext, stepCameraAfter);
+      const sharedRadioControlsPortaled = Boolean(
+        radioDirectory?.querySelector('.city-filter__strip')
+        && radioDirectory.querySelector('#radio-panel'),
       );
+      const radioPanel = document.getElementById('cockpit-radio-panel');
+      const radioWindow = radioPanel.closest('.cockpit-utility-control');
+      const filterStrip = radioDirectory?.querySelector('.city-filter__strip');
+      const filterToggle = radioDirectory?.querySelector('.city-filter__toggle');
+      const radioFits = () => radioWindow.scrollWidth <= radioWindow.clientWidth + 1
+        && radioDirectory.getBoundingClientRect().width <= radioPanel.clientWidth;
+      const collapsedFiltersFit = Boolean(filterToggle
+        && filterToggle.getAttribute('aria-expanded') === 'false'
+        && filterStrip.scrollWidth > filterStrip.clientWidth
+        && filterToggle.getBoundingClientRect().right <= radioDirectory.getBoundingClientRect().right
+        && radioFits());
+      filterToggle?.click();
+      await waitForLayout();
+      const expandedFiltersFit = Boolean(filterToggle?.getAttribute('aria-expanded') === 'true'
+        && filterStrip.scrollWidth <= filterStrip.clientWidth + 1
+        && radioFits());
+      filterToggle?.click();
       const scenesHidden = getComputedStyle(scene).display === 'none';
       radio.click();
 
@@ -1779,7 +1912,10 @@ async function main() {
         radioOpened,
         mutuallyExclusive,
         radioNavigationAvailable,
-        detailsExcluded,
+        radioNavigationSteps,
+        sharedRadioControlsPortaled,
+        collapsedFiltersFit,
+        expandedFiltersFit,
         scenesHidden,
         mapProviderUtilityStable,
         hudInteractionsExact: layoutSteps.map((step) => step.hud).join('>')
@@ -1833,6 +1969,9 @@ async function main() {
         manager.setPanelCollapsed('global-context-panel', prior.contextCollapsed);
         if (display.getAttribute('aria-expanded') !== String(prior.displayExpanded)) display.click();
         if (radio.getAttribute('aria-expanded') !== String(prior.radioExpanded)) radio.click();
+        manager.cockpitView.presence.active = prior.presence.active;
+        useCockpitStore().publishPresence(prior.presence);
+        await waitForLayout();
         hud.hidden = prior.hudHidden;
         signal.hidden = prior.signalHidden;
         manager.cockpitView.publishUtilityLayout(prior.utilityLayout);
@@ -1877,13 +2016,13 @@ async function main() {
       return result;
     });
     check(
-      'Cockpit portals the standard focused Display groups and keeps compact-only Radio',
+      'Cockpit portals the standard focused Display groups and reuses the Radio station directory and tuner',
       cockpitCompactControls.displayOpened
         && cockpitCompactControls.sharedDisplayControlsPortaled
         && cockpitCompactControls.radioOpened
         && cockpitCompactControls.mutuallyExclusive
         && cockpitCompactControls.radioNavigationAvailable
-        && cockpitCompactControls.detailsExcluded
+        && cockpitCompactControls.sharedRadioControlsPortaled
         && cockpitCompactControls.scenesHidden
         && cockpitCompactControls.mapProviderUtilityStable
         && cockpitCompactControls.hudInteractionsExact
@@ -1893,6 +2032,14 @@ async function main() {
         && cockpitCompactControls.models3dLayersSynchronized
         && cockpitCompactControls.restoredExactly,
       JSON.stringify(cockpitCompactControls),
+    );
+    check(
+      'Cockpit Radio clips collapsed tags and wraps expanded tags inside the card',
+      cockpitCompactControls.collapsedFiltersFit && cockpitCompactControls.expandedFiltersFit,
+      JSON.stringify({
+        collapsed: cockpitCompactControls.collapsedFiltersFit,
+        expanded: cockpitCompactControls.expandedFiltersFit,
+      }),
     );
     check(
       'an expanded Cockpit left panel stops above CONTACT and still toggles layers',
@@ -1906,59 +2053,6 @@ async function main() {
       JSON.stringify(cockpitCompactControls.cockpitPanelInteraction),
     );
     await page.screenshot({ path: path.join(SHOTS_DIR, 'compact.png') });
-
-    const firstPlayPrecondition = await page.evaluate(() => (
-      window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().selected?.id || null
-    ));
-    check('first Play scenario starts without a leaked Radio selection', firstPlayPrecondition === null,
-      `selected=${firstPlayPrecondition}`);
-    await setRadioFilter(page, 'all');
-    await page.evaluate(() => {
-      const camera = window.__godsEyeView.viewer.camera;
-      window.__qaFirstPlayFlyToCalls = [];
-      window.__qaFirstPlayOriginalFlyTo = camera.flyTo;
-      camera.flyTo = (options) => window.__qaFirstPlayFlyToCalls.push(options);
-    });
-    const firstPlayPanels = await revealRadioControls(page, 'radio-play-btn');
-    await page.focus('#radio-play-btn');
-    await page.click('#radio-play-btn');
-    await page.waitForFunction(() => {
-      const state = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
-      return state.audioState === 'playing' || state.audioState === 'error';
-    });
-    await restoreRadioPanels(page, firstPlayPanels);
-    const postMicroDragPlayback = await page.evaluate(async () => {
-      const mod = window.__godsEyeView.dataManager.layers.get('radio').module;
-      let state = mod.getUIState();
-      if (state.audioState !== 'playing') {
-        await mod.play({ origin: 'user' });
-        state = mod.getUIState();
-      }
-      return { audioState: state.audioState, selectedId: state.selected?.id || null };
-    });
-    check('micro-drag release leaves the selected station playable',
-      postMicroDragPlayback.audioState === 'playing', JSON.stringify(postMicroDragPlayback));
-    const firstPlay = await page.evaluate(() => {
-      const module = window.__godsEyeView.dataManager.layers.get('radio').module;
-      const state = module.getUIState();
-      const camera = window.__godsEyeView.viewer.camera;
-      const result = {
-        state,
-        calls: [...window.__qaRadioPlayCalls],
-        flyToCalls: window.__qaFirstPlayFlyToCalls.length,
-      };
-      camera.flyTo = window.__qaFirstPlayOriginalFlyTo;
-      delete window.__qaFirstPlayOriginalFlyTo;
-      module.stopPlayback();
-      return result;
-    });
-    check(
-      'first Play selects a viewport-ranked station from All and starts its stream',
-      Boolean(firstPlay.state.selected?.id) && firstPlay.state.filter === 'all'
-        && firstPlay.state.audioState === 'playing' && firstPlay.calls.length >= 1,
-      JSON.stringify({ selected: firstPlay.state.selected?.id, calls: firstPlay.calls }),
-    );
-    check('first Play never moves the camera', firstPlay.flyToCalls === 0, `${firstPlay.flyToCalls} flyTo calls`);
 
     await setRadioFilter(page, 'news');
     await page.evaluate(() => {
@@ -3725,7 +3819,8 @@ async function main() {
 
     const stagedGlobeNavigation = await page.evaluate(async () => {
       const { cameraOf } = await import('/src/render/rendererOf.js');
-      const { toDestination } = await import('/src/render/cesium/camera.js');
+      // Radio flies to points, so a contract position is the whole destination.
+      const { toCartesian: toDestination } = await import('/src/render/cesium/common.js');
       const { entityFollowTarget, followedOf, stopFollowing } = await import('/src/data/followed.js');
       const gev = window.__godsEyeView;
       const viewer = gev.viewer;
@@ -4047,13 +4142,13 @@ async function main() {
     await page.click('[data-chip-id="radio-source-local"]');
     await page.waitForFunction(() => window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().source === 'local');
     check('Data Layers source switch shows the local receiver without internet stations',
-      await page.evaluate((strip) => Boolean(document.querySelector('#global-context-panel .local-receiver'))
+      await domSettles(page, (strip) => Boolean(document.querySelector('#global-context-panel .local-receiver'))
         && !document.querySelector(strip)
         && document.querySelector('[data-chip-id="radio-source-local"]')?.getAttribute('aria-checked') === 'true', RADIO_FILTER_STRIP));
     await page.click('[data-chip-id="radio-source-internet"]');
     await page.waitForFunction(() => window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().source === 'internet');
     check('returning to internet stations restores Context without autoplay',
-      await page.evaluate((strip) => Boolean(document.querySelector(strip))
+      await domSettles(page, (strip) => Boolean(document.querySelector(strip))
         && !document.querySelector('#global-context-panel .local-receiver')
         && window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().audioState === 'stopped', RADIO_FILTER_STRIP));
 

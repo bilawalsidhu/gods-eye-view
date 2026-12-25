@@ -606,9 +606,7 @@ test('an async layer pushes its own row refresh, and a busy chip refuses clicks'
 });
 
 test('a layer that surrenders its row controls hides the block entirely', async (t) => {
-  // Space Missions borrows the satellite layer with showPoints:false; the row
-  // must not advertise a legend for an empty sky or offer a chip whose write
-  // the dependency owner will silently revert.
+  // With showPoints:false the row must not advertise a legend for an empty sky.
   const container = panelHost(t);
   const mgr = new DataLayerManager({});
   let surrendered = false;
@@ -912,7 +910,9 @@ test('row info and legends reconcile in place while chips retain focus and order
     await manager.setEnabled('wind', true);
     await frame();
     const block = container.querySelector('.data-toggle-controls');
-    const chip = block.children[0];
+    // The chips sit in one unnamed run (display: contents) before the legend.
+    const run = block.children[0];
+    const chip = run.children[0];
     const info = block.children[2];
     assert.equal(info.className, 'data-toggle-controls-info');
     assert.equal(info.textContent, 'Forecast');
@@ -938,19 +938,22 @@ test('row info and legends reconcile in place while chips retain focus and order
     controls.infoTitle = '';
     controls.chips.push({ id: 'two', label: 'Two' });
     manager._layerPanel._refreshTogglePanel();
-    assert.deepEqual(
-      [...block.children].map((node) =>
+    const classes = (nodes) =>
+      [...nodes].map((node) =>
         [...node.classList].filter((name) => !name.startsWith('ui-')).join(' '),
-      ),
-      [
-        'data-toggle-chip chip-idle',
-        'data-toggle-chip chip-idle',
-        'data-toggle-legend-item',
-        'data-toggle-controls-info',
-      ],
-    );
-    assertSameNode(block.children[0], chip);
-    assertSameNode(block.children[3], info);
+      );
+    assert.deepEqual(classes(block.children), [
+      'data-toggle-chip-run',
+      'data-toggle-legend-item',
+      'data-toggle-controls-info',
+    ]);
+    assert.deepEqual(classes(run.children), [
+      'data-toggle-chip chip-idle',
+      'data-toggle-chip chip-idle',
+    ]);
+    assertSameNode(block.children[0], run);
+    assertSameNode(run.children[0], chip);
+    assertSameNode(block.children[2], info);
     assert.equal(info.textContent, controls.info);
     assert.equal(info.title, '');
     assert.equal(info.children.length, 0, 'info remains plain text');

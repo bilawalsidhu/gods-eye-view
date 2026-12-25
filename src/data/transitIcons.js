@@ -55,8 +55,30 @@ const C = VIEW / 2; // 48 — glyph centre
  * sits at rotation 0, so a pointed glyph would claim it is heading north; these
  * outlines are the same footprint, symmetric end to end, and claim nothing.
  */
+/**
+ * Upright front-view bus glyph for buses with no known course: compact rounded
+ * bus body with symmetric mirror ears (vertical row-width symmetry preserved so
+ * an unrotated billboard never implies a compass heading), panoramic dark
+ * windshield, destination header strip, twin headlights, center grille, and
+ * subtle twin tire silhouettes. Reads unmistakably as a transit bus at 16–20 px
+ * instead of a flat rounded rectangle.
+ */
+const NEUTRAL_BUS_BODY = `
+    <path d="M-17,-34 L17,-34 C22.5,-34 26,-30.5 26,-25 L26,-11 L29.5,-11 C31,-11 32,-9.8 32,-8 L32,8 C32,9.8 31,11 29.5,11 L26,11 L26,25 C26,30.5 22.5,34 17,34 L-17,34 C-22.5,34 -26,30.5 -26,25 L-26,11 L-29.5,11 C-31,11 -32,9.8 -32,8 L-32,-8 C-32,-9.8 -31,-11 -29.5,-11 L-26,-11 L-26,-25 C-26,-30.5 -22.5,-34 -17,-34 Z"
+          fill="white" stroke="rgba(0,0,0,0.34)" stroke-width="1.5" stroke-linejoin="round"/>
+    <rect x="-14" y="-28" width="28" height="5.5" rx="2.5" fill="#08121a" fill-opacity="0.78"/>
+    <rect x="-20.5" y="-18" width="41" height="24" rx="4" fill="#08121a" fill-opacity="0.9"/>
+    <circle cx="-14" cy="19" r="4.6" fill="#08121a" fill-opacity="0.88"/>
+    <circle cx="14" cy="19" r="4.6" fill="#08121a" fill-opacity="0.88"/>
+    <rect x="-5.5" y="17" width="11" height="4" rx="2" fill="#08121a" fill-opacity="0.55"/>
+    <rect x="-22" y="33" width="10.5" height="6.5" rx="2.5" fill="#05080C" fill-opacity="0.95"/>
+    <rect x="11.5" y="33" width="10.5" height="6.5" rx="2.5" fill="#05080C" fill-opacity="0.95"/>`;
+
 const HEADING_BODIES = TRANSIT_HEADING_BODIES;
-const NEUTRAL_BODIES = TRANSIT_NEUTRAL_BODIES;
+const NEUTRAL_BODIES = Object.freeze({
+  ...TRANSIT_NEUTRAL_BODIES,
+  bus: NEUTRAL_BUS_BODY,
+});
 
 /** The modes this module can draw. */
 export const TRANSIT_ICON_KINDS = Object.freeze(Object.keys(HEADING_BODIES));
@@ -117,6 +139,48 @@ export function transitIconCacheSize() {
   return _iconCache.size;
 }
 
+const _pipCache = new Map();
+
+/**
+ * The hollow halo a vehicle placed from its timetable wears: an open ring
+ * round the glyph, white (so the mode tint colours it) on a dark edge, inside
+ * the 96-unit box so the billboard keeps its size. Drawn under the body, so
+ * a long glyph's ends sit over it.
+ */
+export const TIMETABLE_RING =
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="rgba(4,12,20,0.6)" stroke-width="8"/>' +
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="white" stroke-width="4.5"/>';
+
+/**
+ * Compact circular corridor pip used above silhouette range (`imageLod` far
+ * image). White fill with a restrained dark edge so mode-colour tinting works
+ * identically to `transitIcon` and reads crisply at 5–7 px without jagged
+ * rectangular silhouettes.
+ *
+ * @param {string} [style='normal'] Active visual preset id.
+ * @returns {string} `data:image/svg+xml;base64,...`
+ */
+export function transitPipIcon(style = 'normal') {
+  const profile = transitStyleProfile(style);
+  let uri = _pipCache.get(profile);
+  if (!uri) {
+    const stroke =
+      profile === 'mono'
+        ? 'stroke="#05080C" stroke-opacity="0.95" stroke-width="10"'
+        : profile === 'crt'
+          ? 'stroke="#05080C" stroke-opacity="0.72" stroke-width="8"'
+          : 'stroke="rgba(4,12,20,0.68)" stroke-width="7"';
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${FLEET_RASTER_PX}" height="${FLEET_RASTER_PX}" viewBox="0 0 ${VIEW} ${VIEW}">` +
+      `<circle cx="${C}" cy="${C}" r="36" fill="white" ${stroke}/>` +
+      `<circle cx="${C}" cy="${C}" r="20" fill="white" fill-opacity="0.92"/>` +
+      `</svg>`;
+    uri = 'data:image/svg+xml;base64,' + _b64(svg);
+    _pipCache.set(profile, uri);
+  }
+  return uri;
+}
+
 /**
  * Data URI for one mode's silhouette, lazily built and cached per kind, size,
  * halo and whether the vehicle has a known course.
@@ -130,9 +194,11 @@ export function transitIconCacheSize() {
  * @param {string} kind One of TRANSIT_ICON_KINDS; anything else draws `unknown`.
  * @param {number} [px] Raster size.
  * @param {{haloScreenPx?: number, screenPx?: number, style?: string,
- *   heading?: boolean}} [options] `heading: false` draws the symmetric outline
- *   for a vehicle whose course is unknown (its billboard is not rotated, so a
- *   front would point north for no reason).
+ *   heading?: boolean, timetable?: boolean}} [options] `heading: false` draws
+ *   the symmetric outline for a vehicle whose course is unknown (its
+ *   billboard is not rotated, so a front would point north for no reason).
+ *   `timetable: true` rings the glyph with a hollow halo, for a vehicle placed
+ *   from its timetable rather than reported ({@link TIMETABLE_RING}).
  * @returns {string} `data:image/svg+xml;base64,...`
  */
 export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
@@ -153,8 +219,9 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
   const displayPx = FLEET_SCREEN_PX * presetSpriteScale(style, selected);
   const frame = haloFrame(presetSpriteOutlinePx(style, selected), displayPx);
   const heading = options.heading !== false;
+  const timetable = options.timetable === true;
   const bodies = heading ? HEADING_BODIES : NEUTRAL_BODIES;
-  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}`;
+  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}${timetable ? ':t' : ''}`;
   let uri = _iconCache.get(key);
   if (!uri) {
     const size = VIEW + 2 * frame.pad;
@@ -166,17 +233,11 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
         : bodies[k];
     const halo =
       frame.units > 0
-        ? profile === 'mono'
-          ? `<path d="${silhouette}" fill="none" stroke="#05080C" stroke-opacity="1" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`
-          : body.replace(
-              /<path d="([^"]+)"\s+fill="white" [^/]*\/>/,
-              (_m, d) =>
-                `<path d="${d}" fill="none" stroke="#05080C" stroke-opacity="0.95" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`,
-            )
+        ? `<path d="${silhouette}" fill="none" stroke="#05080C" stroke-opacity="${profile === 'mono' ? '1' : '0.95'}" stroke-width="${frame.units.toFixed(2)}" stroke-linejoin="round"/>`
         : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(px * frame.ratio)}" height="${Math.round(px * frame.ratio)}" viewBox="${-frame.pad} ${-frame.pad} ${size} ${size}">` +
-      `<g transform="translate(${C},${C})">${halo}${body}</g></svg>`;
+      `<g transform="translate(${C},${C})">${timetable ? TIMETABLE_RING : ''}${halo}${body}</g></svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _iconCache.set(key, uri);
   }

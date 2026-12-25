@@ -3,7 +3,8 @@ import { requestWithDeadline } from '../sources/requestDeadline.js';
 const pageVisible = () => globalThis.document?.visibilityState !== 'hidden';
 const SETTLE_MS = 400;
 const READ_TIMEOUT_MS = 15_000;
-export const WEATHER_RETRY_MS = 60_000;
+const CARD_WEATHER_FRESH_MS = 5 * 60_000;
+const WEATHER_RETRY_MS = 60_000;
 const REFRESH_MS = 11 * 60_000;
 // The point-weather request sends coordinates to five decimal places.
 export function weatherPoint(center) {
@@ -21,7 +22,7 @@ function weatherAtRequestedPoint(brief, point) {
 }
 
 // Hosts may share weather across a cell, but its zone belongs to the observed point.
-export async function readPointWeather(read, point, signal) {
+async function readPointWeather(read, point, signal) {
   const brief = await requestWithDeadline(read, {
     signal,
     timeoutMs: READ_TIMEOUT_MS,
@@ -42,6 +43,59 @@ export async function readPointWeather(read, point, signal) {
     zone,
     freshnessAt: reading ? freshnessOf(reading, brief) : null,
   };
+}
+
+const pointMemos = new WeakMap();
+const MISS = Object.freeze({ reading: null, zone: null, freshnessAt: null });
+/**
+ * Point weather shared by a card and the assistant: one read per point in
+ * flight, its reading kept CARD_WEATHER_FRESH_MS, no new read for
+ * WEATHER_RETRY_MS after a miss. Each reader passes its own signal; the read
+ * is cancelled only once every reader has left (a hidden card, a withheld
+ * position), and readPointWeather's deadline bounds it.
+ */
+export function sharedPointWeather(owner, point, read, signal) {
+  if (signal?.aborted) return Promise.resolve(MISS);
+  let memo = pointMemos.get(owner);
+  if (!memo) pointMemos.set(owner, (memo = new Map()));
+  const now = Date.now();
+  const known = memo.get(point);
+  if (known?.inFlight) return join(known, signal);
+  if (known?.result && now - known.readAt < CARD_WEATHER_FRESH_MS)
+    return Promise.resolve(known.result);
+  if (known?.retryAt > now) return Promise.resolve(MISS);
+  const controller = new AbortController();
+  const entry = { users: 0, settled: false };
+  entry.leave = () => {
+    if (--entry.users > 0 || entry.settled) return;
+    controller.abort();
+    if (memo.get(point) === entry) memo.delete(point);
+  };
+  entry.inFlight = readPointWeather(read, point, controller.signal).then(
+    (result) => {
+      entry.settled = true;
+      if (!controller.signal.aborted) {
+        const at = Date.now();
+        memo.set(
+          point,
+          result.reading
+            ? { result, readAt: at }
+            : { retryAt: at + WEATHER_RETRY_MS },
+        );
+      }
+      return result;
+    },
+  );
+  memo.delete(point);
+  memo.set(point, entry);
+  while (memo.size > 8) memo.delete(memo.keys().next().value);
+  return join(entry, signal);
+}
+
+function join(entry, signal) {
+  entry.users++;
+  signal?.addEventListener('abort', entry.leave, { once: true });
+  return entry.inFlight;
 }
 
 function freshnessOf(reading, brief) {
@@ -69,6 +123,7 @@ export function createViewWeather({
   let state = {
     reading: null,
     failed: false,
+    retryAt: null,
     zone: null,
     freshnessAt: null,
     pending: false,
@@ -90,6 +145,7 @@ export function createViewWeather({
     active = null;
     if (request.timer !== null) cancelTimeout(request.timer);
     request.controller.abort();
+    request.resolve?.(false);
   }
 
   function matches(input, target) {
@@ -142,10 +198,12 @@ export function createViewWeather({
     setState({
       reading,
       failed: reading === null,
+      retryAt: reading ? null : deadline,
       zone,
       freshnessAt,
       pending: false,
     });
+    request.resolve?.(reading !== null);
   }
 
   function schedule(input) {
@@ -181,6 +239,7 @@ export function createViewWeather({
       setState({
         reading: null,
         failed: false,
+        retryAt: null,
         zone: null,
         freshnessAt: null,
         pending: false,
@@ -201,11 +260,24 @@ export function createViewWeather({
     schedule(input);
   }
 
+  // Pulse an eligible retry and return false when none runs, or a promise
+  // resolving once the active retry settles (bounded by readPointWeather's
+  // deadline).
+  function retry() {
+    pulse();
+    if (!active) return false;
+    const request = active;
+    request.completion ??= new Promise((resolve) => {
+      request.resolve = resolve;
+    });
+    return request.completion;
+  }
+
   function stop() {
     if (stopped) return;
     stopped = true;
     retire();
   }
 
-  return { update, pulse, stop };
+  return { update, pulse, retry, stop };
 }

@@ -5,7 +5,12 @@ import * as Cesium from 'cesium';
 import { VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
-import { ROTOR_STILL_FRAME, rotorFrame } from '../../data/rotorFrames.js';
+import { ROTOR_STILL_FRAME } from '../../data/aircraftIcons.js';
+import { HELICOPTER_VIEW } from '../../data/aircraftViews.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+
+/** A helicopter's rotor frame while its rotor turns. */
+const rotorFrame = (id, nowMs) => spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
 import {
   createLocalAdsbLayer,
   localAdsbCardModel,
@@ -368,7 +373,11 @@ test('on a renderer that draws view sheets, local aircraft draw their view along
   assert.deepEqual(draw.viewSheets, [
     [
       AIRCRAFT_VIEWS.id,
-      { ...AIRCRAFT_VIEWS.sheet, image: '/gev/sprites/aircraft-views.webp' },
+      {
+        ...AIRCRAFT_VIEWS.sheet,
+        image: '/gev/sprites/aircraft-views.webp',
+        halfImage: '/gev/sprites/aircraft-views-half.webp',
+      },
     ],
   ]);
   receiver.set({
@@ -658,57 +667,45 @@ test('the trail head runs from the last fix to the marker every frame, dimmed be
   assert.equal(heads().length, 0, 'the head leaves with the selection');
 });
 
-test('adsbdb type, operator and route reach the card for the selected aircraft only', async (t) => {
+test('the markers move on update frames only, while the map draws every frame', async (t) => {
   const receiver = fakeReceiver({ mode: 'adsb', connected: true });
   const clock = { now: 100_000 };
-  const queries = [];
-  const { layer, calls } = await enabledLayer(receiver, clock, null, {
+  const listeners = new Map();
+  const frame = {
+    on(event, callback) {
+      listeners.set(event, callback);
+      return () => listeners.delete(event);
+    },
+  };
+  const viewer = { scene: {} };
+  const camera = fakeCameraPort({
+    pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 } },
+  });
+  const { draw } = bindFakeDraw(viewer, { camera: camera.port, frame });
+  const input = fakeInput(viewer);
+  const updates = { now: true };
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: { draw, viewer, input },
     services: {
-      enrichment: {
-        async getEnrichment(query) {
-          queries.push(`${query.kind}:${query.id}`);
-          if (query.kind === 'type')
-            return { found: true, typeCode: 'B407', typeName: 'Bell 407' };
-          return {
-            found: true,
-            airline: 'Air Evac',
-            origin: { code: 'AUS', lat: 0.1, lon: 0 },
-            destination: { code: 'SAT', lat: -0.1, lon: 0 },
-          };
-        },
+      render: {
+        governorRequestRender() {},
+        isUpdateFrame: () => updates.now,
       },
     },
   });
   t.after(() => layer.destroy());
-  receiver.set({
-    aircraft: [
-      record({ icao: 'a0b702', callsign: 'EVC145', category: 'A7' }),
-      record({ icao: 'def456', callsign: 'OTHER1' }),
-    ],
-  });
+  receiver.set({ aircraft: [record()] });
   await layer.update();
-  assert.deepEqual(queries, [], 'no request per contact');
-  assert.equal(layer.pickById('a0b702', { center: false }), true);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.deepEqual([...queries].sort(), ['route:EVC145', 'type:a0b702']);
-  const entity = calls.carriers.get('local-adsb:a0b702');
-  assert.deepEqual(readEntityRecord(entity)?.labelModel.details.slice(0, 4), [
-    'ICAO A0B702 · EVC145',
-    'Helicopter · A7',
-    'Air Evac · Bell 407',
-    'AUS → SAT',
-  ]);
-  assert.equal(
-    readEntityRecord(entity)?.labelModel.details.at(-1),
-    'Heard by your receiver · 1090 MHz · browser SDR',
-  );
-  assert.equal(
-    calls.registered.findLast(({ id }) => id === 'local-adsb:a0b702')?.source,
-    'Your SDR receiver',
-  );
-  layer.pickById('a0b702', { center: false });
-  await layer.update();
-  assert.equal(queries.length, 2, 'each key is asked for once');
+  clock.now = 100_500;
+  listeners.get('preRender')();
+  const before = latitudeOf(draw, 'local-adsb:abc123');
+  updates.now = false;
+  clock.now = 101_000;
+  listeners.get('preRender')();
+  assert.equal(latitudeOf(draw, 'local-adsb:abc123'), before, 'held still');
+  updates.now = true;
+  listeners.get('preRender')();
+  assert.ok(latitudeOf(draw, 'local-adsb:abc123') > before, 'an update frame');
 });
 
 test('the DISPLAY 3D toggle gives local aircraft their fleet models in their mesh colours', async (t) => {
@@ -898,6 +895,43 @@ test('layer stats guide the operator to the Radio card until ADS-B is streaming'
     layer.getStats().statusMessage,
     'WebUSB needs desktop Chrome or Edge',
   );
+});
+
+test('receiverListening only while the browser ADS-B receiver streams with nothing heard', async (t) => {
+  const clock = { now: 100_000 };
+  const receiver = fakeReceiver();
+  const feeds = fakeFeeds({
+    configured: true,
+    feeds: [{ band: '978', label: '978 MHz UAT', status: 'live' }],
+  });
+  const { layer } = await enabledLayer(receiver, clock, feeds);
+  t.after(() => layer.destroy());
+
+  // The 978 feed streams with no aircraft and no browser receiver.
+  assert.equal(layer.getStats().status, 'streaming');
+  assert.equal(layer.getStats().receiverListening, false);
+  receiver.set({ connected: true, status: 'streaming', mode: 'fm' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'tuning', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: false, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, true);
+
+  receiver.set({ aircraft: [record({ lat: null, lon: null })] });
+  // A message without a position is still heard.
+  assert.equal(layer.getStats().count, 0);
+  assert.equal(layer.getStats().receiverListening, false);
+
+  // Listening returns once the last heard aircraft's record expires.
+  clock.now = 160_000;
+  await layer.update();
+  assert.equal(layer.getStats().receiverListening, true);
+  assert.equal(layer.getStats().lastUpdate, null);
 });
 
 test('the receiver line names every band and source that heard the aircraft', () => {
@@ -1129,7 +1163,7 @@ test('row status reflects decoder feeds and the browser SDR together', () => {
   assert.equal(layerFeedState(stats), 'nominal');
   assert.equal(
     stats.loadingLabel,
-    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 stale · feed 1090 #2 invalid',
+    '14 heard · USB 3.5 msg/s · feeds 1090 #1, 978 not updating · feed 1090 #2 invalid',
   );
 });
 
@@ -1146,14 +1180,16 @@ test('a stale decoder feed does not mark a streaming browser receiver degraded',
     feedState: {
       configured: true,
       polling: true,
-      feeds: [{ band: '1090', label: '1090 MHz', status: 'stale' }],
+      feeds: [
+        { band: '1090', label: '1090 MHz', status: 'stale', ageMs: 240_000 },
+      ],
     },
     heard: 3,
   });
   assert.deepEqual(stats, {
     source: 'WebUSB + decoder feeds',
     status: 'streaming',
-    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 stale',
+    loadingLabel: '3 heard · USB 5.8 msg/s · feed 1090 updated 4 min ago',
   });
   assert.equal(layerFeedState(stats), 'nominal');
 });
@@ -1179,7 +1215,7 @@ test('a browser receiver error beside a live feed is a note on a nominal row', (
   assert.equal(stats.loadingLabel, '2 heard · USB error');
 });
 
-test('every feed stale reads STALE, not an error; unreachable stays an error', () => {
+test('every feed not updating reads stale, not an error; unreachable stays an error', () => {
   const idle = {
     webUsbSupported: true,
     connected: false,
@@ -1203,7 +1239,7 @@ test('every feed stale reads STALE, not an error; unreachable stays an error', (
   assert.equal(stats.status, 'stale');
   assert.equal(stats.error, undefined);
   assert.equal(layerFeedState(stats), 'stale');
-  assert.equal(stats.statusMessage, 'feeds 1090, 978 stale · 3 heard');
+  assert.equal(stats.statusMessage, 'feeds 1090, 978 not updating · 3 heard');
 
   // An invalid entry is a configuration note, not a reason to fail the row.
   stats = status(feedState(['1090', 'stale'], ['978', 'invalid']), 0);
@@ -1690,4 +1726,24 @@ test('a tap near a local aircraft but on nothing selects nothing, as the exact p
   harness.viewer.viewer.drillHits = [];
   harness.click();
   assert.deepEqual(calls.selected, []);
+});
+
+test('analyst records carry the vertical rate in metres per second', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const { layer } = await enabledLayer(receiver, { now: 100_000 });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record({ verticalRateFpm: -1_000 }),
+      record({ icao: 'a0b702', verticalRateFpm: null }),
+    ],
+  });
+  await layer.update();
+  const rows = layer.getAnalystRecords();
+  const descending = rows.find((row) => row.icao24 === 'abc123');
+  assert.ok(Math.abs(descending.verticalRateMps - -5.08) < 1e-9);
+  assert.equal(
+    rows.find((row) => row.icao24 === 'a0b702').verticalRateMps,
+    null,
+  );
 });

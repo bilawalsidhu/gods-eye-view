@@ -237,16 +237,19 @@ test('a flat photo shows its 1280 px version, then the sharp one, with a pose fa
   assert.equal(picture.style.objectFit, 'cover');
 });
 
-test('a failing image proxy falls back to the photo on KartaView storage', async () => {
+test('a missing full photo falls back to its large thumbnail, both through the proxy', async () => {
+  const thumbnail = resizedImageUrl(PHOTOS.flat1.urls.view, FLAT_VIEW_SIZE);
   const { viewer, host, loads, poses } = setup({
-    failLoads: ['cdn.kartaview.org'],
+    failLoads: [resizedImageUrl(PHOTOS.flat1.urls.full, FLAT_VIEW_SIZE)],
   });
   await viewer.mount(host);
   await viewer.open('flat1');
-  assert.equal(loads[1].url, PHOTOS.flat1.urls.view);
+  assert.equal(loads[1].url, thumbnail);
   assert.equal(parts(host).picture.hidden, false);
-  assert.equal(parts(host).picture.src, PHOTOS.flat1.urls.view);
-  assert.equal(poses.at(-1).still, PHOTOS.flat1.urls.view);
+  assert.equal(parts(host).picture.src, thumbnail);
+  assert.equal(poses.at(-1).still, thumbnail);
+  // The storage hosts resolve to a private address: never asked directly.
+  assert.ok(loads.every(({ url }) => !url.includes('openstreetcam.org')));
 });
 
 test('a 360° photo shows on the panorama, preview first; dragging turns the bearing', async () => {
@@ -296,13 +299,14 @@ test('without WebGL, or when the panorama fails, a 360° photo shows its front v
   await noGl.viewer.mount(noGl.host);
   await noGl.viewer.open('pano1');
   assert.equal(parts(noGl.host).picture.hidden, false);
-  assert.equal(noGl.loads[0].url, PHOTOS.pano1.urls.view);
+  const front = resizedImageUrl(PHOTOS.pano1.urls.view, FLAT_VIEW_SIZE);
+  assert.equal(noGl.loads[0].url, front);
   assert.equal(
     noGl.poses.at(-1).isPano,
     true,
     'the capture is still a panorama',
   );
-  assert.equal(noGl.poses.at(-1).still, PHOTOS.pano1.urls.view);
+  assert.equal(noGl.poses.at(-1).still, front);
   await settle();
   assert.equal(
     noGl.loads.length,
@@ -310,11 +314,25 @@ test('without WebGL, or when the panorama fails, a 360° photo shows its front v
     'the equirectangular image never replaces it',
   );
 
-  const broken = setup({ failLoads: ['cdn.kartaview.org'] });
+  const broken = setup({ failLoads: ['rs:fit:1024:512'] });
   await broken.viewer.mount(broken.host);
   await broken.viewer.open('pano1');
   assert.equal(parts(broken.host).picture.hidden, false);
   assert.equal(broken.poses.at(-1).imageId, 'pano1');
+});
+
+test('without WebGL, a 360° photo missing its thumbnail shows the panorama unrolled', async () => {
+  const front = resizedImageUrl(PHOTOS.pano1.urls.view, FLAT_VIEW_SIZE);
+  const unrolled = resizedImageUrl(PHOTOS.pano1.urls.full, FLAT_VIEW_SIZE);
+  const env = setup({ rendererThrows: true, failLoads: [front] });
+  await env.viewer.mount(env.host);
+  await env.viewer.open('pano1');
+  assert.deepEqual(
+    env.loads.map(({ url }) => url),
+    [front, unrolled],
+  );
+  assert.equal(parts(env.host).picture.hidden, false);
+  assert.equal(parts(env.host).picture.src, unrolled);
 });
 
 test('‹ › and the arrow keys step along the sequence; ends disable at once', async () => {

@@ -21,6 +21,7 @@ const props = defineProps({
   module: { type: Object, default: null },
   ui: { type: Object, default: null },
   listStations: { type: Array, default: null },
+  cockpit: Boolean,
 });
 // `closed` (the click): the player is gone, so Context takes the focus a
 // keyboard Close leaves behind.
@@ -119,9 +120,12 @@ function togglePin() {
   if (!current) return;
   // Unpinning changes only the pin: the station plays on.
   if (isPinned.value) return void pinned.unpin(stationPinKey(current.id));
-  // Pinning shows Pinned, so the new tile is in view.
-  chrome.act('reveal', 'global-context-panel');
-  if (panels.value['global-context-panel']?.collapsed !== false) chrome.act('toggle', 'global-context-panel');
+  // Pinning shows Pinned, so the new tile is in view. The Cockpit hides the
+  // page's panels, so it leaves Context closed rather than open it unseen.
+  if (!props.cockpit) {
+    chrome.act('reveal', 'global-context-panel');
+    if (panels.value['global-context-panel']?.collapsed !== false) chrome.act('toggle', 'global-context-panel');
+  }
   pinned.pin(stationPin(current));
   pinned.show('pinned');
 }
@@ -142,7 +146,7 @@ function step(direction) {
     if (props.listStations) {
       props.module.cycleStation(direction, {
         stationIds: props.listStations.map(({ id }) => id),
-        rotate: true,
+        rotate: !props.cockpit,
         autoplay: sounding.value,
         origin: 'user',
       });

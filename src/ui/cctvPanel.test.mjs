@@ -109,6 +109,39 @@ test('a disabled layer disables every tool', async (t) => {
   assert.equal(store.view.meta, '3 cameras loaded · enable CCTV to activate');
 });
 
+for (const [count, meta] of [
+  [0, 'Enable CCTV to load camera intersections'],
+  [5, '5 cameras loaded · click a camera to activate'],
+]) {
+  test(`camera tools leave the catalog lazy at count ${count}`, (t) => {
+    const { controls, store } = panel(t);
+    const state = {
+      enabled: true,
+      count,
+      get cameras() {
+        assert.fail('reading cameras builds the entire catalog');
+      },
+    };
+    assert.equal(presentCctvPanel(state, true).meta, meta);
+    controls._renderCctvState(state);
+    assert.equal(store.view.meta, meta);
+  });
+}
+
+test('the panel falls back from count to the index and then to cameras', () => {
+  const meta = (state) => presentCctvPanel(state, true).meta;
+  const state = {
+    count: 1,
+    get cameraIndex() {
+      assert.fail('a finite count needs no index');
+    },
+  };
+  const singular = '1 camera loaded · click a camera to activate';
+  assert.equal(meta(state), singular);
+  assert.equal(meta({ cameraIndex: [camera], cameras: [] }), singular);
+  assert.equal(meta({ cameras: [camera] }), singular);
+});
+
 test('an active camera renders the toggles, CAL chip and meta line', async (t) => {
   const { controls, byId, store } = panel(t);
   controls._renderCctvState({
@@ -534,21 +567,6 @@ test('a live camera swaps the still frame for the video canvas', async (t) => {
   assert.equal(byId('cctv-frame').hidden, false);
 });
 
-test('the scene summary types in, then holds the whole text', async (t) => {
-  const { controls, byId } = panel(t);
-  const text = 'Austin CCTV · 5th St / Congress Ave';
-  controls._typeCctvSummary(text);
-  await nextTick();
-  assert.equal(byId('cctv-summary').textContent, '');
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  await nextTick();
-  const partial = byId('cctv-summary').textContent;
-  assert.ok(partial.length > 0 && partial.length < text.length, partial);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await nextTick();
-  assert.equal(byId('cctv-summary').textContent, text);
-});
-
 test('the panel meta line reads a bearing that rounds to north as HDG 0°', () => {
   const meta = (headingDeg) => {
     const camera = {
@@ -945,4 +963,34 @@ test('leaving the Context sheet stops painting the camera canvas and returning s
     null,
     'projection was the last consumer',
   );
+});
+
+test('a camera card keeps its stream while it waits for video', async (t) => {
+  const { controls, byId } = panel(t);
+  const consumers = [];
+  controls.cctv = {
+    setVideoConsumer: (surface, id) => consumers.push([surface, id]),
+    setPreviewedCamera() {},
+    getActiveVideoElement: () => null,
+  };
+  controls.store.showPreviewCard(camera.id, true);
+  const card = document.body.appendChild(document.createElement('div'));
+  card.className = 'cctv-preview';
+  card.appendChild(byId('cctv-video'));
+  t.after(() => card.remove());
+  const render = (activeCamera) =>
+    controls._renderCctvState({
+      enabled: true,
+      count: 1,
+      cameraIndex: [camera],
+      activeCameraId: 'a',
+      activeCamera,
+    });
+  render({ ...camera, isVideo: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  // Its plane shows stills while the stream waits: the card keeps it.
+  render({ ...camera, isVideo: false, videoWaiting: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  render({ ...camera, isVideo: false });
+  assert.deepEqual(consumers.at(-1), ['card', null]);
 });

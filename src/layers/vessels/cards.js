@@ -5,12 +5,15 @@ import {
   normalizeVesselType,
 } from '../../data/vesselLabels.js';
 import {
+  isFixedMarkKind,
   nonVesselKind,
-  normalizeMmsi,
   typeTextFitsMark,
 } from '../../data/vesselTypes.js';
-import { formatNumber, msg, t } from '../../i18n/index.js';
+import { formatNumber, t } from '../../i18n/index.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { markLabel, vesselFacts } from '../../data/vesselFacts.js';
+import { vesselRecordFixAgeSec } from './cockpitSubject.js';
+import { dataAgeText, updatedAgoText } from '../../ui/dataAge.js';
 
 /**
  * Whether a vessel has a name of its own: not the placeholder, nor the MMSI
@@ -32,25 +35,41 @@ export function vesselIdFromEntry(entryId) {
   return text.startsWith('vessel:') ? text.slice('vessel:'.length) : '';
 }
 
-/** A card's word for a record that is not a vessel and names no type. */
-const MARK_WORDS = Object.freeze({
-  aid: msg('AID TO NAVIGATION'),
-  station: msg('COAST STATION'),
-  platform: msg('PLATFORM'),
-  aircraft: msg('SAR AIRCRAFT'),
-  beacon: msg('DISTRESS BEACON'),
-});
+/**
+ * How a vessel missing from recent refreshes says how old its fix is: "3 min
+ * ago", Cached when not known.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function vesselFixAgeText(record, nowMs = Date.now()) {
+  const ageSec = vesselRecordFixAgeSec(record, nowMs);
+  return ageSec === null ? t('Cached') : dataAgeText(ageSec * 1000);
+}
 
-/** The device a distress beacon's MMSI prefix names (ITU-R M.585). */
-const BEACON_DEVICES = Object.freeze({
-  970: 'AIS-SART',
-  972: 'MOB',
-  974: 'EPIRB',
-});
+/**
+ * A vessel's fix age as a card line of its own: "Updated 3 min ago", Cached
+ * when not known.
+ * @param {object} record
+ * @param {number} [nowMs]
+ * @returns {string}
+ */
+export function vesselFixAgeLine(record, nowMs = Date.now()) {
+  const ageSec = vesselRecordFixAgeSec(record, nowMs);
+  return ageSec === null ? t('Cached') : updatedAgoText(ageSec * 1000);
+}
 
-export function createCards({ services, parts: components }) {
+export function createCards({ services, vesselState, parts: components }) {
+  /** The time a fix's age counts to: the world's while following the clock. */
+  const fixAgeNow = () => vesselState?.recordsNow?.() ?? Date.now();
+
+  /** A map callout points along the heading when known, else the course over ground. */
+  function calloutDirection(record) {
+    return roundHeadingDegrees(record.heading ?? record.course);
+  }
+
   function updateSelectedVesselHud(record) {
-    // Pinned vessels missing from recent refreshes get a stale marker
+    // Pinned vessels missing from recent refreshes say how old their fix is
     const stale = (record.missedRefreshes || 0) > 0;
     // A fixed mark (an aid, station, platform or beacon) has no speed or
     // heading to show; a search-and-rescue aircraft has both.
@@ -61,19 +80,19 @@ export function createCards({ services, parts: components }) {
     const kind = own
       ? trimHudValue(own, 24)
       : mark
-        ? markWord(record, mark)
+        ? markLabel({ mark, mmsi: record.mmsi }, t)
         : '';
     services.readouts?.presentSelectedVessel({
       text: [
         t('AIS: {name}', { name: trimHudValue(record.name, 32) }),
-        isFixed(mark)
+        isFixedMarkKind(mark)
           ? aidKind(kind, record)
           : t('{type}  SPD: {speed}  HDG: {heading}', {
               type: kind || trimHudValue(record.type || t('VESSEL'), 24),
               speed: formatSpeed(record.speed),
-              heading: formatHeading(record.heading ?? record.course),
+              heading: formatHeading(calloutDirection(record)),
             }),
-        `MMSI: ${record.mmsi || '--'}  ${formatPositionTime(record)}${stale ? `  · ${t('STALE')}` : ''}`,
+        `MMSI: ${record.mmsi || '--'}  ${formatPositionTime(vesselFacts(record).positionTime)}${stale ? `  · ${vesselFixAgeText(record, fixAgeNow())}` : ''}`,
       ].join('\n'),
     });
   }
@@ -102,20 +121,19 @@ export function createCards({ services, parts: components }) {
   function buildVesselCard(record) {
     const parts = [];
     const mark = nonVesselKind(record);
-    const fixed = isFixed(mark);
+    const fixed = isFixedMarkKind(mark);
     // A station, platform, aircraft or beacon known only by its MMSI or
     // destination is named by its kind; an aid keeps a bare card, as a
     // harbour holds many.
     const type =
-      vesselTypeShort(record) ||
-      (mark && mark !== 'aid' ? markWord(record, mark) : '');
+      vesselTypeShort(record, mark) ||
+      (mark && mark !== 'aid' ? markLabel({ mark, mmsi: record.mmsi }, t) : '');
     if (type) parts.push(type);
     if (record.virtual === true) parts.push(t('VIRTUAL'));
     if (!fixed && record.speed !== null && record.speed !== undefined)
       parts.push(formatSpeed(record.speed));
-    const direction = record.heading ?? record.course;
-    if (!fixed && Number.isFinite(direction))
-      parts.push(`${roundHeadingDegrees(direction)}°`);
+    const direction = calloutDirection(record);
+    if (!fixed && direction !== null) parts.push(`${direction}°`);
     return {
       id: vesselOverlayEntryId(record),
       actionable: Boolean(record?.id),
@@ -140,26 +158,30 @@ export function createCards({ services, parts: components }) {
    */
 
   function buildSelectedVesselCard(record) {
-    const mark = nonVesselKind(record);
-    const direction = record.heading ?? record.course;
+    const facts = vesselFacts(record);
+    const { mark } = facts;
     const details = [
-      isFixed(mark)
-        ? aidKind(vesselTypeShort(record) || markWord(record, mark), record)
+      isFixedMarkKind(mark)
+        ? aidKind(
+            vesselTypeShort(record, mark) ||
+              markLabel({ mark, mmsi: record.mmsi }, t),
+            record,
+          )
         : [
-            vesselTypeShort(record) ||
-              (mark ? markWord(record, mark) : t('VESSEL')),
-            formatSpeed(record.speed),
-            Number.isFinite(direction)
-              ? `${roundHeadingDegrees(direction)}°`
-              : '--°',
+            vesselTypeShort(record, mark) ||
+              (mark ? markLabel({ mark, mmsi: record.mmsi }, t) : t('VESSEL')),
+            formatSpeed(facts.speedKn),
+            `${calloutDirection(record) ?? '--'}°`,
           ].join(' · '),
     ];
-    const destination = String(record.destination || '').trim();
-    if (destination) details.push(`→ ${trimHudValue(destination, 24)}`);
+    if (facts.destination)
+      details.push(`→ ${trimHudValue(facts.destination, 24)}`);
     const stale = (record.missedRefreshes || 0) > 0;
     details.push(
-      `MMSI ${record.mmsi || '--'} · ${formatPositionTime(record)}${stale ? ` · ${t('STALE')}` : ''}`,
+      `MMSI ${facts.mmsi || '--'} · ${formatPositionTime(facts.positionTime)}`,
     );
+    // The fix's age on a line of its own, so the card's width never cuts it.
+    if (stale) details.push(vesselFixAgeLine(record, fixAgeNow()));
     return {
       id: vesselOverlayEntryId(record),
       actionable: Boolean(record?.id),
@@ -177,25 +199,6 @@ export function createCards({ services, parts: components }) {
 
   function aidKind(kind, record) {
     return record.virtual === true ? `${kind} · ${t('VIRTUAL')}` : kind;
-  }
-
-  /** Whether a non-vessel kind is a fixed mark: all but an aircraft. */
-
-  function isFixed(mark) {
-    return mark !== null && mark !== 'aircraft';
-  }
-
-  /**
-   * The word for a record that is not a vessel when its type names nothing:
-   * its kind ("COAST STATION"), and a distress beacon's device by its MMSI.
-   */
-
-  function markWord(record, mark) {
-    const word = t(MARK_WORDS[mark] ?? MARK_WORDS.aid);
-    const device =
-      mark === 'beacon' &&
-      BEACON_DEVICES[normalizeMmsi(record.mmsi).slice(0, 3)];
-    return device ? `${word} · ${device}` : word;
   }
 
   /** A non-vessel's own type text when it says what it is, else ''. */
@@ -239,8 +242,7 @@ export function createCards({ services, parts: components }) {
    * another kind says nothing, so it shows nothing.
    */
 
-  function vesselTypeShort(record) {
-    const mark = nonVesselKind(record);
+  function vesselTypeShort(record, mark) {
     if (mark) {
       const own = markTypeText(record, mark);
       return own ? trimHudValue(own.toUpperCase(), 26) : '';
@@ -296,12 +298,8 @@ export function createCards({ services, parts: components }) {
     });
   }
 
-  function formatPositionTime(record) {
-    const epoch = record.lastPositionEpoch;
-    if (!Number.isFinite(epoch)) return t('POS: LIVE');
-    const date = new Date(epoch * 1000);
-    if (Number.isNaN(date.getTime())) return t('POS: LIVE');
-    return t('POS: {time}Z', { time: date.toISOString().slice(11, 19) });
+  function formatPositionTime(time) {
+    return time ? t('POS: {time}Z', { time }) : t('POS: LIVE');
   }
   return {
     updateSelectedVesselHud,

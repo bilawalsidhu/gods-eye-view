@@ -20,6 +20,7 @@ import {
   ARCHIVED_MESSAGE,
   COLORS,
   COVERAGE_NOUN,
+  CITY_PROBE_RADIUS_M,
   COVERAGE_TUNING,
   COVERAGE_ZOOMS,
   FILTERED_OUT_MESSAGE,
@@ -44,6 +45,8 @@ import {
 
 /** Photos kept in memory by id (sequence pages fill it). */
 const PHOTO_CACHE_SIZE = 4000;
+/** How long a photo whose files were missing stays skipped before it is asked again. */
+const GONE_RECHECK_MS = 5 * 60_000;
 /** Sequence pages kept in memory. */
 const PAGE_CACHE_SIZE = 12;
 
@@ -94,6 +97,7 @@ export function createKartaViewProvider({
         sequence: {
           selectedId: null,
           images: [],
+          ground: null,
           set: null,
           loading: false,
           error: null,
@@ -230,29 +234,50 @@ export function createKartaViewProvider({
       }
 
       /**
-       * Photo id → whether its file is there (archived ones are not). Only
-       * a definite answer is kept: a storage hiccup is asked again next
-       * time, and meanwhile the photo is tried. A probe is shared, so it
-       * runs to its own timeout rather than any one caller's abort.
+       * Photo id → whether it can be shown: its large thumbnail or its full
+       * photo is there (archived ones have neither). The viewer shows either,
+       * so only both missing hides a photo. A KartaView hiccup is asked again
+       * next time, and meanwhile the photo is tried; a missing answer is
+       * asked again after GONE_RECHECK_MS, as the proxy's "missing" can be
+       * a passing fault. A probe is shared, so it runs to its own timeout
+       * rather than any one caller's abort.
        */
       const probes = createLru(PHOTO_CACHE_SIZE);
       function showable(photo) {
-        if (!photo?.urls?.view) return Promise.resolve(false);
-        let probe = probes.get(photo.id);
-        if (!probe) {
-          probe = source.probeImage(photo.urls.view).then(
-            (answer) => {
-              if (answer === null) probes.delete(photo.id);
-              return answer !== false;
-            },
-            () => {
-              probes.delete(photo.id);
-              return true;
-            },
+        const files = [
+          ...new Set([photo?.urls?.view, photo?.urls?.full]),
+        ].filter(Boolean);
+        if (!files.length) return Promise.resolve(false);
+        let entry = probes.get(photo.id);
+        if (entry?.recheckAt <= Date.now()) entry = null;
+        if (!entry) {
+          const fresh = { recheckAt: Infinity, probe: null };
+          const forget = () => {
+            if (probes.get(photo.id) === fresh) probes.delete(photo.id);
+          };
+          const asks = files.map((url) =>
+            source.probeImage(url).catch(() => null),
           );
-          probes.set(photo.id, probe);
+          // Either file found settles it at once.
+          const found = Promise.any(
+            asks.map((ask) =>
+              ask.then((answer) => (answer === true ? true : Promise.reject())),
+            ),
+          ).catch(() => null);
+          const all = Promise.all(asks).then((answers) => {
+            if (answers.includes(true)) return true;
+            if (answers.includes(null)) {
+              forget();
+              return true;
+            }
+            fresh.recheckAt = Date.now() + GONE_RECHECK_MS;
+            return false;
+          });
+          fresh.probe = Promise.race([found.then((hit) => hit ?? all), all]);
+          probes.set(photo.id, fresh);
+          entry = fresh;
         }
-        return probe;
+        return entry.probe;
       }
 
       // A tile's way segments, kept a while: panning back, or a filter
@@ -439,9 +464,55 @@ export function createKartaViewProvider({
         ...viewerOptions,
       });
 
+      /** The nearest showable photo of `records` within `radius` of `point` under `filter`; how many passed and how many the filter dropped. */
+      async function nearestShowable(records, point, { radius, filter, keep }) {
+        const near = [];
+        let filteredOut = 0;
+        for (const record of records) {
+          const photo = keep(record);
+          if (!photo?.urls?.view) continue;
+          const metres = approxDistanceM(point, photo);
+          if (metres > radius) continue;
+          if (!passesKartaViewFilter(photo, filter)) filteredOut++;
+          else near.push({ photo, metres });
+        }
+        near.sort((a, b) => a.metres - b.metres);
+        // Archived photos (409) and file-less records do not count. Probed
+        // side by side (photo storage is not the API host): the nearest one
+        // that answers wins.
+        const candidates = near.slice(0, NEAREST_PROBES);
+        const answers = await Promise.all(
+          candidates.map(({ photo }) => showable(photo)),
+        );
+        return {
+          hit: candidates.find((_, i) => answers[i])?.photo ?? null,
+          near: near.length,
+          filteredOut,
+        };
+      }
+
       return {
         async status() {
           return { configured: true };
+        },
+
+        /** Whether a photo that passes the filter and can be shown lies within CITY_PROBE_RADIUS_M of a point: the position of a picture that confirms it, or false. */
+        async hasImageryNear({ lat, lon }, { signal } = {}) {
+          const filter = context.getFilter();
+          const records = await source.nearestPhotos(
+            { lat, lon, filter, radius: CITY_PROBE_RADIUS_M },
+            { signal, cityProbe: true },
+          );
+          const { hit } = await nearestShowable(
+            records,
+            { lat, lon },
+            {
+              radius: CITY_PROBE_RADIUS_M,
+              filter,
+              keep: normalizePhoto,
+            },
+          );
+          return hit ? { lat: hit.lat, lon: hit.lon } : false;
         },
 
         init(cesiumViewer) {
@@ -549,26 +620,13 @@ export function createKartaViewProvider({
             { lat, lon, filter },
             { signal },
           );
-          const near = [];
-          let filteredOut = 0;
-          for (const record of records) {
-            const photo = remember(record);
-            if (!photo?.urls.view) continue;
-            const metres = approxDistanceM({ lat, lon }, photo);
-            if (metres > NEAREST_RADIUS_M) continue;
-            if (!passesKartaViewFilter(photo, filter)) filteredOut++;
-            else near.push({ photo, metres });
-          }
-          near.sort((a, b) => a.metres - b.metres);
-          // Probed side by side (photo storage is not the API host): the
-          // nearest one that answers wins.
-          const candidates = near.slice(0, NEAREST_PROBES);
-          const answers = await Promise.all(
-            candidates.map(({ photo }) => showable(photo)),
+          const { hit, near, filteredOut } = await nearestShowable(
+            records,
+            { lat, lon },
+            { radius: NEAREST_RADIUS_M, filter, keep: remember },
           );
-          const hit = candidates.find((_, i) => answers[i]);
-          if (hit) return hit.photo.id;
-          if (near.length) throw new Error(ARCHIVED_MESSAGE);
+          if (hit) return hit.id;
+          if (near) throw new Error(ARCHIVED_MESSAGE);
           if (filteredOut) throw new Error(FILTERED_OUT_MESSAGE);
           return null;
         },

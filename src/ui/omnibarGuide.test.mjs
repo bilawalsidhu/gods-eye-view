@@ -10,13 +10,44 @@ import CctvPreview from './views/panels/CctvPreview.vue';
 import { useCctvStore } from './stores/cctv.js';
 import {
   FEATURE_GUIDES,
+  layerGuide,
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { until as untilHolds } from '../testSupport/until.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = (selector) => document.querySelector(selector);
+// Wait, a turn at a time and with no deadline, until `check` stops throwing.
+const until = (t, check) =>
+  untilHolds(() => {
+    try {
+      check();
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+// The walk looks at its step four times a second and moves on 350 ms after
+// a press. To check that it stayed, wait out three looks (or its end) rather
+// than a fixed time. Call before startGuide().
+function walkLooks(t) {
+  let looks = 0;
+  const every = globalThis.setInterval;
+  t.mock.method(globalThis, 'setInterval', (run, ms) =>
+    every(() => {
+      looks += 1;
+      run();
+    }, ms),
+  );
+  return (count = 3) => {
+    const enough = looks + count;
+    return until(t, () => assert.ok(looks >= enough || !$('.gev-guide')));
+  };
+}
 
 function fixture(t) {
   document.body.replaceChildren();
@@ -112,6 +143,41 @@ test('the status line says each step once, and each step draws new progress', as
   assert.equal($('.gev-guide'), null);
 });
 
+test('a layer options step with live chip counts is said once', async (t) => {
+  fixture(t);
+  const row = document.body.appendChild(document.createElement('div'));
+  row.dataset.layerId = 'flights';
+  const controls = row.appendChild(document.createElement('div'));
+  controls.className = 'data-toggle-controls';
+  const chip = controls.appendChild(document.createElement('button'));
+  chip.title = 'Military aircraft';
+  chip.textContent = 'Military 37';
+  const options = layerSettingsGuide({
+    id: 'flights',
+    shown: 'Live Flights',
+  }).find((step) => /options/.test(step.text?.() || ''));
+  const looked = walkLooks(t);
+  startGuide([options]);
+  const status = $('.gev-guide-status');
+  const said = [];
+  const observer = new MutationObserver(() => said.push(status.textContent));
+  observer.observe(status, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+  t.after(() => observer.disconnect());
+  await settle();
+  for (const count of [38, 39, 41]) {
+    chip.textContent = `Military ${count}`;
+    // A look is drawn on the next frame: two make sure one saw the count.
+    await looked(2);
+  }
+  assert.deepEqual(said, [
+    '1 / 1: Live Flights options. Military 37: Military aircraft',
+  ]);
+});
+
 test('starting another walk ends the one in progress', async (t) => {
   fixture(t);
   startGuide([{ text: () => 'First' }]);
@@ -181,6 +247,32 @@ test('each further target of a step gets its own ring after the callout', async 
   assert.equal(sub.style.opacity, '0');
 });
 
+test('with no room beside its target the callout sits below it, or above it near the bottom', async (t) => {
+  const { target } = fixture(t);
+  const box = {
+    left: 300,
+    top: 200,
+    right: 724,
+    bottom: 240,
+    width: 424,
+    height: 40,
+  };
+  target.getBoundingClientRect = () => box;
+  startGuide([{ targets: () => [target], text: () => 'Press it' }]);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  await settle();
+  await frame();
+  const callout = $('.gev-guide-callout');
+  assert.equal(callout.dataset.side, 'below');
+  assert.ok(parseFloat(callout.style.top) >= box.bottom);
+
+  Object.assign(box, { top: 700, bottom: 740 });
+  $('.gev-guide-ring').dispatchEvent(new Event('scroll', { bubbles: true }));
+  await frame();
+  assert.equal(callout.dataset.side, 'above');
+  assert.ok(parseFloat(callout.style.top) + 120 <= box.top);
+});
+
 test('Esc closes the enlarged camera preview before it ends the guide', async (t) => {
   fixture(t);
   const pinia = createPinia();
@@ -205,9 +297,14 @@ test('Esc closes the enlarged camera preview before it ends the guide', async (t
   await settle();
   assert.equal($('.cctv-popup'), null);
   assert.ok($('.gev-guide'), 'the guide stays open');
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.hidden = true;
+  t.after(() => dialog.remove());
   esc($('.gev-guide-callout'));
   await settle();
-  assert.equal($('.gev-guide'), null);
+  assert.ok(!$('.gev-guide'), 'a hidden dialog leaves Escape to the guide');
 });
 
 function visualPanel() {
@@ -286,4 +383,224 @@ test('the properties topic walks to the Visual panel’s label settings without 
   assert.ok(targetsOf(steps).includes(labels), 'the label settings');
   assert.match(textsOf(steps), /Density/);
   assert.doesNotMatch(textsOf(steps), /Properties holds/);
+});
+
+/**
+ * TOOLS with Recent Imagery's workflow row, its Setup, and Context with the
+ * run's imagery readout.
+ */
+function contextWithImagery(t) {
+  document.body.replaceChildren();
+  const add = (tag, id, parent = document.body) => {
+    const element = parent.appendChild(document.createElement(tag));
+    if (id) element.id = id;
+    return element;
+  };
+  const left = add('nav');
+  left.className = 'ui-rail--left';
+  const toolsButton = add('button', null, left);
+  toolsButton.className = 'ui-rail__item';
+  toolsButton.dataset.railItem = 'utilities-panel';
+  const tools = add('section', 'utilities-panel');
+  tools.dataset.panelId = 'utilities-panel';
+  const row = add('button', null, tools);
+  row.dataset.workflow = 'recent_imagery';
+  const rail = add('nav');
+  rail.className = 'ui-rail ui-rail--right';
+  const contextButton = add('button', null, rail);
+  contextButton.className = 'ui-rail__item';
+  contextButton.dataset.railItem = 'global-context-panel';
+  const openSetup = () => {
+    const form = add('form', 'workflow-setup-recent_imagery');
+    const run = add('button', null, form);
+    run.dataset.workflowAction = 'run';
+    return run;
+  };
+  const section = add('section');
+  section.dataset.contextSection = 'recent-imagery';
+  const body = add('div', 'recent-imagery-panel-body', section);
+  const readout = add('section', null, body);
+  readout.className = 'recent-imagery-readout';
+  readout.dataset.mode = 'image';
+  const days = add('section', null, readout);
+  days.className = 'ri-strip';
+  const rows = add('ul', null, days);
+  const slotA = add('div', 'ri-slot-a', readout);
+  slotA.dataset.state = 'empty';
+  const addDay = () => {
+    const card = add('li', null, rows);
+    card.className = 'ri-card';
+    const tile = add('button', null, card);
+    tile.className = 'ri-card-open';
+    const chip = add('button', null, card);
+    chip.className = 'ri-chip';
+    chip.dataset.slot = 'a';
+    return { card, tile, chip };
+  };
+  return {
+    toolsButton,
+    row,
+    openSetup,
+    contextButton,
+    section,
+    body,
+    readout,
+    days,
+    rows,
+    slotA,
+    addDay,
+  };
+}
+
+function imageryWalk(enabled = true) {
+  const on = typeof enabled === 'function' ? enabled : () => enabled;
+  return layerGuide({ id: 'recent-imagery', shown: 'Recent Imagery' }, on, {
+    readAltitude: () => 0,
+  });
+}
+
+test('the Recent Imagery walk: TOOLS, its row, Run, then a day in its run', (t) => {
+  const { toolsButton, row, openSetup, contextButton, rows, addDay } =
+    contextWithImagery(t);
+  let on = false;
+  const steps = imageryWalk(() => on);
+  assertSameNode(steps[0].targets()[0], toolsButton);
+  assert.ok(
+    steps.every((step) => !/search|Type|switch/.test(step.text?.() ?? '')),
+    'no Data layers search and no switch',
+  );
+  const rowStep = steps.find((step) => step.targets()[0] === row);
+  assert.ok(rowStep, 'the TOOLS row');
+  assert.match(rowStep.text(), /Recent Imagery/);
+  assert.equal(rowStep.done(), false);
+  const runButton = openSetup();
+  assert.equal(rowStep.done(), true, 'Setup shows');
+  const runStep = steps.find((step) => step.targets()[0] === runButton);
+  assert.ok(runStep, 'Run in Setup');
+  assert.match(runStep.text(), /Run/);
+  assert.equal(runStep.done(), false);
+  on = true;
+  assert.equal(runStep.done(), true);
+  const tail = steps.slice(-2);
+  assertSameNode(tail[0].targets()[0], contextButton);
+  assert.equal(tail[1].skip(), true, 'no day yet');
+  addDay();
+  assertSameNode(tail[1].targets()[0], rows);
+  assert.equal(tail[1].done(), false);
+  // No "fine-tune" offer: its settings are Setup's.
+  assert.ok(steps.every((step) => !step.offer));
+  // Other layers still end on the settings offer.
+  const flights = layerGuide(
+    { id: 'flights', shown: 'Live Flights' },
+    () => true,
+    { readAltitude: () => 1e9 },
+  );
+  assert.ok(flights.at(-1).offer);
+});
+
+test('without the workflow, a layer whose row is in TOOLS walks to TOOLS and its switch', (t) => {
+  document.body.replaceChildren();
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<nav class="ui-rail--left" id="tmp-rail">
+       <button class="ui-rail__item" data-rail-item="data-panel"></button>
+       <button class="ui-rail__item" data-rail-item="utilities-panel"></button>
+     </nav>
+     <section id="utilities-panel" data-panel-id="utilities-panel">
+       <div id="tools-imagery-toggles">
+         <div data-layer-id="recent-imagery"><button class="data-toggle-btn"></button></div>
+       </div>
+     </section>`,
+  );
+  t.after(() => {
+    $('#tmp-rail')?.remove();
+    $('#utilities-panel')?.remove();
+  });
+  const steps = imageryWalk(false);
+  assertSameNode(
+    steps[0].targets()[0],
+    $('[data-rail-item="utilities-panel"]'),
+  );
+  assert.match(steps[0].text(), /Tools/);
+  assert.ok(
+    steps.every((step) => !/search|Type/.test(step.text?.() ?? '')),
+    'TOOLS has no finder',
+  );
+  assertSameNode(steps[1].targets()[0], $('[data-layer-id="recent-imagery"]'));
+  // On a phone the rail is hidden: TOOLS is in the Layers sheet.
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<nav id="mobile-tab-bar"><button data-mobile-sheet="layers"></button></nav>`,
+  );
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    document.body.classList.remove('mobile-shell');
+    $('#mobile-tab-bar')?.remove();
+  });
+  assertSameNode(
+    imageryWalk(false)[0].targets()[0],
+    $('#mobile-tab-bar [data-mobile-sheet="layers"]'),
+  );
+});
+
+test('paging the day list keeps the day step open', async (t) => {
+  const { days, addDay } = contextWithImagery(t);
+  addDay();
+  const pager = days.appendChild(document.createElement('button'));
+  t.after(() => $('.gev-guide-close')?.click());
+  const looked = walkLooks(t);
+  startGuide(imageryWalk().slice(-1), { title: 'Recent Imagery' });
+  await settle();
+  pager.click();
+  await looked();
+  assert.match($('.gev-guide-text')?.textContent ?? '', /Pick a day/);
+});
+
+test('with the slots pinned, the day step points at the tile of a day not shown', (t) => {
+  const { slotA, addDay } = contextWithImagery(t);
+  // The shown day comes first: its chip would hide it.
+  const shown = addDay();
+  shown.card.classList.add('pinned');
+  shown.chip.classList.add('active');
+  addDay().chip.disabled = true;
+  const { tile } = addDay();
+  addDay();
+  slotA.dataset.state = 'pinned';
+  const day = imageryWalk().at(-1);
+  // Outside A / B the tile shows it as A; Inspect hides the chips.
+  assertSameNode(day.targets()[0], tile);
+});
+
+test('in A / B with both slots pinned, the day step skips the B day’s chips', (t) => {
+  const { readout, slotA, addDay } = contextWithImagery(t);
+  readout.dataset.mode = 'ab';
+  const slotB = readout.appendChild(document.createElement('div'));
+  slotB.id = 'ri-slot-b';
+  slotB.dataset.state = 'pinned';
+  slotA.dataset.state = 'pinned';
+  // The B day first: its A chip would move it to A and end the comparison.
+  const dayB = addDay();
+  dayB.card.classList.add('pinned');
+  const dayA = addDay();
+  dayA.card.classList.add('pinned');
+  dayA.chip.classList.add('active');
+  const { chip } = addDay();
+  assertSameNode(imageryWalk().at(-1).targets()[0], chip);
+});
+
+test('with only the shown day to pick, the day step points at the pager, or is done', (t) => {
+  const { days, slotA, addDay } = contextWithImagery(t);
+  slotA.dataset.state = 'pinned';
+  const shown = addDay();
+  shown.card.classList.add('pinned');
+  shown.chip.classList.add('active');
+  addDay().chip.disabled = true;
+  const pager = days.appendChild(document.createElement('nav'));
+  pager.className = 'context-list-card__pager context-list-card__pager--paged';
+  const day = imageryWalk().at(-1);
+  assertSameNode(day.targets()[0], pager);
+  assert.equal(day.done(), false);
+  // One page: nothing else to pick, and the shown day is on the map.
+  pager.classList.remove('context-list-card__pager--paged');
+  assert.equal(day.done(), true);
 });

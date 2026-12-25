@@ -808,10 +808,15 @@ test('empty mapped coverage, stale data and a saturated response remain distinct
   }
 });
 
-test('selected readout samples the rendered ground, not zero elevation or the direction line midpoint', async () => {
+test('selected readout samples the rendered ground close-in once, not at wide altitude or every second', async () => {
   const h = cameraHarness();
   try {
     let samples = 0;
+    h.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+      -97.7431,
+      30.2672,
+      500,
+    );
     h.viewer.scene.sampleHeightSupported = true;
     h.viewer.scene.sampleHeight = () => {
       samples += 1;
@@ -841,11 +846,15 @@ test('selected readout samples the rendered ground, not zero elevation or the di
     assert.equal(samples, 1, 'no per-frame raycasts');
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2);
+    assert.equal(
+      samples,
+      1,
+      'accepted surface height is kept without recurring 1 Hz depth passes',
+    );
     h.click(null);
     h.advance(1000);
     h.viewer.scene.postRender.raiseEvent();
-    assert.equal(samples, 2, 'no terrain sampling without a selection');
+    assert.equal(samples, 1, 'no terrain sampling without a selection');
   } finally {
     h.restore();
   }
@@ -1538,4 +1547,34 @@ test('ALPR display tags collapse controls and cap final text without erasing Uni
   assert.equal(record.manufacturer, '😀'.repeat(90));
   assert.equal(record.cameraType, null);
   assert.equal(record.zone, 'traffic zone');
+});
+
+test('a Context pick selects the camera on the map as its marker click does', async () => {
+  const h = cameraHarness();
+  try {
+    await alprCamerasLayer.update();
+    const unselectedSize = h.icon('alpr:42').size[0];
+    assert.equal(alprCamerasLayer.selectById('alpr:404'), false);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    assert.equal(getSelectedEntityContext()?.id, 'alpr:42');
+    assert.equal(h.icon('alpr:42').size[0], 60);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    const record = alprCamerasLayer
+      .getAnalystRecords()
+      .find((r) => r.id === 'alpr:42');
+    assert.equal(record.name, 'ALPR-0042');
+    assert.equal(record.ref, null);
+    assert.equal(
+      getSelectedEntityContext().source,
+      'OSM mapped · Public map data',
+    );
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), true);
+    assert.equal(alprCamerasLayer.isSelected('alpr:404'), false);
+    alprCamerasLayer.clearSelection();
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), false);
+    assert.equal(h.icon('alpr:42').size[0], unselectedSize);
+    assert.notEqual(getSelectedEntityContext()?.id, 'alpr:42');
+  } finally {
+    h.restore();
+  }
 });

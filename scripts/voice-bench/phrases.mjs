@@ -576,6 +576,9 @@ export const GEOMETRY_PHRASES = Object.freeze([
 export const OVERPASS_PHRASES = Object.freeze([
   { phrase: 'Show me all the hospitals in Kathmandu', expect: { oneOf: ['resolve_area', 'osm_query'] }, requires: ['osm_query'] },
   { phrase: 'Find the police stations in view', expect: 'osm_query', args: { what: 'police' }, requires: ['osm_query'] },
+  { phrase: 'Which pharmacies in view are open 24 hours?', expect: 'osm_query', typedArgs: [where('osm_query', (a) => /pharmac/i.test(a.what || '') && (a.conditions || []).some((c) => c.field === 'open24h'))], requires: ['osm_query'] },
+  { phrase: 'Show the hospitals in view within 1 km of a train station', expect: 'osm_query', typedArgs: [where('osm_query', (a) => /hospital/i.test(a.what || '') && /station/i.test(a.near?.what || '') && a.near?.km === 1)], requires: ['osm_query'] },
+  { phrase: 'Which schools in view are more than 2 km from a fire station?', expect: 'osm_query', typedArgs: [where('osm_query', (a) => /school/i.test(a.what || '') && /fire/i.test(a.farFrom?.what || '') && a.farFrom?.km === 2)], requires: ['osm_query'] },
 ]);
 
 /** The world timeline and the Flights filter: offered in every session. */

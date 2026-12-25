@@ -594,7 +594,8 @@ test('low-click country stations survive a full global catalog, with bounded cac
       if (parsed.pathname === '/json/servers') return responseJson([{ name: 'de1.api.radio-browser.info' }]);
       if (parsed.pathname.startsWith('/json/url/')) return responseJson({ ok: true });
       peak = Math.max(peak, ++active);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      // Answer on the next turn, once every query started in this one is in flight.
+      await new Promise(setImmediate);
       active--;
       const country = parsed.searchParams.get('countrycode');
       if (country) {

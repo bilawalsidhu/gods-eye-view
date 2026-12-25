@@ -3,29 +3,24 @@
 
 /* The thin themed scrollbar every scrolling surface wears (.ui-scroll). Without it a surface draws the platform's light scrollbar,
    because the page declares no dark color-scheme. */
-/* Cesium builds its credit list and the rail card builder its lines, so
-   those two surfaces are named here instead of carrying the class. */
+/* Cesium builds its credit list without the application class. */
 .ui-scroll,
-.cesium-credit-lightbox > ul,
-.weather-card [data-line-id='status'] {
+.cesium-credit-lightbox > ul {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 .ui-scroll::-webkit-scrollbar,
-.cesium-credit-lightbox > ul::-webkit-scrollbar,
-.weather-card [data-line-id='status']::-webkit-scrollbar {
+.cesium-credit-lightbox > ul::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .ui-scroll::-webkit-scrollbar-thumb,
-.cesium-credit-lightbox > ul::-webkit-scrollbar-thumb,
-.weather-card [data-line-id='status']::-webkit-scrollbar-thumb {
+.cesium-credit-lightbox > ul::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: var(--scroll-thumb);
 }
 .ui-scroll::-webkit-scrollbar-track,
-.cesium-credit-lightbox > ul::-webkit-scrollbar-track,
-.weather-card [data-line-id='status']::-webkit-scrollbar-track {
+.cesium-credit-lightbox > ul::-webkit-scrollbar-track {
   background: var(--scroll-track);
 }
 
@@ -42,9 +37,11 @@
 
 /* The icon is a font ligature; `ui-icon` is also jQuery UI's sprite-icon class, and a stylesheet
    that brings jQuery UI's rule into the page (some browser extensions inject it everywhere) pushes
-   the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box). The doubled
-   class outranks that rule and sets only what the kit never sets elsewhere. */
+   the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box) and lifts
+   it (`margin-top: -.25em`). The doubled class outranks that rule and sets only what the kit
+   never sets elsewhere; a feature rule that sets an icon's margin loads later and still wins. */
 .ui-icon.ui-icon {
+  margin-top: 0;
   text-indent: 0;
   overflow: visible;
   background-image: none;

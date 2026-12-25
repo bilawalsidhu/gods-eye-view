@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aidSprite,
+  nonVesselAircraftGlyph,
   nonVesselSprite,
   vesselSprite,
   VESSEL_SPRITE_PX,
@@ -124,6 +125,34 @@ test('a station, a SAR aircraft and a distress beacon have their own marks and c
   assert.equal(
     nonVesselSprite('aircraft'),
     aircraftIcon('turboprop', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Aircraft'),
+    aircraftIcon('turboprop', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Helicopter'),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', 'SAR Rotorcraft'),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft', { type: 'Unknown', typeBroad: 'Helicopter' }),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('helicopter'),
+    aircraftIcon('helicopter', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselAircraftGlyph({ type: 'Unknown', typeBroad: 'Helicopter' }),
+    'helicopter',
+  );
+  assert.equal(
+    nonVesselAircraftGlyph({ type: 'SAR Aircraft', typeBroad: 'Other' }),
+    'turboprop',
   );
   assert.equal(nonVesselSprite('aid'), aidSprite());
   for (const kind of ['station', 'aircraft'])

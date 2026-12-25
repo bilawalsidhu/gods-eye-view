@@ -166,6 +166,17 @@ test('the relief valve skips only an expensive odd frame on a stable layout, nev
       `expected a paint for ${JSON.stringify(input)}`);
   }
 
+  assert.equal(
+    shouldSkipDetectionPaint({
+      movingGlyphs: true,
+      layoutChanged: false,
+      lastPaintMs: heavy,
+      frameCount: 1,
+    }),
+    false,
+    'a fixed camera still paints moving contacts on an expensive odd frame',
+  );
+
   // And the deferral is bounded: consecutive frames cannot both skip, so the
   // work waits one frame rather than forever.
   const first = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 7 });

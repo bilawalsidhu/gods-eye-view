@@ -12,7 +12,9 @@ import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { useDisplayStore } from './stores/display.js';
 import { usePinnedStore } from './stores/pinned.js';
+import { useAreasStore } from './stores/areas.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import {
@@ -23,10 +25,13 @@ import {
 import {
   airportTraffic,
   groundSpeedTrend,
+  guessTraffic,
   describePlace,
+  drawnPlaceIdentity,
   placeIdentity,
   PLACE_LAYER,
 } from './placeCard.js';
+import { presentDrawMarks } from '../annotations/drawMarks.js';
 import { NavigationController } from './navigationController.js';
 import { suggestLayers } from './layerSuggestions.js';
 import { layerFinderFor } from './layerFinderFilter.js';
@@ -169,7 +174,7 @@ const flightsLayer = (records, enabled = true) => ({
   stats: { count: records.length },
 });
 
-test('a place found by search opens its card: close-up map on top, place line, weather and daylight, suggestions', async (t) => {
+test('a place found by search opens its card: close-up map on top, place line, weather and daylight, no suggestions', async (t) => {
   useAirports(t, []);
   const { $, cards, search, flown, rows, pinia } = fixture(t, [
     flightsLayer([], false),
@@ -196,7 +201,7 @@ test('a place found by search opens its card: close-up map on top, place line, w
   assert.deepEqual(tiles, ['weather', 'daylight']);
   assert.match($('.place-details__tiles').textContent, /18 °C/);
   assert.equal(
-    $('.place-details__open'),
+    $('.view-context__suggest-open'),
     null,
     'no suggestions without mounted filter controls',
   );
@@ -205,16 +210,9 @@ test('a place found by search opens its card: close-up map on top, place line, w
   const presented = layerFinderFor(list);
   assert.ok(presented);
   await nextTick();
-  // Suggested here: global layers that are off, never Cameras (no declared coverage).
-  assert.deepEqual(
-    [...document.querySelectorAll('.place-details__chip')].map((chip) =>
-      chip.textContent.trim(),
-    ),
-    ['Live Flights', 'Satellites'],
-  );
-  $('.place-details__open').click();
-  assert.deepEqual(presented.selection.value.picked, ['flights', 'satellites']);
-  assert.deepEqual(finder.selection.picked, ['flights', 'satellites']);
+  // Suggested layers are deferred: no chips even with filter controls.
+  assert.equal($('.view-context__suggest'), null);
+  assert.equal(presented.selection.value.picked.length, 0);
   assert.ok(
     rows.every((row) => !row.enabled),
     'nothing switches on',
@@ -225,6 +223,148 @@ test('a place found by search opens its card: close-up map on top, place line, w
   await settle();
   assert.equal(cards.card, null);
   assert.equal($('.context-spot'), null);
+});
+
+test('a drawn area’s card leads with its own figures: no weather or daylight strip above them', async (t) => {
+  useAirports(t, []);
+  const { $, cards } = fixture(t);
+  const [row] = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+        [30, 50.01],
+      ],
+      areaM2: 268_000,
+      perimeterM: 2_100,
+      color: 'primary',
+    },
+  ]);
+  cards.select(drawnPlaceIdentity(row), { explicit: true });
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Yard');
+  assert.equal(
+    Boolean($('.place-details__tiles')),
+    false,
+    'no weather or daylight strip',
+  );
+  const tiles = [
+    ...document.querySelectorAll('#entity-card .entity-card__tile span'),
+  ].map((label) => label.textContent);
+  assert.deepEqual(tiles, ['Area', 'Perimeter', 'Points']);
+});
+
+test('a drawn shape’s card leaves its controls to its Areas page, and its Fly to frames the whole shape', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia, flown } = fixture(t);
+  const display = useDisplayStore(pinia);
+  const calls = [];
+  display.connect(
+    new Proxy(
+      {},
+      {
+        get:
+          (_, name) =>
+          (...args) =>
+            calls.push([name, ...args]),
+      },
+    ),
+  );
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+    {
+      id: 'p1',
+      type: 'pin',
+      manual: true,
+      name: null,
+      anchor: { lon: 2, lat: 1 },
+      color: 'amber',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Yard');
+  assert.equal(
+    Boolean($('.drawn-shape-controls')),
+    false,
+    'name, colour, Hide and Remove live on its Areas page',
+  );
+  assert.equal(
+    Boolean($('.drawn-shape-workflows')),
+    false,
+    'so do its workflows',
+  );
+  const fly = [
+    ...document.querySelectorAll('#entity-card .entity-card__action'),
+  ].find((button) => button.textContent.includes('Fly to'));
+  fly.click();
+  assert.deepEqual(calls, [['flyToDrawMark', 'a1']]);
+  assert.deepEqual(flown, [], 'not to its centre point');
+  cards.select(drawnPlaceIdentity(marks[1]), { explicit: true });
+  await settle();
+  assert.match(
+    $('.entity-card__kind').textContent.trim(),
+    /Drawn point$/,
+    'a pin is a drawn point',
+  );
+  assert.equal(Boolean($('.drawn-shape-controls')), false);
+});
+
+test('a drawn shape is not pinned: it lives in Areas, and its card opens it there', async (t) => {
+  useAirports(t, []);
+  const { $, cards, pinia } = fixture(t);
+  const display = useDisplayStore(pinia);
+  display.connect(new Proxy({}, { get: () => () => undefined }));
+  const marks = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+      ],
+      color: 'primary',
+    },
+  ]);
+  display.publishDraw({ active: false, marks });
+  cards.select(drawnPlaceIdentity(marks[0]), { explicit: true });
+  await settle();
+  assert.equal(
+    Boolean($('#entity-card .entity-card__action--pin')),
+    false,
+    'no Pin',
+  );
+  const open = $('#entity-card [data-entity-action="areas"]');
+  assert.equal(Boolean(open), true, 'Edit instead');
+  assert.equal(
+    open.textContent.replace('pentagon', '').trim(),
+    'Edit',
+    'not a second “Areas” beside the tab',
+  );
+  assert.equal(open.getAttribute('title'), 'Open Yard');
+  open.click();
+  await settle();
+  assert.equal(useAreasStore(pinia).openId, 'drawn:a1');
 });
 
 test('a place card uses the same Oslo civil date across UTC midnight', async (t) => {
@@ -473,10 +613,11 @@ test('an airport from search opens its card with the flights already loaded with
   });
   assert.equal(cards.card?.key, 'place:airport:KAUS');
   assert.deepEqual(flown, ['place:airport:KAUS']);
-  assert.match(
+  assert.equal(
     $('.entity-card__title').textContent,
-    /Austin–Bergstrom International Airport \(AUS · KAUS\)/,
+    'Austin–Bergstrom International Airport',
   );
+  assert.equal($('.entity-card__codes').textContent, 'AUS · KAUS');
   assert.match($('.entity-card__kind').textContent, /Place · airport/);
   const tile = (field) =>
     $(`.place-details__tiles [data-field="${field}"] strong`).textContent;
@@ -491,6 +632,13 @@ test('an airport from search opens its card with the flights already loaded with
     ['arriving', 'departing', 'around'],
     'arrivals first',
   );
+  // The phone card spans these across its grid by this selector (mobile-shell.css).
+  const spans = '#entity-card > .place-details--ordered > *';
+  for (const part of ['.place-line', '.place-details__tiles', '.nearby-lists'])
+    assert.ok(
+      $(part)?.matches(spans),
+      `${part} is a direct child of an ordered place wrapper`,
+    );
   assert.match(
     $('.place-details [data-layer="arriving"]').textContent,
     /SWA1123/,
@@ -649,6 +797,15 @@ test('an airport card counts flights without a route by how they move, marks tho
     $('.place-details .nearby-lists__title').textContent,
     /Flights at SFO/,
   );
+  const actions = $('#entity-card .entity-card__actions');
+  assert.ok(
+    $('.place-details__tiles').compareDocumentPosition(actions) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.ok(
+    actions.compareDocumentPosition($('.place-details .nearby-lists')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   assert.deepEqual(listNames('arriving'), ['SKW5313', 'UAL1'], 'nearest first');
   assert.deepEqual(listNames('departing'), ['ACA761', 'UAL2']);
   assert.equal(listCount('arriving'), '~2');
@@ -665,14 +822,25 @@ test('an airport card counts flights without a route by how they move, marks tho
     viaOf('UAL1').querySelector('.nearby-lists__via').textContent,
     /from DEN/,
   );
-  for (const callsign of ['SKW5313', 'ACA761']) {
-    const button = viaOf(callsign).querySelector('button[data-row-key]');
-    assert.match(button.textContent, /approximate/);
-    assert.match(
-      button.querySelector('.nearby-lists__badge[title]').title,
-      /Estimated from altitude/,
+  // One note under the lists says which counts are estimates, not a tag
+  // on each row.
+  for (const callsign of ['SKW5313', 'ACA761'])
+    assert.equal(
+      viaOf(callsign)
+        .querySelector('button .nearby-lists__estimate')
+        ?.getAttribute('aria-label'),
+      'approximate',
     );
-  }
+  assert.equal(viaOf('UAL1').querySelector('.nearby-lists__estimate'), null);
+  for (const callsign of ['SKW5313', 'ACA761'])
+    assert.doesNotMatch(
+      viaOf(callsign).querySelector('button[data-row-key]').textContent,
+      /approximate/,
+    );
+  assert.match(
+    $('.place-details .nearby-lists__note').textContent,
+    /approximate · Estimated from altitude/,
+  );
   for (const callsign of ['UAL1', 'UAL2', 'JBU7'])
     assert.doesNotMatch(viaOf(callsign).textContent, /approximate/);
   assert.equal(viaOf('SKW5313').querySelector('.nearby-lists__via'), null);
@@ -1740,4 +1908,51 @@ test('saved map views relabel their tiles and controls on locale change and keep
   document.querySelectorAll('.pinned-grid__open')[1].click();
   await settle();
   assert.deepEqual(flown.at(-1), pose);
+});
+
+test('a flight with no reported altitude is judged airport traffic by the height it is drawn at', () => {
+  const airport = { lat: 30.19, lon: -97.67, elevationFt: 0 };
+  const flight = (renderAltitudeM) => ({
+    record: {
+      onGround: false,
+      altitudeM: null,
+      renderAltitudeM,
+      verticalRateMps: null,
+    },
+    km: 10,
+  });
+  const slowing = () => false;
+  assert.equal(guessTraffic(flight(10_000), airport, slowing), null);
+  assert.equal(guessTraffic(flight(1_000), airport, slowing), 'unknown');
+});
+
+test('a renamed shape’s card is read again in place, not picked again', async (t) => {
+  const { $, cards } = fixture(t);
+  const shape = (name) =>
+    presentDrawMarks([
+      {
+        id: 'a1',
+        type: 'area',
+        manual: true,
+        name,
+        ring: [
+          [30, 50],
+          [30.02, 50],
+          [30.02, 50.01],
+        ],
+        color: 'primary',
+      },
+    ])[0];
+  cards.select(drawnPlaceIdentity(shape('Yard')), { explicit: true });
+  await settle();
+  const generation = cards.selectionGeneration();
+  assert.equal(cards.reread(drawnPlaceIdentity(shape('Lot'))), true);
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Lot');
+  assert.equal(cards.selectionGeneration(), generation);
+  assert.equal(
+    cards.reread(placeIdentity({ name: 'Elsewhere', lat: 30.3, lon: -97.7 })),
+    false,
+    'only the card on show',
+  );
 });

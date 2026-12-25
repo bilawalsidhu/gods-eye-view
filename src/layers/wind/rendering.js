@@ -26,6 +26,7 @@ import {
   windTrailColor,
 } from './fields.js';
 import { WIND_FIELD_SPEC, fieldSpeedScale } from './fieldSpec.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
 
 // English for diagnostics; the row status shows it translated (index.js). The
 // scalar texts are the source's own; setOptions accepts only these overlays.
@@ -323,8 +324,7 @@ export function createWindRendering({
     const dx = camera?.x - point.x;
     const dy = camera?.y - point.y;
     const dz = camera?.z - point.z;
-    const denominator =
-      Math.hypot(point.x, point.y, point.z) * Math.hypot(dx, dy, dz);
+    const denominator = hypot3(point.x, point.y, point.z) * hypot3(dx, dy, dz);
     const cosine =
       denominator > 0
         ? (point.x * dx + point.y * dy + point.z * dz) / denominator
@@ -671,7 +671,7 @@ export function createWindRendering({
       const startX = previous.x;
       const startY = previous.y;
       const visibility = previous.visibility;
-      const distance = Math.hypot(point.x - startX, point.y - startY);
+      const distance = hypot2(point.x - startX, point.y - startY);
       // Perspective/frustum jumps and antimeridian discontinuities never become strokes.
       if (
         Math.abs(before.lon - particle.lon) > 180 ||
@@ -682,7 +682,7 @@ export function createWindRendering({
         Math.min(visibility, point.visibility) *
         Math.min(1, particle.age / 0.8, (particle.life - particle.age) / 1.2);
       if (alpha <= 0) continue;
-      const speed = Math.hypot(wind.u, wind.v);
+      const speed = hypot2(wind.u, wind.v);
       context.globalAlpha = alpha * 0.55;
       context.lineWidth = 1.0;
       context.strokeStyle =

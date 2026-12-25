@@ -219,6 +219,21 @@ function warnMissing(text) {
 
 const PLACEHOLDER_PATTERN = /\{([A-Za-z0-9_]+)\}/g;
 
+/** Drop unpaired U+2066–U+2069 so a value cannot end or extend the isolate around it; balanced pairs (nested translations) stay. */
+function pairedIsolates(value) {
+  if (!/[\u2066-\u2069]/.test(value)) return value;
+  const chars = [...value];
+  const open = [];
+  const paired = new Set();
+  chars.forEach((ch, i) => {
+    if (ch >= '\u2066' && ch <= '\u2068') open.push(i);
+    else if (ch === '\u2069' && open.length) paired.add(open.pop()).add(i);
+  });
+  return chars
+    .filter((ch, i) => paired.has(i) || ch < '\u2066' || ch > '\u2069')
+    .join('');
+}
+
 /** Named {placeholder} interpolation. Unknown names stay literal so a gap
  * stays visible instead of silently vanishing. */
 function interpolate(pattern, values) {
@@ -227,7 +242,7 @@ function interpolate(pattern, values) {
   // English name keeps its own order instead of mixing with the sentence.
   return pattern.replace(PLACEHOLDER_PATTERN, (literal, name) => {
     if (!Object.hasOwn(values, name)) return literal;
-    const value = String(values[name]);
+    const value = pairedIsolates(String(values[name]));
     return value === '' ? value : isolate(value);
   });
 }
@@ -277,23 +292,40 @@ const usable = (entry, plural) =>
     ? Boolean(entry) && typeof entry === 'object' && filled(entry.other)
     : filled(entry);
 
+function overrideEntry(locale, text) {
+  const entries = overrides[locale];
+  return entries && Object.hasOwn(entries, text) ? entries[text] : undefined;
+}
+
+/** The locale overriddenEntry() last found an entry in. */
+let overrideFoundIn = DEFAULT_LOCALE;
+
 /**
  * The host's entry for a message, in the active locale or else in English,
- * with the locale it is worded in (whose plural rules pick its form).
+ * or undefined; `overrideFoundIn` then names the locale it is worded in
+ * (whose plural rules pick its form). t() runs this for every label drawn on
+ * every frame, so it builds nothing.
  */
-function overridden(text, plural = false) {
-  for (const locale of new Set([getLocale(), DEFAULT_LOCALE])) {
-    const entries = overrides[locale];
-    const entry =
-      entries && Object.hasOwn(entries, text) ? entries[text] : undefined;
-    if (usable(entry, plural)) return { entry, locale };
+function overriddenEntry(text, plural = false) {
+  const locale = getLocale();
+  let entry = overrideEntry(locale, text);
+  if (usable(entry, plural)) {
+    overrideFoundIn = locale;
+    return entry;
   }
-  return null;
+  if (locale !== DEFAULT_LOCALE) {
+    entry = overrideEntry(DEFAULT_LOCALE, text);
+    if (usable(entry, plural)) {
+      overrideFoundIn = DEFAULT_LOCALE;
+      return entry;
+    }
+  }
+  return undefined;
 }
 
 function lookup(text) {
-  const host = overridden(text);
-  return host ? host.entry : catalogEntry(text);
+  const host = overriddenEntry(text);
+  return host !== undefined ? host : catalogEntry(text);
 }
 
 /** Core's own catalog entry for a message in the active locale. */
@@ -332,11 +364,12 @@ export function t(text, values) {
  * @returns {string}
  */
 export function tn(count, one, other, values) {
-  const host = overridden(other, true);
-  if (host) {
-    const forms = host.entry;
-    const category = pluralRules(host.locale).select(count);
-    const pattern = filled(forms[category]) ? forms[category] : forms.other;
+  const hostForms = overriddenEntry(other, true);
+  if (hostForms !== undefined) {
+    const category = pluralRules(overrideFoundIn).select(count);
+    const pattern = filled(hostForms[category])
+      ? hostForms[category]
+      : hostForms.other;
     return interpolate(pattern, { count, ...values });
   }
   const entry = catalogEntry(other);
@@ -358,8 +391,8 @@ export function tn(count, one, other, values) {
  */
 export function translateKnown(text) {
   if (typeof text !== 'string') return text;
-  const host = overridden(text);
-  if (host) return host.entry;
+  const host = overriddenEntry(text);
+  if (host !== undefined) return host;
   const catalog = CATALOGS.get(getLocale());
   if (!catalog) return text;
   const entry = Object.hasOwn(catalog, text) ? catalog[text] : undefined;
@@ -369,6 +402,14 @@ export function translateKnown(text) {
 /** Mark English text that is stored in data and translated later by t(). */
 export function msg(text) {
   return text;
+}
+
+/**
+ * Mark a count-dependent message stored in data and worded later with
+ * tn(): `{text, one, count, values}`, `text` the English plural.
+ */
+export function msgn(count, one, other, values) {
+  return { text: other, one, count, values };
 }
 
 const pluralRulesCache = new Map();
@@ -415,6 +456,21 @@ export function formatNumber(value, options) {
 /** Locale-aware date/time formatting (Intl.DateTimeFormat). */
 export function formatDate(value, options) {
   return cachedFormatter('date', Intl.DateTimeFormat, options).format(value);
+}
+
+const UTC_STAMP = Object.freeze({
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+  timeZoneName: 'short',
+});
+
+/** Date and time in UTC, e.g. "Sep 22, 2026, 10:15 AM UTC". */
+export function formatUtcStamp(value) {
+  return formatDate(value, UTC_STAMP);
 }
 
 const UTC_DAY_MONTH = Object.freeze({

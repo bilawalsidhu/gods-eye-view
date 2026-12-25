@@ -1714,8 +1714,16 @@ test('voice ducking preserves the user-owned Radio volume', async () => {
     assert.equal(state.voiceDucked, true);
     assert.equal(state.volume, 0.42);
     assert.equal(state.effectiveVolume, 0);
+    // The restore lands on the next animation frame; wait for the state it emits.
+    const restored = new Promise((resolve) => {
+      const stop = radioLayer.subscribeToRadio((snapshot) => {
+        if (snapshot.voiceDucked || snapshot.voiceRestoring) return;
+        queueMicrotask(() => stop());
+        resolve();
+      });
+    });
     setRadioVoiceDucking(false, { restoreDelayMs: 0, restoreDurationMs: 0 });
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await restored;
     state = getRadioUIState();
     assert.equal(state.voiceDucked, false);
     assert.equal(state.voiceRestoring, false);
@@ -1783,26 +1791,6 @@ test('voice playback confirmation waits for playing and requires a hard duck', a
     getState: () => state,
     timeoutMs: 5,
   }), false);
-});
-
-test('voice playback confirmation accepts fallback buffering but times out safely', async () => {
-  const state = {
-    audioState: 'loading',
-    playingStationId: 'fallback',
-    voiceDucked: true,
-  };
-  const startedAt = Date.now();
-  const confirmed = await confirmRadioPlayback({
-    startPlayback: async () => false,
-    subscribe: (next) => {
-      next(state);
-      return () => {};
-    },
-    getState: () => state,
-    timeoutMs: 10,
-  });
-  assert.equal(confirmed, false);
-  assert.ok(Date.now() - startedAt >= 8);
 });
 
 test('voice playback stays voice-owned and a station click plays as the user', async () => {

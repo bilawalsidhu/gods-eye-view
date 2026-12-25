@@ -386,6 +386,25 @@ test('aircraft specs are life size, standing on their scaled clearance', () => {
   assert.equal(aircraftModelSpec(set, { category: 'C1' }).scale, 1);
 });
 
+test('the Starship rockets are in the set at their published lengths, drawn as built', () => {
+  for (const [name, length] of [
+    ['starship', 124.4],
+    ['super_heavy', 72.3],
+    ['starship_ship', 52.1],
+  ]) {
+    const entry = catalog[name];
+    assert.equal(entry?.category, 'rockets', name);
+    assert.equal(entry.file, `rockets/${name}.glb`, name);
+    assert.ok(Math.abs(entry.length - length) < 1e-9, name);
+    // The origin is at the centre of the length, as every fleet model's.
+    assert.ok(Math.abs(entry.max[0] - length / 2) < 1e-9, name);
+    assert.ok(Math.abs(entry.min[0] + length / 2) < 1e-9, name);
+    const spec = fleetModelSpec(set, name, null);
+    assert.equal(spec.scale, 1, name);
+    assert.equal(spec.tinted, false, name);
+  }
+});
+
 test('vessel specs read AIS codes and text families, stretched to the reported beam', () => {
   assert.equal(aisShipTypeCode('70'), 70);
   assert.equal(aisShipTypeCode(' Cargo '), 70);
@@ -530,6 +549,22 @@ test('a beacon gets the red can', () => {
   }
 });
 
+test('a SAR aircraft suppresses 3D ship models whether known by MMSI, type text or Message 9 altitude', () => {
+  for (const aircraft of [
+    { mmsi: '111244100', type: '' },
+    { mmsi: '31937', type: 'SAR Aircraft', name: 'SAR 31937' },
+    { mmsi: '31937', type: 'SAR Helicopter', name: 'SAR 31937' },
+    { mmsi: '31937', type: '', altitudeM: 450 },
+  ]) {
+    assert.equal(nonVesselKind(aircraft), 'aircraft', JSON.stringify(aircraft));
+    assert.equal(
+      vesselModelSpec(set, aircraft),
+      null,
+      JSON.stringify(aircraft),
+    );
+  }
+});
+
 test('every transit mode but unknown draws its own model, and a route type a finer one', () => {
   for (const mode of TRANSIT_MODES.filter((m) => m !== 'unknown')) {
     assert.ok(types.transit.modes[mode], `${mode} has a model`);
@@ -597,6 +632,42 @@ test('transit specs: rail category and mode, then route type, then mode, then th
     types.transit.elevation.gondola,
   );
   assert.equal(transitModelSpec(set, { mode: 'ferry' }).tinted, false);
+});
+
+test('a train without a listed category draws its mode’s train, never the road default', () => {
+  for (const railCategory of [null, undefined, '', 'suburban']) {
+    for (const [railMode, model] of [
+      ['rail', 'commuter_emu'],
+      ['metro', 'metro'],
+      ['tram', 'tram'],
+      // A mode the Rail layer does not name is still plain rail.
+      ['bus', 'commuter_emu'],
+    ])
+      assert.equal(
+        resolveTransit(types, { railCategory, railMode }).model,
+        model,
+        `${railCategory}/${railMode}`,
+      );
+  }
+  assert.deepEqual(
+    resolveTransit(types, { railCategory: null, railMode: 'rail' }),
+    {
+      model: 'commuter_emu',
+      length: types.transit.modes.rail[1],
+    },
+  );
+  assert.equal(
+    transitModelSpec(set, { railCategory: null, railMode: 'metro' }).model,
+    'metro',
+  );
+  // A listed category still picks its own model.
+  assert.equal(
+    resolveTransit(types, { railCategory: 'national', railMode: 'rail' }).model,
+    'intercity',
+  );
+  // A Transit vehicle (no rail mode) keeps the Transit fallbacks.
+  assert.equal(resolveTransit(types, {}).model, types.transit.default[0]);
+  assert.equal(resolveTransit(types, { mode: 'bus' }).model, 'city_bus');
 });
 
 test('a model missing from the catalog falls back to the default of its kind', () => {
@@ -711,4 +782,65 @@ test('the model set loads once, every GLB up front, shared by every layer', asyn
   await loadFleetModelSet({ resolveAsset, fetchImpl });
   assert.equal(requested.length, Object.keys(catalog).length + 2);
   resetFleetModelSet();
+});
+
+test('a kept spec is made again when its catalog entry is replaced or changed, or its elevation moves', () => {
+  const own = structuredClone({ catalog, types });
+  const name = 'tug';
+  const first = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.equal(fleetModelSpec(own, name, 30, { beam: 9 }), first, 'kept');
+  own.catalog[name] = { ...own.catalog[name], file: 'tug-2.glb' };
+  const replaced = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.notEqual(replaced, first);
+  assert.equal(replaced.url, `${FLEET_MODEL_BASE}tug-2.glb`);
+  own.catalog[name].clearance += 1;
+  const changed = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.notEqual(changed, replaced);
+  assert.deepEqual(
+    changed,
+    fleetModelSpec(structuredClone(own), name, 30, { beam: 9 }),
+  );
+  own.types.transit ??= {};
+  own.types.transit.elevation = { ...own.types.transit.elevation, [name]: 7 };
+  assert.equal(fleetModelSpec(own, name, 30, { beam: 9 }).elevationM, 7);
+  // A fixed mark's spec follows the spec it is made from.
+  const aid = vesselModelSpec(own, { type: 'Buoy', mmsi: 992351000 });
+  assert.equal(aid.fixed, true);
+  own.catalog[aid.model] = { ...own.catalog[aid.model], file: 'buoy-2.glb' };
+  const aidAgain = vesselModelSpec(own, { type: 'Buoy', mmsi: 992351000 });
+  assert.equal(aidAgain.url, `${FLEET_MODEL_BASE}buoy-2.glb`);
+  assert.equal(aidAgain.fixed, true);
+});
+
+test('specs asked for again stay kept while many more are asked for once', () => {
+  const own = structuredClone({ catalog, types });
+  const hot = Array.from({ length: 200 }, (_, i) => 20 + i);
+  const kept = hot.map((length) => fleetModelSpec(own, 'tug', length));
+  // Far more one-off sizes than a set keeps, the hot ones asked for between.
+  for (let i = 0; i < 12_000; i++) {
+    fleetModelSpec(own, 'tug', 1000 + i / 8);
+    if (i % 50 === 0)
+      for (let k = 0; k < hot.length; k++)
+        assert.equal(fleetModelSpec(own, 'tug', hot[k]), kept[k]);
+  }
+  for (let k = 0; k < hot.length; k++)
+    assert.equal(
+      fleetModelSpec(own, 'tug', hot[k]),
+      kept[k],
+      `${hot[k]} m kept`,
+    );
+});
+
+test('a feed asking for more specs than a set keeps, in the same order over and over, finds nearly all', () => {
+  const own = structuredClone({ catalog, types });
+  // One more than a set keeps.
+  const lengths = Array.from({ length: 4097 }, (_, i) => 20 + i / 16);
+  for (const length of lengths) fleetModelSpec(own, 'tug', length);
+  for (let pass = 0; pass < 3; pass++) {
+    const before = lengths.map((length) => fleetModelSpec(own, 'tug', length));
+    let found = 0;
+    for (let i = 0; i < lengths.length; i++)
+      if (fleetModelSpec(own, 'tug', lengths[i]) === before[i]) found++;
+    assert.ok(found >= lengths.length - 4, `${found} of ${lengths.length}`);
+  }
 });

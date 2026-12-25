@@ -24,6 +24,7 @@ import {
 import { CLEAR_WEATHER, mergeWeather } from '../weather.js';
 import { CAPABILITIES, CONTRACT_VERSION } from '../contract/index.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { createStubCamera } from './camera.js';
 import { motionPosition } from '../motion/iconMotion.js';
 import { computeViewRectangle } from './viewRectangle.js';
@@ -40,6 +41,10 @@ import {
   toEcef,
   vec,
 } from './math.js';
+import { hypot2 } from '../../geo/vector.js';
+
+/** View sheets one icon set draws from (the contract's `IconItem.image`). */
+const MAX_SET_SHEETS = 2;
 
 const FRAME_MS = 1000 / 60;
 
@@ -268,12 +273,17 @@ export function createStubRenderer(options = {}) {
     drawnPosition: (ref, aheadMs) => drawnPosition(ref, aheadMs),
     thresholds: capabilities.has('cameraChangeThreshold'),
     framing: capabilities.has('keepEarthFramed'),
+    northLock: capabilities.has('northLock'),
+    zoomAnchor: capabilities.has('zoomAnchor'),
   });
   camera.setViewRectangle(viewRectangle);
   if (capabilities.has('followFrame'))
     camera.port.followFrame = camera.eyeFrame;
+  if (!capabilities.has('followLift')) delete camera.port.followLift;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
+  if (capabilities.has('eyeHeight'))
+    camera.port.eyeHeight = () => camera.port.pose().height;
   camera.port.setView({
     destination: { lon: -97.7431, lat: 30.2672, height: 15000000 },
   });
@@ -496,9 +506,26 @@ export function createStubRenderer(options = {}) {
         else deliver(record.readyListeners, id);
       }
     };
+    // An icon set's view sheets, the first two its views name; a write
+    // naming a third is refused whole, as a renderer refuses it.
+    const takeSheets = (items) => {
+      if (kind !== 'icons') return;
+      let sheets = record.sheets ?? [];
+      for (const item of items) {
+        if (!isViewRef(item.image) || sheets.includes(item.image.views))
+          continue;
+        if (sheets.length >= MAX_SET_SHEETS)
+          throw new TypeError(
+            `Icon set ${spec.id} draws views from more than ${MAX_SET_SHEETS} sheets`,
+          );
+        sheets = [...sheets, item.image.views];
+      }
+      record.sheets = sheets;
+    };
     const handle = {
       id: spec.id,
       set(items) {
+        takeSheets(items);
         const loading = loads(items);
         record.items.clear();
         for (const item of items)
@@ -506,11 +533,12 @@ export function createStubRenderer(options = {}) {
         requestRender('draw');
         ready(loading);
       },
-      upsert(items) {
+      upsert(items, options) {
+        takeSheets(items);
         const loading = loads(items);
         for (const item of items)
           record.items.set(String(item.id), { ...item });
-        requestRender('draw');
+        if (options?.requestRender !== false) requestRender('draw');
         ready(loading);
       },
       remove(ids) {
@@ -580,6 +608,57 @@ export function createStubRenderer(options = {}) {
         record.items = next;
         requestRender('draw');
       };
+    // `iconMoves`: each icon's row takes the move's motion fields, copied;
+    // any other set answers that it cannot.
+    if (capabilities.has('iconMoves'))
+      handle.moveIcons = (count, at, options) => {
+        if (kind !== 'icons') return false;
+        for (let k = 0; k < count; k++) {
+          const move = at(k);
+          const was = record.items.get(move.id);
+          if (!was) continue;
+          const row = { ...was };
+          delete row.pos;
+          delete row.course;
+          delete row.motion;
+          delete row.courseGlide;
+          if (move.pos) row.pos = { ...move.pos };
+          if (move.course !== undefined) row.course = move.course;
+          if (move.motion) {
+            const motion = {};
+            for (const key in move.motion) {
+              const value = move.motion[key];
+              if (value === undefined) continue;
+              motion[key] =
+                value !== null && typeof value === 'object'
+                  ? { ...value }
+                  : value;
+            }
+            row.motion = motion;
+          }
+          if (move.courseGlide) row.courseGlide = { ...move.courseGlide };
+          record.items.set(move.id, row);
+        }
+        if (options?.requestRender !== false) requestRender('draw');
+        return true;
+      };
+    // `flooredItems`: a floored point or icon stands at its floor here (the
+    // stub reads no ground, so it never clamps).
+    if (capabilities.has('flooredItems'))
+      handle.flooredHeight = (id) => {
+        if (kind !== 'points' && kind !== 'icons') return null;
+        const item = record.items.get(id);
+        if (
+          !item ||
+          (item.height !== 'clampGround' && item.height !== 'relativeGround') ||
+          !Number.isFinite(item.floor)
+        )
+          return null;
+        return (
+          item.floor +
+          (item.height === 'relativeGround' ? (item.pos?.height ?? 0) : 0)
+        );
+      };
     // A clustered set clusters again in the next frame drawn after a change.
     record.version = 0;
     for (const name of [
@@ -589,12 +668,13 @@ export function createStubRenderer(options = {}) {
       'clear',
       'setOptions',
       'setColumns',
+      'moveIcons',
     ]) {
       const call = handle[name];
       if (!call) continue;
       handle[name] = (...args) => {
         // Disposed, or its renderer destroyed, it does nothing.
-        if (gone()) return;
+        if (gone()) return name === 'moveIcons' ? false : undefined;
         record.version += 1;
         return call(...args);
       };
@@ -607,6 +687,55 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `backgroundLines`: the stub builds every write at once, a line set
+    // made with `build: 'background'` too, so every set is ready.
+    if (capabilities.has('backgroundLines'))
+      Object.defineProperty(handle, 'ready', {
+        get: () => true,
+        enumerable: true,
+      });
+    // `setDrawn`: a shape or line set's latest write is drawn by the next
+    // render while the set shows: 'drawn' then, once.
+    if (
+      capabilities.has('setDrawn') &&
+      (kind === 'shapes' || kind === 'lines')
+    ) {
+      const drawnListeners = [];
+      let owed = false;
+      const key = { set: spec.id };
+      frameFlushes.set(key, () => {
+        if (!owed || !record.show || gone()) return;
+        owed = false;
+        deliver(drawnListeners);
+      });
+      for (const name of ['set', 'upsert', 'remove', 'clear', 'setColumns']) {
+        const call = handle[name];
+        if (!call) continue;
+        handle[name] = (...args) => {
+          if (!gone()) owed = true;
+          return call(...args);
+        };
+      }
+      const on = handle.on;
+      handle.on = (event, cb) => {
+        if (event !== 'drawn') return on(event, cb);
+        if (gone()) return () => {};
+        const entry = { cb, live: true };
+        drawnListeners.push(entry);
+        return () => {
+          entry.live = false;
+          const i = drawnListeners.indexOf(entry);
+          if (i >= 0) drawnListeners.splice(i, 1);
+        };
+      };
+      const dispose = handle.dispose;
+      handle.dispose = () => {
+        frameFlushes.delete(key);
+        for (const entry of drawnListeners) entry.live = false;
+        drawnListeners.length = 0;
+        dispose();
+      };
+    }
     return handle;
   }
 
@@ -714,6 +843,7 @@ export function createStubRenderer(options = {}) {
     },
     // The stub drapes wherever it is asked to: it never falls back.
     clampState: () => 'draped',
+    setPrefixAlpha: () => false,
     on(event, cb) {
       if (event !== 'clampState') return () => {};
       const entry = { cb, live: true };
@@ -795,7 +925,7 @@ export function createStubRenderer(options = {}) {
     return camera.eye();
   }
 
-  function project(position) {
+  function project(position, out = undefined) {
     const e = eye();
     const v = sub(position, e.position);
     const depth = dot(v, e.direction);
@@ -805,10 +935,10 @@ export function createStubRenderer(options = {}) {
     const tanTheta = e.aspectRatio * tanPhi;
     const x = dot(v, right) / (depth * tanTheta);
     const y = dot(v, e.up) / (depth * tanPhi);
-    return {
-      x: ((x + 1) / 2) * viewport.width,
-      y: ((1 - y) / 2) * viewport.height,
-    };
+    const at = out !== null && typeof out === 'object' ? out : {};
+    at.x = ((x + 1) / 2) * viewport.width;
+    at.y = ((1 - y) / 2) * viewport.height;
+    return at;
   }
 
   function pickRay(x, y) {
@@ -844,9 +974,12 @@ export function createStubRenderer(options = {}) {
   /** The time a set's motion segments are evaluated at. */
   function motionTime(set) {
     const clockSpec = set.spec.motionClock;
-    return clockSpec?.kind === 'scene'
-      ? sceneTime
-      : wallTime() - (clockSpec?.delayMs ?? 0);
+    const own = clockSpec?.at ? clockSpec.at() : Number.NaN;
+    if (clockSpec?.kind === 'scene')
+      return Number.isFinite(own) ? own : sceneTime;
+    return (
+      (Number.isFinite(own) ? own : wallTime()) - (clockSpec?.delayMs ?? 0)
+    );
   }
 
   function itemPosition(set, item, aheadMs = 0) {
@@ -1139,7 +1272,7 @@ export function createStubRenderer(options = {}) {
         span > 0
           ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / span))
           : 0;
-      if (Math.hypot(a.x + dx * t - x, a.y + dy * t - y) <= slack) return true;
+      if (hypot2(a.x + dx * t - x, a.y + dy * t - y) <= slack) return true;
     }
     return inside;
   }
@@ -1174,6 +1307,8 @@ export function createStubRenderer(options = {}) {
               position: p,
               depth: magnitude(sub(p, eye().position)),
               blocked: blockedItem(item),
+              ground: item.mode === 'draped',
+              order: set.spec.drawOrder ?? 0,
             });
         }
         continue;
@@ -1199,6 +1334,8 @@ export function createStubRenderer(options = {}) {
               position,
               depth: magnitude(sub(position, eye().position)),
               blocked: blockedItem(item),
+              ground: item.height === 'clampGround',
+              order: set.spec.drawOrder ?? 0,
             });
           const ring =
             item.outline && item.height === 'clampGround'
@@ -1359,6 +1496,18 @@ export function createStubRenderer(options = {}) {
         (a.over ? b.order - a.order || a.seq - b.seq : 0) ||
         a.depth - b.depth,
     );
+    // Ground hits (draped lines, clamped shapes) keep their places among the
+    // hits and are sorted among themselves: the highest draw order first
+    // (trails over the rest), of one order the nearest first.
+    const at = [];
+    hits.forEach((hit, i) => hit.ground && at.push(i));
+    const trail = (hit) => hit.order <= TRAIL_DRAW_ORDER;
+    const ground = at
+      .map((i) => hits[i])
+      .sort(
+        (a, b) => trail(b) - trail(a) || b.order - a.order || a.depth - b.depth,
+      );
+    at.forEach((i, k) => (hits[i] = ground[k]));
     const looked = depth === undefined ? hits : hits.slice(0, depth);
     const out = looked.filter((hit) => !hit.blocked);
     for (const hit of out) {
@@ -1367,6 +1516,7 @@ export function createStubRenderer(options = {}) {
       delete hit.over;
       delete hit.order;
       delete hit.seq;
+      delete hit.ground;
     }
     return out;
   }
@@ -1463,7 +1613,7 @@ export function createStubRenderer(options = {}) {
         span > 0
           ? Math.max(0, Math.min(1, ((x - sa.x) * dx + (y - sa.y) * dy) / span))
           : 0;
-      const distance = Math.hypot(sa.x + dx * t - x, sa.y + dy * t - y);
+      const distance = hypot2(sa.x + dx * t - x, sa.y + dy * t - y);
       if (distance <= reach && distance < bestDistance) {
         bestDistance = distance;
         best = add(a, scale(sub(b, a), t));
@@ -1554,6 +1704,20 @@ export function createStubRenderer(options = {}) {
       return rayEllipsoid(ray);
     },
   };
+  // Depth reads without waiting: the stub's depth is the ellipsoid, answered
+  // as the reads a renderer resolves later would be.
+  if (capabilities.has('pickPosition'))
+    query.pickPositionsAsync = (points) =>
+      Promise.resolve(
+        points.map(({ x, y }) => {
+          const ellipsoid = query.pickEllipsoid(x, y);
+          return {
+            position: query.pickPosition(x, y),
+            ellipsoid,
+            globe: ellipsoid ? null : query.pickGlobe(pickRay(x, y)),
+          };
+        }),
+      );
   // The stub's only surface is the ellipsoid: a point is hidden behind its
   // horizon, answered at once.
   if (capabilities.has('occlusionTest'))

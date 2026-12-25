@@ -46,6 +46,8 @@ const MOSCOW_RESPONSES = JSON.parse(
 const HANOI = {
   geometry: { type: 'Point', coordinates: [105.854041, 21.0283334] },
   properties: {
+    osm_type: 'R',
+    osm_id: 1903516,
     osm_key: 'place',
     osm_value: 'city',
     type: 'city',
@@ -62,6 +64,7 @@ test('a city normalizes into the shape the Google path produces', () => {
   assert.equal(result.lat, 21.0283334);
   assert.equal(result.lng, 105.854041);
   assert.equal(result.label, 'Hà Nội, Việt Nam');
+  assert.deepEqual(result.osm, { type: 'relation', id: 1903516 });
   assert.deepEqual(result.types, ['locality']);
   assert.equal(geocodeNavigationMode(result.types), 'city-overview');
 });
@@ -85,6 +88,17 @@ test('a malformed or out-of-range extent yields no bounds rather than a bad box'
   assert.equal(photonExtentToBounds([1, 2, 3]), null);
   assert.equal(photonExtentToBounds([0, 95, 10, -95]), null, 'latitude past the pole');
   assert.equal(photonExtentToBounds([-200, 10, 10, 0]), null, 'longitude past the antimeridian');
+});
+
+test('a waterway keeps its area type and is marked a waterway', () => {
+  // Rivers have extents far larger than the water itself, so area callers
+  // must be able to tell them from lakes.
+  const river = photonResultTypes({ type: 'other', osm_key: 'waterway', osm_value: 'river' });
+  assert.ok(river.includes('natural_feature'));
+  assert.ok(river.includes('waterway'));
+  assert.equal(geocodeNavigationMode(river), 'area-overview');
+  const lake = photonResultTypes({ type: 'other', osm_key: 'water', osm_value: 'lake' });
+  assert.equal(lake.includes('waterway'), false);
 });
 
 test('area features keep an area type so the camera frames them, not a rooftop', () => {

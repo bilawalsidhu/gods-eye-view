@@ -5,8 +5,16 @@ import {
   ISS_OVERLAY_SOURCE_ID,
   ISS_OVERLAY_SOURCE_OPTIONS,
 } from './policy.js';
+import { vec } from '../../geo/vector.js';
+import { pointInto } from './pointInto.js';
 
 export function createLabels({ state: layerState, services, parts, source }) {
+  /**
+   * The docked scan's copies: the tracked satellite's position, kept while
+   * every other dot is read, and the dot read (`pointInto`).
+   */
+  const dockedTrackedAt = vec();
+  const dockedAt = vec();
   /** Build the persistent ISS ambient label from the cached point position. */
 
   function createIssOverlayEntry(position) {
@@ -50,11 +58,11 @@ export function createLabels({ state: layerState, services, parts, source }) {
    */
 
   function _refreshDockedCompanions(nowMs) {
-    const trackedPosition =
+    const trackedDisplay =
       layerState._trackedNorad === null
         ? null
         : parts.tracking._trackedDisplayCached();
-    if (!trackedPosition) {
+    if (!trackedDisplay) {
       if (layerState._dockedCompanions.size === 0) return false;
       layerState._dockedCompanions = new Set();
       return true;
@@ -62,14 +70,18 @@ export function createLabels({ state: layerState, services, parts, source }) {
     if (nowMs - layerState._lastDockedScanMs < DOCKED_SCAN_INTERVAL_MS)
       return false;
     layerState._lastDockedScanMs = nowMs;
+    const trackedPosition = dockedTrackedAt;
+    trackedPosition.x = trackedDisplay.x;
+    trackedPosition.y = trackedDisplay.y;
+    trackedPosition.z = trackedDisplay.z;
     const radiusSq = DOCKED_COMPANION_RADIUS_M * DOCKED_COMPANION_RADIUS_M;
     let changed = false;
     let found = 0;
     const next = new Set();
+    const position = dockedAt;
     for (const noradId of layerState._points.keys()) {
       if (noradId === layerState._trackedNorad) continue;
-      const position = parts.rendering._pointPosition(noradId);
-      if (!position) continue;
+      if (!pointInto(parts.rendering, noradId, position)) continue;
       const dx = position.x - trackedPosition.x;
       const dy = position.y - trackedPosition.y;
       const dz = position.z - trackedPosition.z;
@@ -109,7 +121,9 @@ export function createLabels({ state: layerState, services, parts, source }) {
       layerState._trackedNorad !== ISS_NORAD &&
       !layerState._dockedCompanions.has(ISS_NORAD) &&
       layerState._catalog.has(ISS_NORAD) &&
-      parts.controls._classVisible(ISS_NORAD) &&
+      (typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(ISS_NORAD)
+        : parts.controls._classVisible(ISS_NORAD)) &&
       _issDisplayCached();
     if (!visible) {
       layerState._overlayHost.clearSource(ISS_OVERLAY_SOURCE_ID);

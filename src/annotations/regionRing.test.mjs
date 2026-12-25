@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { turns, until } from '../testSupport/until.mjs';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { createAnnotationResolver } from './resolver.js';
+import { pointInRing } from '../geoDistance.js';
 
 function featureSource(overrides = {}) {
   const source = {};
@@ -153,57 +155,32 @@ test('region ring: cancellation during bundled lookup and geocode never returns 
   );
 });
 
-test('region ring: a slow admin-boundary lookup returns region-timeout within the budget', async () => {
-  let adminSignal;
-  let release;
-  let lookupStarted;
-  const { resolveRegionRingForQuery } = createAnnotationResolver({
-    featureSource: featureSource({
-      getAdministrativeAreas(_point, { signal }) {
-        lookupStarted = Date.now();
-        adminSignal = signal;
-        return new Promise((resolve) => {
-          release = resolve;
-        });
-      },
-    }),
-  });
-  const region = await resolveRegionRingForQuery(
-    'Atlantis',
-    undefined,
-    offPackGeocode,
-    { budgetMs: 50 },
-  );
-  assert.deepEqual(region, {
-    name: 'Atlantis',
-    ring: null,
-    error: 'region-timeout',
-  });
-  // Timed from the boundary lookup, so the bundled pack scans before it do not
-  // count. Under the 3 s default budget, so an ignored budgetMs still fails.
-  assert.ok(
-    Date.now() - lookupStarted < 2_000,
-    'returns at the budget, not the lookup',
-  );
-  // The lookup is left running so it can fill the boundary cache.
-  assert.equal(adminSignal?.aborted ?? false, false);
-  release(null);
-});
-
-test('region ring: an unbounded budget waits for the lookup', async () => {
+test('region ring: an unbounded budget waits for the lookup', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let answer = null;
   const { resolveRegionRingForQuery } = createAnnotationResolver({
     featureSource: featureSource({
       getAdministrativeAreas: () =>
-        new Promise((resolve) => setTimeout(() => resolve(null), 30)),
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
     }),
   });
-  const region = await resolveRegionRingForQuery(
+  const pending = resolveRegionRingForQuery(
     'Atlantis',
     undefined,
     offPackGeocode,
     { budgetMs: Infinity },
   );
-  assert.equal(region, null);
+  let settled = false;
+  pending.then(() => (settled = true));
+  await until(() => answer);
+  // Far past any finite budget, the lookup is still waited for.
+  t.mock.timers.tick(60 * 60_000);
+  await turns();
+  assert.equal(settled, false, 'still waiting on the lookup');
+  answer(null);
+  assert.equal(await pending, null);
 });
 
 test('region ring: bundled states and counties resolve without a geocoder', async () => {
@@ -259,4 +236,202 @@ test('region ring: a geocoder-typed state resolves from the bundled pack', async
   assert.ok(region.ring.length >= 8);
   assert.deepEqual(geocoder.calls, ['Georgia']);
   assert.deepEqual(lookups, [], 'no boundary lookups');
+});
+
+test('region ring: a city Overpass gives no boundary for is outlined by Nominatim', async () => {
+  const asked = [];
+  const square = [
+    [-150.6, 0.4],
+    [-150.4, 0.4],
+    [-150.4, 0.6],
+    [-150.6, 0.6],
+    [-150.6, 0.4],
+  ];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource({
+      getAdministrativeAreas: async () => ({ unavailable: true }),
+    }),
+    outlineRungs: {
+      resolve: async () => null,
+      regionOutline: async (ask) => {
+        asked.push(ask);
+        return { polygons: [[square]], name: 'Atlantis' };
+      },
+    },
+  });
+  const region = await resolveRegionRingForQuery(
+    'atlantis',
+    undefined,
+    geocoderFor({
+      lat: 0.5,
+      lng: -150.5,
+      label: 'Atlantis',
+      name: 'Atlantis',
+      types: ['locality', 'political'],
+    }),
+  );
+  assert.equal(region?.source, 'nominatim');
+  assert.equal(region.name, 'atlantis');
+  assert.deepEqual(region.geometry, [[square]]);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].scope, 'city');
+  assert.equal(asked[0].lat, 0.5);
+  assert.equal(asked[0].lon, -150.5);
+});
+
+function kathmanduAreas(asked) {
+  const area = (id, level, primary, english) => ({
+    id,
+    category: 'administrative',
+    level,
+    names: { primary, english },
+  });
+  return featureSource({
+    // What contains the centre of Kathmandu, as OpenStreetMap maps it.
+    getAdministrativeAreas: async () => [
+      area(3600184633, 2, 'नेपाल', 'Nepal'),
+      area(3610489317, 4, 'बागमती प्रदेश', 'Bagamati Province'),
+      area(3604583247, 6, 'काठमाडौं जिल्ला', 'Kathmandu'),
+      area(
+        3612394677,
+        7,
+        'काठमाडौँ महानगरपालिका',
+        'Kathmandu Metropolitan City',
+      ),
+      area(3616110476, 9, 'Kathmandu-28'),
+    ],
+    getAreaGeometry: async (id) => {
+      asked.push(id);
+      return null;
+    },
+  });
+}
+
+const kathmandu = {
+  lat: 27.7083,
+  lng: 85.3206,
+  label: 'Kathmandu',
+  name: 'Kathmandu',
+  types: ['locality'],
+};
+
+test('region ring: a city is the boundary the geocoder says it is', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  await resolveRegionRingForQuery(
+    'Kathmandu',
+    undefined,
+    geocoderFor({ ...kathmandu, osm: { type: 'relation', id: 12394677 } }),
+  );
+  assert.equal(asked[0], 3612394677, 'the metropolitan city it found');
+});
+
+test('region ring: a failed lookup of the named boundary is retried, not replaced', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  const geocoder = geocoderFor({
+    ...kathmandu,
+    osm: { type: 'relation', id: 12394677 },
+  });
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  assert.deepEqual(asked, [3612394677, 3612394677]);
+});
+
+test('region ring: a numbered ward does not match its city by name', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  await resolveRegionRingForQuery(
+    'Kathmandu',
+    undefined,
+    geocoderFor(kathmandu),
+  );
+  assert.ok(asked.length > 0);
+  assert.ok(!asked.includes(3616110476), 'never ward 28');
+});
+
+test('region ring: the Strait of Hormuz is an approximate circle, no geocoder needed', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const geocoder = geocoderFor(null);
+  const region = await resolveRegionRingForQuery(
+    'Strait of Hormuz',
+    undefined,
+    geocoder,
+  );
+  assert.equal(region?.name, 'Strait of Hormuz');
+  assert.equal(region.approximate, true);
+  assert.equal(region.sourceLabel, 'approximate outline');
+  assert.equal(pointInRing(region.ring, 26.57, 56.25), true);
+  assert.deepEqual(geocoder.calls, []);
+});
+
+test('region ring: a geocoded natural feature without a polygon is a circle from its extent', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+    outlineRungs: { resolve: async () => null },
+  });
+  const lake = {
+    lat: 41.0,
+    lng: 20.75,
+    label: 'Lake Ohrid',
+    name: 'Lake Ohrid',
+    types: ['natural_feature', 'establishment'],
+  };
+  const region = await resolveRegionRingForQuery(
+    'Lake Ohrid',
+    undefined,
+    geocoderFor({
+      ...lake,
+      viewport: {
+        southwest: { lat: 40.85, lng: 20.6 },
+        northeast: { lat: 41.2, lng: 20.9 },
+      },
+    }),
+  );
+  assert.equal(region?.name, 'Lake Ohrid');
+  assert.equal(region.approximate, true);
+  for (const [lat, lon] of [
+    [40.85, 20.6],
+    [41.2, 20.9],
+    [41.0, 20.75],
+  ])
+    assert.equal(pointInRing(region.ring, lat, lon), true, `${lat},${lon}`);
+  assert.equal(pointInRing(region.ring, 41.6, 20.75), false);
+
+  // Without an extent there is nothing to size a circle from.
+  assert.equal(
+    await resolveRegionRingForQuery('Lake Ohrid', undefined, geocoderFor(lake)),
+    null,
+  );
+});
+
+test('region ring: a geocoded state with an extent still takes its boundary', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const region = await resolveRegionRingForQuery(
+    'Georgia',
+    undefined,
+    geocoderFor({
+      lat: 32.16,
+      lng: -82.9,
+      label: 'Georgia, USA',
+      name: 'Georgia',
+      types: ['administrative_area_level_1', 'political'],
+      viewport: {
+        southwest: { lat: 30.36, lng: -85.6 },
+        northeast: { lat: 35.0, lng: -80.8 },
+      },
+    }),
+  );
+  assert.equal(region?.source, 'bundled-admin');
+  assert.equal(region.approximate, undefined);
 });

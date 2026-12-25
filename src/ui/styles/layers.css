@@ -61,12 +61,9 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--panel-radius);
   padding: 14px 16px 12px;
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  box-shadow: var(--glass-elevation);
   max-height: min(
     620px,
     calc(100vh - var(--left-stack-top) - var(--left-stack-gap) - 36px)
@@ -338,64 +335,6 @@ body.recording-mode .gev-panel-rail {
   width: 100%;
   margin-top: 8px;
   pointer-events: auto;
-}
-#space-mission-panel .mission-data-section {
-  margin: 0 0 11px;
-  border-top: 1px solid rgba(34, 230, 230, 0.18);
-  padding-top: 9px;
-}
-#space-mission-panel .mission-data-section h4 {
-  margin: 0 0 6px;
-  color: #22e6e6;
-  font:
-    10px 'JetBrains Mono',
-    monospace;
-  letter-spacing: 0.17em;
-}
-#space-mission-panel .mission-table-scroll {
-  overflow-x: auto;
-}
-#space-mission-panel .mission-data-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  color: #d8ffff;
-  font:
-    9px 'JetBrains Mono',
-    monospace;
-  letter-spacing: 0.025em;
-}
-#space-mission-panel .mission-data-table th {
-  padding: 4px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.22);
-  color: rgba(190, 230, 230, 0.58);
-  font-weight: 400;
-  text-align: left;
-}
-#space-mission-panel .mission-data-table td {
-  overflow-wrap: anywhere;
-  padding: 6px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.1);
-  vertical-align: top;
-}
-#space-mission-panel .mission-data-table th:nth-child(1),
-#space-mission-panel .mission-data-table td:nth-child(1) {
-  width: 34%;
-}
-#space-mission-panel .mission-data-table th:nth-child(2),
-#space-mission-panel .mission-data-table td:nth-child(2) {
-  width: 25%;
-}
-#space-mission-panel .mission-data-table small {
-  display: block;
-  margin-top: 3px;
-  color: rgba(190, 230, 230, 0.56);
-  font-size: 8px;
-  line-height: 1.35;
-}
-#space-mission-panel .mission-table-empty {
-  color: rgba(190, 230, 230, 0.56);
-  text-align: center;
 }
 #space-mission-panel .mission-replay-speed-control {
   display: grid;
@@ -700,11 +639,9 @@ body.recording-mode .gev-panel-rail {
   border: 1px solid var(--glass-border);
   border-radius: var(--panel-radius);
   background: var(--glass-bg);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
 }
 
 /* Data Layers and Context share the 14px side padding of the other default
@@ -768,7 +705,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   pointer-events: none !important;
 }
 
-/* ── Utilities Panel ─────────────────────────── */
+/* ── Tools Panel (#utilities-panel) ─────────── */
 /* Directions (from the layer list), Draw and Import. Draw and Import read as
    rows like Directions above them (.data-toggle-row): icon and name, their
    options indented under the name. */
@@ -843,11 +780,527 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-#utilities-panel
-  .utilities-tools
-  :is(.pp-slider-row, .geo-import-list, .geo-import-hint) {
+#utilities-panel .utilities-tools :is(.pp-slider-row, .geo-import-hint) {
   margin-left: 34px;
   margin-right: 10px;
+}
+/* The over-limit card starts under Import's name and takes the row's width. */
+#utilities-panel .utilities-tools .geo-import-over {
+  margin-left: 34px;
+}
+
+/* TOOLS reads as Data Layers does: a heading per section. */
+.tools-section + .tools-section,
+.tools-section + .workflow-section {
+  margin-top: 4px;
+}
+#utilities-panel .tools-section .utilities-list .data-toggle-row {
+  padding-left: 10px;
+}
+
+/* TOOLS takes Context's text sizes: section heads as Context's (9 px mono
+   capitals), names as a Context list's, and nothing under 9 px. */
+#utilities-panel .tools-heading {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+}
+#utilities-panel :is(.utilities-tools .pp-label, .data-name) {
+  font-size: 0.68rem;
+}
+#utilities-panel .draw-hint {
+  font-size: 0.56rem;
+}
+
+/* TOOLS ▸ Workflows: one row each, pressed while its Setup shows. */
+#utilities-panel .workflow-list .pp-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-row__state {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+#utilities-panel .workflow-row .workflow-row__open {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 16px;
+  color: var(--text-secondary);
+}
+[dir='rtl'] #utilities-panel .workflow-row .workflow-row__open {
+  transform: scaleX(-1);
+}
+
+/* Context ▸ Runs ▸ Setup: the place, the options, and Run held at the foot
+   of the panel while the options scroll above it. */
+.run-setup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Text at Context's sizes: the heading as a card's title. */
+.run-setup .run-setup__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+}
+/* A long workflow name in Setup's head wraps rather than being cut. */
+.run-setup .run-setup__head .view-context__block-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.run-setup__close-word {
+  margin-inline-start: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.run-setup__close-word:hover,
+.run-setup__close-word:focus-visible {
+  color: var(--accent);
+}
+/* New area: the shapes that fit, then Setup waits while Draw takes one. */
+.run-setup__new-area {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.run-setup__new-area-label {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+/* A heading over a group of fields (Directions' Avoid), a step above their
+   labels, as the agreed Setup draws it. */
+.run-setup__heading {
+  margin: 4px 0 -2px;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.run-setup__new-area-shapes {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+/* Draw's pictograms, one row across the card, each named by its tooltip. */
+.run-setup .run-setup__new-area-shapes .ui-button--action {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 1.9rem;
+  padding: 0;
+  justify-content: center;
+}
+.run-setup__new-area-shapes .material-symbols-outlined {
+  font-size: 1.05rem;
+}
+/* The shape being drawn, pressed in the accent as Detail's pick is. */
+.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-dark);
+}
+/* New area's colour: a circle after the shapes; open, Draw's five colours
+   float above it, over the card, as a reaction picker does. */
+.run-setup .run-setup__color {
+  align-self: center;
+  margin-inline-start: 4px;
+}
+/* New area drawing: how to start the shape, and Cancel, in one line. */
+.run-setup__drawing {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 7px;
+  background: rgba(0, 212, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.run-setup .run-setup__cancel-drawing {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.run-setup__summary,
+.run-setup__place-detail,
+.run-setup__hint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+}
+.run-setup__place-detail {
+  margin-top: -2px;
+  padding-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.run-setup__form {
+  display: flex;
+  flex-direction: column;
+}
+.run-setup__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px;
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+.run-setup__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.run-setup__field > span {
+  flex: 0 1 50%;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+/* A place field (Directions' From and To): the text box and, beside it, the
+   pick-on-globe button; the place search's suggestions open under the box. */
+.run-setup__place-row {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.run-setup .run-setup__place-pick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 18px;
+}
+.run-setup__place-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 28px;
+  z-index: 5;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__place-list > li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
+  background: rgba(0, 212, 255, 0.12);
+}
+.run-setup__place-name {
+  color: var(--text-primary);
+}
+.run-setup__place-where {
+  font-size: 0.62rem;
+  color: var(--text-secondary);
+}
+/* Chips, segmented and slider options: the Data Layers rows' controls, set
+   flush with the card's other fields. */
+.run-setup .run-setup__options {
+  padding-left: 0;
+  margin-top: 0;
+}
+/* Their text at Context's scale too: labels as Runs on, each option's word
+   as Context's actions, the slider's marks as its labels. */
+.run-setup :is(.data-toggle-segmented-label, .data-toggle-slider-head) {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.run-setup .data-toggle-controls .data-toggle-segmented {
+  max-width: none;
+}
+.run-setup .data-toggle-controls .data-toggle-segment {
+  min-height: 24px;
+  font-size: 9.5px;
+}
+.run-setup .data-toggle-slider-ticks {
+  font-size: 9px;
+}
+.workflow-scope__select,
+.run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+/* A dropdown of ticks (SetupPicks.vue): a field like a select; its list
+   floats over the fields beneath, flush with the field's end. */
+.run-setup__picks-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.run-setup__picks {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.run-setup__picks[aria-expanded='true'] {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.run-setup__picks-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-setup__picks::after {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-secondary);
+  content: '▾';
+}
+.run-setup__picks-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 130px;
+  padding: 6px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #151a1f;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.run-setup__picks-list .run-setup__pick {
+  gap: 8px;
+  color: var(--text-primary);
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__pick:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.run-setup__picks-list .ui-checkbox__input {
+  accent-color: var(--accent);
+}
+/* A group's head (a mission): small capitals, its tick at the end. */
+.run-setup__picks-list .run-setup__picks-group {
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 8px 2px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-setup__picks-list .run-setup__picks-group:first-child {
+  margin-top: 0;
+}
+/* The head's note ("10 m") keeps its case: an upper-case M reads as megametres. */
+.run-setup__picks-list .run-setup__picks-note {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.run-setup__picks-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding: 4px 4px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.run-setup__picks-foot .run-setup__picks-clear,
+.run-setup__picks-foot .run-setup__picks-done {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+}
+/* A slow run's card: Setup dims behind it; Cancel or Run anyway. */
+.run-setup__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: inherit;
+  background: rgba(6, 9, 12, 0.6);
+}
+.run-setup__confirm {
+  width: 100%;
+  max-width: 270px;
+  padding: 14px 14px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: #151a1f;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+}
+.run-setup__confirm-title {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+.run-setup__confirm-detail {
+  margin: 0 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.run-setup__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.run-setup .run-setup__confirm .ui-button--action.run-setup__confirm-run {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.run-setup__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 8px 0 2px;
+  /* Unpainted: the panel is see-through glass, so any paint showed as a
+     bar across the card. Options that scroll under it blur behind Run. */
+  backdrop-filter: blur(6px);
+}
+/* An Edit's foot: Update this run, then Cancel beside it. */
+.run-setup__foot--edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 6px;
+}
+/* The one primary action here: full width, icon and word on one line. */
+#global-context-panel .run-setup__run {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  border-radius: var(--gev-tool-radius);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+  font-weight: 600;
+  letter-spacing: var(--gev-tool-tracking);
+  text-transform: uppercase;
+  color: var(--accent);
+  border-color: rgba(0, 212, 255, 0.45);
+  background: rgba(0, 212, 255, 0.08);
+}
+#global-context-panel .run-setup__run .ui-icon,
+#global-context-panel .run-setup__run .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+/* A small mono head over a list in Context (Runs here, a run's passes). */
+.drawn-shape-workflows__head {
+  margin: 0 0 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+/* A drawn shape's own controls on its card: its swatch and name on one
+   line, the five colours under them while open, then Hide on map and
+   Remove. The name reads as text until it is clicked into (controls.css). */
+.drawn-shape-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+.drawn-shape-controls__name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drawn-shape-controls__name-row .drawn-shape-controls__name {
+  height: 26px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--text-primary);
+}
+/* An application's actions stack in the column at a fixed height, as tall
+   as Hide and Remove: a card action's flex: 1 squeezed them there. */
+.drawn-shape-controls .drawn-shape-controls__action {
+  flex: none;
+  height: 2.1rem;
+}
+.drawn-shape-controls--hidden .drawn-shape-controls__swatch,
+.drawn-shape-controls--hidden .drawn-shape-controls__name {
+  opacity: 0.45;
+}
+.workflow-hint,
+.workflow-message {
+  margin: 0;
+}
+.workflow-message {
+  color: var(--warn, #ffb45a);
 }
 
 /* Draw's options sit flat under its name, like a layer row's controls, not
@@ -859,4 +1312,188 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 0;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* A mission's facts, one row each under its actions. */
+.mission-card__rows {
+  margin: 0.4rem 0 0;
+}
+
+/* .mission-card__row and its dt and dd share the More details fact rules in entity-card.css. */
+.mission-card__row dd small {
+  display: block;
+  opacity: 0.7;
+  font-size: 0.7rem;
+}
+
+.mission-card__none {
+  color: var(--text-muted, rgba(225, 236, 242, 0.55));
+}
+
+/* Replay | Fly to | Pin fill the card's width, as a flight's bar does. */
+#space-mission-panel .mission-card__actions .entity-card__action-row--joined {
+  display: flex;
+  width: 100%;
+}
+
+#space-mission-panel
+  .mission-card__actions
+  .entity-card__action-row--joined
+  > * {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+/* ── Smart Layers switch & AUTO chip ─────────── */
+#smart-layers-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--glass-border);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+#smart-layers-row label {
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+#smart-layers-row .ui-icon {
+  color: var(--smart-auto-color);
+  font-size: 14px;
+}
+
+@media (pointer: coarse) {
+  #smart-layers-row {
+    min-height: 44px;
+  }
+}
+
+body.mobile-shell #smart-layers-row {
+  min-height: 44px;
+}
+
+.data-auto-chip {
+  position: relative;
+  flex: none;
+  padding: 2px 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.2;
+  color: var(--smart-auto-color);
+  background: var(--smart-auto-bg);
+  border: 1px dashed var(--smart-auto-border);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.data-auto-chip::before {
+  position: absolute;
+  inset: -7px -3px;
+  content: '';
+}
+
+.data-auto-chip:hover,
+.data-auto-chip:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.data-auto-chip:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-auto-chip {
+    transition: none;
+  }
+}
+
+/* Keep the AUTO chip, count, and wider status badges inside the row across all
+   locales so English rows do not clip against the panel edge. */
+.data-toggle-top:has(.data-auto-chip) {
+  gap: 6px;
+}
+
+.data-toggle-top:has(.data-auto-chip) .data-toggle-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.data-toggle-top:has(.data-auto-chip) .data-name {
+  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.data-toggle-right:has(.data-auto-chip) {
+  flex: none;
+  gap: 6px;
+}
+
+.data-toggle-right:has(.data-auto-chip) .data-count {
+  min-width: auto;
+}
+
+.data-toggle-right:has(.data-auto-chip):has(
+    .data-toggle-btn:is(
+      .transitioning,
+      .feed-loading,
+      .feed-degraded,
+      .feed-stale,
+      .feed-partial,
+      .feed-fallback,
+      .feed-unavailable
+    )
+  )
+  .data-count:not(.data-count-cap) {
+  display: none;
+}
+
+/* A cap hint ("12K of 18K") stays through a refresh, so it takes its own
+   line under the name and leaves the toggle, AUTO chip, and status badge
+   their room. layerPanel.js marks it data-count-cap. */
+.data-toggle-row:has(.data-count-cap) .data-toggle-top {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.data-toggle-row:has(.data-count-cap) .data-toggle-left {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.data-toggle-right:has(.data-count-cap) {
+  display: contents;
+}
+
+.data-toggle-right:has(.data-count-cap) .data-toggle-btn {
+  flex: none;
+}
+
+.data-toggle-right .data-count-cap {
+  order: 1;
+  flex: 1 0 100%;
+  padding-inline-start: 26px;
+  font-size: 10px;
+  text-align: start;
+}
+
+/* radio.css gives translated count lines a physical left indent; in RTL a cap
+   hint clears that left padding so it aligns under the layer name. */
+html[dir='rtl'] .data-toggle-row--count-line .data-count.data-count-cap {
+  padding-left: 0;
+  padding-inline-start: 26px;
+  text-align: start;
 }

@@ -787,15 +787,13 @@ const elements = () =>
     ]),
   );
 
-/** Whether `promise` settles within a few macrotasks. */
-const settles = (promise) =>
-  Promise.race([
-    promise.then(
-      () => true,
-      () => true,
-    ),
-    new Promise((resolve) => setTimeout(() => resolve(false), 50)),
-  ]);
+/** Whether `promise` settles once the work it waits on has run. */
+function settles(promise) {
+  let settled = false;
+  const done = () => (settled = true);
+  promise.then(done, done);
+  return until(() => settled);
+}
 
 test('a view that draws at once, inside its listener, opens a panorama', async () => {
   const { viewer, images } = panoramaViewer();

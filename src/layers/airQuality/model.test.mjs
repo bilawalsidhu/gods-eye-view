@@ -29,6 +29,18 @@ test('a set whose every observation was dropped as too old is stale, not nominal
   assert.equal(newestObservation([]), null);
 });
 
+test('an hourly mean filed late is live; one whose hour ended over three and a half hours ago is stale', () => {
+  // 18:30: the hour ending 16:00, filed about two hours late.
+  const filedLate = Date.parse('2026-09-24T16:00:00Z');
+  assert.equal(readingsAreStale([{ observedMs: filedLate }], NOW), false);
+  // The hour ending 15:00 is still within the half hour of slack.
+  const slack = Date.parse('2026-09-24T15:00:00Z');
+  assert.equal(readingsAreStale([{ observedMs: slack }], NOW), false);
+  // The newest hour ended at 14:00: hourly publications were missed.
+  const missed = Date.parse('2026-09-24T14:00:00Z');
+  assert.equal(readingsAreStale([{ observedMs: missed }], NOW), true);
+});
+
 // ── readout selection ──────────────────────────────────────────────────────
 
 const reading = (id, value, lat, lon) => ({

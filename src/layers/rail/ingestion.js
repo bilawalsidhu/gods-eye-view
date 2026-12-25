@@ -6,14 +6,14 @@ import {
 import { createRailPathPack } from '../../data/railPaths.js';
 import {
   initializePlayback,
+  noteReport,
   recordFix,
   syncPlayback,
   updatePlayback,
 } from '../../data/transitMovement.js';
 import {
   MAX_TRAINS_TOTAL,
-  isLiveRailPositionSource,
-  playbackModeFor,
+  isDrawnRailPositionSource,
   railTrainKey,
 } from './policy.js';
 import {
@@ -22,6 +22,7 @@ import {
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
+  isTimetablePosition,
 } from '../../data/transitPolicy.js';
 import { bindTrainPath, followFix, rebindTrainPath } from './pathBinding.js';
 import { scheduleRetryDelayMs } from './schedules.js';
@@ -33,8 +34,9 @@ import { createDuplicateFilter } from './dedupe.js';
  * report time, a feed is judged by when its operator last answered, and both
  * a quiet train and a quiet feed end in removal rather than a frozen marker.
  *
- * Only live positions are drawn (isLiveRailPositionSource). A feed whose
- * positions fail is shown as unavailable: its trains are never placed from
+ * Live positions are drawn, and trains a server placed from their timetable
+ * (isDrawnRailPositionSource), those drawn apart. A feed whose positions
+ * fail is shown as unavailable: this layer never places its trains from
  * its timetable, and those already drawn age out as any quiet train does.
  * @param {object} context
  * @returns {object}
@@ -238,10 +240,15 @@ export function createIngestion({ state, services, parts, source }) {
     const heard = recordFix(entry, fix, observation);
     if (!heard.accepted) return heard;
     followPath(entry, record, fix);
-    if (entry.category !== record.category || entry.railMode !== record.mode) {
+    const timetable = isTimetablePosition(record);
+    if (
+      entry.category !== record.category ||
+      entry.railMode !== record.mode ||
+      entry.timetable !== timetable
+    ) {
       entry.category = record.category;
       entry.railMode = record.mode;
-      entry.mode = playbackModeFor(record.mode);
+      entry.timetable = timetable;
       parts.rendering.paint(entry);
     }
     updatePlayback(entry, observation.wallNowMs, observation.monoNowMs);
@@ -259,7 +266,11 @@ export function createIngestion({ state, services, parts, source }) {
       marker: null,
       category: record.category,
       railMode: record.mode,
-      mode: playbackModeFor(record.mode),
+      // Placed from its timetable by the server, not reported (drawn apart).
+      timetable: isTimetablePosition(record),
+      // The movement module's speed ceilings are keyed by Transit mode
+      // names; every train this layer shows is `rail`.
+      mode: 'rail',
       // A route the classifier named is a fact about the train, so its
       // speed ceiling applies; the movement module reads this flag.
       modeInferred: false,
@@ -330,9 +341,22 @@ export function createIngestion({ state, services, parts, source }) {
     for (const entry of state._trains.values())
       if (entry.duplicate !== true) held += 1;
     let capped = 0;
-    for (const record of snapshot.trains || []) {
-      // Only a reported position is drawn, never one from a timetable.
-      if (!isLiveRailPositionSource(record?.positionSource)) continue;
+    // Where a train's position comes from: its record's own word, else the
+    // answer's (`positions`), else the feed's (the server's catalog entry
+    // when it has one: a feed polled before the catalog answered keeps its
+    // registry entry). Settled here once, so the look, the card and the
+    // duplicate choice all read the same source.
+    const listed = state._catalog?.find((entry) => entry.id === feed.id);
+    const answerSource =
+      snapshot.positions ?? listed?.positions ?? feed.positions ?? null;
+    for (const raw of snapshot.trains || []) {
+      const record =
+        raw && raw.positionSource == null && answerSource != null
+          ? { ...raw, positionSource: answerSource }
+          : raw;
+      // A reported position is drawn, or one a server placed from the
+      // timetable (drawn apart, rendering.js); this layer never places one.
+      if (!isDrawnRailPositionSource(record?.positionSource)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
       const key = railTrainKey(feed.id, record.id);
       if (
@@ -352,7 +376,7 @@ export function createIngestion({ state, services, parts, source }) {
         context: {
           trip: record.tripId || '',
           route: record.routeId || '',
-          mode: playbackModeFor(record.mode),
+          mode: 'rail',
         },
       };
       let entry = state._trains.get(key);
@@ -362,7 +386,8 @@ export function createIngestion({ state, services, parts, source }) {
         seen += 1;
         if (!heard.accepted) continue;
       } else {
-        if (held >= MAX_TRAINS_TOTAL) {
+        const trainCap = effectiveTrainCap();
+        if (held >= trainCap) {
           capped += 1;
           continue;
         }
@@ -372,6 +397,7 @@ export function createIngestion({ state, services, parts, source }) {
         seen += 1;
       }
       entry.record = record;
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
     }
     // Said in the layer's stats as a partial snapshot (controls.js).
@@ -379,7 +405,7 @@ export function createIngestion({ state, services, parts, source }) {
     if (capped > 0 && !state._capWarned) {
       state._capWarned = true;
       console.warn(
-        `[Data:Rail] train cap ${MAX_TRAINS_TOTAL} reached; ${capped} trains of ${feed.id} are not drawn`,
+        `[Data:Rail] train cap ${effectiveTrainCap()} reached; ${capped} trains of ${feed.id} are not drawn`,
       );
     }
     for (const [key, entry] of state._trains) {
@@ -463,10 +489,11 @@ export function createIngestion({ state, services, parts, source }) {
           !state._activeFeeds.has(feed.id)
         )
           return;
-        // An answer whose positions are not live (anything but GPS or
-        // station reports) has no live data for this feed: none of its
-        // trains are drawn, and the feed shows unavailable.
-        if (!isLiveRailPositionSource(snapshot?.positions)) {
+        // An answer whose positions this layer does not draw (anything but
+        // GPS, station reports or a server's timetable placement) has no
+        // data for this feed: none of its trains are drawn, and the feed
+        // shows unavailable.
+        if (!isDrawnRailPositionSource(snapshot?.positions)) {
           console.warn(
             `[Data:Rail] ${feed.id} has no live positions on this server`,
           );
@@ -498,6 +525,41 @@ export function createIngestion({ state, services, parts, source }) {
     return promise;
   }
 
+  function effectiveTrainCap() {
+    return Number.isFinite(state._volumeCap?.maxTrains) &&
+      state._volumeCap.maxTrains > 0
+      ? Math.min(MAX_TRAINS_TOTAL, Math.floor(state._volumeCap.maxTrains))
+      : MAX_TRAINS_TOTAL;
+  }
+
+  function reconcileVolumeCap() {
+    const cap = effectiveTrainCap();
+    if (state._trains.size <= cap) return 0;
+    const keys = [...state._trains.keys()];
+    let removed = 0;
+    for (let i = keys.length - 1; i >= 0 && state._trains.size > cap; i--) {
+      const key = keys[i];
+      if (key === state._selectedKey || key === state._cockpitSubjectKey)
+        continue;
+      removeTrain(key);
+      removed += 1;
+    }
+    if (removed > 0) {
+      for (const [feedId, status] of state._feedStatus) {
+        let count = 0;
+        for (const entry of state._trains.values()) {
+          if (entry.feedId === feedId) count += 1;
+        }
+        status.count = count;
+      }
+      duplicates.scheduleRefresh();
+      parts.rendering.syncRenderHold();
+      governorRequestRender('rail-cap');
+      state._panel?.invalidate();
+    }
+    return removed;
+  }
+
   function abortAllInFlight() {
     for (const { controller } of state._inFlight.values()) controller.abort();
     state._inFlight.clear();
@@ -512,5 +574,7 @@ export function createIngestion({ state, services, parts, source }) {
     pollFeed,
     abortAllInFlight,
     duplicates,
+    effectiveTrainCap,
+    reconcileVolumeCap,
   };
 }

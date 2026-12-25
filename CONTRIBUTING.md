@@ -4,7 +4,7 @@ Thanks for being here. God's Eye View is an open foundation for live spatial int
 
 ## Getting set up
 
-Use Node.js 24 (24.14.0 or later) or 26.x (also enforced by `package.json`).
+Use Node.js 24 (24.14.0 or later; also enforced by `package.json`).
 Prefer 24.22.1 or later: earlier releases lack the October 21, 2026 security
 fixes, including CVE-2026-111497 (a Brotli decoder flaw).
 
@@ -32,7 +32,19 @@ Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test
 ### Test prerequisites
 
 - **`npm test`** — unit tests. Runs standalone; no dev server or credentials
-  required. Exit code is the gate.
+  required. Exit code is the gate. Tests have no network: a connection past
+  this machine fails at once (`src/testSupport/noNetwork.mjs`), so answer a
+  test's fetches with a stub or a fixture. CI runs it four ways
+  (`npm test -- --shard <index>/<total>`), sharing the files out by the times
+  in `scripts/unit-test-times.json`; a new test file counts as the median until
+  `npm test -- --record-times` measures every file again. Rerun that when the
+  CI shards drift apart, on four CPUs as CI's runners have (on Linux,
+  `taskset -c 0-3 npm test -- --record-times`): with more, the tests that start
+  processes of their own look faster than they are there. The renderer
+  conformance checks are shared out the same way, by
+  `src/render/conformance/checkTimes.json`, which
+  `node scripts/record-conformance-times.mjs` writes from a CI run's
+  `browser-gate-conformance-*` reports.
 - **`npm run test:track`** — the 3D flight-tracking regression harness. It
   drives the **real app** in headless Chromium, so it **requires a running
   dev server** (default `http://localhost:4173`). To target another instance,
@@ -130,7 +142,7 @@ The highest-leverage places to jump in:
 
 - **🌆 Add a CCTV source pack.** Austin is the reference camera source. Follow the [CCTV integration workflow](docs/CCTV_INTEGRATION.md) for source review, provider registration, proxy security, tests, and attribution. The proxy only fetches server-registered URLs — never client-supplied ones; see [SECURITY.md](SECURITY.md).
 - **📚 Add a Data Library entry.** A regional or niche source that is not a core layer belongs in the Data Library: one JSON manifest pointing at a live API, provider-hosted file or tile endpoint, with its licence and attribution, and no JavaScript. See [docs/DATA-LIBRARY.md](docs/DATA-LIBRARY.md). Library entries use their own share-token ledger, not the layer tokens below.
-- **🛰️ Add or improve a data layer.** Layer factories live in `src/layers/<family>/`, with source, record, controller and renderer owners implementing the layer interface (`init/enable/disable/update/destroy/getStats`, optional `getDetectableObjects`/`getStats`). Use an existing layer as a template, and see [Adding a new layer](#adding-a-new-layer) for what the PR needs.
+- **🛰️ Add or improve a data layer.** Layer factories live in `src/layers/<family>/`, with source, record, controller and renderer owners implementing the layer interface (`init/enable/disable/update/destroy/getStats`, optional `getDetectableObjects`/`getInitialStats`). Use an existing layer as a template, and see [Adding a new layer](#adding-a-new-layer) for what the PR needs.
 - **🎙️ Extend voice control.** Voice arguments are defined in `src/voice/actionSchemas.js`, with server-side descriptions in `server/providers/openai/tools.js` and client-side execution in `src/voice/gevActions.js`. Keep the tool surface tight and the responses honest (confirm only what actually happened).
 - **🎨 Add a visual style.** Styles are GLSL post-process shaders in `src/styles/`.
 - **🐛 Fix bugs / improve the first-run experience.** See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
@@ -250,8 +262,8 @@ template has a section for them.
    instead of attaching it.
 3. **The proposed category.** Say which layer-panel group the layer belongs in.
    The groups are defined in `PANEL_GROUPS` in `src/ui/layerPanel.js` (today:
-   Movement, Cameras, Infrastructure, Events, Weather and Audio, plus Utilities,
-   whose rows render in the separate UTILITIES panel). A layer that isn't
+   Movement, Cameras, Infrastructure, Events, Weather and Audio, plus Tools,
+   whose rows render in the separate TOOLS panel). A layer that isn't
    listed there falls under "Other layers". If none of the groups
    fits, propose a new one and explain why.
 4. **The data source and licence.** Name the provider and endpoint, link its

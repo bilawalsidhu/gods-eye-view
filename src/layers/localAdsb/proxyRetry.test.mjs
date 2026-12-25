@@ -13,12 +13,11 @@ const settle = async () => {
   for (let i = 0; i < 6; i += 1) await tick();
 };
 // The lookup crosses the proxy, the cache file on disk, a body read and the
-// queue: wait for its outcome for up to five seconds of wall time, not for a
-// fixed number of ticks, so a slow disk or runner cannot leave a call behind
-// for the next case's fetch.
+// queue: wait for its outcome itself, not for a number of ticks or an amount
+// of time, so a slow disk or runner cannot leave a call behind for the next
+// case's fetch.
 const settleUntil = async (done) => {
-  const deadline = Date.now() + 5000;
-  while (!done() && Date.now() < deadline) await tick();
+  while (!done()) await tick();
   await settle();
 };
 

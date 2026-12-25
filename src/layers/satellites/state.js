@@ -18,6 +18,25 @@ export function createState({ services }) {
   // satelliteClass, ucs, satcat } } — class, UCS and SATCAT records from
   // src/layers/satellites/classes.js and the sources the update read.
 
+  /**
+   * The satellite catalog, NORAD id → entry. Readers use `get`, `has`,
+   * `size`, `forEach`, `values()`, `entries()` and `for…of`.
+   *
+   * An entry read from the catalog is valid until the next read or step of
+   * the catalog: the next `get`, or the next entry of a `forEach`, `for…of`
+   * or `values()` walk. A catalog may hold its entries in arrays and answer
+   * every read with one reused view. So keep the NORAD id, not the entry,
+   * and read again by id; read the fields needed before anything that may
+   * read the catalog (another entry, a class or style check, the tracked
+   * sample), and never keep an entry in a Map, Set, closure, record, cache
+   * or answer, or across a frame or an `await`. An entry's `satrec`,
+   * `sensor` (a sensors.js pack entry), `groups` and the `cockpitIdentity`
+   * written on it may be kept: the catalog keeps those objects alive an id.
+   * Its other object fields (`ucs`, `satcat`) are read with the entry.
+   * src/testSupport/leasedCatalog.mjs is such a catalog, and
+   * catalogLifetime.test.mjs runs the layer's tests against it.
+   * @type {Map<number, object>}
+   */
   state._catalog = new Map();
 
   /** The draw sets (`{points, tracked, rings}`), owned by the rendering part. */
@@ -40,10 +59,15 @@ export function createState({ services }) {
   state._count = 0;
 
   state._lastUpdate = null;
+  state._countCompletedAt = null;
 
-  /** @type {string|null} Surfaced feed error (e.g. CelesTrak outage) for the layer chip. */
+  /** @type {string|null} Surfaced fatal feed error (e.g. CelesTrak unreachable). */
 
   state._lastError = null;
+
+  /** @type {number} Number of CelesTrak groups unavailable in the latest partial refresh. */
+
+  state._partialFailedCount = 0;
 
   // Cache provenance belongs to admitted core and dense records separately.
   state._coreStale = false;
@@ -53,7 +77,11 @@ export function createState({ services }) {
   // When _satcatState was last set (Date.now()); a current read is kept
   // SATCAT_KEEP_MS (src/layers/satellites/ingestion.js).
   state._satcatReadAtMs = Number.NEGATIVE_INFINITY;
+  /** Group paths whose SATCAT endpoint returned 400/404 (bounded suppression). */
+  state._satcatUnsupportedGroups = new Set();
   state._denseStale = false;
+  state._coreCountIncomplete = false;
+  state._denseFallback = false;
 
   state._activeUpdateControllers = new Set();
 
@@ -84,7 +112,8 @@ export function createState({ services }) {
   state._trackedNorad = null;
   /**
    * The station the tracked satellite is docked to, by both orbits compared
-   * when tracking began (tracking.js): its NORAD number, or null.
+   * (tracking.js: when tracking begins, once a second, and after a catalog
+   * rebuild): its NORAD number, or null.
    */
   state._trackedDockedToStation = null;
 
@@ -131,6 +160,15 @@ export function createState({ services }) {
   /** The imaging-sensor index, once loaded; null until then or if it failed. */
   state._sensors = null;
 
+  state._coreIds = [];
+  // norad ids of non-dense catalog entries, round-robin order
+
+  state._coreCursor = 0;
+  // next non-dense id to re-propagate in expanded round-robin mode
+
+  /** Canonical GNSS constellation currently highlighted from tracked selection, or null. */
+  state._constellationHighlight = null;
+
   state._denseIds = [];
   // norad ids of dense extras, round-robin order
 
@@ -166,6 +204,8 @@ export function createState({ services }) {
 
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
   state._panel = null;
+  /** Moves when the positions worker answers (positionsClient.js). */
+  state._nearbyRevision = 0;
 
   /** @type {Set<number>} NORAD ids co-located with the tracked satellite. */
 
@@ -215,6 +255,7 @@ export function createState({ services }) {
 
   state._lookupTleText = null;
 
-  state._lookupTleEntries = [];
+  /** A WeakRef to `_lookupTleText`'s parsed entries (`lookupTleEntries`). */
+  state._lookupTleEntries = null;
   return state;
 }

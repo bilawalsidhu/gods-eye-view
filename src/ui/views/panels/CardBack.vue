@@ -2,7 +2,8 @@
 import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
-import { focusInCard } from '../../cardFocus.js';
+import { focusInCard, focusInMission } from '../../cardFocus.js';
+import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
@@ -11,6 +12,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 // link, a Nearby row), else that card's title.
 const props = defineProps({ card: { type: Object, required: true } });
 const store = useEntityCardStore();
+const missions = useSpaceMissionsStore();
 
 const name = computed(() => {
   const to = store.backTo;
@@ -27,8 +29,14 @@ function goBack() {
     const origin = to?.fromNear ? '.place-line__near' : '.airport-link';
     const row = to?.viaKey ? `[data-via-key="${CSS.escape(to.viaKey)}"]` : '';
     selectors.push(`${origin}[data-airport="${CSS.escape(ident)}"]${row}`);
-  }
+  } else if (to?.viaKey) selectors.push(`[data-row-key="${CSS.escape(to.viaKey)}"]`);
   selectors.push(`[data-row-key="${CSS.escape(leaving.key)}"]`);
+  // Back to a mission leaves no card: focus lands in the mission's panel.
+  if (to?.mission) {
+    const id = String(to.identity.id);
+    if (store.back()) void focusInMission(selectors, id, missions);
+    return;
+  }
   if (store.back()) void focusInCard(selectors, store);
 }
 </script>

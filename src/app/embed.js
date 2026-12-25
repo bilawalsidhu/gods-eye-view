@@ -20,6 +20,7 @@ import { toRadians } from '../geo/index.js';
 import { t, translateKnown } from '../i18n/index.js';
 import { GOOGLE_LABEL } from '../layers/streetLevel/providers/google/policy.js';
 import { STREET_LEVEL_LAYER_ID } from '../layers/streetLevel/policy.js';
+import { externalMediaAllowed } from '../privacy/externalMedia.js';
 import { cameraOf } from '../render/rendererOf.js';
 import {
   findDataLayerRow,
@@ -30,6 +31,7 @@ import {
   createView,
   followFromParams,
   groundedLookAt,
+  recentImageryOptions,
   streetLevelFromParams,
 } from '../view/index.js';
 
@@ -213,6 +215,18 @@ export async function applyView(
     if (layer.enabled && !wanted.has(layer.id))
       await act('set_layer_visibility', { layerId: layer.id, enabled: false });
   }
+  // Before the layer turns on, so it opens on the view's area and days. Like
+  // a link's, they are not saved as the visitor's own choice.
+  if (view.recent_imagery)
+    steps.push({
+      step: 'recent_imagery',
+      ok:
+        dataManager.setLayerParams?.(
+          'recent-imagery',
+          recentImageryOptions(view.recent_imagery),
+          { origin: 'programmatic' },
+        ) === true,
+    });
   for (const layerId of view.layers) {
     // The street-level action lights its source first, then the layer.
     if (view.street_level && layerId === STREET_LEVEL_LAYER_ID) continue;
@@ -371,7 +385,9 @@ export function installViews({
       // On a phone Data Layers sits in a tab sheet: open it so OPEN shows.
       shell.revealPanel?.(DATA_LAYERS_PANEL_ID);
       await showStreetLevelRow(windowRef?.document ?? globalThis.document);
-      shell._showToast?.(armedToast());
+      // While Google waits for permission the row shows its notice and Load,
+      // not OPEN.
+      if (externalMediaAllowed('google')) shell._showToast?.(armedToast());
     }
   };
   const startStreetLevel = linkedStreetLevel(hashParams);
@@ -527,9 +543,12 @@ export function installViews({
   void ready.then(() => {
     if (!signal?.aborted) post({ type: EMBED_READY_MESSAGE });
   });
-  return () => {
+  const remove = () => {
     stopRendering();
     stopNavigatedRestores();
     windowRef.removeEventListener('message', onMessage);
   };
+  /** Settles once every view posted so far has been applied and answered. */
+  remove.whenIdle = () => queue;
+  return remove;
 }
