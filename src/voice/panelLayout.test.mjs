@@ -869,32 +869,15 @@ for (const { width, height, short } of [
   });
 }
 
-test('the corner buttons step aside for the open chat on a phone only', async (t) => {
-  const { pinia, settle } = mountVoiceView(t);
-  const ui = createTestVoiceUi({ panel: true, pinia });
-  const corner = document.createElement('div');
-  document.body.append(corner);
-  t.after(() => {
-    corner.remove();
-    document.body.classList.remove('mobile-shell');
-  });
-  styleFixture(t, ['ai-chat'], '');
-  const shown = async (open, phone) => {
-    ui.update('chat', { open });
-    document.body.classList.toggle('mobile-shell', phone);
-    await settle();
-    // New each time: happy-dom keeps a computed style past a change `:has` looks at.
-    corner.innerHTML =
-      '<div id="corner-actions"></div><div id="gev-stories"><button class="gs-entry"></button></div>';
-    return ['#corner-actions', '.gs-entry'].map(
-      (selector) =>
-        getComputedStyle(corner.querySelector(selector)).visibility !==
-        'hidden',
-    );
-  };
-  assert.deepEqual(await shown(false, true), [true, true]);
-  assert.deepEqual(await shown(true, true), [false, false]);
-  assert.deepEqual(await shown(true, false), [true, true]);
+test('the corner buttons step aside for the open chat on a phone only', () => {
+  // happy-dom cannot match a root class through `:is(.class *, ...)`; when the
+  // class is on is tested in src/ui/pageRootClasses.test.mjs.
+  assert.match(
+    readStylesheet(
+      new URL('../ui/styles/ai-chat.css', import.meta.url),
+    ).replace(/\s+/g, ' '),
+    /body\.mobile-shell:is\( ?\.chat-panel-open \*, #gev-chat-panel:not\(\[hidden\], \[data-minimized='true'\]\) ?\) :is\(#corner-actions, #gev-stories \.gs-entry\) \{ visibility: hidden; \}/,
+  );
 });
 
 for (const { layers, rtl } of [
