@@ -1,3 +1,4 @@
+import { gibsTileTemplate } from '../../maps/gibs.js';
 import { msg } from '../../i18n/marker.js';
 
 /**
@@ -1530,7 +1531,13 @@ export function gibsTemplate(product, day, layer, level) {
       day,
     });
   // A `layer` display recipe draws another GIBS layer at the product's grid.
-  return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${level ?? spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
+  return gibsTileTemplate({
+    layer: layer || spec.gibsLayer,
+    date: day,
+    maxLevel: level ?? spec.maxLevel,
+    format: spec.format,
+    sharded: true,
+  });
 }
 
 /**

@@ -181,7 +181,9 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Weather'),
-    ids: WEATHER_PANEL_LAYER_IDS,
+    // Surface Temperature sits with the weather layers in this panel only; it
+    // is not a weather product for Context or the weather camera hookup.
+    ids: [...WEATHER_PANEL_LAYER_IDS, 'surface-temperature'],
   },
   // Recent Imagery and Directions render in the TOOLS panel, under its
   // Imagery and Vectors headings; without those lists (a host's own panels)
