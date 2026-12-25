@@ -108,7 +108,7 @@ export const ACTION_DESCRIPTIONS = {
     parameters: {
       properties: {
         layerId: {
-          description: `"all" with enabled false clears every layer. Spoken names: ${voiceLayerAliasHint()}.`,
+          description: `"all" with enabled false, only when asked to turn every layer off. Spoken names: ${voiceLayerAliasHint()}.`,
           $position: 1,
         },
       },

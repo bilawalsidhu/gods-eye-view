@@ -1025,7 +1025,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '9053ea43769d8fd0a2141c9a035ba2ef36f1486db2e6a532825c16b9dcd13197',
+    'da77b691cac34fa0bcb08c13df631d8021f9d7b12b9402327190244224db8570',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1148,7 +1148,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   ).parameters.properties.layerId;
   layerId.enum = layerId.enum.filter((id) => id !== 'all');
   layerId.description = layerId.description.replace(
-    '"all" with enabled false clears every layer. ',
+    '"all" with enabled false, only when asked to turn every layer off. ',
     '',
   );
   const block = JSON.stringify(legacyTools);
