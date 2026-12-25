@@ -19,7 +19,7 @@ const { reticles } = storeToRefs(usePointerReticleStore());
   <!-- The command dock: the voice control, with the Omnibar in its row -->
   <div id="command-dock" class="ui-scroll" :aria-label="t('Voice and search controls')">
   <!-- The Omnibar's stylesheet selects on the voice control in the dock, and on voice being live, through classes on the page root (src/ui/rail/rootClass.js). -->
-  <VoiceControl v-if="voice" :key="voice.id" :view="voice" v-root-class="{ 'dock-has-voice': true, 'assistant-voice-mode': voice.root.assistantMode === 'voice' }" />
+  <VoiceControl v-if="voice" :key="voice.id" :view="voice" v-root-class="{ 'dock-has-voice': true, 'assistant-voice-mode': voice.root.assistantMode === 'voice', 'chat-panel-open': voice.chat.open && !voice.chat.minimized }" />
   <PhoneTabBar />
   <Teleport to="body">
     <div v-for="reticle in reticles" :key="reticle.owner.key" class="gev-pointer-reticle" aria-hidden="true" :hidden="!reticle.visible" :data-target="reticle.target" :style="{ left: `${reticle.left}px`, top: `${reticle.top}px` }"></div>
