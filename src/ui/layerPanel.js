@@ -184,7 +184,7 @@ const PANEL_GROUPS = [
     ids: WEATHER_PANEL_LAYER_IDS,
   },
   // Recent Imagery and Directions render in the TOOLS panel, under its
-  // Imagery and Vectors headings; without those lists (a host's own panels)
+  // Satellites & imagery and Map tools headings; without those lists (a host's own panels)
   // they stay in Data Layers under these headings.
   {
     label: msg('Imagery'),

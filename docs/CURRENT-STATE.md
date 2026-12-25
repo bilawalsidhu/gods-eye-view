@@ -1089,12 +1089,17 @@ duplicate.
 TOOLS (named Utilities until December 2026) is its own left-side panel,
 between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
-`src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
-groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`),
-Imagery (the Recent Imagery row, rendered into
-`#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
-(`WorkflowsSection.vue`), where Directions is a workflow (see Directions
-below). Draw and Import keep the ids they had in DISPLAY.
+`src/ui/views/LayerPanelsView.vue`, in sections headed as Data Layers' groups
+are, by what a tool looks at: Map tools (Import, `GeoImport.vue`; Draw,
+`DrawControls.vue`; the Directions workflow, see Directions below), Satellites
+& imagery (Recent imagery, whose layer row still renders into
+`#tools-imagery-toggles` without its workflow; the two pass workflows), Ships &
+aircraft, Fire & heat, Places & news, and Cameras. A workflow's `section`
+(`WORKFLOW_SECTIONS`, `src/workflows/registry.js`) names the one its row is in;
+those that name none are under Workflows (`WorkflowsSection.vue`). A section
+only workflows fill shows once it has a row, and `inTools: false` keeps a
+workflow that only a button elsewhere starts out of the panel. Draw and Import
+keep the ids they had in DISPLAY.
 `installDirectionsWorkflow` (`src/app/directionsWorkflow.js`) hides the
 Directions layer row; where workflows are not installed the layer row stands
 in `#utilities-toggles` as before. Without those two lists (a host that omits
@@ -1181,7 +1186,7 @@ centre and extent, and lists the workflows that can run on it ("Run a
 workflow here"); it has no weather or daylight strip. Renaming or reshaping
 the shape reads the card again, and removing the shape closes it.
 
-Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
+TOOLS lists the registered analysis workflows (docs/TOOLS.md, "Workflows
 and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
 Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
 shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
@@ -8741,7 +8746,7 @@ Panoramax; stepping, EXPAND, FIT/FILL, the filters and Street View stay with
 the unit tests. CI runs the fixture gate against a production build served by `vite preview` with a dummy token.
 
 Directions is a keyless front end to the routing the voice agent already
-uses. TOOLS ▸ Workflows ▸ Directions is a live workflow, as Recent Imagery is
+uses. TOOLS ▸ Map tools ▸ Directions is a live workflow, as Recent Imagery is
 (`src/app/directionsWorkflow.js`). Its Setup in Context ▸ Runs has From and
 To and Travel (Drive, Walk, Bike), and no Runs on: the workflow's scope is
 `global`, placed by its own `place` fields (`placedByFields` in

@@ -1,5 +1,5 @@
 /**
- * TOOLS ▸ Workflows ▸ Directions: a live workflow, as Recent Imagery is
+ * TOOLS ▸ Map tools ▸ Directions: a live workflow, as Recent Imagery is
  * (recentImageryWorkflow.js). Its Setup has From and To, each a place typed
  * or picked on the globe, and Travel; it opens waiting for From's pick and
  * runs once both are set (RunSetup.vue). The run drives the Directions layer:
@@ -191,6 +191,7 @@ export function installDirectionsWorkflow({
     ),
     icon: 'directions',
     group: 'monitor',
+    section: 'map',
     frame: 'place',
     runWhenSet: true,
     appliesTo: { scopes: ['global'] },
