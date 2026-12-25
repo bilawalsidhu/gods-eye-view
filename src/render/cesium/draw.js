@@ -3786,14 +3786,18 @@ export function createCesiumDraw({
   /**
    * Every drawable run of a broken overlaid line item in one primitive, its
    * fragments past the horizon dropped: from one copy of each point
-   * (`createLineRuns`), built at once, or, where the scene cannot draw that,
-   * one `Cesium.Primitive` with `overlayLineAppearance` and a matching
+   * (`createLineRuns`), or, in a background set and where the scene cannot
+   * draw that, one `Cesium.Primitive` with `overlayLineAppearance` and a matching
    * `depthFailAppearance`. Null when no run makes a line.
    */
   function batchedOverlayLine(record, item, id) {
     const material = lineMaterial(record, item.style);
     const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
-    if (item.depthFail === undefined || item.depthFail?.kind === 'solid') {
+    // A background set's lines are built off the frame, by Cesium's workers.
+    if (
+      !inBackground(record, item) &&
+      (item.depthFail == null || item.depthFail.kind === 'solid')
+    ) {
       const own = createLineRuns({
         scene,
         positions: packedPositions(item.positions),

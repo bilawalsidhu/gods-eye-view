@@ -15,6 +15,10 @@ import {
   lineRunFloats,
 } from './drawLineRuns.js';
 
+// Node has no WebGL context to report line-width limits.
+Cesium.ContextLimits._minimumAliasedLineWidth = 1;
+Cesium.ContextLimits._maximumAliasedLineWidth = 10;
+
 const { Cartesian3 } = Cesium;
 
 /** A line of `runs`, each `[lon, lat]` points in degrees. */
@@ -23,8 +27,8 @@ function lineOf(runs) {
   const breaks = [];
   for (const run of runs) {
     if (positions.length) breaks.push(positions.length / 3);
-    for (const [lon, lat] of run) {
-      const p = Cartesian3.fromDegrees(lon, lat);
+    for (const [lon, lat, height] of run) {
+      const p = Cartesian3.fromDegrees(lon, lat, height);
       positions.push(p.x, p.y, p.z);
     }
   }
@@ -50,9 +54,9 @@ const RUNS = [
   ],
 ];
 const LONG = [
-  [0, 0],
-  [1, 1],
-  [1.2, 1],
+  [0, 0, 5000],
+  [1, 1, 9000],
+  [1.2, 1, 100],
 ];
 
 function encoded({ positions, breaks }) {
@@ -82,7 +86,7 @@ function cesiumSegments(runs) {
   for (const run of runs) {
     const geometry = Cesium.PolylineGeometry.createGeometry(
       new Cesium.PolylineGeometry({
-        positions: run.map(([lon, lat]) => Cartesian3.fromDegrees(lon, lat)),
+        positions: run.map((point) => Cartesian3.fromDegrees(...point)),
         width: 2,
         vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
       }),
@@ -228,8 +232,10 @@ test('a line draws in front of the surface and behind it, in its materials’ co
   assert.equal(front.renderState.depthMask, false);
 
   materials.front.uniforms.color = new Cesium.Color(1, 0, 0, 1);
-  const [opaque] = frame();
+  const [opaque, stillBehind] = frame();
   assert.equal(opaque, front, 'recoloured in place');
+  assert.equal(stillBehind.pass, Cesium.Pass.OPAQUE, 'one pass for both');
+  assert.equal(stillBehind.renderState.depthMask, false);
   assert.equal(opaque.uniformMap.u_lineColor().green, 0);
   assert.equal(opaque.pass, Cesium.Pass.OPAQUE);
   assert.equal(opaque.renderState.depthMask, true);
@@ -275,6 +281,7 @@ test('Cesium’s polylines draw the line where this cannot', (t) => {
   ])
     assert.equal(drawn({ scene }).line, null);
   assert.equal(drawn(lineOf([RUNS[1]])).line, null, 'nothing to draw');
+  assert.equal(drawn({ widthPx: 0 }).line, null, 'no width');
   assert.equal(console.warn.mock.callCount(), 0);
 
   const refusing = {

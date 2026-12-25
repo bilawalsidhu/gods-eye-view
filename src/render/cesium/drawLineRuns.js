@@ -89,6 +89,10 @@ export function cutLongSegments(positions, breaks) {
     const arc = Cesium.PolylinePipeline.generateArc({
       positions: run,
       minDistance: LONGEST_SEGMENT_M,
+      height: Cesium.PolylinePipeline.extractHeights(
+        run,
+        Cesium.Ellipsoid.WGS84,
+      ),
     });
     for (const value of arc) cut.push(value);
   }
@@ -392,6 +396,7 @@ class LineRuns {
       appearance,
       func,
       translucent: null,
+      pass: null,
       command: new Cesium.DrawCommand({
         owner: this,
         vertexArray,
@@ -412,17 +417,20 @@ class LineRuns {
   update(frameState) {
     const { passes, commandList } = frameState;
     if (!this.show || !passes.render || passes.pick) return;
+    // Both sides draw in the front's pass, as a primitive's do.
+    const pass = this.appearance.material.isTranslucent()
+      ? Cesium.Pass.TRANSLUCENT
+      : Cesium.Pass.OPAQUE;
     for (let i = 0; i < 2; i += 1) {
       const side = this._sides[i];
       const translucent = side.appearance.material.isTranslucent();
       // Only when it changes: a set's blend keeps its own state and pass on
       // the command from frame to frame (`setBlend.js`).
-      if (translucent !== side.translucent) {
+      if (translucent !== side.translucent || pass !== side.pass) {
         side.translucent = translucent;
+        side.pass = pass;
         side.command.renderState = renderStateOf(translucent, side.func);
-        side.command.pass = translucent
-          ? Cesium.Pass.TRANSLUCENT
-          : Cesium.Pass.OPAQUE;
+        side.command.pass = pass;
       }
       commandList.push(side.command);
     }
@@ -466,6 +474,8 @@ export function createLineRuns({
 }) {
   const context = scene.context;
   if (!context?.instancedArrays || scene.scene3DOnly !== true) return null;
+  // Cesium draws no line of no width.
+  if (!(widthPx > 0)) return null;
   let shared = sharedOf.get(context);
   if (shared === null) return null;
   try {
