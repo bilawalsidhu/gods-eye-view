@@ -6307,6 +6307,18 @@ preview returns JSON 404 for those endpoints. Server credentials come from the
 local environment; browser keys are captured at build time. Rebuild after changing
 a browser key. Preview is for local build verification, not a production server.
 
+## Headless installs
+
+Provider Settings admits a request from an exact `GEV_KEY_SETUP_TRUSTED_PEERS`
+address when its Host is local (`localhost`, `127.0.0.1`, `::1`) or an exact
+entry in `GEV_KEY_SETUP_TRUSTED_HOSTS`, so a headless server can be configured
+from the operator's own device by its LAN name or address. Loopback requests
+accept only the local names, whatever the list holds, and every other check
+(sharing, proxy headers, exact Origin, JSON Content-Type) is unchanged.
+`scripts/proxmox-lxc.sh` installs the app headless in a Proxmox VE container as
+the `gods-eye-view` systemd service and writes both settings when given
+`TRUSTED_PEERS`; see `docs/PROXMOX.md`.
+
 ## CCTV and radio provider modules
 
 CCTV direction text resolves travel tokens first, then intercardinals, then
