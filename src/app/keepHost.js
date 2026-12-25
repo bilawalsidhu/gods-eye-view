@@ -178,7 +178,14 @@ export function installKeepHost({
   const signatures = {
     marks: () =>
       JSON.stringify(
-        marks().map((m) => [m.id, m.name, m.color, m.hidden, m.type]),
+        marks().map((m) => [
+          m.id,
+          m.name,
+          m.color,
+          m.hidden,
+          m.type,
+          m.reach?.by ?? null,
+        ]),
       ),
     files: () =>
       JSON.stringify(
