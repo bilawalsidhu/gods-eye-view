@@ -813,6 +813,62 @@ test('short chat keeps the conversation and complete controls reachable through 
   assert.equal(log.minHeight, '128px');
 });
 
+for (const { width, height, short } of [
+  { width: 688, height: 360, short: true },
+  { width: 640, height: 360, short: true },
+  { width: 360, height: 400, short: true },
+  { width: 844, height: 390, short: true },
+  { width: 360, height: 688, short: false },
+]) {
+  test(`${width}×${height} chat keeps its text box in the panel and gives the answers the height`, async (t) => {
+    const { innerWidth, innerHeight } = window;
+    window.happyDOM.setViewport({ width, height });
+    t.after(() =>
+      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
+    );
+    const { pinia, settle } = mountVoiceView(t);
+    const ui = createTestVoiceUi({ panel: true, pinia });
+    ui.setChatMessages([{ id: 1, role: 'assistant', text: 'Ready' }]);
+    ui.update('chat', {
+      open: true,
+      empty: false,
+      status: 'Ready',
+      attachMenuOpen: true,
+      suggestions: [
+        { label: 'Recent', items: ['One', 'Two', 'Three'] },
+        { label: 'Quick commands', items: ['Fly to Tokyo'] },
+      ],
+    });
+    await settle();
+    ui.element('root').parentElement.id = 'command-dock';
+    styleFixture(t, ['ai-chat'], '');
+    const css = (selector) =>
+      getComputedStyle(document.querySelector(selector));
+    // The conversation scrolls and gives way; the header and composer never do.
+    assert.equal(css('#gev-chat-messages').overflow, 'auto');
+    assert.equal(parseFloat(css('#gev-chat-messages').minHeight), 0);
+    for (const row of [
+      '.gev-chat-header',
+      '#gev-chat-status',
+      '#gev-chat-form',
+    ])
+      assert.equal(css(row).flexShrink, '0', row);
+    // An open attach menu scrolls too, rather than push the text box out.
+    if (width < 720)
+      assert.equal(css('#gev-chat-attach-menu').overflowY, 'auto');
+    if (short) {
+      assert.equal(css('#gev-chat-suggestions').display, 'none');
+      assert.equal(css('.gev-chat-header p').display, 'none');
+      return;
+    }
+    // Upright, Recent and Quick commands take one row between them.
+    const row = css('#gev-chat-suggestions');
+    assert.equal(row.display, 'flex');
+    assert.equal(row.overflowX, 'auto');
+    assert.equal(css('#gev-chat-suggestions > div').flexWrap, 'nowrap');
+  });
+}
+
 for (const { layers, rtl } of [
   { layers: false, rtl: false },
   { layers: true, rtl: false },
