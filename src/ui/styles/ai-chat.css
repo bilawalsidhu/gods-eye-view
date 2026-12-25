@@ -456,6 +456,17 @@
 #gev-chat-attachments button {
   cursor: pointer;
 }
+#gev-chat-attachments button > .ui-icon {
+  margin-inline-end: 0.25rem;
+  font-size: 0.85rem;
+  vertical-align: -0.15em;
+}
+#gev-chat-attachments > .gev-chat-attachments-note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
 /* The composer owns focus indication; avoid a second box around its textarea. */
 #gev-chat-panel #gev-chat-input:focus-visible {
   /* Override the global white focus ring; the composer shows focus instead. */
@@ -740,6 +751,11 @@
   grid-column: 2;
   min-width: 0;
   margin-top: 0;
+}
+/* An application's line under the reply (answerSlots' replyFooter). */
+.gev-chat-message[data-role='assistant'] > .gev-chat-reply-footer {
+  grid-column: 2;
+  min-width: 0;
 }
 .gev-chat-message[data-role='assistant'] small {
   grid-column: 1;
@@ -1187,7 +1203,7 @@
 #gev-voice-control #gev-voice-panel[data-context='chat']:not([data-minimized]) {
   width: var(--chat-frame-width, min(25rem, calc(100vw - 1.5rem)));
   height: var(--chat-frame-height, auto);
-  max-height: none;
+  max-height: var(--gev-assistant-room, none);
 }
 #gev-voice-panel[data-context='chat'] .gev-voice-panel-body {
   flex: 1 1 auto;
@@ -1662,6 +1678,19 @@
 @media (min-width: 720px) {
   #command-dock #gev-voice-control #gev-chat-panel:not([data-minimized]) {
     max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* Only the conversation shrinks, down to its 8rem minimum. Scroll the
+     panel past complete controls when the rows no longer fit. */
+  #command-dock
+    #gev-voice-control
+    #gev-chat-panel:not([data-minimized])
+    > :not(#gev-chat-messages) {
+    flex-shrink: 0;
+  }
+  #gev-chat-messages {
+    overscroll-behavior: auto;
   }
   #command-dock
     #gev-voice-control

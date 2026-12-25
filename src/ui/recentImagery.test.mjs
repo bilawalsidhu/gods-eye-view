@@ -2537,6 +2537,13 @@ test('a mission’s tick ticks all its satellites, and unticks them', async (t) 
   assert.equal(mission('Sentinel-2').checked, true);
   assert.equal(mission('Landsat').checked, false);
   assert.equal(f.cards().length, 2);
+  f.layer.setParams({ satellite: 'S2B' });
+  await settle();
+  assert.equal(mission('Sentinel-2').indeterminate, true, 'one of its two');
+  assert.equal(Boolean(mission('Landsat').indeterminate), false);
+  mission('Sentinel-2').click();
+  await settle();
+  assert.equal(mission('Sentinel-2').checked, true);
   mission('Sentinel-2').click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'any');

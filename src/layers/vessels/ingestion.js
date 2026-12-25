@@ -3,12 +3,29 @@ import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
-/** Longest a vessel request may take before it is given up. */
-const REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * Longest a vessel request may take before it is given up: time for a slow
+ * connection to download every vessel, and well inside the 60 s between polls.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 // A portable export (package.json): no i18n here. The text stays English data
 // and the layer panel shows it translated.
 const msg = (text) => text;
+
+/** A snapshot's row limit cut (source contract `capped`, `totalCount`), or null. */
+function countCapOf(snapshot) {
+  if (snapshot.capped !== true) return null;
+  const { totalCount, totalCountAt, totalCountWorldwide } = snapshot;
+  return {
+    totalCount: Number.isFinite(totalCount) ? totalCount : null,
+    ...(Number.isFinite(totalCountAt) && { totalCountAt }),
+    ...(typeof totalCountWorldwide === 'boolean' && { totalCountWorldwide }),
+  };
+}
+
+// A failed refresh hides the cap even if the last records remain.
+const visibleCap = (feed) => (feed.error ? null : feed.countCap);
 
 /**
  * `promise`, or a rejection with `signal`'s reason once it aborts first.
@@ -96,6 +113,7 @@ export function createIngestion({
   settleFirstConnect,
   now,
   setSourceLabel,
+  invalidatePanel = () => {},
   followsClock = () => false,
   reloadAtClock = () => {},
   timedAnswer = () => true,
@@ -214,6 +232,9 @@ export function createIngestion({
   ) {
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
+    const previousCap = visibleCap(feed);
+    const wasReplay = Number.isFinite(feed.appliedAtMs);
+    const wasRegional = feed.loadedCountArea != null;
     feed.loading = true;
     feed.loadingAtTime = timed;
     feed.loadingLabel = feed.loaded ? 'refreshing...' : 'loading...';
@@ -330,10 +351,14 @@ export function createIngestion({
         feed.appliedAtMs = timed ? atMs : null;
         feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
       }
-      if (applied.reconciled) feed.loadedCountArea = snapshot.loadedCountArea;
-      else if (replace && applied.acceptedRowCount === 0)
+      if (applied.reconciled) {
+        feed.loadedCountArea = snapshot.loadedCountArea;
+      } else if (replace && applied.acceptedRowCount === 0) {
         // An empty replay replacement cleared the previous snapshot's records.
         feed.loadedCountArea = undefined;
+      }
+      // Only a reconciled snapshot carries a current cap; any unapplied response clears it.
+      feed.countCap = applied.reconciled ? countCapOf(snapshot) : null;
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -349,6 +374,7 @@ export function createIngestion({
         // failure is an outage, not a key to add.
         feed.transportStatus =
           error?.code === 'key-required' ? 'missing-key' : null;
+        feed.countCap = null;
         markUnavailable(error?.message || msg('AIS live load failed'));
         console.warn('[Data:ais-live-vessels]', feed.error, error);
       }
@@ -365,6 +391,16 @@ export function createIngestion({
         feed.loadingLabel =
           feed.firstConnectPhase === 'loading' ? AIS_FIRST_CONNECT_LABEL : '';
         feed.abort = null;
+        const cap = visibleCap(feed);
+        if (
+          previousCap?.totalCount !== cap?.totalCount ||
+          previousCap?.totalCountAt !== cap?.totalCountAt ||
+          previousCap?.totalCountWorldwide !== cap?.totalCountWorldwide ||
+          (cap &&
+            (wasReplay !== Number.isFinite(feed.appliedAtMs) ||
+              wasRegional !== (feed.loadedCountArea != null)))
+        )
+          invalidatePanel();
         if (pendingMoveRefresh) {
           const matchesSession = pendingMoveSessionId === requestSessionId;
           pendingMoveRefresh = false;
@@ -553,6 +589,8 @@ export function createVesselFeed() {
     appliedGeneration: 0,
     /** Count coverage of the applied snapshot: null for worldwide, undefined when unknown (Context counts then show Unavailable). */
     loadedCountArea: undefined,
+    /** The applied snapshot's row limit cut: `{totalCount}` (null when unknown), or null when nothing was cut. */
+    countCap: null,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };

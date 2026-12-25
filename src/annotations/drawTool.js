@@ -346,7 +346,10 @@ export function initDrawTool({
       // A sample every few pixels while the button is down.
       if (!drag || !p || !farOnScreen(drag.lastAt, event.endPosition, 3))
         return;
-      if (addVertex(session, p).added) drag.lastAt = event.endPosition;
+      if (addVertex(session, p).added) {
+        drag.lastAt = event.endPosition;
+        setHint(() => drawHint(session));
+      }
     }
     syncPreviewLine();
     requestRender();

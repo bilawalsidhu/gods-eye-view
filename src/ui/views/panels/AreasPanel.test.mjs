@@ -97,7 +97,11 @@ test('upload imports the picked files', async (t) => {
   const input = $('[data-areas-picker]');
   assert.equal(input.type, 'file');
   assert.equal(input.multiple, true);
-  assert.equal(input.accept, '.geojson,.json,.kml,.kmz,.gpx');
+  // A Shapefile comes zipped or as its parts picked together.
+  assert.equal(
+    input.accept,
+    '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg',
+  );
   let picked = 0;
   input.click = () => (picked += 1);
   $('[data-areas-action="import"]').click();
@@ -594,16 +598,16 @@ test('in Remove mode a drawn shape in your group ticks itself, a feature its fil
 test('a row’s ⋮ is 44px wide for a finger, over the list’s narrow width', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-row__more {');
+  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-group__action {');
   assert.ok(narrow >= 0, 'the list’s narrow rule (specificity 0,3,0)');
   // Coarse pointers: the same selector, later in the file, so it wins.
   const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{ ((?:[^{}]*\{[^}]*\} )*)\}/g)]
     .filter((m) => m.index > narrow)
     .map((m) => m[1])
     .join(' ');
-  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
   // The mobile shell: higher specificity still.
-  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
 });
 
 test('a shape that is gone leaves your group', async (t) => {
@@ -782,4 +786,184 @@ test('the new group’s name field keeps Escape and Enter to itself, and waits f
   await settle();
   assert.equal(enter.defaultPrevented, true);
   assert.deepEqual(seen, ['Enter'], 'only the composing Enter reached the page');
+});
+
+test('a file with fields of its own offers Choose lines for this file in its ⋮', async (t) => {
+  const { display, calls } = mount(t);
+  const plain = importFile('import-1', 1);
+  const withFields = {
+    ...importFile('import-2', 2),
+    lines: [],
+  };
+  withFields.features = withFields.features.map((f, i) => ({
+    ...f,
+    fields: [
+      ['KIND', 'port'],
+      ['DEPTH', 10 + i],
+    ],
+  }));
+  display.publishGeoImport({ rows: [], hint: '', files: [plain, withFields] });
+  await settle();
+  $('[data-area-group="import-1"] [data-area-more]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-area-menu="lines"]'), null);
+  $('[data-area-group="import-2"] [data-area-more]').click();
+  await settle();
+  const item = $('[data-area-group="import-2"] [data-area-menu="lines"]');
+  assert.match(item.textContent, /Choose lines for this file$/);
+  item.click();
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-2"] [data-area-menu="lines"]'),
+    null,
+    'the menu gives way',
+  );
+  const boxes = $$('[data-area-group="import-2"] [data-line-field]');
+  assert.deepEqual(
+    boxes.map((box) => box.dataset.lineField),
+    ['KIND', 'DEPTH'],
+  );
+  boxes[1].checked = true;
+  boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
+});
+
+test('closing the lines picker hands the focus back to the file’s ⋮', async (t) => {
+  const { display } = mount(t);
+  const file = { ...importFile('import-1', 1), lines: [] };
+  file.features = file.features.map((f) => ({ ...f, fields: [['KIND', 'port']] }));
+  display.publishGeoImport({ rows: [], hint: '', files: [file] });
+  await settle();
+  const more = $('[data-area-group="import-1"] [data-area-more]');
+  more.click();
+  await settle();
+  $('[data-area-group="import-1"] [data-area-menu="lines"]').click();
+  await settle();
+  $('[data-area-group="import-1"] [data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-lines-picker]'), null);
+  assert.ok(document.activeElement === more, 'the focus is back on the ⋮');
+});
+
+test('a simplified file is marked on its group', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [{ ...importFile('import-1', 2), simplified: 270 }],
+  });
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-1"] [data-area-group-note]').textContent.trim(),
+    'simplified ~270 m',
+  );
+});
+
+test('a converted file’s group says what it was converted from', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      { ...importFile('import-1', 2), convertedFrom: 'British National Grid' },
+      importFile('import-2', 1),
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    $$('[data-area-group-converted]').map((note) => note.textContent.trim()),
+    ['Converted from British National Grid'],
+  );
+  assert.ok(
+    $('[data-area-group="import-1"] .areas-group__head + [data-area-group-converted]'),
+  );
+});
+
+const pictureFile = (id, { points = [], ...row } = {}) => ({
+  id,
+  name: `${id}.jpg`,
+  visible: true,
+  features: [],
+  picture: { drawing: { points: () => points } },
+  row: { note: 'Not placed yet', warning: null, thumbnail: null, ...row },
+});
+
+test('a picture the application places has a row of its own, and its page is the application’s', async (t) => {
+  const { display, calls, areas } = mount(t);
+  const Page = {
+    props: ['file'],
+    emits: ['toggle', 'fly', 'remove'],
+    render() {
+      return h(
+        'p',
+        { id: 'host', onClick: () => ['toggle', 'fly', 'remove'].forEach((name) => this.$emit(name)) },
+        this.file.name,
+      );
+    },
+  };
+  areas.setPicturePage(Page);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    takesPictures: true,
+    files: [
+      pictureFile('import-1'),
+      pictureFile('import-2', { points: [[1, 2, 0]], warning: 'Weak' }),
+    ],
+  });
+  await settle();
+  assert.match($('[data-areas-picker]').accept, /\.png,\.jpg,\.jpeg,\.webp$/);
+  assert.equal($('[data-areas-empty]'), null);
+  assert.match($('[data-areas-summary]').textContent, /2 pictures/);
+  const rows = $$('[data-area-pictures] > li');
+  assert.match(rows[0].textContent, /Not placed yet/);
+  assert.equal(rows[0].querySelector('[data-area-visibility]'), null);
+  assert.equal(rows[0].querySelector('.areas-row__warning'), null);
+  assert.equal(
+    rows[1].querySelector('.areas-row__warning').getAttribute('aria-label'),
+    'Weak',
+  );
+  rows[1].querySelector('[data-area-visibility]').click();
+  assert.deepEqual(calls.at(-1), ['toggleGeoImport', 'import-2']);
+  rows[0].querySelector('[data-area-picture]').click();
+  await settle();
+  assert.equal($('#host').textContent, 'import-1.jpg');
+  $('#host').click();
+  assert.deepEqual(calls.slice(-3), [
+    ['toggleGeoImport', 'import-1'],
+    ['flyToGeoImport', 'import-1'],
+    ['removeGeoImport', 'import-1'],
+  ]);
+  // Removed while its page is open: the list is back.
+  display.publishGeoImport({ rows: [], hint: '', files: [] });
+  await settle();
+  assert.equal(areas.openId, null);
+  assert.ok($('[data-areas-empty]'));
+});
+
+test('a picture is not offered while Setup picks an area', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Area 1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  assert.ok($('[data-area-pictures]'));
+  areas.startPick({ workflowId: 'passes', label: 'Imaging passes' });
+  await settle();
+  assert.ok($('[data-area-id="drawn:anno-1"]'));
+  assert.equal($$('[data-area-pictures]').length, 0);
+});
+
+test('Remove mode ticks a picture and removes it with the files', async (t) => {
+  const { display, calls } = mount(t);
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  $('[data-area-picture]').click();
+  await settle();
+  $('[data-areas-remove]').click();
+  await settle();
+  assert.equal($('[data-areas-ask-file]').textContent, 'import-1.jpg');
+  $('[data-areas-confirm-remove]').click();
+  assert.deepEqual(calls.at(-1), ['removeGeoImport', 'import-1']);
 });

@@ -240,15 +240,85 @@ test('a place waits for its floor, never at sea level, and stands on it once rea
   layer.destroy();
 });
 
-test('a floor read that brings no floor is not asked again in a loop', async () => {
+test('a floor read that brings no floor is not asked again in a loop, and its places clamp to the drawn ground', async () => {
   const floor = fakeGroundFloor({ warm: false, fails: true });
-  const { layer, points } = onFloor(floor);
+  const { layer, points, host } = onFloor(floor);
   await settleFloors();
+  assert.equal(points.items.size, 0, 'none before the first read');
   floor.release();
   await settleFloors();
   floor.release();
   await settleFloors();
-  assert.equal(floor.resolves.length, 1, 'one read');
-  assert.equal(points.items.size, 0, 'no place at sea level');
+  assert.equal(
+    floor.resolves.length,
+    2,
+    'asked once more by the clamped redraw, then no more',
+  );
+  assert.equal(points.items.size, 2);
+  for (const point of points.items.values()) {
+    assert.equal(point.height, 'clampGround');
+    assert.equal(point.floor, undefined);
+    assert.equal(point.pos.height, 0);
+  }
+  assert.equal(
+    host.calls.findLast(([name]) => name === 'setEntries')[2].length,
+    1,
+    'its name with it',
+  );
   layer.destroy();
+});
+
+test('the places of the last numbered list carry its numbers, first in line for a label', () => {
+  const host = fakeOverlayHost();
+  const viewer = {};
+  bindFakeDraw(viewer);
+  const layer = createOsmPlacesLayer({ overlayHost: host });
+  layer.init(viewer);
+  layer.enable();
+  const many = Array.from({ length: 60 }, (_, index) => ({
+    id: `way/${index}`,
+    lat: 38.7 + index / 1000,
+    lon: -9.1,
+    name: index === 59 ? null : `Hospital ${index}`,
+    kind: 'hospital',
+  }));
+  const labels = () =>
+    host.calls.filter(([name]) => name === 'setEntries').at(-1)[2];
+  const draws = () =>
+    host.calls.filter(([name]) => name === 'setEntries').length;
+  layer.setResults(many, { kind: 'hospital', label: 'hospitals', area: 'x' });
+  assert.equal(labels()[0].title, 'Hospital 0', 'no list, no numbers');
+  // The list's order, an unnamed place past the label limit included.
+  layer.setNumbered(['way/59', 'way/3', null, 'way/404']);
+  assert.deepEqual(
+    labels()
+      .slice(0, 3)
+      .map(({ id, title }) => [id, title]),
+    [
+      ['way/59', '1'],
+      ['way/3', '2'],
+      ['way/0', 'Hospital 0'],
+    ],
+  );
+  assert.equal(labels()[0].emphasis, 'spotlight', 'a filled badge');
+  assert.equal(labels()[2].emphasis, undefined);
+  assert.equal(labels().length, 48);
+  const priorities = labels().map(({ priority }) => priority);
+  assert.deepEqual(
+    priorities,
+    [...priorities].sort((a, b) => b - a),
+    'numbers win a crowded spot',
+  );
+  const before = draws();
+  layer.setNumbered(['way/59', 'way/3', null, 'way/404']);
+  assert.equal(draws(), before, 'the same list draws nothing again');
+  layer.setNumbered([]);
+  assert.equal(labels()[0].title, 'Hospital 0');
+  layer.setNumbered(['way/3']);
+  layer.setResults(many, { kind: 'hospital', label: 'hospitals', area: 'x' });
+  assert.equal(
+    labels()[0].title,
+    'Hospital 0',
+    'a new search starts unnumbered',
+  );
 });

@@ -33,6 +33,7 @@ import {
 } from '../ui/layerFinderFilter.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
+import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
@@ -49,6 +50,7 @@ import { layerRecords } from '../data/entityContext.js';
 import { assistantLocation } from '../ui/assistantLocation.js';
 import { inspectorHasLayers, showsPointWeather } from '../ui/layerRowState.js';
 import { inspectorViewTier } from '../ui/inspectorSpatialIndex.js';
+import { weatherPoint } from '../ui/viewWeather.js';
 import { contextNeedle } from '../ui/contextSearch.js';
 import { contextRadiusKm, overheadRangeKm } from '../ui/contextRadius.js';
 import { jsonBytes, TEXT_TOOL_MAX_BYTES } from './textProtocol.js';
@@ -166,6 +168,7 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
+import { HIGHLIGHT_COLOR } from '../annotations/annotationPalette.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -186,7 +189,9 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 import { runWorkflowAction } from './workflowActions.js';
+import { DRAWN_WORDS } from '../workflows/placeScope.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
   OSM_PLACES_CREDIT,
@@ -504,6 +509,13 @@ const callerHook = (hook) => {
 };
 const viewTargetCache = new WeakMap();
 
+/**
+ * On an analyst count of 0 from a layer still loading that asks the live
+ * feed too (`liveFeedSearches`): the answer to give instead when the feed
+ * brings no number (gevRealtime.js). A symbol, so it never reaches the model.
+ */
+export const LOADING_ZERO_REFUSAL = Symbol('loadingZeroRefusal');
+
 /** Create application actions over the supplied scene and services. */
 export function createGevActionRunner({
   viewer,
@@ -524,6 +536,9 @@ export function createGevActionRunner({
   contextCard = null,
   workflows = null,
   callTurnMs = CALL_TURN_MS,
+  // The host's choice: a question about a layer that is off turns it on (as
+  // enableLayers:true does) unless the call says enableLayers:false.
+  autoEnableLayers = false,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -532,6 +547,10 @@ export function createGevActionRunner({
     ? { ...SPEECH_BUILDERS, ...speechBuilders }
     : SPEECH_BUILDERS;
   const _layerEnabledAt = new Map();
+  /** Whether a call turns the layers it needs on: asked, or the host's default. */
+  const enableLayersAsked = (args) =>
+    args.enableLayers === true ||
+    (autoEnableLayers === true && args.enableLayers == null);
   // The latest voice flight. A tilt, orbit, pan or rotate in the same reply
   // as "fly to X" waits for it to land: run at once, its navigation
   // cancelled the flight, or the flight (still geocoding) then replaced the
@@ -578,6 +597,7 @@ export function createGevActionRunner({
     annotations,
     placeSearch,
     annotationResolver,
+    openCard: () => useEntityCardStore(applicationPinia()).card,
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -772,8 +792,8 @@ export function createGevActionRunner({
 
   /**
    * An analyst answer over Flights while its filter is set says so: the
-   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
-   * first in the card's caveat, since hidden flights are not counted.
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also the
+   * first note of the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
   function withFlightFilter(result, requestedLayers) {
@@ -800,7 +820,7 @@ export function createGevActionRunner({
       answer.display = {
         ...answer.display,
         caveat: answer.display.caveat
-          ? `${flights.note} ${answer.display.caveat}`
+          ? `${flights.note}; ${answer.display.caveat}`
           : flights.note,
       };
     return answer;
@@ -878,10 +898,52 @@ export function createGevActionRunner({
   });
 
   /**
+   * An analyst count of 0 while a queried layer is both warming (turned on
+   * by voice moments ago) and still loading is not a count: it is refused
+   * as NOT_READY, naming the call that reads the live feed when there is
+   * one. When the live feed is asked too, the answer stands and carries the
+   * refusal for gevRealtime.js to give if the feed brings no number.
+   * @param {object} answer The analyst answer, as enriched.
+   * @param {string[]} loadingIds Layers whose coverage wait has not ended.
+   */
+  const withLoadingZero = (answer, loadingIds = []) => {
+    if (answer?.ok !== true || answer.count !== 0) return answer;
+    const loading = (answer.coverage?.layersQueried || [])
+      .filter(
+        ({ layerKey, status, feedState }) =>
+          (status === 'ok' || status === 'empty') &&
+          layerIsWarming(_layerEnabledAt, layerKey) &&
+          (feedState === 'loading' || loadingIds.includes(layerKey)),
+      )
+      .map(({ layerKey }) => layerKey);
+    if (!loading.length) return answer;
+    const names = loading.map(layerName).join(', ');
+    const next =
+      answer.loadedAroundView ||
+      'The same analyst_query call again answers once it has loaded.';
+    const refusal = {
+      ok: false,
+      action: 'analyst_query',
+      code: 'NOT_READY',
+      layersStillLoading: loading,
+      error: `${names} ${loading.length > 1 ? 'are' : 'is'} still loading, so its count of 0 is not an answer yet.`,
+      next,
+      ...(answer.layersTurnedOn
+        ? { layersTurnedOn: answer.layersTurnedOn }
+        : {}),
+      ...(answer.coverage ? { coverage: answer.coverage } : {}),
+    };
+    return answer.liveFeedSearches
+      ? { ...answer, [LOADING_ZERO_REFUSAL]: refusal }
+      : refusal;
+  };
+
+  /**
    * A count beyond the view (anywhere, a region, a far point or a
    * destination) over a layer that loads only around the view, which found
    * nothing or is still loading, says so and names the call that reads the
-   * same feed in that area.
+   * same feed in that area. So does a plain flights count inside an outline
+   * its load does not cover (`partOfArea`), though it found aircraft.
    */
   const withViewLoadedSearch = (answer, asked) => {
     if (!answer || answer.cancelled || asked.followUp) return answer;
@@ -891,6 +953,9 @@ export function createGevActionRunner({
     const searches = statuses.flatMap(({ layerKey, status }) => {
       const search = VIEW_LOADED_SEARCH[layerKey];
       if (!search || status === 'off') return [];
+      // A layer following the clock away from live shows a past time; the
+      // live feed counts the present, so it is not asked.
+      if (!worldClock.isLive() && worldClock.follows(layerKey)) return [];
       const destination = filters.find(
         (filter) =>
           search.destinationFields.includes(filter?.field) &&
@@ -898,15 +963,34 @@ export function createGevActionRunner({
           filter.value.trim(),
       )?.value;
       const kind = scope.kind || 'view';
-      if (!destination && (kind === 'view' || kind === 'pointer')) return [];
+      const plain = statuses.length === 1 && !filters.length && !asked.sortBy;
+      // A plain count of the view asks the feed over the view's box: right
+      // after a flight the layer has often loaded nothing there yet. A view
+      // box that spans the whole globe (the 3D view zoomed out, see
+      // viewRectangle.js) is not asked: that would count the whole world.
+      const box =
+        !destination && kind === 'view' && plain ? cameraViewBox(viewer) : null;
+      const viewBox = box && !spansWholeGlobe(box) ? box : null;
+      if (!destination && !viewBox && (kind === 'view' || kind === 'pointer'))
+        return [];
       const empty = answer.ok === true ? answer.count === 0 : true;
       const loading =
         status === 'loading' ||
         status === 'empty' ||
         (answer.layersStillLoading || []).includes(layerKey);
-      if (!empty && !loading) return [];
-      const area =
-        kind === 'region' && scope.name
+      const part =
+        !empty &&
+        !loading &&
+        search.partOfArea === true &&
+        plain &&
+        AREA_SCOPE_KINDS.has(kind) &&
+        // The card's note, there only when the load does not cover the
+        // outline (isViewportLimited), so the two always agree.
+        String(answer.coverage?.note || '').includes(VIEWPORT_COVERAGE_NOTE);
+      if (!empty && !loading && !part) return [];
+      const area = viewBox
+        ? { bbox: viewBox.map((deg) => Math.round(deg * 1e4) / 1e4) }
+        : kind === 'region' && scope.name
           ? { place: scope.name }
           : kind === 'radius' && scope.center
             ? {
@@ -924,31 +1008,41 @@ export function createGevActionRunner({
           layerKey,
           tool: search.tool,
           args,
-          // A plain count over a named area or a radius is the same question
-          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          // A plain count over the view, a named area or a radius is the same
+          // question the live feed answers, so the catalog runs it
+          // (gevRealtime.js).
           runnable:
-            statuses.length === 1 &&
-            !filters.length &&
-            !asked.sortBy &&
-            (kind === 'region' ||
+            plain &&
+            (Boolean(viewBox) ||
+              kind === 'region' ||
               (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
             !('place' in area && area.place === '<place>'),
-          countedOver:
-            kind === 'region'
-              ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
+          countedOver: viewBox
+            ? `the view (west, south, east, north: ${area.bbox.join(', ')})`
+            : kind === 'region'
+              ? `a box around "${scope.name}", not its outline`
               : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
-          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+          // Only a radius is the area asked about: the view is counted as a
+          // circle around its centre and a region as its outline, while the
+          // feed reads a box, so those counts only ride beside. A tool that
+          // has the region's outline counts inside it and says so; its count
+          // is then named and weighed by what it says (gevRealtime.js).
+          sameScope: !viewBox && kind === 'radius',
+          foundPart: part,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : part ? ", so its count may be only part of the area's" : ''}; ${search.tool} reads the live feed ${part ? 'around that area' : 'in any area'}: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
     });
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args, countedOver }) => ({
+      .map(({ layerKey, tool, args, countedOver, sameScope, foundPart }) => ({
         layerKey,
         tool,
         args,
         countedOver,
+        sameScope,
+        ...(foundPart ? { foundPart } : {}),
       }));
     return {
       ...answer,
@@ -1193,6 +1287,8 @@ export function createGevActionRunner({
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
       const enabled = Boolean(args.enabled);
+      // Only a layer switched on from off starts its warm-up.
+      const wasEnabled = dataManager.isEnabled?.(layerId) === true;
       if (enabled) {
         const pending = dataManager.getAll?.().find((l) => l.id === layerId);
         reportProgress('layer', pending?.name || layerId);
@@ -1284,7 +1380,8 @@ export function createGevActionRunner({
           ...lifecycleSummary,
         };
       }
-      if (enabled) _layerEnabledAt.set(layerId, Date.now());
+      if (!enabled) _layerEnabledAt.delete(layerId);
+      else if (!wasEnabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
       // The Radio layer is its stations on the map; sound is control_radio's.
@@ -1408,15 +1505,15 @@ export function createGevActionRunner({
       } catch {
         refreshed = false;
       }
-      if (!refreshed || !current()) {
+      // A refresh that failed leaves what was loaded before it: the nearest
+      // is still looked for there, and the answer says the refresh failed.
+      if (!current()) {
         return {
           ok: false,
           action: 'select_nearest_aircraft',
           stage: 'refresh',
-          cancelled: !current(),
-          error: !current()
-            ? 'Nearest-aircraft refresh was cancelled'
-            : `${layer.label || layerId} is enabled, but its destination refresh did not complete`,
+          cancelled: true,
+          error: 'Nearest-aircraft refresh was cancelled',
           location,
           layer,
         };
@@ -1431,6 +1528,7 @@ export function createGevActionRunner({
         count: Number.isFinite(Number(stats.count))
           ? Number(stats.count)
           : null,
+        ...(refreshed ? {} : { refreshed: false }),
         // How old data that stopped updating is, by the rule every surface
         // ages it by, so the answer can say so.
         ...(feedState === 'stale' && layerDataAgeMs(stats) !== null
@@ -1439,20 +1537,35 @@ export function createGevActionRunner({
       };
 
       reportProgress('nearest', location.label);
-      const nearest = await createAnalystEngine(
+      const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
-      ).query({
-        layers: [layerId],
-        scope: { kind: 'view' },
-        filters: [{ field: 'onGround', op: 'eq', value: false }],
-        sortBy: 'distance',
-        sortDir: 'asc',
-        limit: 1,
-      });
+      );
+      const nearestIn = (scope) =>
+        nearestEngine.query({
+          layers: [layerId],
+          scope,
+          filters: [{ field: 'onGround', op: 'eq', value: false }],
+          sortBy: 'distance',
+          sortDir: 'asc',
+          limit: 1,
+        });
+      let nearest = await nearestIn({ kind: 'view' });
+      // A city view can hold no airborne aircraft while one is just beyond
+      // it: the nearest within reach of the place itself is taken then.
+      const placed =
+        Number.isFinite(location.latitude) &&
+        Number.isFinite(location.longitude);
+      const widened = !nearest?.items?.[0] && placed && current();
+      if (widened)
+        nearest = await nearestIn({
+          kind: 'radius',
+          center: { lat: location.latitude, lon: location.longitude },
+          km: NEAREST_AIRCRAFT_REACH_KM,
+        });
       const aircraft = nearest?.items?.[0] || null;
       if (!aircraft || !current()) {
         return {
@@ -1464,10 +1577,11 @@ export function createGevActionRunner({
             ? 'Nearest-aircraft selection was cancelled'
             : feed.state === 'unavailable'
               ? `${layer.label || layerId} is enabled, but ${feed.source || 'its aircraft feed'} is unavailable`
-              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}, but no airborne aircraft is loaded in the ${location.label || 'destination'} view yet`,
+              : `${layer.label || layerId} is enabled${feed.state === 'fallback' ? ` on the ${feed.source || 'fallback'} feed` : ''}${refreshed ? '' : ' (its refresh did not complete)'}, but no airborne aircraft is loaded ${widened ? `within ${NEAREST_AIRCRAFT_REACH_KM} km of ${location.label || 'the destination'}` : `in the ${location.label || 'destination'} view`} yet`,
           location,
           layer,
           feed,
+          ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
           count: nearest?.count || 0,
         };
       }
@@ -1498,6 +1612,8 @@ export function createGevActionRunner({
         layerId,
         label: selection.label,
         feed,
+        // Beyond the view, within this many km of the place.
+        ...(widened ? { searchedWithinKm: NEAREST_AIRCRAFT_REACH_KM } : {}),
         aircraft: {
           id: stableAircraftId,
           callsign: aircraft.callsign || null,
@@ -1570,7 +1686,7 @@ export function createGevActionRunner({
     // A request refused while Context is covered opens (and saves) nothing.
     async function showContextOverview(
       eventName,
-      { target = globalThis.document, detail: asked = {} } = {},
+      { target = globalThis.document, detail = {} } = {},
     ) {
       if (
         !current() ||
@@ -1578,36 +1694,83 @@ export function createGevActionRunner({
         typeof CustomEvent !== 'function'
       )
         return false;
+      const chrome =
+        detail.section === 'weather'
+          ? usePanelChromeStore(applicationPinia())
+          : null;
+      const wasCollapsed = chrome?.panels['global-context-panel']?.collapsed;
+      // On a phone, another sheet can hide an expanded Context.
+      const wasHidden = Boolean(chrome) && !isContextSurfaceVisible();
       if (!openContext()) return false;
+      if (chrome)
+        detail.opened = Boolean(
+          (wasCollapsed &&
+            chrome.panels['global-context-panel']?.collapsed === false) ||
+          (wasHidden && isContextSurfaceVisible()),
+        );
       await nextTick();
       if (!current() || isContextRailCovered()) return false;
-      const detail = { explicit: true, shown: false, ...asked };
+      detail.explicit = true;
+      detail.shown = false;
+      if (detail.section === 'weather') {
+        detail.isCurrent = current;
+        detail.signal = runOptions.signal;
+      }
       target?.dispatchEvent?.(new CustomEvent(eventName, { detail }));
       await nextTick();
       // A named section counts as shown once Inspect has scrolled it in.
-      if (detail.shown === true && asked.section)
+      if (detail.shown === true && detail.section)
         detail.shown = (await detail.sectionShown) === true;
       return current() && detail.shown === true;
     }
 
-    function hasContextWeather() {
+    function contextWeatherState() {
       // Storms have their own card under Layers, never a Weather row.
       if (
         WEATHER_PANEL_LAYER_IDS.some(
           (id) => id !== 'weather-cyclones' && dataManager?.isEnabled?.(id),
         )
       )
-        return true;
+        return 'shown';
       const cards = useEntityCardStore(applicationPinia());
       // A folded Inspector stops sampling the camera.
-      const height = findCamera(viewer)?.pose().height;
-      const tier = Number.isFinite(height)
-        ? inspectorViewTier({ heightM: height }, cards.scopeTier)
+      const pose = findCamera(viewer)?.pose();
+      const tier = Number.isFinite(pose?.height)
+        ? inspectorViewTier({ heightM: pose.height }, cards.scopeTier)
         : cards.scopeTier;
-      return (
+      const point =
         showsPointWeather(tier) ||
-        Boolean(tier && !tier.globe && !inspectorHasLayers(cards.allLayers()))
-      );
+        Boolean(tier && !tier.globe && !inspectorHasLayers(cards.allLayers()));
+      if (!point) return 'none';
+      const weather = cards.viewWeather;
+      if (!weather?.failed) return 'shown';
+      const { pending, retryAt } = weather;
+      // Inspect can reveal the section after its current or due retry succeeds.
+      if (pending || (retryAt != null && retryAt <= Date.now())) return 'shown';
+      // Compare the camera pose, not a fresh pick: 3D tile refinement can shift
+      // the centre pick of an unmoved camera.
+      const savedPose = cards.view?.pose;
+      if (
+        savedPose &&
+        pose &&
+        [
+          [savedPose.lat, pose.lat, 1e-6],
+          [savedPose.lon, pose.lon, 1e-6],
+          [savedPose.height, pose.height, 0.5],
+          [savedPose.heading, pose.heading, 1e-4],
+          [savedPose.pitch, pose.pitch, 1e-4],
+          [savedPose.roll, pose.roll, 1e-4],
+        ].every(
+          ([a, b, tol]) =>
+            Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol,
+        )
+      )
+        return 'failed';
+      // Match Inspect's ground pick (validated finite) and weather precision.
+      const center = voiceAreas.viewCenter();
+      const cached = weatherPoint(cards.view?.center);
+      const live = weatherPoint(center);
+      return cached && live && cached !== live ? 'shown' : 'failed';
     }
 
     function enableMissionsForList() {
@@ -1642,6 +1805,17 @@ export function createGevActionRunner({
       { panelId, open, refusePanel },
     ) {
       const refuse = (say) => refusePanel(say, { unavailable: true });
+      const weatherPanel = {
+        panelId: 'global-context-panel',
+        requestedPanelId: panelId,
+        applied: true,
+      };
+      const cancelledWeather = (applied = false) =>
+        refusePanel('This request was superseded.', {
+          cancelled: true,
+          ...(applied && weatherPanel),
+        });
+      if (open && list === 'weather' && !current()) return cancelledWeather();
       if (!open)
         return refusePanel(
           `The ${listName} list is part of Context now; nothing was closed. Turn its layer off to hide it, or close Context.`,
@@ -1704,15 +1878,19 @@ export function createGevActionRunner({
           open,
           say: `Context shows ${listName} in Runs.`,
         };
-      } else if (
-        list === 'weather' ? !hasContextWeather() : !imageryInInspect.value
-      ) {
-        return refuse(
-          list !== 'weather'
-            ? 'Recent Imagery is off, so Context has no Recent Imagery to show.'
-            : dataManager?.isEnabled?.('weather-cyclones')
+      } else if (list === 'weather') {
+        const weather = contextWeatherState();
+        if (weather === 'failed')
+          return refuse('Context has no weather reading for this spot.');
+        if (weather === 'none')
+          return refuse(
+            dataManager?.isEnabled?.('weather-cyclones')
               ? 'Cyclone advisories show as their own card under Layers, not in Weather. Zoom in to read the weather at the centre of the view.'
               : 'No weather layer is on, so Context has no Weather readings to show.',
+          );
+      } else if (!imageryInInspect.value) {
+        return refuse(
+          'Recent Imagery is off, so Context has no Recent Imagery to show.',
         );
       }
       if (styleManager?.getCockpitState?.()?.active)
@@ -1724,15 +1902,27 @@ export function createGevActionRunner({
           );
         if (typeof styleManager?.setPanelCollapsed !== 'function')
           return refuse('There is no panel to open here.');
+        const detail = { inspect: true, overview: true, section: list };
         const shown = await showContextOverview(CONTEXT_SHOW_VIEW_EVENT, {
           target: globalThis,
-          detail: { inspect: true, overview: true, section: list },
+          detail,
         });
+        const weatherApplied =
+          list === 'weather' &&
+          (detail.opened || detail.navigated || detail.shown);
+        if (list === 'weather' && !current())
+          return cancelledWeather(weatherApplied);
         if (
           !shown ||
           useContextStore(applicationPinia()).inspectorTab !== 'inspect'
-        )
+        ) {
+          if (weatherApplied)
+            return refusePanel('Context changed, but Weather is not visible.', {
+              ...weatherPanel,
+              unavailable: true,
+            });
           return refuse(`Context could not show ${listName} in Inspect.`);
+        }
       } else if (!(await showContextOverview(CONTEXT_MISSIONS_EVENT)))
         return refuse(
           turnedOn
@@ -2307,7 +2497,7 @@ export function createGevActionRunner({
           !dataManager.isEnabled?.(targetLayer)
             ? targetLayer
             : null;
-        if (layerOff && args.enableLayers !== true)
+        if (layerOff && !enableLayersAsked(args))
           return {
             ok: false,
             action: 'control_cockpit',
@@ -2824,6 +3014,7 @@ export function createGevActionRunner({
           dataManager,
           getArea: (areaId) => voiceAreas.store.get(areaId),
           viewBox: () => cameraViewBox(viewer),
+          viewCenter: () => voiceAreas.viewCenter(),
           enableLayer: (enabled) =>
             runGevAction(
               'set_layer_visibility',
@@ -2875,7 +3066,7 @@ export function createGevActionRunner({
       const shouldEnableLayers =
         hasExplicitShow && visualRequest
           ? args.enableLayers !== false
-          : args.enableLayers === true;
+          : enableLayersAsked(args);
 
       const hasFilters = Array.isArray(args.filters) && args.filters.length > 0;
       const hasNarrowingScope = Boolean(
@@ -2943,6 +3134,12 @@ export function createGevActionRunner({
         delete asked.spotlight;
         let queryArgs = asked;
         const scope = args.scope;
+        // "my area" sent as a named region: the drawn shape, not a place.
+        if (
+          scope?.kind === 'region' &&
+          DRAWN_WORDS.test(String(scope.name ?? '').trim())
+        )
+          queryArgs = { ...asked, scope: { kind: 'drawn' } };
         if (
           scope?.kind === 'radius' &&
           (scope.center === undefined || scope.center === null) &&
@@ -2950,9 +3147,12 @@ export function createGevActionRunner({
         ) {
           let place = null;
           try {
-            ({ place } = await placeSearch.geocode(String(scope.name).trim(), {
-              signal: queryAbort.signal,
-            }));
+            ({ place } = exactPlace(
+              await placeSearch.geocode(String(scope.name).trim(), {
+                signal: queryAbort.signal,
+              }),
+              String(scope.name).trim(),
+            ));
           } catch (error) {
             if (error?.name === 'AbortError' && !queryStillCurrent()) {
               return cancelledAnswer();
@@ -3472,8 +3672,13 @@ export function createGevActionRunner({
               preResolvedArea?.area?.name ||
               effectiveScope?.name ||
               null;
+            const approximateScope = Boolean(
+              (preResolvedRegion || preResolvedArea?.area)?.approximate,
+            );
+            const scopeLevel =
+              preResolvedRegion?.level || preResolvedArea?.area?.level || null;
             const scopeLabel = scopeName
-              ? `over ${scopeName}`
+              ? `over ${scopeName}${approximateScope ? ' (approximate outline)' : ''}`
               : 'in the requested area';
             const spotlight = applyAnalystSpotlight(
               dataManager,
@@ -3520,6 +3725,7 @@ export function createGevActionRunner({
               summary: { count: null },
               display: {
                 scope: scopeLabel,
+                ...(scopeLevel ? { areaLevel: scopeLevel } : {}),
                 caveat: `${loadingIds.map(layerName).join(', ')} still loading for ${scopeName || 'this area'}${unready.layersUnavailable ? `; ${unready.layersUnavailable.map(layerName).join(', ')} unavailable` : ''}${unready.coverageNote ? `; ${unready.coverageNote}` : ''}`,
               },
               coverage: {
@@ -3535,6 +3741,7 @@ export function createGevActionRunner({
               ),
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
+              layersStillLoading: loadingIds,
             };
           }
           return {
@@ -3754,10 +3961,10 @@ export function createGevActionRunner({
               error: `${loadingIds.map(layerName).join(', ')} ${loadingIds.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loadingIds.length > 1 ? 'they have' : 'it has'} loaded.${enriched.coverageNote ? ` ${enriched.coverageNote}` : ''}`,
             };
           }
-          return answer;
+          return withLoadingZero(answer, loadingIds);
         }
         const off = layersOffIn(enriched);
-        if (!off.length) return enriched;
+        if (!off.length) return withLoadingZero(enriched, loadingIds);
         return {
           ...enriched,
           ...layersOffContext(off),
@@ -4116,9 +4323,78 @@ export function createGevActionRunner({
         FRAME_TARGETS.get(targetRaw) ||
         normalizeLayerId(targetRaw) ||
         'flights';
-      return withLayersOn('frame_overhead', [layerId], runOptions, () =>
-        frameOverhead(viewer, dataManager, styleManager, args),
-      );
+      return withLayersOn('frame_overhead', [layerId], runOptions, async () => {
+        // It counts what the layer holds: a layer holding nothing yet is
+        // waited for (its data at the world clock's time, away from live),
+        // and still loading after that says so rather than "none within"
+        // the radius. A layer already holding records is framed at once; one
+        // whose read failed is framed as it stands, without the wait. Only a
+        // layer following the clock is waited for at the clock's time.
+        const stats = dataManager.isEnabled?.(layerId)
+          ? dataManager.layers?.get?.(layerId)?.module?.getStats?.()
+          : null;
+        if (
+          stats &&
+          typeof stats === 'object' &&
+          !(Number(stats.count) > 0) &&
+          // A failed read is framed as it stands, unless the clock is outside
+          // the layer's coverage: the wait then answers that at once.
+          (layerFeedState(stats) !== 'unavailable' ||
+            timeOutsideCoverage(
+              stats,
+              worldClock.isLive() ? null : worldClock.now(),
+            ))
+        ) {
+          const outcome = await waitForLayerCoverageAtMost(
+            dataManager,
+            layerId,
+            {
+              signal: runOptions.signal,
+              isCurrent: runOptions.isCurrent,
+              expectedAtMs:
+                worldClock.isLive() || !worldClock.follows(layerId)
+                  ? null
+                  : worldClock.now(),
+            },
+            LAYER_ON_WAIT_MS,
+          );
+          const { status } = outcome;
+          if (status === 'outside_coverage' && outcome.coverage) {
+            const entry = outsideCoverageEntry(
+              layerId,
+              outcome.coverage,
+              outcome.atMs ?? worldClock.now(),
+              layerName(layerId),
+            );
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'OUTSIDE_COVERAGE',
+              layerId,
+              layersOutsideCoverage: [entry],
+              coverageNote: entry.note,
+              error: `${entry.note} Nothing was framed.`,
+            };
+          }
+          if (status === 'cancelled' || !current())
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              cancelled: true,
+              error: 'This request was superseded.',
+            };
+          if (status === 'loading')
+            return {
+              ok: false,
+              action: 'frame_overhead',
+              code: 'NOT_READY',
+              layerId,
+              layersStillLoading: [layerId],
+              error: `${layerName(layerId)} is on and still loading, so nothing was framed yet; frame_overhead again answers once it has loaded.`,
+            };
+        }
+        return frameOverhead(viewer, dataManager, styleManager, args);
+      });
     }
 
     if (name === 'annotate_map') {
@@ -4168,6 +4444,15 @@ export function createGevActionRunner({
   // remain owned by voiceAreas for the page lifetime.
   let conversationAbort = new AbortController();
   let disposed = false;
+  const osmPlaces = () =>
+    dataManager?.layers?.get?.(OSM_PLACES_LAYER_ID)?.module || null;
+  /** The pins of the last numbered list carry the numbers "the second one" uses. */
+  const numberOsmPlaces = () =>
+    osmPlaces()?.setNumbered?.(
+      (deixis?.referents?.list?.() || []).map(({ id, layerId }) =>
+        layerId === OSM_PLACES_LAYER_ID ? id : null,
+      ),
+    );
   async function runVoiceAction(name, rawArgs = {}, callerOptions = {}) {
     if (disposed)
       return {
@@ -4279,6 +4564,10 @@ export function createGevActionRunner({
       const deictic = resolveDeicticArgs(name, input, {
         pointer: deixis?.pointer?.activeSnapshot?.() || null,
         referents: deixis?.referents || null,
+        place: (id) =>
+          osmPlaces()
+            ?.getAnalystRecords?.()
+            .find((record) => record.id === id) || null,
         imageFrame: deixis?.imageFrame?.() || null,
         cameraKey: deixis?.cameraKey?.() || null,
       });
@@ -4320,10 +4609,12 @@ export function createGevActionRunner({
       // cancelled turn or one finishing after the session ended must not
       // repopulate a cleared registry.
       const stillCurrent = runOptions.isCurrent();
-      if (stillCurrent)
+      if (stillCurrent) {
         deixis?.referents?.recordResult?.(name, out, {
           since: referentGeneration,
         });
+        numberOsmPlaces();
+      }
       if (stillCurrent && deictic.used?.source === 'pointer')
         deixis?.onPointerUsed?.();
       return out;
@@ -4347,6 +4638,7 @@ export function createGevActionRunner({
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
+    numberOsmPlaces();
   };
   /** Voice was removed: nothing may run or write again. */
   runVoiceAction.dispose = () => {
@@ -4381,6 +4673,8 @@ function rounded(value) {
 const FAR_MATCHES_LISTED = 3;
 /** Nearest matches outside the view a view-scoped empty answer lists. */
 const OUTSIDE_VIEW_NEAREST = 3;
+/** How far from the place a nearest-aircraft search reaches when its view has none. */
+const NEAREST_AIRCRAFT_REACH_KM = 50;
 /**
  * Layers that load only around the view, with the catalog tool that reads the
  * same live feed in any area and the fields a destination filter names.
@@ -4394,6 +4688,11 @@ const VIEW_LOADED_SEARCH = Object.freeze({
   flights: Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
+    // On its regional fallback feed Flights loads a circle around the view,
+    // and a count inside an outline does not wait for one that covers it, as
+    // a vessel count does: one that found aircraft may be only part of the
+    // area's (flightsCoverOutline).
+    partOfArea: true,
   }),
   transit: Object.freeze({
     tool: 'get_transit_vehicles',
@@ -4461,10 +4760,19 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+/**
+ * Whether a mark points at one thing, so it takes the highlight green when no
+ * colour is asked for. Arrows, routes and bare labels stay neutral, and a
+ * district is a boundary, which keeps its own colour.
+ */
+const pointsAtThing = ({ type, entityKind }) =>
+  ['area', 'highlight', 'pin'].includes(type) && entityKind !== 'district';
+
 /** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
+  if (!out.color && pointsAtThing(out)) out.color = HIGHLIGHT_COLOR;
   if (typeof out.target === 'string')
     out.target = clampStr(out.target, MAX_TARGET_LEN);
   if (typeof out.toTarget === 'string')
@@ -4512,6 +4820,9 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     };
   }
   const requests = raw.map(sanitizeAnnotationSpec);
+  // One thing pointed at is the answer: its label is a speech bubble.
+  if (requests.length === 1 && requests[0]?.color === HIGHLIGHT_COLOR)
+    requests[0].bubble = true;
   const firstTarget = requests.find((spec) => spec?.target || spec?.label);
   reportProgress('resolve', firstTarget?.target || firstTarget?.label || '');
   const result = await annotations.annotate(requests, {
@@ -5840,7 +6151,7 @@ function summarizeSpotlightForModel(state, areaId = null) {
   };
 }
 
-function areaCoversTarget(area, target) {
+export function areaCoversTarget(area, target) {
   if (!target) return true;
   // `null` explicitly represents a global snapshot (every vessel).
   if (area === null) return true;
@@ -8163,24 +8474,59 @@ async function flyToRequestedLocation(
     if (generation === false) return cancelled(query);
     onProgress('search', query);
     const managedDeferred = typeof reassertDeferred === 'function';
-    const destination = await searchNavigation(viewer, query, {
-      placeSearch,
-      signal,
-      ...(searchBias ? { bias: searchBias } : {}),
-      ...(rangeM ? { range: rangeM } : {}),
-      forceClose: args.viewMode === 'close',
-      // 'overview' frames the geocode viewport even for precise-place results —
-      // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
-      viewMode: args.viewMode || null,
-      duration: 2.2,
-      ...arrivalHooks,
-      beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
-      onStart: () => {
-        onFlightStart?.();
-        if (!managedDeferred) onStart?.();
-      },
-    });
+    // What the place search answered, so a miss and an outage are told
+    // apart; a partial match that names something else is no match to fly
+    // to. The service itself goes on to the search, and to its nearby
+    // recovery, unchanged.
+    let lookup = null;
+    let destination;
+    try {
+      destination = await searchNavigation(viewer, query, {
+        placeSearch,
+        screenGeocode: (outcome) => {
+          lookup = exactPlace(outcome, query);
+          return lookup;
+        },
+        signal,
+        ...(searchBias ? { bias: searchBias } : {}),
+        ...(rangeM ? { range: rangeM } : {}),
+        forceClose: args.viewMode === 'close',
+        // 'overview' frames the geocode viewport even for precise-place results —
+        // previously dropped here, so "overview of Zilker Park" flew to a rooftop.
+        viewMode: args.viewMode || null,
+        duration: 2.2,
+        ...arrivalHooks,
+        beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
+        onStart: () => {
+          onFlightStart?.();
+          if (!managedDeferred) onStart?.();
+        },
+      });
+    } catch (error) {
+      if (signal?.aborted || error?.name === 'AbortError') throw error;
+      lookup = { place: null, answered: false };
+      destination = null;
+    }
     if (destination?.cancelled) return cancelled(query);
+    if (!destination)
+      return lookup?.answered === false
+        ? {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_SEARCH_UNAVAILABLE',
+            query,
+            label: query,
+            error: PLACE_SEARCH_DOWN,
+          }
+        : {
+            ok: false,
+            action: 'fly_to_location',
+            code: 'PLACE_NOT_FOUND',
+            query,
+            label: query,
+            error: `No place called ${query} was found.`,
+            next: 'Try a nearby city or a street address.',
+          };
     const response = {
       ok: Boolean(destination),
       action: 'fly_to_location',
@@ -8192,6 +8538,12 @@ async function flyToRequestedLocation(
         : {}),
       navigationMode: destination?.navigationMode || null,
       rangeM: destination?.rangeM || rangeM || null,
+      // Flown to a place that matches the name only in part ("Tokio").
+      ...(lookup?.place?.partial_match === true &&
+      destination?.latitude === lookup.place.lat &&
+      destination?.longitude === lookup.place.lng
+        ? { approximate: true }
+        : {}),
     };
     return afterArrival(response, response.label);
   }
@@ -8199,6 +8551,73 @@ async function flyToRequestedLocation(
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
   );
+}
+
+/** What a fly-to says when the place search does not answer. */
+const PLACE_SEARCH_DOWN =
+  "Place search isn't answering right now; try again in a moment.";
+
+/** Words too common to tie a place found to the name asked. */
+const PLACE_STOPWORDS = new Set(['the', 'of', 'in', 'at', 'on', 'and']);
+
+/** A name's words, lowercased and without accents. */
+function placeWords(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 2 && !PLACE_STOPWORDS.has(word));
+}
+
+/** Levenshtein distance, given up past `limit`. */
+function editDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Whether a word of the name asked is a word of the place found, or nearly. */
+function wordNamed(asked, found) {
+  if (asked === found) return true;
+  if (asked.length < 4 || found.length < 4) return false;
+  if (found.startsWith(asked) || asked.startsWith(found)) return true;
+  const limit = asked.length >= 8 ? 2 : 1;
+  return editDistance(asked, found, limit) <= limit;
+}
+
+/**
+ * A geocode outcome whose place matches the name only in part
+ * (`partial_match`, Google's mark) and plainly names something else is a
+ * miss: no word of the name asked is in the place's name or label
+ * (accents, case and a letter or two aside), or a short Latin-letter code
+ * ("LHR") found something other than an airport carrying that code. Any other
+ * partial match ("Tokio" for Tokyo) stands.
+ */
+function exactPlace(outcome, query) {
+  const place = outcome?.place;
+  if (place?.partial_match !== true) return outcome;
+  const asked = placeWords(query);
+  const found = placeWords(`${place.name || ''} ${place.label || ''}`);
+  const said = String(query || '').trim();
+  const code =
+    asked.length === 1 &&
+    /^[A-Za-z]{2,4}$/.test(said) &&
+    (said === said.toUpperCase() || !/[aeiouy]/i.test(said));
+  const named = code
+    ? (place.types || []).includes('airport') && found.includes(asked[0])
+    : asked.some((word) => found.some((other) => wordNamed(word, other)));
+  return named ? outcome : { ...outcome, place: null, answered: true };
 }
 
 /** A city preset's bounds as a search bias ("south,west|north,east"). */
@@ -9951,6 +10370,11 @@ function cameraViewBox(viewer) {
   return [rect.west, rect.south, rect.east, rect.north];
 }
 
+/** Whether a [west, south, east, north] box covers every longitude and latitude. */
+function spansWholeGlobe([west, south, east, north]) {
+  return east - west >= 359.999 && north - south >= 179.999;
+}
+
 /** Identity fields every compact analyst item keeps when present. */
 const ANALYST_IDENTITY_FIELDS = Object.freeze([
   'icao24',
@@ -10067,24 +10491,46 @@ function effectiveAnalystScopeKind(args, coverage) {
 const AREA_SCOPE_KINDS = new Set(['region', 'area', 'drawn', 'annotation']);
 
 /**
- * Whether a layer's count in this scope holds only what its viewport loaded:
- * a radius or view count, or an area one for a layer that says so.
+ * Whether what Flights loaded reaches over a whole outline, wherever the
+ * view is: its snapshot is worldwide, as the live feed's is, or the circle
+ * its regional fallback loaded (`loadedCountArea`) holds the whole outline.
+ * False when the snapshot's coverage is not known, or when it is regional and
+ * the outline is not known (a follow-up that keeps its area has none:
+ * `rememberedFlightsLoad`).
+ * @param {object|undefined} stats The layer's getStats, as the count was made.
+ * @param {object|null} outline The scope the engine resolved.
+ * @returns {boolean}
  */
-function isViewportLimited(query, scopeKind) {
+function flightsCoverOutline(stats, outline) {
+  const area = stats?.loadedCountArea;
+  if (area === null) return true;
+  if (!area) return /^worldwide\b/i.test(stats?.coverage || '');
+  const target = extractTargetFromRegion(outline);
+  return target !== null && areaCoversTarget(area, target);
+}
+
+/**
+ * Whether a layer's count in this scope holds only what its viewport loaded:
+ * a radius or view count, or an area one for a layer that says so, unless
+ * Flights' load covers the area (`flightsCover`).
+ */
+function isViewportLimited(layerKey, scopeKind, flightsCover = false) {
+  const query = voiceLayer(layerKey)?.query;
   if (!query?.viewportLoaded) return false;
   if (scopeKind === 'radius' || scopeKind === 'view') return true;
+  if (layerKey === 'flights' && flightsCover) return false;
   return query.viewportAreas === true && AREA_SCOPE_KINDS.has(scopeKind);
 }
 
 /** Add the viewport qualification without replacing retained provenance. */
-function withViewportCoverageNote(coverage, scopeKind) {
+function withViewportCoverageNote(coverage, scopeKind, flightsCover) {
   if (!coverage) return coverage;
   const current = typeof coverage.note === 'string' ? coverage.note : '';
   const notes = new Set();
   for (const { layerKey } of coverage.layersQueried || []) {
-    const query = voiceLayer(layerKey)?.query;
-    if (isViewportLimited(query, scopeKind)) {
-      const note = query.viewportNote || VIEWPORT_COVERAGE_NOTE;
+    if (isViewportLimited(layerKey, scopeKind, flightsCover)) {
+      const note =
+        voiceLayer(layerKey).query.viewportNote || VIEWPORT_COVERAGE_NOTE;
       if (!current.includes(note)) notes.add(note);
     }
   }
@@ -10094,12 +10540,19 @@ function withViewportCoverageNote(coverage, scopeKind) {
 }
 
 /** Whether this query counts records from a viewport-loaded layer. */
-function isViewportScopedAnalystResult(args, coverage) {
+function isViewportScopedAnalystResult(args, coverage, flightsCover) {
   const scopeKind = effectiveAnalystScopeKind(args, coverage);
   return (coverage?.layersQueried || []).some((layer) =>
-    isViewportLimited(voiceLayer(layer.layerKey)?.query, scopeKind),
+    isViewportLimited(layer.layerKey, scopeKind, flightsCover),
   );
 }
+
+/**
+ * What the answer each engine remembers counted from Flights: the layer's
+ * stats then, and whether that load covered the scope. A follow-up counts
+ * those records, not what has loaded since.
+ */
+const rememberedFlightsLoad = new WeakMap();
 
 async function runAnalystQuery(
   analystEngine,
@@ -10120,6 +10573,15 @@ async function runAnalystQuery(
           : null;
   let entityWindow = null;
   let executionMeta = null;
+  // Read with the records: resolving the outline takes time, and a poll that
+  // lands meanwhile may cover another area. A follow-up's records came with
+  // the load remembered for them.
+  const remembered = args.followUp
+    ? rememberedFlightsLoad.get(analystEngine)
+    : null;
+  const flightsStats = remembered
+    ? remembered.stats
+    : dataManager.layers?.get?.('flights')?.module?.getStats?.();
   const result = await analystEngine.query(
     {
       layers: Array.isArray(args.layers) ? args.layers : undefined,
@@ -10250,16 +10712,30 @@ async function runAnalystQuery(
   }
   // A radius/view count over a viewport-loaded layer counts what is LOADED, and
   // the flights layer reloads as the camera moves — so this number can sit well
-  // under the Contacts cohort without either being wrong. Air quality says the
-  // same of its region and area counts.
+  // under the Contacts cohort without either being wrong. Ships and air quality
+  // say the same of their region and area counts, and Flights does when its
+  // load does not cover the area.
   const scopeKind = effectiveAnalystScopeKind(args, result.coverage);
-  const viewportScoped = isViewportScopedAnalystResult(args, result.coverage);
+  // Narrowing a set that was whole leaves it whole.
+  const flightsCover =
+    remembered?.covered === true ||
+    flightsCoverOutline(flightsStats, executionMeta?.resolvedScope);
+  rememberedFlightsLoad.set(analystEngine, {
+    stats: flightsStats,
+    covered: flightsCover,
+  });
+  const viewportScoped = isViewportScopedAnalystResult(
+    args,
+    result.coverage,
+    flightsCover,
+  );
   if (viewportScoped && result.coverage) {
     // The engine's follow-up memory retains this same object, so update its
     // note in place after deriving the qualified copy.
     result.coverage.note = withViewportCoverageNote(
       result.coverage,
       scopeKind,
+      flightsCover,
     ).note;
   }
   // ENTITY-CENTRED NEARBY: answered by the SAME engine that fills the Contacts

@@ -40,7 +40,7 @@ function ringAreaKm2(ring) {
  * Normalize a query/name for matching: lowercase, strip diacritics and
  * punctuation, collapse whitespace, strip a leading "the ".
  */
-function normalizeName(s) {
+export function normalizeName(s) {
   return String(s || '')
     .toLowerCase()
     .normalize('NFD')
@@ -85,7 +85,61 @@ const ALIASES = {
   'yucatan peninsula': 'pen de yucatan',
   kamchatka: 'kamchatka peninsula',
   'sierra nevada mountains': 'sierra nevada',
+  'bab al mandab': 'bab el mandeb',
+  'bab al mandeb': 'bab el mandeb',
+  'bab el mandab': 'bab el mandeb',
+  bosphorus: 'bosporus',
+  oresund: 'resund',
 };
+
+/**
+ * What a strait ask names once the strait word is dropped ("Strait of
+ * Bosphorus", "Formosa Strait") → the pack's canonical (normalized) name.
+ * Only reached through a strait word, so "Taiwan" alone stays the island.
+ */
+const STRAIT_NAMES = {
+  'bab el mandeb': 'bab el mandeb',
+  'bab al mandab': 'bab el mandeb',
+  'bab al mandeb': 'bab el mandeb',
+  'bab el mandab': 'bab el mandeb',
+  bosporus: 'bosporus',
+  bosphorus: 'bosporus',
+  istanbul: 'bosporus',
+  dardanelles: 'dardanelles',
+  canakkale: 'dardanelles',
+  formosa: 'taiwan strait',
+  tsushima: 'korea strait',
+};
+
+/**
+ * The name a strait ask carries without its strait word: "strait of x",
+ * "straits of x" and "x strait(s)" → "x". Null when the ask has no strait word.
+ * @param {string} norm A normalizeName() form.
+ */
+export function straitCore(norm) {
+  const match = /^straits? of (.+)$/.exec(norm) || /^(.+) straits?$/.exec(norm);
+  return match ? match[1] : null;
+}
+
+/**
+ * Every key a normalized ask may be filed under, most specific first: the ask,
+ * its alias, its other strait spellings ("Strait of Taiwan" ↔ "Taiwan
+ * Strait"), then the generic suffix rewrites.
+ */
+function nameKeys(norm) {
+  const core = straitCore(norm);
+  const keys = [norm, ALIASES[norm]];
+  if (core)
+    keys.push(
+      STRAIT_NAMES[core],
+      `strait of ${core}`,
+      `straits of ${core}`,
+      `${core} strait`,
+      `${core} straits`,
+    );
+  keys.push(...suffixVariants(ALIASES[norm] || norm));
+  return [...new Set(keys.filter(Boolean))];
+}
 
 /** Generic suffix rewrites tried when there is no exact/alias hit. */
 function suffixVariants(norm) {
@@ -273,13 +327,7 @@ export async function findNaturalRegion(query) {
   const norm = normalizeName(query);
   if (!norm) return null;
   const index = await loadIndex();
-  const candidates = [
-    norm,
-    ALIASES[norm],
-    ...suffixVariants(ALIASES[norm] || norm),
-  ];
-  for (const key of candidates) {
-    if (!key) continue;
+  for (const key of nameKeys(norm)) {
     const list = index.get(key);
     if (list && list.length) return toResult(list[0], list.length, list);
   }
@@ -321,12 +369,7 @@ export async function lookupNaturalRegionOutline(query, lat, lon) {
   const norm = normalizeName(query);
   if (!norm || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   const index = await loadIndex();
-  const candidates = [
-    norm,
-    ALIASES[norm],
-    ...suffixVariants(ALIASES[norm] || norm),
-  ];
-  for (const key of new Set(candidates.filter(Boolean))) {
+  for (const key of nameKeys(norm)) {
     const containing = [];
     for (const entry of index.get(key) || []) {
       const ring = entry.polygons.find((candidate) =>

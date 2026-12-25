@@ -31,10 +31,9 @@ import {
   findGlobe,
   findQuery,
 } from '../render/rendererOf.js';
-import {
-  ANNOTATION_CASING_CSS,
-  ANNOTATION_COLOR_CSS,
-} from './annotationPalette.js';
+import { ANNOTATION_CASING_CSS, MARK_COLOR_CSS } from './annotationPalette.js';
+
+import { bubbleLines, bubblePath, placeBubble } from './speechBubble.js';
 
 /** A label whose detailed outline could not be resolved. */
 function outlineUnavailableLabel(label) {
@@ -285,7 +284,7 @@ export function createScreenAnnotationRenderer(
   }
 
   function color(anno) {
-    return ANNOTATION_COLOR_CSS[anno.color] || ANNOTATION_COLOR_CSS.primary;
+    return MARK_COLOR_CSS[anno.color] || MARK_COLOR_CSS.primary;
   }
 
   function clearHeights() {
@@ -537,6 +536,15 @@ export function createScreenAnnotationRenderer(
     });
   }
 
+  // A label in a script whose font loads on first use was measured without it.
+  function onFontsLoaded() {
+    let sized = false;
+    for (const { parts } of records.values())
+      if (parts.label?.element) sized = sizeCallout(parts.label) || sized;
+    if (sized) projectSoon();
+  }
+  globalThis.document?.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
+
   function add(anno) {
     const c = color(anno);
     const group = { opacity: '0', display: '', entered: false };
@@ -615,6 +623,10 @@ export function createScreenAnnotationRenderer(
     // engine's rollback only deletes its own map entry, so the next annotate
     // of the same geometry stacked a fresh mark on top of the corpse.
     const rec = { key: ++marks, anno, group, parts, drawn: false };
+    // Only the last thing pointed at speaks: an earlier bubble becomes a label.
+    if (parts.label?.bubble)
+      for (const { parts: earlier } of records.values())
+        if (earlier.label) earlier.label.bubble = false;
     records.set(anno.id, rec);
     byKey.set(rec.key, rec);
     if (batchDepth > 0) {
@@ -956,10 +968,18 @@ export function createScreenAnnotationRenderer(
           if (parts.label) {
             // Keep point-marker pills clear of the r=9 hairline target ring.
             const offsetX = anno.type === 'label' ? 14 : 18;
-            const lx = p.x + offsetX * mScale;
-            const ly = p.y - 28 * mScale;
+            let lx = p.x + offsetX * mScale;
+            let ly = p.y - 28 * mScale;
+            if (parts.label.bubble) {
+              if (!parts.label.sized) sizeCallout(parts.label);
+              const at = placeBubble(p, parts.label, { width: w });
+              lx = at.x;
+              ly = at.y;
+            }
+            parts.label.anchor = p;
             positionCallout(parts.label, lx, ly, false);
             if (parts.leader) {
+              parts.leader.display = parts.label.bubble ? 'none' : '';
               parts.leader.set.x1 = p.x.toFixed(1);
               parts.leader.set.y1 = p.y.toFixed(1);
               parts.leader.set.x2 = lx.toFixed(1);
@@ -1227,6 +1247,10 @@ export function createScreenAnnotationRenderer(
     ) {
       window.removeEventListener('gev:style-change', onStyleChange);
     }
+    globalThis.document?.fonts?.removeEventListener?.(
+      'loadingdone',
+      onFontsLoaded,
+    );
     calloutHitCount = 0;
     publishCalloutRects?.(viewer, calloutRectPool, 0);
     for (const timer of timers) clearTimeout(timer);
@@ -1321,6 +1345,7 @@ function partViews(parts) {
       textX: label.transient ? '15' : '9',
       midY: String((label.height || 22) / 2),
       transform: label.transform,
+      bubble: label.bubble ? bubbleView(label) : null,
       // The card is sized to its text once the text has been measured.
       card: label.sized
         ? { width: String(label.width), height: String(label.height) }
@@ -1332,6 +1357,21 @@ function partViews(parts) {
   return views;
 }
 
+/** The speech bubble of a callout, drawn from the callout's own corner. */
+function bubbleView(label) {
+  const { anchor, sized, width, height } = label;
+  return {
+    ...bubbleLines(label.text),
+    path:
+      sized && anchor
+        ? bubblePath(width, height, {
+            x: anchor.x - label._x,
+            y: anchor.y - label._y,
+          })
+        : null,
+  };
+}
+
 function makeCallout(text, c, anno = null) {
   if (!text) return null;
   return {
@@ -1340,6 +1380,8 @@ function makeCallout(text, c, anno = null) {
     fill: c,
     transient: Boolean(anno?.transient),
     selected: Boolean(anno?.selected),
+    bubble: anno?.bubble === true && anno.type !== 'arrow',
+    anchor: null,
     element: null,
     transform: null,
     width: 0,
@@ -1352,6 +1394,12 @@ function makeCallout(text, c, anno = null) {
 function sizeCallout(callout) {
   try {
     const bbox = callout.element.getBBox();
+    if (callout.bubble) {
+      callout.width = Math.max(60, Math.ceil(bbox.width) + 24);
+      callout.height = bubbleLines(callout.text).fact ? 46 : 30;
+      callout.sized = true;
+      return true;
+    }
     const padX = callout.transient ? 23 : 17;
     const w = Math.max(28, Math.ceil(bbox.width + padX));
     const h = Math.max(22, Math.ceil(bbox.height + 8));
@@ -1379,7 +1427,8 @@ function positionCallout(callout, x, y, center) {
  * earlier one is pushed just below it. O(n²) but n is small.
  */
 function decollideCallouts(callouts) {
-  callouts.sort((a, b) => a._y - b._y);
+  // The bubble keeps its place; the labels around it move.
+  callouts.sort((a, b) => b.bubble - a.bubble || a._y - b._y);
   for (let i = 0; i < callouts.length; i++) {
     const a = callouts[i];
     for (let j = 0; j < i; j++) {

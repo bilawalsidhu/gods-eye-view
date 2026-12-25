@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, toRaw } from 'vue';
 import { formatDate, formatNumber, t, tn } from '../../i18n/index.js';
 import {
   _contextListSections,
@@ -8,16 +8,17 @@ import {
 import ContextListCard from '../kit/ContextListCard.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiEmpty from '../kit/UiEmpty.vue';
+import UiSegmented from '../kit/UiSegmented.vue';
 import UiSelect from '../kit/UiSelect.js';
-import RailChips from '../rail/RailChips.vue';
 import NewsCard from './NewsCard.vue';
 
 // The News panel: the window the server serves only (the last 24 hours, or
 // fewer where the host serves less), or a shorter one chosen under Filters
 // (24/12/6/3/1 h), and two sections. Filters folds the window, the severity
 // floor and the category into one row that reads what is chosen.
-// Conflicts: hotspot chips, the severity floor, the chosen event and a
-// continuous feed, newest first.
+// The sections are a switch under Sources. Conflicts: a hotspot to pick, the
+// severity floor, the chosen event and a continuous feed, newest first, in
+// plain rows (severity, category, place, age); the chosen one opens in full.
 // Local: every report in the area at the view centre (its country, a large
 // country's state; within a radius at sea) while the camera is low, named at
 // the top, which the map then shows, outlined, instead of the hotspots' news.
@@ -64,35 +65,43 @@ const rangeTitle = computed(() => {
     to: formatDate(range.to, options),
   });
 });
+// The outline an application keeps the list to, by its name.
+const areaTitle = computed(() => {
+  const area = filters.value.area;
+  if (!area) return '';
+  return area.name || t('The area', { context: 'news list' });
+});
 const listTitle = computed(() => {
-  if (rangeTitle.value) return rangeTitle.value;
+  if (areaTitle.value && rangeTitle.value)
+    return t('{area} · {span}', {
+      area: areaTitle.value,
+      span: rangeTitle.value,
+    });
+  if (areaTitle.value || rangeTitle.value)
+    return areaTitle.value || rangeTitle.value;
   return local.value ? t('Local') : t('Latest', { context: 'news list' });
 });
-// A span in the past is not the live feed: its dot goes grey.
-const listTone = computed(() => {
-  const shown = list.value;
-  if (shown.loading) return 'loading';
-  if (shown.error) return 'attention';
-  return filters.value.range ? 'paused' : 'nominal';
-});
 const local = computed(() => filters.value.section === 'local');
-const sections = computed(() =>
-  [
-    { id: 'conflicts', label: t('Conflicts') },
-    { id: 'local', label: t('Local') },
-  ].map((chip) => ({
-    ...chip,
-    active: (filters.value.section ?? 'conflicts') === chip.id,
+const sections = computed(() => [
+  { value: 'conflicts', label: t('Conflicts') },
+  { value: 'local', label: t('Local') },
+]);
+const hotspotOptions = computed(() =>
+  (props.view?.hotspots ?? []).map((hotspot) => ({
+    value: hotspot.id,
+    label:
+      hotspot.id === 'all'
+        ? t('All hotspots')
+        : t('{name} · {count}', {
+            name: hotspot.label,
+            count: formatNumber(hotspot.count),
+          }),
   })),
 );
-const chips = computed(() =>
-  (props.view?.hotspots ?? []).map((chip) => ({
-    id: chip.id,
-    label: `${chip.label} ${chip.count}`,
-    active: chip.active,
-    title: chip.label,
-  })),
-);
+// The services the listed reports came through, credited once under the list.
+const credits = computed(() => [
+  ...new Set((list.value?.items ?? []).map((item) => item.via).filter(Boolean)),
+]);
 const severityOptions = computed(() => {
   const levels = props.view?.severities ?? [];
   return [
@@ -156,6 +165,15 @@ const areaHead = computed(() => {
 });
 // The shown section's list: Local's, else the Conflicts feed.
 const list = computed(() => (local.value ? props.view.inView : props.view));
+// An area by its identity: the layer keeps one object while it is unchanged.
+const areaIds = new WeakMap();
+let areasSeen = 0;
+const areaKey = (area) => {
+  if (!area) return null;
+  const raw = toRaw(area);
+  if (!areaIds.has(raw)) areaIds.set(raw, ++areasSeen);
+  return areaIds.get(raw);
+};
 const listKey = computed(() =>
   JSON.stringify([
     filters.value.section,
@@ -165,6 +183,7 @@ const listKey = computed(() =>
     props.view.windowHours,
     local.value ? props.view.inView.area : null,
     filters.value.range,
+    areaKey(filters.value.area),
   ]),
 );
 const listState = computed(() => {
@@ -182,19 +201,21 @@ const empty = computed(() => {
     return { title: t('No news matches these filters in this time range') };
   const hours = { hours: formatNumber(view.windowHours) };
   return {
-    title: local.value
-      ? tn(
-          view.windowHours,
-          'Nothing reported near here in the last {hours} h',
-          'Nothing reported near here in the last {hours} h',
-          hours,
-        )
-      : tn(
-          view.windowHours,
-          'No news matches these filters in the last {hours} h',
-          'No news matches these filters in the last {hours} h',
-          hours,
-        ),
+    // With an area, the reports near here may only be outside it.
+    title:
+      local.value && !filters.value.area
+        ? tn(
+            view.windowHours,
+            'Nothing reported near here in the last {hours} h',
+            'Nothing reported near here in the last {hours} h',
+            hours,
+          )
+        : tn(
+            view.windowHours,
+            'No news matches these filters in the last {hours} h',
+            'No news matches these filters in the last {hours} h',
+            hours,
+          ),
   };
 });
 // A failed first read is the list's own state; a failed next page is here.
@@ -226,25 +247,26 @@ const clear = () => props.onParams({ clear: true });
       )
     "
   >
-    <div
-      class="news-readout__sections"
-      role="group"
-      :aria-label="t('News sections')"
-    >
-      <RailChips
-        :chips="sections"
-        :on-select="(chip) => setFilter('section', chip.id)"
+    <div class="news-readout__field">
+      <p class="news-readout__label" aria-hidden="true">{{ t('Sources') }}</p>
+      <UiSegmented
+        class="news-readout__sections"
+        item-class="news-readout__section"
+        keyboard="arrows"
+        :label="t('News sections')"
+        :options="sections"
+        :model-value="filters.section ?? 'conflicts'"
+        @update:model-value="setFilter('section', $event)"
       />
     </div>
-    <div
-      v-if="!local"
-      class="news-readout__chips"
-      role="group"
-      :aria-label="t('Hotspots')"
-    >
-      <RailChips
-        :chips="chips"
-        :on-select="(chip) => setFilter('hotspot', chip.id)"
+    <div v-if="!local" class="news-readout__field">
+      <p class="news-readout__label" aria-hidden="true">{{ t('Hotspot') }}</p>
+      <UiSelect
+        class="gev-field news-filter news-readout__hotspot"
+        :aria-label="t('Hotspot')"
+        :model-value="filters.hotspot ?? 'all'"
+        :options="hotspotOptions"
+        @update:model-value="setFilter('hotspot', $event)"
       />
     </div>
     <details class="news-readout__filters">
@@ -291,16 +313,23 @@ const clear = () => props.onParams({ clear: true });
     <ContextListCard
       id="news"
       :title="listTitle"
-      icon="newspaper"
-      :tone="listTone"
       :query="listKey"
       :items="list.items"
       :state="listState"
       :group-by="(item) => item.category"
+      :groups-named="4"
+      plain
       :row-button="false"
       @order="onParams({ listOrder: $event })"
     >
       <template #filter>
+        <UiButton
+          v-if="areaTitle"
+          class="data-toggle-chip news-readout__everywhere"
+          type="button"
+          @click="setFilter('area', null)"
+          >{{ t('Show news from everywhere') }}</UiButton
+        >
         <p
           v-if="local && areaHead"
           class="news-readout__head news-readout__area ui-mono"
@@ -335,6 +364,9 @@ const clear = () => props.onParams({ clear: true });
       <template #loading>{{ t('Reading the news…') }}</template>
       <template #failed>{{ list.error }}</template>
     </ContextListCard>
+    <p v-if="credits.length" class="news-readout__via ui-mono">
+      {{ credits.join(' · ') }}
+    </p>
     <div v-if="!local || status" class="news-readout__footer">
       <span class="news-readout__status" role="status">{{ status }}</span>
       <UiButton

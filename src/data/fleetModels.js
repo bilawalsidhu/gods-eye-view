@@ -27,6 +27,11 @@ import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
 import { isPlatformAid, nonVesselKind } from './vesselTypes.js';
 import { OPENSKY_EMITTER_CATEGORY } from '../sources/adsbFields.js';
 
+// Regular expressions are kept here, not written where they are tested: a
+// literal makes a new RegExp each time it is reached.
+/** Text that is digits alone. */
+const DIGITS = /^\d+$/;
+
 /** Where the model set is served, relative to the application base. */
 export const FLEET_MODEL_BASE = '/models/fleet/';
 
@@ -232,24 +237,58 @@ export function hullBeam(beam) {
  * @returns {{model: string, length: number|null}}
  */
 export function resolveVessel(types, shipType, length, beam, name) {
+  const resolved = resolveVesselModel(types, shipType, length, beam, name);
+  return { model: resolved.model, length: resolved.length };
+}
+
+/** Where {@link resolveVesselModel} writes: read before the next call. */
+const vesselResolved = { model: '', length: null };
+
+/** Each rule's `name_re`, made a RegExp once. */
+const NAME_RULES = new Map();
+
+/** Whether rule pattern `source` matches `name` (as `new RegExp(source)`). */
+function nameRuleMatches(source, name) {
+  let pattern = NAME_RULES.get(source);
+  if (pattern === undefined) {
+    pattern = new RegExp(source);
+    if (NAME_RULES.size >= 256) NAME_RULES.clear();
+    NAME_RULES.set(source, pattern);
+  }
+  return pattern.test(name);
+}
+
+/**
+ * {@link resolveVessel}'s answer written into one object kept here and
+ * returned: read before the next call. Makes nothing.
+ */
+function resolveVesselModel(types, shipType, length, beam, name) {
+  const resolved = vesselResolved;
   const L = hullLength(length) ?? 0;
   const B = hullBeam(beam) ?? 0;
   if (shipType !== undefined && shipType !== null) {
-    for (const group of types.vessels) {
+    const groups = types.vessels;
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g];
       if (!(shipType >= group.types[0] && shipType <= group.types[1])) continue;
       const len = L > 0 ? L : (group.typical_len ?? 0);
-      const drawn = len > 0 ? len : null;
-      for (const rule of group.rules) {
+      const rules = group.rules;
+      for (let r = 0; r < rules.length; r++) {
+        const rule = rules[r];
         if (rule.min_len && len < rule.min_len) continue;
         if (rule.max_len && len > rule.max_len) continue;
-        if (rule.name_re && !new RegExp(rule.name_re).test(name ?? ''))
+        if (rule.name_re && !nameRuleMatches(rule.name_re, name ?? ''))
           continue;
         if (rule.max_bl && !(B > 0 && L > 0 && B / L <= rule.max_bl)) continue;
-        return { model: rule.model, length: drawn };
+        resolved.model = rule.model;
+        resolved.length = len > 0 ? len : null;
+        return resolved;
       }
     }
   }
-  return { model: types.default_vessel, length: L > 0 ? L : null };
+  resolved.model = types.default_vessel;
+  resolved.length = L > 0 ? L : null;
+  return resolved;
 }
 
 /**
@@ -296,14 +335,23 @@ export function resolveTransit(
  * @returns {number|undefined}
  */
 export function aisShipTypeCode(type) {
-  const text = String(type ?? '').trim();
+  // A whole number is its own digits: read without writing it as text.
+  if (
+    typeof type === 'number' &&
+    Number.isInteger(type) &&
+    type >= 0 &&
+    type < 1e21
+  )
+    return type > 0 && type < 100 ? type : undefined;
+  const text =
+    typeof type === 'string' ? type.trim() : String(type ?? '').trim();
   if (!text) return undefined;
-  if (/^\d+$/.test(text)) {
+  if (DIGITS.test(text)) {
     const code = Number(text);
     return code > 0 && code < 100 ? code : undefined;
   }
-  for (const [pattern, code] of TEXT_SHIP_TYPES)
-    if (pattern.test(text)) return code;
+  for (let i = 0; i < TEXT_SHIP_TYPES.length; i++)
+    if (TEXT_SHIP_TYPES[i][0].test(text)) return TEXT_SHIP_TYPES[i][1];
   return undefined;
 }
 
@@ -319,7 +367,7 @@ export function emitterCategory(category) {
   const text = String(category ?? '')
     .trim()
     .toUpperCase();
-  if (/^\d+$/.test(text)) return OPENSKY_EMITTER_CATEGORY[Number(text)];
+  if (DIGITS.test(text)) return OPENSKY_EMITTER_CATEGORY[Number(text)];
   return /^[A-D][0-7]$/.test(text) ? text : undefined;
 }
 
@@ -343,9 +391,197 @@ export function placeScale(model, length, beam) {
 
 /** Half the diagonal of a model's bounds: the radius Cesium bounds it by. */
 function boundingRadius(model) {
-  const [x0, y0, z0] = model.min;
-  const [x1, y1, z1] = model.max;
-  return Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
+  const min = model.min;
+  const max = model.max;
+  return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2;
+}
+
+/**
+ * The specs {@link fleetModelSpec} made, by model set: a spec is frozen, and
+ * the same for the same model, length and beam while the model's catalog
+ * entry and elevation are as they were, so it is made once (vessel layers
+ * ask again for each record a feed sends anew). A set keeps `SPECS_MAX`,
+ * its room growing as it fills; full, a spec is kept only when asked for
+ * a second time since it was first not found, in the place of one not asked
+ * for since the clock hand last passed it: the specs a feed keeps asking
+ * for stay, and a feed asking for more than it keeps in turn, over and over,
+ * still finds all but a few. Kept by
+ * the set object itself: a set changed in place is checked entry by entry
+ * (`slotCurrent`), and a new set object starts with none kept.
+ */
+const SPECS = new WeakMap();
+/** How many specs a set keeps. */
+const SPECS_MAX = 4096;
+/** How many a set has room for at first: the room doubles as it fills. */
+const SPECS_ROOM = 64;
+
+/** A set's kept specs: slots, found by name, then length, then beam. */
+class KeptSpecs {
+  constructor() {
+    this.byName = new Map();
+    this.count = 0;
+    this.hand = 0;
+    this.room = SPECS_ROOM;
+    /** Whether each slot was asked for since the hand last passed it. */
+    this.used = new Uint8Array(SPECS_ROOM);
+    // Each slot's spec and key, filled in slot order.
+    this.spec = [];
+    this.name = [];
+    this.length = [];
+    this.beam = [];
+    // What the spec was made from: its catalog entry and elevation, as they
+    // were, to tell an entry replaced or changed since.
+    this.entry = [];
+    this.facts = new Float64Array(SPECS_ROOM * SPEC_FACTS);
+    this.file = [];
+    this.category = [];
+    this.icon = [];
+    // Full, the keys not found once (by name, length, then beam), kept for
+    // a second ask; `SPECS_MAX` of them at most, then forgotten all at once.
+    this.missed = new Map();
+    this.missedCount = 0;
+  }
+}
+
+/** Double a set's room for specs (up to `SPECS_MAX`). */
+function growKept(kept) {
+  const room = Math.min(SPECS_MAX, kept.room * 2);
+  const used = new Uint8Array(room);
+  used.set(kept.used);
+  const facts = new Float64Array(room * SPEC_FACTS);
+  facts.set(kept.facts);
+  kept.used = used;
+  kept.facts = facts;
+  kept.room = room;
+}
+
+/**
+ * Whether a full set keeps a spec for this key: when it was not found once
+ * already since the set last forgot those; else noted so.
+ */
+function admitted(kept, name, length, beam) {
+  let byLength = kept.missed.get(name);
+  let byBeam = byLength?.get(length);
+  if (byBeam?.has(beam)) {
+    byBeam.delete(beam);
+    return true;
+  }
+  if (kept.missedCount >= SPECS_MAX) {
+    kept.missed = new Map();
+    kept.missedCount = 0;
+    byLength = undefined;
+    byBeam = undefined;
+  }
+  if (!byLength) kept.missed.set(name, (byLength = new Map()));
+  if (!byBeam) byLength.set(length, (byBeam = new Set()));
+  byBeam.add(beam);
+  kept.missedCount++;
+  return false;
+}
+
+// What a kept spec checks of its catalog entry, by place in `facts`.
+const FACT_LENGTH = 0;
+const FACT_BEAM = 1;
+const FACT_CLEARANCE = 2;
+const FACT_ELEVATION = 3;
+const FACT_MIN = 4;
+const FACT_MAX = 7;
+const SPEC_FACTS = 10;
+
+/** The slot kept for these three, else -1. */
+function keptSlot(kept, name, length, beam) {
+  const slot = kept.byName.get(name)?.get(length)?.get(beam);
+  return slot === undefined ? -1 : slot;
+}
+
+/** Whether slot `slot`'s spec was made from `set`'s entry for it as it is now. */
+function slotCurrent(kept, slot, set) {
+  const name = kept.name[slot];
+  const model = set.catalog[name];
+  if (model !== kept.entry[slot]) return false;
+  const facts = kept.facts;
+  const at = slot * SPEC_FACTS;
+  const min = model.min;
+  const max = model.max;
+  // Compared where read (a number handed to a call is boxed), each as the
+  // number it is (a field left out as NaN).
+  return (
+    model.file === kept.file[slot] &&
+    model.category === kept.category[slot] &&
+    model.icon === kept.icon[slot] &&
+    Object.is(+model.length, facts[at + FACT_LENGTH]) &&
+    Object.is(+model.beam, facts[at + FACT_BEAM]) &&
+    Object.is(+model.clearance, facts[at + FACT_CLEARANCE]) &&
+    Object.is(
+      set.types.transit?.elevation?.[name] || 0,
+      facts[at + FACT_ELEVATION],
+    ) &&
+    Object.is(+min[0], facts[at + FACT_MIN]) &&
+    Object.is(+min[1], facts[at + FACT_MIN + 1]) &&
+    Object.is(+min[2], facts[at + FACT_MIN + 2]) &&
+    Object.is(+max[0], facts[at + FACT_MAX]) &&
+    Object.is(+max[1], facts[at + FACT_MAX + 1]) &&
+    Object.is(+max[2], facts[at + FACT_MAX + 2])
+  );
+}
+
+/** Forget slot `slot`'s key. */
+function dropSlot(kept, slot) {
+  const byLength = kept.byName.get(kept.name[slot]);
+  const byBeam = byLength?.get(kept.length[slot]);
+  byBeam?.delete(kept.beam[slot]);
+  if (byBeam?.size === 0) byLength.delete(kept.length[slot]);
+  if (byLength?.size === 0) kept.byName.delete(kept.name[slot]);
+}
+
+/** A slot for a new spec: a free one, else the next one the hand finds unused. */
+function freeSlot(kept) {
+  if (kept.count < SPECS_MAX) {
+    if (kept.count === kept.room) growKept(kept);
+    return kept.count++;
+  }
+  const used = kept.used;
+  for (;;) {
+    const slot = kept.hand;
+    kept.hand = (slot + 1) % SPECS_MAX;
+    if (used[slot] === 0) {
+      dropSlot(kept, slot);
+      return slot;
+    }
+    used[slot] = 0;
+  }
+}
+
+/** Keep `spec`, made from `set`'s entry for `name`, in `slot` (or a free one). */
+function keepSpec(kept, slot, set, name, length, beam, spec) {
+  if (slot < 0) {
+    slot = freeSlot(kept);
+    let byLength = kept.byName.get(name);
+    if (!byLength) kept.byName.set(name, (byLength = new Map()));
+    let byBeam = byLength.get(length);
+    if (!byBeam) byLength.set(length, (byBeam = new Map()));
+    byBeam.set(beam, slot);
+    kept.name[slot] = name;
+    kept.length[slot] = length;
+    kept.beam[slot] = beam;
+  }
+  const model = set.catalog[name];
+  const facts = kept.facts;
+  const at = slot * SPEC_FACTS;
+  kept.spec[slot] = spec;
+  kept.used[slot] = 0;
+  kept.entry[slot] = model;
+  kept.file[slot] = model.file;
+  kept.category[slot] = model.category;
+  kept.icon[slot] = model.icon;
+  facts[at + FACT_LENGTH] = +model.length;
+  facts[at + FACT_BEAM] = +model.beam;
+  facts[at + FACT_CLEARANCE] = +model.clearance;
+  facts[at + FACT_ELEVATION] = set.types.transit?.elevation?.[name] || 0;
+  for (let k = 0; k < 3; k++) {
+    facts[at + FACT_MIN + k] = model.min[k];
+    facts[at + FACT_MAX + k] = model.max[k];
+  }
 }
 
 /**
@@ -367,7 +603,27 @@ function boundingRadius(model) {
  * @param {{beam?: number}} [options]
  * @returns {object}
  */
-export function fleetModelSpec(set, name, length, { beam } = {}) {
+export function fleetModelSpec(set, name, length, options = undefined) {
+  const beam = options?.beam;
+  // A key a Map tells from 0 only by its sign is made anew.
+  if (Object.is(length, -0) || Object.is(beam, -0))
+    return makeFleetModelSpec(set, name, length, beam);
+  let kept = SPECS.get(set);
+  if (!kept) SPECS.set(set, (kept = new KeptSpecs()));
+  const slot = keptSlot(kept, name, length, beam);
+  if (slot >= 0 && slotCurrent(kept, slot, set)) {
+    kept.used[slot] = 1;
+    return kept.spec[slot];
+  }
+  const spec = makeFleetModelSpec(set, name, length, beam);
+  // A full set keeps a new key's spec on its second ask (`admitted`).
+  if (slot >= 0 || kept.count < SPECS_MAX || admitted(kept, name, length, beam))
+    keepSpec(kept, slot, set, name, length, beam, spec);
+  return spec;
+}
+
+/** {@link fleetModelSpec} made. */
+function makeFleetModelSpec(set, name, length, beam) {
   const model = set.catalog[name];
   // Ground vehicles, balloons and obstacles are built at the size their type
   // names (a tower's 60 m is its height, not a length to scale to).
@@ -491,46 +747,73 @@ export function vesselModelSpec(
   } = {},
 ) {
   if (virtual === true) return null;
-  const mark = nonVesselKind({
-    type,
-    typeBroad,
-    mmsi,
-    destination,
-    sarAircraft,
-    altitudeM,
-  });
+  const query = markQuery;
+  query.type = type;
+  query.typeBroad = typeBroad;
+  query.mmsi = mmsi;
+  query.destination = destination;
+  query.sarAircraft = sarAircraft;
+  query.altitudeM = altitudeM;
+  const mark = nonVesselKind(query);
+  query.type = query.typeBroad = query.mmsi = query.destination = undefined;
+  query.sarAircraft = query.altitudeM = undefined;
   if (mark === 'beacon' || (mark === 'platform' && isPlatformAid(type))) {
     const model = mark === 'beacon' ? BEACON_MODEL : PLATFORM_AID_MODEL;
     if (!set.catalog[model]) return null;
-    return Object.freeze({ ...fleetModelSpec(set, model, null), fixed: true });
+    return fixedSpec(set, model);
   }
   if (mark !== null && mark !== 'aid') return null;
   if (mark === 'aid') {
     const model = aidToNavigationModel(type);
     const known = model && set.catalog[model] ? model : DEFAULT_AID_MODEL;
-    if (set.catalog[known])
-      return Object.freeze({
-        ...fleetModelSpec(set, known, null),
-        fixed: true,
-      });
+    if (set.catalog[known]) return fixedSpec(set, known);
   }
   // A beam counts only beside a reported length: a vessel drawn at its type's
   // typical length keeps the model's proportions.
   const reported = hullLength(length ?? undefined);
   const hullWidth = reported === undefined ? undefined : (beam ?? undefined);
-  const resolved = resolveVessel(
+  const resolved = resolveVesselModel(
     set.types,
     aisShipTypeCode(type),
     reported,
     hullWidth,
     name ?? undefined,
   );
-  return specOf(
-    set,
-    resolved,
-    (r) => ({ model: set.types.default_vessel, length: r.length }),
-    { beam: hullWidth },
-  );
+  const model = set.catalog[resolved.model]
+    ? resolved.model
+    : set.types.default_vessel;
+  const options = beamQuery;
+  options.beam = hullWidth;
+  const spec = fleetModelSpec(set, model, resolved.length, options);
+  options.beam = undefined;
+  return spec;
+}
+
+/** What {@link vesselModelSpec} asks {@link nonVesselKind}, filled in per call. */
+const markQuery = {
+  type: undefined,
+  typeBroad: undefined,
+  mmsi: undefined,
+  destination: undefined,
+  sarAircraft: undefined,
+  altitudeM: undefined,
+};
+/** The options {@link vesselModelSpec} hands {@link fleetModelSpec}, filled in per call. */
+const beamQuery = { beam: undefined };
+
+/** A fixed mark's spec: model `model` drawn as built, flagged `fixed`; made once per set. */
+const FIXED_SPECS = new WeakMap();
+function fixedSpec(set, model) {
+  let specs = FIXED_SPECS.get(set);
+  if (!specs) FIXED_SPECS.set(set, (specs = new Map()));
+  // Made again when the spec it was made from is (its entry changed).
+  const base = fleetModelSpec(set, model, null);
+  let spec = specs.get(model);
+  if (!spec || spec.base !== base) {
+    spec = { base, spec: Object.freeze({ ...base, fixed: true }) };
+    specs.set(model, spec);
+  }
+  return spec.spec;
 }
 
 /**

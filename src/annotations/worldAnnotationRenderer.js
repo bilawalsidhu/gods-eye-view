@@ -8,10 +8,7 @@ import { updateFrameNow } from '../renderGovernor.js';
 const annotationsFlowNow = () => updateFrameNow('annotations');
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
-import {
-  ANNOTATION_CASING_CSS,
-  ANNOTATION_COLOR_CSS,
-} from './annotationPalette.js';
+import { ANNOTATION_CASING_CSS, MARK_COLOR_CSS } from './annotationPalette.js';
 import { hypot2 } from '../geo/vector.js';
 
 /**
@@ -42,10 +39,7 @@ import { hypot2 } from '../geo/vector.js';
 
 /** Each palette colour as a renderer colour, derived from the canonical palette. */
 const PALETTE = Object.fromEntries(
-  Object.entries(ANNOTATION_COLOR_CSS).map(([key, css]) => [
-    key,
-    hexColor(css),
-  ]),
+  Object.entries(MARK_COLOR_CSS).map(([key, css]) => [key, hexColor(css)]),
 );
 /** Dark optical casing laid beneath 3D perimeters and routes for terrain contrast. */
 const CASING = hexColor(ANNOTATION_CASING_CSS);

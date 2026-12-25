@@ -65,6 +65,25 @@ const fieldOptions = computed(() => (detail.value?.fields ?? []).map((field) => 
   attrs: { 'data-area-inside-field': field.key },
 })));
 
+// The application's button at the head of the listed items.
+const action = computed(() => (typeof given.value?.action?.run === 'function' ? given.value.action : null));
+function runAction(row) {
+  const { fields, field, items } = detail.value;
+  try {
+    action.value.run({
+      layerId: row.layerId,
+      layerName: row.name,
+      area: props.area,
+      geometry: props.geometry,
+      field: fields.find((entry) => entry.key === field) ?? null,
+      bucket: pickedBucket.value,
+      items,
+    });
+  } catch (error) {
+    console.warn("What's inside now: the application's action failed", error);
+  }
+}
+
 function toggle(layerId) {
   opened.value = opened.value === layerId ? null : layerId;
   shown.value = PAGE;
@@ -112,7 +131,10 @@ function openItem(item) {
             </li>
           </ul>
           <template v-if="detail.items.length">
-            <p v-if="pickedBucket" class="drawn-shape-workflows__head area-inside__list-head" data-area-inside-list-head>{{ pickedBucket.label }} · {{ formatNumber(pickedBucket.count) }}</p>
+            <div v-if="pickedBucket || action" class="area-inside__list-top">
+              <p v-if="pickedBucket" class="drawn-shape-workflows__head area-inside__list-head" data-area-inside-list-head>{{ pickedBucket.label }} · {{ formatNumber(pickedBucket.count) }}</p>
+              <UiButton v-if="action" class="area-inside__action" data-area-inside-action @click="runAction(row)"><UiIcon v-if="action.icon" :name="action.icon" :size="null" />{{ action.label }}</UiButton>
+            </div>
             <ul class="area-inside__items">
               <li v-for="item in detail.items.slice(0, shown)" :key="item.key">
                 <UiButton class="area-inside__thing" :data-area-inside-item="item.key" @click="openItem(item)">

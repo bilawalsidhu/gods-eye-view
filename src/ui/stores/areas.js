@@ -76,9 +76,13 @@ export const useAreasStore = defineStore('gev-areas', () => {
   const pageSection = shallowRef(null);
   // A host's splits for an opened layer row in What's inside now
   // (createApplicationTools' `areaLayerDetail`), or null: called with a
-  // layer id, it gives `{fields?, row?, component?}` or null.
+  // layer id, it gives `{fields?, row?, action?, component?}` or null.
   /** @type {import('vue').ShallowRef<Function | null>} */
   const layerDetail = shallowRef(null);
+  // The component an application draws a picture's page with
+  // (`importPictures`), or null.
+  /** @type {import('vue').ShallowRef<object | null>} */
+  const picturePage = shallowRef(null);
   // Setup's "Select area…": the workflow (and the run an Edit changes)
   // whose Setup gets the area the person picks in the list, or null.
   /** @type {import('vue').Ref<{workflowId: string, editRunId?: string|null, label: string} | null>} */
@@ -211,6 +215,10 @@ export const useAreasStore = defineStore('gev-areas', () => {
   function setLayerDetail(detail) {
     layerDetail.value = typeof detail === 'function' ? detail : null;
   }
+  /** @param {object | null} component */
+  function setPicturePage(component) {
+    picturePage.value = component ?? null;
+  }
   /** Close the page of an area that is gone, and take it out of its group. */
   function reconcile(existingIds) {
     if (openId.value && !existingIds?.has(openId.value)) openId.value = null;
@@ -233,6 +241,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     attention,
     pageSection,
     layerDetail,
+    picturePage,
     picking,
     show,
     leave,
@@ -252,6 +261,7 @@ export const useAreasStore = defineStore('gev-areas', () => {
     setAttention,
     setPageSection,
     setLayerDetail,
+    setPicturePage,
     reconcile,
   };
 });

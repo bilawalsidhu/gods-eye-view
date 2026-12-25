@@ -17,15 +17,29 @@ export function createIngestion({
 }) {
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id } = config;
+  // The load in flight, and the update asked for while it reads (`update`).
+  let loading = null,
+    queued = null;
 
-  /** Replace a validated snapshot while preserving source freshness and selection identity. */
+  /** Read a snapshot, tracked in `loading` so `update` can wait for it. */
+  function loadHeatmap() {
+    const load = readSnapshot();
+    loading = load;
+    void load.finally(() => {
+      if (loading === load) loading = null;
+    });
+    return load;
+  }
 
-  async function loadHeatmap() {
+  /** Read the feed and ingest its answer, keeping its data age (`fetchedAt`) and the selection (by detection key). */
+  async function readSnapshot() {
     if (!layerState._initialized || !layerState._enabled) return;
     layerState.request?.abort();
     const request = new AbortController();
     layerState.request = request;
     layerState._loading = true;
+    // Compared with the time wanted once the read answers or fails, below.
+    const time = feed.timeline?.wanted?.();
 
     try {
       const payload = await feed.getSnapshot({ signal: request.signal });
@@ -35,6 +49,9 @@ export function createIngestion({
         !layerState._enabled
       )
         return;
+      // The timeline moved on and an update for its new time waits behind
+      // this read: that read replaces this answer, so it is not ingested.
+      if (queued && feed.timeline?.wanted?.() !== time) return;
       if (payload.keyRequired) {
         layerState._keyRequired = true;
         layerState._at = null;
@@ -42,6 +59,8 @@ export function createIngestion({
         layerState._stale = false;
         return;
       }
+      // The fires change in several steps below; listeners hear once, after.
+      components.rendering.holdFireNews();
       layerState._keyRequired = false;
       layerState._error = null;
       layerState._stale = Boolean(payload?.stale);
@@ -50,8 +69,11 @@ export function createIngestion({
       layerState._at = isSnapshotEnd(payload?.at) ? payload.at : null;
       const previousSelection = layerState._selectedFire;
       layerState._allFires = adaptFirmsRecords(payload?.fires);
-      // The snapshot these came from, handed to a stand-in with them.
+      // The snapshot these came from: `ingestedSnapshot()` returns it, and a
+      // stand-in gets it with them.
       layerState._allFiresPayload = payload;
+      // The old records can be freed even if nobody reads the new list.
+      components.rendering.resetShownMemo();
       // Sorted once per payload; applyFilter only filters, so a slider drag
       // over 200k detections never re-sorts.
       layerState._allFiresByFrp = [...layerState._allFires].sort(
@@ -96,6 +118,9 @@ export function createIngestion({
       )
         return;
       console.warn(`[Data:${id}] FIRMS live load failed:`, error);
+      // The timeline moved on while this read was in flight: its time is no
+      // longer the one asked for, so its failure is not the layer's.
+      if (feed.timeline?.wanted?.() !== time) return;
       // English data (stats reach the voice tools); the panel translates it.
       layerState._error = msg('live feed unavailable');
     } finally {
@@ -103,6 +128,8 @@ export function createIngestion({
         layerState.request = null;
         layerState._loading = false;
       }
+      // Listeners hear of this read once `getStats()` no longer says loading.
+      components.rendering.releaseFireNews();
     }
   }
 
@@ -195,10 +222,21 @@ export function createIngestion({
     else layerState._heldFires = [...held];
     return changesShown;
   }
+
   const methods = {
     async update() {
-      if (layerState._destroyed || !layerState._enabled || layerState._loading)
-        return;
+      if (layerState._destroyed || !layerState._enabled) return;
+      // An update asked for while a load reads is made once that load ends,
+      // and waits for it: a feed that follows a timeline may want another
+      // time by then. Asks during one load share one read.
+      if (loading) {
+        const next = () => {
+          queued = null;
+          return methods.update();
+        };
+        queued ??= loading.then(next, next);
+        return queued;
+      }
       // Scheduled 10-minute poll (and the manager's immediate first update):
       // refetch live fires through the proxy and re-render. Viewport-driven
       // re-renders between polls are handled by the LOD watcher.

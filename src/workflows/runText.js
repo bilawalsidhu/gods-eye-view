@@ -195,8 +195,8 @@ const FAILED = msg('Failed');
  * workflow's refusal comes in the page's language and shows as it is.
  */
 function failureText(error) {
-  // A refusal of the run's own, as English text with values (a buffer's km).
-  if (error?.code === 'refused' && error.text && error.values) {
+  // The run's own reason, as English text with values (a buffer's km).
+  if (error?.text && error.values) {
     const { km } = error.values;
     return t(error.text, {
       ...error.values,

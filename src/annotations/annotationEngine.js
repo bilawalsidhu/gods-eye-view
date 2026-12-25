@@ -27,7 +27,7 @@ import {
   recordWorkSlice,
 } from '../sources/phaseTiming.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
-import { ANNOTATION_COLORS } from './annotationPalette.js';
+import { ANNOTATION_COLORS, HIGHLIGHT_COLOR } from './annotationPalette.js';
 import { drawMarkAt } from './drawMarks.js';
 
 /**
@@ -43,7 +43,7 @@ import { drawMarkAt } from './drawMarks.js';
  */
 
 let _seq = 0;
-const COLORS = new Set(ANNOTATION_COLORS);
+const COLORS = new Set([...ANNOTATION_COLORS, HIGHLIGHT_COLOR]);
 // Entity FACTS the voice model may attach to an annotation (annotate_map.entityKind) —
 // what kind of thing the target IS, routing the resolver (e.g. point_feature keeps a
 // monument point-first). Unknown values are dropped, never guessed.
@@ -1134,6 +1134,9 @@ export function createAnnotationEngine({
       longitude: spec.longitude,
       screenX: spec.screenX,
       screenY: spec.screenY,
+      // The very OpenStreetMap object a place search listed (deixis.js).
+      osmId: typeof spec.osmId === 'string' ? spec.osmId : null,
+      osmTags: Array.isArray(spec.osmTags) ? spec.osmTags : [],
       footprint: wantFootprint,
       intent:
         spec.intent === 'around_the_thing' ? 'around_the_thing' : 'the_thing',
@@ -1559,6 +1562,14 @@ export function createAnnotationEngine({
           if ((ex.footprintKind || null) !== (anno.footprintKind || null))
             continue;
           if (!outlinesEqual(ex, anno)) continue;
+          // Two listed places side by side, neither with an outline.
+          if (
+            !ex.ring &&
+            !anno.ring &&
+            ex.osmId !== anno.osmId &&
+            (ex.osmId || anno.osmId)
+          )
+            continue;
         }
       } else if (anno.type === 'arrow') {
         if (!near(ex.to, anno.to)) continue;
@@ -1655,6 +1666,8 @@ export function createAnnotationEngine({
       // `keep(id)` flips `transient` to false in place.
       transient: spec?.transient === true,
       selected: false,
+      // The one thing a voice or chat answer points at speaks in a bubble.
+      bubble: spec?.bubble === true,
     };
 
     if (type === 'route') {
@@ -1762,9 +1775,10 @@ export function createAnnotationEngine({
       outlineUnavailable: Boolean(resolved.outlineUnavailable),
       // Which THING + SHAPE was asked for — the dedup identity while geometry is still
       // pending (see findDuplicate). targetKey is the normalized place name with trailing
-      // locality qualifiers stripped ("California, United States" ≡ "California"; null for
-      // coord/pixel specs, which never pending-collapse).
-      targetKey: normalizeTargetKey(spec?.target),
+      // locality qualifiers stripped ("California, United States" ≡ "California"), or the
+      // OpenStreetMap id; null for coord/pixel specs, which never pending-collapse.
+      targetKey: normalizeTargetKey(spec?.target ?? spec?.osmId),
+      osmId: spec?.osmId ?? null,
       intentKey: spec?.intent === 'around_the_thing' ? 'around' : 'thing',
       // Places viewport (lat/lng box framing the feature) — sizes the flyTo range while
       // no ring exists yet.

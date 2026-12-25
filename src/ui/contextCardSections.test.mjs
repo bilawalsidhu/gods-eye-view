@@ -7,7 +7,7 @@ import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, markRaw, nextTick } from 'vue';
 import { normalizeMilitaryInstallations } from '../data/militaryInstallationData.js';
 import { createControls } from '../layers/installations/controls.js';
-import { addContextCardSection } from './contextCard.js';
+import { addContextCardSection, showContextList } from './contextCard.js';
 import { describePlace, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import EntityCard from './views/panels/EntityCard.vue';
@@ -24,7 +24,7 @@ const { records } = normalizeMilitaryInstallations({
   ],
 });
 
-function mountCard(t) {
+function mountCard(t, props = {}) {
   t.mock.method(globalThis, 'fetch', () =>
     Promise.reject(new Error('offline')),
   );
@@ -49,7 +49,7 @@ function mountCard(t) {
   cards.connect({ dataManager: () => manager });
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
-  const app = createApp(EntityCard).use(pinia);
+  const app = createApp(EntityCard, props).use(pinia);
   app.mount(host);
   t.after(() => {
     app.unmount();
@@ -104,9 +104,50 @@ test('a host section shows on an item’s card with the item, under its actions,
   assert.equal(host.querySelector('.host-section'), null, 'gone once removed');
 });
 
-test('only a component can be added; removing twice is harmless', () => {
+test('a host section placed at the head shows under the name, above the figures and the actions', async (t) => {
+  t.after(addContextCardSection(Section, { place: 'head' }));
+  const { host, cards, select } = mountCard(t);
+  select();
+  await nextTick();
+  cards.card = markRaw({ ...cards.card, warnings: ['A warning'] });
+  await nextTick();
+  const order = [
+    '.entity-card__head',
+    '.entity-card__warning',
+    '.host-section',
+    '.entity-card__tiles',
+    '.entity-card__actions',
+  ].map((selector) => {
+    const element = host.querySelector(selector);
+    assert.ok(element, selector);
+    return element;
+  });
+  for (const [i, element] of order.slice(1).entries())
+    assert.ok(
+      order[i].compareDocumentPosition(element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      `${element.className} is after ${order[i].className}`,
+    );
+  assert.equal(host.querySelectorAll('.host-section').length, 1);
+});
+
+test('a card embedded in a list shows no host section, at either place', async (t) => {
+  t.after(addContextCardSection(Section, { place: 'head' }));
+  t.after(addContextCardSection(Section));
+  const { host, select } = mountCard(t, { embedded: true });
+  select();
+  await nextTick();
+  assert.ok(host.querySelector('.entity-card__head'), 'the card is there');
+  assert.equal(host.querySelectorAll('.host-section').length, 0);
+});
+
+test('only a component can be added, at a known place; removing twice is harmless', () => {
   assert.throws(() => addContextCardSection(null), TypeError);
   assert.throws(() => addContextCardSection('p'), TypeError);
+  assert.throws(
+    () => addContextCardSection(Section, { place: 'top' }),
+    TypeError,
+  );
   const remove = addContextCardSection(Section);
   remove();
   remove();
@@ -148,4 +189,16 @@ test('a host section gets the name the card shows', async (t) => {
   const head = host.querySelector('.entity-card__name')?.textContent ?? '';
   assert.ok(head.includes('Picked spot'), 'the card shows Picked spot');
   assert.equal(seen.at(-1).label, 'Picked spot');
+});
+
+test('a host shows a list in Context through the view event the lists answer', () => {
+  const seen = [];
+  const hear = (event) => seen.push(event.detail);
+  globalThis.addEventListener('gev:context-show-view', hear);
+  try {
+    showContextList('news');
+  } finally {
+    globalThis.removeEventListener('gev:context-show-view', hear);
+  }
+  assert.deepEqual(seen, [{ list: 'news' }]);
 });
