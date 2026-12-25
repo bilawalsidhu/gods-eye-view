@@ -2503,6 +2503,10 @@
   "Lines": "Linjer",
   "Link copied!": "Länken har kopierats!",
   "Link shared": "Länk delad",
+  "Matching: {criteria}": "Villkor: {criteria}",
+  "{fact}: known for {known} of {total}": "{fact}: känt för {known} av {total}",
+  "checked the first {limit}": "kontrollerade de första {limit}",
+  "no {kind} mapped around here": "inte kartlagt här: {kind}",
   "listed the first {limit}": "visar de första {limit}",
   "listening": "lyssnar",
   "Lists": "Listor",
@@ -5533,5 +5537,14 @@
   "Choose map files or pictures": "Välj kartfiler eller bilder",
   "Only PNG, JPEG and WebP pictures can be added.": "Endast PNG-, JPEG- och WebP-bilder kan läggas till.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Bilden är för stor: högst 16 megapixel och 8 192 pixlar per sida.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Körningen tog längre än {minutes} minuter och stoppades. Försök igen, eller kör den på ett mindre område."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Körningen tog längre än {minutes} minuter och stoppades. Försök igen, eller kör den på ett mindre område.",
+  "Jetliner": "Jetflygplan",
+  "{time} there and back": "{time} tur och retur",
+  "{distance} around": "{distance} runt om",
+  "one aircraft|Aircraft": "Luftfartyg",
+  "assumed": "antaget",
+  "Estimate: no wind, climb, fuel or closed airspace": "Uppskattning: utan vind, stigning, bränsle eller stängt luftrum",
+  "flight-time estimate": "uppskattning från flygtid",
+  "Flight time from {place}": "Flygtid från {place}",
+  "Flight time": "Flygtid"
 }

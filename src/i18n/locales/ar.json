@@ -2887,6 +2887,10 @@
   "Lines": "خطوط",
   "Link copied!": "تم نسخ الرابط!",
   "Link shared": "تمت مشاركة الرابط",
+  "Matching: {criteria}": "مطابقة: {criteria}",
+  "{fact}: known for {known} of {total}": "{fact}: معروف لدى {known} من {total}",
+  "checked the first {limit}": "فُحص أول {limit}",
+  "no {kind} mapped around here": "لا يوجد على الخريطة هنا: {kind}",
   "listed the first {limit}": "عُرض أول {limit}",
   "listening": "جارٍ الاستماع",
   "Lists": "القوائم",
@@ -6277,5 +6281,14 @@
   "Choose map files or pictures": "اختر ملفات خرائط أو صورًا",
   "Only PNG, JPEG and WebP pictures can be added.": "لا يمكن إضافة سوى صور PNG وJPEG وWebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "هذه الصورة كبيرة جدًا: الحد الأقصى 16 ميغابكسل و8192 بكسل لكل جانب.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر.",
+  "Jetliner": "طائرة نفاثة",
+  "{time} there and back": "{time} ذهابًا وإيابًا",
+  "{distance} around": "في نطاق {distance}",
+  "one aircraft|Aircraft": "الطائرة",
+  "assumed": "مفترضة",
+  "Estimate: no wind, climb, fuel or closed airspace": "تقدير: دون احتساب الرياح أو الصعود أو الوقود أو المجال الجوي المغلق",
+  "flight-time estimate": "تقدير لزمن الطيران",
+  "Flight time from {place}": "زمن الطيران من {place}",
+  "Flight time": "زمن الطيران"
 }

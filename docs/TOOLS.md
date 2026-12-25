@@ -34,8 +34,9 @@ checks completely; unsupported keywords are rejected at definition time.
 `run(args, { services, signal })` resolves to `{ summary, data }`: one sentence
 for people and a structured object for programs. A tool may also return `images`,
 each `{ mimeType, data }` with base64 data; the MCP adapter sends them as image
-content. MCP results carry the summary and the data as JSON text, plus the data
-as `structuredContent`, for clients that read only one of them.
+content. MCP results carry the summary and the data as JSON text, plus both in
+`structuredContent` (`summary` beside the data's own fields), for clients that
+read only one of them. A tool only an app may call sends its data there alone.
 
 `composeCatalog({ tools, services, replace, interceptors })` builds a catalog:
 
@@ -107,7 +108,11 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   them a control's; Run passes those on as they are. What it sets belongs
   to the place it was set for: another place starts without it, Edit brings
   a run's back, and runs started without Setup never get it. A workflow
-  placed by its own fields shows no panel. Text kept in a run
+  placed by its own fields shows no panel. `setupPanel.inputs` describes, as
+  controls, the params `run_workflow` may set by name. `fromWords` lets a
+  workflow read a `run_workflow` request itself: which cable or satellite
+  pass a name or a day means, what to choose from, or why there is none
+  (`src/workflows/registry.js` `defineWorkflow`). Text kept in a run
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
@@ -184,8 +189,17 @@ Context, from the omnibar
 drawn area's `drawn:<markId>` or its mark id), which wins over `place` and
 `where`, and a `buffer_km`; an `areaId` not on the map is refused with code
 `AREA_NOT_FOUND`, a buffer out of its limits or step with `INVALID_BUFFER`
-and the run's reason. Runs from typed chat have origin `chat`, spoken ones
-`voice`.
+and the run's reason. Its `params` sets the workflow's controls by name
+(`controlProblem` in `src/workflows/registry.js` checks each value; none is
+clamped). A name the workflow has no control for is refused with
+`UNKNOWN_PARAM`, a value a control does not take with `INVALID_PARAM`, and a
+workflow placed by its own fields (Directions) with one unset with
+`MISSING_PARAM`; each refusal's `takes` lists the controls: `param`, `kind`
+and its limits or option values. A place by name is looked up;
+`PLACE_NOT_FOUND` then names its control in `param`. `satellite` and
+`buffer_km` win over `params`. The answer's `found` is how many items the run's
+evidence lists; a live run lists none, so it has no `found`, only its
+`summary`. Runs from typed chat have origin `chat`, spoken ones `voice`.
 
 ## Services
 
@@ -208,7 +222,8 @@ with the horizon in frame a box around the camera, so a name over Austin finds t
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
-geocoder maps its own to them).
+geocoder maps its own to them). The local MCP server asks that keyless geocoder in English, as an
+English browser does: asked in no language, it ranks places by their local names.
 
 The `outlines` service gives a place name its boundary: `resolve(name, { point, types, signal })`
 returns `{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or
@@ -447,11 +462,11 @@ and the development server's internal routes. See SECURITY.md.
 | `find_aircraft`               | `aircraft`       | Aircraft anywhere by callsign, ICAO address or registration                                                                                                                                                                                                                                                                                                                                                                   |
 | `get_aircraft_track`          | `aircraft`       | Recent positions of one aircraft, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                                       |
 | `get_aircraft_info`           | `aircraft`       | Aircraft type and registration, and flight route, from adsbdb                                                                                                                                                                                                                                                                                                                                                                 |
-| `vessels_in_area`             | `vessels`        | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match                                                                                                                                                                                                                                                                                                   |
+| `vessels_in_area`             | `vessels`        | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, as the summary and `counted_over` say                                                                                                                                                                                                              |
 | `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                                                                                                                                                                                                    |
 | `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                      |
-| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category` gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
-| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging) or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
+| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category`, or several `categories`, gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
+| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging), several `categories` or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
 | `satellites_overhead`         | `satellites`     | Satellites in a group (a CelesTrak group, or `classified`: amateur observers' classified satellites) above a place or point now, highest first                                                                                                                                                                                                                                                                                |
 | `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                                                                                                                                                                                      |
 | `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                                                                                                                                                                                            |

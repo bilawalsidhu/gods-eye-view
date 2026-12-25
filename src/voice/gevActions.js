@@ -33,9 +33,11 @@ import {
 } from '../ui/layerFinderFilter.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
+import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
@@ -49,6 +51,7 @@ import { layerRecords } from '../data/entityContext.js';
 import { assistantLocation } from '../ui/assistantLocation.js';
 import { inspectorHasLayers, showsPointWeather } from '../ui/layerRowState.js';
 import { inspectorViewTier } from '../ui/inspectorSpatialIndex.js';
+import { weatherPoint } from '../ui/viewWeather.js';
 import { contextNeedle } from '../ui/contextSearch.js';
 import { contextRadiusKm, overheadRangeKm } from '../ui/contextRadius.js';
 import { jsonBytes, TEXT_TOOL_MAX_BYTES } from './textProtocol.js';
@@ -166,6 +169,7 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
+import { HIGHLIGHT_COLOR } from '../annotations/annotationPalette.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -186,6 +190,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 import { runWorkflowAction } from './workflowActions.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
@@ -594,6 +599,9 @@ export function createGevActionRunner({
     placeSearch,
     annotationResolver,
     openCard: () => useEntityCardStore(applicationPinia()).card,
+    selectedAircraft: () => selectedAircraftNow(dataManager),
+    openAreaPage: (markId) =>
+      useAreasStore(applicationPinia()).openArea(`drawn:${markId}`),
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -1682,7 +1690,7 @@ export function createGevActionRunner({
     // A request refused while Context is covered opens (and saves) nothing.
     async function showContextOverview(
       eventName,
-      { target = globalThis.document, detail: asked = {} } = {},
+      { target = globalThis.document, detail = {} } = {},
     ) {
       if (
         !current() ||
@@ -1690,36 +1698,83 @@ export function createGevActionRunner({
         typeof CustomEvent !== 'function'
       )
         return false;
+      const chrome =
+        detail.section === 'weather'
+          ? usePanelChromeStore(applicationPinia())
+          : null;
+      const wasCollapsed = chrome?.panels['global-context-panel']?.collapsed;
+      // On a phone, another sheet can hide an expanded Context.
+      const wasHidden = Boolean(chrome) && !isContextSurfaceVisible();
       if (!openContext()) return false;
+      if (chrome)
+        detail.opened = Boolean(
+          (wasCollapsed &&
+            chrome.panels['global-context-panel']?.collapsed === false) ||
+          (wasHidden && isContextSurfaceVisible()),
+        );
       await nextTick();
       if (!current() || isContextRailCovered()) return false;
-      const detail = { explicit: true, shown: false, ...asked };
+      detail.explicit = true;
+      detail.shown = false;
+      if (detail.section === 'weather') {
+        detail.isCurrent = current;
+        detail.signal = runOptions.signal;
+      }
       target?.dispatchEvent?.(new CustomEvent(eventName, { detail }));
       await nextTick();
       // A named section counts as shown once Inspect has scrolled it in.
-      if (detail.shown === true && asked.section)
+      if (detail.shown === true && detail.section)
         detail.shown = (await detail.sectionShown) === true;
       return current() && detail.shown === true;
     }
 
-    function hasContextWeather() {
+    function contextWeatherState() {
       // Storms have their own card under Layers, never a Weather row.
       if (
         WEATHER_PANEL_LAYER_IDS.some(
           (id) => id !== 'weather-cyclones' && dataManager?.isEnabled?.(id),
         )
       )
-        return true;
+        return 'shown';
       const cards = useEntityCardStore(applicationPinia());
       // A folded Inspector stops sampling the camera.
-      const height = findCamera(viewer)?.pose().height;
-      const tier = Number.isFinite(height)
-        ? inspectorViewTier({ heightM: height }, cards.scopeTier)
+      const pose = findCamera(viewer)?.pose();
+      const tier = Number.isFinite(pose?.height)
+        ? inspectorViewTier({ heightM: pose.height }, cards.scopeTier)
         : cards.scopeTier;
-      return (
+      const point =
         showsPointWeather(tier) ||
-        Boolean(tier && !tier.globe && !inspectorHasLayers(cards.allLayers()))
-      );
+        Boolean(tier && !tier.globe && !inspectorHasLayers(cards.allLayers()));
+      if (!point) return 'none';
+      const weather = cards.viewWeather;
+      if (!weather?.failed) return 'shown';
+      const { pending, retryAt } = weather;
+      // Inspect can reveal the section after its current or due retry succeeds.
+      if (pending || (retryAt != null && retryAt <= Date.now())) return 'shown';
+      // Compare the camera pose, not a fresh pick: 3D tile refinement can shift
+      // the centre pick of an unmoved camera.
+      const savedPose = cards.view?.pose;
+      if (
+        savedPose &&
+        pose &&
+        [
+          [savedPose.lat, pose.lat, 1e-6],
+          [savedPose.lon, pose.lon, 1e-6],
+          [savedPose.height, pose.height, 0.5],
+          [savedPose.heading, pose.heading, 1e-4],
+          [savedPose.pitch, pose.pitch, 1e-4],
+          [savedPose.roll, pose.roll, 1e-4],
+        ].every(
+          ([a, b, tol]) =>
+            Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol,
+        )
+      )
+        return 'failed';
+      // Match Inspect's ground pick (validated finite) and weather precision.
+      const center = voiceAreas.viewCenter();
+      const cached = weatherPoint(cards.view?.center);
+      const live = weatherPoint(center);
+      return cached && live && cached !== live ? 'shown' : 'failed';
     }
 
     function enableMissionsForList() {
@@ -1754,6 +1809,17 @@ export function createGevActionRunner({
       { panelId, open, refusePanel },
     ) {
       const refuse = (say) => refusePanel(say, { unavailable: true });
+      const weatherPanel = {
+        panelId: 'global-context-panel',
+        requestedPanelId: panelId,
+        applied: true,
+      };
+      const cancelledWeather = (applied = false) =>
+        refusePanel('This request was superseded.', {
+          cancelled: true,
+          ...(applied && weatherPanel),
+        });
+      if (open && list === 'weather' && !current()) return cancelledWeather();
       if (!open)
         return refusePanel(
           `The ${listName} list is part of Context now; nothing was closed. Turn its layer off to hide it, or close Context.`,
@@ -1816,15 +1882,19 @@ export function createGevActionRunner({
           open,
           say: `Context shows ${listName} in Runs.`,
         };
-      } else if (
-        list === 'weather' ? !hasContextWeather() : !imageryInInspect.value
-      ) {
-        return refuse(
-          list !== 'weather'
-            ? 'Recent Imagery is off, so Context has no Recent Imagery to show.'
-            : dataManager?.isEnabled?.('weather-cyclones')
+      } else if (list === 'weather') {
+        const weather = contextWeatherState();
+        if (weather === 'failed')
+          return refuse('Context has no weather reading for this spot.');
+        if (weather === 'none')
+          return refuse(
+            dataManager?.isEnabled?.('weather-cyclones')
               ? 'Cyclone advisories show as their own card under Layers, not in Weather. Zoom in to read the weather at the centre of the view.'
               : 'No weather layer is on, so Context has no Weather readings to show.',
+          );
+      } else if (!imageryInInspect.value) {
+        return refuse(
+          'Recent Imagery is off, so Context has no Recent Imagery to show.',
         );
       }
       if (styleManager?.getCockpitState?.()?.active)
@@ -1836,15 +1906,27 @@ export function createGevActionRunner({
           );
         if (typeof styleManager?.setPanelCollapsed !== 'function')
           return refuse('There is no panel to open here.');
+        const detail = { inspect: true, overview: true, section: list };
         const shown = await showContextOverview(CONTEXT_SHOW_VIEW_EVENT, {
           target: globalThis,
-          detail: { inspect: true, overview: true, section: list },
+          detail,
         });
+        const weatherApplied =
+          list === 'weather' &&
+          (detail.opened || detail.navigated || detail.shown);
+        if (list === 'weather' && !current())
+          return cancelledWeather(weatherApplied);
         if (
           !shown ||
           useContextStore(applicationPinia()).inspectorTab !== 'inspect'
-        )
+        ) {
+          if (weatherApplied)
+            return refusePanel('Context changed, but Weather is not visible.', {
+              ...weatherPanel,
+              unavailable: true,
+            });
           return refuse(`Context could not show ${listName} in Inspect.`);
+        }
       } else if (!(await showContextOverview(CONTEXT_MISSIONS_EVENT)))
         return refuse(
           turnedOn
@@ -2936,6 +3018,7 @@ export function createGevActionRunner({
           dataManager,
           getArea: (areaId) => voiceAreas.store.get(areaId),
           viewBox: () => cameraViewBox(viewer),
+          viewCenter: () => voiceAreas.viewCenter(),
           enableLayer: (enabled) =>
             runGevAction(
               'set_layer_visibility',
@@ -4365,6 +4448,15 @@ export function createGevActionRunner({
   // remain owned by voiceAreas for the page lifetime.
   let conversationAbort = new AbortController();
   let disposed = false;
+  const osmPlaces = () =>
+    dataManager?.layers?.get?.(OSM_PLACES_LAYER_ID)?.module || null;
+  /** The pins of the last numbered list carry the numbers "the second one" uses. */
+  const numberOsmPlaces = () =>
+    osmPlaces()?.setNumbered?.(
+      (deixis?.referents?.list?.() || []).map(({ id, layerId }) =>
+        layerId === OSM_PLACES_LAYER_ID ? id : null,
+      ),
+    );
   async function runVoiceAction(name, rawArgs = {}, callerOptions = {}) {
     if (disposed)
       return {
@@ -4476,6 +4568,10 @@ export function createGevActionRunner({
       const deictic = resolveDeicticArgs(name, input, {
         pointer: deixis?.pointer?.activeSnapshot?.() || null,
         referents: deixis?.referents || null,
+        place: (id) =>
+          osmPlaces()
+            ?.getAnalystRecords?.()
+            .find((record) => record.id === id) || null,
         imageFrame: deixis?.imageFrame?.() || null,
         cameraKey: deixis?.cameraKey?.() || null,
       });
@@ -4517,10 +4613,12 @@ export function createGevActionRunner({
       // cancelled turn or one finishing after the session ended must not
       // repopulate a cleared registry.
       const stillCurrent = runOptions.isCurrent();
-      if (stillCurrent)
+      if (stillCurrent) {
         deixis?.referents?.recordResult?.(name, out, {
           since: referentGeneration,
         });
+        numberOsmPlaces();
+      }
       if (stillCurrent && deictic.used?.source === 'pointer')
         deixis?.onPointerUsed?.();
       return out;
@@ -4544,6 +4642,7 @@ export function createGevActionRunner({
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
+    numberOsmPlaces();
   };
   /** Voice was removed: nothing may run or write again. */
   runVoiceAction.dispose = () => {
@@ -4639,6 +4738,26 @@ function riddenAircraft(dataManager, styleManager) {
   }
 }
 
+/** The aircraft selected on the map as a flight-time area reads it, or null. */
+function selectedAircraftNow(dataManager) {
+  const target = selectedCockpitTarget(dataManager);
+  if (!target) return null;
+  const id = target.id.toLowerCase();
+  const record = (
+    dataManager.layers
+      .get(target.layerId)
+      .module.getAnalystRecords?.(ANALYST_RECORD_CAP) || []
+  ).find((row) => String(row?.icao24 || '').toLowerCase() === id);
+  return Number.isFinite(record?.lat) && Number.isFinite(record?.lon)
+    ? {
+        lat: record.lat,
+        lon: record.lon,
+        label: record.callsign || record.registration || target.id,
+        aircraftClass: record.aircraftClass,
+      }
+    : null;
+}
+
 function selectedCockpitTarget(dataManager) {
   const selected = getSelectedEntityContext({ dataManager });
   if (!selected || !['flights', 'military'].includes(selected.layerId))
@@ -4665,10 +4784,19 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+/**
+ * Whether a mark points at one thing, so it takes the highlight green when no
+ * colour is asked for. Arrows, routes and bare labels stay neutral, and a
+ * district is a boundary, which keeps its own colour.
+ */
+const pointsAtThing = ({ type, entityKind }) =>
+  ['area', 'highlight', 'pin'].includes(type) && entityKind !== 'district';
+
 /** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
+  if (!out.color && pointsAtThing(out)) out.color = HIGHLIGHT_COLOR;
   if (typeof out.target === 'string')
     out.target = clampStr(out.target, MAX_TARGET_LEN);
   if (typeof out.toTarget === 'string')
@@ -4716,6 +4844,9 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     };
   }
   const requests = raw.map(sanitizeAnnotationSpec);
+  // One thing pointed at is the answer: its label is a speech bubble.
+  if (requests.length === 1 && requests[0]?.color === HIGHLIGHT_COLOR)
+    requests[0].bubble = true;
   const firstTarget = requests.find((spec) => spec?.target || spec?.label);
   reportProgress('resolve', firstTarget?.target || firstTarget?.label || '');
   const result = await annotations.annotate(requests, {

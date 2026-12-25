@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from './coreWorkflows.js';
 import {
   cleanControlValue,
+  controlProblem,
   createWorkflowRegistry,
   defaultParams,
   defineWorkflow,
@@ -731,4 +732,93 @@ test('a replacement spread from the registered workflow keeps its buffer off', (
     toolFor: () => undefined,
   });
   assert.equal(registry.get('satellite_pass').buffers, false);
+});
+
+test('controlProblem takes what a control takes and says why it refuses the rest', () => {
+  const options = [{ value: 'a' }, { value: 'b' }];
+  const cases = [
+    [{ kind: 'number', min: 1, max: 9 }, [1, 9, 2.5], [0.99, 9.01, '5', NaN]],
+    [{ kind: 'number', min: 1 }, [1, 1e9], [0, Infinity]],
+    [{ kind: 'number', max: 9 }, [-1e9, 9], [10, null]],
+    [{ kind: 'number' }, [0, -3], [undefined, true]],
+    [{ kind: 'toggle' }, [true, false], ['true', 1, null]],
+    [{ kind: 'select', options }, ['a', 'b'], ['c', '', ['a'], null]],
+    [{ kind: 'segmented', options }, ['a'], ['A', 1]],
+    [{ kind: 'slider', options }, ['b'], ['c', 0]],
+    [{ kind: 'chips', options }, [['b', 'a'], []], ['a', ['a', 'c'], null]],
+    [{ kind: 'picks', options }, [['a']], ['a', ['c'], { 0: 'a' }]],
+    [{ kind: 'text' }, ['', 'x'.repeat(500)], [5, null, ['x']]],
+    [{ kind: 'text', maxLength: 3 }, ['abc'], ['abcd']],
+    [
+      { kind: 'date' },
+      ['2026-02-28', '2028-02-29'],
+      ['2026-02-29', '2026-13-01', '1', 'tomorrow', '', 20260228],
+    ],
+    [
+      { kind: 'place' },
+      ['Reno', { lat: 90, lon: -180 }, { label: 'Reno', lat: 39.5, lon: -120 }],
+      [
+        '  ',
+        'x'.repeat(201),
+        null,
+        { label: 'Reno' },
+        { label: 'x', lat: 90.1, lon: 0 },
+        { label: 'x', lat: '39', lon: '-120' },
+        { label: 7, lat: 1, lon: 1 },
+        [39.5, -120],
+      ],
+    ],
+  ];
+  for (const [control, taken, refused] of cases) {
+    for (const value of taken)
+      assert.equal(
+        controlProblem(control, value),
+        null,
+        `${control.kind} takes ${JSON.stringify(value)}`,
+      );
+    for (const value of refused)
+      assert.match(
+        controlProblem(control, value) ?? 'taken',
+        /^must /,
+        `${control.kind} refuses ${JSON.stringify(value)}`,
+      );
+  }
+  assert.equal(
+    controlProblem({ kind: 'number', min: 1, max: 50 }, 51),
+    'must be from 1 to 50',
+  );
+  assert.equal(
+    controlProblem({ kind: 'select', options }, 'c'),
+    'must be one of a, b',
+  );
+});
+
+test('a Setup panel describes the params that may also be set by name, and a spread definition keeps them', () => {
+  const inputs = [{ param: 'day', kind: 'number', min: 1, whole: true }];
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: {}, params: ['day', 'pick'], inputs } }),
+  );
+  assert.deepEqual(def.setupPanel.params, ['day', 'pick']);
+  assert.deepEqual(def.setupPanel.inputs, inputs);
+  assert.deepEqual(defineWorkflow({ ...def }).setupPanel.inputs, inputs);
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: {}, params: ['pick'], inputs } }),
+      ),
+    /setupPanel.inputs must describe its params/,
+  );
+  assert.equal(controlProblem(inputs[0], 2), null);
+  assert.equal(controlProblem(inputs[0], 2.5), 'must be a whole number');
+  assert.equal(controlProblem(inputs[0], 0), 'must be 1 or more');
+});
+
+test('fromWords is a function, kept on the definition', () => {
+  const fromWords = async () => null;
+  assert.equal(defineWorkflow(cctv({ fromWords })).fromWords, fromWords);
+  assert.equal('fromWords' in defineWorkflow(cctv()), false);
+  assert.throws(
+    () => defineWorkflow(cctv({ fromWords: 'cables' })),
+    /fromWords must be a function/,
+  );
 });

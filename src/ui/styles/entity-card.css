@@ -1261,9 +1261,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   font-size: 0.72rem;
 }
 
-/* A reason in place of a 0 (bikeshare: zoom in), and a field layer's value
-   at the centre of the view: words, so smaller and allowed to wrap. */
-.view-context__tile strong.view-context__tile-status,
+/* A field layer's value at the centre of the view can wrap. */
 .view-context__tile--value strong {
   font-size: 0.72rem;
   overflow-wrap: anywhere;
@@ -2377,6 +2375,12 @@ body.mobile-shell .areas-tick {
 .area-page__field-rows .mission-card__row dd {
   color: var(--text-primary);
   text-align: start;
+}
+/* A flight-time area: its time and aircraft, the switch, what it leaves out. */
+.area-page__reach {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 /* What's inside now: a head with how many layers are on, then a row per
    layer: its name, a bar against the largest count, and the count. */
@@ -5814,11 +5818,6 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 
 .view-context__tiles--facts .view-context__tile strong {
   display: block;
-}
-
-.view-context__tiles--facts
-  .view-context__tile
-  strong:not(.view-context__tile-status) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7484,8 +7483,8 @@ button.airport-link:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* At the globe there is no place to read conditions at: the card holds the
-   weather layers' rows alone, under a title. */
+/* A Weather card holding only layer rows (no point reading at this scale, or
+   local conditions failed): no reserved height for the point reading. */
 .spot-conditions__weather.view-context__weather--globe {
   min-block-size: 0;
 }

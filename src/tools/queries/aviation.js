@@ -6,6 +6,8 @@ import {
   AREA_SCHEMA,
   areaCenter,
   areaContains,
+  countedOver,
+  countedWhere,
   distanceKm,
   resolveArea,
 } from '../area.js';
@@ -106,35 +108,6 @@ function feedFor(services, military) {
   return services.military;
 }
 
-/** An outline by its own name; a state or province with its country. */
-const outlineName = (outline) =>
-  outline.country ? `${outline.name}, ${outline.country}` : outline.name;
-
-function countedOver(area, isPlace) {
-  if (area.outline)
-    return {
-      kind: 'place_outline',
-      // The outline's own name: the unit counted, whatever the geocoder
-      // called the place.
-      place: area.outline.name,
-      ...(area.outline.country ? { country: area.outline.country } : {}),
-      source: area.outline.source,
-      area_id: area.outline.id,
-      level: area.outline.level,
-      bbox: area.outline.bbox,
-    };
-  const bbox = [area.west, area.south, area.east, area.north];
-  if (isPlace) return { kind: 'place_box', place: area.label, bbox };
-  if (area.center)
-    return {
-      kind: 'radius',
-      lat: area.center.lat,
-      lon: area.center.lon,
-      radius_km: area.center.radiusKm,
-    };
-  return { kind: 'bbox', bbox };
-}
-
 export const aircraftInArea = defineTool({
   name: 'aircraft_in_area',
   title: 'Aircraft in an area',
@@ -204,13 +177,7 @@ export const aircraftInArea = defineTool({
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.military ? 'military aircraft' : 'aircraft';
     const isPlace = args.area.place != null;
-    // Name the outline or the box, so a count over a box isn't taken for a
-    // count inside the outline.
-    const where = area.outline
-      ? `the ${area.outline.source} outline of ${outlineName(area.outline)}`
-      : isPlace
-        ? `a box around ${area.label}, not its outline`
-        : area.label;
+    const where = countedWhere(area, isPlace);
     // A regional fallback feed covers only part of the world around the
     // area's center; say so rather than imply a worldwide answer.
     const regional = /regional/i.test(snapshot.coverage || '');

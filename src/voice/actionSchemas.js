@@ -1,3 +1,4 @@
+import { OSM_FACT_IDS } from '../data/osmFacts.js';
 import { HUD_LAYOUTS } from '../hudLayoutPolicy.js';
 import {
   AREA_CANDIDATE_ID_PATTERN,
@@ -14,6 +15,14 @@ import {
 // Layer enums come from the voice layer manifest so every shipped layer is
 // reachable; the manifest test keeps it in step with the layer catalog.
 const toggleLayerIds = () => [...VOICE_TOGGLE_LAYER_IDS];
+
+/** osm_query's `near` and `farFrom`: another kind and a distance. */
+const OSM_RELATION = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { what: { type: 'string' }, km: { type: 'number' } },
+  required: ['what', 'km'],
+};
 
 const schemas = [
   {
@@ -1026,6 +1035,19 @@ const schemas = [
         draw: { type: 'boolean' },
         around: { type: 'boolean' },
         radiusM: { type: 'number', minimum: 50, maximum: 20000 },
+        reach: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            minutes: { type: 'number', minimum: 1, maximum: 1440 },
+            by: {
+              type: 'string',
+              enum: ['jetliner', 'helicopter', 'light_aircraft'],
+            },
+            roundTrip: { type: 'boolean' },
+          },
+          required: ['minutes'],
+        },
         flyTo: { type: 'boolean' },
       },
     },
@@ -1050,6 +1072,8 @@ const schemas = [
         beforeDate: { type: 'string', maxLength: 30 },
         maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
         source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
+        kind: { type: 'string', maxLength: 80 },
+        show: { type: 'string', maxLength: 80 },
       },
     },
   },
@@ -1064,6 +1088,32 @@ const schemas = [
         areaId: { type: 'string', maxLength: 120 },
         countOnly: { type: 'boolean' },
         limit: { type: 'number', minimum: 1, maximum: 1000 },
+        conditions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              field: { type: 'string', enum: [...OSM_FACT_IDS] },
+              op: {
+                type: 'string',
+                enum: ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'contains'],
+              },
+              value: {},
+            },
+            required: ['field', 'op', 'value'],
+          },
+        },
+        near: OSM_RELATION,
+        farFrom: OSM_RELATION,
+        sortBy: { type: 'string' },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        center: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { lat: { type: 'number' }, lon: { type: 'number' } },
+          required: ['lat', 'lon'],
+        },
       },
     },
   },
@@ -1189,6 +1239,8 @@ const schemas = [
         areaId: { type: 'string' },
         buffer_km: { type: 'number', minimum: -5, maximum: 50 },
         satellite: { type: 'string', maxLength: 80 },
+        // Names and values are the workflow's own, so the runner checks them.
+        params: { type: 'object' },
       },
     },
   },

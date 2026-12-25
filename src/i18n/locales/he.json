@@ -2599,6 +2599,10 @@
   "Lines": "קווים",
   "Link copied!": "הקישור הועתק!",
   "Link shared": "הקישור שותף",
+  "Matching: {criteria}": "קריטריונים: {criteria}",
+  "{fact}: known for {known} of {total}": "{fact}: ידוע עבור {known} מתוך {total}",
+  "checked the first {limit}": "נבדקו {limit} הראשונים",
+  "no {kind} mapped around here": "לא ממופה באזור הזה: {kind}",
   "listed the first {limit}": "הוצגו {limit} הראשונים",
   "listening": "מקשיב",
   "Lists": "רשימות",
@@ -5719,5 +5723,14 @@
   "Choose map files or pictures": "בחירת קובצי מפה או תמונות",
   "Only PNG, JPEG and WebP pictures can be added.": "ניתן להוסיף רק תמונות PNG, JPEG ו-WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "התמונה גדולה מדי: עד 16 מגה-פיקסל ו-8,192 פיקסלים לכל צד.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "ההרצה נמשכה יותר מ-{minutes} דקות והופסקה. אפשר לנסות שוב, או להריץ על אזור קטן יותר."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "ההרצה נמשכה יותר מ-{minutes} דקות והופסקה. אפשר לנסות שוב, או להריץ על אזור קטן יותר.",
+  "Jetliner": "מטוס סילון",
+  "{time} there and back": "{time} הלוך ושוב",
+  "{distance} around": "{distance} מסביב",
+  "one aircraft|Aircraft": "כלי טיס",
+  "assumed": "משוער",
+  "Estimate: no wind, climb, fuel or closed airspace": "הערכה: ללא רוח, נסיקה, דלק או מרחב אווירי סגור",
+  "flight-time estimate": "הערכת זמן טיסה",
+  "Flight time from {place}": "זמן טיסה מ־{place}",
+  "Flight time": "זמן טיסה"
 }

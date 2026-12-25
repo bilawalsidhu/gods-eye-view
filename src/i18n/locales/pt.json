@@ -2599,6 +2599,10 @@
   "Lines": "Linhas",
   "Link copied!": "Link copiado!",
   "Link shared": "Link compartilhado",
+  "Matching: {criteria}": "Critérios: {criteria}",
+  "{fact}: known for {known} of {total}": "{fact}: dado conhecido em {known} de {total}",
+  "checked the first {limit}": "verificação limitada a {limit}",
+  "no {kind} mapped around here": "não mapeado nesta zona: {kind}",
   "listed the first {limit}": "lista limitada a {limit}",
   "listening": "escutando",
   "Lists": "Listas",
@@ -5719,5 +5723,14 @@
   "Choose map files or pictures": "Escolher arquivos de mapa ou imagens",
   "Only PNG, JPEG and WebP pictures can be added.": "Só é possível adicionar imagens PNG, JPEG e WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Essa imagem é grande demais: até 16 megapixels e 8.192 pixels por lado.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Esta execução demorou mais de {minutes} minutos e foi interrompida. Tente novamente ou execute-a numa área menor."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Esta execução demorou mais de {minutes} minutos e foi interrompida. Tente novamente ou execute-a numa área menor.",
+  "Jetliner": "Avião a jato",
+  "{time} there and back": "{time} ida e volta",
+  "{distance} around": "{distance} ao redor",
+  "one aircraft|Aircraft": "Aeronave",
+  "assumed": "presumida",
+  "Estimate: no wind, climb, fuel or closed airspace": "Estimativa: sem vento, subida, combustível ou espaço aéreo fechado",
+  "flight-time estimate": "estimativa por tempo de voo",
+  "Flight time from {place}": "Tempo de voo a partir de {place}",
+  "Flight time": "Tempo de voo"
 }

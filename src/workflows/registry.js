@@ -221,7 +221,8 @@ function defineControl(id, control) {
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
- *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
+ *   min?, max?, step?, maxLength?, options?, default?, when?, head?}`.
+ *   `maxLength` is the longest text `run_workflow` may set. `when: {param, value}`
  *   shows the control only while that other control holds that value (a
  *   string, or true or false for a toggle); `heading` is a line Setup shows
  *   above the control, for it and the controls after it (Directions' Avoid);
@@ -246,17 +247,32 @@ function defineControl(id, control) {
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
- * - `setupPanel: {component, params}`: a panel of the workflow's own that
+ * - `setupPanel: {component, params, inputs?}`: a panel of the workflow's own that
  *   Setup shows under its controls (a list of satellite passes to pick
  *   from), given `place` (the scope Runs on shows, or null), `params` (the
  *   values so far) and `setParam(name, value)`; it may set only the
  *   `params` it names, none of them a control's, and Run passes them on as
- *   they are.
+ *   they are. `inputs` describes, as a control, those of them that may also
+ *   be set by name (`run_workflow`); `whole` keeps a number to whole ones.
  * - `warning(params)`: for params that ask for a slow run, `{title, detail}`
  *   (translated when asked) that Setup shows before it runs, with Cancel and Run
  *   anyway; null otherwise. An optional `exact(signal)` on it resolves to a
  *   more exact `{title?, detail?}` (a count read from a catalog) that Setup
  *   swaps in while the card is open, or null to keep it.
+ * - `fromWords({said, where, params, scopeOf, scopes, signal})`: for a workflow that
+ *   starts from things of its own a person names (a cable, one satellite
+ *   pass), what a `run_workflow` request means by them; Setup never calls it.
+ *   `said` is the place as said ('' for none, or the drawn shape), `where`
+ *   the place it points at otherwise (here, selected, drawn, view), `params`
+ *   the values given, and `scopes` the places a run can start now
+ *   (src/app/workflows.js runScopes). `scopeOf(name)` resolves the scope of a
+ *   place by name, `scopeOf('')` that of the area or place given beside the
+ *   words, `scopeOf()` the one the usual rules would run on; each null when
+ *   there is none. `fromWords` resolves
+ *   null to go on as any workflow does; `{scope?, params?, note?}`, where to
+ *   run and values to set, with a sentence that says what was picked;
+ *   `{candidates, say}` when the person must choose, each `{id, name}` with
+ *   an `id` that `said` may be; or `{refused}`, why not.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({
@@ -275,6 +291,7 @@ export function defineWorkflow({
   collect,
   warning,
   setupPanel,
+  fromWords,
   live,
   frame,
   section,
@@ -391,8 +408,19 @@ export function defineWorkflow({
         fail(id, `${param} is both a control and a setupPanel param`);
       else if (param === 'buffer_km')
         fail(id, "buffer_km is Setup's own Buffer, not a setupPanel param");
+    if (
+      setupPanel.inputs !== undefined &&
+      (!Array.isArray(setupPanel.inputs) ||
+        setupPanel.inputs.some((i) => !setupPanel.params.includes(i?.param)))
+    )
+      fail(id, 'setupPanel.inputs must describe its params');
   }
-  for (const [key, fn] of Object.entries({ toArgs, collect, warning }))
+  for (const [key, fn] of Object.entries({
+    toArgs,
+    collect,
+    warning,
+    fromWords,
+  }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
   const def = Object.freeze({
@@ -444,11 +472,19 @@ export function defineWorkflow({
     ...(toolFor ? { toolFor } : {}),
     ...(collect ? { collect } : {}),
     ...(warning ? { warning } : {}),
+    ...(fromWords ? { fromWords } : {}),
     ...(setupPanel
       ? {
           setupPanel: Object.freeze({
             component: setupPanel.component,
             params: Object.freeze([...new Set(setupPanel.params)]),
+            ...(setupPanel.inputs
+              ? {
+                  inputs: Object.freeze(
+                    setupPanel.inputs.map((input) => defineControl(id, input)),
+                  ),
+                }
+              : {}),
           }),
         }
       : {}),
@@ -552,6 +588,63 @@ export function cleanControlValue(control, value) {
     return values.filter((v) => picked.has(v));
   }
   return values.includes(value) ? value : control.default;
+}
+
+/** Whether a text is a day as a date field holds one, "2026-02-28". */
+function isDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  // A day past its month's end (30 February) comes back as another one.
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return (
+    Number.isFinite(time) && new Date(time).toISOString().startsWith(value)
+  );
+}
+
+function numberProblem({ min, max, whole }, value) {
+  if (!Number.isFinite(value)) return 'must be a number';
+  if (whole && !Number.isInteger(value)) return 'must be a whole number';
+  if (!(value < min) && !(value > max)) return null;
+  if (min === undefined) return `must be ${max} or less`;
+  if (max === undefined) return `must be ${min} or more`;
+  return `must be from ${min} to ${max}`;
+}
+
+/**
+ * Why a value given by name (`run_workflow`'s params) is not one the control
+ * takes, as "must be from 1 to 50", or null when it is. Where the form cleans
+ * a value (cleanControlValue), a caller is told: a changed value would answer
+ * another question. A place may be a name, still to be looked up.
+ */
+export function controlProblem(control, value) {
+  const { kind } = control;
+  if (kind === 'number') return numberProblem(control, value);
+  if (kind === 'toggle')
+    return typeof value === 'boolean' ? null : 'must be true or false';
+  if (kind === 'date')
+    return isDay(value) ? null : 'must be a date, YYYY-MM-DD';
+  if (kind === 'text') {
+    if (typeof value !== 'string') return 'must be text';
+    return value.length > control.maxLength
+      ? `must be at most ${control.maxLength} characters`
+      : null;
+  }
+  if (kind === 'place') {
+    const name = typeof value === 'string' ? value : value?.label;
+    const named = typeof name === 'string' && name.length <= PLACE_LABEL_MAX;
+    const taken =
+      typeof value === 'string'
+        ? named && value.trim() !== ''
+        : placeIsSet(value) && (name === undefined || named);
+    return taken ? null : 'must be a place name or {label, lat, lon}';
+  }
+  const values = control.options.map((option) => option.value);
+  const listed = values.join(', ');
+  if (LIST_KINDS.includes(kind))
+    return Array.isArray(value) && value.every((v) => values.includes(v))
+      ? null
+      : `must be a list of any of ${listed}`;
+  return values.includes(value) ? null : `must be one of ${listed}`;
 }
 
 /** Whether a place field's value has its point on the globe. */

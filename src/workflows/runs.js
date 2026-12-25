@@ -275,6 +275,17 @@ export function createRuns({
     if (before.artifactsShown) showArtifacts(runId);
   };
 
+  /** What a kept live run's workflow draws from `view`; null when it cannot. */
+  const keptArtifacts = (record, view) => {
+    if (!view) return null;
+    try {
+      const draw = registry.get(record.workflowId)?.live?.artifacts;
+      return draw ? frozenCopy(listOf(draw(view))) : null;
+    } catch {
+      return null;
+    }
+  };
+
   // The API's showArtifacts; also how a put-back run's overlays come back.
   function showArtifacts(runId) {
     // A restored run's overlays were never stored with the registry: its
@@ -282,18 +293,7 @@ export function createRuns({
     if (unstored.delete(runId)) {
       const record = records.get(runId);
       // A kept live run also draws what its workflow draws from its readout.
-      let kept = [];
-      try {
-        kept = record?.keptView
-          ? listOf(
-              registry
-                .get(record.workflowId)
-                ?.live?.artifacts?.(record.keptView),
-            )
-          : [];
-      } catch {
-        kept = [];
-      }
+      const kept = keptArtifacts(record, record?.keptView) ?? [];
       artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
     }
     const count = artifacts?.show(runId) ?? 0;
@@ -849,6 +849,21 @@ export function createRuns({
       readoutSeen.set(runId, seen);
       update(runId, { readoutRev: (record.readoutRev ?? 0) + 1 });
     },
+    /**
+     * Draw a kept live run's overlays again from `view` (its `keptView`
+     * unless given) through its workflow's `live.artifacts`: for a host whose
+     * panel narrows what an earlier visit's result shows. A hidden run stays
+     * hidden, and its next Show draws them. Returns whether they were set.
+     */
+    redrawKept(runId, view) {
+      const record = records.get(runId);
+      if (!artifacts || !record?.live || !record.kept) return false;
+      const drawn = keptArtifacts(record, view ?? record.keptView);
+      if (!drawn) return false;
+      unstored.delete(runId);
+      artifacts.set(runId, [...record.mapArtifacts, ...drawn]);
+      return true;
+    },
     /** Keep a live run's view of its results (plain data), to reopen it so. */
     saveViewState(runId, state) {
       const record = records.get(runId);
@@ -1010,8 +1025,9 @@ export function createRuns({
     /**
      * Show evidence item `index`'s path (its `track`, with its `band`, the
      * ground its sensor covers beside it, and `inView`, the stretch from
-     * rise to set its `trackView` names) with the run's overlays, in place
-     * of any other item's; the shown one hides it again, unless Hide on map
+     * rise to set its `trackView` names, with `before` or `after` where it
+     * rises before the window searched or sets after it) with the run's
+     * overlays, in place of any other item's; the shown one hides it again, unless Hide on map
      * took it off, when it draws it again. Returns whether a path now shows.
      */
     showPath(runId, index) {
@@ -1021,7 +1037,7 @@ export function createRuns({
         return false;
       const next =
         record.pathShown === index && record.artifactsShown ? null : index;
-      const { label, band, trackView, window } = record.evidence[index];
+      const { label, band, trackView, window, pass } = record.evidence[index];
       // The points from rise to set, with those times: a host may mark them.
       const inView =
         Array.isArray(trackView) &&
@@ -1034,6 +1050,8 @@ export function createRuns({
               positions: track.slice(trackView[0], trackView[1] + 1),
               from: window.from,
               to: window.to,
+              ...(pass?.before === true && { before: true }),
+              ...(pass?.after === true && { after: true }),
             }
           : null;
       artifacts.set(runId, [

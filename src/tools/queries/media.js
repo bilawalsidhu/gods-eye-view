@@ -9,6 +9,7 @@ import {
   distanceKm,
   resolveArea,
 } from '../area.js';
+import { pointInRing } from '../../geoDistance.js';
 import { LIMIT_SCHEMA, capRows, countNoun, toBase64 } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 
@@ -62,6 +63,25 @@ async function readCameras(services, signal) {
   return (await readCatalog(services, signal)).cameras;
 }
 
+/** The most rings, and points in each, an `outline` may have. */
+export const OUTLINE_MAX = Object.freeze({ rings: 64, points: 2_000 });
+
+/**
+ * Whether a point lies in the shape `rings` draw (`[lon, lat]` points): inside
+ * an odd number of them, so holes and separate parts count as drawn, across
+ * ±180° too.
+ */
+function inOutline(rings) {
+  const lon0 = rings[0][0][0];
+  const near = (lon) => lon - 360 * Math.round((lon - lon0) / 360);
+  const unwrapped = rings.map((ring) =>
+    ring.map(([lon, lat]) => [near(lon), lat]),
+  );
+  return ({ lat, lon }) =>
+    unwrapped.filter((ring) => pointInRing(ring, lat, near(lon))).length % 2 ===
+    1;
+}
+
 export const findCctvCameras = defineTool({
   name: 'find_cctv_cameras',
   title: 'Public cameras in an area',
@@ -70,7 +90,28 @@ export const findCctvCameras = defineTool({
     'Use get_cctv_snapshot with a camera id to see its current view.',
   inputSchema: {
     type: 'object',
-    properties: { area: AREA_SCHEMA, limit: LIMIT_SCHEMA },
+    properties: {
+      area: AREA_SCHEMA,
+      outline: {
+        type: 'array',
+        minItems: 1,
+        maxItems: OUTLINE_MAX.rings,
+        items: {
+          type: 'array',
+          minItems: 3,
+          maxItems: OUTLINE_MAX.points,
+          items: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 2,
+            items: { type: 'number' },
+          },
+        },
+        description:
+          "A drawn shape's rings as [lon, lat] points: only cameras of the area inside it count.",
+      },
+      limit: LIMIT_SCHEMA,
+    },
     required: ['area'],
     additionalProperties: false,
   },
@@ -79,8 +120,9 @@ export const findCctvCameras = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const center = areaCenter(area);
     const catalog = await readCatalog(services, signal);
-    const found = catalog.cameras.filter((camera) =>
-      areaContains(area, camera),
+    const inside = args.outline ? inOutline(args.outline) : () => true;
+    const found = catalog.cameras.filter(
+      (camera) => areaContains(area, camera) && inside(camera),
     );
     // A trimmed pack matters wherever its cameras are, served or not, so
     // its region decides, not the cameras returned.

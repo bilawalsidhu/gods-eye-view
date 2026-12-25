@@ -526,6 +526,20 @@ test('a path with its in-view points carries that stretch and its times for a ho
         { label: 'Pass A', track, trackView: [1, 2], window },
         { label: 'Pass B', track, window },
         { label: 'Pass C', track, trackView: [2, 9], window },
+        {
+          label: 'Pass D',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: true, after: false },
+        },
+        {
+          label: 'Pass E',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: false, after: true },
+        },
       ],
     },
   });
@@ -541,6 +555,15 @@ test('a path with its in-view points carries that stretch and its times for a ho
   assert.equal('inView' in shownTrack(), false, 'none without the points');
   h.runs.showPath(run.runId, 2);
   assert.equal('inView' in shownTrack(), false, 'none past the track’s end');
+  const stretch = {
+    positions: track.slice(1, 3),
+    from: window.from,
+    to: window.to,
+  };
+  h.runs.showPath(run.runId, 3);
+  assert.deepEqual(shownTrack().inView, { ...stretch, before: true });
+  h.runs.showPath(run.runId, 4);
+  assert.deepEqual(shownTrack().inView, { ...stretch, after: true });
 });
 
 test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {

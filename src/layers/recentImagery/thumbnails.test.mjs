@@ -46,6 +46,34 @@ function fixture({ fetchImpl, ...options } = {}) {
   return { loader, fetch, created, revoked };
 }
 
+test('an hour of frames missing its first picture is empty only when its last one is too', async () => {
+  const asked = [];
+  const missing = new Set(['GX:2026-12-14T12 0', 'GX:2026-12-14T11 0']);
+  missing.add('GX:2026-12-14T11 50');
+  const loader = createThumbnailLoader({
+    requestThumbnail: async (hour) => {
+      const step = `${hour.key} ${hour.probeMinute ?? 0}`;
+      asked.push(step);
+      return response({
+        ok: true,
+        headers: { 'Data-Present': missing.has(step) ? 'false' : 'true' },
+      });
+    },
+    createObjectUrl: () => 'blob:1',
+    revokeObjectUrl: () => {},
+  });
+  for (const hour of ['12', '11', '10'])
+    loader.request(
+      { key: `GX:2026-12-14T${hour}`, product: 'GX', lastMinute: 50 },
+      BOX,
+    );
+  await settle();
+  assert.equal(loader.get('GX:2026-12-14T12').status, 'present');
+  assert.equal(loader.get('GX:2026-12-14T11').status, 'empty');
+  assert.equal(loader.get('GX:2026-12-14T10').status, 'present');
+  assert.equal(asked.length, 5, 'a second look only at a missing first one');
+});
+
 test('Data-Present decides the day: present with an object URL and sensing time, empty, or error', async () => {
   const { loader, fetch, created } = fixture();
   const changes = [];
