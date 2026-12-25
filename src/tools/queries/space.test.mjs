@@ -448,6 +448,20 @@ test('an answer that is no satellite list is unavailable, and an empty list is s
         `${tool}: ${text}`,
       );
   await assert.rejects(
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        satellites: {
+          readGroup: async () => ({ ok: true, status: 200, text: '{}' }),
+        },
+        clock: CLOCK,
+      },
+    }).call('satellites_overhead', { location: { lat: 0, lon: 0 } }),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
+    'not "0 satellites overhead"',
+  );
+  await assert.rejects(
     ask(async () => {
       throw new TypeError('Failed to fetch');
     }),
