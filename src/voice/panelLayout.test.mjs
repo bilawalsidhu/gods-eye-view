@@ -869,6 +869,34 @@ for (const { width, height, short } of [
   });
 }
 
+test('the corner buttons step aside for the open chat on a phone only', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const ui = createTestVoiceUi({ panel: true, pinia });
+  const corner = document.createElement('div');
+  document.body.append(corner);
+  t.after(() => {
+    corner.remove();
+    document.body.classList.remove('mobile-shell');
+  });
+  styleFixture(t, ['ai-chat'], '');
+  const shown = async (open, phone) => {
+    ui.update('chat', { open });
+    document.body.classList.toggle('mobile-shell', phone);
+    await settle();
+    // New each time: happy-dom keeps a computed style past a change `:has` looks at.
+    corner.innerHTML =
+      '<div id="corner-actions"></div><div id="gev-stories"><button class="gs-entry"></button></div>';
+    return ['#corner-actions', '.gs-entry'].map(
+      (selector) =>
+        getComputedStyle(corner.querySelector(selector)).visibility !==
+        'hidden',
+    );
+  };
+  assert.deepEqual(await shown(false, true), [true, true]);
+  assert.deepEqual(await shown(true, true), [false, false]);
+  assert.deepEqual(await shown(true, false), [true, true]);
+});
+
 for (const { layers, rtl } of [
   { layers: false, rtl: false },
   { layers: true, rtl: false },

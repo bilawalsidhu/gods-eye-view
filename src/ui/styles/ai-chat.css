@@ -1808,6 +1808,12 @@
     max-height: 3.6rem;
   }
 }
+/* The open sheet reaches up to the corner's language and Stories buttons, which
+   are drawn above it: they step aside rather than sit on its Close or answers. */
+body.mobile-shell:has(#gev-chat-panel:not([hidden], [data-minimized='true']))
+  :is(#corner-actions, #gev-stories .gs-entry) {
+  visibility: hidden;
+}
 html[dir='rtl'] .gev-panel-layout [data-layout-undock] svg {
   transform: scaleX(-1);
 }
