@@ -846,7 +846,12 @@ for (const { width, height, short } of [
       getComputedStyle(document.querySelector(selector));
     // The conversation scrolls and gives way; the header and composer never do.
     assert.equal(css('#gev-chat-messages').overflow, 'auto');
-    assert.equal(parseFloat(css('#gev-chat-messages').minHeight), 0);
+    // Docked (720px and wider) it keeps a readable minimum and the panel scrolls.
+    if (width < 720) {
+      assert.equal(parseFloat(css('#gev-chat-messages').minHeight), 0);
+      // An open attach menu gives up its height only after the conversation.
+      assert.ok(Number(css('#gev-chat-messages').flexShrink) > 100);
+    } else assert.equal(css('#gev-chat-messages').minHeight, '128px');
     for (const row of [
       '.gev-chat-header',
       '#gev-chat-status',
@@ -876,7 +881,7 @@ test('the corner buttons step aside for the open chat on a phone only', () => {
     readStylesheet(
       new URL('../ui/styles/ai-chat.css', import.meta.url),
     ).replace(/\s+/g, ' '),
-    /body\.mobile-shell:is\( ?\.chat-panel-open \*, #gev-chat-panel:not\(\[hidden\], \[data-minimized='true'\]\) ?\) :is\(#corner-actions, #gev-stories \.gs-entry\) \{ visibility: hidden; \}/,
+    /body\.mobile-shell:not\(\[data-mobile-sheet\]\):is\( ?\.chat-panel-open \*, #gev-chat-panel:not\(\[hidden\], \[data-minimized='true'\]\) ?\) :is\(#corner-actions, #gev-stories \.gs-entry\) \{ visibility: hidden; \}/,
   );
 });
 

@@ -1749,6 +1749,9 @@
   #gev-chat-attach-menu {
     min-height: 0;
   }
+  #gev-chat-messages {
+    flex-shrink: 999;
+  }
   #gev-chat-attach-menu {
     overflow-y: auto;
   }
@@ -1791,7 +1794,6 @@
     display: none;
   }
   #gev-chat-messages {
-    min-height: 0;
     padding-block: 0.5rem;
   }
   #gev-chat-empty {
@@ -1809,8 +1811,9 @@
   }
 }
 /* The open sheet reaches up to the corner's language and Stories buttons, which
-   are drawn above it: they step aside rather than sit on its Close or answers. */
-body.mobile-shell:is(
+   are drawn above it: they step aside rather than sit on its Close or answers.
+   A sheet from the tab bar takes the open chat's place, and they are back. */
+body.mobile-shell:not([data-mobile-sheet]):is(
     .chat-panel-open *,
     #gev-chat-panel:not([hidden], [data-minimized='true'])
   )
