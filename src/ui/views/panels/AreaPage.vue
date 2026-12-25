@@ -342,7 +342,7 @@ function openRun(run) {
     <div v-if="reach" class="area-page__reach" data-area-reach>
       <dl class="mission-card__rows area-page__field-rows">
         <div class="mission-card__row"><dt class="area-page__field-name">{{ t('Flight time') }}</dt><dd data-area-reach-time>{{ reach.time }}</dd></div>
-        <div class="mission-card__row"><dt class="area-page__field-name">{{ t('Aircraft', { context: 'one aircraft' }) }}</dt><dd data-area-reach-aircraft>{{ reach.aircraft }} · {{ reach.speed }}{{ reach.assumed ? ` · ${t('assumed')}` : '' }}</dd></div>
+        <div class="mission-card__row"><dt class="area-page__field-name">{{ t('Aircraft', { context: 'one aircraft' }) }}</dt><dd data-area-reach-aircraft>{{ reach.aircraft }} · {{ reach.speed }}{{ reach.guessed ? ` · ${t('assumed')}` : '' }}</dd></div>
       </dl>
       <UiSegmented v-if="reach.assumed" class="area-inside__fields" data-area-reach-switch :model-value="reach.by" :options="reachOptions" :label="t('Aircraft', { context: 'one aircraft' })" @update:model-value="display.act('setDrawMarkReach', area.mark.id, $event)" />
       <p class="area-page__note" data-area-reach-note>{{ t(REACH_NOTE) }}</p>

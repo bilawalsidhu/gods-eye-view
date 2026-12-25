@@ -4,7 +4,11 @@
  */
 import { formatNumber, msg, t } from '../i18n/index.js';
 import { formatDistanceText } from '../data/distanceFormat.js';
-import { REACH_SPEEDS_KMH, reachRadiusKm } from '../data/reachArea.js';
+import {
+  REACH_DEFAULT,
+  REACH_SPEEDS_KMH,
+  reachRadiusKm,
+} from '../data/reachArea.js';
 import { durationText } from './contextTime.js';
 
 const AIRCRAFT = Object.freeze({
@@ -44,6 +48,8 @@ export const reachView = (reach) => ({
   title: reachTitle(reach),
   by: reach.by,
   assumed: reach.assumed,
+  // One picked on the switch is no longer a guess, and can still be switched.
+  guessed: reach.assumed && reach.by === REACH_DEFAULT,
   time: reachTimeText(reach),
   aircraft: reachAircraftText(reach.by),
   speed: t('{n} km/h', { n: formatNumber(REACH_SPEEDS_KMH[reach.by]) }),

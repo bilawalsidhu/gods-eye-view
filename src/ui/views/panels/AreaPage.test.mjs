@@ -1149,6 +1149,10 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   $('[data-area-reach-by="helicopter"]').click();
   await settle();
   assert.deepEqual(calls.filter(([name]) => name === 'setDrawMarkReach'), [['setDrawMarkReach', 'anno-9', 'helicopter']]);
+  display.publishDraw({ active: false, marks: [row({ ...reach, by: 'helicopter' })] });
+  await settle();
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240 km/h', 'one picked on the switch is no guess');
+  assert.equal($$('[data-area-reach-by]').length, 3, 'and can be switched again');
   display.publishDraw({ active: false, marks: [row({ ...reach, assumed: false })] });
   await settle();
   assert.equal($$('[data-area-reach-by]').length, 0, 'a named aircraft is not questioned');
