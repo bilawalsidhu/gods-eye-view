@@ -1,0 +1,1 @@
+- Read-only local CoT tap: set `LOCAL_COT_TAP=host:port` to read Cursor-on-Target events from a local TCP stream and serve the live tracks at `/api/local-cot/tracks`, following the shared tap address rule. It never writes to the socket. Keeps a partial `<event` start across chunks and expires tracks at their CoT `stale` time (#7).
