@@ -169,11 +169,16 @@ const schemas = [
           type: 'string',
           enum: toggleLayerIds(),
         },
+        layerIds: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'string' },
+        },
         enabled: {
           type: 'boolean',
         },
       },
-      required: ['layerId', 'enabled'],
+      required: ['enabled'],
     },
   },
   {

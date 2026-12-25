@@ -1,3 +1,17 @@
+/**
+ * Whether a set_layer_visibility call acts on Radio's own ownership: Radio
+ * alone, or a list that turns it off.
+ */
+export function isRadioLayerCall(name, args) {
+  return (
+    name === 'set_layer_visibility' &&
+    (args?.layerId === 'radio' ||
+      (args?.enabled === false &&
+        Array.isArray(args.layerIds) &&
+        args.layerIds.includes('radio')))
+  );
+}
+
 /** Read layer lifecycle through the supplied manager. */
 export function readLayerLifecycleSummary(
   dataManager,

@@ -1019,12 +1019,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
   // annotate_map targets take "referent:n", and osm_query says how to mark
   // the answer to "which one". Its color is left out for the highlight green.
+  // set_layer_visibility adds layerIds, several layers in one call.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '3499da0b4426c698aa5498c8997e9182c448094a10c53703d076b1e54b69b6f2',
+    '7850cd6df02da4bf585ee858edcb12d1b55f3da6ed284a5dbc7db2518832ee66',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1141,6 +1142,20 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
+  // Several layers in one call is a later argument; layerId was then required.
+  const layerTool = legacyTools.find(
+    (tool) => tool.name === 'set_layer_visibility',
+  );
+  layerTool.description = layerTool.description.replace(
+    'data layers: one by layerId, several in ONE call by layerIds.',
+    'data layer.',
+  );
+  layerTool.description = layerTool.description.replace(
+    "Enable or disable God's",
+    "Enable or disable one God's",
+  );
+  delete layerTool.parameters.properties.layerIds;
+  layerTool.parameters.required = ['layerId', 'enabled'];
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt

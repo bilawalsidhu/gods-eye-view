@@ -1,6 +1,6 @@
 import { realtimeSessionEvent } from './realtimeEvents.js';
 import { t } from '../i18n/index.js';
-import { readLayerLifecycleSummary } from './layerSummary.js';
+import { isRadioLayerCall, readLayerLifecycleSummary } from './layerSummary.js';
 import {
   CALL_DEDUPE_MS,
   CALL_TURN_MS,
@@ -659,9 +659,10 @@ export class RealtimeTurns {
               error: 'Not run: an earlier step did not finish in time.',
             };
           const isRadioControlCall = call.name === 'control_radio';
-          const isRadioVisibilityCall =
-            call.name === 'set_layer_visibility' &&
-            parsedArguments.layerId === 'radio';
+          const isRadioVisibilityCall = isRadioLayerCall(
+            call.name,
+            parsedArguments,
+          );
           isRadioFeatureCall = isRadioControlCall || isRadioVisibilityCall;
           const radioControlAction = isRadioControlCall
             ? String(parsedArguments.action || '').toLowerCase()

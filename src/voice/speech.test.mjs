@@ -1082,3 +1082,44 @@ test('the street-level plan step names the place as show_street_level finds it',
     setLocale('en');
   }
 });
+
+test('a call for several layers says what changed and what did not', () => {
+  const row = (label) => ({ layerId: label.toLowerCase(), label });
+  const partial = envelope('set_layer_visibility', {
+    ok: false,
+    requestedEnabled: false,
+    changed: [row('Flights')],
+    failed: [{ ...row('Radio'), error: 'stuck' }],
+  });
+  assert.equal(partial.say, "Turned off Flights. Couldn't turn off Radio.");
+  assertSpeakable(partial.say);
+  assert.equal(partial.display.lines.length, 1);
+  const none = envelope('set_layer_visibility', {
+    ok: true,
+    requestedEnabled: false,
+    changed: [],
+    failed: [],
+  });
+  assert.equal(none.say, 'No layers were on.');
+  const many = envelope('set_layer_visibility', {
+    ok: true,
+    requestedEnabled: false,
+    changed: ['A', 'B', 'C', 'D'].map(row),
+    failed: [],
+  });
+  assert.equal(many.say, 'Turned off 4 layers.');
+  assert.equal(
+    planStepLabel('set_layer_visibility', {
+      layerIds: ['all'],
+      enabled: false,
+    }),
+    'Clear all layers',
+  );
+  assert.match(
+    planStepLabel('set_layer_visibility', {
+      layerIds: ['flights', 'radio'],
+      enabled: true,
+    }),
+    /Flights, .*Radio.* on$/,
+  );
+});
