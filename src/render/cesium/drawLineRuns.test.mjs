@@ -140,6 +140,20 @@ test('a segment longer than a degree is cut where Cesium cuts it, and no other l
   assertSegments(segmentsOf(cut), cesiumSegments(runs));
 });
 
+test('a run of one point is left out of the cut, wherever that point is', () => {
+  const long = lineOf([LONG]);
+  const cut = cutLongSegments(long.positions, long.breaks);
+  const centre = [0, 0, 0];
+  for (const [positions, breaks] of [
+    [[...centre, ...long.positions], [1]],
+    [[...long.positions, ...centre], [LONG.length]],
+  ])
+    assert.deepEqual(
+      cutLongSegments(Float64Array.from(positions), breaks),
+      cut,
+    );
+});
+
 test('a point beside the last one does not hide that the segment after it is long', () => {
   // The two steps are each a degree or less; from the point kept it is more.
   const { positions, breaks } = lineOf([

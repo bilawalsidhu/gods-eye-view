@@ -74,7 +74,6 @@ export function cutLongSegments(positions, breaks) {
   const cut = [];
   const cutBreaks = [];
   for (let r = 0; r <= breaks.length; r += 1) {
-    if (r > 0) cutBreaks.push(cut.length / 3);
     const from = r === 0 ? 0 : breaks[r - 1];
     const to = r < breaks.length ? breaks[r] : positions.length / 3;
     const run = [];
@@ -86,6 +85,9 @@ export function cutLongSegments(positions, breaks) {
       )
         run.push(point);
     }
+    // One point draws nothing.
+    if (run.length < 2) continue;
+    if (cut.length > 0) cutBreaks.push(cut.length / 3);
     const arc = Cesium.PolylinePipeline.generateArc({
       positions: run,
       minDistance: LONGEST_SEGMENT_M,
