@@ -727,15 +727,18 @@ function imageryCard(result) {
         result.area
           ? t('Over {area}', { area: spokenLabel(result.area, 48) })
           : null,
-        tn(
-          Number(result.total) || 0,
-          '{count} of {total} acquisitions match',
-          '{count} of {total} acquisitions match',
-          {
-            count: formatNumber(Number(result.count) || 0),
-            total: formatNumber(Number(result.total) || 0),
-          },
-        ),
+        // A switch of kind or preset searched nothing to count.
+        result.total === undefined
+          ? null
+          : tn(
+              Number(result.total) || 0,
+              '{count} of {total} acquisitions match',
+              '{count} of {total} acquisitions match',
+              {
+                count: formatNumber(Number(result.count) || 0),
+                total: formatNumber(Number(result.total) || 0),
+              },
+            ),
         capitalized(shownLine(display.window)),
       ]
     : [
