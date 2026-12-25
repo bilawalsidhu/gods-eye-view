@@ -1984,5 +1984,8 @@
   "src/data/detectionRowsReleased.test.mjs",
   "src/ui/contextDockTop.test.mjs",
   "src/ui/touchTargets.test.mjs",
-  "src/viewportZoom.test.mjs"
+  "src/viewportZoom.test.mjs",
+  "src/data/reachArea.js",
+  "src/data/reachArea.test.mjs",
+  "src/ui/reachText.js"
 ]

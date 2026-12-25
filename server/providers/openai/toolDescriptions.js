@@ -632,7 +632,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). reach: "within a 1 hour flight of <place>", drawn as an estimated circle; no query: from the selected aircraft. needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {
@@ -647,6 +647,20 @@ export const ACTION_DESCRIPTIONS = {
         within: {
           description: 'Country or state the user added.',
           $position: 1,
+        },
+        reach: {
+          description: 'Flights only, not walks or drives.',
+          $position: 1,
+          properties: {
+            by: {
+              description: 'Only an aircraft the user named; never guess.',
+              $position: 1,
+            },
+            roundTrip: {
+              description: 'There and back in that time.',
+              $position: 1,
+            },
+          },
         },
       },
     },

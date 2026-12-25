@@ -351,8 +351,9 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   // its areaId and buffer_km (190 chars). Raised to 63,150 for osm_query's
   // conditions, relations and order (1,417 chars) and their analyst fields (172).
   // Raised to 63,300 for find_imagery's kind and show (156 chars).
+  // Raised to 63,800 for resolve_area's flight times.
   const size = instructions.length + JSON.stringify(GEV_REALTIME_TOOLS).length;
-  assert.ok(size <= 63_300, `prompt size ${size}`);
+  assert.ok(size <= 63_800, `prompt size ${size}`);
 });
 
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {

@@ -5347,5 +5347,14 @@
   "Choose map files or pictures": "选择地图文件或图片",
   "Only PNG, JPEG and WebP pictures can be added.": "只能添加 PNG、JPEG 和 WebP 图片。",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "图片过大：最多 1600 万像素，每边不超过 8,192 像素。",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次运行超过 {minutes} 分钟，已停止。请重试，或在更小的区域上运行。"
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次运行超过 {minutes} 分钟，已停止。请重试，或在更小的区域上运行。",
+  "Jetliner": "喷气式客机",
+  "{time} there and back": "往返 {time}",
+  "{distance} around": "周围 {distance}",
+  "one aircraft|Aircraft": "飞机",
+  "assumed": "假定",
+  "Estimate: no wind, climb, fuel or closed airspace": "估算：未计入风、爬升、燃油或关闭的空域",
+  "flight-time estimate": "飞行时间估算",
+  "Flight time from {place}": "从 {place} 出发的飞行时间",
+  "Flight time": "飞行时间"
 }

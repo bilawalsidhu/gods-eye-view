@@ -5347,5 +5347,14 @@
   "Choose map files or pictures": "地図ファイルまたは画像を選択",
   "Only PNG, JPEG and WebP pictures can be added.": "追加できるのはPNG、JPEG、WebPの画像のみです。",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "画像が大きすぎます。上限は1600万画素、一辺8,192ピクセルです。",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。"
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。",
+  "Jetliner": "ジェット旅客機",
+  "{time} there and back": "往復{time}",
+  "{distance} around": "周囲{distance}",
+  "one aircraft|Aircraft": "航空機",
+  "assumed": "推定",
+  "Estimate: no wind, climb, fuel or closed airspace": "概算：風、上昇、燃料、飛行禁止空域は考慮していません",
+  "flight-time estimate": "飛行時間からの概算",
+  "Flight time from {place}": "{place}からの飛行時間",
+  "Flight time": "飛行時間"
 }

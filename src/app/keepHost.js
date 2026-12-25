@@ -72,6 +72,7 @@ function specOf(mark) {
       ...(mark.drawnAs ? { drawnAs: mark.drawnAs } : {}),
       ...(mark.synthesized ? { approximate: true } : {}),
       ...(typeof mark.areaId === 'string' ? { areaId: mark.areaId } : {}),
+      ...(mark.reach ? { reach: { ...mark.reach } } : {}),
     };
   }
   return null;

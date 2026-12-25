@@ -1035,6 +1035,19 @@ const schemas = [
         draw: { type: 'boolean' },
         around: { type: 'boolean' },
         radiusM: { type: 'number', minimum: 50, maximum: 20000 },
+        reach: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            minutes: { type: 'number', minimum: 1, maximum: 1440 },
+            by: {
+              type: 'string',
+              enum: ['jetliner', 'helicopter', 'light_aircraft'],
+            },
+            roundTrip: { type: 'boolean' },
+          },
+          required: ['minutes'],
+        },
         flyTo: { type: 'boolean' },
       },
     },
