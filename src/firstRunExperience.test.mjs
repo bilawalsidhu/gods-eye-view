@@ -1025,7 +1025,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '7850cd6df02da4bf585ee858edcb12d1b55f3da6ed284a5dbc7db2518832ee66',
+    '98f5b8067b24871997b3a0ad8e41234f150a829753d0f9d7f17de965563233d2',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1147,12 +1147,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     (tool) => tool.name === 'set_layer_visibility',
   );
   layerTool.description = layerTool.description.replace(
-    'data layers: one by layerId, several in ONE call by layerIds.',
-    'data layer.',
-  );
-  layerTool.description = layerTool.description.replace(
-    "Enable or disable God's",
-    "Enable or disable one God's",
+    "Enable or disable God's Eye View data layers.",
+    "Enable or disable one God's Eye View data layer.",
   );
   delete layerTool.parameters.properties.layerIds;
   layerTool.parameters.required = ['layerId', 'enabled'];

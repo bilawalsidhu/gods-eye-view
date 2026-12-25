@@ -171,7 +171,6 @@ const schemas = [
         },
         layerIds: {
           type: 'array',
-          minItems: 1,
           items: { type: 'string' },
         },
         enabled: {

@@ -103,7 +103,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_layer_visibility: {
     description:
-      "Enable or disable God's Eye View data layers: one by layerId, several in ONE call by layerIds. Every shipped layer is in the enum; never tell the user a listed layer does not exist.",
+      "Enable or disable God's Eye View data layers. Every shipped layer is in the enum; never tell the user a listed layer does not exist.",
     $position: 1,
     parameters: {
       properties: {
@@ -113,7 +113,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerIds: {
           description:
-            'layerId values. ["all"] with enabled false turns every layer off ("turn everything off").',
+            'Several in one call; ["all"] with enabled false clears every layer.',
         },
       },
     },
