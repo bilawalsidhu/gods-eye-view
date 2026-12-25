@@ -311,10 +311,11 @@ keeps the tool from clients that only list it, and is not access control. The
 MCP server requests the path from the app's server and returns the response,
 compressed and in parts when large.
 The same path works in every host. Only
-map imagery, tiles and fonts load directly, from the providers the
+map imagery and tiles load directly, from the providers the
 resource's `csp` lists, Recent Imagery's catalogs and pictures among them
 (NASA CMR, GIBS and Worldview Snapshots, Earth Search and its Sentinel-2
-files, each host by name). `panel_request` refuses Provider Settings
+files, each host by name). The MCP server adds the operator's own basemap and
+terrain servers (`GEV_BASEMAP_URL`, `GEV_TERRAIN_URL`). `panel_request` refuses Provider Settings
 (`/api/setup`), credential and model endpoints (`/api/realtime`,
 `/api/openai`), `/mcp` and the development server's internal routes, in any
 letter case, encoding or dot suffix.

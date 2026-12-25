@@ -67,3 +67,21 @@ export function terrainUrlSetting(value) {
 export function terrainHeightsUrl(terrainUrl) {
   return terrainUrl === undefined ? undefined : null;
 }
+
+/** What the renderer reads `{s}` as in an `xyz` template that names no subdomains. */
+const TILE_SUBDOMAINS = ['a', 'b', 'c'];
+
+/**
+ * The origins the page asks for the operator's map, for a policy that must
+ * name them (the MCP globe panel's). A `{s}` in the basemap's host stands for
+ * several.
+ * @param {{basemapUrl?: string, terrainUrl?: string|null}} settings as parsed above
+ * @returns {string[]}
+ */
+export function selfHostedMapOrigins({ basemapUrl, terrainUrl } = {}) {
+  const urls = basemapUrl
+    ? TILE_SUBDOMAINS.map((name) => basemapUrl.replaceAll('{s}', name))
+    : [];
+  if (terrainUrl) urls.push(terrainUrl);
+  return [...new Set(urls.map((url) => new URL(url).origin))];
+}

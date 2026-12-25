@@ -113,7 +113,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const photonUrl =
       settings.find((value) => photonEndpointSetting(value) === null) ??
       settings[0];
-    const server = createLocalMcpServer({ ...options, photonUrl, panelKey });
+    // The map servers the panel build carries; it is always a production build.
+    const maps = loadEnv('production', root, 'GEV_');
+    const server = createLocalMcpServer({
+      ...options,
+      photonUrl,
+      basemapUrl: maps.GEV_BASEMAP_URL,
+      terrainUrl: maps.GEV_TERRAIN_URL,
+      panelKey,
+    });
     await serveStdio(server, {
       input: process.stdin,
       output: process.stdout,

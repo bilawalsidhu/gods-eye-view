@@ -134,12 +134,18 @@ function panelHtml(runtime, panelKey) {
  * providers; everything from the app's own server arrives through the MCP
  * server instead. `panelKey` is the key the panel's requests must carry
  * (see src/tools/queries/panelRequest.js), which this page holds.
+ * `mapOrigins` are the operator's own basemap and terrain servers, if any.
  */
-export function createGlobePanelResource({ runtime, panelKey }) {
+export function createGlobePanelResource({
+  runtime,
+  panelKey,
+  mapOrigins = [],
+}) {
   if (typeof runtime !== 'function')
     throw new TypeError('The globe panel needs its runtime script');
   if (typeof panelKey !== 'string' || panelKey.length === 0)
     throw new TypeError('The globe panel needs its request key');
+  const origins = [...new Set([...PROVIDER_ORIGINS, ...mapOrigins])];
   return Object.freeze({
     uri: GLOBE_PANEL_URI,
     name: 'globe',
@@ -150,8 +156,8 @@ export function createGlobePanelResource({ runtime, panelKey }) {
     _meta: {
       ui: {
         csp: {
-          resourceDomains: [...PROVIDER_ORIGINS],
-          connectDomains: [...PROVIDER_ORIGINS],
+          resourceDomains: [...origins],
+          connectDomains: [...origins],
         },
         prefersBorder: true,
       },
