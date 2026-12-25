@@ -749,6 +749,7 @@ export function initDrawTool({
       });
     },
     recolorDrawMark: (id, next) => annotations.restyle?.(id, { color: next }),
+    setDrawMarkReach: (id, by) => annotations.restyle?.(id, { reachBy: by }),
     toggleDrawMark: (id) => {
       const mark = annotations.list?.().find((entry) => entry.id === id);
       if (mark) annotations.setHidden?.(id, !mark.hidden);

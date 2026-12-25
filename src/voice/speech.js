@@ -1347,6 +1347,10 @@ export function planStepLabel(name, args = {}) {
       const place = args.query
         ? shownPlace(args.query, args.around ? 32 : 36)
         : '';
+      if (args.reach)
+        return place
+          ? t('Flight time from {place}', { place })
+          : t('Flight time');
       if (args.around)
         return place
           ? t('Area around {place}', { place })

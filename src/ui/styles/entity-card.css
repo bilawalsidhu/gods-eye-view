@@ -2376,6 +2376,12 @@ body.mobile-shell .areas-tick {
   color: var(--text-primary);
   text-align: start;
 }
+/* A flight-time area: its time and aircraft, the switch, what it leaves out. */
+.area-page__reach {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 /* What's inside now: a head with how many layers are on, then a row per
    layer: its name, a bar against the largest count, and the count. */
 .area-inside {

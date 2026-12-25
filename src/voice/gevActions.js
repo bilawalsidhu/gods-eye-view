@@ -37,6 +37,7 @@ import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
@@ -598,6 +599,9 @@ export function createGevActionRunner({
     placeSearch,
     annotationResolver,
     openCard: () => useEntityCardStore(applicationPinia()).card,
+    selectedAircraft: () => selectedAircraftNow(dataManager),
+    openAreaPage: (markId) =>
+      useAreasStore(applicationPinia()).openArea(`drawn:${markId}`),
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -4732,6 +4736,26 @@ function riddenAircraft(dataManager, styleManager) {
   } catch {
     return null;
   }
+}
+
+/** The aircraft selected on the map as a flight-time area reads it, or null. */
+function selectedAircraftNow(dataManager) {
+  const target = selectedCockpitTarget(dataManager);
+  if (!target) return null;
+  const id = target.id.toLowerCase();
+  const record = (
+    dataManager.layers
+      .get(target.layerId)
+      .module.getAnalystRecords?.(ANALYST_RECORD_CAP) || []
+  ).find((row) => String(row?.icao24 || '').toLowerCase() === id);
+  return Number.isFinite(record?.lat) && Number.isFinite(record?.lon)
+    ? {
+        lat: record.lat,
+        lon: record.lon,
+        label: record.callsign || record.registration || target.id,
+        aircraftClass: record.aircraftClass,
+      }
+    : null;
 }
 
 function selectedCockpitTarget(dataManager) {

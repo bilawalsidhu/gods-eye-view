@@ -5719,5 +5719,14 @@
   "Choose map files or pictures": "Choisir des fichiers de carte ou des images",
   "Only PNG, JPEG and WebP pictures can be added.": "Seules les images PNG, JPEG et WebP peuvent être ajoutées.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Cette image est trop grande : 16 mégapixels et 8 192 pixels par côté au maximum.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Cette exécution a pris plus de {minutes} minutes et a été arrêtée. Réessayez, ou lancez-la sur une zone plus petite."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Cette exécution a pris plus de {minutes} minutes et a été arrêtée. Réessayez, ou lancez-la sur une zone plus petite.",
+  "Jetliner": "Avion à réaction",
+  "{time} there and back": "{time} aller-retour",
+  "{distance} around": "{distance} à la ronde",
+  "one aircraft|Aircraft": "Aéronef",
+  "assumed": "supposé",
+  "Estimate: no wind, climb, fuel or closed airspace": "Estimation : sans vent, montée, carburant ni espace aérien fermé",
+  "flight-time estimate": "estimation du temps de vol",
+  "Flight time from {place}": "Temps de vol depuis {place}",
+  "Flight time": "Temps de vol"
 }

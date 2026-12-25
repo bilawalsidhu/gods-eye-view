@@ -30,6 +30,7 @@ export const AREA_SOURCES = Object.freeze([
   'annotation',
   'drawn',
   'approximate',
+  'flight-time',
 ]);
 
 /** Levels a resolved area can have. */
