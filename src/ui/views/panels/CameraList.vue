@@ -28,7 +28,7 @@ const chrome = usePanelChromeStore();
 const cctvView = useCctvStore();
 const layer = computed(() => {
   void store.layerRevision;
-  return store.liveLayers().find((row) => row.id === 'cctv');
+  return store.liveLayer('cctv');
 });
 const layerName = computed(() => layer.value?.name ?? '');
 const catalogLoading = computed(() => {
@@ -158,10 +158,8 @@ const summaryFilter = computed(() => {
 const scopeText = computed(() => {
   const { scope } = scoped.value;
   if (scope === 'loaded' || catalogState.value !== 'ready') return '';
-  const loaded = t('{n} loaded', {
-    context: 'Cameras list',
-    n: formatNumber(scope === 'near' ? scoped.value.items.length : catalog.value.items.length),
-  });
+  const count = scope === 'near' ? scoped.value.items.length : catalog.value.items.length;
+  const loaded = tn(count, '{n} camera loaded', '{n} cameras loaded', { n: formatNumber(count) });
   if (scope === 'near') return [props.near.name, distanceText(contextRadiusKm.value), loaded].join(' · ');
   return scope === 'search' ? loaded : [inspectorScopeLabel(scope), loaded].join(' · ');
 });

@@ -1,10 +1,11 @@
 import {
+  boundedLabel,
   planStepLabel,
   progressStepLabel,
   shownEntityLabel,
   spokenLabel,
 } from './speech.js';
-import { presentResult } from './resultDisplay.js';
+import { MAX_SHOWN_LINE as MAX_LINE, presentResult } from './resultDisplay.js';
 import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
 
 import { getLocale, msg, t } from '../i18n/index.js';
@@ -13,9 +14,9 @@ import { getLocale, msg, t } from '../i18n/index.js';
  * the current plan, the latest result and its numbered referents.
  *
  * `reduceVoiceCard` folds provider-neutral session events (`state`,
- * `interruption`, `transcript`, `action-call`, `progress`, `action-result`)
- * plus the card's own `outline` and `dismiss` events into a snapshot;
- * `voiceCardView` derives what each element shows.
+ * `interruption`, `user-input`, `transcript`, `action-call`, `progress`,
+ * `action-result`) plus the card's own `outline` and `dismiss` events into a
+ * snapshot; `voiceCardView` derives what each element shows.
  */
 
 const MAX_STEPS = 6;
@@ -26,7 +27,6 @@ const MAX_CAPTION = 220;
 // longer (resultDisplay.js), so they cap at 120. Error lines are never cut.
 const MAX_TITLE = 64;
 const MAX_TRANSLATED_TITLE = 120;
-const MAX_LINE = 80;
 
 const titleMax = () =>
   getLocale() === 'en' ? MAX_TITLE : MAX_TRANSLATED_TITLE;
@@ -51,6 +51,9 @@ export function initialVoiceCardState() {
     steps: [],
     stepSeq: 0,
     result: null,
+    turnResults: [],
+    turnCalls: 0,
+    answerFromStep: 0,
     announce: '',
   };
 }
@@ -76,6 +79,9 @@ function newTurn(state) {
     assistantResponse: null,
     steps: [],
     result: null,
+    turnResults: [],
+    turnCalls: 0,
+    answerFromStep: 0,
   };
 }
 
@@ -122,6 +128,18 @@ export function reduceVoiceCard(state, event) {
         : state;
     case 'interruption':
       return newTurn(state);
+    case 'user-input': {
+      // Input that keeps the card (a typed command in OpenAI voice) still
+      // starts the next answer's results; calls made before it are not theirs.
+      const answerFromStep = state.stepSeq + 1;
+      if (
+        !state.turnResults?.length &&
+        !state.turnCalls &&
+        state.answerFromStep === answerFromStep
+      )
+        return state;
+      return { ...state, turnResults: [], turnCalls: 0, answerFromStep };
+    }
     case 'dismiss':
       return { ...state, visible: false, dismissed: true };
     case 'idle':
@@ -175,19 +193,23 @@ export function reduceVoiceCard(state, event) {
     }
     case 'action-call': {
       const stepSeq = state.stepSeq + 1;
+      const turnCalls = (state.turnCalls || 0) + 1;
       return reveal({
         ...state,
         stepSeq,
+        turnCalls,
         steps: [
           ...state.steps,
           {
             id: stepSeq,
+            seq: turnCalls,
             callId: event.callId || null,
             name: event.name,
             label: planStepLabel(event.name, event.arguments || {}),
             status: 'running',
             detail: '',
             annotationIds: [],
+            args: event.arguments || {},
           },
         ].slice(-MAX_STEPS),
       });
@@ -220,6 +242,23 @@ export function reduceVoiceCard(state, event) {
       );
       // A result for a call this turn never showed is stale.
       if (next === state) return state;
+      // `seq` is the call's position in this turn.
+      const matched = next.steps.find(
+        (step, index) => step !== state.steps[index],
+      );
+      // A result for a call made before the user's latest input is not its source.
+      if (matched.id >= (state.answerFromStep || 0)) {
+        next.turnResults = [
+          ...(state.turnResults || []),
+          Object.freeze({
+            seq: matched.seq,
+            tool: event.name,
+            callId: event.callId || null,
+            args: matched.args || {},
+            result,
+          }),
+        ].sort((a, b) => a.seq - b.seq);
+      }
       // One adapter decides what a result shows; a silent lookup or a
       // refusal without a question informs the model and leaves the card.
       const shown = presentResult(event.name, result);
@@ -238,6 +277,8 @@ export function reduceVoiceCard(state, event) {
           complete: shown.complete !== false,
           coverageStatus: shown.coverageStatus ?? null,
           show: shown.show ?? null,
+          kind: shown.kind ?? null,
+          extra: shown.extra ?? null,
         },
         announce: spokenLabel(shown.display.title, titleMax()),
       });
@@ -268,6 +309,19 @@ export function reduceVoiceCard(state, event) {
   }
 }
 
+// The title and lines keep the bidi isolates t() puts around values (U+2066–U+2069),
+// so a Latin name keeps its order and stays apart from its source in RTL text.
+function cardLine(line, max) {
+  const text = boundedLabel(
+    String(line ?? '').replace(/(?:(?![\u2066-\u2069])[\p{Cc}\p{Cf}])+/gu, ' '),
+    max,
+  );
+  const open =
+    (text.match(/[\u2066-\u2068]/g) || []).length -
+    (text.match(/\u2069/g) || []).length;
+  return open > 0 ? text + '\u2069'.repeat(open) : text;
+}
+
 /**
  * Format one presented tool result (`presentResult` output or voice card
  * `state.result`) into the structured card view shared by VoiceCard and
@@ -284,11 +338,12 @@ export function formatResultCardView(resultState) {
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
-  // the last row. Other tool cards retain their compact note contract.
+  // the last row. Keep t()'s bidi isolates as the title and lines do.
+  // Other tool cards retain their compact note contract.
   const completeNotes = display?.preserveNotes
     ? [
         ...new Set(
-          allNotes.map((note) => spokenLabel(note, Infinity)).filter(Boolean),
+          allNotes.map((note) => cardLine(note, Infinity)).filter(Boolean),
         ),
       ]
     : null;
@@ -315,11 +370,11 @@ export function formatResultCardView(resultState) {
   }));
   return {
     visible: Boolean(display?.title),
-    title: spokenLabel(display?.title || '', titleMax()),
+    title: cardLine(display?.title || '', titleMax()),
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
     lines: (display?.lines || [])
       .map((line) =>
-        spokenLabel(line, resultState?.wholeLines ? Infinity : MAX_LINE),
+        cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
       )
       .slice(0, MAX_LINES),
     referents,
@@ -330,6 +385,8 @@ export function formatResultCardView(resultState) {
     complete: resultState?.complete !== false,
     coverageStatus: resultState?.coverageStatus ?? null,
     show: resultState?.show ?? null,
+    kind: resultState?.kind ?? null,
+    extra: resultState?.extra ?? null,
   };
 }
 
@@ -363,6 +420,7 @@ export function voiceCardView(state) {
       detail: step.detail || '',
     })),
     result: formatResultCardView(state.result),
+    turnResults: state.turnResults || [],
     announce: state.announce || '',
   };
 }

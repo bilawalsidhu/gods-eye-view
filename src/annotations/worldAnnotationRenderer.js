@@ -2,12 +2,13 @@ import { recordWorkSlice } from '../sources/phaseTiming.js';
 import { ringCentroid } from '../sources/featureGeometry.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { drawOf, frameOf } from '../render/rendererOf.js';
+import { updateFrameNow } from '../renderGovernor.js';
+
+/** The annotations' flowing dashes run on their own update frames. */
+const annotationsFlowNow = () => updateFrameNow('annotations');
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
-import {
-  ANNOTATION_CASING_CSS,
-  ANNOTATION_COLOR_CSS,
-} from './annotationPalette.js';
+import { ANNOTATION_CASING_CSS, MARK_COLOR_CSS } from './annotationPalette.js';
 import { hypot2 } from '../geo/vector.js';
 
 /**
@@ -38,10 +39,7 @@ import { hypot2 } from '../geo/vector.js';
 
 /** Each palette colour as a renderer colour, derived from the canonical palette. */
 const PALETTE = Object.fromEntries(
-  Object.entries(ANNOTATION_COLOR_CSS).map(([key, css]) => [
-    key,
-    hexColor(css),
-  ]),
+  Object.entries(MARK_COLOR_CSS).map(([key, css]) => [key, hexColor(css)]),
 );
 /** Dark optical casing laid beneath 3D perimeters and routes for terrain contrast. */
 const CASING = hexColor(ANNOTATION_CASING_CSS);
@@ -309,6 +307,9 @@ export function createWorldAnnotationRenderer(viewer) {
         clampTo: CLAMP_TO,
         pickable: false,
         show: !anno.hidden,
+        // A route's dashes flow on update frames only, at the annotations'
+        // hold rate, while the map draws every frame.
+        ...(kind === 'lines' ? { flowClock: annotationsFlowNow } : {}),
       });
     }
     return sets[kind];

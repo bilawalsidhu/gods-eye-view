@@ -201,6 +201,14 @@ test('a bundled state resolves by name with no lookup', async () => {
   assert.equal(calls.outline.length, 0);
 });
 
+test('a verified outline level takes precedence over a natural region request', async () => {
+  const { resolver } = makeResolver({
+    resolveNamedOutline: async () => ({ ...BAGMATI, adminLevel: 'admin1' }),
+  });
+  const result = await resolver.resolve({ query: 'Bagmati', level: 'natural' });
+  assert.equal(result.record.level, 'admin1');
+});
+
 test('Bagmati goes to the outline ladder and keeps its hole', async () => {
   const { resolver, calls } = makeResolver();
   const result = await resolver.resolve({ query: 'Bagmati province' });
@@ -737,6 +745,19 @@ test('a bundled name mismatch falls through to the outline ladder', async () => 
     'AREA_IDENTITY_MISMATCH',
     'the bundled refusal is kept',
   );
+});
+
+test('a country is the same bundled area by any name the pack gives it', async () => {
+  const { resolver } = makeResolver({ findAdminCandidates });
+  for (const query of ['Serbia', 'Republic of Serbia']) {
+    const found = await resolver.resolve({ query });
+    assert.equal(found.ok, true, found.error);
+    assert.equal(
+      found.record.areaId,
+      'ne:country:republic-of-serbia-republic-of-serbia',
+    );
+    assert.equal(found.record.level, 'country');
+  }
 });
 
 test('a view-picked outline answer is not reused for the same name elsewhere', async () => {

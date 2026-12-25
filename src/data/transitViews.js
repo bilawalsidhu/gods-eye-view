@@ -19,6 +19,7 @@ import {
 
 const SHEET = Object.freeze({
   image: `/sprites/${manifest.image}`,
+  halfImage: `/sprites/${manifest.halfImage}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -180,6 +181,7 @@ export function registerTransitViews(
     drawPort.views(TRANSIT_VIEWS.id, {
       ...SHEET,
       image: resolveAsset(SHEET.image),
+      halfImage: resolveAsset(SHEET.halfImage),
     });
     registered.add(drawPort);
   }

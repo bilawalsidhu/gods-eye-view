@@ -260,6 +260,7 @@ export function createCalibration({
         record,
         parts.ground.groundAltFor(record),
       );
+      services.render?.governorRequestRender?.('cctv-adjust-edit');
       parts.presentation.notifyListenersThrottled();
       return true;
     }
@@ -274,6 +275,7 @@ export function createCalibration({
     // The edited pose has a new footprint; resolve the ground under it once.
     void parts.ground.resolveFootprintGround(record);
     parts.frames.refreshProjectionImage(record, true);
+    services.render?.governorRequestRender?.('cctv-adjust-edit');
     return true;
   }
 
@@ -295,6 +297,7 @@ export function createCalibration({
         : null;
     layerState._gizmo = createCalibrationGizmo({
       viewer: layerState._viewer,
+      render: services.render,
       getActiveRecord: () =>
         layerState._enabled && layerState._calibrationMode
           ? parts.selection.getActiveRecord()

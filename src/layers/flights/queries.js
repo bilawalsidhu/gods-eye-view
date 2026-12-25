@@ -445,6 +445,9 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as, so an analyst
       // filter/superlative agrees with the triangle on screen.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      // The type as its lookup names it, for the context card's head; a
+      // converted contact's is what it renders as, like its class.
+      typeName: tr3bTypeLabel(icao24, text(info?.typeName)),
       // What picks its fleet model, for the context card's turning model.
       typeCode: text(info?.typeCode),
       category: info?.category ?? null,
@@ -1357,6 +1360,30 @@ export function createQueries({
     },
 
     /**
+     * Where the lookup of an aircraft's route stands: 'pending', 'found',
+     * 'missing' (answered, with no route) or 'failed'; null when it was never
+     * asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftRouteStatus(icao24) {
+      return parts.enrichment._aircraftRouteStatus(icao24);
+    },
+
+    /**
+     * Ask for an aircraft's type (its name, code and registration), as
+     * tracking does; it lands on the record when the lookup answers.
+     * @param {string} icao24
+     */
+    requestType(icao24) {
+      if (icao24)
+        parts.enrichment._requestTypeEnrichment(
+          String(icao24).trim().toLowerCase(),
+          true,
+        );
+    },
+
+    /**
      * Ask for an aircraft's photo, as tracking does: once per aircraft, the
      * answer kept for its card (`getAircraftPhoto`). A military aircraft or a
      * converted TR-3B is never looked up.
@@ -1653,6 +1680,20 @@ export function createQueries({
       };
     },
 
+    /**
+     * Publish the currently tracked aircraft to Contacts and the shared
+     * selection slot without changing camera ownership.
+     * @param {string} [origin='programmatic'] Selection origin.
+     * @returns {boolean} True when a tracked aircraft was published.
+     */
+    publishTrackedSelection(origin = 'programmatic') {
+      if (!flightState._trackedIcao) return false;
+      return parts.tracking._publishTrackedSelection(
+        flightState._trackedIcao,
+        origin,
+      );
+    },
+
     ...(FOCUS_EVIDENCE_DEV
       ? {
           __focusEvidence: Object.freeze({
@@ -1699,9 +1740,17 @@ export function createQueries({
     /**
      * Return layer health/status for the HUD stats chip. The count leaves
      * out simulated contacts (`isSimulated`).
-     * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|null, retryInSec: number}}
+     * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|'unavailable'|null, timedReadFailed?: true, retryInSec: number}}
      */
     getStats() {
+      const timeCoverage = flightState.timeline?.coverage?.() ?? null;
+      // Its read of the time shown failed, or play ran past the rows
+      // applied after a read failed (timedReadFailures).
+      const timedFailed =
+        followsClock(flightState) &&
+        flightState.feed._timedReads?.failed(
+          () => flightState.timeline?.reachesAt?.(flightState.now()) === true,
+        ) === true;
       const retryInSec = flightState.feed._retryAt
         ? Math.max(
             0,
@@ -1715,7 +1764,12 @@ export function createQueries({
         // A snapshot of unknown time: its age is unknown.
         ...(flightState.feed._timeUnknown && { dataAt: null }),
         error: flightState.feed._lastError,
-        status: flightState.feed._lastStatus,
+        // Following the clock, a failed read of the time shown is said
+        // plainly: the layer is unavailable at that time, not loading, and
+        // what it still holds is not of that time (`timedReadFailed`).
+        ...(timedFailed
+          ? { status: 'unavailable', timedReadFailed: true }
+          : { status: flightState.feed._lastStatus }),
         retryInSec,
         source: flightState.feed._lastSource,
         coverage: flightState.feed._lastCoverage,
@@ -1724,6 +1778,9 @@ export function createQueries({
         worldwideCount: flightState.feed._worldwideCount ?? null,
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(flightState) && { atMs: flightState.now() }),
+        // The time the source has data for, so an answer at a time outside
+        // it says where the data is instead of waiting for it.
+        ...(timeCoverage && { timeCoverage }),
       };
     },
   };

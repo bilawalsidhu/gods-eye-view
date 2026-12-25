@@ -278,6 +278,86 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
 });
 
+test('a label is measured again when its font has loaded', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 100, y: 100 });
+  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: new EventTarget(),
+  });
+  const { prototype } = globalThis.SVGGraphicsElement;
+  const { getBBox } = prototype;
+  t.after(() => {
+    prototype.getBBox = getBBox;
+    if (fonts) Object.defineProperty(document, 'fonts', fonts);
+    else delete document.fonts;
+  });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  renderer.add({
+    id: 'arabic',
+    type: 'label',
+    color: 'primary',
+    label: 'برج خليفة',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
+  await settle();
+  const width = () =>
+    groups()[0].querySelector('.gev-anno-card').getAttribute('width');
+  assert.equal(width(), '57');
+  prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 16 });
+  document.fonts.dispatchEvent(new Event('loadingdone'));
+  await settle();
+  assert.equal(width(), '107');
+});
+
+test('the thing GEV points at speaks: a bubble with its name and one fact', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const mark = (id, label) => ({
+    id,
+    type: 'label',
+    color: 'highlight',
+    label,
+    bubble: true,
+    alpha: 1,
+    anchor: { lon: 0, lat: 0, height: 0 },
+  });
+  renderer.add(mark('tower', 'Tokyo Skytree, 634 m'));
+  await settle();
+  const [group] = groups();
+  assert.deepEqual(
+    [...group.querySelectorAll('tspan')].map((line) => line.textContent),
+    ['Tokyo Skytree', '634 m'],
+  );
+  assert.equal(group.querySelector('.gev-anno-card'), null);
+  assert.equal(group.querySelector('.gev-anno-leader').style.display, 'none');
+  const bubble = group.querySelector('.gev-anno-bubble');
+  assert.equal(bubble.getAttribute('stroke'), '#3bff7a');
+  assert.match(bubble.getAttribute('d'), /^M 8 0 /);
+
+  // The next answer speaks; this one is an ordinary label again.
+  renderer.add(mark('station', 'Asakusa Station, opened 1927'));
+  await settle();
+  const [earlier, latest] = groups();
+  assert.equal(earlier.querySelector('.gev-anno-bubble'), null);
+  assert.equal(earlier.querySelector('text').textContent, 'Tokyo Skytree, 634 m');
+  assert.equal(earlier.querySelector('.gev-anno-leader').style.display, '');
+  assert.ok(latest.querySelector('.gev-anno-bubble'));
+});
+
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {
   const { store, groups } = board(t);
   projectTo(t, { x: 0, y: 0 });
@@ -1247,4 +1327,105 @@ test('provisional loading height resamples immediately when surface settles and 
   t.mock.timers.tick(5000);
   assert.equal(requested, 0, 'settled pin schedules zero retry wake-ups');
   renderer.destroy();
+});
+
+/** A pin on a sampling board, its first frame drawn. */
+function idlePin(t, pixel = { x: 100, y: 120 }) {
+  const store = samplingBoard(t);
+  projectTo(t, pixel);
+  const postRender = new Cesium.Event();
+  const renderer = samplingRenderer(store, sceneFor(cameraOver(0, 0), { postRender }));
+  t.after(() => renderer.destroy());
+  const anno = { id: 'pin', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Static' };
+  renderer.add(anno);
+  postRender.raiseEvent();
+  return { store, renderer, anno, frame: () => postRender.raiseEvent() };
+}
+
+const callout = (board) => board.marks[0].children.find((child) => child.key === 'callout');
+
+test('idle board projections neither stringify nor republish the board', (t) => {
+  const pixel = { x: 100, y: 120 };
+  const { store, frame } = idlePin(t, pixel);
+  const before = store.board;
+  const stringify = t.mock.method(JSON, 'stringify');
+  for (let i = 0; i < 600; i++) frame();
+  assert.equal(stringify.mock.calls.filter(({ arguments: [value] }) => value?.marks).length, 0);
+  assert.equal(store.board, before);
+  pixel.x += 50;
+  frame();
+  assert.notEqual(store.board, before, 'camera motion still moves the pin');
+});
+
+test('a theme change republishes the board; the same theme does not', (t) => {
+  const { store } = idlePin(t);
+  const root = document.documentElement;
+  const style = root.dataset.gevStyle;
+  t.after(() => {
+    if (style === undefined) delete root.dataset.gevStyle;
+    else root.dataset.gevStyle = style;
+  });
+  const before = store.board;
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.equal(store.board, before, 'an equal theme is not sent again');
+  root.dataset.gevStyle = 'noir';
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.notEqual(store.board, before);
+  assert.equal(store.board.themeVars['--gev-anno-text'], 'rgba(232, 232, 236, 0.96)');
+  // Shared by every later board, the theme cannot be changed in place.
+  assert.throws(() => {
+    store.board.themeVars['--gev-anno-text'] = 'red';
+  }, TypeError);
+});
+
+test('a removed mark fades on the board, frozen, then leaves it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, renderer, anno, frame } = idlePin(t);
+  renderer.remove(anno);
+  const fading = store.board;
+  assert.equal(fading.marks.length, 1);
+  assert.equal(fading.marks[0].className, 'gev-anno gev-out');
+  assert.ok(Object.isFrozen(fading.marks[0]));
+  assert.ok(Object.isFrozen(callout(fading)));
+  assert.throws(() => {
+    fading.marks[0].children[0].attrs.stroke = 'red';
+  }, TypeError);
+  frame();
+  assert.equal(store.board, fading, 'the same fading view is not sent again');
+  t.mock.timers.tick(360);
+  assert.equal(store.board.marks.length, 0);
+});
+
+test('callout changes republish the board', (t) => {
+  const { store, renderer, anno, frame } = idlePin(t);
+  const before = store.board;
+  assert.equal(callout(before).selected, false);
+  renderer.update({ ...anno, selected: true });
+  frame();
+  assert.notEqual(store.board, before);
+  assert.equal(callout(store.board).selected, true);
+  const selected = store.board;
+  renderer.update({ ...anno, selected: true, outlineUnavailable: true });
+  assert.notEqual(store.board, selected);
+  assert.equal(callout(store.board).text, 'Static · Detailed outline unavailable');
+});
+
+test('a renderer that takes the board publishes marks equal to the last owner', (t) => {
+  const store = samplingBoard(t);
+  projectTo(t, { x: 100, y: 120 });
+  const postRender = new Cesium.Event();
+  const scene = sceneFor(cameraOver(0, 0), { postRender });
+  const anno = { id: 'pin', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Static' };
+  const earlier = samplingRenderer(store, scene);
+  earlier.add(anno);
+  postRender.raiseEvent();
+  const earlierBoard = store.board;
+  const later = samplingRenderer(store, scene);
+  t.after(() => later.destroy());
+  t.after(() => earlier.destroy());
+  later.add(anno);
+  postRender.raiseEvent();
+  assert.notEqual(store.board.owner, earlierBoard.owner);
+  assert.equal(store.board.marks.length, 1);
+  assert.equal(callout(store.board).text, 'Static');
 });

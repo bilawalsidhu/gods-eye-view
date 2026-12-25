@@ -1,16 +1,17 @@
 /**
  * @module ui/creditsView
- * @description The unified attribution line (`#gev-credits`) and split
- * "Map & Data Sources" drawer (`#gev-credits-panel`) shared by every renderer
+ * @description The unified attribution line (`#gev-credits`) and native modal
+ * "Map & Data Sources" dialog (`#gev-credits-panel`) shared by every renderer
  * (Cesium and WorldFX). Each credit is plain data
  * (`src/render/contract/credits.d.ts`): inline credits sit in a single quiet
  * line at the bottom left with predictable width and a hover/focus popover for
  * long supplier lists; active view credits and startup catalog feeds open in
- * separate sections of the drawer.
+ * separate sections of the modal dialog.
  */
 import { h, render as renderVue } from 'vue';
 import { findCredits } from '../render/rendererOf.js';
 import { getLocale, onLocaleChange } from '../i18n/index.js';
+import { isVisibleDialogElement } from './contextEvents.js';
 import CreditsView from './credits/CreditsView.vue';
 
 const PANEL_ID = 'gev-credits-panel';
@@ -96,6 +97,7 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   const credits = findCredits(viewer);
   if (!credits || !root) return () => {};
   const doc = root.ownerDocument;
+  const win = doc.defaultView ?? globalThis;
   // The view teleports the line and the list to the end of `root`; this
   // host, never in the page, holds only its place.
   const host = doc.createElement('div');
@@ -108,6 +110,8 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   let drawn = null;
   let open = false;
   let popoverOpen = false;
+  /** What had focus as the list opened, which it goes back to as it closes. */
+  let returnFocus = null;
 
   const paint = () =>
     renderVue(
@@ -124,33 +128,188 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
         elements,
         onExpand,
         onClose,
-        onKeydown,
         onPopoverChange,
       }),
       host,
     );
 
-  const onDocumentPointerDown = (event) => {
+  const blockBackground = (event) => {
+    if (!open || elements.expand?.contains(event.target)) return false;
+    const panel = elements.panel;
+    if (panel?.contains(event.target)) {
+      // Native backdrop events target the dialog itself, outside its box.
+      if (event.target !== panel || event.clientX == null) return false;
+      const { left, right, top, bottom } = panel.getBoundingClientRect();
+      if (
+        event.clientX >= left &&
+        event.clientX < right &&
+        event.clientY >= top &&
+        event.clientY < bottom
+      )
+        return false;
+    }
+    // Modified wheel gestures can zoom the page without reaching the map.
+    if (event.type !== 'wheel' || !event.ctrlKey) event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
+  let endDismissPress = null;
+  const onWindowPointerDown = (event) => {
+    if (!blockBackground(event)) return;
+    setOpen(false, { focus: true });
+
+    // Cancelling pointerdown alone still lets the page receive the click.
+    const options = { capture: true, passive: false };
+    const types = [
+      'mousedown',
+      'pointermove',
+      'pointerup',
+      'pointercancel',
+      'mouseup',
+      'touchstart',
+      'touchmove',
+      'touchend',
+      'contextmenu',
+      'click',
+      'auxclick',
+    ];
+    let timer;
+    const finish = () => {
+      win.clearTimeout(timer);
+      for (const type of types) win.removeEventListener(type, swallow, true);
+      win.removeEventListener('pointerdown', finish, true);
+      win.removeEventListener('keydown', finish, true);
+      endDismissPress = null;
+    };
+    endDismissPress = finish;
+    const swallow = (next) => {
+      if (
+        next.type === 'click' &&
+        next.detail === 0 &&
+        !(event.pointerId != null && next.pointerId === event.pointerId)
+      )
+        return;
+      if (
+        event.pointerId != null &&
+        next.pointerId != null &&
+        next.pointerId !== event.pointerId
+      )
+        return;
+      // An embedded player may have received the release. The next hover
+      // already belongs to the page, so end the dismissal before it lands.
+      if (next.type === 'pointermove' && next.buttons === 0) {
+        finish();
+        return;
+      }
+      next.preventDefault();
+      next.stopPropagation();
+      if (
+        next.type === 'click' ||
+        next.type === 'auxclick' ||
+        next.type === 'pointercancel'
+      )
+        finish();
+      else if (next.type === 'pointerup') timer = win.setTimeout(finish, 350);
+    };
+    for (const type of types) win.addEventListener(type, swallow, options);
+    win.addEventListener('pointerdown', finish, options);
+    win.addEventListener('keydown', finish, options);
+  };
+
+  // The open list is modal: Escape anywhere closes it, and Tab and Shift+Tab
+  // go round its own controls. It listens on the window so Stories' keyboard
+  // guard cannot stop its keys; Stories' Escape skips while an outside modal
+  // is open.
+  const onWindowKeydown = (event) => {
     if (!open) return;
-    const target = event.target;
-    if (elements.panel?.contains(target) || elements.bar?.contains(target)) {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false, { focus: true });
+    } else if (event.key === 'Tab') {
+      trapTab(event);
+    } else if (!elements.panel?.contains(event.target)) {
+      event.preventDefault();
+    }
+  };
+
+  const focusPanel = () =>
+    (elements.close ?? elements.panel)?.focus({ preventScroll: true });
+  const onFocusIn = (event) => {
+    if (open && !elements.panel?.contains(event.target)) focusPanel();
+  };
+
+  const setListeners = (enabled) => {
+    const method = enabled ? 'addEventListener' : 'removeEventListener';
+    win[method]('pointerdown', onWindowPointerDown, true);
+    for (const type of [
+      'wheel',
+      'pointermove',
+      'touchstart',
+      'touchmove',
+      'click',
+      'auxclick',
+    ])
+      win[method](type, blockBackground, { capture: true, passive: false });
+    doc[method]('focusin', onFocusIn, true);
+    win[method]('keydown', onWindowKeydown, true);
+  };
+
+  function trapTab(event) {
+    const panel = elements.panel;
+    const focusable = [
+      ...(panel?.querySelectorAll(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ) ?? []),
+    ].filter((element) => !element.closest('[hidden]'));
+    if (!focusable.length) {
+      event.preventDefault();
+      panel?.focus();
       return;
     }
-    setOpen(false);
-  };
-
-  const syncOutsideListener = () => {
-    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
-    if (open) doc.addEventListener('pointerdown', onDocumentPointerDown, true);
-  };
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const current = doc.activeElement;
+    const inside = panel.contains(current);
+    if (
+      event.shiftKey
+        ? !inside || current === first || current === panel
+        : !inside || current === last
+    ) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
 
   const setOpen = (next, { focus = false } = {}) => {
+    if (next && !open) {
+      const active = doc.activeElement;
+      returnFocus =
+        active && active !== doc.body && !elements.panel?.contains(active)
+          ? active
+          : null;
+    }
     open = next;
     if (open) popoverOpen = false;
     paint();
-    syncOutsideListener();
-    if (open) elements.close?.focus();
-    else if (focus) elements.expand?.focus();
+    setListeners(open);
+    if (open) focusPanel();
+    else if (focus) {
+      // Where focus was, else the Data attribution button, else the line.
+      for (const element of [returnFocus, elements.expand, elements.bar]) {
+        if (
+          !element?.isConnected ||
+          element.matches(':disabled') ||
+          element.closest('[hidden], [inert]') ||
+          !isVisibleDialogElement(element)
+        )
+          continue;
+        element.focus({ preventScroll: true });
+        if (doc.activeElement === element) break;
+      }
+    }
+    if (!open) returnFocus = null;
   };
 
   const render = (all) => {
@@ -177,7 +336,7 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   };
 
   function onExpand() {
-    setOpen(!open);
+    setOpen(!open, { focus: true });
   }
   function onClose() {
     setOpen(false, { focus: true });
@@ -188,12 +347,6 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
     popoverOpen = next;
     paint();
   }
-  // Escape in the open list closes it (it takes focus as it opens).
-  function onKeydown(event) {
-    if (event.key !== 'Escape' || !open) return;
-    event.preventDefault();
-    setOpen(false, { focus: true });
-  }
 
   paint();
   render(credits.list());
@@ -201,7 +354,8 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   // The view words its text again in the new locale, as it renders.
   const offLocale = onLocaleChange(paint);
   return () => {
-    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    setListeners(false);
+    endDismissPress?.();
     offChange();
     offLocale();
     renderVue(null, host);

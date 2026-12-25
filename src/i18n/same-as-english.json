@@ -27,6 +27,7 @@
     "HDG {value}°",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -66,7 +67,10 @@
     "{speed} {direction}",
     "{time} UTC",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} MW",
+    "HUD",
+    "{area} · {span}"
   ],
   "de": [
     "1 min/s",
@@ -132,13 +136,13 @@
     "Hybrid",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Index",
     "Indie",
     "International",
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Latin",
@@ -163,7 +167,6 @@
     "Minimal",
     "Mode",
     "NAME",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NEWS",
     "NNW",
@@ -284,7 +287,6 @@
     "Workflows",
     "ZOOM {zoom}×",
     "acartia.io ↗",
-    "aircraft category|Regional",
     "dB",
     "feed status|live",
     "fire behavior|Minimal",
@@ -345,7 +347,12 @@
     "Name",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Phase",
+    "{h} h {m} min",
+    "{n} min",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "es": [
     "1 min/s",
@@ -412,11 +419,11 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Local",
@@ -538,7 +545,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -569,7 +575,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Visible",
+    "Visual",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "fr": [
     "1 min/s",
@@ -656,11 +666,11 @@
     "ICAO24",
     "IMAGE",
     "Image",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
     "Jazz",
-    "KT",
     "LOCAL",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -837,7 +847,6 @@
     "{layers} +{count}",
     "{minutes} min",
     "{n} MW",
-    "{n} acres",
     "{n} cyclones",
     "{n} ft",
     "{n} ft/min",
@@ -874,7 +883,13 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "point",
-    "{time} UTC"
+    "{time} UTC",
+    "Visible",
+    "Cockpit",
+    "HUD",
+    "Guide",
+    "Style",
+    "{area} · {span}"
   ],
   "it": [
     "1 min/s",
@@ -948,6 +963,7 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Iran–Hormuz",
     "Ironbow",
@@ -972,7 +988,6 @@
     "Max",
     "Metal",
     "Min",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NE",
     "NNE",
@@ -1146,7 +1161,21 @@
     "{count} files ({features})",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "On",
+    "Off",
+    "Camera",
+    "Cockpit",
+    "Feed",
+    "Provider",
+    "Payload",
+    "Snapshot",
+    "Viewshed",
+    "camera feed|Replay",
+    "REPLAY",
+    "HUD",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "ja": [
     "1090 MHz",
@@ -1180,6 +1209,7 @@
     "HDG {value}°",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "KT",
     "Landsat 8/9",
@@ -1251,7 +1281,11 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Wikidata",
+    "Wikipedia",
+    "HUD",
+    "{area} · {span}"
   ],
   "pt": [
     "1 min/s",
@@ -1321,6 +1355,7 @@
     "House",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Indie",
     "Inspector scope|Total",
     "Ironbow",
@@ -1446,7 +1481,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -1478,7 +1512,14 @@
     "Zoom",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "Visual",
+    "Snapshot",
+    "{fps} fps",
+    "Status",
+    "HUD",
+    "{n} ac",
+    "{area} · {span}"
   ],
   "ru": [
     "1900–1945",
@@ -1497,6 +1538,7 @@
     "GEO",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -1535,7 +1577,9 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "KEYHOLE",
+    "{area} · {span}"
   ],
   "sv": [
     "1 min/s",
@@ -1591,13 +1635,13 @@
     "Hybrid",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Index",
     "Indie",
     "Iran–Hormuz",
     "Ironbow",
     "Japan",
     "Jazz",
-    "KT",
     "LIVE",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -1619,7 +1663,6 @@
     "Min",
     "Minimal",
     "NADIR",
-    "NASA FIRMS · LIVE",
     "NAV",
     "NOIR",
     "NORAD {id}",
@@ -1720,7 +1763,6 @@
     "view band|GLOBAL",
     "{county} County",
     "{count} stations",
-    "{count} video",
     "{h} h {m} min",
     "{kind} {name}",
     "{layers} +{count}",
@@ -1728,7 +1770,6 @@
     "{minutes} min",
     "{name} · sensor",
     "{n} MW",
-    "{n} acres",
     "{n} ft",
     "{n} ft/min",
     "{n} hPa",
@@ -1761,7 +1802,8 @@
     "{name} + {km} km",
     "{name} − {km} km",
     "polygon",
-    "{time} UTC"
+    "{time} UTC",
+    "{area} · {span}"
   ],
   "uk": [
     "1900–1945",
@@ -1779,6 +1821,7 @@
     "FL{n}",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Ironbow",
     "Landsat 8/9",
     "M {n}",
@@ -1812,7 +1855,8 @@
     "{n}°",
     "{region}, {country}",
     "{time} UTC",
-    "{utc} UTC"
+    "{utc} UTC",
+    "{area} · {span}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1843,6 +1887,7 @@
     "HDG {value}°",
     "House",
     "ICAO24",
+    "IMO",
     "Ironbow",
     "KTS",
     "Landsat 8/9",
@@ -1911,7 +1956,12 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm",
+    "{area} · {span}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1942,6 +1992,7 @@
     "HDG {value}°",
     "House",
     "ICAO24",
+    "IMO",
     "Ironbow",
     "KTS",
     "Landsat 8/9",
@@ -2010,7 +2061,12 @@
     "{n} km²",
     "{name} + {km} km",
     "{name} − {km} km",
-    "{time} UTC"
+    "{time} UTC",
+    "HUD",
+    "{value} km²",
+    "km²",
+    "{n} mm",
+    "{area} · {span}"
   ],
   "he": [
     "1090 MHz",
@@ -2051,6 +2107,7 @@
     "HGT",
     "ICAO24",
     "ICAO: {id}",
+    "IMO",
     "Intel Picture",
     "Iran Kinetic",
     "Iran Picture",
@@ -2135,6 +2192,7 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{area} · {span}"
   ]
 }

@@ -46,13 +46,23 @@ void main()
 }
 `;
 
+// FACE_READ: the cube is read at u_faceRead times the direction (a cube
+// handed over with `useFaces` in a layout of its own).
 const MILKY_WAY_FS = `
 uniform samplerCube u_milkyWay;
 uniform float u_intensity;
+#ifdef FACE_READ
+uniform mat3 u_faceRead;
+#endif
 in vec3 v_direction;
 void main()
 {
-    vec3 color = czm_textureCube(u_milkyWay, normalize(v_direction)).rgb * u_intensity;
+#ifdef FACE_READ
+    vec3 direction = u_faceRead * normalize(v_direction);
+#else
+    vec3 direction = normalize(v_direction);
+#endif
+    vec3 color = czm_textureCube(u_milkyWay, direction).rgb * u_intensity;
     // Interleaved-gradient dither: the dim glow spans only a few 8-bit steps.
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     color = max(color + (noise - 0.5) / 255.0, 0.0);
@@ -91,6 +101,11 @@ void main()
     out_FragColor = vec4(czm_gammaCorrect(v_color.rgb) * alpha, alpha);
 }
 `;
+
+/** Close each face that can be (an `ImageBitmap`): its pixels are on the GPU, or never will be. */
+function closeFaces(faces) {
+  for (const face of Object.values(faces ?? {})) face?.close?.();
+}
 
 /** Pick the ICRF→fixed rotation for `time`, or TEME while tables load. */
 export function computeSkyRotation(time, result) {
@@ -162,6 +177,8 @@ export class StarrySky {
     this._loading = false;
     this._starData = undefined;
     this._faceImages = undefined;
+    // How the cube is read (`useFaces`): undefined, at the direction itself.
+    this._faceRead = undefined;
     // Scene reads `_cubeMap` for model lighting. Keep it dark as on main;
     // Cesium's fallback is white, and the ICRF glow is only a background.
     this._cubeMap = undefined;
@@ -177,6 +194,7 @@ export class StarrySky {
     this._milkyWayUniforms = {
       ...uniforms,
       u_milkyWay: () => this._milkyWayCubeMap,
+      u_faceRead: () => this._faceRead,
       u_intensity: () => this.milkyWayIntensity * this.milkyWayVisibility,
     };
     this._starUniforms = uniforms;
@@ -190,6 +208,30 @@ export class StarrySky {
         for (const command of commands) command.execute(context, passState);
       },
     };
+  }
+
+  /**
+   * Draw `faces` as the Milky Way in place of the sky's own: a cube map
+   * source (`positiveX` to `negativeZ`, each an image, canvas or
+   * `ImageBitmap`), read at `read` times the sky's direction (nine numbers,
+   * a 3 by 3 matrix by rows; the direction itself without one), for a cube
+   * in a layout of its own. Each face that can be closed (an `ImageBitmap`)
+   * is closed once it is on the GPU, so no decoded copy outlives the upload;
+   * one handed to a destroyed sky is closed at once.
+   * @param {Record<string, object>} faces
+   * @param {{read?: ArrayLike<number>}} [options]
+   */
+  useFaces(faces, { read } = {}) {
+    if (this._destroyed) {
+      closeFaces(faces);
+      return;
+    }
+    closeFaces(this._faceImages);
+    this._faceRead = read
+      ? Cesium.Matrix3.fromRowMajorArray(Array.from(read))
+      : undefined;
+    this._faceImages = faces;
+    this._requestRender();
   }
 
   /** Start loading assets; failures leave a plain black sky. */
@@ -279,12 +321,14 @@ export class StarrySky {
       source: this._faceImages,
       flipY: false,
     });
+    // On the GPU now: no decoded face is kept.
+    closeFaces(this._faceImages);
+    this._faceImages = undefined;
     cubeMap.generateMipmap();
     cubeMap.sampler = new Cesium.Sampler({
       minificationFilter: Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
     });
     this._milkyWayCubeMap = cubeMap;
-    this._faceImages = undefined;
     const geometry = Cesium.BoxGeometry.createGeometry(
       Cesium.BoxGeometry.fromDimensions({
         dimensions: new Cesium.Cartesian3(2, 2, 2),
@@ -358,18 +402,20 @@ export class StarrySky {
     if (this._useHdr === useHdr) return;
     this._useHdr = useHdr;
     const defines = useHdr ? ['HDR'] : [];
-    for (const [command, vs, fs, attributeLocations] of [
+    for (const [command, vs, fs, attributeLocations, own] of [
       [
         this._milkyWayCommand,
         MILKY_WAY_VS,
         MILKY_WAY_FS,
         this._milkyWayAttributes,
+        this._faceRead ? ['FACE_READ'] : [],
       ],
       [
         this._starCommand,
         STAR_VS,
         STAR_FS,
         { position: 0, sigma: 1, color: 2 },
+        [],
       ],
     ]) {
       if (!command) continue;
@@ -378,7 +424,7 @@ export class StarrySky {
         context,
         vertexShaderSource: vs,
         fragmentShaderSource: new Cesium.ShaderSource({
-          defines,
+          defines: [...defines, ...own],
           sources: [fs],
         }),
         attributeLocations,
@@ -443,6 +489,8 @@ export class StarrySky {
     }
     this._milkyWayCubeMap = this._milkyWayCubeMap?.destroy();
     this._cubeMap = this._cubeMap?.destroy();
+    closeFaces(this._faceImages);
+    this._faceImages = undefined;
     this._milkyWayCommand = undefined;
     this._starCommand = undefined;
     this._commands.length = 0;

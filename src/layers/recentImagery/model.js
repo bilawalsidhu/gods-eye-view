@@ -936,7 +936,16 @@ export function overviewCandidates(product, todayIso, days = CATALOG_DAYS) {
   if (!today) return [];
   const satellites =
     PRODUCTS[product]?.satellites ?? (product === 'VIIRS' ? ['N21'] : []);
-  const start = Date.parse(`${today}T00:00:00Z`);
+  let start = Date.parse(`${today}T00:00:00Z`);
+  const wms = PRODUCTS[product]?.wms;
+  if (wms?.time) {
+    // A day waits for its own instant and the server's delay.
+    const now =
+      todayIso instanceof Date ? todayIso.getTime() : Date.parse(todayIso);
+    const [hours, minutes] = wms.time.split(':').map(Number);
+    const wait = (hours * 60 + minutes + wms.latencyMinutes) * 60_000;
+    start = Math.floor((now - wait) / DAY_MS) * DAY_MS;
+  }
   const out = [];
   for (let i = 0; i < Math.max(0, Math.trunc(days)); i += 1) {
     const day = new Date(start - i * DAY_MS).toISOString().slice(0, 10);
@@ -1033,6 +1042,13 @@ export function pointBoxMatches(box, lon, lat) {
   return matches;
 }
 
+/** A granule's known footprint rings: one on each side of ±180° when it is split there. */
+const ringsOf = (granule) =>
+  (granule?.footprints?.length
+    ? granule.footprints
+    : [granule?.footprint]
+  ).filter((ring) => Array.isArray(ring) && ring.length >= 3);
+
 /**
  * The part of a day candidate whose known footprints contain the point.
  * @param {object} candidate
@@ -1041,9 +1057,7 @@ export function pointBoxMatches(box, lon, lat) {
  * @returns {?object}
  */
 export function candidateAtPoint(candidate, lon, lat) {
-  const granules = (candidate?.granules || []).filter((granule) => {
-    const ring = granule?.footprint;
-    if (!Array.isArray(ring) || ring.length < 3) return false;
+  const holds = (ring) => {
     const crossesDateline = ring.some(
       ([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180,
     );
@@ -1052,7 +1066,10 @@ export function candidateAtPoint(candidate, lon, lat) {
     const shift = (value) => (value < 0 ? value + 360 : value);
     const unwrapped = ring.map(([x, y]) => [shift(x), y]);
     return pointInPolygon(shift(lon), lat, unwrapped);
-  });
+  };
+  const granules = (candidate?.granules || []).filter((granule) =>
+    ringsOf(granule).some(holds),
+  );
   return granules.length
     ? buildCandidate(candidate.product, candidate.day, granules)
     : null;
@@ -1068,9 +1085,7 @@ export function candidateAtPoint(candidate, lon, lat) {
  */
 export function coverageFor(candidate, box) {
   const normalized = normalizeBox(box);
-  const footprints = (candidate?.granules || [])
-    .map((granule) => granule?.footprint)
-    .filter((ring) => Array.isArray(ring) && ring.length >= 3);
+  const footprints = (candidate?.granules || []).flatMap(ringsOf);
   if (!normalized || !footprints.length) return 'unknown';
   const { west, south, east, north } = normalized;
   const centre = boxCentre(normalized);
@@ -1518,15 +1533,22 @@ export function gibsTemplate(product, day, layer, level) {
   return `https://gibs-{s}.earthdata.nasa.gov/wmts/epsg3857/best/${layer || spec.gibsLayer}/default/${day}/GoogleMapsCompatible_Level${level ?? spec.maxLevel}/{z}/{y}/{x}.${spec.format}`;
 }
 
-/** A WMS 1.3.0 GetMap address for a day of a WMS product. */
+/**
+ * A WMS 1.3.0 GetMap address for a day of a WMS product: the bare date, or
+ * the product's instant of that day (`wms.time`).
+ */
 function wmsGetMap(spec, layer, { crs, bbox, width, height, day, format }) {
   const type = format ?? (spec.format === 'jpg' ? 'image/jpeg' : 'image/png');
   const joiner = spec.wms.url.includes('?') ? '&' : '?';
+  const time =
+    spec.wms.time && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      ? `${day}T${spec.wms.time}:00Z`
+      : day;
   return (
     `${spec.wms.url}${joiner}SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
     `&LAYERS=${encodeURIComponent(layer || spec.wms.layer)}&STYLES=` +
     `&CRS=${crs}&BBOX=${bbox}&WIDTH=${width}&HEIGHT=${height}` +
-    `&FORMAT=${encodeURIComponent(type)}&TRANSPARENT=true&TIME=${day}`
+    `&FORMAT=${encodeURIComponent(type)}&TRANSPARENT=true&TIME=${time}`
   );
 }
 

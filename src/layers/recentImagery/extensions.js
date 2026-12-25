@@ -37,6 +37,10 @@ import {
  *   keyless WMS server (https) as GetMap requests with `TIME` the day, for
  *   tiles, thumbnails and EXPORT; a thumbnail with no opaque pixel is a day
  *   with no data over the box. A `layer` recipe names another layer there.
+ *   `wms.time` (`HH:MM`, UTC; not on frames) asks for that instant of each
+ *   day instead of the bare date, for a server that snaps a time to its
+ *   nearest pass; a day is listed once that instant plus
+ *   `wms.latencyMinutes` (0-1440, needs `time`) has passed.
  * - `overview: true` with `cmrCollection: null`: a daily global mosaic; its
  *   days are listed one a UTC date, as Core's daily overview is, under the
  *   satellite ids in `satellites` (optional).
@@ -50,9 +54,18 @@ import {
  *   it a box's centre may be. Of the frames products whose disc holds the
  *   box, only the nearest is listed.
  *
- * A display preset is `{ id, label, kinds, products, notes, unavailable?,
- * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
- * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
+ * A display preset is `{ id, label, kinds, products, key?, notes?,
+ * unavailable?, unavailableHint?, default?, recipe }`, with a `key`, `notes`
+ * or both for "What am I seeing"; the key is shown when there is one.
+ * - `key: { rows: [{ swatch, sees, means }], caveat? }`: one to three rows,
+ *   each a colour (`'#rrggbb'`), its name ("Bright") and what it is ("Rough:
+ *   ships, buildings"), then one line on what could be misread. A preset
+ *   whose recipe has a `ramp` leaves out `swatch`: its colour bar shows the
+ *   colours.
+ * - `notes`: one text in place of the key.
+ *
+ * `unavailable` is the full reason a day cannot use it; `unavailableHint`, a
+ * few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
  * gibsLayer, maxLevel? }` (`gibsLayer` one layer, or `{ [product]: layer }`
  * naming one for each of its products; `maxLevel`, one level or
  * `{ [product]: level }`, for a layer published to another tile grid than
@@ -93,6 +106,35 @@ function isWms(wms) {
 const STEP_MINUTES = [5, 10, 15, 30, 60];
 const inRange = (value, low, high) =>
   Number.isFinite(value) && value >= low && value <= high;
+
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** The product's frozen WMS, or a failure naming what is wrong. */
+function checkWms(key, spec) {
+  const { wms } = spec;
+  if (!isWms(wms)) fail(`product ${key} wms needs an https url and a layer`);
+  const { time, latencyMinutes } = wms;
+  if (time === undefined && latencyMinutes !== undefined)
+    fail(`product ${key} wms latencyMinutes needs a time`);
+  if (time !== undefined) {
+    if (typeof time !== 'string' || !TIME_OF_DAY.test(time))
+      fail(`product ${key} wms time needs HH:MM in UTC`);
+    if (spec.frames !== undefined)
+      fail(`product ${key} wms time does not apply to frames`);
+    if (
+      latencyMinutes !== undefined &&
+      !(Number.isInteger(latencyMinutes) && inRange(latencyMinutes, 0, 1440))
+    )
+      fail(`product ${key} wms latencyMinutes needs 0-1440`);
+  }
+  return Object.freeze({
+    url: wms.url,
+    layer: wms.layer,
+    ...(time === undefined
+      ? {}
+      : { time, latencyMinutes: latencyMinutes ?? 0 }),
+  });
+}
 
 /** The checked, frozen `frames` and `footprint` of a product, or {}. */
 function checkFrames(key, spec) {
@@ -165,8 +207,7 @@ function checkProduct(key, spec, letters) {
     fail(`product ${key} needs gibsLayer or wms, not both`);
   if (spec.wms === undefined && !hasGibs)
     fail(`product ${key} needs gibsLayer or wms`);
-  if (spec.wms !== undefined && !isWms(spec.wms))
-    fail(`product ${key} wms needs an https url and a layer`);
+  const wms = spec.wms === undefined ? undefined : checkWms(key, spec);
   if (spec.cmrCollection !== null && typeof spec.cmrCollection !== 'string')
     fail(`product ${key} cmrCollection must be a string or null`);
   if (spec.satelliteOf !== undefined && typeof spec.satelliteOf !== 'function')
@@ -192,9 +233,7 @@ function checkProduct(key, spec, letters) {
     cloud: spec.cloud ?? true,
     overview: Boolean(spec.overview),
     cmrCollection: spec.cmrCollection ?? null,
-    ...(spec.wms
-      ? { wms: Object.freeze({ url: spec.wms.url, layer: spec.wms.layer }) }
-      : {}),
+    ...(wms ? { wms } : {}),
     ...(spec.satellites
       ? { satellites: Object.freeze([...spec.satellites]) }
       : {}),
@@ -215,6 +254,8 @@ function checkSatellite(id, satellite, codes) {
     fail(`satellite ${id} needs a family`);
   if (satellite.short != null && typeof satellite.short !== 'string')
     fail(`satellite ${id} short name must be text`);
+  if (satellite.mission != null && typeof satellite.mission !== 'string')
+    fail(`satellite ${id} mission must be text`);
   const code = satellite.code;
   if (
     !SATELLITE_CODE.test(code ?? '') ||
@@ -228,6 +269,7 @@ function checkSatellite(id, satellite, codes) {
     ...(satellite.short ? { short: satellite.short } : {}),
     norad: satellite.norad,
     family: satellite.family,
+    ...(satellite.mission ? { mission: satellite.mission } : {}),
     code,
   };
 }
@@ -308,6 +350,35 @@ function checkRecipe(display, products) {
   }
 }
 
+const COLOUR = /^#[0-9a-f]{6}$/i;
+
+/** The display's colour key, checked and frozen; undefined without one. */
+function checkKey({ id, key, recipe }) {
+  if (key == null) return undefined;
+  const where = `display ${id} key`;
+  const { rows, caveat } = key;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 3)
+    fail(`${where} needs 1-3 rows`);
+  if (caveat != null && !isText(caveat)) fail(`${where} caveat must be text`);
+  const checked = rows.map((row, index) => {
+    const at = `${where} row ${index + 1}`;
+    for (const field of ['sees', 'means'])
+      if (!isText(row?.[field])) fail(`${at} needs ${field}`);
+    const { swatch, sees, means } = row;
+    if (recipe?.ramp) {
+      if (swatch != null)
+        fail(`${at} swatch repeats the colour bar of the ramp`);
+      return Object.freeze({ sees, means });
+    }
+    if (!COLOUR.test(swatch ?? '')) fail(`${at} swatch must be '#rrggbb'`);
+    return Object.freeze({ swatch, sees, means });
+  });
+  return Object.freeze({
+    rows: Object.freeze(checked),
+    ...(caveat == null ? {} : { caveat }),
+  });
+}
+
 function checkDisplays(displays, kinds) {
   if (!Array.isArray(displays)) fail('displays must be an array');
   const ids = new Set();
@@ -318,12 +389,16 @@ function checkDisplays(displays, kinds) {
     if (ids.has(id)) fail(`display ${id} is listed twice`);
     ids.add(id);
     if (!isText(display.label)) fail(`display ${id} needs a label`);
-    if (!isText(display.notes)) fail(`display ${id} needs notes`);
+    if (display.notes == null && display.key == null)
+      fail(`display ${id} needs notes or a key`);
+    if (display.notes != null && !isText(display.notes))
+      fail(`display ${id} notes must be text`);
+    const key = checkKey(display);
     // The SHOW list's two-word hint, short reason, group heading and swatch.
     for (const field of ['hint', 'unavailableHint', 'group'])
       if (display[field] != null && !isText(display[field]))
         fail(`display ${id} ${field} must be text`);
-    if (display.swatch != null && !/^#[0-9a-f]{6}$/i.test(display.swatch))
+    if (display.swatch != null && !COLOUR.test(display.swatch))
       fail(`display ${id} swatch must be '#rrggbb'`);
     if (!Array.isArray(display.kinds) || !display.kinds.length)
       fail(`display ${id} needs kinds`);
@@ -342,6 +417,7 @@ function checkDisplays(displays, kinds) {
     checkRecipe(display, display.products);
     return Object.freeze({
       ...display,
+      ...(key && { key }),
       kinds: Object.freeze([...display.kinds]),
       products: Object.freeze([...display.products]),
       default: Boolean(display.default),
@@ -356,7 +432,7 @@ function checkDisplays(displays, kinds) {
  * Error when called a second time.
  * @param {{
  *   products?: Record<string, object>,
- *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, code: string}>,
+ *   satellites?: Record<string, {name: string, short?: string, norad: number, family: string, mission?: string, code: string}>,
  *   displays?: Array<object>,
  *   kindLabels?: Record<string, string>,
  * }} [extensions]

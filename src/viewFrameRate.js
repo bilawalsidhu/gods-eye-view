@@ -67,19 +67,26 @@ export function createViewFrameRate({
     });
   }
 
+  function applyAndSave(next) {
+    fps = next;
+    apply(fps);
+    try {
+      storage?.setItem(STORAGE_KEY, String(fps));
+    } catch {
+      // Private mode: the choice lasts the visit.
+    }
+    publish();
+  }
+
   const token = store.connect({
     /** The slider's stop: a rate, or UNLIMITED_STOP. */
     setFrameRate(stop) {
       const next = frameRateOf(stop);
       if (next === null || next === fps) return;
-      fps = next;
-      apply(fps);
-      try {
-        storage?.setItem(STORAGE_KEY, String(fps));
-      } catch {
-        // Private mode: the choice lasts the visit.
-      }
-      publish();
+      applyAndSave(next);
+    },
+    resetFrameRate() {
+      applyAndSave(DEFAULT_FRAME_RATE);
     },
   });
 

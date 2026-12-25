@@ -110,10 +110,24 @@ export function createThumbnailLoader({
     let emptyBoxes = null;
     let cancelled = false;
     try {
-      const response = await requestThumbnail(entry.candidate, entry.box, {
-        size,
-        signal: controller.signal,
-      });
+      const ask = (candidate) =>
+        requestThumbnail(candidate, entry.box, {
+          size,
+          signal: controller.signal,
+        });
+      let response = await ask(entry.candidate);
+      // An hour of frames whose first picture is missing may have the rest:
+      // its last one decides whether the hour is empty.
+      if (
+        entry.candidate.lastMinute > 0 &&
+        !controller.signal.aborted &&
+        response?.ok &&
+        dataPresent(response) === 'false'
+      )
+        response = await ask({
+          ...entry.candidate,
+          probeMinute: entry.candidate.lastMinute,
+        });
       // Each half's explicit answer counts even when the shown response fails.
       availableBoxes = response?.presentBoxes ?? null;
       emptyBoxes = response?.emptyBoxes ?? null;

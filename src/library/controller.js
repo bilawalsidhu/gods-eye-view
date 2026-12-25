@@ -20,6 +20,7 @@ import {
 import { createLibrarySource } from './source.js';
 import {
   createLibraryDatasetLayer,
+  createLibraryGridLayer,
   createLibraryTileLayer,
   createLibraryViewLayer,
 } from './layers.js';
@@ -141,6 +142,15 @@ export function createDataLibrary({
         console.warn(`[Library] ${entry.id} remove failed:`, error),
       );
     };
+    if (entry.kind === 'dataset' && entry.source.format === 'grid')
+      return createLibraryGridLayer(entry, {
+        source,
+        getTileset,
+        mapStackController,
+        requestRender,
+        onZoom,
+        onRemove,
+      });
     if (entry.kind === 'dataset' && entry.source.view)
       return createLibraryViewLayer(entry, {
         source,
@@ -545,7 +555,7 @@ export function createDataLibrary({
   /**
    * The library at a glance, for the Browse dialog's stats strip.
    * `features` sums the features currently loaded by dataset layers that are
-   * on; tiles are drapes and have no count.
+   * on; tiles and grids are drapes, and a grid's cells are not features.
    * @returns {{ entries: number, kinds: { dataset: number, tiles: number, pack: number }, themes: string[], available: number, unavailable: number, added: number, on: number, features: number, featureLayers: number }}
    */
   function summary() {
@@ -555,7 +565,12 @@ export function createDataLibrary({
     let featureLayers = 0;
     for (const row of rows) {
       kinds[row.entry.kind] += 1;
-      if (!row.on || row.entry.kind !== 'dataset') continue;
+      if (
+        !row.on ||
+        row.entry.kind !== 'dataset' ||
+        row.entry.source.format === 'grid'
+      )
+        continue;
       const count = dataManager.layers
         .get(libraryLayerId(row.entry.id))
         ?.module?.getStats?.()?.count;

@@ -6,15 +6,20 @@
 // place: such a line is left to the rest of the omnibar.
 //
 // Enter runs the row (src/ui/omnibarEnter.js) when the line asks outright:
-// it starts with "run", or names the workflow in more than one word with a
-// place or "here" ("live cameras in Austin"). A one-word name ("cameras in
+// it starts with "run", or names the workflow in more than one word (or by its
+// title, which Japanese and Chinese write without spaces) with a place or
+// "here" ("live cameras in Austin"). A one-word name ("cameras in
 // Austin") is a layer's word too: the row is offered after the others, and
 // only with a place or "here".
 import { t, translateKnown } from '../i18n/index.js';
+import { DRAWN_WORDS } from '../workflows/placeScope.js';
 
 const LEAD =
   /^(?:please\s+)?(?:(run|find|show(?:\s+me)?|list|check|get|start)\s+)?(?:the\s+)?/;
 const PLACE = /^\s+(?:at|in|near|over|around|above|from)\s+(.+)$/;
+// "on" leads only the person's own shape ("on the selected area"): "on the
+// map" or "on Monday" is no place.
+const ON = /^\s+on\s+(.+)$/;
 const HERE =
   /^\s*(?:(?:right\s+|around\s+|near\s+)?(?:here|me|my (?:location|position))|nearby|this (?:spot|place|area))$/;
 const VIEW = /^\s*(?:(?:in|on) (?:(?:this|the) )?view|(?:this|the) view)$/;
@@ -27,14 +32,34 @@ const tidy = (text) =>
     .replace(/\s+/g, ' ')
     .replace(/[?.!]+$/, '');
 
+// A second step after the place ("in Austin, then show flights"): more than
+// one workflow's worth, so the line goes to the rest of the omnibar whole.
+const NEXT_STEP = /(?:[,;]\s*|\s)(?:and\s+)?then\s/;
+// Japanese and Chinese write several words without spaces.
+const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff]/;
+const LAST_PLEASE = /[,\s]\s*please$/i;
+
+/**
+ * What a line may call a workflow, longest first: `several` when the name
+ * says more than a layer's one word does, `here` when it says where to run
+ * ("Live cameras here", in the page language too).
+ */
 function namesOf(def) {
-  const names = new Set(
-    [def.title, translateKnown(def.title), ...(def.phrases ?? [])].map((n) =>
-      tidy(n).toLowerCase(),
-    ),
-  );
+  const title = tidy(def.title).toLowerCase();
+  const own = tidy(translateKnown(def.title)).toLowerCase();
+  const names = new Set([
+    title,
+    own,
+    ...(def.phrases ?? []).map((n) => tidy(n).toLowerCase()),
+  ]);
   names.delete('');
-  return [...names].sort((a, b) => b.length - a.length);
+  return [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => ({
+      name,
+      several: name.includes(' ') || (name === own && UNSPACED.test(name)),
+      here: /\bhere$/.test(name) || (name === own && /\bhere$/.test(title)),
+    }));
 }
 
 /**
@@ -43,27 +68,36 @@ function namesOf(def) {
  * @param {Array<object>} workflows Registered definitions.
  * @returns {?{def: object, phrase: string, place: ?string, where: string, asked: boolean}}
  *   `place`: the place as typed, or null for `where`: `here` (the selected
- *   item, the newest drawn shape or the view, the first the workflow takes)
- *   or `view` (asked for in so many words).
+ *   item, the newest drawn shape or the view, the first the workflow takes),
+ *   `view` (asked for in so many words) or `drawn` (the drawn shape whose
+ *   card is open, else the newest).
  */
 export function workflowAsk(line, workflows = []) {
-  const text = tidy(line);
+  const text = tidy(line).replace(LAST_PLEASE, '');
   const low = text.toLowerCase();
   const lead = LEAD.exec(low);
   const verb = lead[1] ?? null;
   const rest = low.slice(lead[0].length);
   for (const def of workflows)
-    for (const name of namesOf(def)) {
+    for (const { name, several, here: saysHere } of namesOf(def)) {
       if (rest !== name && !rest.startsWith(`${name} `)) continue;
       const tail = rest.slice(name.length);
-      const placed = PLACE.exec(tail);
+      const on = ON.exec(tail);
+      const placed =
+        PLACE.exec(tail) ?? (on && DRAWN_WORDS.test(on[1].trim()) ? on : null);
       // "in this view": the view, whatever is selected or drawn.
       const view = VIEW.test(tail) || Boolean(placed && VIEW.test(placed[1]));
+      // "from the drawn area", "in this shape": the person's own shape.
+      const drawn = Boolean(placed && DRAWN_WORDS.test(placed[1].trim()));
       // "at this spot", "near here": here, said in so many words.
       const here =
-        view || HERE.test(tail) || Boolean(placed && HERE.test(placed[1]));
+        view ||
+        drawn ||
+        HERE.test(tail) ||
+        Boolean(placed && HERE.test(placed[1]));
       if (tail && !here && !placed) continue;
       if (placed && !here && TIME.test(placed[1].trim())) continue;
+      if (placed && NEXT_STEP.test(placed[1])) continue;
       // The place as typed, in its own case where lowercasing kept the length.
       const place =
         placed && !here
@@ -72,15 +106,15 @@ export function workflowAsk(line, workflows = []) {
               : placed[1]
             ).trim()
           : null;
-      const saysWhere = Boolean(place) || here || /\bhere$/.test(name);
+      const saysWhere = Boolean(place) || here || saysHere;
       // A layer's word alone ("show cctv") asks for no workflow.
-      if (!name.includes(' ') && !saysWhere && verb !== 'run') continue;
+      if (!several && !saysWhere && verb !== 'run') continue;
       return {
         def,
         phrase: name,
         place,
-        where: view ? 'view' : 'here',
-        asked: verb === 'run' || (name.includes(' ') && saysWhere),
+        where: view ? 'view' : drawn ? 'drawn' : 'here',
+        asked: verb === 'run' || (several && saysWhere),
       };
     }
   return null;
@@ -98,17 +132,24 @@ export function workflowRow({ def, phrase, place, where = 'here', asked }) {
     where,
     asked,
     label: t('Run {workflow}', { workflow: translateKnown(def.title) }),
-    hint: place ?? (where === 'view' ? t('This view') : t('Here')),
+    hint:
+      place ??
+      (where === 'view'
+        ? t('This view')
+        : where === 'drawn'
+          ? t('Drawn area')
+          : t('Here')),
   };
 }
 
 /**
  * Why a workflow row could not start, in the page language: `no_place`
- * (with `place` as typed), `nowhere`, `busy` or `not_started` (with the
- * workflow's `name`, translated).
+ * (with `place` as typed), `no_drawn` (nothing drawn), `nowhere`, `busy`
+ * or `not_started` (with the workflow's `name`, translated).
  */
 export function workflowRefusal(reason, { name = '', place = '' } = {}) {
   if (reason === 'no_place') return t('No place found for {place}.', { place });
+  if (reason === 'no_drawn') return t('Draw or select a shape first.');
   if (reason === 'busy') return t('{name} is already running.', { name });
   if (reason === 'not_started') return t('{name} could not start.', { name });
   return t(

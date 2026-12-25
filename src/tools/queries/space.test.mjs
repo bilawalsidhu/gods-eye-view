@@ -386,6 +386,17 @@ test('a satellite already overhead is not the first to rise among several', asyn
   assert.equal(alone.data.pass.rise, lone.peak, 'asked alone: overhead now');
   const among = await passOf(during, { satellite: 'Sentinel-2' });
   assert.ok(Date.parse(among.data.pass.rise) > Date.parse(lone.set));
+  // A high pass under way, and none so high in the hour after it.
+  const soon = await passOf(
+    {
+      satellites: grouped(),
+      clock: { now: () => Date.parse('2024-01-01T17:50:24Z') },
+    },
+    { satellite: 'Sentinel-2', hours: 1, min_elevation_deg: 40 },
+  );
+  assert.equal(soon.data.pass, null, 'none is still to rise');
+  assert.equal(soon.data.passes.length, 1);
+  assert.match(soon.summary, /is over .+ now; no other pass starts in the/);
 });
 
 test('a pass that never comes is a normal answer, and catalog failures are unavailable', async () => {
@@ -409,7 +420,8 @@ test('a pass that never comes is a normal answer, and catalog failures are unava
   });
   await assert.rejects(
     down.call('next_satellite_pass', { location: { lat: 0, lon: 0 } }),
-    (error) => error.code === 'unavailable' && /HTTP 503/.test(error.message),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
   );
 });
 
@@ -645,7 +657,7 @@ test('satellite passes gives every satellite when asked, past the 200 rows a lis
   assert.equal(chat.data.upcoming.rows.length, 60, 'a chat answer keeps 60');
 });
 
-test('a satellite passes row gives its sensor’s field, as Next pass of a satellite does', async () => {
+test('a satellite passes row gives its sensor’s field, as Satellite overhead pass does', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
   const { data } = await passesOf(services, {});
   // Sentinel-2 and Landsat image straight down, a swath either side.
@@ -947,7 +959,7 @@ test('a classified satellite from the amateur observers is found by name and in 
       location: { lat: 0, lon: 0 },
       category: 'classified',
     }),
-    /classified satellite catalog is unavailable/,
+    /satellite list \(classified\) could not be read/,
   );
 });
 
@@ -1131,6 +1143,47 @@ test('visible only keeps the passes to see', async () => {
   const seen = await passOf(services, { hours: 72, visible_only: true });
   assert.ok(seen.data.passes.length <= all.data.passes.length);
   for (const pass of seen.data.passes) assert.equal(pass.visible, true);
+  for (const pass of all.data.passes)
+    assert.equal(typeof pass.ever_dark, 'boolean');
+  assert.ok(seen.data.passes.length > 0, 'a pass to see in 72 hours');
+  for (const pass of seen.data.passes) {
+    const [rise, from, to, set] = [
+      pass.rise,
+      pass.visible_from,
+      pass.visible_to,
+      pass.set,
+    ].map(Date.parse);
+    assert.ok(rise <= from && from <= to && to <= set, JSON.stringify(pass));
+    assert.match(pass.visible_from_direction, /^[NESW]{1,3}$/);
+    assert.match(pass.visible_to_direction, /^[NESW]{1,3}$/);
+    assert.ok(Number.isFinite(pass.visible_max_elevation_deg));
+    assert.equal(pass.ever_dark, true);
+  }
+  const hidden = all.data.passes.find((pass) => !pass.visible);
+  if (hidden) assert.equal(hidden.visible_from, null);
+});
+
+test('a pass that is seen, lost in Earth’s shadow, then seen again says so (GPS over London, 15 Dec 2026)', async () => {
+  // Built from the public elements of 13 Dec 2026.
+  const gps = `GPS BIIR-11 (PRN 19)
+1 28190U 04009A   26347.25698068 -.00000026  00000-0  00000-0 0  9998
+2 28190  54.6908 268.4352 0119401 178.3947  93.5974  2.00570235166531
+`;
+  const { data, summary } = await composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: satellites(gps),
+      clock: { now: () => Date.UTC(2026, 11, 15, 20) },
+    },
+  }).call('next_satellite_pass', {
+    location: { lat: 51.5, lon: -0.13 },
+    satellite: '28190',
+  });
+  assert.equal(data.pass.visible, true);
+  assert.equal(data.pass.visible_again_later, true);
+  assert.ok(Date.parse(data.pass.visible_to) < Date.parse(data.pass.set));
+  assert.match(summary, /visible to the naked eye from .+, and again later/);
+  assert.doesNotMatch(summary, /throughout|only from/);
 });
 
 test('the pass list gives the page a turn between satellites that have no pass, as the soonest search does', async (t) => {

@@ -97,7 +97,12 @@ test('clearing a stale installation highlight does not clear or reclaim another 
   } finally { run.restore(); }
 });
 
-test('switching sites keeps the new selection through refresh and disable clears it', async () => {
+test('switching sites keeps the new selection through refresh and disable clears it', async (t) => {
+  // The sites' floor is read: their dots stand on it (none waits off the map).
+  setMeshFloorPreferred(true);
+  _clearMeshFloorCellsForTest();
+  reportMeshFloorCell(30.2, -97.7, 182.25);
+  t.after(() => _clearMeshFloorCellsForTest());
   const run = await runInstallationLoad({ elements: [42, 43].map(id => ({ type: 'node', id,
     lat: 30.2, lon: -97.7, tags: { military: 'base', name: `Site ${id}` } })) });
   try {

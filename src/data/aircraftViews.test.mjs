@@ -140,8 +140,16 @@ test('the sheet is registered with its image resolved as the layer resolves its 
     sheet.image,
     'https://cdn.example/app/sprites/aircraft-views.webp',
   );
+  assert.equal(
+    sheet.halfImage,
+    'https://cdn.example/app/sprites/aircraft-views-half.webp',
+  );
   assert.deepEqual(
-    { ...sheet, image: AIRCRAFT_VIEWS.sheet.image },
+    {
+      ...sheet,
+      image: AIRCRAFT_VIEWS.sheet.image,
+      halfImage: AIRCRAFT_VIEWS.sheet.halfImage,
+    },
     { ...AIRCRAFT_VIEWS.sheet },
     'the layout as it is',
   );
