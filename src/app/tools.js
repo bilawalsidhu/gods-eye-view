@@ -346,7 +346,7 @@ export function createApplicationTools({
     disconnectGroundPick();
     groundPick.destroy();
   });
-  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // TOOLS ▸ Map tools ▸ Directions: a run in Context ▸ Runs drives the
   // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
   const directionsWorkflow = installDirectionsWorkflow({
     workflows,
