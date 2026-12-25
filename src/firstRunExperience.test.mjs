@@ -1012,6 +1012,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // find_imagery adds beforeDate (before and after side by side), then kind
   // and show (an imagery kind, a display preset).
   // run_workflow's where names drawn ("my area").
+  // resolve_area adds reach, the area within a flight time.
   // run_workflow adds satellite, for a workflow whose Setup takes one, then
   // params, for any other input a workflow takes.
   // analyst_query's drawn scope names "my area" and the selected one.
@@ -1023,7 +1024,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'a6fd93645683a6b9495d0db4e04055af7f2332b07a8debfec7f922103c63870e',
+    '3499da0b4426c698aa5498c8997e9182c448094a10c53703d076b1e54b69b6f2',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
