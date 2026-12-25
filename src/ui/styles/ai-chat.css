@@ -1743,6 +1743,82 @@
   #command-dock #gev-voice-control .gev-panel-layout [data-layout-undock] {
     display: none;
   }
+  /* The sheet itself never scrolls: the conversation, then an open attach
+     menu, give up their height, so the text box and Send stay in it. */
+  #gev-chat-messages,
+  #gev-chat-attach-menu {
+    min-height: 0;
+  }
+  #gev-chat-messages {
+    flex-shrink: 999;
+  }
+  #gev-chat-attach-menu {
+    overflow-y: auto;
+  }
+  :is(.gev-chat-header, #gev-chat-status, #gev-chat-form) {
+    flex-shrink: 0;
+  }
+  /* Recent and quick commands share one row to swipe along, so the answers
+     keep the height. */
+  #gev-chat-suggestions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.75rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  #gev-chat-suggestions > div {
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-top: 0;
+  }
+  #gev-chat-suggestions small {
+    width: auto;
+  }
+  #gev-chat-suggestions button {
+    max-width: 14rem;
+  }
+}
+/* A phone held sideways, or with its keyboard up: the rows round the
+   conversation take the least they can, and the suggestions go. */
+@media (max-width: 1023px) and (max-height: 520px) {
+  #gev-chat-panel .gev-chat-header {
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+  }
+  #gev-chat-panel .gev-chat-header p,
+  #gev-chat-suggestions,
+  #gev-chat-empty > svg {
+    display: none;
+  }
+  #gev-chat-messages {
+    padding-block: 0.5rem;
+  }
+  #gev-chat-empty {
+    padding-block: 0;
+  }
+  #gev-chat-status {
+    padding-block: 0.1rem;
+  }
+  #gev-chat-form {
+    margin: 0.2rem 0.6rem 0.5rem;
+    padding: 0.2rem 0.6rem;
+  }
+  #gev-chat-input {
+    max-height: 3.6rem;
+  }
+}
+/* The open sheet reaches up to the corner's language and Stories buttons, which
+   are drawn above it: they step aside rather than sit on its Close or answers.
+   A sheet from the tab bar takes the open chat's place, and they are back. */
+body.mobile-shell:not([data-mobile-sheet]):is(
+    .chat-panel-open *,
+    #gev-chat-panel:not([hidden], [data-minimized='true'])
+  )
+  :is(#corner-actions, #gev-stories .gs-entry) {
+  visibility: hidden;
 }
 html[dir='rtl'] .gev-panel-layout [data-layout-undock] svg {
   transform: scaleX(-1);
