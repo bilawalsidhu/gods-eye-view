@@ -1512,7 +1512,6 @@
   "Choose data-pack files": "اختر ملفات حزمة البيانات",
   "Choose files": "اختيار ملفات",
   "Choose Internet stations to play this pin.": "اختر «محطات الإنترنت» لتشغيل هذه المحطة المثبّتة.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · موالف محلي واحد مشترك بين FM وطبقة «ADS-B المحلي».",
   "CINEMATIC": "سينمائي",
   "Cities": "المدن",
   "CITIES": "المدن",
@@ -6277,5 +6276,16 @@
   "Choose map files or pictures": "اختر ملفات خرائط أو صورًا",
   "Only PNG, JPEG and WebP pictures can be added.": "لا يمكن إضافة سوى صور PNG وJPEG وWebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "هذه الصورة كبيرة جدًا: الحد الأقصى 16 ميغابكسل و8192 بكسل لكل جانب.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر.",
+  "Local ATC paused: internet stations chosen": "تم إيقاف صوت المراقبة الجوية المحلية مؤقتًا بعد اختيار محطات الإنترنت",
+  "Receiving ATC on {channel}": "جارٍ استقبال مراقبة الحركة الجوية على القناة {channel}",
+  "Local ATC stopped: internet radio started": "توقف ATC المحلي بعد بدء بث راديو الإنترنت",
+  "Enter a valid ATC channel, such as 118.005.": "أدخل قناة ATC صالحة مثل 118.005.",
+  "receiver is in ATC mode": "المستقبل في وضع ATC",
+  "ATC channel": "قناة ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · موالف محلي واحد لـ FM أو ATC أو ADS-B.",
+  "Tower": "البرج",
+  "Approach": "الاقتراب",
+  "ATC channels": "قنوات المراقبة الجوية",
+  "Nearby airport": "مطار قريب"
 }

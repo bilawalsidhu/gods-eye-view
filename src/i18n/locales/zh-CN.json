@@ -1082,7 +1082,6 @@
   "Choose data-pack files": "选择数据包文件",
   "Choose files": "选择文件",
   "Choose Internet stations to play this pin.": "请将电台来源切换为“网络电台”，以播放这个已固定的电台。",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一个本地调谐器由 FM 与本地 ADS-B 图层共享。",
   "CINEMATIC": "电影感",
   "Cities": "城市",
   "CITIES": "城市",
@@ -5347,5 +5346,16 @@
   "Choose map files or pictures": "选择地图文件或图片",
   "Only PNG, JPEG and WebP pictures can be added.": "只能添加 PNG、JPEG 和 WebP 图片。",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "图片过大：最多 1600 万像素，每边不超过 8,192 像素。",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次运行超过 {minutes} 分钟，已停止。请重试，或在更小的区域上运行。"
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次运行超过 {minutes} 分钟，已停止。请重试，或在更小的区域上运行。",
+  "Local ATC paused: internet stations chosen": "已选择网络电台，本地空管音频已暂停",
+  "Receiving ATC on {channel}": "正在接收 {channel} 信道的空中交通管制通信",
+  "Local ATC stopped: internet radio started": "互联网广播已开始播放，本地 ATC 接收已停止",
+  "Enter a valid ATC channel, such as 118.005.": "请输入有效的 ATC 信道，如 118.005。",
+  "receiver is in ATC mode": "接收器处于 ATC 模式",
+  "ATC channel": "ATC 信道",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 一个本地接收器可接收 FM、ATC 或 ADS-B。",
+  "Tower": "塔台",
+  "Approach": "进近管制",
+  "ATC channels": "空中交通管制信道",
+  "Nearby airport": "附近机场"
 }

@@ -54,6 +54,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import { useRadioStore } from '../../stores/radio.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { rideFaceFor } from '../../rideFace.js';
@@ -71,6 +72,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+const radio = useRadioStore();
 const display = useDisplayStore();
 
 function closeCard() {
@@ -874,6 +876,9 @@ watch(
               </UiButton>
               <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
             </div>
+            <UiButton v-if="card.kind === 'aircraft' && radio.sdr?.webUsbSupported" class="entity-card__action" :disabled="radio.sdr.connectDisabled" @click="radio.act('openManualAtc')">
+              {{ t('ATC channels') }}
+            </UiButton>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}

@@ -71,6 +71,7 @@ function fakeDevice(events = [], name = 'device') {
 
 test('FM resumes audio before opening WebUSB and reports the running context', async (t) => {
   const events = [];
+  const playback = [];
   class FakeAudioContext {
     constructor() {
       events.push('audio:create');
@@ -96,7 +97,7 @@ test('FM resumes audio before opening WebUSB and reports the running context', a
   }
   class FakeAudioWorkletNode {
     constructor() {
-      this.port = { postMessage() {} };
+      this.port = { postMessage: (message) => playback.push(message) };
     }
 
     connect() {}
@@ -128,6 +129,29 @@ test('FM resumes audio before opening WebUSB and reports the running context', a
   assert.ok(events.includes('rtl-agc:false'));
   assert.ok(events.includes('device:gain:null'), 'FM defaults to tuner AGC');
   assert.equal(controller.getState().gain, 'auto');
+
+  const fmTune = controller._fmTune;
+  assert.equal(await controller.tuneAtcChannel('118.010'), true);
+  assert.equal(controller.getState().mode, 'atc');
+  assert.equal(controller.getState().atcChannel, '118.010');
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
+  assert.ok(events.includes('device:tune:118008333'));
+  assert.equal(await controller.tuneAtcChannel('118.020'), false);
+  assert.equal(controller.getState().atcChannel, '118.010');
+
+  const samples = new Float32Array(8);
+  const deliver = (type, tune) =>
+    controller._handleWorkerMessage({ type, tune, samples });
+  deliver('fm', fmTune);
+  deliver('atc', controller._fmTune);
+  assert.equal(playback.filter(({ type }) => type === 'samples').length, 1);
+
+  assert.equal(await controller.setMode('adsb'), true);
+  assert.equal(controller.getState().frequencyHz, 1_090_000_000);
+  assert.equal(await controller.setMode('fm'), true);
+  assert.equal(controller.getState().frequencyHz, 98_500_000);
+  assert.equal(await controller.setMode('atc'), true);
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
 });
 
 test('holding FM silences it and keeps the receiver connected and tuned; resuming plays it again', async (t) => {
@@ -180,7 +204,7 @@ test('holding FM silences it and keeps the receiver connected and tuned; resumin
   const pending = controller.tuneFm(100_700_000);
   await tuning.promise;
   assert.equal(
-    controller.holdFm({
+    controller.holdAudio({
       message: 'Local FM stopped: internet stations chosen',
     }),
     true,
@@ -199,21 +223,48 @@ test('holding FM silences it and keeps the receiver connected and tuned; resumin
   assert.equal(state.message, 'Local FM stopped: internet stations chosen');
   assert.equal(sessions().at(-1).enabled, false, 'the player takes no audio');
   assert.ok(!events.includes('device:close'));
-  assert.equal(controller.holdFm(), false, 'held once');
+  assert.equal(controller.holdAudio(), false, 'held once');
 
-  assert.equal(controller.resumeFm(), true);
+  assert.equal(controller.resumeAudio(), true);
   state = controller.getState();
   assert.equal(state.status, 'streaming');
   assert.equal(state.connected, true);
   assert.equal(sessions().at(-1).enabled, true, 'audio plays again');
   assert.ok(sessions().length > before);
-  assert.equal(controller.resumeFm(), false, 'nothing to resume');
+  assert.equal(controller.resumeAudio(), false, 'nothing to resume');
 
   // A tune while held plays again too.
-  controller.holdFm();
+  controller.holdAudio();
   assert.equal(await controller.tuneFm(101_100_000, { quiet: true }), true);
   assert.equal(controller.getState().status, 'streaming');
   assert.equal(sessions().at(-1).enabled, true);
+
+  assert.equal(await controller.tuneAtcChannel('118.010'), true);
+  const atcSession = sessions().at(-1).sessionId;
+  const usbEvents = events.slice();
+  assert.equal(controller.holdAudio(), true);
+  assert.equal(controller.getState().status, 'held');
+  assert.equal(sessions().at(-1).enabled, false);
+  const deliverAtc = () =>
+    controller._handleWorkerMessage({
+      type: 'atc',
+      tune: controller._fmTune,
+      samples: Float32Array.of(0.3),
+    });
+  const sentAudio = () => posted.filter(({ type }) => type === 'samples');
+  const beforeHold = sentAudio().length;
+  deliverAtc();
+  assert.equal(sentAudio().length, beforeHold, 'held ATC sends no PCM');
+
+  assert.equal(controller.resumeAudio(), true);
+  assert.equal(controller.getState().status, 'streaming');
+  assert.equal(controller.getState().atcChannel, '118.010');
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
+  assert.equal(controller.getState().message, 'Receiving ATC on 118.010');
+  assert.deepEqual(events, usbEvents, 'hold and resume send no tuning writes');
+  deliverAtc();
+  assert.equal(sentAudio().length, beforeHold + 1);
+  assert.ok(sentAudio().at(-1).sessionId > atcSession);
 });
 
 test('ADS-B opens at manual 28.0 dB and gain changes apply live without reconnecting', async (t) => {
@@ -1129,6 +1180,49 @@ function hackrfFailureSession(
     closes: () => closes,
   };
 }
+
+test('HackRF offsets ATC tuning and keeps showing the selected carrier', async (t) => {
+  const frequencies = [];
+  const configurations = [];
+  const { controller } = hackrfFailureSession(
+    t,
+    {},
+    {
+      onTransfer(direction, setup, data) {
+        if (direction === 'out' && setup.request === 16)
+          frequencies.push(
+            data.getUint32(0, true) * 1_000_000 + data.getUint32(4, true),
+          );
+      },
+    },
+  );
+  const postMessage = FakeWorker.prototype.postMessage;
+  t.mock.method(FakeWorker.prototype, 'postMessage', function (message) {
+    postMessage.call(this, message);
+    if (message.type === 'configure') configurations.push(message);
+  });
+
+  assert.equal(await controller.connect('atc'), true);
+  assert.equal(await controller.tuneAtcChannel('118.010'), true);
+  assert.equal(controller.getState().atcChannel, '118.010');
+  assert.equal(controller.getState().frequencyHz, 118_008_333);
+  assert.deepEqual(frequencies, [117_872_000, 117_880_333]);
+  assert.deepEqual(
+    configurations.map(({ mode, frequencyOffsetHz, channelSpacingKhz }) => [
+      mode,
+      frequencyOffsetHz,
+      channelSpacingKhz,
+    ]),
+    [
+      ['atc', 128_000, 25],
+      ['atc', 128_000, 8.33],
+    ],
+  );
+
+  assert.equal(await controller.setMode('fm'), true);
+  assert.equal(frequencies.at(-1), 98_500_000);
+  assert.equal(configurations.at(-1).frequencyOffsetHz, undefined);
+});
 
 test('HackRF FM retune writes only frequency and drains stale IQ before resetting the worker', async (t) => {
   const { controller, device } = hackrfFailureSession(t);

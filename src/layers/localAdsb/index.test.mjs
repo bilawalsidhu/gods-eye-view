@@ -708,6 +708,59 @@ test('the markers move on update frames only, while the map draws every frame', 
   assert.ok(latitudeOf(draw, 'local-adsb:abc123') > before, 'an update frame');
 });
 
+test('adsbdb type, operator and route reach the card for the selected aircraft only', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const queries = [];
+  const { layer, calls } = await enabledLayer(receiver, clock, null, {
+    services: {
+      enrichment: {
+        async getEnrichment(query) {
+          queries.push(`${query.kind}:${query.id}`);
+          if (query.kind === 'type')
+            return { found: true, typeCode: 'B407', typeName: 'Bell 407' };
+          return {
+            found: true,
+            airline: 'Air Evac',
+            origin: { code: 'AUS', lat: 0.1, lon: 0 },
+            destination: { code: 'SAT', lat: -0.1, lon: 0 },
+          };
+        },
+      },
+    },
+  });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record({ icao: 'a0b702', callsign: 'EVC145', category: 'A7' }),
+      record({ icao: 'def456', callsign: 'OTHER1' }),
+    ],
+  });
+  await layer.update();
+  assert.deepEqual(queries, [], 'no request per contact');
+  assert.equal(layer.pickById('a0b702', { center: false }), true);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual([...queries].sort(), ['route:EVC145', 'type:a0b702']);
+  const entity = calls.carriers.get('local-adsb:a0b702');
+  assert.deepEqual(readEntityRecord(entity)?.labelModel.details.slice(0, 4), [
+    'ICAO A0B702 · EVC145',
+    'Helicopter · A7',
+    'Air Evac · Bell 407',
+    'AUS → SAT',
+  ]);
+  assert.equal(
+    readEntityRecord(entity)?.labelModel.details.at(-1),
+    'Heard by your receiver · 1090 MHz · browser SDR',
+  );
+  const [selected, other] = layer.getAnalystRecords();
+  assert.equal(selected.routeOrigin, 'AUS');
+  assert.equal(selected.routeDestination, 'SAT');
+  assert.equal(other.routeOrigin, undefined);
+  layer.pickById('a0b702', { center: false });
+  await layer.update();
+  assert.equal(queries.length, 2, 'each key is asked for once');
+});
+
 test('the DISPLAY 3D toggle gives local aircraft their fleet models in their mesh colours', async (t) => {
   const receiver = fakeReceiver({ mode: 'adsb', connected: true });
   const clock = { now: 100_000 };

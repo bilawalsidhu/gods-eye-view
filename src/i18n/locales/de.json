@@ -1168,7 +1168,6 @@
   "Choose data-pack files": "Datenpaket-Dateien wählen",
   "Choose files": "Dateien wählen",
   "Choose Internet stations to play this pin.": "„Internetsender“ wählen, um diesen angehefteten Sender abzuspielen.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · ein lokaler Tuner, den UKW und die Ebene „Lokales ADS-B“ gemeinsam nutzen.",
   "CINEMATIC": "FILMISCH",
   "Cities": "Städte",
   "CITIES": "STÄDTE",
@@ -5533,5 +5532,16 @@
   "Choose map files or pictures": "Kartendateien oder Bilder wählen",
   "Only PNG, JPEG and WebP pictures can be added.": "Nur PNG-, JPEG- und WebP-Bilder können hinzugefügt werden.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Dieses Bild ist zu groß: höchstens 16 Megapixel und 8.192 Pixel pro Seite.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Dieser Lauf dauerte länger als {minutes} Minuten und wurde gestoppt. Versuche es erneut oder starte ihn für ein kleineres Gebiet."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Dieser Lauf dauerte länger als {minutes} Minuten und wurde gestoppt. Versuche es erneut oder starte ihn für ein kleineres Gebiet.",
+  "Local ATC paused: internet stations chosen": "Lokaler Flugfunk pausiert: Internetsender ausgewählt",
+  "Receiving ATC on {channel}": "Flugfunk auf Kanal {channel} wird empfangen",
+  "Local ATC stopped: internet radio started": "Lokaler ATC-Empfang beendet: Internetradio gestartet",
+  "Enter a valid ATC channel, such as 118.005.": "Gib einen gültigen ATC-Kanal ein, zum Beispiel 118.005.",
+  "receiver is in ATC mode": "Empfänger im ATC-Modus",
+  "ATC channel": "ATC-Kanal",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · ein lokaler Empfänger für FM, ATC oder ADS-B.",
+  "Tower": "Flugplatzturm",
+  "Approach": "Anflugkontrolle",
+  "ATC channels": "Flugfunkkanäle",
+  "Nearby airport": "Flughafen in der Nähe"
 }

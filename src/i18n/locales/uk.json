@@ -1340,7 +1340,6 @@
   "Choose data-pack files": "Виберіть файли пакетів даних",
   "Choose files": "Вибрати файли",
   "Choose Internet stations to play this pin.": "Виберіть «Інтернет-станції», щоб увімкнути цю закріплену станцію.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · один локальний тюнер для FM і шару «Локальний ADS-B».",
   "CINEMATIC": "КІНОРЕЖИМ",
   "Cities": "Міста",
   "CITIES": "МІСТА",
@@ -5905,5 +5904,16 @@
   "Choose map files or pictures": "Вибрати файли карт або знімки",
   "Only PNG, JPEG and WebP pictures can be added.": "Додати можна лише знімки PNG, JPEG і WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Знімок завеликий: не більше 16 мегапікселів і 8192 пікселів по стороні.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Запуск тривав понад {minutes} хв і був зупинений. Спробуйте ще раз або виберіть меншу область."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Запуск тривав понад {minutes} хв і був зупинений. Спробуйте ще раз або виберіть меншу область.",
+  "Local ATC paused: internet stations chosen": "Місцевий авіадиспетчерський ефір призупинено: вибрано інтернет-станції",
+  "Receiving ATC on {channel}": "Приймання зв’язку з диспетчером на каналі {channel}",
+  "Local ATC stopped: internet radio started": "Локальний прийом ATC припинено після запуску інтернет-радіо",
+  "Enter a valid ATC channel, such as 118.005.": "Введіть дійсний канал ATC, наприклад 118.005.",
+  "receiver is in ATC mode": "приймач працює в режимі ATC",
+  "ATC channel": "Канал ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · один локальний приймач для FM, ATC або ADS-B.",
+  "Tower": "Вежа",
+  "Approach": "Підхід",
+  "ATC channels": "Канали управління повітряним рухом",
+  "Nearby airport": "Аеропорт поблизу"
 }

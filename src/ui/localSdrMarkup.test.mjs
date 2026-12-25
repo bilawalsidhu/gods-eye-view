@@ -28,6 +28,7 @@ test('the Local SDR card lives in its own home, not Radio’s fold, with every c
     'sdr-locate-btn',
     'sdr-change-device-btn',
     'sdr-mode-fm-btn',
+    'sdr-mode-atc-btn',
     'sdr-mode-adsb-btn',
     'sdr-gain-select',
     'sdr-adsb-stats',

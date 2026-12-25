@@ -1254,7 +1254,6 @@
   "Choose data-pack files": "בחירת קבצי חבילת נתונים",
   "Choose files": "בחירת קבצים",
   "Choose Internet stations to play this pin.": "כדי להשמיע את התחנה המוצמדת, יש לבחור בתחנות אינטרנט.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · מכוון מקומי אחד המשותף ל-FM ולשכבת ADS-B מקומי.",
   "CINEMATIC": "קולנועי",
   "Cities": "ערים",
   "CITIES": "ערים",
@@ -5719,5 +5718,16 @@
   "Choose map files or pictures": "בחירת קובצי מפה או תמונות",
   "Only PNG, JPEG and WebP pictures can be added.": "ניתן להוסיף רק תמונות PNG, JPEG ו-WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "התמונה גדולה מדי: עד 16 מגה-פיקסל ו-8,192 פיקסלים לכל צד.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "ההרצה נמשכה יותר מ-{minutes} דקות והופסקה. אפשר לנסות שוב, או להריץ על אזור קטן יותר."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "ההרצה נמשכה יותר מ-{minutes} דקות והופסקה. אפשר לנסות שוב, או להריץ על אזור קטן יותר.",
+  "Local ATC paused: internet stations chosen": "בקרת התעבורה האווירית המקומית הושהתה בעקבות בחירת תחנות אינטרנט",
+  "Receiving ATC on {channel}": "מתקבלת תעבורת בקרת טיסה בערוץ {channel}",
+  "Local ATC stopped: internet radio started": "קליטת ATC מקומית הופסקה עם הפעלת רדיו אינטרנט",
+  "Enter a valid ATC channel, such as 118.005.": "יש להזין ערוץ ATC תקין, למשל 118.005.",
+  "receiver is in ATC mode": "המקלט במצב ATC",
+  "ATC channel": "ערוץ ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · מקלט מקומי אחד ל־FM, ‏ATC או ADS-B.",
+  "Tower": "מגדל פיקוח",
+  "Approach": "בקרת גישה",
+  "ATC channels": "ערוצי בקרת טיסה",
+  "Nearby airport": "נמל תעופה סמוך"
 }

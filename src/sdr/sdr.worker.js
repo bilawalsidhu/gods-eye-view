@@ -1,5 +1,9 @@
 import '@jtarrio/signals/demod/demodulator.js';
 import { getDemod, getMode } from '@jtarrio/signals/demod/modes.js';
+import { makeLowPassKernel } from '@jtarrio/signals/dsp/coefficients.js';
+import { FrequencyShifter, IqFIRFilter } from '@jtarrio/signals/dsp/filters.js';
+import { getPower } from '@jtarrio/signals/dsp/power.js';
+import { getIqResampler } from '@jtarrio/signals/dsp/resamplers.js';
 import {
   AdsbStreamDecoder,
   decodeAdsbMessage,
@@ -13,6 +17,7 @@ let mode = 'fm';
 let sampleRate = 2_048_000;
 let receiverLocation = null;
 let demodulator = null;
+let atcTuning;
 let blockCount = 0;
 let removeDc = false;
 let tune = 0;
@@ -21,17 +26,103 @@ const aircraft = new Map();
 const decoderStats = { positionsRejected: 0 };
 const adsbStream = new AdsbStreamDecoder();
 
-function configure(nextMode, nextSampleRate, location) {
-  const modeChanged = mode !== (nextMode === 'adsb' ? 'adsb' : 'fm');
-  mode = nextMode === 'adsb' ? 'adsb' : 'fm';
+function hasAtcCarrier(i, q, lag, threshold) {
+  if (i.length < 2 * lag) return false;
+  // Channel-filtered noise loses correlation over this delay. An AM carrier
+  // retains it even when its phase rotates because of a tuning error.
+  let real = 0;
+  let imag = 0;
+  let earlyPower = 0;
+  let latePower = 0;
+  for (let index = lag; index < i.length; index += 1) {
+    const earlyI = i[index - lag];
+    const earlyQ = q[index - lag];
+    const lateI = i[index];
+    const lateQ = q[index];
+    real += lateI * earlyI + lateQ * earlyQ;
+    imag += lateQ * earlyI - lateI * earlyQ;
+    earlyPower += earlyI ** 2 + earlyQ ** 2;
+    latePower += lateI ** 2 + lateQ ** 2;
+  }
+  return real ** 2 + imag ** 2 > threshold ** 2 * earlyPower * latePower;
+}
+
+function createAtcDemodulator(
+  inputRate,
+  { channelSpacingKhz = 25, frequencyOffsetHz = 0 },
+) {
+  const outputRate = 48_000;
+  const bandwidth = channelSpacingKhz === 8.33 ? 7_000 : 10_000;
+  const mixer = frequencyOffsetHz ? new FrequencyShifter(inputRate) : null;
+  const taps = 151;
+  const resampler = getIqResampler(inputRate, outputRate, { legacyTaps: taps });
+  const filter = new IqFIRFilter(
+    makeLowPassKernel(outputRate, bandwidth / 2, taps),
+  );
+  const carrierStep = 1 - Math.exp(-1 / (outputRate * 0.008));
+  const fadeFrames = Math.round(outputRate * 0.004);
+  const carrierLag = Math.round(outputRate * 0.001);
+  const holdFrames = Math.round(outputRate * 0.12);
+  const minCarrierLevel = 1 / 128;
+  let carrier;
+  let fade = 0;
+  let hold = 0;
+
+  return {
+    demodulate(samplesI, samplesQ) {
+      mixer?.inPlace(samplesI, samplesQ, -frequencyOffsetHz);
+      const [i, q] = resampler.resample(samplesI, samplesQ);
+      if (!i.length) return { left: i, snr: null };
+      const widebandPower = getPower(i, q);
+      filter.inPlace(i, q);
+      const channelPower = getPower(i, q);
+      const snr = (channelPower * outputRate) / (widebandPower * bandwidth);
+      const hasCarrier =
+        channelPower > minCarrierLevel ** 2 &&
+        hasAtcCarrier(i, q, carrierLag, hold > 0 ? 0.25 : 0.4);
+      let sum = 0;
+      for (let index = 0; index < i.length; index += 1) {
+        i[index] = Math.sqrt(i[index] * i[index] + q[index] * q[index]);
+        sum += i[index];
+      }
+
+      // Seed the carrier from actual samples. Use the current block's level
+      // for gain as soon as a transmission starts, even after a quiet block.
+      const mean = sum / i.length;
+      carrier ??= mean;
+      const gain = 1 / Math.max(mean, carrier, minCarrierLevel);
+      for (let index = 0; index < i.length; index += 1) {
+        const amplitude = i[index];
+        carrier += carrierStep * (amplitude - carrier);
+        const audio = (amplitude - carrier) * gain;
+        // Keep a short tail between transmissions and ramp both edges.
+        const open = hasCarrier || index < hold;
+        fade = Math.max(0, Math.min(fade + (open ? 1 : -1), fadeFrames));
+        i[index] = fade
+          ? Math.max(-0.95, Math.min(0.95, audio)) * (fade / fadeFrames)
+          : 0;
+      }
+      hold = hasCarrier ? holdFrames : Math.max(0, hold - i.length);
+      return { left: i, snr };
+    },
+  };
+}
+
+function configure(nextMode, nextSampleRate, location, tuning = {}) {
+  const selectedMode =
+    nextMode === 'atc' || nextMode === 'adsb' ? nextMode : 'fm';
+  const modeChanged = mode !== selectedMode;
+  mode = selectedMode;
   sampleRate =
     Number(nextSampleRate) || (mode === 'adsb' ? 2_000_000 : 2_048_000);
   receiverLocation = location || receiverLocation;
+  atcTuning = tuning;
   blockCount = 0;
   demodulator =
     mode === 'fm'
       ? getDemod(sampleRate, 48_000, { ...getMode('WBFM'), stereo: false })
       : null;
+  if (mode === 'atc') demodulator = createAtcDemodulator(sampleRate, atcTuning);
   if (modeChanged) {
     adsbStream.reset();
     aircraft.clear();
@@ -110,7 +201,10 @@ function handleMessage(message) {
   if (message.type === 'configure') {
     removeDc = message.removeDc === true;
     if (Number.isSafeInteger(message.tune)) tune = message.tune;
-    configure(message.mode, message.sampleRate, message.location);
+    configure(message.mode, message.sampleRate, message.location, {
+      channelSpacingKhz: message.channelSpacingKhz,
+      frequencyOffsetHz: message.frequencyOffsetHz,
+    });
     return;
   }
   if (message.type === 'location') {
@@ -125,17 +219,17 @@ function handleMessage(message) {
       aircraft.clear();
       decoderStats.positionsRejected = 0;
     }
-    if (mode === 'fm') configure(mode, sampleRate, receiverLocation);
+    if (demodulator) configure(mode, sampleRate, receiverLocation, atcTuning);
     return;
   }
   if (message.type !== 'samples' || !(message.buffer instanceof ArrayBuffer))
     return;
 
   blockCount += 1;
-  if (mode === 'fm') {
+  if (demodulator) {
     // Only seek reads spectra: skip the FFT and its transfer otherwise.
     const bins =
-      message.spectrum === true && blockCount % 3 === 0
+      mode === 'fm' && message.spectrum === true && blockCount % 3 === 0
         ? analyzeSpectrum(message.buffer, { removeDc })
         : null;
     const { i, q, iqLevelDbfs } = normalizedIq(message.buffer);
@@ -145,7 +239,7 @@ function handleMessage(message) {
     const samples = new Float32Array(decoded.left);
     self.postMessage(
       {
-        type: 'fm',
+        type: mode,
         samples,
         bins,
         tune,

@@ -3,7 +3,7 @@
  * Deterministic browser proof for the Radio companion layer.
  *
  * Intercepts Radio endpoints with a 750-station fixture, supplies fixed
- * satellite/weather/context support responses, and stubs the
+ * responses for background services, and stubs the
  * browser media `play()` primitive. It proves marker scale/culling, dynamic
  * station-tag filtering, first-click selection, direct-action-only playback, panel/Context
  * independence, restoration without autoplay, responsive UI, and a clean
@@ -327,6 +327,29 @@ async function main() {
               visibilityM: 10000, weatherCode: 0,
             },
           }),
+        });
+        return;
+      }
+      // These background providers have their own tests. Supply local data so
+      // their availability cannot determine the Radio browser gate result.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/military') {
+        request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ac: [] }) });
+        return;
+      }
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/fire-perimeters/inciweb/index') {
+        request.respond({ status: 200, contentType: 'application/json', body: '[]' });
+        return;
+      }
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/terrain/heights') {
+        const points = (url.searchParams.get('points') || '').split(';').filter(Boolean);
+        const results = points.map((point) => {
+          const [lon, lat] = point.split(',').map(Number);
+          return { lon, lat, elevation: 0, geoid: 0, ellipsoid: 0 };
+        });
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ results }),
         });
         return;
       }
@@ -2139,7 +2162,7 @@ async function main() {
       JSON.stringify(radioVolume),
     );
 
-    const voicePause = await page.evaluate(async () => {
+    const voiceMute = await page.evaluate(async () => {
       const firstOption = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().categories[0];
       await window.__godsEyeView.dataManager.layers.get('radio').module.play();
       const startedAt = performance.now();
@@ -2152,14 +2175,15 @@ async function main() {
       };
     });
     check(
-      'voice activation immediately pauses Radio without changing the user volume',
-      voicePause.audioState === 'paused' && Math.abs(voicePause.volume - 0.35) < 0.001,
-      JSON.stringify({ audioState: voicePause.audioState, user: voicePause.volume }),
+      'voice activation immediately mutes the playing stream and preserves user volume',
+      voiceMute.audioState === 'playing' && voiceMute.voiceDucked
+        && voiceMute.effectiveVolume === 0 && Math.abs(voiceMute.volume - 0.35) < 0.001,
+      JSON.stringify({ audioState: voiceMute.audioState, effective: voiceMute.effectiveVolume, user: voiceMute.volume }),
     );
     check(
-      'voice pause preserves the Radio category catalog',
-      voicePause.categoryOptionPreserved,
-      `${voicePause.transitionMs.toFixed(1)}ms transition`,
+      'voice mute preserves the Radio category catalog',
+      voiceMute.categoryOptionPreserved,
+      `${voiceMute.transitionMs.toFixed(1)}ms transition`,
     );
     const idleHorizonScans = await page.evaluate(async () => {
       const radio = window.__godsEyeView.dataManager.layers.get('radio').module;
@@ -2187,19 +2211,24 @@ async function main() {
       idleHorizonScans.after === idleHorizonScans.before,
       JSON.stringify(idleHorizonScans),
     );
-    const idleVoice = await page.evaluate(() => {
+    await page.evaluate(() => {
       const voice = window.__godsEyeView.voiceCommands;
       voice.setMicrophoneEnabled(true);
       voice.setStatus('listening', 'QA standby');
       voice.setVoiceSpeaker('idle');
-      return window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
     });
+    await page.waitForFunction(() => {
+      const state = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
+      return !state.voiceDucked && !state.voiceRestoring;
+    });
+    const idleVoice = await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('radio').module.getUIState());
     check(
-      'idle voice never auto-resumes a station paused for voice',
-      idleVoice.audioState === 'paused',
-      idleVoice.audioState,
+      'idle voice restores the volume of the still-playing stream',
+      idleVoice.audioState === 'playing' && Math.abs(idleVoice.effectiveVolume - 0.35) < 0.001,
+      JSON.stringify({ audioState: idleVoice.audioState, effective: idleVoice.effectiveVolume }),
     );
     const manualPlayTarget = await page.evaluate(async () => {
+      window.__godsEyeView.dataManager.layers.get('radio').module.pause();
       const manager = window.__godsEyeView.styleManager;
       manager.setPanelCollapsed('global-context-panel', false);
       document.getElementById('radio-panel').open = true;
@@ -2228,7 +2257,6 @@ async function main() {
       await page.click('#radio-play-btn');
       await page.waitForFunction(() => (
         window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().audioState === 'playing'
-        && window.__godsEyeView.voiceCommands.status === 'idle'
       ));
     }
     const manualTakeover = await page.evaluate(() => ({
@@ -2237,18 +2265,21 @@ async function main() {
       voiceDucked: window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().voiceDucked,
     }));
     check(
-      'confirmed manual Radio Play closes active voice and preserves playback',
+      'confirmed manual Radio Play keeps voice open and preserves playback',
       manualTakeover.audioState === 'playing'
-        && manualTakeover.voiceStatus === 'idle'
+        && manualTakeover.voiceStatus === 'listening'
         && !manualTakeover.voiceDucked,
       JSON.stringify(manualTakeover),
     );
-    await page.evaluate(() => window.__godsEyeView.voiceCommands.setStatus('listening', 'QA standby'));
     const explicitResume = await page.evaluate(async () => {
       const voice = window.__godsEyeView.voiceCommands;
       const radio = window.__godsEyeView.dataManager.layers.get('radio').module;
       await radio.play();
-      const beforeSpace = radio.getUIState().audioState;
+      const playback = () => {
+        const { audioState, voiceDucked, effectiveVolume } = radio.getUIState();
+        return { playing: audioState === 'playing', muted: voiceDucked && effectiveVolume === 0 };
+      };
+      const beforeSpace = playback();
       // Simulate an already-started hold-Space session; click-started open mic
       // deliberately ignores Space takeover, and short taps never claim voice.
       // The provider facade forwards reads, not writes. Set the mounted
@@ -2258,16 +2289,18 @@ async function main() {
       controller.pushToTalkMode = true;
       document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'Space', key: ' ' }));
       await new Promise((resolve) => setTimeout(resolve, 700));
-      const afterSpace = radio.getUIState().audioState;
+      const afterSpace = playback();
       document.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, code: 'Space', key: ' ' }));
       controller.pushToTalkMode = priorPushToTalkMode;
       await radio.play();
       voice.setVoiceSpeaker('ai');
-      return { beforeSpace, afterSpace, afterAi: radio.getUIState().audioState };
+      return { beforeSpace, afterSpace, afterAi: playback() };
     });
     check(
-      'holding Space and assistant speech each pause an explicitly resumed station',
-      explicitResume.beforeSpace === 'playing' && explicitResume.afterSpace === 'paused' && explicitResume.afterAi === 'paused',
+      'holding Space and assistant speech each mute the still-playing station',
+      explicitResume.beforeSpace.playing && !explicitResume.beforeSpace.muted
+        && explicitResume.afterSpace.playing && explicitResume.afterSpace.muted
+        && explicitResume.afterAi.playing && explicitResume.afterAi.muted,
       JSON.stringify(explicitResume),
     );
     await page.evaluate(() => window.__godsEyeView.voiceCommands.setStatus('idle', 'QA complete'));

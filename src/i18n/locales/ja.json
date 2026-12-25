@@ -1082,7 +1082,6 @@
   "Choose data-pack files": "データパックのファイルを選択",
   "Choose files": "ファイルを選択",
   "Choose Internet stations to play this pin.": "このピンを再生するには、［インターネット局］を選択してください。",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · FMとローカルADS-Bレイヤーで1台のローカルチューナーを共有します。",
   "CINEMATIC": "シネマティック",
   "Cities": "都市",
   "CITIES": "都市",
@@ -5347,5 +5346,16 @@
   "Choose map files or pictures": "地図ファイルまたは画像を選択",
   "Only PNG, JPEG and WebP pictures can be added.": "追加できるのはPNG、JPEG、WebPの画像のみです。",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "画像が大きすぎます。上限は1600万画素、一辺8,192ピクセルです。",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。"
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "この実行は {minutes} 分を超えたため停止しました。もう一度試すか、より狭い範囲で実行してください。",
+  "Local ATC paused: internet stations chosen": "インターネット局を選んだためローカル航空管制の音声を一時停止しました",
+  "Receiving ATC on {channel}": "チャンネル {channel} で航空管制を受信中",
+  "Local ATC stopped: internet radio started": "インターネットラジオの開始によりローカルの航空管制受信を停止しました",
+  "Enter a valid ATC channel, such as 118.005.": "118.005 など、有効な航空管制チャンネルを入力してください。",
+  "receiver is in ATC mode": "受信機は航空管制モードです",
+  "ATC channel": "航空管制チャンネル",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 1 台のローカル受信機で FM、航空管制、ADS-B のいずれかを受信します。",
+  "Tower": "飛行場管制",
+  "Approach": "進入管制",
+  "ATC channels": "航空管制チャンネル",
+  "Nearby airport": "近くの空港"
 }

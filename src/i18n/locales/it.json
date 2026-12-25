@@ -1254,7 +1254,6 @@
   "Choose data-pack files": "Scegli i file del pacchetto dati",
   "Choose files": "Scegli i file",
   "Choose Internet stations to play this pin.": "Scegli Stazioni internet per ascoltare questa stazione fissata.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un sintonizzatore locale condiviso tra FM e il livello ADS-B locale.",
   "CINEMATIC": "CINEMATOGRAFICO",
   "Cities": "Città",
   "CITIES": "CITTÀ",
@@ -5719,5 +5718,16 @@
   "Choose map files or pictures": "Scegli file di mappa o immagini",
   "Only PNG, JPEG and WebP pictures can be added.": "Si possono aggiungere solo immagini PNG, JPEG e WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "L’immagine è troppo grande: al massimo 16 megapixel e 8.192 pixel per lato.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Questa esecuzione ha richiesto più di {minutes} minuti ed è stata interrotta. Riprova, oppure eseguila su un'area più piccola."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Questa esecuzione ha richiesto più di {minutes} minuti ed è stata interrotta. Riprova, oppure eseguila su un'area più piccola.",
+  "Local ATC paused: internet stations chosen": "ATC locale in pausa: selezionate le stazioni Internet",
+  "Receiving ATC on {channel}": "Ricezione ATC sul canale {channel}",
+  "Local ATC stopped: internet radio started": "Ricezione ATC locale interrotta all’avvio della web radio",
+  "Enter a valid ATC channel, such as 118.005.": "Inserisci un canale ATC valido, ad esempio 118.005.",
+  "receiver is in ATC mode": "ricevitore in modalità ATC",
+  "ATC channel": "Canale ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · un sintonizzatore locale per FM, ATC o ADS-B.",
+  "Tower": "Torre",
+  "Approach": "Avvicinamento",
+  "ATC channels": "Canali ATC",
+  "Nearby airport": "Aeroporto vicino"
 }
