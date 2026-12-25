@@ -8,6 +8,7 @@ import {
   visibleObstacles,
 } from './panelRailGeometry.js';
 
+import { setLayoutClass, setLayoutStyle } from './rail/layoutWrites.js';
 import { settleSideAccordion } from './panelAccordion.js';
 
 const pendingCollapseRetries = new WeakSet();
@@ -119,7 +120,7 @@ export function layoutRightPanelRail({
   // Phones present the rail as tab sheets (mobileShell.js), which choose what
   // shows; hiding collapsed siblings would empty a sheet and its a11y tree.
   const exclusive = !isMobile;
-  stack.classList.toggle('layout-exclusive', exclusive);
+  setLayoutClass(stack, 'layout-exclusive', exclusive);
   for (const panel of panels) {
     if (exclusive && panel.classList.contains('collapsed'))
       panel.setAttribute('aria-hidden', 'true');
@@ -129,11 +130,14 @@ export function layoutRightPanelRail({
   if (isMobile) {
     // Only on a change: a class write lays the rail out again
     // (see leftPanelRail.js).
-    stack.classList.toggle('layout-focus', false);
-    stack.style.removeProperty('--right-stack-safe-top');
-    stack.style.removeProperty('--right-stack-max-height');
+    if (stack.classList.contains('layout-focus'))
+      stack.classList.toggle('layout-focus', false);
+    if (stack.style.getPropertyValue('--right-stack-safe-top'))
+      stack.style.removeProperty('--right-stack-safe-top');
+    if (stack.style.getPropertyValue('--right-stack-max-height'))
+      stack.style.removeProperty('--right-stack-max-height');
     for (const panel of panels)
-      panel.style.removeProperty('--right-panel-allocated-height');
+      setLayoutStyle(panel.style, '--right-panel-allocated-height');
     stack.dataset.layoutMode = 'mobile';
     return;
   }
@@ -352,26 +356,24 @@ export function layoutRightPanelRail({
   // defeats parked-idle render savings. Measurement leaves these values intact.
   expandedPanels.forEach((panel, index) => {
     const next = `${expandedHeights[index].toFixed(1)}px`;
-    if (
-      panel.style.getPropertyValue('--right-panel-allocated-height') !== next
-    ) {
-      panel.style.setProperty('--right-panel-allocated-height', next);
-    }
+    setLayoutStyle(panel.style, '--right-panel-allocated-height', next);
   });
   for (const panel of panels) {
     if (expandedPanels.includes(panel)) continue;
-    panel.style.removeProperty('--right-panel-allocated-height');
+    setLayoutStyle(panel.style, '--right-panel-allocated-height');
   }
 
-  stack.style.setProperty(
+  setLayoutStyle(
+    stack.style,
     '--right-stack-safe-top',
     `${layoutTop.toFixed(1)}px`,
   );
-  stack.style.setProperty(
+  setLayoutStyle(
+    stack.style,
     '--right-stack-max-height',
     `${Math.max(0, safeBottom - layoutTop).toFixed(1)}px`,
   );
-  stack.classList.toggle('layout-focus', shouldFocus);
+  setLayoutClass(stack, 'layout-focus', shouldFocus);
   stack.dataset.layoutMode = shouldFocus ? 'focus' : 'normal';
   stack.dataset.safeTop = layoutTop.toFixed(1);
   stack.dataset.safeBottom = safeBottom.toFixed(1);

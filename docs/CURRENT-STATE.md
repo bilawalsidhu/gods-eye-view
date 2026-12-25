@@ -1872,7 +1872,10 @@ chips (key setup and language), the visible Tactical HUD readout, the World
 Timeline while it shows and, below 1120px wide, the Omnibar dock (from 1120px
 the dock passes beside the column), each counted once. If that leaves less
 than 38px, the column overlaps the bottom controls enough to keep one header
-button reachable (`src/ui/styles/context-dock.css`).
+button reachable (`src/ui/styles/context-dock.css`). When Context measures the
+same layout again, it leaves the rail, corner and globe actions alone. A
+change to their classes or inline styles can ask the overlay for another
+frame, even when the globe is still.
 
 Inspector weather and count work pauses on another Context tab or phone sheet,
 when the page is hidden, and while Cockpit, Clean View, Stories, embed mode,

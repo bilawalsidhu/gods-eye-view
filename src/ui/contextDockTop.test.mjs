@@ -201,13 +201,63 @@ test('clearContextDockTop removes measured insets and shift even while docked', 
   assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '');
 });
 
-test('clearing an undocked rail does not queue another layout', (t) => {
-  page(t, {});
+test('repeated Context measurements leave observed attributes alone in every layout', (t) => {
+  const column = box(440, 84, 360, 240);
+  page(t, {
+    actions: box(294, 86, 212, 36),
+    style: box(656, 32, 108, 38),
+    column,
+  });
   const rail = document.getElementById('right-context-rail');
   rail.className = 'ui-scroll';
+  const actions = document.getElementById('top-center-actions');
+  actions.getBoundingClientRect = () =>
+    box(
+      294 +
+        (parseFloat(actions.style.getPropertyValue('--top-actions-shift')) ||
+          0),
+      86,
+      212,
+      36,
+    );
   const observer = new MutationObserver(() => {});
   t.after(() => observer.disconnect());
-  observer.observe(rail, { attributes: true, attributeFilter: ['class'] });
-  placeContextDockTop(document);
-  assert.equal(observer.takeRecords().length, 0);
+  for (const element of [rail, actions, document.body]) {
+    observer.observe(element, {
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
+  }
+  const settle = (state) => {
+    placeContextDockTop(document);
+    observer.takeRecords();
+    placeContextDockTop(document);
+    assert.deepEqual(
+      observer.takeRecords().map((r) => r.attributeName),
+      [],
+      state,
+    );
+  };
+
+  settle('undocked');
+  document.body.classList.add('context-docked');
+  settle('docked');
+  assert.equal(top(), '130px');
+  column.height = 100;
+  rail.style.bottom = `${window.innerHeight - 160}px`;
+  settle('compact');
+  assert.ok(rail.classList.contains('context-dock-compact'));
+  assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '-74px');
+  const originalDir = document.documentElement.dir;
+  t.after(() => {
+    document.documentElement.dir = originalDir;
+  });
+  document.documentElement.dir = 'rtl';
+  Object.assign(column, box(0, 84, 360, 100));
+  settle('compact after a direction change');
+  assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '74px');
+  document.body.classList.remove('context-docked');
+  settle('undocked again');
+  assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '');
+  assert.ok(!rail.classList.contains('context-dock-compact'));
 });
