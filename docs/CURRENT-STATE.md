@@ -1386,7 +1386,14 @@ looked up, or `{label, lat, lon}`; with one missing it says which
 NORAD ID) is the run's satellite on a workflow whose Setup has a satellite
 field (Satellite pass, Imaging passes), over a phrase's own ("next ISS
 pass"); any other workflow refuses it (`NO_SATELLITE`) before looking up the
-place.
+place. A workflow that takes only areas runs on a landmark, pin or line grown
+by the `buffer_km` asked for, and "here", with nothing selected or drawn, on
+the ground in view (less than half the world). A host's workflow may read the
+request itself (`fromWords`, `src/workflows/registry.js`): a name or a day that
+means one of its own things runs on it and the answer says which (`note`);
+several come back to choose from (`NEEDS_CLARIFICATION`, `candidates`), and
+none is refused in its own words. `params` also sets what a workflow's own
+Setup panel describes in `setupPanel.inputs`. No Core workflow uses either.
 
 ## The Visual panel
 
