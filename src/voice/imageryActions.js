@@ -432,13 +432,15 @@ export async function findImagery(
         : null;
     const windowNote = 'the catalog covers the last 30 days';
     if (!best) {
+      // The panel's own limit keeps days off the list this searches.
+      const hidden = snapshot.maxCloud != null && snapshot.cloudHiddenCount;
       return {
         ok: true,
         action: 'find_imagery',
         count: 0,
         total: inWindow.length,
         shown: null,
-        say: `No imagery matches${maxCloudPct !== null ? ` under ${maxCloudPct}% cloud` : ''} — ${windowNote}.`,
+        say: `No imagery matches${maxCloudPct !== null ? ` under ${maxCloudPct}% cloud` : ''} — ${windowNote}.${hidden ? ` Max cloud on the panel is ${snapshot.maxCloud}%, which hides ${hidden} more.` : ''}`,
         display: { window: windowNote },
       };
     }

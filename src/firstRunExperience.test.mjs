@@ -1011,15 +1011,19 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // run_workflow adds one tool, then areaId and buffer_km.
   // find_imagery adds beforeDate (before and after side by side).
   // run_workflow's where names drawn ("my area").
-  // run_workflow adds satellite, for a workflow whose Setup takes one.
+  // run_workflow adds satellite, for a workflow whose Setup takes one, then
+  // params, for any other input a workflow takes.
   // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  // annotate_map targets take "referent:n", and osm_query says how to mark
+  // the answer to "which one". Its color is left out for the highlight green.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
     // track_entity adds lookupOnly and its description line.
-    '55a2f3a17ac688ca64c33baa7864dec71fac38581c95543d4a7709b1241f463a',
+    '4f299c4e99442e258c63f1fed8e4863700e0e3436ffd7f151df50fd723075a86',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1076,6 +1080,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // A mark's color is left out for the highlight green; restore the list of
+  // colors to keep the pin.
+  legacyTools.find(
+    (tool) => tool.name === 'annotate_map',
+  ).parameters.properties.annotations.items.properties.color.description =
+    'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.';
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
   const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
@@ -1171,10 +1181,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
-  assert.equal(block.length, 31841, 'serialized tool schema length drifted');
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  assert.equal(block.length, 32004, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '509171a25a01860b24d68fff9141bb4ae9cad9858c25c631fb6d9985360d0f6b',
+    '88d7847be14d316403117028842f217b1eaac2398c0b03af048b4682782e41af',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

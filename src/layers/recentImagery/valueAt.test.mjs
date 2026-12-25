@@ -4,6 +4,7 @@ import { createRecentImageryLayer } from './index.js';
 import {
   pointBoxMatches,
   candidateAtPoint,
+  coverageFor,
   groupGranulesByDay,
 } from './model.js';
 import {
@@ -62,6 +63,27 @@ test('pointBoxMatches and candidateAtPoint read degrees boxes and footprints', (
   ];
   assert.ok(candidateAtPoint(footprinted, -97.78, 30.25));
   assert.equal(candidateAtPoint(footprinted, -97.72, 30.25), null);
+  // A scene split at ±180° is known by both its rings.
+  const ring = (west, east) => [
+    [west, -17],
+    [east, -17],
+    [east, -16],
+    [west, -16],
+  ];
+  const split = candidate('S30', '2026-09-18');
+  split.granules[0].footprint = ring(179, 180);
+  split.granules[0].footprints = [ring(179, 180), ring(-180, -179)];
+  assert.ok(candidateAtPoint(split, 179.5, -16.5));
+  assert.ok(candidateAtPoint(split, -179.5, -16.5));
+  assert.equal(
+    coverageFor(split, {
+      west: 179.2,
+      south: -16.8,
+      east: -179.2,
+      north: -16.2,
+    }),
+    'full',
+  );
 });
 
 test('getValueAt names the newest day covering a point inside the box', async () => {

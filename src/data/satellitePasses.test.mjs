@@ -16,6 +16,7 @@ import {
   offNadirAtGroundKm,
   passCoverage,
   passTrack,
+  trackSpan,
   placeAcrossKm,
   riseRadiusKm,
   satelliteStateAt,
@@ -120,6 +121,10 @@ test('without a track a pass is the same pass; passTrack draws it later, longitu
   assert.equal(bare.riseMs, withTrack.riseMs);
   const track = passTrack(ISS, KYIV.lat, KYIV.lon, bare);
   assert.deepEqual(track, withTrack.track);
+  // The stretch in view ends at the rise and the set themselves.
+  const [enters, leaves] = trackSpan(track, bare.riseMs, bare.setMs);
+  assert.equal(track[enters].ms, bare.riseMs);
+  assert.equal(track[leaves].ms, bare.setMs);
   for (let i = 1; i < track.length; i += 1)
     assert.ok(
       Math.abs(track[i].lon - track[i - 1].lon) < 180,

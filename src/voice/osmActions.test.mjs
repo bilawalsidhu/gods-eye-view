@@ -507,6 +507,38 @@ test('neighbouring same-name places stay distinct; one site mapped twice merges'
   );
 });
 
+test('a merged site keeps its first mapping and gains only what that lacks', () => {
+  const [node, way] = [
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'First',
+      start_date: 'C18',
+    },
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'Second',
+      'operator:type': 'public',
+      start_date: '1760',
+    },
+  ].map((tags, i) =>
+    mapOsmFeature(
+      { id: i ? 'way/2' : 'node/1', lat: 38.7, lon: -9.1, tags },
+      { id: 'school' },
+    ),
+  );
+  const { records, twins } = dedupeOsmRecords([node, way]);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].id, 'node/1');
+  assert.equal(records[0].sector, 'public');
+  assert.equal(records[0].operator, 'First');
+  assert.equal(records[0].startDate, 'C18');
+  assert.equal(records[0].startYear, null, 'no year beside another date');
+  assert.deepEqual([...twins], [['node/1', ['way/2']]]);
+  assert.equal(node.sector, null, 'the input is left alone');
+});
+
 test('osm_query counts two neighbouring branches as two', async () => {
   const branches = [
     {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from './coreWorkflows.js';
 import {
   cleanControlValue,
+  controlProblem,
   createWorkflowRegistry,
   defaultParams,
   defineWorkflow,
@@ -166,7 +167,22 @@ test('a scope fits a workflow by kind, drawn geometry, and whether a moving item
   assert.equal(scopeFits(still, { kind: 'aoi', geometry: 'polygon' }), true);
   assert.equal(scopeFits(still, { kind: 'scene' }), false);
   assert.equal(scopeFits(still, null), false);
-  assert.equal(scopeFits(defineWorkflow(cctv()), ship), true);
+  const anyLayer = cctv({ appliesTo: { scopes: ['entity', 'aoi'] } });
+  assert.equal(scopeFits(defineWorkflow(anyLayer), ship), true);
+  const traffic = defineWorkflow(cctv());
+  assert.equal(scopeFits(traffic, ship), false, 'its layer is not named');
+  assert.equal(scopeFits(traffic, { ...ship, layer: 'traffic' }), true);
+  assert.equal(scopeFits(traffic, { kind: 'aoi', geometry: 'polygon' }), true);
+});
+
+test('a time limit is a time in milliseconds a timer can hold', () => {
+  assert.equal(defineWorkflow(cctv({ timeLimitMs: 5 })).timeLimitMs, 5);
+  assert.equal('timeLimitMs' in defineWorkflow(cctv()), false);
+  for (const bad of [0, -1, NaN, Infinity, '60000', 2 ** 31])
+    assert.throws(
+      () => defineWorkflow(cctv({ timeLimitMs: bad })),
+      /timeLimitMs/,
+    );
 });
 
 test('a summary and an icon are kept when given as text, and left out otherwise', () => {
@@ -699,4 +715,63 @@ test('a replacement spread from the registered workflow keeps its buffer off', (
     toolFor: () => undefined,
   });
   assert.equal(registry.get('satellite_pass').buffers, false);
+});
+
+test('controlProblem takes what a control takes and says why it refuses the rest', () => {
+  const options = [{ value: 'a' }, { value: 'b' }];
+  const cases = [
+    [{ kind: 'number', min: 1, max: 9 }, [1, 9, 2.5], [0.99, 9.01, '5', NaN]],
+    [{ kind: 'number', min: 1 }, [1, 1e9], [0, Infinity]],
+    [{ kind: 'number', max: 9 }, [-1e9, 9], [10, null]],
+    [{ kind: 'number' }, [0, -3], [undefined, true]],
+    [{ kind: 'toggle' }, [true, false], ['true', 1, null]],
+    [{ kind: 'select', options }, ['a', 'b'], ['c', '', ['a'], null]],
+    [{ kind: 'segmented', options }, ['a'], ['A', 1]],
+    [{ kind: 'slider', options }, ['b'], ['c', 0]],
+    [{ kind: 'chips', options }, [['b', 'a'], []], ['a', ['a', 'c'], null]],
+    [{ kind: 'picks', options }, [['a']], ['a', ['c'], { 0: 'a' }]],
+    [{ kind: 'text' }, ['', 'x'.repeat(500)], [5, null, ['x']]],
+    [{ kind: 'text', maxLength: 3 }, ['abc'], ['abcd']],
+    [
+      { kind: 'date' },
+      ['2026-02-28', '2028-02-29'],
+      ['2026-02-29', '2026-13-01', '1', 'tomorrow', '', 20260228],
+    ],
+    [
+      { kind: 'place' },
+      ['Reno', { lat: 90, lon: -180 }, { label: 'Reno', lat: 39.5, lon: -120 }],
+      [
+        '  ',
+        'x'.repeat(201),
+        null,
+        { label: 'Reno' },
+        { label: 'x', lat: 90.1, lon: 0 },
+        { label: 'x', lat: '39', lon: '-120' },
+        { label: 7, lat: 1, lon: 1 },
+        [39.5, -120],
+      ],
+    ],
+  ];
+  for (const [control, taken, refused] of cases) {
+    for (const value of taken)
+      assert.equal(
+        controlProblem(control, value),
+        null,
+        `${control.kind} takes ${JSON.stringify(value)}`,
+      );
+    for (const value of refused)
+      assert.match(
+        controlProblem(control, value) ?? 'taken',
+        /^must /,
+        `${control.kind} refuses ${JSON.stringify(value)}`,
+      );
+  }
+  assert.equal(
+    controlProblem({ kind: 'number', min: 1, max: 50 }, 51),
+    'must be from 1 to 50',
+  );
+  assert.equal(
+    controlProblem({ kind: 'select', options }, 'c'),
+    'must be one of a, b',
+  );
 });

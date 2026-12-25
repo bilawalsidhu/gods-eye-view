@@ -1032,13 +1032,16 @@ function annotateMap(result) {
   const drawn = (Array.isArray(result?.items) ? result.items : []).filter(
     (item) => item?.ok,
   );
-  const referents = drawn.map((item, index) => ({
+  const marks = drawn.map((item, index) => ({
     n: index + 1,
     id: item.id || null,
     label: spokenLabel(item.label || item.target || `Mark ${index + 1}`),
     latitude: item.latitude,
     longitude: item.longitude,
   }));
+  // Marking items of the last list keeps that list: "the second one" is still
+  // its second item, so these marks are lines, not a new numbered list.
+  const fromList = result?.resolvedFrom?.source === 'referent';
   const parts = [];
   if (failed.length)
     parts.push(`Couldn't place ${listPhrase(failed.slice(0, 3))}.`);
@@ -1069,7 +1072,7 @@ function annotateMap(result) {
         ? tn(drawn.length, 'Marked {count} place', 'Marked {count} places')
         : t('Nothing marked'),
       // The numbered referents list the marks; lines stay for extra facts.
-      lines: [],
+      lines: fromList ? marks.map(({ label }) => label) : [],
       notes: [
         ...(failed.length
           ? [t('Not found: {places}', { places: failed.join(', ') })]
@@ -1077,7 +1080,7 @@ function annotateMap(result) {
         ...(result?.outlinePending ? [t('Tracing outlines')] : []),
       ],
     },
-    referents,
+    referents: fromList ? [] : marks,
   };
 }
 

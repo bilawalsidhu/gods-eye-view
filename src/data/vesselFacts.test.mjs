@@ -50,11 +50,19 @@ test('a layer record and its Context record read as the same facts', () => {
     courseDeg: 212,
     destination: 'PERIOXI',
     mmsi: '240490800',
+    imo: '',
     lengthM: 144,
     beamM: 23,
     positionTime: '17:41:48',
     mark: null,
   });
+});
+
+test('an IMO number is read as given and kept only when its check digit fits', () => {
+  for (const imo of ['9811000', 9811000, 'IMO 9811000', ' imo9811000 '])
+    assert.equal(vesselFacts({ imo }).imo, '9811000');
+  for (const imo of ['9811001', '0000000', '0', '981100', '02301234', null])
+    assert.equal(vesselFacts({ imo }).imo, '');
 });
 
 test('unknown facts are null or empty, never NaN', () => {
@@ -64,6 +72,7 @@ test('unknown facts are null or empty, never NaN', () => {
     courseDeg: null,
     destination: '',
     mmsi: '',
+    imo: '',
     lengthM: null,
     beamM: null,
     positionTime: '',

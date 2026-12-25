@@ -207,6 +207,24 @@ test('Edit opens Setup on the run; Back to the results shows that run as it was,
   assert.equal(starts.length, 1);
 });
 
+test('Setup opens on a place the workflow can run on, unless one is named', () => {
+  const { store, setPlaces } = setup();
+  const ship = {
+    key: 'selected',
+    label: 'Selected: Ever Given',
+    scope: { kind: 'entity', layer: 'ais-live-vessels', id: '1' },
+  };
+  setPlaces([ship, VIEW]);
+  store.openSetup('things');
+  assert.equal(store.setupScopeKey, 'view');
+  store.openSetup('things', { scopeKey: 'selected' });
+  assert.equal(store.setupScopeKey, 'selected');
+  // Nothing fits: Setup stays where it was and says why on Run.
+  setPlaces([ship]);
+  store.openSetup('things');
+  assert.equal(store.setupScopeKey, 'selected');
+});
+
 test('New area offers the shapes the workflow can run on, with Draw’s own icons and names', () => {
   const { store } = setup();
   const shapes = (id) =>

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRunArtifacts } from './artifacts.js';
-import { createRuns, RunError } from './runs.js';
+import { createRuns, RUN_TIME_LIMIT_MS, RunError } from './runs.js';
 
 /** A tool whose calls the test answers by hand, one at a time. */
 function cameraTool() {
@@ -526,6 +526,20 @@ test('a path with its in-view points carries that stretch and its times for a ho
         { label: 'Pass A', track, trackView: [1, 2], window },
         { label: 'Pass B', track, window },
         { label: 'Pass C', track, trackView: [2, 9], window },
+        {
+          label: 'Pass D',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: true, after: false },
+        },
+        {
+          label: 'Pass E',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: false, after: true },
+        },
       ],
     },
   });
@@ -541,6 +555,15 @@ test('a path with its in-view points carries that stretch and its times for a ho
   assert.equal('inView' in shownTrack(), false, 'none without the points');
   h.runs.showPath(run.runId, 2);
   assert.equal('inView' in shownTrack(), false, 'none past the track’s end');
+  const stretch = {
+    positions: track.slice(1, 3),
+    from: window.from,
+    to: window.to,
+  };
+  h.runs.showPath(run.runId, 3);
+  assert.deepEqual(shownTrack().inView, { ...stretch, before: true });
+  h.runs.showPath(run.runId, 4);
+  assert.deepEqual(shownTrack().inView, { ...stretch, after: true });
 });
 
 test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {
@@ -733,6 +756,58 @@ test('a thrown live start fails as internal', async () => {
   assert.equal(done.status, 'failed');
   assert.equal(done.error.code, 'internal');
   assert.equal(runs.liveRun('recent_imagery'), null);
+});
+
+test('a live run past its time limit is stopped, off the map, and says so', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  t.mock.timers.tick(RUN_TIME_LIMIT_MS - 1);
+  assert.equal(runs.get(run.runId).status, 'running');
+  t.mock.timers.tick(1);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.equal(done.error.code, 'timeout');
+  assert.match(done.error.message, /longer than 10 minutes and was stopped/);
+  assert.equal(starts[0].signal.aborted, true);
+  assert.equal(stops.length, 1);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  // A late answer changes nothing, and the workflow can run again.
+  starts[0].resolve({ summary: 'late' });
+  await tick();
+  assert.equal(runs.get(run.runId).status, 'failed');
+  const again = begin();
+  await tick();
+  starts[1].resolve({ summary: 'in time' });
+  assert.equal((await runs.done(again.runId)).status, 'succeeded');
+  t.mock.timers.tick(RUN_TIME_LIMIT_MS);
+  assert.equal(runs.get(again.runId).status, 'succeeded', 'its timer is gone');
+});
+
+test('a tool run past its workflow’s own time limit is stopped', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { runs, registry, calls } = setup();
+  registry.replace({ ...registry.get('traffic_cctv'), timeLimitMs: 90_000 });
+  const run = runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  t.mock.timers.tick(90_000);
+  const done = await runs.done(run.runId);
+  assert.equal(done.error.code, 'timeout');
+  assert.match(done.error.message, /longer than 1\.5 minutes/);
+  assert.equal(calls[0].signal.aborted, true);
+});
+
+test('an item of a layer the workflow does not name is refused before it runs', () => {
+  const { runs } = setup();
+  assert.throws(
+    () =>
+      runs.start({
+        workflowId: 'traffic_cctv',
+        scope: { ...entity, layer: 'fires' },
+      }),
+    /does not start from an item of fires/,
+  );
 });
 
 test('a second live run takes over without stop', async () => {

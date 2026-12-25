@@ -326,6 +326,19 @@ ${place?.label ?? ''}`;
           scopeOptions.value.find((option) => option.markId === markId)?.key ??
           scopeKey;
     }
+    // Opened with no place named: not on one this workflow cannot run on
+    // while another place would do.
+    if (!scopeKey) {
+      const places = host?.scopes?.() ?? [];
+      const now =
+        places.find((option) => option.key === setupScopeKey.value) ??
+        places[0];
+      const fit = places.find((option) => scopeFits(def, option.scope));
+      if (now && fit && !scopeFits(def, now.scope)) {
+        publishScopes(places);
+        scopeKey = fit.key;
+      }
+    }
     if (scopeKey) setupScopeKey.value = scopeKey;
     // A run's panel picks come back with its place.
     const picked = (params && def.setupPanel?.params) || [];

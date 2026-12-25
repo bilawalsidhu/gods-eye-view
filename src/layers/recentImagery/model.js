@@ -1042,6 +1042,13 @@ export function pointBoxMatches(box, lon, lat) {
   return matches;
 }
 
+/** A granule's known footprint rings: one on each side of ±180° when it is split there. */
+const ringsOf = (granule) =>
+  (granule?.footprints?.length
+    ? granule.footprints
+    : [granule?.footprint]
+  ).filter((ring) => Array.isArray(ring) && ring.length >= 3);
+
 /**
  * The part of a day candidate whose known footprints contain the point.
  * @param {object} candidate
@@ -1050,9 +1057,7 @@ export function pointBoxMatches(box, lon, lat) {
  * @returns {?object}
  */
 export function candidateAtPoint(candidate, lon, lat) {
-  const granules = (candidate?.granules || []).filter((granule) => {
-    const ring = granule?.footprint;
-    if (!Array.isArray(ring) || ring.length < 3) return false;
+  const holds = (ring) => {
     const crossesDateline = ring.some(
       ([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180,
     );
@@ -1061,7 +1066,10 @@ export function candidateAtPoint(candidate, lon, lat) {
     const shift = (value) => (value < 0 ? value + 360 : value);
     const unwrapped = ring.map(([x, y]) => [shift(x), y]);
     return pointInPolygon(shift(lon), lat, unwrapped);
-  });
+  };
+  const granules = (candidate?.granules || []).filter((granule) =>
+    ringsOf(granule).some(holds),
+  );
   return granules.length
     ? buildCandidate(candidate.product, candidate.day, granules)
     : null;
@@ -1077,9 +1085,7 @@ export function candidateAtPoint(candidate, lon, lat) {
  */
 export function coverageFor(candidate, box) {
   const normalized = normalizeBox(box);
-  const footprints = (candidate?.granules || [])
-    .map((granule) => granule?.footprint)
-    .filter((ring) => Array.isArray(ring) && ring.length >= 3);
+  const footprints = (candidate?.granules || []).flatMap(ringsOf);
   if (!normalized || !footprints.length) return 'unknown';
   const { west, south, east, north } = normalized;
   const centre = boxCentre(normalized);

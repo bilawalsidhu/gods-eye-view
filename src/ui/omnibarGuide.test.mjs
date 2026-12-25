@@ -297,9 +297,14 @@ test('Esc closes the enlarged camera preview before it ends the guide', async (t
   await settle();
   assert.equal($('.cctv-popup'), null);
   assert.ok($('.gev-guide'), 'the guide stays open');
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.hidden = true;
+  t.after(() => dialog.remove());
   esc($('.gev-guide-callout'));
   await settle();
-  assert.equal($('.gev-guide'), null);
+  assert.ok(!$('.gev-guide'), 'a hidden dialog leaves Escape to the guide');
 });
 
 function visualPanel() {

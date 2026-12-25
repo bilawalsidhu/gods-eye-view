@@ -73,6 +73,11 @@ function scopeProblem(def, scope) {
       return 'an entity scope needs its id';
     if (scope.position !== undefined && !isPoint(scope.position))
       return 'the entity position is not a point on the globe';
+    if (
+      def.appliesTo.layers.length &&
+      !def.appliesTo.layers.includes(scope.layer)
+    )
+      return `${def.workflowId} does not start from an item of ${scope.layer}`;
     if (scope.moving === true && def.appliesTo.moving === false)
       return `${def.workflowId} does not start from a moving item`;
   }
@@ -131,6 +136,23 @@ const failure = (error) =>
   error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code)
     ? { code: error.code, message: error.message }
     : { code: 'internal', message: 'The workflow stopped with an error.' };
+
+/** How long a run may take, unless its workflow says otherwise. */
+export const RUN_TIME_LIMIT_MS = 10 * 60_000;
+
+const TOO_LONG = msg(
+  'This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.',
+);
+/** A run stopped by its time limit, told as `nothingLeft` tells its buffer. */
+const tookTooLong = (limitMs) => {
+  const minutes = Math.round(limitMs / 6_000) / 10;
+  return {
+    code: 'timeout',
+    message: englishText(TOO_LONG, { minutes: String(minutes) }),
+    text: TOO_LONG,
+    values: { minutes },
+  };
+};
 
 let fallbackSeq = 0;
 const defaultId = () =>
@@ -204,6 +226,7 @@ export function createRuns({
     else update(runId, { ...patch, endedAt: now() });
     const entry = live.get(runId);
     live.delete(runId);
+    clearTimeout(entry?.timer);
     entry?.settle(records.get(runId));
   };
 
@@ -252,6 +275,17 @@ export function createRuns({
     if (before.artifactsShown) showArtifacts(runId);
   };
 
+  /** What a kept live run's workflow draws from `view`; null when it cannot. */
+  const keptArtifacts = (record, view) => {
+    if (!view) return null;
+    try {
+      const draw = registry.get(record.workflowId)?.live?.artifacts;
+      return draw ? frozenCopy(listOf(draw(view))) : null;
+    } catch {
+      return null;
+    }
+  };
+
   // The API's showArtifacts; also how a put-back run's overlays come back.
   function showArtifacts(runId) {
     // A restored run's overlays were never stored with the registry: its
@@ -259,18 +293,7 @@ export function createRuns({
     if (unstored.delete(runId)) {
       const record = records.get(runId);
       // A kept live run also draws what its workflow draws from its readout.
-      let kept = [];
-      try {
-        kept = record?.keptView
-          ? listOf(
-              registry
-                .get(record.workflowId)
-                ?.live?.artifacts?.(record.keptView),
-            )
-          : [];
-      } catch {
-        kept = [];
-      }
+      const kept = keptArtifacts(record, record?.keptView) ?? [];
       artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
     }
     const count = artifacts?.show(runId) ?? 0;
@@ -513,11 +536,23 @@ export function createRuns({
   /** Track a run as going: its abort, its `done` promise and the busy mark. */
   const track = (runId, workflowId) => {
     const controller = new AbortController();
+    const limitMs = registry.get(workflowId)?.timeLimitMs ?? RUN_TIME_LIMIT_MS;
+    const timer = setTimeout(() => {
+      controller.abort();
+      letGo(runId);
+      finish(runId, {
+        status: 'failed',
+        liveOn: false,
+        error: Object.freeze(tookTooLong(limitMs)),
+      });
+    }, limitMs);
+    // Node: a run nobody waits for does not keep the process open.
+    timer.unref?.();
     let settle;
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    live.set(runId, { controller, done, settle });
+    live.set(runId, { controller, done, settle, timer });
     busy.set(workflowId, runId);
     return controller;
   };
@@ -814,6 +849,21 @@ export function createRuns({
       readoutSeen.set(runId, seen);
       update(runId, { readoutRev: (record.readoutRev ?? 0) + 1 });
     },
+    /**
+     * Draw a kept live run's overlays again from `view` (its `keptView`
+     * unless given) through its workflow's `live.artifacts`: for a host whose
+     * panel narrows what an earlier visit's result shows. A hidden run stays
+     * hidden, and its next Show draws them. Returns whether they were set.
+     */
+    redrawKept(runId, view) {
+      const record = records.get(runId);
+      if (!artifacts || !record?.live || !record.kept) return false;
+      const drawn = keptArtifacts(record, view ?? record.keptView);
+      if (!drawn) return false;
+      unstored.delete(runId);
+      artifacts.set(runId, [...record.mapArtifacts, ...drawn]);
+      return true;
+    },
     /** Keep a live run's view of its results (plain data), to reopen it so. */
     saveViewState(runId, state) {
       const record = records.get(runId);
@@ -975,8 +1025,9 @@ export function createRuns({
     /**
      * Show evidence item `index`'s path (its `track`, with its `band`, the
      * ground its sensor covers beside it, and `inView`, the stretch from
-     * rise to set its `trackView` names) with the run's overlays, in place
-     * of any other item's; the shown one hides it again, unless Hide on map
+     * rise to set its `trackView` names, with `before` or `after` where it
+     * rises before the window searched or sets after it) with the run's
+     * overlays, in place of any other item's; the shown one hides it again, unless Hide on map
      * took it off, when it draws it again. Returns whether a path now shows.
      */
     showPath(runId, index) {
@@ -986,7 +1037,7 @@ export function createRuns({
         return false;
       const next =
         record.pathShown === index && record.artifactsShown ? null : index;
-      const { label, band, trackView, window } = record.evidence[index];
+      const { label, band, trackView, window, pass } = record.evidence[index];
       // The points from rise to set, with those times: a host may mark them.
       const inView =
         Array.isArray(trackView) &&
@@ -999,6 +1050,8 @@ export function createRuns({
               positions: track.slice(trackView[0], trackView[1] + 1),
               from: window.from,
               to: window.to,
+              ...(pass?.before === true && { before: true }),
+              ...(pass?.after === true && { after: true }),
             }
           : null;
       artifacts.set(runId, [

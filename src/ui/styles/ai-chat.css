@@ -1203,7 +1203,7 @@
 #gev-voice-control #gev-voice-panel[data-context='chat']:not([data-minimized]) {
   width: var(--chat-frame-width, min(25rem, calc(100vw - 1.5rem)));
   height: var(--chat-frame-height, auto);
-  max-height: none;
+  max-height: var(--gev-assistant-room, none);
 }
 #gev-voice-panel[data-context='chat'] .gev-voice-panel-body {
   flex: 1 1 auto;
@@ -1678,6 +1678,19 @@
 @media (min-width: 720px) {
   #command-dock #gev-voice-control #gev-chat-panel:not([data-minimized]) {
     max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* Only the conversation shrinks, down to its 8rem minimum. Scroll the
+     panel past complete controls when the rows no longer fit. */
+  #command-dock
+    #gev-voice-control
+    #gev-chat-panel:not([data-minimized])
+    > :not(#gev-chat-messages) {
+    flex-shrink: 0;
+  }
+  #gev-chat-messages {
+    overscroll-behavior: auto;
   }
   #command-dock
     #gev-voice-control

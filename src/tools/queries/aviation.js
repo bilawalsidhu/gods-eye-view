@@ -8,6 +8,8 @@ import {
   AREA_SCHEMA,
   areaCenter,
   areaContains,
+  countedOver,
+  countedWhere,
   distanceKm,
   resolveArea,
 } from '../area.js';
@@ -113,6 +115,10 @@ export const aircraftInArea = defineTool({
   title: 'Aircraft in an area',
   description:
     'Aircraft currently reported inside an area, nearest the center first. ' +
+    'A country, a state or province, or a named sea or natural region is ' +
+    'counted inside its outline; any other place name over a box around it, ' +
+    'not its outline. counted_over and the summary say which; say so in the ' +
+    'answer. ' +
     'Optionally military aircraft only, airborne only, or within an altitude band. ' +
     'group_by counts every matched aircraft by airline (the ICAO designator ' +
     'in its callsign), operator, country or type, and ' +
@@ -145,7 +151,11 @@ export const aircraftInArea = defineTool({
   },
   requires: ['aircraft'],
   async run(args, { services, signal }) {
-    const area = await resolveArea(args.area, { services, signal });
+    const area = await resolveArea(args.area, {
+      services,
+      signal,
+      outline: true,
+    });
     const center = areaCenter(area);
     const snapshot = await feedFor(services, args.military).getSnapshot(
       { latitude: center.lat, longitude: center.lon },
@@ -168,6 +178,8 @@ export const aircraftInArea = defineTool({
       .map((record) => aircraftRow(record, center))
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.military ? 'military aircraft' : 'aircraft';
+    const isPlace = args.area.place != null;
+    const where = countedWhere(area, isPlace);
     // A regional fallback feed covers only part of the world around the
     // area's center; say so rather than imply a worldwide answer.
     const regional = /regional/i.test(snapshot.coverage || '');
@@ -181,7 +193,7 @@ export const aircraftInArea = defineTool({
     const airborne = rows.filter((row) => !row.on_ground);
     return {
       summary:
-        `${rows.length} ${kind} in ${area.label}` +
+        `${rows.length} ${kind} in ${where}` +
         (groups ? breakdownPhrase(groups, GROUP_LABELS[args.group_by]) : '') +
         (notes.length ? ` (${notes.join('; ')}).` : '.'),
       data: {
@@ -189,6 +201,7 @@ export const aircraftInArea = defineTool({
           area,
           layers: [args.military ? 'military' : 'flights'],
         }),
+        counted_over: countedOver(area, isPlace),
         ...capRows(rows, args.limit),
         ...(groups ? { breakdown: groups } : {}),
         ...(args.stats

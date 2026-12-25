@@ -14,14 +14,24 @@ import {
   bindFakeCesiumCamera,
   followEntity,
 } from '../testSupport/fakeCameraPort.mjs';
+import {
+  getContextStore,
+  getSelectedEntityContext,
+  registerEntityContext,
+  selectEntityContext,
+  selectTrackedSubjectContext,
+} from '../data/contextStore.js';
 import { followedOf } from '../data/followed.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
+import { createApplicationAwareness } from '../app/layers/militaryAwareness.js';
 import { createDependencies } from '../layers/awareness/dependencies.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './contextControls.js';
 import { _handleContextLayerChange } from './contextLayerChanges.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { createGevActionRunner } from '../voice/gevActions.js';
 import IntelHudView from './views/IntelHudView.vue';
+import CockpitContext from './views/panels/CockpitContext.vue';
 
 const CIVIL = Object.freeze({
   icao24: 'abc123',
@@ -62,6 +72,7 @@ function fixture(
     readContext = null,
     subjects = [],
     vessel = null,
+    contactCard = false,
   } = {},
 ) {
   let selectedVessel = vessel;
@@ -69,7 +80,10 @@ function fixture(
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
   const app = createApp(
-    defineComponent(() => () => [h(IntelHudView)]),
+    defineComponent(() => () => [
+      h(IntelHudView),
+      contactCard && h(CockpitContext),
+    ]),
   ).use(pinia);
   app.mount(host);
   const store = useCockpitStore(pinia);
@@ -136,7 +150,10 @@ function fixture(
     },
     elements: {},
     operations: {
-      publishCockpit: { presence: (view) => store.publishPresence(view) },
+      publishCockpit: {
+        presence: (view) => store.publishPresence(view),
+        context: (view) => store.publishContext(view),
+      },
       _stampNavigation() {},
       getAircraftTrackingTarget: () =>
         tracked ? { layerId: tracked.layerId, id: tracked.info.icao24 } : null,
@@ -149,11 +166,12 @@ function fixture(
     exitPanels() {},
   });
   const cockpit = coordinator.cockpitView;
-  // The HUD, briefing and signals have their own tests.
+  // Only the Contact card test needs the HUD's first update.
+  if (!contactCard) cockpit.updateHud = () => {};
   Object.assign(cockpit, {
-    updateHud() {},
     setVisionMode() {},
     showBriefPage() {},
+    maybeRefreshRegionalBrief() {},
     startBriefRotation() {},
     stopBriefRotation() {},
     pushCockpitSignal() {},
@@ -338,6 +356,233 @@ test('with an aircraft layer on but nothing tracked, the reason is the missing a
     coordinator.getCockpitState().entryBlockedReason,
     'no-tracked-aircraft',
   );
+});
+
+function resetContextStore(t) {
+  const clear = () => {
+    const store = getContextStore();
+    store.entities.clear();
+    store.selectedEntityId = null;
+    store.selectedAt = null;
+  };
+  clear();
+  t.after(clear);
+}
+
+function publishSubjectStub(subject, origin) {
+  window.dispatchEvent(
+    new CustomEvent('gev:awareness-subject-selected', {
+      detail: { ...subject, origin },
+    }),
+  );
+  selectTrackedSubjectContext({
+    id: subject.id,
+    layerId: subject.layerId,
+    label: subject.label,
+  });
+  return true;
+}
+
+function trackedMilitaryFlight(
+  t,
+  enabled = ['military', 'military-awareness'],
+) {
+  resetContextStore(t);
+  const info = { ...MILITARY, callsign: 'SNTRY25' };
+  const { coordinator } = fixture(t, {
+    enabled,
+    tracked: { layerId: 'military', info },
+  });
+  const subject = {
+    layerId: 'military',
+    id: info.icao24,
+    label: info.callsign,
+    position: { x: 100, y: 200, z: 300 },
+  };
+  coordinator.services.militaryFlightsLayer.getTrackedSubject = () => subject;
+  coordinator.services.militaryFlightsLayer.getTrackedDrawnPosition = () =>
+    subject.position;
+  coordinator.services.militaryFlightsLayer.publishTrackedSelection = (
+    origin = 'programmatic',
+  ) => publishSubjectStub(subject, origin);
+  const selections = [];
+  const select = ({ detail }) => selections.push(detail);
+  window.addEventListener('gev:awareness-subject-selected', select);
+  t.after(() =>
+    window.removeEventListener('gev:awareness-subject-selected', select),
+  );
+  return { coordinator, subject, selections };
+}
+
+async function civilRideWithMilitaryNext(t) {
+  resetContextStore(t);
+  const { coordinator, cockpit, retrack, $ } = fixture(t, {
+    enabled: ['flights', 'military', 'military-awareness'],
+    tracked: { layerId: 'flights', info: CIVIL },
+    contactCard: true,
+  });
+  const position = { x: 100, y: 200, z: 300 };
+  const subject = {
+    layerId: 'flights',
+    id: CIVIL.icao24,
+    label: CIVIL.callsign,
+    position,
+  };
+  Object.assign(coordinator.services.flightsLayer, {
+    getTrackedSubject: () => subject,
+    getTrackedDrawnPosition: () => position,
+    getNearby: () => [],
+    publishTrackedSelection: (origin = 'programmatic') =>
+      publishSubjectStub(subject, origin),
+  });
+  Object.assign(coordinator.services.militaryFlightsLayer, {
+    getNearby: () => [{ ...MILITARY, distance: 1000 }],
+    refocusTrackedById: () => false,
+    trackById(id) {
+      if (id !== MILITARY.icao24) return false;
+      retrack({ layerId: 'military', info: MILITARY });
+      return true;
+    },
+  });
+  const contacts = await enableContacts(t, coordinator);
+  return { coordinator, cockpit, contacts, subject, $ };
+}
+
+async function enableContacts(t, coordinator) {
+  const getNearby = () => [];
+  const { flightsLayer, militaryFlightsLayer } = coordinator.services;
+  const contacts = createApplicationAwareness({
+    flights: { getNearby, ...flightsLayer },
+    military: { getNearby, ...militaryFlightsLayer },
+    vessels: { getNearby },
+    installations: { getNearby, setContextAnchor() {} },
+  });
+  coordinator.services.militaryAwarenessLayer = contacts;
+  coordinator.cockpitView.services.militaryAwarenessLayer = contacts;
+  contacts.attachDataManager(coordinator.readDataManager());
+  contacts.init(coordinator.viewer);
+  t.after(() => contacts.destroy());
+  await contacts.enable();
+  return contacts;
+}
+
+test('voice Cockpit entry selects the followed flight when Contacts has no subject or another one', async (t) => {
+  for (const kind of ['none', 'other']) {
+    await t.test(kind, async (t) => {
+      const { coordinator, subject, selections } = trackedMilitaryFlight(t);
+      // Leave another entity in the shared slot before Contacts starts so
+      // entry must move both Contacts and the shared selection slot.
+      const base = {};
+      registerEntityContext(base, {
+        id: 'base-1',
+        layerId: 'military-installations',
+        label: 'Base 1',
+      });
+      selectEntityContext(base);
+      assert.equal(getSelectedEntityContext()?.id, 'base-1');
+      const contacts = await enableContacts(t, coordinator);
+      assert.equal(
+        followedOf(coordinator.viewer)?.key,
+        `military:${subject.id}`,
+      );
+      assert.equal(contacts.getParams().passive, true);
+      if (kind === 'none') {
+        assert.equal(contacts.getContextSnapshot(), null);
+      } else {
+        const other = { ...subject, id: 'ae0002', label: 'RCH2' };
+        window.dispatchEvent(
+          new CustomEvent('gev:awareness-subject-selected', { detail: other }),
+        );
+        assert.equal(contacts.getContextSnapshot().subject.id, other.id);
+        selections.length = 0;
+      }
+
+      const result = coordinator.controlCockpit('enter');
+      assert.equal(result.ok, true, result.error);
+      assert.deepEqual(result.state.awareness?.subject, {
+        layerId: 'military',
+        id: subject.id,
+      });
+      assert.equal(getSelectedEntityContext()?.id, subject.id);
+      assert.deepEqual(selections, [{ ...subject, origin: 'voice' }]);
+    });
+  }
+});
+
+test('control_cockpit action syncs Contacts subject and enables immediate Next', async (t) => {
+  const { coordinator, contacts, $ } = await civilRideWithMilitaryNext(t);
+  assert.equal(contacts.getContextSnapshot(), null);
+  const eventSource = { addEventListener() {}, removeEventListener() {} };
+  const runner = createGevActionRunner({
+    viewer: {
+      camera: { moveEnd: { addEventListener() {} } },
+      clock: { onTick: { addEventListener: () => () => {} } },
+      canvas: eventSource,
+      scene: { canvas: eventSource },
+    },
+    styleManager: {
+      getCockpitState: () => coordinator.getCockpitState(),
+      controlCockpit: (action, opts) =>
+        coordinator.controlCockpit(action, opts),
+    },
+    dataManager: coordinator.readDataManager(),
+  });
+  t.after(() => runner.dispose());
+  const entry = await runner('control_cockpit', { action: 'enter' });
+  assert.equal(entry.ok, true, entry.error);
+  assert.deepEqual(entry.state.awareness?.subject, {
+    layerId: 'flights',
+    id: CIVIL.icao24,
+  });
+  assert.equal(getSelectedEntityContext()?.id, CIVIL.icao24);
+  assert.equal(entry.state.navigation.canNext, true);
+  await nextTick();
+  assert.equal($('#cockpit-context-next').disabled, false);
+  const next = await runner('control_cockpit', { action: 'next' });
+  assert.equal(next.ok, true, next.error);
+  assert.equal(next.state.subject.id, MILITARY.icao24);
+});
+
+test('direct aircraft Cockpit entry syncs Contacts subject and accepts Next immediately', async (t) => {
+  const { coordinator, cockpit, contacts, subject, $ } =
+    await civilRideWithMilitaryNext(t);
+  const selections = [];
+  const select = ({ detail }) => selections.push(detail);
+  window.addEventListener('gev:awareness-subject-selected', select);
+  t.after(() =>
+    window.removeEventListener('gev:awareness-subject-selected', select),
+  );
+  assert.equal(contacts.getContextSnapshot(), null);
+  assert.equal(cockpit.enter(), true);
+  assert.deepEqual(selections, [{ ...subject, origin: 'user' }]);
+  assert.equal(getSelectedEntityContext()?.id, CIVIL.icao24);
+  assert.equal(coordinator.getCockpitState().navigation.canNext, true);
+  await nextTick();
+  const airlines = Boolean($('.cockpit-context-airlines'));
+  const nextDisabled = $('#cockpit-context-next').disabled;
+  const advanced = cockpit.navigateContext(1, { origin: 'user' });
+  assert.deepEqual(
+    { airlines, nextDisabled, advanced },
+    { airlines: false, nextDisabled: false, advanced: true },
+  );
+  assert.equal(coordinator.getCockpitState().subject.id, MILITARY.icao24);
+});
+
+test('voice Cockpit entry skips selection when Contacts already has the flight or is off', (t) => {
+  for (const enabled of [['military', 'military-awareness'], ['military']]) {
+    const { coordinator, subject, selections } = trackedMilitaryFlight(
+      t,
+      enabled,
+    );
+    if (enabled.includes('military-awareness')) {
+      coordinator.services.militaryAwarenessLayer.getContextSnapshot = () => ({
+        subject: { layerId: 'military', id: subject.id },
+      });
+    }
+    const result = coordinator.controlCockpit('enter');
+    assert.equal(result.ok, true, result.error);
+    assert.deepEqual(selections, []);
+  }
 });
 
 test('voice enters without Contacts when the ridden layer is on', (t) => {
@@ -757,11 +1002,7 @@ test("a provider's subject needs only its own layer, and never a Context change 
   const off = fixture(t, { subjects: [provider] });
   off.cockpit.syncEntry();
   await nextTick();
-  assert.equal(
-    off.store.presence.entryAvailable,
-    false,
-    'its layer is off',
-  );
+  assert.equal(off.store.presence.entryAvailable, false, 'its layer is off');
   assert.equal(off.cockpit.enter(), false);
   const on = fixture(t, {
     enabled: ['example-layer'],
@@ -771,11 +1012,7 @@ test("a provider's subject needs only its own layer, and never a Context change 
   changing = true;
   on.cockpit.syncEntry();
   await nextTick();
-  assert.equal(
-    on.store.presence.entryAvailable,
-    false,
-    'Context is changing',
-  );
+  assert.equal(on.store.presence.entryAvailable, false, 'Context is changing');
   changing = false;
   on.cockpit.syncEntry();
   await nextTick();

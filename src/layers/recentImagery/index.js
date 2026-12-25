@@ -1584,7 +1584,10 @@ export function createRecentImageryLayer({
       )
         _lookbackState = 'incomplete';
       else if (!askS2 && !askHls) _lookbackState = 'skipped';
-      else if (_lookbackAnswer?.signature === lookbackSignature()) {
+      else if (
+        _lookbackAnswer?.signature === lookbackSignature() &&
+        !_lookbackAnswer.retry
+      ) {
         older = clearOlderDays(_lookbackAnswer.candidates);
         _lookbackState = _lookbackAnswer.failed ? 'failed' : 'done';
       } else void runLookback(askS2, askHls);
@@ -1618,6 +1621,9 @@ export function createRecentImageryLayer({
       signature,
       candidates: result?.candidates || [],
       failed,
+      // No answer at all is asked for again at the next change; a partial
+      // one would only come back the same.
+      retry: !result,
     };
     _lookbackState = failed ? 'failed' : 'done';
     setOlderDays(clearOlderDays(_lookbackAnswer.candidates));

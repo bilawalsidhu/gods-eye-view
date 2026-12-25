@@ -202,13 +202,17 @@ function defineControl(id, control) {
  *   Setup (optional; `msg()`-marked for translation).
  * - `icon`: a Material Symbols name for its row (optional).
  * - `group`: one of WORKFLOW_GROUPS.
+ * - `timeLimitMs`: how long a run may take before it is stopped (optional;
+ *   ten minutes otherwise).
  * - `appliesTo.scopes`: what a run may start from (at least one).
  *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
- *   it is suggested (see workflowApplies). `appliesTo.moving: false` keeps
+ *   it is suggested (see workflowApplies) and which items and shapes a run
+ *   starts from. `appliesTo.moving: false` keeps
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
- *   min?, max?, step?, options?, default?, when?, head?}`. `when: {param, value}`
+ *   min?, max?, step?, maxLength?, options?, default?, when?, head?}`.
+ *   `maxLength` is the longest text `run_workflow` may set. `when: {param, value}`
  *   shows the control only while that other control holds that value (a
  *   string, or true or false for a toggle); `heading` is a line Setup shows
  *   above the control, for it and the controls after it (Directions' Avoid);
@@ -265,6 +269,7 @@ export function defineWorkflow({
   section,
   buffer = true,
   runWhenSet = false,
+  timeLimitMs,
 }) {
   const id = String(workflowId);
   if (!WORKFLOW_ID.test(id))
@@ -293,6 +298,12 @@ export function defineWorkflow({
     fail(id, 'needs a tool name or live');
   if (toolFor !== undefined && typeof toolFor !== 'function')
     fail(id, 'toolFor must be a function');
+  // setTimeout fires at once above 2^31 - 1 ms.
+  if (
+    timeLimitMs !== undefined &&
+    !(Number.isFinite(timeLimitMs) && timeLimitMs > 0 && timeLimitMs < 2 ** 31)
+  )
+    fail(id, 'timeLimitMs must be a time in milliseconds');
   if (frame !== undefined && !WORKFLOW_FRAMES.includes(frame))
     fail(id, `frame must be one of ${WORKFLOW_FRAMES.join(', ')}`);
   if (section !== undefined && !WORKFLOW_SECTIONS.includes(section))
@@ -412,6 +423,7 @@ export function defineWorkflow({
     ...(buffer ? {} : { buffer: false }),
     placedByFields,
     runWhenSet,
+    ...(timeLimitMs === undefined ? {} : { timeLimitMs }),
     ...(frame ? { frame } : {}),
     ...(section ? { section } : {}),
     ...(toArgs ? { toArgs } : {}),
@@ -458,6 +470,13 @@ export function scopeFits(def, scope) {
     scope.kind === 'aoi' &&
     def.appliesTo.geometry.length &&
     !def.appliesTo.geometry.includes(scope.geometry)
+  )
+    return false;
+  // A workflow that names its layers reads those items and no others.
+  if (
+    scope.kind === 'entity' &&
+    def.appliesTo.layers.length &&
+    !def.appliesTo.layers.includes(scope.layer)
   )
     return false;
   return !(scope.moving === true && def.appliesTo.moving === false);
@@ -519,6 +538,62 @@ export function cleanControlValue(control, value) {
     return values.filter((v) => picked.has(v));
   }
   return values.includes(value) ? value : control.default;
+}
+
+/** Whether a text is a day as a date field holds one, "2026-02-28". */
+function isDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  // A day past its month's end (30 February) comes back as another one.
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return (
+    Number.isFinite(time) && new Date(time).toISOString().startsWith(value)
+  );
+}
+
+function numberProblem({ min, max }, value) {
+  if (!Number.isFinite(value)) return 'must be a number';
+  if (!(value < min) && !(value > max)) return null;
+  if (min === undefined) return `must be ${max} or less`;
+  if (max === undefined) return `must be ${min} or more`;
+  return `must be from ${min} to ${max}`;
+}
+
+/**
+ * Why a value given by name (`run_workflow`'s params) is not one the control
+ * takes, as "must be from 1 to 50", or null when it is. Where the form cleans
+ * a value (cleanControlValue), a caller is told: a changed value would answer
+ * another question. A place may be a name, still to be looked up.
+ */
+export function controlProblem(control, value) {
+  const { kind } = control;
+  if (kind === 'number') return numberProblem(control, value);
+  if (kind === 'toggle')
+    return typeof value === 'boolean' ? null : 'must be true or false';
+  if (kind === 'date')
+    return isDay(value) ? null : 'must be a date, YYYY-MM-DD';
+  if (kind === 'text') {
+    if (typeof value !== 'string') return 'must be text';
+    return value.length > control.maxLength
+      ? `must be at most ${control.maxLength} characters`
+      : null;
+  }
+  if (kind === 'place') {
+    const name = typeof value === 'string' ? value : value?.label;
+    const named = typeof name === 'string' && name.length <= PLACE_LABEL_MAX;
+    const taken =
+      typeof value === 'string'
+        ? named && value.trim() !== ''
+        : placeIsSet(value) && (name === undefined || named);
+    return taken ? null : 'must be a place name or {label, lat, lon}';
+  }
+  const values = control.options.map((option) => option.value);
+  const listed = values.join(', ');
+  if (LIST_KINDS.includes(kind))
+    return Array.isArray(value) && value.every((v) => values.includes(v))
+      ? null
+      : `must be a list of any of ${listed}`;
+  return values.includes(value) ? null : `must be one of ${listed}`;
 }
 
 /** Whether a place field's value has its point on the globe. */

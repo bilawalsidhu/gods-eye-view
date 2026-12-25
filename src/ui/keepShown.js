@@ -111,8 +111,10 @@ export const COUNT_TILE_FIELDS = Object.freeze([
   'hint',
   'count',
   'countNoun',
+  'shownText',
   'age',
   'worldwide',
+  'live',
   'on',
   'pending',
 ]);
@@ -129,7 +131,6 @@ export const LAYER_CARD_FIELDS = Object.freeze([
   'tone',
   'toneText',
   'headline',
-  'stateWord',
   'scopeText',
   'scope',
   'count',

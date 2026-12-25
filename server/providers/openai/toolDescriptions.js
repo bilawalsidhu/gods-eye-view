@@ -484,7 +484,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   annotate_map: {
     description:
-      'Mark places on the 3D map as you talk about them (see WHITEBOARD): pins, highlights, footprints, arrows, routes and labels. Give place names (or explicit lat/lng); the app resolves real positions and outlines. Several places may go in one call.',
+      'Mark places on the 3D map as you talk about them (see WHITEBOARD): pins, highlights, footprints, arrows, routes and labels. Give place names (or explicit lat/lng); the app resolves real positions and outlines.',
     $position: 1,
     parameters: {
       properties: {
@@ -501,7 +501,7 @@ export const ACTION_DESCRIPTIONS = {
               },
               target: {
                 description:
-                  'Place name to resolve ("Palace of Fine Arts, San Francisco"), or "pointer" for the spot under the cursor. A monument inside a larger landmark gets its own name + city ("Tejano Monument, Austin"), never "X at the Texas State Capitol" (that stacks them on one centroid).',
+                  'Place name to resolve ("Palace of Fine Arts, San Francisco"), "pointer" for the spot under the cursor, or "referent:n" for item n of the last list. A monument inside a larger landmark gets its own name + city ("Tejano Monument, Austin"), never "X at the Texas State Capitol".',
                 $position: 2,
               },
               points: {
@@ -538,7 +538,7 @@ export const ACTION_DESCRIPTIONS = {
               },
               color: {
                 description:
-                  'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.',
+                  'Leave out for the highlight green; only when the user asks for a color or marks need telling apart.',
                 $position: 2,
               },
               footprint: {
@@ -666,8 +666,17 @@ export const ACTION_DESCRIPTIONS = {
   },
   osm_query: {
     description:
-      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows them in OSM Places with numbered referents; they become the last answer. countScope bounding-box means an approximate count. OSM_TIMEOUT: retry once.',
+      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows numbered pins (referents), the last answer. "Which one…?": answer, then annotate_map type area, target "referent:n", label "name · fact". countScope bounding-box: approximate count. OSM_TIMEOUT: retry once. Combine freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Say how many have a fact known; unknown is not "no". Tallest: sortBy heightM, limit 1; oldest: startYear, sortDir asc.',
     $position: 1,
+    parameters: {
+      properties: {
+        conditions: {
+          description:
+            'sector (who runs it): public|private|other; access: public|customers|private; wheelchair: yes|limited|no; operator includes brand; a text value may be a list of alternatives.',
+          $position: 1,
+        },
+      },
+    },
   },
   analyst_query: {
     description:
@@ -785,6 +794,10 @@ export const ACTION_DESCRIPTIONS = {
         },
         satellite: {
           description: 'Satellite or NORAD ID said.',
+          $position: 1,
+        },
+        params: {
+          description: 'Other inputs by name.',
           $position: 1,
         },
       },

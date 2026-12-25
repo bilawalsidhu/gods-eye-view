@@ -16,7 +16,7 @@ import {
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
   CONTEXT_SHOW_VIEW_EVENT,
   DRAW_MARK_DETAILS_EVENT,
 } from './contextEvents.js';
@@ -1485,6 +1485,21 @@ export function installEntityContext({
     },
     regionalBrief,
     spotWeather,
+    async refreshViewWeather() {
+      readView();
+      // A camera event can replace the frame sample while this reveal waits.
+      // Wait for that sample and the Weather update it triggers before
+      // deciding whether the reading at the visible point needs a retry.
+      let sample;
+      let published;
+      do {
+        sample = latestViewSample;
+        published = await sample;
+        await nextTick();
+      } while (sample !== latestViewSample && store.readViewContextShown());
+      if (!store.readViewContextShown() || published === false) return false;
+      return !store.viewWeather?.failed || weather?.retry();
+    },
     // The renderer's card previews, when it has them.
     previews: () => applicationHooksOf(rendererOf(viewer)).cardPreviews ?? null,
     ask,
@@ -1610,6 +1625,7 @@ export function installEntityContext({
   // answer unsettled: the camera is moving again.
   let viewRead = 0;
   let cameraChanges = 0;
+  let latestViewSample = null;
   const readView = ({ settled = !moving && quiet === null } = {}) => {
     // The opening flies the camera in from far out. Reading the view picks the
     // screen's centre and corners from the GPU and redraws Context, which cost
@@ -1630,6 +1646,7 @@ export function installEntityContext({
     // waiting on the GPU where the renderer can.
     const pending = inspect ? pickWorldAsync?.(viewer, VIEW_POINTS) : null;
     if (!pending) {
+      latestViewSample = null;
       const hitAt = (x, y) => pickWorld?.(viewer, x, y);
       publishView(
         { pose, footprint, manualInputCount, inspect, settled },
@@ -1641,7 +1658,7 @@ export function installEntityContext({
     // A later read publishes instead; a hidden Inspect is read again when it
     // shows. Either way this answer, or its failure, is dropped.
     const dropped = () => disposed || read !== viewRead || !inspectShown();
-    const publish = (hitAt) =>
+    const publish = (hitAt) => {
       publishView(
         {
           pose,
@@ -1652,26 +1669,31 @@ export function installEntityContext({
         },
         hitAt,
       );
-    pending
+      return true;
+    };
+    latestViewSample = pending
       .then(
         (hits) => {
           // Null: the renderer went away first.
-          if (!hits || dropped()) return;
+          if (!hits || dropped()) return false;
           const byPoint = new Map(
             VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
           );
-          publish((x, y) => byPoint.get(`${x},${y}`));
+          return publish((x, y) => byPoint.get(`${x},${y}`));
         },
         () => {
           // A failed read: the newest picks synchronously, point by point as
           // the synchronous read does (side rows only for a missed top corner).
-          if (dropped()) return;
-          publish((x, y) => pickWorld?.(viewer, x, y));
+          if (dropped()) return false;
+          return publish((x, y) => pickWorld?.(viewer, x, y));
         },
       )
       // Publishing throws as on the synchronous path, where the camera
       // port reports a listener's throw as uncaught.
-      .catch(reportUncaught);
+      .catch((error) => {
+        reportUncaught(error);
+        return false;
+      });
   };
   /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
   function publishView(
@@ -2447,7 +2469,7 @@ export function installEntityContext({
       Boolean(target.closest?.('canvas, .cesium-widget'));
     if (!onMap) return;
     if (doc?.body?.hasAttribute?.('data-mobile-sheet')) return;
-    if (doc?.querySelector?.(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     if (mission) store.escapeMission();
     else store.clear();
