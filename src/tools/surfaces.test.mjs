@@ -110,3 +110,14 @@ test('unknown surfaces and tool names are rejected', () => {
     /Unknown tool surface for get_weather: voise/,
   );
 });
+
+test('no voice tool sends the assistant to a tool voice does not offer', () => {
+  const offered = new Set(names(toolsForSurface(coreTools, 'voice')));
+  const hidden = names(coreTools).filter((name) => !offered.has(name));
+  for (const tool of toolsForSurface(coreTools, 'voice'))
+    for (const name of hidden)
+      assert.ok(
+        !new RegExp(`\\b${name}\\b`).test(tool.description),
+        `${tool.name} names ${name}`,
+      );
+});

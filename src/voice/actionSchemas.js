@@ -167,7 +167,7 @@ const schemas = [
       properties: {
         layerId: {
           type: 'string',
-          enum: toggleLayerIds(),
+          enum: [...toggleLayerIds(), 'all'],
         },
         enabled: {
           type: 'boolean',

@@ -1019,12 +1019,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
   // annotate_map targets take "referent:n", and osm_query says how to mark
   // the answer to "which one". Its color is left out for the highlight green.
+  // set_layer_visibility adds "all", every layer off in one call.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '3499da0b4426c698aa5498c8997e9182c448094a10c53703d076b1e54b69b6f2',
+    'da77b691cac34fa0bcb08c13df631d8021f9d7b12b9402327190244224db8570',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1141,6 +1142,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
+  // "all" is a later value of the layer argument.
+  const layerId = legacyTools.find(
+    (tool) => tool.name === 'set_layer_visibility',
+  ).parameters.properties.layerId;
+  layerId.enum = layerId.enum.filter((id) => id !== 'all');
+  layerId.description = layerId.description.replace(
+    '"all" with enabled false, only when asked to turn every layer off. ',
+    '',
+  );
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt

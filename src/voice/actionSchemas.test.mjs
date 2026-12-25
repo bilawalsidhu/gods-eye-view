@@ -114,7 +114,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
     // osm-places gains the facts they read as analyst fields.
     // resolve_area adds reach: a flight time, its aircraft, there and back.
-    'e0bea7caa08153322f87936f601a870c646a52f756b23f56668c8502318d296c',
+    // set_layer_visibility adds "all".
+    'b1c4df37e0602959d525cef03b70479ea8f03871e8888b67c42fd2dc2325079c',
   );
 });
 

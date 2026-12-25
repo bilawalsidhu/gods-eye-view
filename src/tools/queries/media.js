@@ -86,8 +86,7 @@ export const findCctvCameras = defineTool({
   name: 'find_cctv_cameras',
   title: 'Public cameras in an area',
   description:
-    'Public traffic and city cameras in an area, nearest the center first. ' +
-    'Use get_cctv_snapshot with a camera id to see its current view.',
+    'Public traffic and city cameras in an area, nearest the center first.',
   inputSchema: {
     type: 'object',
     properties: {
