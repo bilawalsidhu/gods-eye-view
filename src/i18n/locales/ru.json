@@ -5905,5 +5905,14 @@
   "Choose map files or pictures": "Выбрать файлы карт или снимки",
   "Only PNG, JPEG and WebP pictures can be added.": "Добавить можно только снимки PNG, JPEG и WebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Снимок слишком большой: не более 16 мегапикселей и 8192 пикселей по стороне.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Запуск занял больше {minutes} мин и был остановлен. Повторите попытку или выберите область поменьше."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Запуск занял больше {minutes} мин и был остановлен. Повторите попытку или выберите область поменьше.",
+  "Jetliner": "Реактивный лайнер",
+  "{time} there and back": "{time} туда и обратно",
+  "{distance} around": "{distance} вокруг",
+  "one aircraft|Aircraft": "Воздушное судно",
+  "assumed": "по умолчанию",
+  "Estimate: no wind, climb, fuel or closed airspace": "Оценка: без учёта ветра, набора высоты, топлива и закрытого воздушного пространства",
+  "flight-time estimate": "оценка по времени полёта",
+  "Flight time from {place}": "Время полёта: {place}",
+  "Flight time": "Время полёта"
 }

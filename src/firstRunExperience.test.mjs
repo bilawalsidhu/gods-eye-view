@@ -1009,8 +1009,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
   // run_workflow adds one tool, then areaId and buffer_km.
-  // find_imagery adds beforeDate (before and after side by side).
+  // find_imagery adds beforeDate (before and after side by side), then kind
+  // and show (an imagery kind, a display preset).
   // run_workflow's where names drawn ("my area").
+  // resolve_area adds reach, the area within a flight time.
   // run_workflow adds satellite, for a workflow whose Setup takes one, then
   // params, for any other input a workflow takes.
   // analyst_query's drawn scope names "my area" and the selected one.
@@ -1023,7 +1025,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
     // track_entity adds lookupOnly and its description line.
-    '4f299c4e99442e258c63f1fed8e4863700e0e3436ffd7f151df50fd723075a86',
+    'e466d150e28a259b96dbe67851dec2271e16ae94cae858387ea7a76e96940cbb',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

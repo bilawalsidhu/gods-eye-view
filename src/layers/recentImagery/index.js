@@ -62,8 +62,12 @@ import {
   productKeys,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
-import { imageryExtensions } from '../../data/imageryExtensions.js';
-import { defaultDisplay, displayFor, displaysFor } from './displays.js';
+import {
+  defaultDisplay,
+  displayFor,
+  displaysFor,
+  imageryKinds,
+} from './displays.js';
 import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import {
@@ -133,7 +137,7 @@ const KIND_VIEW_DEFAULTS = Object.freeze({
   show: '',
 });
 /** Optical, then the kinds an app registered. */
-const kindIds = () => ['optical', ...imageryExtensions().kinds];
+const kindIds = () => imageryKinds().map((kind) => kind.id);
 
 /**
  * The satellite filter from a param: 'any', one ARCHIVE_SATELLITES id, ids
@@ -373,13 +377,8 @@ export function createRecentImageryLayer({
     ];
   };
   const kindList = () => {
-    const ids = kindIds();
-    if (ids.length < 2) return [];
-    const labels = imageryExtensions().kindLabels;
-    return ids.map((id) => ({
-      id,
-      label: id === 'optical' ? msg('Optical') : (labels[id] ?? id),
-    }));
+    const kinds = imageryKinds();
+    return kinds.length < 2 ? [] : kinds;
   };
   /**
    * A preset id as kept: '' for the kind's default (links stay short), the
