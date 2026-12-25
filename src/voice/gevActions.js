@@ -745,114 +745,6 @@ export function createGevActionRunner({
     return { turnedOn, loading, failed };
   }
 
-  const LAYERS_ACTION = 'set_layer_visibility';
-  const LAYERS_SUPERSEDED = {
-    ok: false,
-    action: LAYERS_ACTION,
-    cancelled: true,
-    error: 'Layer request was superseded by a newer voice turn',
-  };
-
-  /**
-   * One answer for a call that named several layers. `ok` is true only when
-   * none failed; `changed`, `unchanged` (already so) and `failed` name them.
-   */
-  function layersAnswer(enabled, { changed, unchanged = [], failed, all }) {
-    return {
-      ok: failed.length === 0,
-      action: LAYERS_ACTION,
-      requestedEnabled: enabled,
-      ...(all ? { all: true } : {}),
-      ...(failed.length && changed.length ? { partial: true } : {}),
-      changed,
-      ...(unchanged.length ? { unchanged } : {}),
-      failed,
-      ...(failed.length
-        ? {
-            error: failed
-              .map(({ label, error }) => `${label}: ${error}`)
-              .join('; '),
-          }
-        : {}),
-    };
-  }
-
-  /** Turn off every layer that is on, as the app's Clear all layers does. */
-  async function clearAllLayers() {
-    const names = new Map(
-      (dataManager.getAll?.() || []).map((layer) => [layer.id, layer.name]),
-    );
-    const named = (layerId) => ({
-      layerId,
-      label: names.get(layerId) || layerId,
-    });
-    const result =
-      (await styleManager?.clearSelectedLayers?.()) ??
-      (await dataManager.clearSelectedLayers({ origin: 'voice' }));
-    if (result.error || result.cancelled)
-      return {
-        ok: false,
-        action: LAYERS_ACTION,
-        all: true,
-        cancelled: result.cancelled,
-        error: result.error?.message || 'The layers could not be turned off',
-      };
-    for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
-    return layersAnswer(false, {
-      all: true,
-      changed: result.clearedIds.map(named),
-      failed: result.items
-        .filter((item) => !item.cleared)
-        .map((item) => ({
-          ...named(item.id),
-          error:
-            item.error?.message ||
-            (item.superseded
-              ? 'A newer request turned it on'
-              : 'Could not disable the requested layer'),
-        })),
-    });
-  }
-
-  /** set_layer_visibility for several layers, each run as a call of its own. */
-  async function setSeveralLayers(layerIds, enabled, runOptions) {
-    const changed = [];
-    const unchanged = [];
-    const failed = [];
-    const answers = await Promise.all(
-      layerIds.map(async (layerId) => {
-        const was = dataManager.isEnabled?.(layerId) === true;
-        const answer = await runGevAction(
-          LAYERS_ACTION,
-          { layerId, enabled },
-          runOptions,
-        ).catch((error) => ({ ok: false, error: error?.message }));
-        return { layerId, was, answer };
-      }),
-    );
-    if (answers.every(({ answer }) => answer.cancelled))
-      return { ...answers[0].answer, layerId: undefined, layerIds };
-    for (const { layerId, was, answer } of answers) {
-      const row = { layerId, label: answer.label || layerName(layerId) };
-      if (!answer.ok)
-        failed.push({
-          ...row,
-          error:
-            answer.error ||
-            (answer.cancelled
-              ? 'A newer request changed it'
-              : 'The layer could not be changed'),
-        });
-      else
-        (was === enabled ? unchanged : changed).push({
-          ...row,
-          ...(answer.feedState ? { feedState: answer.feedState } : {}),
-          ...(answer.next ? { next: answer.next } : {}),
-        });
-    }
-    return layersAnswer(enabled, { changed, unchanged, failed });
-  }
-
   /**
    * Run `run` once the layers it needs are on, turning on those that are
    * off (see turnLayersOn). A layer that could not be turned on, or is still
@@ -942,6 +834,51 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * set_layer_visibility for "all": the app's Clear all layers command, so both
+   * cover the same layers. `ok` is true only when every layer turned off.
+   */
+  async function clearAllLayers() {
+    const answer = {
+      action: 'set_layer_visibility',
+      all: true,
+      requestedEnabled: false,
+    };
+    const result = await styleManager.clearSelectedLayers();
+    if (result.error || result.cancelled)
+      return {
+        ...answer,
+        ok: false,
+        ...(result.cancelled ? { cancelled: true } : {}),
+        error: result.error?.message || 'The layers could not be turned off',
+      };
+    for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
+    const row = (layerId) => ({ layerId, label: layerName(layerId) });
+    const failed = result.items
+      .filter((item) => !item.cleared)
+      .map((item) => ({
+        ...row(item.id),
+        error:
+          item.error?.message ||
+          (item.superseded
+            ? 'A newer request changed it'
+            : 'Could not disable the requested layer'),
+      }));
+    return {
+      ...answer,
+      ok: failed.length === 0,
+      changed: result.clearedIds.map(row),
+      failed,
+      ...(failed.length
+        ? {
+            error: failed
+              .map(({ label, error }) => `${label}: ${error}`)
+              .join('; '),
+          }
+        : {}),
+    };
+  }
 
   /**
    * What layers whose coverage wait did not end ready report: those still
@@ -1382,30 +1319,27 @@ export function createGevActionRunner({
     }
 
     if (name === 'set_layer_visibility') {
-      const several = [
-        ...new Set(
-          [args.layerId]
-            .concat(args.layerIds ?? [])
-            .map(normalizeLayerId)
-            .filter(Boolean),
-        ),
-      ];
-      if (several.some((id) => id.toLowerCase() === 'all')) {
+      const layerId = normalizeLayerId(args.layerId);
+      if (layerId === 'all') {
         if (args.enabled !== false)
           return {
             ok: false,
             action: name,
-            error:
-              '"all" only turns layers off. Name the layers to turn on in layerIds.',
+            all: true,
+            requestedEnabled: true,
+            error: '"all" only turns layers off. Name each layer to turn on.',
           };
-        if (!current()) return LAYERS_SUPERSEDED;
+        if (!current())
+          return {
+            ok: false,
+            action: name,
+            cancelled: true,
+            error: 'Layer request was superseded by a newer voice turn',
+          };
         return clearAllLayers();
       }
-      if (several.length > 1)
-        return setSeveralLayers(several, Boolean(args.enabled), runOptions);
-      const [layerId] = several;
       if (!layerId) {
-        throw new Error('Unknown data layer: missing');
+        throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
       if (!dataManager.layers.has(layerId)) {
         if (layerId === 'radio') {
@@ -1417,7 +1351,7 @@ export function createGevActionRunner({
             ...readLayerLifecycleSummary(dataManager, layerId),
           };
         }
-        throw new Error(`Unknown data layer: ${layerId || 'missing'}`);
+        throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
       const enabled = Boolean(args.enabled);
       // Only a layer switched on from off starts its warm-up.

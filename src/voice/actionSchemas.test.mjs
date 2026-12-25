@@ -114,7 +114,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
     // osm-places gains the facts they read as analyst fields.
     // resolve_area adds reach: a flight time, its aircraft, there and back.
-    '7d926d03a44aeaf27c3e135065d912610d52334d7da07e76225dfecfb9b44a32',
+    // set_layer_visibility adds "all".
+    '30639c52a892ed3cd59d19ef91a0e0e232bdd5dca933c0922360bd269024849c',
   );
 });
 
@@ -233,11 +234,6 @@ test('all legacy action arguments are byte-identical after removing the delibera
   delete property('control_cockpit').enableLayers;
   delete property('analyst_query').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
-  // Several layers in one call is additive; layerId is then optional.
-  delete property('set_layer_visibility').layerIds;
-  legacy.find(
-    (tool) => tool.name === 'set_layer_visibility',
-  ).parameters.required = ['layerId', 'enabled'];
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
   // The dock's Location and Visual Presets trays are gone, and their panel

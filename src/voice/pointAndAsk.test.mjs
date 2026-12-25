@@ -352,9 +352,9 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   // conditions, relations and order (1,417 chars) and their analyst fields (172).
   // Raised to 63,300 for find_imagery's kind and show (156 chars).
   // Raised to 63,800 for resolve_area's flight times.
-  // Raised to 63,925 for set_layer_visibility's layerIds (125 chars).
+  // Raised to 63,851 for set_layer_visibility's "all" (51 chars).
   const size = instructions.length + JSON.stringify(GEV_REALTIME_TOOLS).length;
-  assert.ok(size <= 63_925, `prompt size ${size}`);
+  assert.ok(size <= 63_851, `prompt size ${size}`);
 });
 
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {

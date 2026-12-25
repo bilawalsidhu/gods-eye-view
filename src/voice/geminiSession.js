@@ -11,7 +11,7 @@ import { createEarcon } from './earcon.js';
 import { narrationLabel } from './speech.js';
 import { waitForSignal } from '../sources/requestDeadline.js';
 import { readResponseJsonCapped } from '../sources/httpBody.js';
-import { isRadioLayerCall, readLayerLifecycleSummary } from './layerSummary.js';
+import { readLayerLifecycleSummary } from './layerSummary.js';
 import {
   POINTER_OPEN_MIC_RECENT_MS,
   pointerAnnouncement,
@@ -113,7 +113,8 @@ function cancelled() {
 // Match the existing OpenAI/Radio classification; transport ownership stays local.
 function classifyGeminiTool(name, args = {}) {
   const radioControl = name === 'control_radio';
-  const radioVisibility = isRadioLayerCall(name, args);
+  const radioVisibility =
+    name === 'set_layer_visibility' && args.layerId === 'radio';
   const radioAction = radioControl
     ? String(args.action || '').toLowerCase()
     : null;

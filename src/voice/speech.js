@@ -587,44 +587,40 @@ function shownLayerLabel(result) {
 
 /* ---------------- per-tool builders ---------------- */
 
-/** The shown names of layers, "Flights, Radio". */
-const shownLayerNames = (rows) =>
-  spokenLabel(rows.map(shownLayerLabel).join(', '), 80);
-
-/** set_layer_visibility for several layers: what changed, then what did not. */
-function setLayersVisibility(result) {
-  const { changed, unchanged = [], failed } = result;
-  const on = result.requestedEnabled;
-  const word = on ? 'on' : 'off';
+/** set_layer_visibility for "all": what turned off, then what did not. */
+function clearedLayers(result) {
+  if (result.requestedEnabled)
+    return {
+      say: 'I can only turn everything off. Name the layers you want on.',
+      display: { title: t('Data layers') },
+    };
+  if (!result.changed)
+    return {
+      say: "Couldn't turn the layers off.",
+      display: { title: t('Selected data layers could not be cleared') },
+    };
+  const { changed, failed } = result;
   // A long list is counted; the result itself names every layer.
   const names = (rows) =>
     rows.length > 3
       ? `${rows.length} layers`
       : listPhrase(rows.map(layerLabel));
-  const silent = changed.filter(
-    (row) => feedTag(row.feedState) === 'feed unavailable',
-  );
   const say = [
-    changed.length ? `Turned ${word} ${names(changed)}.` : null,
-    unchanged.length ? `Already ${word}: ${names(unchanged)}.` : null,
-    silent.length ? `Feed unavailable: ${names(silent)}.` : null,
-    failed.length ? `Couldn't turn ${word} ${names(failed)}.` : null,
-    !changed.length && !unchanged.length && !failed.length
-      ? 'No layers were on.'
-      : null,
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const done = [...changed, ...unchanged];
-  const title = done.length
-    ? switchedTitle(shownLayerNames(done), on)
-    : failed.length
-      ? shownLayerNames(failed)
-      : t('No selected data layers');
+    changed.length ? `Turned off ${names(changed)}.` : null,
+    failed.length ? `Couldn't turn off ${names(failed)}.` : null,
+  ].filter(Boolean);
   return {
-    say,
+    say: say.join(' ') || 'No layers were on.',
     display: {
-      title,
+      title: changed.length
+        ? tn(
+            changed.length,
+            'Cleared {count} data layer',
+            'Cleared {count} data layers',
+          )
+        : failed.length
+          ? t('Selected data layers could not be cleared')
+          : t('No selected data layers'),
       lines: failed.map(
         (row) => `${shownLayerLabel(row)}: ${shownError(row.error)}`,
       ),
@@ -633,9 +629,9 @@ function setLayersVisibility(result) {
 }
 
 function setLayerVisibility(result, args = {}) {
-  if (Array.isArray(result?.changed)) return setLayersVisibility(result);
-  const label = layerLabel(result);
   if (result?.cancelled) return null;
+  if (result?.all) return clearedLayers(result);
+  const label = layerLabel(result);
   if (!result?.ok) {
     const wanted = args.enabled === false ? 'off' : 'on';
     return {
@@ -1374,12 +1370,11 @@ export function planStepLabel(name, args = {}) {
     }
     case 'set_layer_visibility': {
       const on = args.enabled !== false;
-      const ids = [args.layerId].concat(args.layerIds ?? []).filter(Boolean);
-      if (!on && ids.includes('all')) return t('Clear all layers');
-      const label = spokenLabel(
-        ids.map((id) => layerNameForId(id) || displayName(id, 32)).join(', '),
-        80,
-      );
+      if (args.layerId === 'all')
+        return t(on ? 'Data layers' : 'Clear all layers');
+      const label =
+        layerNameForId(args.layerId) ||
+        (args.layerId ? displayName(args.layerId, 32) : '');
       // "Layer" alone is a noun the languages inflect the state for.
       if (!label) return on ? t('Layer on') : t('Layer off');
       return switchedTitle(label, on);

@@ -1019,13 +1019,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
   // annotate_map targets take "referent:n", and osm_query says how to mark
   // the answer to "which one". Its color is left out for the highlight green.
-  // set_layer_visibility adds layerIds, several layers in one call.
+  // set_layer_visibility adds "all", every layer off in one call.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '98f5b8067b24871997b3a0ad8e41234f150a829753d0f9d7f17de965563233d2',
+    '9053ea43769d8fd0a2141c9a035ba2ef36f1486db2e6a532825c16b9dcd13197',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1142,16 +1142,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
-  // Several layers in one call is a later argument; layerId was then required.
-  const layerTool = legacyTools.find(
+  // "all" is a later value of the layer argument.
+  const layerId = legacyTools.find(
     (tool) => tool.name === 'set_layer_visibility',
+  ).parameters.properties.layerId;
+  layerId.enum = layerId.enum.filter((id) => id !== 'all');
+  layerId.description = layerId.description.replace(
+    '"all" with enabled false clears every layer. ',
+    '',
   );
-  layerTool.description = layerTool.description.replace(
-    "Enable or disable God's Eye View data layers.",
-    "Enable or disable one God's Eye View data layer.",
-  );
-  delete layerTool.parameters.properties.layerIds;
-  layerTool.parameters.required = ['layerId', 'enabled'];
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
