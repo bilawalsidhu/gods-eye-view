@@ -9,6 +9,7 @@ import {
 // Field layers have no item kind of their own, so no icon of their own.
 export const FIELD_ICONS = Object.freeze({
   wind: 'air',
+  'ocean-currents': 'water_drop',
   'gnss-integrity': 'my_location',
   'recent-imagery': 'satellite_alt',
   'air-quality': 'eco',

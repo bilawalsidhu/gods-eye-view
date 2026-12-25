@@ -5733,7 +5733,7 @@
   "Surface currents": "זרמי פני הים",
   "age unknown": "גיל לא ידוע",
   "Loading currents": "טוען זרמים",
-  "Cached field · stale": "שדה מהמטמון · מיושן",
+  "Cached field": "שדה מהמטמון",
   "Holdout RMSE {value} m/s": "RMSE של מדגם הביקורת {value} מ׳/ש׳",
   "{label} · valid {time}": "{label} · תקף {time}",
   "{scope} · valid {time}": "{scope} · תקף {time}",
@@ -5747,5 +5747,5 @@
   "Malformed ocean current manifest": "רישום זרמי האוקיינוס פגום",
   "Malformed ocean current grid": "סריג זרמי האוקיינוס פגום",
   "Ocean Currents": "זרמי אוקיינוס",
-  "STALE": "מיושן"
+  "Does not follow history": "אינו נע עם ההיסטוריה"
 }

@@ -1069,12 +1069,29 @@ test('fetchHfrField abandons a rung whose body streams past the cap without read
     states.push(state);
     return response;
   };
-  const field = await fetchHfrField({ box: MONTEREY, atMs: AT, fetchImpl });
-  assert.equal(field, null);
+  await assert.rejects(
+    fetchHfrField({ box: MONTEREY, atMs: AT, fetchImpl }),
+    /HF-radar upstream requests failed/,
+  );
   assert.ok(states.length > 0);
   for (const state of states) {
     // 32 chunks fill the 8 MiB cap, the 33rd crosses it, the stream prefetches one.
     assert.ok(state.pulled <= 34, `pulled ${state.pulled} chunks of 64`);
     assert.equal(state.cancelled, true);
   }
+});
+
+test('fetchHfrField reports an outage as failed requests, not as no radar data', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response('Service Unavailable', { status: 503 });
+  };
+  await assert.rejects(
+    fetchHfrField({ box: MONTEREY, atMs: AT, fetchImpl }),
+    (error) =>
+      /HF-radar upstream requests failed/.test(error.message) &&
+      error.cause instanceof Error,
+  );
+  assert.ok(calls > 1, 'every rung is still tried');
 });

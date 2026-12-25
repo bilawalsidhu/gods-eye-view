@@ -1,8 +1,10 @@
 # GSHHG land/sea mask
 
 Bundled 1/8° three-state global land/sea bitmask for synchronous lookups after
-loading. No application consumer is wired yet. Codec:
-`src/data/landSeaMaskCodec.js`; loader: `src/data/landSeaMask.js`.
+loading. The Ocean Currents server field (`server/ocean/waterCells.js`) reads it
+through `server/landSeaMask.js` to blank land; the browser loader has no consumer
+yet. Codec: `src/data/landSeaMaskCodec.js`; loaders:
+`src/data/landSeaMask.js` (browser), `server/landSeaMask.js` (Node).
 
 | File | Grid | States (2 bits/cell) |
 |------|------|----------------------|

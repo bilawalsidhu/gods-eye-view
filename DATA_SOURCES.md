@@ -664,8 +664,9 @@ A global 1/8° three-state raster (water / land / coastal-mixed, 2 bits per cell
 1,036,816 bytes) derived from **GSHHG v2.3.7** intermediate-resolution coastline
 polygons (Wessel & Smith — https://www.soest.hawaii.edu/pwessel/gshhg/, fetched
 2026-08-29; input and output SHA-256 digests in the folder README). It provides a
-synchronous water/land lookup after loading; no application consumer is wired
-in this contribution. Composition: L1 land, L2 lakes carved back to water,
+synchronous water/land lookup after loading. The Ocean Currents server field (`server/ocean/waterCells.js`) reads it
+through `server/landSeaMask.js` to blank land; the browser loader has no consumer
+yet. Composition: L1 land, L2 lakes carved back to water,
 L3 islands-in-lakes land, L4 ponds water, L5 Antarctic ice front land, L6
 grounding line skipped. The regeneration script is committed:
 `node scripts/build-land-sea-mask.mjs path/to/gshhs_i.b`.

@@ -6291,7 +6291,7 @@
   "Surface currents": "التيارات السطحية",
   "age unknown": "العمر غير معروف",
   "Loading currents": "جارٍ تحميل التيارات",
-  "Cached field · stale": "حقل مخزّن · متقادم",
+  "Cached field": "حقل مخزّن",
   "Holdout RMSE {value} m/s": "RMSE للتحقق {value} م/ث",
   "{label} · valid {time}": "{label} · صالح عند {time}",
   "{scope} · valid {time}": "{scope} · صالح عند {time}",
@@ -6305,5 +6305,5 @@
   "Malformed ocean current manifest": "بيان تيارات المحيط مشوّه",
   "Malformed ocean current grid": "شبكة تيارات المحيط مشوّهة",
   "Ocean Currents": "تيارات المحيط",
-  "STALE": "متقادم"
+  "Does not follow history": "لا يتبع السجل"
 }

@@ -82,3 +82,62 @@ test('Wind on a historical clock keeps its does-not-follow-history warning', asy
     row.done();
   }
 });
+
+test('the Ocean Currents row shows its provenance, caveats and history note', async () => {
+  // The layer's own controls, so the test fails if its line ids drift.
+  const { createOceanCurrentsLayer } =
+    await import('../layers/oceanCurrents/index.js');
+  const noop = () => {};
+  let imageryError = null;
+  const layer = createOceanCurrentsLayer({
+    feed: {
+      getSnapshot: async () => ({
+        tier: 'regional',
+        cycle: { validIso: '2026-10-16T06:00:00.000Z' },
+        grid: { nx: 2, ny: 2, lo1: -75, la1: 39, dx: 5, dy: 5 },
+        noData: -9999,
+        speed: { medianMs: 0.3, p95Ms: 0.6, maxMs: 1.2, validCells: 4 },
+        provenance: {
+          kind: 'mixed',
+          ageLabel: '2 h old',
+          rmseMs: 0.07,
+          caveats: ['No tides.'],
+        },
+        u: new Float32Array(4).fill(0.3),
+        v: new Float32Array(4),
+      }),
+    },
+    clock: { getState: () => ({ mode: 'history' }), subscribe: () => noop },
+    cameraOf: () => null,
+    createRendering: () => ({
+      attach: noop,
+      start: noop,
+      stop: noop,
+      clear: noop,
+      destroy: noop,
+      setField: noop,
+      setOptions: noop,
+      getDiagnostics: () => ({ imageryError }),
+    }),
+  });
+  const viewer = { container: {} };
+  layer.init(viewer);
+  layer.enable();
+  await layer.update(viewer);
+  const row = await mountRow('ocean-currents', layer.getRowControls());
+  try {
+    for (const text of [
+      'Does not follow history',
+      '2 h old',
+      '0.07 m/s',
+      'No tides.',
+    ])
+      assert.ok(row.text.includes(text), `${text} missing: ${row.text}`);
+    imageryError = 'Globe field image unavailable';
+    assert.equal(layer.getRowControls().summary.status, imageryError);
+    assert.equal(layer.getStats().error, imageryError);
+  } finally {
+    row.done();
+    layer.destroy();
+  }
+});

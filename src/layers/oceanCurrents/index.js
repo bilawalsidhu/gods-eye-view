@@ -186,7 +186,6 @@ export function createOceanCurrentsLayer({
   let retry = null;
   let _panel = null;
   const notify = () => _panel?.invalidate();
-  const unsubscribeClock = clock?.subscribe(notify);
   const clearTimers = () => {
     if (timer) clearTimeout(timer);
     if (retry) clearTimeout(retry);
@@ -304,6 +303,8 @@ export function createOceanCurrentsLayer({
     icon: '\u{1F300}',
     source: 'HYCOM / NOAA CoastWatch / IOOS HF radar',
     updateInterval: 900_000,
+    // The row says when the timeline leaves the live edge, which this does not.
+    panelFollowsTime: true,
     init(nextViewer, { panel = null } = {}) {
       _panel = panel;
       viewer = nextViewer;
@@ -394,13 +395,23 @@ export function createOceanCurrentsLayer({
         ? t(KIND_LABEL[provenance.kind])
         : null;
       const age = provenance?.ageLabel || t('age unknown');
+      const imageryError =
+        enabled && !loading && diagnostic?.imageryError
+          ? t(diagnostic.imageryError)
+          : null;
+      const historyStatus =
+        clock?.getState?.().mode === 'history' &&
+        !clock.follows?.('ocean-currents')
+          ? t('Does not follow history')
+          : null;
       const status = loading
         ? t('Loading currents')
         : preparing
           ? t('Preparing flow')
           : (error && presentProblem(error)) ||
             serverText(manifest?.reason) ||
-            (manifest?.stale ? t('Cached field · stale') : null);
+            imageryError ||
+            (manifest?.stale ? t('Cached field') : null);
       const rmse = Number.isFinite(provenance?.rmseMs)
         ? t('Holdout RMSE {value} m/s', { value: provenance.rmseMs })
         : null;
@@ -423,7 +434,11 @@ export function createOceanCurrentsLayer({
           }),
           status,
           units: 'm/s',
-          lines: lines.map((text, i) => ({ id: `prov-${i}`, text })),
+          // The Data Layers row shows only lines with the ids it knows.
+          lines: [
+            ...(historyStatus ? [{ id: 'history', text: historyStatus }] : []),
+            ...(lines.length ? [{ id: 'note', text: lines.join(' · ') }] : []),
+          ],
         },
         chips: [
           {
@@ -450,7 +465,7 @@ export function createOceanCurrentsLayer({
           })),
         ],
         legend: manifest?.u ? legendFor(manifest) : [],
-        info: `${label} (${unitLabel('m/s')})\n${t('Valid: {time}', { time })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}${manifest?.stale ? ` · ${t('STALE')}` : ''}${kind ? `\n${kind} · ${age}` : ''}${rmse ? `\n${rmse}` : ''}${error ? `\n${presentProblem(error)}` : ''}`,
+        info: `${label} (${unitLabel('m/s')})\n${t('Valid: {time}', { time })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}${manifest?.stale && !manifest.unavailable ? ` · ${t('Cached')}` : ''}${kind ? `\n${kind} · ${age}` : ''}${rmse ? `\n${rmse}` : ''}${error ? `\n${presentProblem(error)}` : ''}`,
         infoTitle: t(
           'Surface ocean currents. Globe: HYCOM ESPC-D forecast on a 1 degree lattice (CoastWatch altimetry when HYCOM is down). Regional: HYCOM at its own resolution. Coastal: IOOS HF-radar analysis over the global field. Streamline colour follows speed; animation shows flow through one fixed field and does not advance time.',
         ),
@@ -474,7 +489,6 @@ export function createOceanCurrentsLayer({
     },
     destroy() {
       layer.disable();
-      unsubscribeClock?.();
       rendering?.destroy();
       rendering = null;
       imageryHost = null;
@@ -504,7 +518,9 @@ export function createOceanCurrentsLayer({
         error:
           error ||
           manifest?.reason ||
-          (manifest?.unavailable ? msg('Ocean currents unavailable') : null),
+          (manifest?.unavailable ? msg('Ocean currents unavailable') : null) ||
+          (enabled && !loading && diagnostic?.imageryError) ||
+          null,
       };
     },
     getDiagnostics() {

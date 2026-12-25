@@ -5733,7 +5733,7 @@
   "Surface currents": "Courants de surface",
   "age unknown": "âge inconnu",
   "Loading currents": "Chargement des courants",
-  "Cached field · stale": "Champ en cache · obsolète",
+  "Cached field": "Champ en cache",
   "Holdout RMSE {value} m/s": "RMSE de validation {value} m/s",
   "{label} · valid {time}": "{label} · valide {time}",
   "{scope} · valid {time}": "{scope} · valide {time}",
@@ -5747,5 +5747,5 @@
   "Malformed ocean current manifest": "Manifeste des courants océaniques mal formé",
   "Malformed ocean current grid": "Grille des courants océaniques mal formée",
   "Ocean Currents": "Courants océaniques",
-  "STALE": "OBSOLÈTE"
+  "Does not follow history": "Ne suit pas l'historique"
 }

@@ -5547,7 +5547,7 @@
   "Surface currents": "Oberflächenströmungen",
   "age unknown": "Alter unbekannt",
   "Loading currents": "Strömungen werden geladen",
-  "Cached field · stale": "Feld aus dem Cache · veraltet",
+  "Cached field": "Feld aus dem Cache",
   "Holdout RMSE {value} m/s": "Holdout-RMSE {value} m/s",
   "{label} · valid {time}": "{label} · gültig {time}",
   "{scope} · valid {time}": "{scope} · gültig {time}",
@@ -5561,5 +5561,5 @@
   "Malformed ocean current manifest": "Fehlerhaftes Manifest der Meeresströmungen",
   "Malformed ocean current grid": "Fehlerhaftes Raster der Meeresströmungen",
   "Ocean Currents": "Meeresströmungen",
-  "STALE": "VERALTET"
+  "Does not follow history": "Folgt nicht dem Verlauf"
 }

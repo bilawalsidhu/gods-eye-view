@@ -4,7 +4,7 @@
  * The same asset, the same codec, a different byte source. `data/landSeaMask.js`
  * is the BROWSER loader and fetches the Vite-emitted asset URL; this one reads
  * the committed file off disk for Node consumers and the asset tests.
- * No application consumer is wired in this contribution.
+ * Consumer: `ocean/waterCells.js`, which blanks land in Ocean Currents.
  *
  * WHY THEY ARE SEPARATE FILES. They used to be one module branching on an
  * `isNode` check, with a dynamic `import('node:fs')` inside the branch. Vite

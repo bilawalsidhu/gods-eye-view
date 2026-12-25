@@ -5919,7 +5919,7 @@
   "Surface currents": "Поверхностные течения",
   "age unknown": "возраст неизвестен",
   "Loading currents": "Загрузка течений",
-  "Cached field · stale": "Поле из кэша · устарело",
+  "Cached field": "Поле из кэша",
   "Holdout RMSE {value} m/s": "RMSE по контрольной выборке {value} m/s",
   "{label} · valid {time}": "{label} · действует на {time}",
   "{scope} · valid {time}": "{scope} · действует на {time}",
@@ -5933,5 +5933,5 @@
   "Malformed ocean current manifest": "Некорректный манифест океанских течений",
   "Malformed ocean current grid": "Некорректная сетка океанских течений",
   "Ocean Currents": "Океанские течения",
-  "STALE": "УСТАРЕЛ"
+  "Does not follow history": "Не следует за историей"
 }

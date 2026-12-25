@@ -1117,12 +1117,15 @@ export function selectServableHour(
  *   lengthScaleM, validAtMs, ageMs, rejected, source}` — `observations` all
  *   share `validAtMs` and are in served-row order; `0 <= ageMs <= maxAgeMs`
  *   where `ageMs = atMs - validAtMs`; `rejected` counts dropped rows across the
- *   WHOLE requested window, not just `validAtMs`. Null when no rung qualifies.
+ *   WHOLE requested window, not just `validAtMs`. Null when every rung
+ *   answered and none was servable.
  * @throws {TypeError} When `fetchImpl` is not a function, `atMs` is not finite,
  *   or `stride`/`windowHours`/`maxAgeMs`/`minVectors` is out of range. These are
  *   caller bugs, so they are raised rather than folded into the ladder's
  *   fall-through, where they would be reported as the indistinguishable and
  *   much more alarming answer "there is no HF-radar data here".
+ * @throws {Error} When no rung qualified and at least one request failed: what
+ *   that rung holds is unknown, not absent. `cause` is the first failure.
  * @throws {DOMException|Error} The abort reason, when `signal` is aborted.
  */
 export async function fetchHfrField(options = {}) {
@@ -1175,6 +1178,7 @@ export async function fetchHfrField(options = {}) {
   const candidates = datasets || selectHfrDatasets(box);
   const requestedHourMs = floorToHourMs(atMs);
 
+  let rungError = null;
   for (const dataset of candidates) {
     signal?.throwIfAborted?.();
     try {
@@ -1270,9 +1274,14 @@ export async function fetchHfrField(options = {}) {
       // A dead, throttled, or lying rung must not end the ladder — the next
       // coarser product is usually healthy. Measured: ucsdHfrW6_Lon0360 served
       // a valid time probe while every data request behind it failed.
-      continue;
+      rungError ??= error;
     }
   }
 
+  if (rungError) {
+    throw new Error('one or more HF-radar upstream requests failed', {
+      cause: rungError,
+    });
+  }
   return null;
 }

@@ -367,7 +367,8 @@ height cache is trimmed once per pass, after every anchor in view is marked.
 The bundled GSHHG v2.3.7 land/sea mask provides a 2880×1440 three-state grid:
 water, land and coastal-mixed. The packed asset is 1,036,816 bytes and carries
 LGPL-3.0-or-later notices beside it. A pure codec supports separate browser-fetch
-and Node-file loaders; no application consumer is wired yet. Invalid or
+and Node-file loaders. The Ocean Currents server field uses
+the Node loader to blank land; the browser loader has no consumer yet. Invalid or
 off-globe latitudes return coastal rather than a confident land/water answer.
 The mask/parser/rasterizer and build-input unit suites cover these contracts. Every cell a
 shoreline edge crosses is coastal (exact grid traversal), and a test pins the

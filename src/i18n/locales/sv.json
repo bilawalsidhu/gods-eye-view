@@ -5547,7 +5547,7 @@
   "Surface currents": "Ytströmmar",
   "age unknown": "okänd ålder",
   "Loading currents": "Laddar strömmar",
-  "Cached field · stale": "Cachat fält · inaktuellt",
+  "Cached field": "Cachat fält",
   "Holdout RMSE {value} m/s": "Holdout-RMSE {value} m/s",
   "{label} · valid {time}": "{label} · giltig {time}",
   "{scope} · valid {time}": "{scope} · giltig {time}",
@@ -5561,5 +5561,5 @@
   "Malformed ocean current manifest": "Felformaterat manifest för havsströmmar",
   "Malformed ocean current grid": "Felformaterat rutnät för havsströmmar",
   "Ocean Currents": "Havsströmmar",
-  "STALE": "INAKTUELL"
+  "Does not follow history": "Följer inte historiken"
 }

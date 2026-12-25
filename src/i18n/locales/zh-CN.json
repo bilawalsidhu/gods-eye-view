@@ -5361,7 +5361,7 @@
   "Surface currents": "表层洋流",
   "age unknown": "时效未知",
   "Loading currents": "正在加载洋流",
-  "Cached field · stale": "缓存场 · 已过期",
+  "Cached field": "缓存场",
   "Holdout RMSE {value} m/s": "留出检验 RMSE {value} m/s",
   "{label} · valid {time}": "{label} · 有效时间 {time}",
   "{scope} · valid {time}": "{scope} · 有效时间 {time}",
@@ -5375,5 +5375,5 @@
   "Malformed ocean current manifest": "洋流清单格式错误",
   "Malformed ocean current grid": "洋流网格格式错误",
   "Ocean Currents": "洋流",
-  "STALE": "过期"
+  "Does not follow history": "不随观测历史变化"
 }
