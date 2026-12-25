@@ -194,6 +194,99 @@ export const PLACED_WAKE_MS = 1000;
  * an earlier time (true for its first answer, so one more frame can tell).
  */
 export function updatePlayback(entry, wallNowMs, monoNowMs) {
+  samplePlayback(entry, wallNowMs, monoNowMs);
+  measureDrawnSpeed(entry, wallNowMs);
+  return entry.sample;
+}
+
+/** How long a drawn speed is measured over, ms: at least, and at most. */
+const DRAWN_SPEED_MS = Object.freeze([400, 3_000]);
+
+/**
+ * Keep how fast a placed vehicle is drawn moving, `entry.drawnSpeedMps`: the
+ * placement's own speed is the vehicle's report, which can say 20 km/h of one
+ * it draws standing. NaN until it is measured.
+ */
+function measureDrawnSpeed(entry, wallNowMs) {
+  const from = entry.drawnFrom;
+  const { lat, lon } = entry.sample;
+  if (entry.placed !== true) {
+    entry.drawnFrom = null;
+    entry.drawnSpeedMps = NaN;
+    return;
+  }
+  const elapsed = from ? wallNowMs - from.wallMs : NaN;
+  if (elapsed >= 0 && elapsed < DRAWN_SPEED_MS[0]) return;
+  entry.drawnSpeedMps =
+    elapsed > 0 && elapsed <= DRAWN_SPEED_MS[1]
+      ? (approxDistanceM(from, entry.sample) * 1000) / elapsed
+      : NaN;
+  if (from) {
+    from.lat = lat;
+    from.lon = lon;
+    from.wallMs = wallNowMs;
+  } else entry.drawnFrom = { lat, lon, wallMs: wallNowMs };
+}
+
+/** How many places a vehicle keeps: more than it reports while it is drawn the longest behind. */
+const PLACES_KEPT = 24;
+/** How near a reported stop it stands at that stop, m. */
+const AT_STOP_M = 30;
+
+/**
+ * Note where a vehicle reports itself, and whether stopped at a stop. It is
+ * drawn behind its reports, so it stands there later than the report says it
+ * does, and has gone on by then.
+ * @param {object} entry
+ * @param {{status?: string|null, lat: number, lon: number}} record
+ */
+export function noteReport(entry, record) {
+  const { lat, lon } = record;
+  const stopped = record.status === 'STOPPED_AT';
+  const places = (entry.reportedPlaces ??= []);
+  const last = places.at(-1);
+  if (last && last.lat === lat && last.lon === lon) {
+    last.stopped ||= stopped;
+    return;
+  }
+  places.push({ lat, lon, stopped });
+  if (places.length > PLACES_KEPT) places.shift();
+}
+
+/**
+ * Whether a vehicle is drawn at a stop it reported: the place it reported
+ * nearest there is one, and near enough. One standing a little past its stop
+ * (a red light) reported itself there too, under way.
+ */
+function drawnAtStop(entry) {
+  let nearestM = Infinity;
+  let stopped = false;
+  for (const place of entry?.reportedPlaces ?? []) {
+    const metres = approxDistanceM(place, entry.sample);
+    if (metres >= nearestM) continue;
+    nearestM = metres;
+    stopped = place.stopped;
+  }
+  return stopped && nearestM <= AT_STOP_M;
+}
+
+/**
+ * What a vehicle's moving parts follow: how fast it is drawn moving (else its
+ * reported speed), and whether it is drawn at a stop it reported.
+ * @param {object} entry
+ * @returns {{speedMps: number|null, atStop: boolean}}
+ */
+export function drawnVehicle(entry) {
+  const sample = entry?.sample;
+  const speed = [
+    entry?.drawnSpeedMps,
+    sample?.segmentSpeedMps,
+    entry?.record?.speedMps,
+  ].find(Number.isFinite);
+  return { speedMps: speed ?? null, atStop: drawnAtStop(entry) };
+}
+
+function samplePlayback(entry, wallNowMs, monoNowMs) {
   entry.clocks.wallNowMs = wallNowMs;
   entry.clocks.monoNowMs = monoNowMs;
   advance(entry.track, entry.clocks, entry.sample);
@@ -226,7 +319,6 @@ export function updatePlayback(entry, wallNowMs, monoNowMs) {
   );
   readFix(entry.track, entry.sample.toSeq - entry.track.baseSeq, segment.to);
   segment.fraction = entry.sample.fraction;
-  return entry.sample;
 }
 export function syncPlayback(entry, wallNowMs, monoNowMs = performance.now()) {
   entry.clocks.wallNowMs = wallNowMs;

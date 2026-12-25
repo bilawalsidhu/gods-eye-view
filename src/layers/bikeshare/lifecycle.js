@@ -78,7 +78,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
         );
       }
 
-      void parts.viewport.runProximityCheck();
+      // Kept so a caller can wait for the cities this enable loads.
+      layerState._enabling = parts.viewport.runProximityCheck();
     },
 
     /**
@@ -86,6 +87,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
      * aborts all pending fetches, and tears down all city data.
      */
     disable() {
+      // Off, detection never asks: what it was handed goes now.
+      parts.queries?.forgetDetection?.();
       layerState._enabled = false;
       layerState._proximityGeneration++;
       layerState._altitudeGateEnabled = false;

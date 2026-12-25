@@ -1,10 +1,37 @@
 /** Instance-owned military identity and active-layer classification.
  * Both aircraft layers share the same application-supplied registry. */
+
+/**
+ * `String(icao24 || '').toLowerCase()`, but a string with no upper-case or
+ * non-ASCII letter (as the feeds' ids are) is returned as it is: checked by
+ * its characters, which makes no new string. Asked per contact per frame.
+ * @param {unknown} icao24
+ * @returns {string}
+ */
+function lowerIcao(icao24) {
+  if (typeof icao24 === 'string') {
+    let lower = true;
+    for (let i = 0; i < icao24.length; i++) {
+      const c = icao24.charCodeAt(i);
+      if ((c >= 65 && c <= 90) || c > 127) {
+        lower = false;
+        break;
+      }
+    }
+    if (lower) return icao24;
+  }
+  return String(icao24 || '').toLowerCase();
+}
+
 export function createMilitaryRegistry({ source, now = Date.now } = {}) {
   const MIL_POLL_INTERVAL_MS = 60000;
+  // Longest one refresh may take: time for a slow connection's download.
+  const MIL_REQUEST_TIMEOUT_MS = 30_000;
 
   /** @type {Set<string>} Lowercase ICAO24 hexes known to be military. */
   const _milIcaos = new Set();
+  // Changes whenever an identity is added (militaryIcaoVersion).
+  let _version = 0;
   /** @type {boolean} True while the dedicated military layer is enabled. */
   let _militaryLayerActive = false;
   /** @type {Set<(active: boolean) => void>} Fired on active-state TRANSITIONS. */
@@ -26,6 +53,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     lifetime = controller;
     currentSource = nextSource;
     _milIcaos.clear();
+    _version += 1;
     _lastRefreshMs = 0;
     _polling = false;
     const release = () => {
@@ -36,6 +64,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       lifetime = null;
       releaseSource = null;
       _milIcaos.clear();
+      _version += 1;
       _lastRefreshMs = 0;
       _polling = false;
     };
@@ -99,9 +128,22 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       const hex = String(icao || '')
         .trim()
         .toLowerCase();
-      if (hex) _milIcaos.add(hex);
+      if (hex && !_milIcaos.has(hex)) {
+        _milIcaos.add(hex);
+        _version += 1;
+      }
     }
     _lastRefreshMs = now();
+  }
+
+  /** A number that changes whenever an identity is added. */
+  function militaryIcaoVersion() {
+    return _version;
+  }
+
+  /** Every known military identity, lower case. */
+  function militaryIcaoList() {
+    return [..._milIcaos];
   }
 
   /**
@@ -110,7 +152,7 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
    * @returns {boolean}
    */
   function isMilitaryIcao(icao24) {
-    return _milIcaos.has(String(icao24 || '').toLowerCase());
+    return _milIcaos.has(lowerIcao(icao24));
   }
 
   /** Refresh known identities while the dedicated layer is disabled.
@@ -126,7 +168,20 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     if (_polling || now() - _lastRefreshMs < MIL_POLL_INTERVAL_MS) return;
     const owner = lifetime;
     const requestSource = currentSource;
-    const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(10000)]);
+    const request = new AbortController();
+    const release = () => request.abort(owner.signal.reason);
+    let signal = request.signal;
+    if (typeof AbortSignal.any === 'function')
+      signal = AbortSignal.any([owner.signal, request.signal]);
+    // Without it, the request's own controller takes the owner's abort.
+    else owner.signal.addEventListener('abort', release, { once: true });
+    const timer = setTimeout(
+      () =>
+        request.abort(
+          new DOMException('Military request timed out', 'TimeoutError'),
+        ),
+      MIL_REQUEST_TIMEOUT_MS,
+    );
     _polling = true;
     try {
       const ids = await requestSource.getIdentities({}, { signal });
@@ -139,12 +194,15 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       // Keep the existing classification through source outages and for a source
       // without getIdentities.
     } finally {
+      clearTimeout(timer);
+      owner.signal.removeEventListener('abort', release);
       if (lifetime === owner) _polling = false;
     }
   }
   function dispose() {
     releaseSource?.();
     _milIcaos.clear();
+    _version += 1;
     _lastRefreshMs = 0;
     _activeChangeListeners.clear();
     _militaryLayerActive = false;
@@ -158,6 +216,8 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     onMilitaryLayerActiveChange,
     registerMilitaryIcaos,
     isMilitaryIcao,
+    militaryIcaoVersion,
+    militaryIcaoList,
     refreshMilitaryRegistryIfStale,
   };
 }

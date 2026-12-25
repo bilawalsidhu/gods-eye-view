@@ -1,5 +1,46 @@
-<script setup>
+<script>
 import { computed, ref, shallowRef } from 'vue';
+
+/** The thumb and its readout while a filter slider is focused or dragged. */
+export function useSliderDraft(slider, onInput) {
+  const draft = ref(null);
+  const focusedInput = shallowRef(null);
+  const valueText = computed((previous) => {
+    const { value, valueText, previewText, commitOnChange } = slider();
+    if (draft.value != null) return previewText?.(draft.value) ?? valueText;
+    // UiSlider holds the focused thumb through external changes. Keep its full
+    // readout until the owner presents that stop again or the thumb loses focus.
+    if (
+      commitOnChange &&
+      focusedInput.value &&
+      focusedInput.value.value !== String(value)
+    )
+      return previous;
+    return valueText;
+  });
+
+  function update(value) {
+    if (slider().commitOnChange) draft.value = value;
+    else onInput(value);
+  }
+
+  function commit(event) {
+    if (!slider().commitOnChange) return;
+    const value = event.currentTarget.valueAsNumber;
+    draft.value = null;
+    if (value !== slider().value) onInput(value);
+  }
+  const focus = (event) => {
+    focusedInput.value = event.currentTarget;
+  };
+  const blur = () => {
+    focusedInput.value = draft.value = null;
+  };
+  return { draft, valueText, update, commit, focus, blur };
+}
+</script>
+
+<script setup>
 import UiSlider from '../kit/UiSlider.js';
 
 // A row's quantitative slider (e.g. the Active Fires minimum-FRP filter).
@@ -12,33 +53,10 @@ const props = defineProps({
   onInput: { type: Function, default: () => {} },
 });
 
-const draft = ref(null);
-const focusedInput = shallowRef(null);
-const valueText = computed((previous) => {
-  const { value, valueText, previewText, commitOnChange } = props.slider;
-  if (draft.value != null) return previewText?.(draft.value) ?? valueText;
-  // UiSlider holds the focused thumb through external changes. Keep its full
-  // readout until the owner presents that stop again or the thumb loses focus.
-  if (
-    commitOnChange &&
-    focusedInput.value &&
-    focusedInput.value.value !== String(value)
-  )
-    return previous;
-  return valueText;
-});
-
-function update(value) {
-  if (props.slider.commitOnChange) draft.value = value;
-  else props.onInput(value);
-}
-
-function commit(event) {
-  if (!props.slider.commitOnChange) return;
-  const value = event.currentTarget.valueAsNumber;
-  draft.value = null;
-  if (value !== props.slider.value) props.onInput(value);
-}
+const { draft, valueText, update, commit, focus, blur } = useSliderDraft(
+  () => props.slider,
+  (value) => props.onInput(value),
+);
 </script>
 
 <template>
@@ -61,8 +79,8 @@ function commit(event) {
       :style="slider.track ? { '--slider-track': slider.track } : undefined"
       @update:model-value="update"
       @change="commit"
-      @focus="focusedInput = $event.currentTarget"
-      @blur="focusedInput = draft = null"
+      @focus="focus"
+      @blur="blur"
     /><div class="data-toggle-slider-ticks"
       ><span
         v-for="tick in slider.ticks || []"

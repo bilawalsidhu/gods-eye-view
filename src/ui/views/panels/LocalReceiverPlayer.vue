@@ -31,7 +31,7 @@ const { act } = radio;
         <UiSlider hold min="0" max="100" :aria-label="t('Local SDR volume')" :disabled="sdr ? sdr.volumeDisabled : true" :model-value="sdr ? sdr.volume : 80" @update:model-value="act('setSdrVolume', $event)" />
         <output class="gev-slider-value">{{ sdr ? sdr.volumeText : '80%' }}</output>
       </label>
-      <div class="radio-stations__actions">
+      <div class="radio-stations__actions entity-card__action-row entity-card__action-row--joined">
         <UiButton class="entity-card__action" :pressed="sdr?.connectPressed ?? false" pressed-class="entity-card__action--on" :disabled="sdr ? sdr.connectDisabled : true" @click="act('toggleSdrConnection')">
           {{ sdr ? sdr.connectLabel : t('CONNECT') }}
         </UiButton>

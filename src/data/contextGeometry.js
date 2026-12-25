@@ -6,6 +6,7 @@ import {
   magnitude,
   scale,
   sub,
+  unitVector,
 } from '../geo/vector.js';
 import { EARTH_RADIUS_KM, greatCircleKm, isGeoPoint } from '../geoDistance.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -15,17 +16,11 @@ import { horizonFrom } from '../geo/horizon.js';
 export const CONTEXT_AREA = Symbol('Context area');
 export const CONTEXT_LINES = Symbol('Context lines');
 export const CONTEXT_FEATURE = Symbol('Context feature');
-
-/** A point on the unit sphere, for comparing distances with one dot product. */
-export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
-  const phi = (lat * Math.PI) / 180;
-  const lambda = (lon * Math.PI) / 180;
-  const cosPhi = Math.cos(phi);
-  out.x = cosPhi * Math.cos(lambda);
-  out.y = cosPhi * Math.sin(lambda);
-  out.z = Math.sin(phi);
-  return out;
-}
+/**
+ * True on a record whose position, area and outline never change: Context's
+ * index then works out its bounds once and keeps them, not on every rebuild.
+ */
+export const CONTEXT_STATIC = Symbol('Context static geometry');
 
 const finitePoint = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
 
@@ -158,8 +153,11 @@ export function skyFrustumTest(frustum) {
   };
 }
 
-/** Ground distance to the footprint, including its curved edges on the sphere. */
-export function footprintGroundDistance(corners, eye, heightM) {
+/**
+ * The footprint `footprintGroundDistance` measures to: its corners on the
+ * unit sphere, its edges' planes, the camera's zenith and its horizon.
+ */
+function footprintGeometry(corners, eye, heightM) {
   if (corners?.some((corner) => corner?.edge)) return null;
   const footprint = footprintPlanes(corners, eye, heightM);
   if (!footprint) return null;
@@ -172,43 +170,108 @@ export function footprintGroundDistance(corners, eye, heightM) {
       radius: Math.sqrt(Math.max(0, 1 - offset * offset)),
     };
   });
-  const contains = (point) =>
-    edges.every(({ normal, offset }) => dot(normal, point) >= offset - 1e-12);
+  const cameraDistance = magnitude(footprint.camera);
+  const up = scale(footprint.camera, 1 / cameraDistance);
+  const horizon = EARTH_RADIUS_KM / cameraDistance;
+  return { vertices, edges, up, horizon };
+}
+
+/** Ground distance to the footprint, including its curved edges on the sphere. */
+export function footprintGroundDistance(corners, eye, heightM) {
+  const geometry = footprintGeometry(corners, eye, heightM);
+  if (!geometry) return null;
+  const { vertices, edges, up, horizon } = geometry;
+  // The vertices, the edges and the zenith in numbers, read per point below
+  // with the same sums in the same order as `dot`, `sub`, `scale` and
+  // `add`: the Nearby fill measures every record against the view, and a
+  // vector made per point and per edge was most of what it allocated.
+  const vertexCount = vertices.length;
+  const vx = new Float64Array(vertexCount);
+  const vy = new Float64Array(vertexCount);
+  const vz = new Float64Array(vertexCount);
+  for (let i = 0; i < vertexCount; i++) {
+    vx[i] = vertices[i].x;
+    vy[i] = vertices[i].y;
+    vz[i] = vertices[i].z;
+  }
+  const edgeCount = edges.length;
+  const nx = new Float64Array(edgeCount);
+  const ny = new Float64Array(edgeCount);
+  const nz = new Float64Array(edgeCount);
+  const offsets = new Float64Array(edgeCount);
+  const radii = new Float64Array(edgeCount);
+  for (let i = 0; i < edgeCount; i++) {
+    nx[i] = edges[i].normal.x;
+    ny[i] = edges[i].normal.y;
+    nz[i] = edges[i].normal.z;
+    offsets[i] = edges[i].offset;
+    radii[i] = edges[i].radius;
+  }
+  const ux = up.x;
+  const uy = up.y;
+  const uz = up.z;
+  const contains = (x, y, z) => {
+    if (!(x * ux + y * uy + z * uz >= horizon - 1e-12)) return false;
+    for (let i = 0; i < edgeCount; i++)
+      if (!(nx[i] * x + ny[i] * y + nz[i] * z >= offsets[i] - 1e-12))
+        return false;
+    return true;
+  };
   return (at) => {
-    const point = at.x === undefined ? unitVector(at.lat, at.lon) : at;
-    if (contains(point)) return 0;
-    let nearest = Math.max(...vertices.map((vertex) => dot(point, vertex)));
-    for (const { normal, offset, radius } of edges) {
+    let px;
+    let py;
+    let pz;
+    if (at.x === undefined) {
+      // `unitVector(at.lat, at.lon)`, worked out the same way.
+      const phi = (at.lat * Math.PI) / 180;
+      const lambda = (at.lon * Math.PI) / 180;
+      const cosPhi = Math.cos(phi);
+      px = cosPhi * Math.cos(lambda);
+      py = cosPhi * Math.sin(lambda);
+      pz = Math.sin(phi);
+    } else {
+      px = at.x;
+      py = at.y;
+      pz = at.z;
+    }
+    if (contains(px, py, pz)) return 0;
+    let nearest = -Infinity;
+    for (let i = 0; i < vertexCount; i++)
+      nearest = Math.max(nearest, px * vx[i] + py * vy[i] + pz * vz[i]);
+    for (let i = 0; i < edgeCount; i++) {
       // The nearest point on the plane's circle is its tangential projection;
       // an overrun falls back to the relevant corner.
-      const tangent = sub(point, scale(normal, dot(normal, point)));
-      const length = magnitude(tangent);
+      const along = nx[i] * px + ny[i] * py + nz[i] * pz;
+      const tx = px - nx[i] * along;
+      const ty = py - ny[i] * along;
+      const tz = pz - nz[i] * along;
+      const length = Math.sqrt(tx * tx + ty * ty + tz * tz);
       if (length < 1e-12) continue;
-      const projected = add(
-        scale(normal, offset),
-        scale(tangent, radius / length),
-      );
-      if (contains(projected))
-        nearest = Math.max(nearest, dot(point, projected));
+      const s = radii[i] / length;
+      const qx = nx[i] * offsets[i] + tx * s;
+      const qy = ny[i] * offsets[i] + ty * s;
+      const qz = nz[i] * offsets[i] + tz * s;
+      if (contains(qx, qy, qz))
+        nearest = Math.max(nearest, px * qx + py * qy + pz * qz);
     }
     return EARTH_RADIUS_KM * acosClamped(nearest);
   };
 }
 
 /**
- * Keep a path's bounds for cheap rejection before reading its drawn vertices.
- * A path that wraps the date line skips the longitude rejection.
+ * Bounds of points[start..end]; a step of more than 180° of longitude spans
+ * every longitude.
  */
-export function contextLine(vertices, draw = () => vertices) {
+function pathBounds(points, start = 0, end = points.length - 1) {
   let south = Infinity;
   let north = -Infinity;
   let west = Infinity;
   let east = -Infinity;
   let wraps = false;
   let previousLon;
-  for (const vertex of vertices) {
-    if (!isGeoPoint(vertex)) continue;
-    const { lat, lon } = vertex;
+  for (let i = start; i <= end; i++) {
+    if (!isGeoPoint(points[i])) continue;
+    const { lat, lon } = points[i];
     south = Math.min(south, lat);
     north = Math.max(north, lat);
     west = Math.min(west, lon);
@@ -216,20 +279,49 @@ export function contextLine(vertices, draw = () => vertices) {
     if (Math.abs(lon - previousLon) > 180) wraps = true;
     previousLon = lon;
   }
+  return { west: wraps ? -180 : west, east: wraps ? 180 : east, south, north };
+}
+
+/**
+ * Keep a path's bounds for cheap rejection before reading its drawn vertices.
+ * A path that wraps the date line skips the longitude rejection.
+ */
+export function contextLine(vertices, draw = () => vertices) {
   let points;
-  return Object.freeze({
-    bounds: {
-      west: wraps ? -180 : west,
-      east: wraps ? 180 : east,
-      south,
-      north,
-    },
+  let runs;
+  const line = Object.freeze({
+    bounds: pathBounds(vertices),
     points() {
       if (!points)
         points = Object.freeze(draw().filter(isGeoPoint).map(Object.freeze));
       return points;
     },
+    /** The drawn points in runs of segments, each with its bounds. */
+    runs() {
+      if (!runs) runs = pathRuns(line.points());
+      return runs;
+    },
   });
+  return line;
+}
+
+/** Segments per run of a drawn path, bounded together for cheap rejection. */
+const RUN_SEGMENTS = 32;
+
+/**
+ * A drawn path as runs of RUN_SEGMENTS segments, `{start, end, bounds}`.
+ * Segments interpolate latitude and longitude, so a run stays inside its
+ * points' bounds; a run crossing the date line spans every longitude.
+ */
+function pathRuns(points) {
+  const runs = [];
+  for (let start = 0; start < points.length - 1; start += RUN_SEGMENTS) {
+    const end = Math.min(points.length - 1, start + RUN_SEGMENTS);
+    runs.push(
+      Object.freeze({ start, end, bounds: pathBounds(points, start, end) }),
+    );
+  }
+  return Object.freeze(runs);
 }
 
 function longitudeDelta(delta) {
@@ -246,7 +338,7 @@ function longitudePieces(dx) {
 function closestParameter(a, dx, dy, center, distanceAt, start = 0, end = 1) {
   if (start === end || (!dx && !dy)) return start;
   // A meridian or parallel has an analytic minimum on the sphere.
-  if (!dx || !dy) {
+  if (center && (!dx || !dy)) {
     const rad = Math.PI / 180;
     const lon = longitudeDelta(center.lon - a.lon);
     const centerLat = center.lat * rad;
@@ -285,6 +377,81 @@ function closestParameter(a, dx, dy, center, distanceAt, start = 0, end = 1) {
     consider((left + right) / 2);
   }
   return best;
+}
+
+/**
+ * Find the point on a drawn path nearest the ground footprint. `floorKm`
+ * is a lower bound on the footprint distance of any point inside a lat/lon
+ * box: paths and runs it puts past the best so far are skipped, vertices
+ * are measured first, and only segments that can still beat the best are
+ * searched, nearest bound first. Pruning never changes the result.
+ * `budget.left` counts the footprint distances still allowed, shared by
+ * the calls of one fill; once spent, the best point so far is returned.
+ */
+export function linePointNearestFootprint(
+  paths,
+  distanceToFootprint,
+  limitKm,
+  floorKm,
+  budget = { left: Infinity },
+) {
+  if (budget.left <= 0) return { at: null, km: limitKm };
+  const measure = (point) => {
+    budget.left--;
+    return distanceToFootprint(point);
+  };
+  let at = null;
+  let km = limitKm;
+  const runs = [];
+  for (const line of paths) {
+    if (floorKm(line.bounds) > km) continue;
+    const path = line.points();
+    for (const run of line.runs()) {
+      const low = floorKm(run.bounds);
+      if (low <= km) runs.push({ path, run, low });
+    }
+  }
+  runs.sort((a, b) => a.low - b.low);
+  const segments = [];
+  for (const { path, run, low } of runs) {
+    if (low > km || budget.left <= 0) break;
+    let before = measure(path[run.start]);
+    if (before < km) {
+      km = before;
+      at = { lat: path[run.start].lat, lon: path[run.start].lon };
+    }
+    for (let i = run.start + 1; i <= run.end; i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      const distance = measure(b);
+      if (distance < km) {
+        km = distance;
+        at = { lat: b.lat, lon: b.lon };
+      }
+      const dx = longitudeDelta(b.lon - a.lon);
+      // No point of the segment is nearer than this (both ends bound it).
+      const bound =
+        (before + distance - segmentLengthBound(a.lat, b.lat, dx)) / 2;
+      if (bound < km) segments.push({ a, dx, dy: b.lat - a.lat, bound });
+      before = distance;
+    }
+  }
+  segments.sort((first, second) => first.bound - second.bound);
+  for (const { a, dx, dy, bound } of segments) {
+    if (bound >= km || budget.left <= 0) break;
+    const pointAt = (t) => ({
+      lat: a.lat + dy * t,
+      lon: longitudeDelta(a.lon + dx * t),
+    });
+    const distanceAt = (t) => measure(pointAt(t));
+    const t = closestParameter(a, dx, dy, null, distanceAt);
+    const distance = distanceAt(t);
+    if (distance < km) {
+      km = distance;
+      at = pointAt(t);
+    }
+  }
+  return { at: at && { ...at, lineAnchor: true }, km };
 }
 
 /** Upper bound on the distance travelled along a segment in degrees. */
@@ -612,3 +779,6 @@ export function linePointInCap(
   }
   return best;
 }
+
+/** For tests: the footprint the distance is measured to. */
+footprintGroundDistance.planesForTest = footprintGeometry;

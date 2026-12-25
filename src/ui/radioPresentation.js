@@ -5,6 +5,7 @@
  * tuner from what this publishes (`gev-radio` store).
  */
 import { t } from '../i18n/index.js';
+import { dataAgeText } from './dataAge.js';
 
 export function renderRadioState(state) {
   if (this.destroyed || !state || !this._radioPanel) return;
@@ -100,12 +101,19 @@ export function renderRadioState(state) {
   let playbackError = false;
   {
     const stationName = selected?.name || t('station');
+    // A directory that stopped updating says how old it is.
+    const updatedMs = state.stale ? Date.parse(state.updatedAt) : Number.NaN;
+    const directoryAge = Number.isFinite(updatedMs)
+      ? dataAgeText(Math.max(0, Date.now() - updatedMs))
+      : '';
     const catalogSuffix = state.degraded
-      ? state.stale
-        ? t(' · stale/degraded directory')
+      ? directoryAge
+        ? t(' · degraded directory, updated {age}', { age: directoryAge })
         : t(' · degraded directory')
       : state.stale
-        ? t(' · stale directory')
+        ? directoryAge
+          ? t(' · directory updated {age}', { age: directoryAge })
+          : t(' · cached directory')
         : '';
     const outsideFilter =
       selected && state.selectedIndex < 0 ? t(' · outside current filter') : '';
@@ -177,20 +185,7 @@ export function renderRadioState(state) {
     },
     volume: { disabled: !interactive, value: this._radioVolumeShown },
     playback: { text: playbackText, error: playbackError },
-    // The Cockpit's compact controls: a glyph transport and the layer's own
-    // volume, which only a focused slider holds back.
-    cockpit: {
-      station: uncertain
-        ? t('UNCERTAIN')
-        : selected?.name || (state.loading ? t('SYNCING') : t('READY')),
-      enable,
-      // The rest of the transport is the panel's; the glyphs are the Cockpit's.
-      play: { glyph: activePlayback ? 'Ⅱ' : '▶', title: playbackAction },
-      volume: {
-        disabled: !interactive,
-        value: Math.round(state.volume * 100),
-      },
-    },
+    cockpit: { enable },
   };
   this.store?.publish(this._radioView);
   this.actions.scheduleLayout();
@@ -204,11 +199,10 @@ export function renderRadioState(state) {
 export function showRadioVolume(value) {
   this._radioVolumeShown = value;
   if (!this._radioView) return;
-  const { volume, cockpit } = this._radioView;
+  const { volume } = this._radioView;
   this._radioView = {
     ...this._radioView,
     volume: { ...volume, value },
-    cockpit: { ...cockpit, volume: { ...cockpit.volume, value } },
   };
   this.store?.publish(this._radioView);
 }

@@ -33,8 +33,10 @@ export const KEY_SETUP_APPEND_HEADER =
 /**
  * Provider credentials, in display order — most magic per
  * minute first. `tier` mirrors the README's color legend: 'metered' (🔴) is a
- * billing-enabled account, 'free' (🟡) is a register-and-paste key, and
- * 'paid' (🔴) is an optional paid higher-rate token.
+ * billing-enabled account, 'free' (🟡) is a register-and-paste key,
+ * 'paid' (🔴) is an optional paid higher-rate token, and 'closed' (no dot, no
+ * `getUrl`) is a provider that issues no new keys; a key already held still
+ * works, so its field stays.
  * `clientExposed` marks the keys that are injected into the browser
  * bundle by design (restrict them at the provider, per SECURITY.md).
  * `hidden` keeps advanced configuration out of the panel and missing-key count.
@@ -80,10 +82,11 @@ export const KEY_SETUP_KEYS = Object.freeze([
   Object.freeze({
     id: 'aisstream',
     title: 'AISSTREAM', // i18n-ignore: provider product name
-    unlocks: msg('Live ships, worldwide'),
-    getUrl: 'https://aisstream.io',
+    unlocks: msg(
+      'Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026',
+    ),
     envVars: Object.freeze(['AISSTREAM_API_KEY']),
-    tier: 'free',
+    tier: 'closed',
   }),
   Object.freeze({
     id: 'firms',

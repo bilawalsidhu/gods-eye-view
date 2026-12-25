@@ -1,3 +1,4 @@
+import { FOOT_M } from '../../data/units.js';
 import { EMERGENCY_TINT_CSS } from '../../data/aircraftEmergency.js';
 import { cssColor } from '../../render/color.js';
 
@@ -119,6 +120,8 @@ export const TRAIL_COLOR = '#FFB800';
 /** @constant {number} Combined cap on trail vertices (backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 2000;
+/** How often (ms) the tracked aircraft's dense trace is read again for its trail. */
+export const TRAIL_REFRESH_MS = 60_000;
 
 // The tracked history's floor work per poll (see data/trailFloor).
 export {
@@ -148,6 +151,13 @@ export const POLL_INTERVAL_MS = 15_000;
 /** Whether the layer shows the world clock's time instead of the live feed:
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;
+
+/** Write what a contact's fixes say at a time into its record
+ *  (src/data/timelineRecord.js), where they say. */
+export function writeTimelineState(record, { baroM, speedMps }) {
+  if (baroM !== undefined) record.altitudeFt = baroM / FOOT_M;
+  if (speedMps !== undefined) record.speedMps = speedMps;
+}
 
 /** How far behind the time contacts are drawn (ms): the feed's display
  *  delay live, none following the clock, whose snapshots are loaded ahead

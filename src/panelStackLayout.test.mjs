@@ -277,7 +277,7 @@ test('expanded right panels highlight the title divider without changing collaps
   );
 });
 
-test('Utilities sits between Data Layers and Scenes and follows the left panels through every mode', () => {
+test('Tools sits between Data Layers and Scenes and follows the left panels through every mode', () => {
   const css = readStylesheet(new URL('../style.css', import.meta.url));
   const order = (id) => Number(new RegExp(`#left-panel-stack > #${id} \\{\\s*order: (\\d+);`).exec(css)?.[1]);
   assert.ok(order('data-panel') < order('utilities-panel'));
@@ -290,7 +290,7 @@ test('Utilities sits between Data Layers and Scenes and follows the left panels 
   assert.match(css, /body\.mobile-shell\[data-mobile-sheet='layers'\]\s+#left-panel-stack\s+> #utilities-panel,/);
 });
 
-test('every left panel has its rail item, Utilities with its own icon', async () => {
+test('every left panel has its rail item, Tools with its own icon', async () => {
   const { PANEL_RAIL_ITEMS } = await import('./ui/panelRailCatalog.js');
   const view = readFileSync(new URL('./ui/views/LayerPanelsView.vue', import.meta.url), 'utf8');
   const ids = [...view.matchAll(/<RailPanel id="([\w-]+)"/g)].map(([, id]) => id);

@@ -350,7 +350,11 @@ test('disable aborts the request in flight', async () => {
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       seenSignal = signal;
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      // Answers only once the request is stopped.
+      await new Promise((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', resolve, { once: true });
+      });
       signal?.throwIfAborted();
       return [];
     },
@@ -362,27 +366,30 @@ test('disable aborts the request in flight', async () => {
   assert.equal(seenSignal.aborted, true);
 });
 
-test('a superseded refresh does not clobber the newer one', async () => {
+test('a refresh of the same ask joins the one in flight', async () => {
   let call = 0;
+  let answer;
+  const answered = new Promise((resolve) => {
+    answer = resolve;
+  });
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       call += 1;
       const mine = call;
-      await new Promise((resolve) => setTimeout(resolve, mine === 1 ? 40 : 1));
+      // Still in flight until both refreshes have been asked for.
+      await answered;
       signal?.throwIfAborted();
       return [reading(`call-${mine}`, mine)];
     },
   });
   const first = layer.update();
   const second = layer.update();
+  answer();
   const [firstResult, secondResult] = await Promise.all([first, second]);
-  assert.equal(
-    firstResult,
-    true,
-    'supersession is not a failed lifecycle enable; the newer request owns data',
-  );
+  assert.equal(firstResult, true);
   assert.equal(secondResult, true);
-  assert.equal(layer.getAnalystRecords()[0].name, 'call-2');
+  assert.equal(call, 1, 'one request, not one aborted and one asked again');
+  assert.equal(layer.getAnalystRecords()[0].name, 'call-1');
 });
 
 test('update is a no-op while the layer is disabled', async () => {
@@ -462,20 +469,19 @@ test('a refresh invalidates the panel, and teardown lets the handle go', async (
 
 // ── feed-state honesty ─────────────────────────────────────────────────────
 
-test('freshness is judged on observation time, not on when we last fetched', async () => {
+test('freshness is judged on observation time, not on when we last fetched', async (t) => {
   // lastUpdate stays current every time the network answers, even when it
   // answers with nothing new. Judging freshness on it would let the HUD and
   // voice describe hours-old air quality as live.
-  const aged = Date.now() - STALE_AFTER_MS - 60_000;
+  const now = Date.UTC(2026, 10, 30, 17, 30);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const aged = now - STALE_AFTER_MS - 60_000;
   const { layer } = harness(
     staticSource([reading('A', 2, { observedMs: aged })]),
   );
   await layer.update();
   const stats = layer.getStats();
-  assert.ok(
-    stats.lastUpdate >= Date.now() - 5_000,
-    'we did just receive a response',
-  );
+  assert.equal(stats.lastUpdate, now, 'we did just receive a response');
   assert.equal(stats.observedAt, aged, 'but the observation itself is old');
   assert.equal(stats.stale, true);
   assert.equal(
@@ -485,7 +491,9 @@ test('freshness is judged on observation time, not on when we last fetched', asy
   );
 });
 
-test('a current reading reports nominal', async () => {
+test('a current reading reports nominal', async (t) => {
+  // Ten minutes old on a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const { layer } = harness(
     staticSource([reading('A', 2, { observedMs: Date.now() - 10 * 60_000 })]),
   );
@@ -510,7 +518,9 @@ test('a refresh that kept no current observation reports stale, not nominal', as
   assert.equal(layer.getRowControls().summary.status, '0 stations');
 });
 
-test('a failed refresh over good readings reports degraded, not nominal', async () => {
+test('a failed refresh over good readings reports degraded, not nominal', async (t) => {
+  // Ten minutes old on a clock held still, not the live one.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   let fail = false;
   const { layer } = harness({
     getSnapshot: async () => {

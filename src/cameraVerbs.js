@@ -19,6 +19,7 @@
 
 import { followedOf, isFollowing, onFollowChanged } from './data/followed.js';
 import { GLOBE_VIEW } from './locations.js';
+import { globeJumpActive } from './globeJump.js';
 import {
   globeFrameShare,
   isFreeGlobeCamera,
@@ -75,6 +76,7 @@ import {
   findFrame,
 } from './render/rendererOf.js';
 import { prefersReducedMotion } from './reducedMotion.js';
+import { hypot2 } from './geo/vector.js';
 
 let _isCockpitActive = null;
 /** °/s by speed word — orbit; pan uses fractions of view height/s. */
@@ -944,7 +946,8 @@ let _manualInputCount = 0;
 
 /**
  * Lets a caller holding a motion back (behind a fly-to) see whether the user
- * took the camera meanwhile; the camera does not cancel a flight on input.
+ * took the camera meanwhile. A renderer flight can continue after input,
+ * while a jump between far places stops.
  * @returns {number} Manual camera inputs so far.
  */
 export function manualCameraInputCount() {
@@ -1264,9 +1267,11 @@ function onTick() {
   _active.lastMs = nowMs;
   const m = _active;
 
-  // `once` motions ease out and self-stop on budget exhaustion.
+  // A pending once orbit spends its budget while looking for a target.
+  // If it waits through a flight, its budget starts after landing and capture.
+  if (m.pending && cameraFlying()) m.armedInFlight = true;
   let scale = 1;
-  if (m.mode === 'once') {
+  if (m.mode === 'once' && !(m.pending && m.armedInFlight)) {
     m.elapsed = (m.elapsed || 0) + dt;
     const t = Math.min(1, m.elapsed / (m.durationS || ONCE.durationS));
     scale = 1 - (1 - t) * (1 - t); // ease-out progress share
@@ -1391,8 +1396,9 @@ function onTick() {
   }
 }
 
-/** Whether the camera is in a flight. */
-const cameraFlying = () => Boolean(findCamera(_viewer)?.flying);
+/** Whether the camera is in a flight, a renderer's or a jump over the globe. */
+const cameraFlying = () =>
+  Boolean(findCamera(_viewer)?.flying) || globeJumpActive();
 
 /**
  * An orbit offset that reproduces the current framing of `target` exactly:
@@ -1563,7 +1569,7 @@ function tiltPivot(pose, target) {
   // Near straight overhead the offset's heading is float noise (it flipped a
   // north-up London view to south); keep the camera's own.
   const heading =
-    Math.hypot(local.x, local.y) > range * 0.01
+    hypot2(local.x, local.y) > range * 0.01
       ? Math.atan2(-local.x, -local.y)
       : pose.heading;
   return {
@@ -1653,7 +1659,7 @@ function globeRotationFitsKeyhole(view) {
     )
       return null;
     const halfAngle = Math.asin(sphereRadius / distanceM);
-    const centerAngle = Math.atan2(Math.hypot(right, up), depth);
+    const centerAngle = Math.atan2(hypot2(right, up), depth);
     const keyholeAngle = Math.atan(keyhole.radius / Math.max(focalX, focalY));
     // No overlay visibility hysteresis: a fully contained smaller globe needs no reset.
     const framed = centerAngle + halfAngle <= keyholeAngle;
@@ -2302,6 +2308,7 @@ export function moveCamera(args = {}, runNavigation = null) {
           speed,
           mode,
           pending: true,
+          armedInFlight: true,
         });
         holdContinuousRender('camera-verb');
         return {

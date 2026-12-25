@@ -16,18 +16,24 @@ import { frameVector } from './geo/frames.js';
 import {
   clamp,
   dot,
+  hypot2,
   magnitude,
   normalize,
   PI_OVER_TWO,
   toRadians,
 } from './geo/vector.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
+import { KEYHOLE_OUTER_RADIUS } from './styles/sensorWarp.js';
+import { keyholeFadeAlpha, keyholeFadeAlphaAt } from './keyholeFade.js';
 
 // The ring shows the sun and moon at the time the sky is drawn.
 const skyTime = worldTimeFor('sky');
 
-/** Outer edge of the existing NVG/FLIR keyhole in normalized shader space. */
-export const KEYHOLE_OUTER_RADIUS = 1.05;
+/**
+ * Outer edge of the NVG/FLIR keyhole in normalized shader space: the sensor
+ * tubes' aperture, kept with their lens in `styles/sensorWarp.js`.
+ */
+export { KEYHOLE_OUTER_RADIUS };
 /** Clearance required before entering the visible state. */
 export const GLOBE_ENTER_CLEARANCE_PX = 24;
 /** Clearance below which the overlay leaves the visible state. */
@@ -115,26 +121,21 @@ export function getKeyholeGeometry(width, height) {
  * Compute keyhole opacity from geometry already cached by a hot render loop.
  * Text remains fully opaque inside the keyhole and fades linearly to the
  * configured outside-opacity floor through a band derived from the live
- * keyhole radius.
+ * keyhole radius (`keyholeFadeAlpha` with the tuned outside opacity).
  */
 export function keyholeLabelAlphaFromGeometry(labelX, labelY, geometry) {
-  if (
-    !geometry ||
-    !(geometry.radius > 0) ||
-    !Number.isFinite(labelX) ||
-    !Number.isFinite(labelY)
-  )
-    return 0;
-  const feather = geometry.featherPx;
-  const distance = Math.hypot(
-    labelX - geometry.centerX,
-    labelY - geometry.centerY,
-  );
-  if (distance <= geometry.radius) return 1;
-  if (!(feather > 0) || distance >= geometry.radius + feather)
-    return keyholeOutsideOpacity;
-  const progress = clamp((distance - geometry.radius) / feather, 0, 1);
-  return 1 - (1 - keyholeOutsideOpacity) * progress;
+  return keyholeFadeAlpha(labelX, labelY, geometry, keyholeOutsideOpacity);
+}
+
+/**
+ * `keyholeLabelAlphaFromGeometry` through a caller's kept slots: the label at
+ * (`slots[0]`, `slots[1]`), its alpha written to `slots[2]`
+ * (`keyholeFadeAlphaAt` with the tuned outside opacity).
+ * @param {object} geometry
+ * @param {Float64Array} slots
+ */
+export function keyholeLabelAlphaAt(geometry, slots) {
+  keyholeFadeAlphaAt(geometry, slots, keyholeOutsideOpacity);
 }
 
 /** Normalize an angle to [0, 2π). */
@@ -169,7 +170,7 @@ export function celestialScreenAngle(
   upComponent,
   lastAngle = 0,
 ) {
-  const planeLength = Math.hypot(rightComponent, upComponent);
+  const planeLength = hypot2(rightComponent, upComponent);
   if (!Number.isFinite(planeLength) || planeLength < CELESTIAL_PLANE_EPSILON) {
     return {
       angle: normalizeAngle(Number.isFinite(lastAngle) ? lastAngle : 0),
@@ -217,7 +218,7 @@ export function isFullGlobeInsideKeyhole(geometry, wasVisible = false) {
   ];
   if (!values.every(Number.isFinite) || earthRadius <= 0 || keyholeRadius <= 0)
     return false;
-  const offset = Math.hypot(
+  const offset = hypot2(
     earthCenterX - keyholeCenterX,
     earthCenterY - keyholeCenterY,
   );

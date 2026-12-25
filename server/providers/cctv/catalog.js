@@ -8,11 +8,16 @@ import {
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
+import { loadIllinoisSources } from './illinois.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadLuxembourgSources } from './luxembourg.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
+import { loadSingaporeSourcesFromOpenData } from './singapore.js';
+import { loadSpainSources } from './spain.js';
 import { loadTaiwanSources } from './taiwan.js';
 import { loadWorldCameraSources } from './worldCameras.js';
+import { loadUsgsHivisSources } from './usgsHivis.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -119,6 +124,11 @@ const LIVE_PACKS = [
     load: loadCalgarySourcesFromOpenData,
   },
   {
+    name: 'singapore',
+    enabled: () => envEnabled('CCTV_SINGAPORE_ENABLED'),
+    load: loadSingaporeSourcesFromOpenData,
+  },
+  {
     name: 'catalonia',
     enabled: () => envEnabled('CCTV_CATALONIA_ENABLED'),
     load: loadCataloniaSourcesFromOpenData,
@@ -127,6 +137,11 @@ const LIVE_PACKS = [
     name: 'iceland',
     enabled: () => envEnabled('CCTV_ICELAND_ENABLED'),
     load: loadIcelandSourcesFromOpenData,
+  },
+  {
+    name: 'luxembourg',
+    enabled: () => envEnabled('CCTV_LUXEMBOURG_ENABLED'),
+    load: loadLuxembourgSources,
   },
   {
     name: 'hk',
@@ -147,6 +162,11 @@ const LIVE_PACKS = [
     name: 'wsdot',
     enabled: () => envEnabled('CCTV_WSDOT_ENABLED'),
     load: loadWsdotSourcesFromOpenData,
+  },
+  {
+    name: 'illinois',
+    enabled: () => envEnabled('CCTV_ILLINOIS_ENABLED'),
+    load: loadIllinoisSources,
   },
   {
     name: 'vegvesen',
@@ -186,6 +206,11 @@ const LIVE_PACKS = [
     load: loadTaiwanSources,
   },
   {
+    name: 'spain',
+    enabled: () => envEnabled('CCTV_SPAIN_ENABLED'),
+    load: loadSpainSources,
+  },
+  {
     name: 'houston',
     enabled: () => envOptIn('CCTV_HOUSTON_ENABLED'),
     load: loadHoustonSourcesFromOpenData,
@@ -206,6 +231,11 @@ const LIVE_PACKS = [
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
+  },
+  {
+    name: 'usgs-hivis',
+    enabled: () => envEnabled('CCTV_USGS_HIVIS_ENABLED'),
+    load: loadUsgsHivisSources,
   },
 ];
 /**
@@ -262,6 +292,9 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
   /** @type {Promise<Array<object>>|null} In-flight refresh, shared by concurrent
    * callers so a post-TTL burst launches ONE refetch, not one per request. */
   let _cctvSourceInflight = null;
+  /** @type {Promise<unknown>} Settles once the latest background refresh, and
+   * its failure report, are done. */
+  let _cctvSourceBackground = Promise.resolve();
   /** @type {WeakMap<Array<object>, Array<{pack: string, available: number, served: number}>>}
    * Packs that serve fewer cameras than they offer, keyed by the source list
    * they describe, so a request served the old list during a background
@@ -298,7 +331,7 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
       // the old catalog for another TTL, as an empty refresh does, so a refresh
       // that keeps failing is retried once per TTL, not back to back.
       if (_cctvSourceCache.length) {
-        _cctvSourceInflight.catch((error) => {
+        _cctvSourceBackground = _cctvSourceInflight.catch((error) => {
           _cctvSourceCacheAt = Date.now();
           console.warn(
             '[CCTV] background catalog refresh failed; serving',
@@ -430,5 +463,8 @@ export function createCctvCatalog({ sourceRoot = process.cwd() } = {}) {
     _cctvSourceCache.length
       ? { count: _cctvSourceCache.length, at: _cctvSourceBuiltAt }
       : null;
+  /** Settles once the latest background refresh has finished (and any
+   * failure of it has been reported). */
+  getCctvSources.whenRefreshed = () => _cctvSourceBackground;
   return getCctvSources;
 }

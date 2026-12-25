@@ -7,6 +7,7 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
+import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import {
   fromDegreesInto,
   scaleToGeodeticSurface,
@@ -20,6 +21,7 @@ import {
 import {
   PLACED_WAKE_MS,
   applyDisplayCourse,
+  drawnVehicle,
   playbackMoving,
   updatePlayback,
 } from '../../data/transitMovement.js';
@@ -44,11 +46,10 @@ import {
   FLOOR_WARM_MAX_DIST_KM,
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
+  RAIL_SCALE_BY_DISTANCE,
   UNSELECTED_TRAIN_ALPHA,
-  playbackModeFor,
 } from './policy.js';
 import { placeOnPath } from './pathBinding.js';
-import { RAIL_METRO_M_PATH } from './railBadgeArt.js';
 import {
   fleetModelSet,
   loadFleetModelSet,
@@ -61,7 +62,10 @@ import {
   modelHandoffRangeM,
 } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
-import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../../data/transitPolicy.js';
+import {
+  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
+  TIMETABLE_POSITION_ALPHA,
+} from '../../data/transitPolicy.js';
 import { transitIcon } from '../../data/transitIcons.js';
 import {
   registerTransitViews,
@@ -77,6 +81,14 @@ const SPRITE_PX = 64;
 /** Icon tints (0..1 channels); frozen, so sharing one is safe. */
 const FULL_TINT = Object.freeze([1, 1, 1, 1]);
 const DIM_TINT = Object.freeze([1, 1, 1, UNSELECTED_TRAIN_ALPHA]);
+/** The same, for a train a server placed from its timetable: dimmed. */
+const TIMETABLE_TINT = Object.freeze([1, 1, 1, TIMETABLE_POSITION_ALPHA]);
+const TIMETABLE_DIM_TINT = Object.freeze([
+  1,
+  1,
+  1,
+  UNSELECTED_TRAIN_ALPHA * TIMETABLE_POSITION_ALPHA,
+]);
 
 /** A view's tint: its category colour, see-through when dimmed. */
 const viewTints = new Map();
@@ -97,27 +109,20 @@ function viewTint(category, dim) {
   return tint;
 }
 
-/** @type {Path2D|null} */
-let metroPath = null;
-
-/** The metro "M" as a Path2D, built on first use. */
-function metroGlyph() {
-  metroPath ??= new Path2D(RAIL_METRO_M_PATH);
-  return metroPath;
-}
-
 /** Layers built so far, so each one's draw set has an id of its own. */
 let instances = 0;
 
 /**
- * Draw one category/mode sprite: a filled disc in the category colour with a
- * dark rim and a white glyph for what runs on the track (a train front, a
- * tram with its pantograph, or the metro "M"). Drawn once per pair and reused.
+ * Draw one category's sprite: a filled disc in the category colour with a
+ * dark rim and a white train front. Drawn once per category and reused. A
+ * train a server placed from its timetable wears the hollow variant: the
+ * disc is an open ring in the category colour, so it never reads as a
+ * reported position.
  * @param {string} category
- * @param {string} mode
+ * @param {boolean} [hollow]
  * @returns {HTMLCanvasElement}
  */
-function drawSprite(category, mode) {
+function drawSprite(category, hollow = false) {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_PX;
   canvas.height = SPRITE_PX;
@@ -125,20 +130,31 @@ function drawSprite(category, mode) {
   const c = SPRITE_PX / 2;
   g.beginPath();
   g.arc(c, c, c - 3, 0, Math.PI * 2);
-  g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
-  g.fill();
-  g.lineWidth = 4;
-  g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
-  g.stroke();
-  g.fillStyle = '#ffffff';
-  g.strokeStyle = '#ffffff';
-  if (mode === 'metro') {
-    g.fill(metroGlyph());
-    return canvas;
+  if (hollow) {
+    g.lineWidth = 10;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
+    g.lineWidth = 6;
+    g.strokeStyle =
+      RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    g.stroke();
+  } else {
+    g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
   }
+  g.fillStyle = '#ffffff';
   // Train front: body, windscreen cut out, two lamps.
   g.beginPath();
   g.roundRect(c - 13, c - 14, 26, 28, 6);
+  if (hollow) {
+    // No disc behind it: a dark edge keeps the front readable on any ground.
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
+  }
   g.fill();
   g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
   g.fillRect(c - 9, c - 9, 18, 9);
@@ -146,14 +162,6 @@ function drawSprite(category, mode) {
   g.arc(c - 7, c + 7, 2.5, 0, Math.PI * 2);
   g.arc(c + 7, c + 7, 2.5, 0, Math.PI * 2);
   g.fill();
-  if (mode === 'tram') {
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(c - 6, c - 14);
-    g.lineTo(c, c - 22);
-    g.lineTo(c + 6, c - 14);
-    g.stroke();
-  }
   return canvas;
 }
 
@@ -167,7 +175,17 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
   } = services.render;
+  // The layer's own update frames (renderGovernor.js): every frame while it
+  // holds with no rate.
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('rail')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('rail')
+    : null;
   const {
     cachedGroundFloor,
     warmGroundFloor,
@@ -181,11 +199,14 @@ export function createRendering({ state, services, parts }) {
   const pathPoint = { lat: NaN, lon: NaN, bearingDeg: NaN };
   const instance = (instances += 1);
 
-  /** The icon a category and mode draw: one canvas per pair, reused. */
-  function spriteFor(category, mode) {
-    const key = `rail:${category}:${mode}`;
+  /**
+   * The icon a category draws: one canvas per category, and one hollow one
+   * for trains placed from their timetable, reused.
+   */
+  function spriteFor(category, timetable = false) {
+    const key = timetable ? `rail:${category}:timetable` : `rail:${category}`;
     if (!sprites.has(key))
-      sprites.set(key, { canvas: drawSprite(category, mode), key });
+      sprites.set(key, { canvas: drawSprite(category, timetable), key });
     return sprites.get(key);
   }
 
@@ -215,6 +236,10 @@ export function createRendering({ state, services, parts }) {
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     // On a renderer that draws view sheets a train with a course is the view
     // of one of its cars from where the eye is, not the round badge; zoomed
@@ -227,6 +252,17 @@ export function createRendering({ state, services, parts }) {
     );
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
+    // One marker per covered feed, shown while the camera is too high for
+    // trains (viewport.js): the globe shows where the layer has trains.
+    state._coverage = createCoverageMarkers({
+      viewer,
+      id: `rail:${instance}:coverage`,
+      layerId: 'rail',
+      drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+      color: RAIL_CATEGORY_COLORS.national,
+      requestRender: governorRequestRender,
+      navigation: () => state._runNavigation,
+    });
   }
 
   /** Show or hide the train icons (the layer on or off). */
@@ -247,6 +283,8 @@ export function createRendering({ state, services, parts }) {
     removals.length = 0;
     state._icons?.dispose();
     state._icons = null;
+    state._coverage?.dispose();
+    state._coverage = null;
   }
 
   /** The icon item a marker draws as, brought up to date. */
@@ -257,6 +295,7 @@ export function createRendering({ state, services, parts }) {
       pos: marker.position,
       image: marker.image,
       size: [0, 0],
+      scaleByDistance: RAIL_SCALE_BY_DISTANCE,
       color: marker.color,
       show: false,
       disableDepthTest: Infinity,
@@ -819,11 +858,15 @@ export function createRendering({ state, services, parts }) {
     setShown(entry, markerShown(entry));
   }
 
-  /** While a train is selected, every other train is drawn see-through. */
+  /**
+   * While a train is selected, every other train is drawn see-through; a
+   * train placed from its timetable is dimmed besides.
+   */
   function tintFor(entry) {
-    return state._selectedKey !== null && entry.key !== state._selectedKey
-      ? DIM_TINT
-      : FULL_TINT;
+    const dim = state._selectedKey !== null && entry.key !== state._selectedKey;
+    if (entry.timetable === true)
+      return dim ? TIMETABLE_DIM_TINT : TIMETABLE_TINT;
+    return dim ? DIM_TINT : FULL_TINT;
   }
 
   /**
@@ -838,19 +881,25 @@ export function createRendering({ state, services, parts }) {
    */
   function lookOf(entry, marker) {
     const heading = Number.isFinite(entry.courseDeg);
+    // A train placed from its timetable keeps its hollow badge: no view, no
+    // true size, so it never reads as a reported position.
+    const timetable = entry.timetable === true;
     const set =
-      heading && (state._views || state._trueSize) ? fleetModelSet() : null;
+      heading && !timetable && (state._views || state._trueSize)
+        ? fleetModelSet()
+        : null;
     const model = set
       ? resolveTransit(set.types, {
           railCategory: entry.category,
-          railMode: entry.railMode,
+          // A train naming no mode is still a train, never the Transit bus.
+          railMode: entry.railMode || 'rail',
         })
       : null;
     const view =
       state._views && model
         ? transitViewRef(
             model.model,
-            transitIcon(playbackModeFor(entry.railMode), undefined, {
+            transitIcon('rail', undefined, {
               heading: true,
             }),
           )
@@ -859,7 +908,7 @@ export function createRendering({ state, services, parts }) {
     marker.heading = heading;
     marker.view = view !== null;
     marker.course = view ? entry.courseDeg : undefined;
-    marker.image = view ?? spriteFor(entry.category, entry.railMode);
+    marker.image = view ?? spriteFor(entry.category, timetable);
     // Selection dims the other trains; the selected one keeps its size.
     marker.color = view ? viewTint(entry.category, dim) : tintFor(entry);
     marker.trueSizeM =
@@ -948,6 +997,7 @@ export function createRendering({ state, services, parts }) {
   function syncRenderHold() {
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
+      // Moving trains move on every frame drawn, at the Display Frame rate.
       holdContinuousRender('rail');
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
@@ -987,6 +1037,9 @@ export function createRendering({ state, services, parts }) {
   }
 
   function onPreRender() {
+    // The map draws every frame; the trains move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     viewMemo = null;
     advanceMoving();
     if (state._enabled && state._selectedKey !== null) cullSelected();
@@ -1039,20 +1092,10 @@ export function createRendering({ state, services, parts }) {
 
   /**
    * Wheels rolling at the speed it is drawn moving at (else its reported
-   * one), doors open while it stands at a stop.
+   * one), doors open while it is drawn standing at a stop.
    */
   function vehiclePartState(item, table) {
-    const entry = item.entry;
-    const drawn = entry?.sample?.segmentSpeedMps;
-    const reported = entry?.record?.speedMps;
-    return groundVehiclePartState(table, {
-      speedMps: Number.isFinite(drawn)
-        ? drawn
-        : Number.isFinite(reported)
-          ? reported
-          : null,
-      atStop: entry?.record?.status === 'STOPPED_AT',
-    });
+    return groundVehiclePartState(table, drawnVehicle(item.entry));
   }
 
   /**
@@ -1090,7 +1133,7 @@ export function createRendering({ state, services, parts }) {
       item.specKey = specKey;
       item.spec = transitModelSpec(set, {
         railCategory: entry.category,
-        railMode: entry.railMode,
+        railMode: entry.railMode || 'rail',
       });
       item.tint =
         RAIL_CATEGORY_COLORS[entry.category] || RAIL_CATEGORY_COLORS.local;
@@ -1136,7 +1179,9 @@ export function createRendering({ state, services, parts }) {
       const limitSq = gatherM * gatherM;
       if (eye)
         for (const entry of state._trains.values()) {
-          if (!entry.marker || !categoryShown(entry)) continue;
+          // A train placed from its timetable keeps its badge (lookOf).
+          if (!entry.marker || !categoryShown(entry) || entry.timetable)
+            continue;
           if (
             !entry.modelOwnsVisual &&
             distanceSquared(eye, entry.marker.position) > limitSq

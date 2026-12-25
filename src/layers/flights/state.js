@@ -78,6 +78,11 @@ export function createFlightState({ source, services }) {
 
   flightState._icons = null;
 
+  /** Ids of the simulated contacts (`isSimulated`) in the latest snapshot:
+   *  the layer's count leaves out those drawn. */
+
+  flightState._simulatedIds = new Set();
+
   /** Contacts whose latest poll put them on the ground. */
 
   flightState._grounded = new Set();
@@ -93,6 +98,12 @@ export function createFlightState({ source, services }) {
   /** Rows still away from full focus emphasis after the last focus pass. */
 
   flightState._iconFocusActive = 0;
+
+  /** Screen-space overlap thinning state (HAL-1237 + PR #2051). */
+  flightState._thinningHashes = new Map();
+  flightState._thinningDirty = true;
+  flightState._spotlightUnsub = null;
+  flightState._thinTuningUnsub = null;
 
   /** Stable lightweight records reused by the detection overlay between polls. */
 
@@ -193,13 +204,18 @@ export function createFlightState({ source, services }) {
 
   flightState._trackedStaleCueText = undefined;
 
-  /** @type {{key: string, cue: {text: string, dimmed: boolean}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
+  /** @type {{key: string, cue: {text: string, dimmed: boolean, chip: string, detail: string}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
 
   flightState._trackedStaleCueCache = null;
 
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's track was last read (`flightState.now()` ms);
+   * Infinity while no trail's track has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 
@@ -245,6 +261,8 @@ export function createFlightState({ source, services }) {
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
 
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
+
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
   flightState._scratchWarmupTime = { dayNumber: 0, secondsOfDay: 0 };
@@ -289,6 +307,11 @@ export function createFlightState({ source, services }) {
    *  ends where it is drawn rather than at the layer's display delay. */
 
   flightState._cachedDRPlaced = false;
+
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
 
   flightState._drCourseHold = false;
 

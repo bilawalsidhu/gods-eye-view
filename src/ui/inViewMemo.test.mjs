@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
+import { nextTick, watch } from 'vue';
 import { getLocale, setLocale } from '../i18n/index.js';
 import { createControls } from '../layers/awareness/controls.js';
 import { trafficAnalystRecords } from '../layers/traffic/records.js';
@@ -48,10 +49,26 @@ function harness(layers) {
     manager,
     reportRegistration: (layerId) =>
       activityListener({ type: 'registrations', layerId }),
+    params: (layerId) => listener({ type: 'params', layerId }),
+    panel: (layerId) => activityListener({ type: 'panel', layerId }),
     scans: () => scans,
     refresh: (layerId) => listener({ type: 'refresh', layerId }),
   };
 }
+
+test('one Satellites panel invalidation after a parameter change flushes the watcher once', async (t) => {
+  const { store, params, panel } = harness([
+    { id: 'satellites', enabled: true, records: [] },
+  ]);
+  params('satellites');
+  await nextTick();
+  const changed = t.mock.fn();
+  t.after(watch(() => store.layerRevision, changed, { flush: 'post' }));
+  panel('satellites');
+  await Promise.resolve();
+  await nextTick();
+  assert.equal(changed.mock.callCount(), 1);
+});
 
 test('rotated view counts only what projects onto the screen', () => {
   const d = 0.1; // north-up half-width of the footprint, degrees (at the equator)
@@ -803,7 +820,7 @@ function costlySatellites(clock, costMs) {
   return layer;
 }
 
-test('crossing 5,000 km switches the memoized view mode even during motion', (t) => {
+test('crossing into the Globe band (7,000 km) switches the memoized view mode even during motion', (t) => {
   const clock = { ms: 0 };
   t.mock.method(Date, 'now', () => 3_000_000_000_000);
   t.mock.method(performance, 'now', () => clock.ms);
@@ -812,14 +829,14 @@ test('crossing 5,000 km switches the memoized view mode even during motion', (t)
     ...GLOBE,
     rect: { west: -0.5, south: -0.5, east: 0.5, north: 0.5 },
   };
-  store.setView({ ...where, heightM: 4_999_999 });
+  store.setView({ ...where, heightM: 6_999_999 });
   assert.deepEqual(store.inView(), []);
-  store.setView({ ...where, heightM: 5_000_000 }, { settled: false });
+  store.setView({ ...where, heightM: 7_000_000 }, { settled: false });
   assert.deepEqual(
     store.inView()[0]?.items.map((item) => item.title),
     ['SAT'],
   );
-  store.setView({ ...where, heightM: 4_999_999 }, { settled: false });
+  store.setView({ ...where, heightM: 6_999_999 }, { settled: false });
   assert.deepEqual(store.inView(), []);
 });
 

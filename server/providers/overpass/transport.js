@@ -111,6 +111,20 @@ function refusal(status, retryAfterMs) {
   };
 }
 
+/** The upstream took the request and refused this query: asking again is no use. */
+function refusedQuery() {
+  return {
+    status: 400,
+    contentType: 'application/json',
+    rateLimited: false,
+    body: JSON.stringify({
+      error: 'The Overpass upstream does not accept this query',
+      code: 'OVERPASS_QUERY_REFUSED',
+      retryable: false,
+    }),
+  };
+}
+
 /**
  * Query only the configured chain with capped reads, timeouts and per-endpoint cooldowns.
  * Explicit endpoint/I/O overrides are server-only test seams. Empty data is valid.
@@ -129,7 +143,8 @@ async function fetchOverpassPayload(
   } = {},
 ) {
   if (!endpoints.length) return overpassNotConfigured();
-  let failure = refusal(502, 30_000);
+  let failure = null;
+  let refused = false;
   for (const endpoint of endpoints) {
     const previous = cooldowns.get(endpoint);
     if (previous?.until > now()) {
@@ -175,6 +190,11 @@ async function fetchOverpassPayload(
         upstream.status === 429 ||
         upstream.status === 406 ||
         overpassLooksRateLimited(failureText);
+      // The query's fault, not the server's: other queries need not wait.
+      if (upstream.status === 400 && !rateLimited) {
+        refused = true;
+        continue;
+      }
       if (
         rateLimited ||
         upstream.status < 200 ||
@@ -228,7 +248,8 @@ async function fetchOverpassPayload(
       clearTimeout(timeoutId);
     }
   }
-  return failure;
+  if (failure) return failure;
+  return refused ? refusedQuery() : refusal(502, 30_000);
 }
 
 export { overpassPayloadIsData, fetchOverpassPayload };

@@ -1,14 +1,14 @@
-import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
 import { msg } from '../../i18n/marker.js';
 import { OSM_PLACES_LAYER_ID } from './model.js';
 import { createNominatimStatus } from '../../sources/nominatimStatus.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { ambientLabelEntry } from '../../data/ambientLabelOverlay.js';
+import { createFloorPins, pinAnchor } from '../../data/floorPins.js';
 export * from './model.js';
 
 const OVERLAY_SOURCE_ID = OSM_PLACES_LAYER_ID;
-/** Named results that get a map label; the rest are points. */
+/** Numbered and named results that get a map label; the rest are points. */
 const LABEL_LIMIT = 48;
 const COLOR = '#7fe3ff';
 const OUTLINE = [0, 0, 0, 0.8];
@@ -20,16 +20,27 @@ let instances = 0;
  * OSM Places: the results of the last voice OpenStreetMap search ("hospitals
  * in Kathmandu"), drawn as points (a draw set on the viewer's renderer) with
  * name labels and queryable by
- * analyst_query. It fetches nothing itself; `setResults` replaces the set.
+ * analyst_query. The places of the last numbered answer carry its numbers
+ * instead of their names (`setNumbered`), so "the second one" reads off the
+ * map. It fetches nothing itself; `setResults` replaces the set.
  * The search runs only on an operator-configured Overpass, so without one
  * the layer stays empty. Session-only: never in share links or stored layer
  * state.
- * @param {{overlayHost: object, overpassConfigured?: () => Promise<boolean|null>}} options
+ *
+ * With `groundFloor` (the application's ground floor: `cachedGroundFloor`,
+ * `resolveGroundFloorCells`) each point is given its place's floor, read
+ * from that cache, and stands on it while the eye is far from the ground,
+ * clamping up close (`PointItem.floor`); it is drawn over everything, and
+ * waits off the map for its first read; where that brings no floor it
+ * clamps to the drawn ground at any distance until a later read brings one.
+ * Without it points clamp to the drawn ground.
+ * @param {{overlayHost: object, overpassConfigured?: () => Promise<boolean|null>, groundFloor?: object|null}} options
  */
 export function createOsmPlacesLayer({
   overlayHost,
   // The same once-per-page capability probe as Nominatim's, on Overpass.
   overpassConfigured = createNominatimStatus({ url: '/api/overpass/status' }),
+  groundFloor = null,
 } = {}) {
   if (!overlayHost) throw new TypeError('OSM Places requires an overlay host');
   let viewer = null;
@@ -38,40 +49,82 @@ export function createOsmPlacesLayer({
   let enabled = false;
   let records = [];
   let meta = null;
+  /** The last answer's list: place id → its number there. */
+  let numbers = new Map();
   let lastUpdate = null;
   /** true / false from the server's probe, null while unknown. */
   let configured = null;
+  // Points on the ground floor, drawn again when a floor they waited for lands.
+  const floors = createFloorPins({
+    groundFloor,
+    redraw: () => render(),
+    live: () => Boolean(points),
+  });
 
   function render() {
     if (!points) return;
+    floors.begin();
     const items = [];
-    const overlay = [];
+    const labelled = [];
     for (const record of records) {
-      items.push({
-        id: `osm-place:${record.id}`,
-        pos: { lon: record.lon, lat: record.lat },
-        height: 'clampGround',
-        pixelSize: 9,
-        color: COLOR,
-        outlineColor: OUTLINE,
-        outlineWidth: 2,
-        // On top only up close (as bikeshare stations): beyond that the
-        // depth test keeps far-side points from showing through the globe.
-        disableDepthTest: 2500,
-      });
-      if (record.name && overlay.length < LABEL_LIMIT)
-        overlay.push(
-          ambientLabelEntry({
-            id: record.id,
-            position: fromDegrees(record.lon, record.lat),
-            title: record.name.slice(0, 40),
-            accent: COLOR,
-            priority: LABEL_LIMIT - overlay.length,
-            gapPx: 12,
-          }),
-        );
+      const at = floors.place(record.lat, record.lon);
+      if (at)
+        items.push({
+          id: `osm-place:${record.id}`,
+          pos: { lon: record.lon, lat: record.lat, height: at.height },
+          height: at.clamp,
+          floor: at.floor,
+          pixelSize: 9,
+          color: COLOR,
+          outlineColor: OUTLINE,
+          outlineWidth: 2,
+          // With a ground floor, over everything (the set's horizon cull hides
+          // the far side): on its floor from afar and clamped up close, or
+          // clamped at any distance where a read brought no floor. Without a
+          // ground floor, clamped, on top only up close (as bikeshare
+          // stations): beyond that the depth test keeps far-side points from
+          // showing through the globe.
+          disableDepthTest: floors.grounded ? Number.POSITIVE_INFINITY : 2500,
+        });
+      // A label stands at its point, and waits with it for its floor.
+      if (at && (record.name || numbers.has(record.id)))
+        labelled.push({ record, at });
     }
+    // Numbers first: they get a label past the limit and win a crowded spot.
+    const rank = ({ record }) => numbers.get(record.id) ?? Infinity;
+    const overlay = [
+      ...labelled
+        .filter((entry) => rank(entry) < Infinity)
+        .sort((a, b) => rank(a) - rank(b)),
+      ...labelled.filter((entry) => rank(entry) === Infinity),
+    ]
+      .slice(0, LABEL_LIMIT)
+      .map(({ record, at }, index) => ({
+        ...ambientLabelEntry({
+          id: record.id,
+          // At its point as drawn, following it as it switches.
+          position: pinAnchor(
+            () => points,
+            `osm-place:${record.id}`,
+            record.lon,
+            record.lat,
+            at.height,
+          ),
+          title: numbers.has(record.id)
+            ? String(numbers.get(record.id))
+            : record.name.slice(0, 40),
+          accent: COLOR,
+          priority: LABEL_LIMIT - index,
+          gapPx: 12,
+        }),
+        // A filled badge: a group's count on the map is a plain number too.
+        ...(numbers.has(record.id) && {
+          cardStyle: 'glass',
+          emphasis: 'spotlight',
+        }),
+      }));
     points.set(items);
+    floors.warm();
     if (enabled)
       overlayHost.setEntries(OVERLAY_SOURCE_ID, overlay, {
         cohortLimit: LABEL_LIMIT,
@@ -83,6 +136,8 @@ export function createOsmPlacesLayer({
   return {
     id: OSM_PLACES_LAYER_ID,
     name: 'OSM Places',
+    // Only an OpenStreetMap search draws here, so it has no row to turn on.
+    showInTogglePanel: false,
     icon: '⌖',
     source: 'OpenStreetMap',
     updateInterval: 0,
@@ -109,6 +164,8 @@ export function createOsmPlacesLayer({
       points = drawOf(viewer).points({
         id: `${OSM_PLACES_LAYER_ID}:${++instances}:points`,
         show: false,
+        // Drawn over everything on their floor: hidden past the horizon.
+        ...(groundFloor ? { horizonCull: true } : {}),
       });
       overlayHost.setVisible(OVERLAY_SOURCE_ID, false);
     },
@@ -142,19 +199,40 @@ export function createOsmPlacesLayer({
       points = null;
       viewer = null;
       records = [];
+      numbers = new Map();
       meta = null;
       lastUpdate = null;
     },
 
     /**
-     * Replace the result set.
+     * Replace the result set, unnumbered until `setNumbered`.
      * @param {object[]} next Records from `mapOsmFeature`.
      * @param {{kind: string, label: string, area: string}} nextMeta
      */
     setResults(next, nextMeta) {
       records = Array.isArray(next) ? next.slice() : [];
+      numbers = new Map();
       meta = nextMeta ? { ...nextMeta } : null;
       lastUpdate = Date.now();
+      render();
+    },
+
+    /**
+     * Number the pins as the last answer lists them.
+     * @param {Array<string|null>} ids Place ids in list order; null keeps a
+     *   number for something that is not a place here.
+     */
+    setNumbered(ids) {
+      const known = new Set(records.map(({ id }) => id));
+      const next = new Map(
+        ids.map((id, index) => [id, index + 1]).filter(([id]) => known.has(id)),
+      );
+      if (
+        next.size === numbers.size &&
+        [...next].every(([id, n]) => numbers.get(id) === n)
+      )
+        return;
+      numbers = next;
       render();
     },
 

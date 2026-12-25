@@ -4,6 +4,7 @@ import { createRecentImageryLayer } from './index.js';
 import {
   pointBoxMatches,
   candidateAtPoint,
+  coverageFor,
   groupGranulesByDay,
 } from './model.js';
 import {
@@ -33,6 +34,7 @@ function fixture() {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   return { layer, catalog, thumbnails };
 }
@@ -61,6 +63,27 @@ test('pointBoxMatches and candidateAtPoint read degrees boxes and footprints', (
   ];
   assert.ok(candidateAtPoint(footprinted, -97.78, 30.25));
   assert.equal(candidateAtPoint(footprinted, -97.72, 30.25), null);
+  // A scene split at ±180° is known by both its rings.
+  const ring = (west, east) => [
+    [west, -17],
+    [east, -17],
+    [east, -16],
+    [west, -16],
+  ];
+  const split = candidate('S30', '2026-09-18');
+  split.granules[0].footprint = ring(179, 180);
+  split.granules[0].footprints = [ring(179, 180), ring(-180, -179)];
+  assert.ok(candidateAtPoint(split, 179.5, -16.5));
+  assert.ok(candidateAtPoint(split, -179.5, -16.5));
+  assert.equal(
+    coverageFor(split, {
+      west: 179.2,
+      south: -16.8,
+      east: -179.2,
+      north: -16.2,
+    }),
+    'full',
+  );
 });
 
 test('getValueAt names the newest day covering a point inside the box', async () => {
@@ -215,5 +238,24 @@ test('getValueAt finds a dateline-crossing granule from either side', async () =
     );
   }
   assert.equal(candidateAtPoint(crossing, 0, 51.9), null);
+  layer.destroy();
+});
+
+test('a Sentinel-2 10 m day names its sensor line and resolution', async () => {
+  const { layer, catalog } = fixture();
+  layer.enable();
+  layer.setBox(BOX);
+  const s2 = candidate('S2', '2026-09-20', 3);
+  s2.granules[0].footprint = [
+    [-97.8, 30.2],
+    [-97.7, 30.2],
+    [-97.7, 30.3],
+    [-97.8, 30.3],
+  ];
+  catalog.resolveLast([s2, candidate('S30', '2026-09-18', 12)]);
+  await settle();
+  const reading = layer.getValueAt(30.25, -97.75);
+  assert.equal(reading.value, 'Sep 20, 2026');
+  assert.equal(plain(reading.detail), 'Sentinel-2 L2A · 10 m · 3% scene cloud');
   layer.destroy();
 });

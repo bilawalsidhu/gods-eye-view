@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as sprites from './spriteOrder.js';
 import {
+  CARTOGRAPHIC_BORDER_DRAW_ORDER,
+  CARTOGRAPHIC_LABEL_DRAW_ORDER,
   SPRITE_LAYER_ORDER,
   TRAIL_DRAW_ORDER,
   spriteDrawOrder,
@@ -33,6 +35,9 @@ test('each sprite layer draws at its place in the order, flights on top', () => 
     TRAIL_DRAW_ORDER < Math.min(...SPRITE_LAYER_ORDER.map(spriteDrawOrder)),
   );
   assert.equal(TRAIL_DRAW_ORDER, -(SPRITE_LAYER_ORDER.length + 1));
+  // Cartographic borders and labels sit strictly below trails and all sprites.
+  assert.ok(CARTOGRAPHIC_BORDER_DRAW_ORDER < CARTOGRAPHIC_LABEL_DRAW_ORDER);
+  assert.ok(CARTOGRAPHIC_LABEL_DRAW_ORDER < TRAIL_DRAW_ORDER);
 });
 
 /** A viewer double with a fake draw port, unbound after the test. */

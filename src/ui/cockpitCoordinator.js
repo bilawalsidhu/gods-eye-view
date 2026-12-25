@@ -8,6 +8,7 @@ import {
 import { cockpitSubjectProviders } from '../cockpitSubjectProviders.js';
 import {
   AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
+  AWARENESS_RADIUS_M,
   aircraftClassMatches,
   formatAwarenessLabel,
 } from '../data/militaryAwarenessEngine.js';
@@ -54,6 +55,7 @@ export class CockpitCoordinator {
       satellitesLayer,
       militaryInstallationsLayer,
       isTr3b,
+      isMilitaryIcao,
       toggleTr3b,
       militaryAwarenessLayer,
       cachedGroundFloor,
@@ -70,8 +72,10 @@ export class CockpitCoordinator {
       weatherCodeLabel,
       acquireOrbitImagery,
       cockpitSubjects,
+      chartSources,
     } = services;
     this._cockpitDisplayPortal = null;
+    this._cockpitEntryOrigin = null;
     // The application's own subjects (services.cockpitSubjects), checked once.
     const subjectProviders = cockpitSubjectProviders(cockpitSubjects ?? []);
     this.cockpitView = new CockpitViewController(viewer, {
@@ -82,9 +86,12 @@ export class CockpitCoordinator {
         satellitesLayer,
         militaryInstallationsLayer,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         militaryAwarenessLayer,
         formatAwarenessLabel,
+        // The Contact card's airline list reads the awareness window.
+        AWARENESS_RADIUS_M,
         cachedGroundFloor,
         cachedMeshFloor,
         GROUND_FLOOR_LIFT_M,
@@ -100,6 +107,17 @@ export class CockpitCoordinator {
         acquireOrbitImagery,
         // The Contact card and Live Signals say which feeds are off.
         isLayerEnabled: (layerId) => this._isLayerEnabled(layerId),
+        // The bridge radar's chart: its tile fetchers, whether Sea Marks is
+        // on and which cables the Submarine Cables layer loaded, whatever its
+        // source.
+        chartSources,
+        chartLayers: () => ({
+          seaMarks: this._isLayerEnabled('sea-marks'),
+          cables:
+            this._dataManager?.layers
+              ?.get?.('telegeography-submarine-cables')
+              ?.module?.loadedCables?.() ?? null,
+        }),
       },
       onVisionChange: (mode, active, options) =>
         this._setCockpitVision(mode, active, options),
@@ -145,7 +163,10 @@ export class CockpitCoordinator {
         }),
       publish: this.publishCockpit,
       isUtilityDisclosureOpen: () => !!this.readUtilityDisclosureOpen?.(),
-      onEntered: () => this.enterPanels(),
+      onEntered: () => {
+        this.enterPanels();
+        this._syncContactsSubjectToRide(this._cockpitEntryOrigin ?? 'user');
+      },
       onExited: () => this.exitPanels(),
       onRide: (layerId) => this._adoptRiddenLayer(layerId),
       restoreTrackingFrame: (entity) => {
@@ -164,6 +185,11 @@ export class CockpitCoordinator {
     if (cockpitStore) {
       const owner = cockpitStore.connect({
         toggleTr3b: () => this.cockpitView.toggleTrackedTr3b(),
+        rideOrbitalSatellite: (id) => this.cockpitView.rideOrbitalSatellite(id),
+        navigateBridge: (direction) =>
+          this.cockpitView.navigateBridge(direction),
+        rideAirline: (flightId) =>
+          this.cockpitView.navigateContext(1, { origin: 'user', flightId }),
         enter: (subject) => this.cockpitView.enter({ subject }),
       });
       this._detachCardActions = () => cockpitStore.detach(owner);
@@ -362,6 +388,46 @@ export class CockpitCoordinator {
     };
   }
 
+  /** Which aircraft layer owns a target, or null. */
+  _aircraftLayerFor(target) {
+    const { flightsLayer, militaryFlightsLayer } = this.services;
+    if (target?.layerId === 'military') return militaryFlightsLayer;
+    if (target?.layerId === 'flights') return flightsLayer;
+    return null;
+  }
+
+  /**
+   * Make the ridden aircraft the Contacts subject and shared selection when
+   * Contacts is on without it, then redraw the Contact card so Next works at
+   * once.
+   * @param {string} [origin='user'] Selection origin for layer publication.
+   */
+  _syncContactsSubjectToRide(origin = 'user') {
+    if (
+      this.cockpitView?.subjectKind !== 'aircraft' ||
+      !this._isLayerEnabled('military-awareness')
+    )
+      return;
+    const aircraft = this.cockpitView.readAircraftInfo?.();
+    const id = aircraft?.icao24 || aircraft?.id || null;
+    if (!aircraft?.layerId || !id) return;
+    const current =
+      this.services.militaryAwarenessLayer?.getContextSnapshot?.()?.subject;
+    if (
+      current?.layerId === aircraft.layerId &&
+      String(current?.id) === String(id)
+    )
+      return;
+    if (
+      this._aircraftLayerFor(aircraft)?.publishTrackedSelection?.(origin) ===
+      true
+    ) {
+      // Entry drew the card before Contacts had this subject; redraw it so
+      // Next works at once.
+      this.cockpitView.updateContext(aircraft, this.cockpitView.heading);
+    }
+  }
+
   /**
    * Where a requested-layer entry searches from: the aircraft the camera
    * follows, else the ground under the camera.
@@ -369,13 +435,7 @@ export class CockpitCoordinator {
    * @returns {{x: number, y: number, z: number}|null}
    */
   _cockpitEntrySearchOrigin(currentTarget) {
-    const { flightsLayer, militaryFlightsLayer } = this.services;
-    const layer =
-      currentTarget?.layerId === 'military'
-        ? militaryFlightsLayer
-        : currentTarget?.layerId === 'flights'
-          ? flightsLayer
-          : null;
+    const layer = this._aircraftLayerFor(currentTarget);
     const subject = layer?.getTrackedSubject?.();
     if (subject?.position) return subject.position;
     const pose = findCamera(this.viewer)?.pose?.();
@@ -452,7 +512,6 @@ export class CockpitCoordinator {
       rollbackTarget = undefined,
     } = {},
   ) {
-    const { flightsLayer, militaryFlightsLayer } = this.services;
     const normalized = String(action || '').toLowerCase();
     if (!this.cockpitView) {
       return {
@@ -489,12 +548,6 @@ export class CockpitCoordinator {
         };
       }
       let currentTarget = this.getAircraftTrackingTarget();
-      const layerForTarget = (target) =>
-        target?.layerId === 'military'
-          ? militaryFlightsLayer
-          : target?.layerId === 'flights'
-            ? flightsLayer
-            : null;
       // A requested layer retargets BEFORE entry, through the same filtered
       // navigation NEXT uses. Ignoring it entered on whatever was already
       // tracked and reported success, so "cockpit in that military helicopter"
@@ -523,23 +576,23 @@ export class CockpitCoordinator {
           currentTarget = this.getAircraftTrackingTarget();
         }
       }
-      const selectedLayer =
-        selectedTarget?.layerId === 'military'
-          ? militaryFlightsLayer
-          : selectedTarget?.layerId === 'flights'
-            ? flightsLayer
-            : null;
-      const entry = enterCockpitWithTracking({
-        cockpitView: this.cockpitView,
-        selectedLayer,
-        selectedTarget,
-        currentLayer: layerForTarget(currentTarget),
-        rollbackLayer: layerForTarget(
-          rollbackTarget === undefined ? currentTarget : rollbackTarget,
-        ),
-        rollbackTarget,
-        selectionOrigin: 'voice',
-      });
+      let entry;
+      this._cockpitEntryOrigin = 'voice';
+      try {
+        entry = enterCockpitWithTracking({
+          cockpitView: this.cockpitView,
+          selectedLayer: this._aircraftLayerFor(selectedTarget),
+          selectedTarget,
+          currentLayer: this._aircraftLayerFor(currentTarget),
+          rollbackLayer: this._aircraftLayerFor(
+            rollbackTarget === undefined ? currentTarget : rollbackTarget,
+          ),
+          rollbackTarget,
+          selectionOrigin: 'voice',
+        });
+      } finally {
+        this._cockpitEntryOrigin = null;
+      }
       return {
         ok: entry.entered,
         action: 'control_cockpit',
@@ -627,5 +680,6 @@ export class CockpitCoordinator {
     this.cockpitView?.dispose();
     this._cockpitDisplayPortal?.destroy();
     this._cockpitDisplayPortal = null;
+    this._cockpitEntryOrigin = null;
   }
 }

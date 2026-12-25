@@ -50,7 +50,7 @@ test('a click on a fill still drawn from before a version change selects its fir
     ...(item.meta === undefined ? {} : { meta: item.meta }),
     surface: false,
   };
-  onClick({ topHit: oldHit, drawHit: oldHit });
+  onClick({ topHit: oldHit, drawHit: oldHit, gesture: { travelPx: 0 } });
   assert.equal(entries.at(-1)?.id, 'fire-perimeter-card:a');
   // A WFIGS edit: the fire's pieces come back with a new version id.
   pieces = [
@@ -59,7 +59,7 @@ test('a click on a fill still drawn from before a version change selects its fir
   ];
   await h.layer.update();
   entries.length = 0;
-  onClick({ topHit: oldHit, drawHit: oldHit });
+  onClick({ topHit: oldHit, drawHit: oldHit, gesture: { travelPx: 0 } });
   assert.equal(entries.length, 1, 'the still-drawn old fill opens its card');
   assert.equal(entries[0].id, 'fire-perimeter-card:a');
   h.layer.destroy();

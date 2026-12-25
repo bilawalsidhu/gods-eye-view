@@ -5,15 +5,39 @@
 
 :root {
   --bg-dark: #0a0a0f;
-  --glass-bg: rgba(12, 12, 20, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-hover: rgba(255, 255, 255, 0.15);
+  /* The HUD's one glass: a neutral dark fill the globe shows through, blurred
+     and saturated so oceans, cloud and city lights read softly behind it,
+     with a lit top rim and a soft shadow so it holds over bright cloud and
+     black space alike. Panels, the Timeline, the Omnibar dock and its
+     results, and Hosted's pills all draw from these. */
+  --glass-bg: rgba(14, 16, 22, 0.72);
+  /* Denser glass for lists of small type over the globe (the Omnibar's
+     results). */
+  --glass-bg-strong: rgba(14, 16, 22, 0.8);
+  /* A well set into the glass (a field, a round button): a faint lift, no
+     second blur, as the glass under it already blurs. */
+  --glass-well: rgba(255, 255, 255, 0.05);
+  --glass-well-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(255, 255, 255, 0.18);
+  /* Focus lights the rim, not the fill. */
+  --glass-border-focus: rgba(170, 232, 255, 0.55);
+  --glass-focus-ring: 0 0 0 3px rgba(150, 225, 255, 0.14);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+  --glass-blur: 22px;
+  --glass-backdrop: blur(var(--glass-blur)) saturate(1.6);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --glass-elevation: var(--glass-specular), var(--glass-shadow);
   --accent: #00d4ff;
   /* Every scrolling surface's scrollbar (the kit's .ui-scroll). */
   --scroll-thumb: rgba(0, 212, 255, 0.46);
   --scroll-track: rgba(255, 255, 255, 0.06);
   --accent-dim: rgba(0, 212, 255, 0.15);
   --accent-glow: rgba(0, 212, 255, 0.4);
+  --smart-auto-color: #9defff;
+  --smart-auto-border: rgba(0, 212, 255, 0.45);
+  --smart-auto-bg: rgba(0, 212, 255, 0.06);
   --text-primary: #e8eaed;
   --text-secondary: rgba(232, 234, 237, 0.5);
   --text-dim: rgba(232, 234, 237, 0.3);
@@ -40,7 +64,7 @@
   --left-collapsed-width: 176px;
   --display-panel-expanded-width: 272px;
   --cockpit-radio-collapsed-width: 148px;
-  --cockpit-radio-expanded-width: 232px;
+  --cockpit-radio-expanded-width: 320px;
 }
 
 * {
@@ -134,6 +158,7 @@ body {
   pointer-events: none;
 }
 
+#world-overlay-surface-canvas,
 #world-overlay-detection-surface,
 #world-overlay-canvas {
   position: absolute;
@@ -159,6 +184,13 @@ body {
      overlay root (z6) stay above both. */
   z-index: 1;
   pointer-events: none;
+}
+
+/* Host-owned surface-marker canvas (CCTV cluster counts and ambient pills).
+   Parented into #cesiumContainer at z4 so it composites strictly BELOW BOTH
+   the z5 detection brackets and the z6 detection callouts/cards. */
+#world-overlay-surface-canvas {
+  z-index: 4;
 }
 
 /* The detection surface is host-owned but parented into #cesiumContainer
@@ -332,7 +364,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 /* The application's unified attribution line (src/ui/creditsView.js), shared
    by every renderer (Cesium and WorldFX). Quiet, predictable single-line width
    with unmodified provider marks, ellipsized supplier tail + hover popover,
-   and a bottom-left split "Map & Data Sources" drawer. */
+   and a bottom-left "Data attribution" modal dialog. */
 #gev-credits {
   position: fixed;
   bottom: 36px;
@@ -389,6 +421,16 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 #gev-credits .gev-credit--pinned {
   color: rgba(235, 238, 242, 0.72);
+}
+/* On phones a long linked credit (Sentinel-2's) shrinks to an ellipsis; its
+   title holds the full text. Logos and short marks keep their width. */
+@media (max-width: 767px) {
+  #gev-credits a.gev-credit:not(:has(.gev-credit-logo)) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 /* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with 10px clear space. */
 #gev-credits .gev-credit-logo {
@@ -472,13 +514,18 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   line-height: 1.4;
   color: rgba(235, 238, 242, 0.88);
 }
-/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
-   so it never dims or blocks the globe, above every panel and player. */
+/* Keep the native modal above embedded players without dimming the globe. */
+.gev-credits-panel::backdrop {
+  background: transparent;
+}
 .gev-credits-panel {
   position: fixed;
+  /* For engines without showModal()'s top layer. */
+  z-index: 9000;
+  inset: auto;
   bottom: 44px;
   inset-inline-start: 1.5rem;
-  z-index: 9000;
+  height: auto;
   display: flex;
   flex-direction: column;
   width: 440px;
@@ -722,13 +769,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-radius: 999px;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 0 20px rgba(0, 212, 255, 0.08);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
   font-family: var(--font-mono);
   pointer-events: auto;
 }
@@ -842,11 +885,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar h1 {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-family: var(--font-mono);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: 8px;
+  letter-spacing: 6px;
   color: var(--text-primary);
   text-shadow: 0 0 30px var(--accent-glow);
   position: relative;
@@ -855,7 +898,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-logo {
   position: relative;
   display: block;
-  width: 52px;
+  width: 44px;
   height: auto;
   filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
 }
@@ -948,15 +991,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-accent,
 .loader-content .title-accent {
   color: var(--accent);
-  font-weight: 300;
+  font-weight: inherit;
 }
 
 #title-bar .subtitle {
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 5px;
-  color: var(--text-dim);
-  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 4px;
+  color: rgba(232, 234, 237, 0.58);
+  margin-top: 6px;
   text-transform: uppercase;
 }
 

@@ -1,6 +1,7 @@
 import { createHistoryBudget } from '../../data/contactPlayback.js';
 import { Vec3 } from '../../geo/vector.js';
 import { worldTimeFor } from '../../time/worldClock.js';
+import { DEFAULT_TRANSIT_CATEGORIES } from './categories.js';
 
 /**
  * One Transit layer's mutable scene state. Every field lives on the instance,
@@ -51,6 +52,10 @@ export function createState({ services }) {
   state._cameraFirstTickOff = null;
   state._cameraDebounceTimer = null;
   state._altitudeGateOpen = false;
+  /** The covered feeds' markers (coverageMarkers.js), or null. */
+  state._coverage = null;
+  /** The shell's camera action for a marker's flight, or null. */
+  state._runNavigation = null;
 
   /** @type {(() => void)|null} */
   state._preRenderRemove = null;
@@ -85,12 +90,26 @@ export function createState({ services }) {
 
   /** @type {Map<string, object>} feedId → registry entry currently polled */
   state._activeFeeds = new Map();
+  /**
+   * The feeds the camera may activate once the server's catalog has
+   * answered (transitFeedsWithCatalog), else null and the enabled registry
+   * is used. Read once per layer instance (viewport.js).
+   * @type {ReadonlyArray<object>|null}
+   */
+  state._catalogFeeds = null;
+  state._catalogRequest = null;
+  state._catalogRetryTimer = null;
+  state._catalogFailures = 0;
+  /** When a failed catalog may be asked for again (epoch ms); 0 for now. */
+  state._catalogRetryAt = 0;
   /** @type {Map<string, {count:number, lastUpdate:number|null, error:string|null, stale:boolean, pollSeq:number, loading:boolean}>} */
   state._feedStatus = new Map();
   /** @type {Map<string, {controller: AbortController, promise: Promise<void>}>} */
   state._inFlight = new Map();
   /** @type {Map<string, object>} vehicle key → runtime entry */
   state._vehicles = new Map();
+  /** Each category shown or hidden by the row's toggles (controls.js). */
+  state._categories = { ...DEFAULT_TRANSIT_CATEGORIES };
 
   /** Timer for the floor re-read cycle, and how many it has spent. */
   state._floorTimer = null;

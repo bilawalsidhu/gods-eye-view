@@ -2,7 +2,7 @@
 
 Every 3D model shipped in this directory but two is one of the project's procedural
 fleet models under [`fleet/`](fleet/): aircraft, helicopters, ships, buoys,
-transit and rail vehicles, and a few other airborne and ground objects. They
+transit and rail vehicles, rockets, and a few other airborne and ground objects. They
 are generated from code by the project maintainers, contain no third-party
 artwork, and are covered by the repository's [MIT license](../../LICENSE)
 like the source code. The exceptions are the two space stations: NASA's model
@@ -14,6 +14,7 @@ the project's own Tiangong model, [after it](#the-tiangong-model-tiangongglb).
 | `fleet/catalog.json` | Every model by name: its file, category, built length, beam and bounds (metres, in Cesium's Z-up model frame: x along the length with the nose toward −X, y across the beam, z up), the clearance below its origin, and its 2D icon class. |
 | `fleet/types.json` | Which model draws which vehicle, and at what length: ICAO aircraft and helicopter type codes, ADS-B emitter categories, AIS ship-type and length ranges, GTFS route types, transit modes and rail categories, with the defaults. |
 | `fleet/aircraft/`, `fleet/helicopters/`, `fleet/ships/`, `fleet/buoys/`, `fleet/transit/`, `fleet/other/` | The models, one GLB each (EXT_meshopt_compression and KHR_mesh_quantization, vertex colours, no textures). |
+| `fleet/rockets/` | SpaceX's Starship V3 at life size, built from its published dimensions: `starship` (the full stack, 124.4 m), `super_heavy` (the booster, 72.3 m) and `starship_ship` (the upper stage, 52.1 m), 9 m across. In the fleet frame like the rest, so a rocket on its pad is a pitch of 90° (nose up); one body each, no moving parts, material colours, no textures, not yet meshopt-packed (290 KB together). Built in Blender 5.3 by [`scripts/build-starship-models.py`](../../scripts/build-starship-models.py), which marks each dimension as published (English Wikipedia) or estimated. No Core layer draws them yet. |
 
 How the layers use them:
 

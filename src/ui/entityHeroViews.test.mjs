@@ -190,6 +190,47 @@ test('a photo, else the model, shows until another view is picked or reached', (
   assert.equal(shownHeroView(photographed, 'model'), 'model');
 });
 
+test('a photo view without a photo is offered, but leads only when it is the only view', () => {
+  // A lookup without a photo never changes the kind of top image.
+  assert.equal(
+    heroKindOf({ kind: 'vessel', photoNotice: true, position: true }),
+    'map',
+    'a vessel with no model on the map',
+  );
+  assert.equal(
+    heroKindOf({ kind: 'aircraft', photoNotice: true, position: true }),
+    'map',
+    'an aircraft with no route or model',
+  );
+  assert.equal(
+    heroKindOf({ kind: 'vessel', photoNotice: true, model: true }),
+    'model',
+  );
+  // A vessel with nothing else to show shows the notice.
+  assert.equal(heroKindOf({ kind: 'vessel', photoNotice: true }), 'photo');
+  assert.equal(heroKindOf({ kind: 'aircraft', photoNotice: true }), 'none');
+  assert.equal(heroKindOf({ kind: 'vessel', photo: true }), 'photo');
+  assert.equal(heroKindOf({ kind: 'aircraft', photo: true }), 'flight');
+
+  const vessel = heroViews({ photo: true, model: true, position: true });
+  assert.deepEqual(vessel, ['photo', 'model', 'map']);
+  const noPhoto = { photoFound: false };
+  assert.equal(shownHeroView(vessel, null, noPhoto), 'model');
+  assert.equal(shownHeroView(vessel, 'photo', noPhoto), 'photo', 'picked');
+
+  const flight = heroViews({ photo: true, route: true, position: true });
+  assert.deepEqual(flight, ['photo', 'route', 'map']);
+  assert.equal(shownHeroView(flight, null, noPhoto), 'route');
+  assert.equal(shownHeroView(flight), 'photo', 'a found photo leads');
+
+  assert.equal(
+    shownHeroView(heroViews({ photo: true }), null, noPhoto),
+    'photo',
+    'the only view',
+  );
+  assert.equal(shownHeroView([], null, noPhoto), null);
+});
+
 test('a view the item no longer has gives way to the first', () => {
   const flight = heroViews({ route: true, model: false, position: true });
   assert.equal(shownHeroView(flight, 'model'), 'route');

@@ -1,4 +1,10 @@
 import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
+import {
+  clearSpotlightLayerCount,
+  isSpotlightActive,
+  layerMatchesSpotlightTarget,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 
 export function createLifecycle({
   layerState,
@@ -10,6 +16,8 @@ export function createLifecycle({
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id, overlayHost } = config;
+  const spotlightLayerId = 'firms';
+  let spotlightTargeted = false;
 
   const methods = {
     /**
@@ -52,11 +60,27 @@ export function createLifecycle({
       components.viewport.installLodWatcher();
       components.viewport.installMoveEndWatcher();
       components.selection.installClickHandler();
+      if (!layerState._spotlightUnsub) {
+        spotlightTargeted =
+          isSpotlightActive() && layerMatchesSpotlightTarget(spotlightLayerId);
+        layerState._spotlightUnsub = subscribeSpotlight(() => {
+          if (!layerState._enabled || layerState._destroyed) return;
+          const targetsNow =
+            isSpotlightActive() &&
+            layerMatchesSpotlightTarget(spotlightLayerId);
+          if (!targetsNow && !spotlightTargeted) return;
+          spotlightTargeted = targetsNow;
+          layerState._cellCacheByGrid.clear();
+          components.rendering.renderCurrentLod?.(true);
+        });
+      }
       registerPickOwner(id, (pickedId) =>
         layerState._pickIndexById.has(pickedId),
       );
       if (!layerState._fires.length && !layerState._loading)
         await components.ingestion.loadHeatmap();
+      else if (layerState._fires.length > 0)
+        components.rendering.renderCurrentLod?.(true);
     },
 
     /**
@@ -90,6 +114,14 @@ export function createLifecycle({
       layerState.request = null;
       layerState._loading = false;
       layerState._enabled = false;
+      // The detection walk lets go of its fires and their floor pins.
+      components.queries?.resetCaches?.();
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      spotlightTargeted = false;
+      clearSpotlightLayerCount(spotlightLayerId);
       components.selection.clearFireSelection();
       layerState._visibility.show = false;
       if (layerState._icons) layerState._icons.show = false;
@@ -101,6 +133,47 @@ export function createLifecycle({
       components.viewport.removeMoveEndWatcher();
       unregisterPickOwner(id);
       components.viewport.removeLodWatcher();
+      components.rendering.announceFires();
+    },
+
+    /**
+     * Reclaim cached FIRMS detections, grid cell caches, GPU icon sets, and
+     * heatmap imagery while the layer is disabled so constrained/mobile devices
+     * release RAM/VRAM on Smart Layers retirement while remaining re-enableable.
+     */
+    releaseMemory(viewer = layerState._viewer) {
+      if (layerState._enabled || layerState._destroyed) return false;
+      components.rendering.removeDetectionCollections(viewer);
+      components.selection.clearContextRegistrations?.();
+      components.queries.resetCaches?.();
+      components.rendering.resetCaches?.();
+      layerState._allFires = [];
+      layerState._allFiresPayload = null;
+      layerState._allFiresByFrp = [];
+      layerState._fires = [];
+      layerState._firesByFrp = [];
+      layerState._heldFires = [];
+      layerState._revealedKey = null;
+      layerState._count = 0;
+      layerState._totalCount = 0;
+      layerState._cellCount = 0;
+      layerState._lastUpdate = null;
+      layerState._at = null;
+      layerState._currentLodIndex = -1;
+      layerState._lastViewRect = null;
+      layerState._handoffHeat = -1;
+      layerState._camSnapValid = false;
+      layerState._cellCacheByGrid.clear();
+      clearTimeout(layerState._heatRebuildTimer);
+      layerState._heatRebuildTimer = null;
+      layerState._heatImagery?.destroy();
+      layerState._heatImagery = null;
+      layerState._heatRaster = null;
+      layerState._labelCandidates = [];
+      layerState._pickIndexById.clear();
+      layerState._fireByCardId.clear();
+      components.rendering.announceFires();
+      return true;
     },
 
     destroy(viewer = layerState._viewer) {
@@ -110,6 +183,14 @@ export function createLifecycle({
       if (layerState._destroyed) return;
       layerState._destroyed = true;
       layerState._enabled = false;
+      // The detection walk lets go of its fires and their floor pins.
+      components.queries?.resetCaches?.();
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      spotlightTargeted = false;
+      clearSpotlightLayerCount(spotlightLayerId);
       components.viewport.removeLodWatcher();
       components.viewport.removeMoveEndWatcher();
       components.selection.removeClickHandler();
@@ -120,6 +201,7 @@ export function createLifecycle({
       components.selection.clearContextRegistrations();
       clearSelectedEntityContextForLayer(id);
       layerState._allFires = [];
+      layerState._allFiresPayload = null;
       layerState._allFiresByFrp = [];
       layerState._fires = [];
       layerState._firesByFrp = [];
@@ -138,6 +220,7 @@ export function createLifecycle({
       layerState._labelCandidates = [];
       layerState._pickIndexById.clear();
       layerState._fireByCardId.clear();
+      components.rendering.announceFires();
     },
   };
 

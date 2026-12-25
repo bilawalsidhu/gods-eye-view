@@ -71,9 +71,9 @@ function mockFrames(t) {
     URL.createObjectURL = priorCreate;
     URL.revokeObjectURL = priorRevoke;
   });
-  const respond = (call, timeMs, status = 200) =>
+  const respond = (call, timeMs, status = 200, body = [1, 2, 3]) =>
     call.resolve(
-      new Response(new Uint8Array([1, 2, 3]), {
+      new Response(new Uint8Array(body), {
         status,
         headers: {
           'Content-Type': 'image/jpeg',
@@ -255,7 +255,7 @@ test('a refresh updates the time, a failed one keeps it; a new camera clears it 
   assert.equal(frameEl().getAttribute('src'), 'blob:frame-1');
 
   controls._renderCctvState(state('a3.jpg'));
-  respond(fetches[2], String(FRAME_MS + 120_000));
+  respond(fetches[2], String(FRAME_MS + 120_000), 200, [4, 5, 6]);
   await settle();
   images[1].onload();
   await shown();
@@ -276,4 +276,57 @@ test('a refresh updates the time, a failed one keeps it; a new camera clears it 
   await nextTick();
   controls._renderCctvState(state('b2.jpg', { id: 'a' }));
   assert.equal(fetches[3].aborted, true, 'a superseded read is cancelled');
+});
+
+test('a refresh with the picture already shown updates its time and decodes nothing', async (t) => {
+  const { images, fetches, revoked, respond } = mockFrames(t);
+  const { controls, frameEl, cardTime } = fixture(t);
+  controls._renderCctvState(state('a1.jpg'));
+  respond(fetches[0], String(FRAME_MS));
+  await settle();
+  images[0].onload();
+  await shown();
+  assert.equal(frameEl().getAttribute('src'), 'blob:frame-1');
+
+  controls._renderCctvState(state('a2.jpg'));
+  respond(fetches[1], String(FRAME_MS + 60_000));
+  await shown();
+  assert.equal(images.length, 1, 'no image is made for the same bytes');
+  assert.equal(controls._frame.loading, false);
+  assert.equal(frameEl().getAttribute('src'), 'blob:frame-1');
+  assert.equal(cardTime()?.textContent, '2026-11-26 18:05:31Z');
+  assert.deepEqual(revoked, [], 'the shown frame is kept');
+
+  // New bytes after that are decoded as before.
+  controls._renderCctvState(state('a3.jpg'));
+  respond(fetches[2], String(FRAME_MS + 120_000), 200, [7]);
+  await settle();
+  assert.equal(images.length, 2);
+  images[1].onload();
+  await shown();
+  assert.equal(frameEl().getAttribute('src'), 'blob:frame-2');
+  assert.deepEqual(revoked, ['blob:frame-1']);
+});
+
+test('after a failed refresh, the picture already shown comes back without a decode', async (t) => {
+  const { images, fetches, revoked, respond } = mockFrames(t);
+  const { controls, frameEl } = fixture(t);
+  controls._renderCctvState(state('a1.jpg'));
+  respond(fetches[0], String(FRAME_MS));
+  await settle();
+  images[0].onload();
+  await shown();
+
+  controls._renderCctvState(state('a2.jpg'));
+  respond(fetches[1], String(FRAME_MS), 503);
+  await shown();
+  assert.equal(controls._frame.error, true);
+
+  controls._renderCctvState(state('a3.jpg'));
+  respond(fetches[2], String(FRAME_MS + 60_000));
+  await shown();
+  assert.equal(images.length, 1);
+  assert.equal(controls._frame.error, false);
+  assert.equal(frameEl().getAttribute('src'), 'blob:frame-1');
+  assert.deepEqual(revoked, []);
 });

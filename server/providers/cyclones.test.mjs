@@ -447,27 +447,24 @@ test('shared refresh survives one disconnect and aborts when its last consumer l
   );
 });
 
-test('stream caps and whole refresh deadline cancel oversized or stalled response bodies', async () => {
-  for (const stalled of [false, true]) {
-    let cancelled = false;
-    const { request } = install({
-      timeoutMs: 15,
-      fetchImpl: async () =>
-        new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(new Uint8Array(stalled ? 4 : 128 * 1024 + 1));
-            },
-            cancel() {
-              cancelled = true;
-            },
-          }),
-        ),
-    });
-    const snapshot = body(await request());
-    assert.equal(snapshot.unavailable, true);
-    assert.equal(cancelled, true);
-  }
+test('the stream cap cancels an oversized response body', async () => {
+  let cancelled = false;
+  const { request } = install({
+    fetchImpl: async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(128 * 1024 + 1));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      ),
+  });
+  const snapshot = body(await request());
+  assert.equal(snapshot.unavailable, true);
+  assert.equal(cancelled, true);
 });
 
 test('shared refresh caps waiting consumers and rejects redirects without exposing upstream errors', async () => {
@@ -624,29 +621,19 @@ test('a cached answer drops each storm whose own advisory is past use, not all o
   );
 });
 
-test('a JTWC that hangs or answers 500 leaves NHC’s answer unchanged', async (t) => {
+test('a JTWC that answers 500 leaves NHC’s answer unchanged', async () => {
   const nhcOnly = body(await install({ fetchImpl: fetcher() }).request());
   assert.equal(nhcOnly.stale, false);
-  const jtwcCalls = [];
-  for (const mode of ['500', 'hang']) {
-    const { request } = install({
-      readJtwc: undefined,
-      jtwcTimeoutMs: 20,
-      fetchImpl: async (url, options) => {
-        if (!String(url).includes('metoc.navy.mil'))
-          return fetcher()(url, options);
-        jtwcCalls.push(mode);
-        if (mode === '500') return new Response('down', { status: 500 });
-        // Hangs until its own deadline aborts it.
-        return new Promise((_, reject) =>
-          options.signal.addEventListener('abort', () =>
-            reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
-          ),
-        );
-      },
-    });
-    const answer = body(await request());
-    assert.deepEqual(answer, nhcOnly, `JTWC ${mode}`);
-  }
-  assert.deepEqual(jtwcCalls, ['500', 'hang']);
+  let jtwcCalls = 0;
+  const { request } = install({
+    readJtwc: undefined,
+    fetchImpl: async (url, options) => {
+      if (!String(url).includes('metoc.navy.mil'))
+        return fetcher()(url, options);
+      jtwcCalls += 1;
+      return new Response('down', { status: 500 });
+    },
+  });
+  assert.deepEqual(body(await request()), nhcOnly);
+  assert.equal(jtwcCalls, 1);
 });

@@ -16,6 +16,7 @@
  * Pure data: no Cesium, DOM or Node imports (the server imports this module).
  * @module voice/layerManifest
  */
+import { OSM_FACT_FIELDS } from '../data/osmFacts.js';
 
 /**
  * Field type shorthands: n = number, t = text, f = flag (boolean),
@@ -30,6 +31,7 @@ const AIRCRAFT_FIELDS = {
   callsign: ['t'],
   icao24: ['t'],
   originCountry: ['t'],
+  flag: ['t'],
   operator: ['t'],
   aircraftClass: ['t'],
   military: ['f'],
@@ -95,6 +97,9 @@ const layers = [
         routeDestination: ['t'],
       },
       viewportLoaded: true,
+      // On the regional fallback feed a region or area count holds only the
+      // aircraft loaded around the view.
+      viewportAreas: true,
     },
   },
   {
@@ -137,8 +142,13 @@ const layers = [
         name: ['t'],
         mmsi: ['t'],
         shipType: ['t'],
+        vesselCategory: ['t'],
+        flag: ['t'],
         destination: ['t'],
       },
+      viewportLoaded: true,
+      viewportAreas: true,
+      viewportNote: 'the ships layer loads by viewport',
     },
   },
   {
@@ -425,7 +435,9 @@ const layers = [
     id: 'military-installations',
     aliases: ['military bases', 'bases', 'installations'],
     context: true,
-    query: { fields: { name: ['t'], class: ['t'], kind: ['t'] } },
+    query: {
+      fields: { name: ['t'], originalName: ['t'], class: ['t'], kind: ['t'] },
+    },
   },
   {
     id: 'local-datacenters',
@@ -461,13 +473,20 @@ const layers = [
     context: false,
     query: {
       fields: {
-        name: ['t'],
+        ...OSM_FACT_FIELDS,
         kind: ['t'],
-        operator: ['t'],
+        brand: ['t'],
+        // The tag's own yes/no text.
         emergency: ['t'],
-        wheelchair: ['t'],
         openingHours: ['t'],
+        startDate: ['t'],
         city: ['t'],
+        // From the last osm_query's near and farFrom.
+        nearKm: ['n', 'km'],
+        nearName: ['t'],
+        farFromKm: ['n', 'km'],
+        farFromAtLeastKm: ['n', 'km'],
+        farFromName: ['t'],
       },
     },
   },

@@ -377,6 +377,14 @@ export function controlTime(args = {}, { store, scenePlaying, now } = {}) {
   // seek
   const nowMs = nowOf();
   const hasAt = args.at !== undefined && args.at !== null && args.at !== '';
+  // A day offset on its own ("yesterday") is a move by whole days.
+  if (
+    !hasAt &&
+    (args.offsetMinutes === undefined || args.offsetMinutes === null) &&
+    Number.isInteger(args.dayOffset) &&
+    args.dayOffset !== 0
+  )
+    args = { ...args, offsetMinutes: args.dayOffset * 24 * 60 };
   const hasOffset =
     args.offsetMinutes !== undefined && args.offsetMinutes !== null;
   if (hasAt === hasOffset)
@@ -392,7 +400,7 @@ export function controlTime(args = {}, { store, scenePlaying, now } = {}) {
       return refuse(
         action,
         'BAD_VALUE',
-        `"${String(args.at).slice(0, 40)}" is not a time I can read. Use an ISO date and time, or a time of day.`,
+        `"${String(args.at).slice(0, 40)}" is not a time I can read. at takes an ISO date and time ("2026-11-29T18:00"), or a time of day ("18:00") with dayOffset for the day: yesterday at 6 pm is at "18:00" with dayOffset -1.`,
       );
   } else {
     const minutes = Number(args.offsetMinutes);

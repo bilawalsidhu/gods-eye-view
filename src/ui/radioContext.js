@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { t } from '../i18n/index.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 
@@ -125,4 +125,17 @@ export function useRadioLayer() {
     unsubscribe = null;
   });
   return { module, ui };
+}
+
+/**
+ * The mini player's Teleport target. Vue keeps a disabled Teleport's old
+ * target when `to` changes meanwhile and moves its content there on
+ * re-enable, so this target changes only while the Teleport is enabled.
+ */
+export function stickyTeleportTarget(target, disabled) {
+  let last = null;
+  return computed(() => {
+    if (!disabled() || last == null) last = target();
+    return last;
+  });
 }

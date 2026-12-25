@@ -29,6 +29,9 @@ export function createBikeshareLayer({ services, source }) {
     {
       createBikeshareSelectedOverlayEntry:
         parts.selection.createBikeshareSelectedOverlayEntry,
+      selectById: parts.selection.selectById,
+      isSelected: parts.selection.isSelected,
+      clearSelection: parts.selection._clearSelection,
     },
   );
 }

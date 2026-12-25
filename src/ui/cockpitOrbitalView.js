@@ -1,4 +1,5 @@
 /** The orbital (satellite) view of the Cockpit controller: camera, zoom, look and HUD. */
+import { replaceTrackSignal } from './cockpitSignals.js';
 import { isFollowing } from '../data/followed.js';
 import { clone } from '../geo/vector.js';
 import { cameraOf, canvasOf, findGlobe } from '../render/rendererOf.js';
@@ -45,6 +46,12 @@ import {
   releaseOrbitalFocus,
   updateOrbitalFocus,
 } from './cockpitOrbitalFocus.js';
+import {
+  orbitalLandfall,
+  startOrbitalGeo,
+  stopOrbitalGeo,
+  tickOrbitalGeo,
+} from './cockpitOrbitalGeoOverlay.js';
 import {
   orbitalEyePosition,
   switchOrbitalSatellite,
@@ -111,6 +118,9 @@ export function beginOrbital() {
     placeTracker: null,
     // The Swath and Reach drawn on the ground (src/ui/cockpitOrbitalSwath.js).
     swath: null,
+    // The map overlay: outlines, callouts and the land ahead
+    // (src/ui/cockpitOrbitalGeoOverlay.js).
+    geo: null,
   };
   state.placeTracker = createPlaceTracker({
     lookup: this.services.placeBelow,
@@ -123,6 +133,7 @@ export function beginOrbital() {
   });
   this.orbital = state;
   startOrbitalSwath.call(this);
+  startOrbitalGeo.call(this);
 }
 
 /** End the orbital session: restore the field of view and clear the HUD. */
@@ -130,6 +141,7 @@ export function endOrbital() {
   const state = this.orbital;
   if (!state) return;
   stopOrbitalSwath.call(this);
+  stopOrbitalGeo.call(this);
   this.orbital = null;
   state.placeTracker?.reset();
   // The renderer's own field of view again, following the view's shape.
@@ -314,19 +326,11 @@ export function updateOrbital(nowMs) {
   const riding = mount !== null;
   const changed = state.riding !== undefined && state.riding !== riding;
   state.riding = riding;
-  if (changed) {
-    this.signalItems = (this.signalItems ?? []).filter(
-      (item) => item.key !== 'track',
-    );
-    this.signalSignatures?.delete('track');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      this.orbitalViewSignal(info),
-    );
-  }
+  if (changed) replaceTrackSignal.call(this, this.orbitalViewSignal(info));
   state.mount = mount ? mount.label || '' : null;
+  // A station view sits on its mount at once: no hop is left to land, or
+  // Previous and Next would wait for it.
+  if (mount) state.hop = null;
   // On the satellite, or on the way to it after Previous/Next.
   const eye = mount
     ? clone(mount.position)
@@ -396,6 +400,7 @@ export function updateOrbital(nowMs) {
   ) {
     this.lastHudUpdateMs = nowMs;
     trackPlace.call(this, info, nowMs);
+    tickOrbitalGeo.call(this, info, nowMs);
     publishOrbitalView.call(this, info, reading.transition);
   }
   if (
@@ -551,6 +556,7 @@ function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const card = mount !== null ? (state.mountCard ?? null) : null;
   this.publishOrbital({
     name: card ? card.name : info.name,
+    navigation: state.navigation ?? null,
     mount,
     facts: card ? card.facts.map((fact) => t(fact)) : null,
     // How many views the station offers: the arrows show with two or more.
@@ -621,6 +627,10 @@ function publishOrbitalView(info, transition = IDLE_TRANSITION) {
     trackUp,
     northDeg: trackUp ? (360 - info.groundTrackDeg) % 360 : 0,
     place: state.place,
+    // The first land along the ground track while over water, or null
+    // (src/ui/cockpitOrbitalGeo.js): the country, an island it names, how
+    // far and, at the ground speed, how soon.
+    landfall: mount === null ? orbitalLandfall.call(this) : null,
     noradId: card ? null : (info.noradId ?? null),
     cosparId: card ? null : (info.cosparId ?? null),
     tle: card ? null : (info.tle ?? null),

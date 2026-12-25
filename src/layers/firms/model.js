@@ -23,6 +23,11 @@ import {
 import { ICON_CULL_HEIGHT_M } from '../../data/iconSet.js';
 import { cardClearance } from '../../overlays/worldOverlayTokens.js';
 
+/** A fire's display id. Its index can change between snapshots. */
+export function fireId(fire) {
+  return `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
+
 export function createModel({
   layerState,
   services,
@@ -30,7 +35,10 @@ export function createModel({
   config,
   feed,
 }) {
-  const { fireAnchorHeight } = services.anchors;
+  const { fireAnchorHeight, fireAnchorPoint, fireAnchorHeightAt } =
+    services.anchors;
+  // A fire's anchor height, read into this rather than returned.
+  const anchorHeight = new Float64Array(1);
 
   /**
    * Map one internal fire record (firmsAdapt.js shape) to a plain JSON-safe
@@ -51,7 +59,8 @@ export function createModel({
       return t || null;
     };
     return {
-      id: `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`,
+      id: fireId(fire),
+      key: fireDetectionKey(fire),
       lat: num(fire?.lat),
       lon: num(fire?.lon),
       frp: num(fire?.frp),
@@ -231,7 +240,28 @@ export function createModel({
    */
 
   function firePosition(fire) {
-    const height = fireAnchorHeight(fire.lat, fire.lon);
+    // Its floor point, kept with it: the keys of its cell are worked out once,
+    // not on every frame.
+    // Kept with the anchors that made it: another model's fires read
+    // another floor.
+    let point = fire._anchorPoint;
+    if (
+      !point ||
+      fire._anchorPointOf !== fireAnchorHeightAt ||
+      point.lat !== fire.lat ||
+      point.lon !== fire.lon
+    ) {
+      point = fire._anchorPoint =
+        fireAnchorPoint && fireAnchorHeightAt
+          ? fireAnchorPoint(fire.lat, fire.lon)
+          : null;
+      fire._anchorPointOf = fireAnchorHeightAt;
+    }
+    let height;
+    if (point) {
+      fireAnchorHeightAt(point, anchorHeight);
+      height = anchorHeight[0];
+    } else height = fireAnchorHeight(fire.lat, fire.lon);
     if (!fire.position || fire.positionHeight !== height) {
       fire.position = fromDegrees(fire.lon, fire.lat, height);
       fire.positionHeight = height;
@@ -433,7 +463,10 @@ export function createModel({
       protected: selected,
       collisionGroup: 'ambient-card',
       cardStyle: 'tactical',
-      ...cardClearance(Number(card?.gapPx) || 10),
+      // A selected card's leader starts close to its tight renderer-owned bracket.
+      ...cardClearance(Number(card?.gapPx) || 10, {
+        leaderInsetPx: selected ? 10 : 6,
+      }),
       maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,
       distanceFadeStartRatio: 0.7,
       edgeFade: 'keyhole',
@@ -605,5 +638,6 @@ export function createModel({
     formatAgeLabel,
     formatAgoMinutes,
     confidenceBucket,
+    confidenceLabel,
   };
 }

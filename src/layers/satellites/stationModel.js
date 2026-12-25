@@ -1,14 +1,26 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
-import { fromRadians } from '../../geo/ellipsoid.js';
-import { headingPitchRollOfAxes } from '../../geo/frames.js';
-import { copyInto, distance, smoothstep, vec } from '../../geo/vector.js';
+import { fromRadiansInto } from '../../geo/ellipsoid.js';
+import { eastNorthUpInto } from '../../geo/frames.js';
+import { orbitShellKm } from './orbitShell.js';
+import {
+  copyInto,
+  distance,
+  hypot3,
+  smoothstep,
+  vec,
+} from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
   findCamera,
   rendererOf,
 } from '../../render/rendererOf.js';
-import { ORBIT_CLOSE_ALPHA_FLOOR, stationTrackedOn } from './policy.js';
+import {
+  ORBIT_CLOSE_ALPHA_FLOOR,
+  stationTrackedOn,
+  UNDOCK_RADIUS_FACTOR,
+} from './policy.js';
+import { pointInto } from './pointInto.js';
 
 /**
  * A space station as a 3D model when the camera is close, driven by a
@@ -44,6 +56,10 @@ import { ORBIT_CLOSE_ALPHA_FLOOR, stationTrackedOn } from './policy.js';
  * @property {number} companionRadiusM Objects within this of the station,
  *   orbit against orbit, are docked to it.
  * @property {number} companionCoarseM Only dots within this are checked.
+ * @property {number} [companionShellMarginKm] How far apart, beyond the
+ *   docked radius, two orbits' shells must be for an object to be passed
+ *   over by the scan. Default `COMPANION_SHELL_MARGIN_KM`; Infinity passes
+ *   nothing over.
  * @property {number} companionScanMs How often the docked set is rescanned.
  * @property {readonly string[]} localAxes Which flight axis each of the
  *   model's local axes points along (see ISS_MODEL_LOCAL_AXES).
@@ -63,9 +79,6 @@ import { ORBIT_CLOSE_ALPHA_FLOOR, stationTrackedOn } from './policy.js';
  *   entry: (noradId: number|null) => number|null,
  *   dockedVehicle: number|null}) => object|null)|null} cockpitMount The
  *   Cockpit camera's views on the model, or null when the station has none.
- * @property {boolean} hideInCockpit Hide the model while the Cockpit rides
- *   the station: true where its camera would sit inside the hull, false
- *   where it rides a mount on the model.
  * @property {(() => void)|null} syncOrbit Puts the station's ring back to
  *   its own rules on leaving the close-up; null for the layer's orbit toggle
  *   (a ring that exists only while the station is tracked).
@@ -84,6 +97,28 @@ const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
  * update, and a model that is not ready is not sent).
  */
 const STATION_MODEL_RETRY_AFTER_MS = 30_000;
+
+/**
+ * Margin of the docked scan's shell test (`_buildShellSkips`): an object is
+ * passed over only when its orbit's shell and the station's are more than
+ * the docking radius and this apart. The shells (orbitShell.js) bound the
+ * mean-element radii, SGP4's drag, its J3 term and, for deep-space orbits,
+ * the lunar and solar terms; what is left is the short-period J2 terms, the
+ * gap between Kozai and Brouwer mean motion and the resonance terms of 12
+ * and 24 hour orbits over the elements' age (at most seven days). Measured
+ * over ±7 days, those take a near-Earth object at most about 10 km outside
+ * its shell (an equatorial orbit sits under its mean radius) and leave
+ * deep-space orbits inside theirs, so at most about 20 km for a pair; 100 km
+ * covers that five times. With no margin at all, orbits just beyond the
+ * radius are missed (companionShell.test.mjs).
+ */
+export const COMPANION_SHELL_MARGIN_KM = 100;
+/**
+ * A shell list holds while the scanned time stays within this of the time
+ * it was built at, and is built again beyond it (the shells widen with the
+ * time from the elements' epoch).
+ */
+const COMPANION_SHELL_HORIZON_MS = 6 * 3_600_000;
 
 /** Default apparent pixel size matching the ISS hero dot at `maxDistanceM`. */
 export const STATION_DOT_MATCH_PX = 18;
@@ -157,10 +192,11 @@ export function stationDotFadeAlpha(distanceM, maxDistanceM) {
 
 /**
  * Whether a station model may be drawn: the dot's own rules (layer on, points
- * on, the station loaded and its class shown or the station tracked), and
- * not while the Cockpit hides it.
+ * on, the station loaded and its class shown or the station tracked). The
+ * Cockpit rides a station from views on its model, so the model stays
+ * drawn then.
  * @param {{enabled: boolean, showPoints: boolean, hasStation: boolean,
- *   classVisible: boolean, tracked: boolean, cockpitHidden: boolean}} input
+ *   classVisible: boolean, tracked: boolean}} input
  * @returns {boolean}
  */
 export function stationModelShouldShow({
@@ -169,15 +205,28 @@ export function stationModelShouldShow({
   hasStation,
   classVisible,
   tracked,
-  cockpitHidden,
 }) {
   return (
     Boolean(enabled) &&
     Boolean(showPoints) &&
     Boolean(hasStation) &&
-    (Boolean(classVisible) || Boolean(tracked)) &&
-    !cockpitHidden
+    (Boolean(classVisible) || Boolean(tracked))
   );
+}
+
+/**
+ * A station's three flight axes, each a unit vector as `[x, y, z]`. A class,
+ * not an object literal: a literal `{x, y, z}` would share the hidden class
+ * of every `{x, y, z}` vector (`vec()`), and holding arrays in it would turn
+ * their number fields into boxed ones, so that every vector write anywhere
+ * allocated.
+ */
+class FlightAxes {
+  constructor() {
+    this.x = [0, 0, 0];
+    this.y = [0, 0, 0];
+    this.z = [0, 0, 0];
+  }
 }
 
 /**
@@ -193,13 +242,48 @@ export function stationModelShouldShow({
  *   for a degenerate state (zero position or velocity along it).
  */
 export function stationFlightAxes(positionEcef, velocityEcefAxes) {
-  const r = [positionEcef.x, positionEcef.y, positionEcef.z];
-  const v = [velocityEcefAxes.x, velocityEcefAxes.y, velocityEcefAxes.z];
-  const z = unit(r);
-  const y = unit(cross(r, v));
-  if (!z || !y) return null;
-  const x = cross(y, z);
-  return { x, y, z };
+  const axes = new FlightAxes();
+  return flightAxesInto(
+    positionEcef.x,
+    positionEcef.y,
+    positionEcef.z,
+    velocityEcefAxes.x,
+    velocityEcefAxes.y,
+    velocityEcefAxes.z,
+    axes,
+  )
+    ? axes
+    : null;
+}
+
+/**
+ * `stationFlightAxes` into `out`'s arrays, from the position and velocity as
+ * numbers: the same steps in the same order (the zenith as the position's
+ * unit, the orbit normal as the unit of position × velocity, along-track as
+ * normal × zenith), so the same numbers.
+ * @param {{x:number[], y:number[], z:number[]}} out
+ * @returns {boolean} False for a degenerate state, `out` then left part
+ *   written.
+ */
+function flightAxesInto(px, py, pz, vx, vy, vz, out) {
+  const { x, y, z } = out;
+  const rn = hypot3(px, py, pz);
+  if (!(rn > 0)) return false;
+  z[0] = px / rn;
+  z[1] = py / rn;
+  z[2] = pz / rn;
+  const nx = py * vz - pz * vy;
+  const ny = pz * vx - px * vz;
+  const nz = px * vy - py * vx;
+  const nn = hypot3(nx, ny, nz);
+  if (!(nn > 0)) return false;
+  y[0] = nx / nn;
+  y[1] = ny / nn;
+  y[2] = nz / nn;
+  x[0] = y[1] * z[2] - y[2] * z[1];
+  x[1] = y[2] * z[0] - y[0] * z[2];
+  x[2] = y[0] * z[1] - y[1] * z[0];
+  return true;
 }
 
 /**
@@ -218,19 +302,31 @@ export function temeToEcefAxes(v, gmst) {
 /**
  * The model's orientation for the renderer, `{heading, pitch, roll}` at
  * `position`, from the station's flight axes and which of them each model
- * axis points along (`localAxes`).
+ * axis points along (`localAxes`), written into `out`.
  * @param {{x:number,y:number,z:number}} position Earth-fixed.
  * @param {{x:number[], y:number[], z:number[]}} axes Flight axes.
  * @param {readonly string[]} localAxes
- * @returns {{heading: number, pitch: number, roll: number}}
+ * @param {object} enu Receives the local frame at `position`
+ *   (`eastNorthUpInto`).
+ * @param {{heading: number, pitch: number, roll: number}} out
+ * @returns {{heading: number, pitch: number, roll: number}} `out`.
  */
-function stationModelOrientation(position, axes, localAxes) {
-  const as = (key) => vec(axes[key][0], axes[key][1], axes[key][2]);
-  return headingPitchRollOfAxes(position, {
-    x: as(localAxes[0]),
-    y: as(localAxes[1]),
-    z: as(localAxes[2]),
-  });
+function stationModelOrientationInto(position, axes, localAxes, enu, out) {
+  // `headingPitchRollOfAxes`' steps, the body's axes read from the arrays:
+  // M = ENUᵀ · [x y z], then M = Rz(-heading) · Ry(-pitch) · Rx(roll).
+  const { x: east, y: north, z: up } = eastNorthUpInto(position, enu);
+  const bx = axes[localAxes[0]];
+  const by = axes[localAxes[1]];
+  const bz = axes[localAxes[2]];
+  const m00 = east.x * bx[0] + east.y * bx[1] + east.z * bx[2];
+  const m10 = north.x * bx[0] + north.y * bx[1] + north.z * bx[2];
+  const m20 = up.x * bx[0] + up.y * bx[1] + up.z * bx[2];
+  const m21 = up.x * by[0] + up.y * by[1] + up.z * by[2];
+  const m22 = up.x * bz[0] + up.y * bz[1] + up.z * bz[2];
+  out.heading = -Math.atan2(m10, m00);
+  out.pitch = Math.asin(Math.max(-1, Math.min(1, m20)));
+  out.roll = Math.atan2(m21, m22);
+  return out;
 }
 
 /**
@@ -277,20 +373,6 @@ export function createNodePoses() {
   };
 }
 
-function cross(a, b) {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-}
-
-function unit(a) {
-  const n = Math.hypot(a[0], a[1], a[2]);
-  if (!(n > 0)) return null;
-  return [a[0] / n, a[1] / n, a[2] / n];
-}
-
 /**
  * One station's model part.
  * @param {StationModelSpec} spec
@@ -308,6 +390,8 @@ export function createStationModel(
   /** The station's draw item, sent again each frame it is posed. */
   const itemId = `station:${spec.key}`;
   let item = null;
+  /** The item as the one-item list `upsert` is given, made once. */
+  const itemList = [null];
   /** Whether the renderer has the model loaded and posed. */
   let ready = false;
   let loading = false;
@@ -335,6 +419,8 @@ export function createStationModel(
   const dotFadeNearM = spec.maxDistanceM * STATION_DOT_FADE_NEAR_RATIO;
   const farRange = Object.freeze([dotFadeNearM, Number.MAX_VALUE]);
   const exactFarRange = Object.freeze([spec.maxDistanceM, Number.MAX_VALUE]);
+  /** Empty `[near, far)` range: hides docked companion dots at every altitude. */
+  const suppressedRange = Object.freeze([0, 0]);
   /** Current ramped `minPixelSize` sent to the model item (for `_cardClearPx`). */
   let currentMinPx = spec.minPx;
   /** Whether the station's own dot is left to the model within its range. */
@@ -346,40 +432,99 @@ export function createStationModel(
   /** Station/companion NORAD ids whose close orbit ring rotates every frame. */
   let smoothOrbitNorads = null;
   /**
+   * The lists `smoothOrbitNorads` takes, made once (the station alone) or
+   * when the tracked companion changes: its reader only reads them.
+   */
+  const smoothStationOnly = Object.freeze([norad]);
+  let smoothWithCompanion = null;
+  /**
    * @type {Set<number>} Objects docked to the station, orbit against orbit,
    * at the last scan: the same body as the model whether or not it draws.
    */
   const dockedByOrbit = new Set();
-  /** @type {Set<number>} Docked objects whose dots the model stands in for. */
+  /** @type {Set<number>} Docked objects whose ambient dots are suppressed. */
   const handedCompanions = new Set();
-  /** Whether the model draws and the docked dots are left to it. */
+  // Bumped whenever a companion is handed to the model or given back
+  // (`_companionRevision`), so a reader can tell the set changed.
+  let companionRevision = 0;
+  /** Whether the station was showing on the previous tick (for transition rescans). */
+  let wasShowing = false;
+  /** Last catalog revision reconciled for docked companions. */
+  let lastScanRevision = -1;
+  /** Whether the model draws and its own dot is handed over. */
   let handingOver = false;
   /** Wall-clock ms since when the model has not been drawn, or null. */
   let undrawnSince = null;
   let lastCompanionScanMs = Number.NEGATIVE_INFINITY;
+  /**
+   * Per core id, by index in `_coreIds`: 1 when its orbit can never come
+   * within the docking radius of the station's (`_buildShellSkips`). Built
+   * once a catalog revision (and on the station's elements changing, or the
+   * scanned time leaving `COMPANION_SHELL_HORIZON_MS`); grown, never shrunk.
+   */
+  let shellSkips = new Uint8Array(0);
+  /** What the shell list was built for: the id array, its length, the catalog revision, the station's elements. */
+  let shellIds = null;
+  let shellLength = -1;
+  let shellRevision = Number.NaN;
+  let shellStation = null;
+  /** The scanned times the shell list holds for, ms. */
+  let shellFromMs = 0;
+  let shellToMs = -1;
+  /** How many core ids the shell list passes over. */
+  let shellSkipped = 0;
+  const shellMarginKm =
+    spec.companionShellMarginKm ?? COMPANION_SHELL_MARGIN_KM;
+  const stationShell = new Float64Array(2);
+  const objectShell = new Float64Array(2);
   /** The tracked docked object whose ring alpha was dimmed for close-up, or null. */
   let companionRingFaded = null;
   const scratchPosition = vec();
   const scratchMountCentre = vec();
+  const scratchCompanion = vec();
+  /**
+   * The station's dot, read into copies of the model's own (`pointInto`):
+   * for the frame's update, and for the companion scan it runs, which reads
+   * every other dot while it keeps the station's.
+   */
+  const stationDotAt = vec();
+  const companionStationAt = vec();
+  // What one frame is worked out in, made once (`_updateStationModel` runs
+  // every frame): the instant, the flight axes, the local frame at the
+  // station, and the item's orientation, two in turn so the one sent last
+  // frame is never changed under a renderer that kept it.
+  const frameDate = new Date(0);
+  const frameAxes = new FlightAxes();
+  const mountAxes = new FlightAxes();
+  const frameEnu = { x: vec(), y: vec(), z: vec(), origin: vec() };
+  const orientations = [
+    { heading: 0, pitch: 0, roll: 0 },
+    { heading: 0, pitch: 0, roll: 0 },
+  ];
+  let orientationTurn = 0;
+  /** `stationModelShouldShow`'s input, filled each time it is asked. */
+  const shouldShowInput = {
+    enabled: false,
+    showPoints: false,
+    hasStation: false,
+    classVisible: false,
+    tracked: false,
+  };
   /** The station centre the model last rendered at (for the tracked card). */
   const visualPosition = vec();
   let visualValid = false;
 
   function _shouldShow() {
-    const tracked = layerState._trackedNorad === norad;
-    return stationModelShouldShow({
-      enabled: layerState._enabled,
-      showPoints: layerState._params.showPoints,
-      hasStation: layerState._catalog.has(norad),
-      classVisible: parts.controls._classVisible(norad),
-      tracked,
-      // With no mounts on the model the Cockpit camera would sit inside the
-      // hull, so the model goes while the Cockpit rides the station.
-      cockpitHidden:
-        spec.hideInCockpit &&
-        Boolean(parts.cockpit._cockpitHeld()) &&
-        _trackedOnStation(),
-    });
+    const input = shouldShowInput;
+    input.enabled = layerState._enabled;
+    input.showPoints = layerState._params.showPoints;
+    input.hasStation = layerState._catalog.has(norad);
+    input.classVisible =
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(norad)
+        : parts.controls._classVisible(norad);
+    input.tracked = layerState._trackedNorad === norad;
+    return stationModelShouldShow(input);
   }
 
   /** The eye, from the camera port, or null without one. */
@@ -433,12 +578,13 @@ export function createStationModel(
       nodes: nodePoses.poses,
       show: false,
     };
-    set.upsert([item]);
+    itemList[0] = item;
+    set.upsert(itemList);
   }
 
   /** Send the item as it stands. */
   function _send() {
-    if (set && item) set.upsert([item]);
+    if (set && item) set.upsert(itemList);
   }
 
   /** Hide the model (nothing sent when it is hidden already). */
@@ -507,10 +653,6 @@ export function createStationModel(
         : 1
       : stationDotFadeAlpha(cameraDistance, spec.maxDistanceM);
     parts.rendering._setPointAlphaFactor?.(norad, dotAlpha);
-    for (const companionId of handedCompanions) {
-      parts.rendering._setPointDisplayRange(companionId, activeFarRange);
-      parts.rendering._setPointAlphaFactor?.(companionId, dotAlpha);
-    }
     const trackedHere = _trackedOnStation();
     if (trackedHere) {
       parts.rendering._setTrackedDotDisplayRange(activeFarRange);
@@ -538,58 +680,216 @@ export function createStationModel(
 
   /**
    * Objects docked to the station (a module, a crew or cargo ship) have dots
-   * of their own at the station's position. Near the model they are part of
-   * it, and their dots, moved only a few times a second, jump across the
-   * model at 7.6 km/s. While the model shows, their dots draw only beyond its
-   * range too. Rescanned once a second: a vehicle that undocks gets its dot
-   * back, and a catalog rebuild's new dots are picked up.
+   * of their own at the station's position. While the station is visible, their
+   * ambient dots are suppressed at ALL altitudes (empty `suppressedRange`) so
+   * they never Z-fight with the station dot at globe scale (17.5–25 Mm+) or
+   * jump across the 3D model up close. Rescanned once a second (and immediately
+   * on catalog rebuilds and visibility transitions): a vehicle that undocks
+   * gets its dot back.
    * @param {number} nowMs
-   * @param {boolean} handOver Whether the docked dots are left to the model
-   *   (it draws); otherwise the scan only keeps the docked set current.
+   * @param {boolean} suppress Whether docked companion dots should be suppressed.
+   * @param {boolean} [force=false] Bypass the scan interval throttle.
    */
-  function _scanCompanions(nowMs, handOver) {
-    if (nowMs - lastCompanionScanMs < spec.companionScanMs) return;
+  function _scanCompanions(nowMs, suppress, force = false) {
+    if (!force && nowMs - lastCompanionScanMs < spec.companionScanMs) return;
     lastCompanionScanMs = nowMs;
-    const stationPosition = parts.rendering._pointPosition(norad);
+    const stationPosition = pointInto(
+      parts.rendering,
+      norad,
+      companionStationAt,
+    )
+      ? companionStationAt
+      : null;
     // The dots are placed at different moments (far apart with the clock sped
     // up), so their spacing only rules out what is nowhere near. Whether an
     // object is docked is read from both orbits at one instant.
     const date = new Date(layerState.now());
-    const stationTeme = _temeKm(layerState._catalog.get(norad)?.satrec, date);
-    if (!stationPosition || !stationTeme) return;
-    for (const [noradId, point] of layerState._points) {
-      if (noradId === norad || !point?.pos) continue;
-      const entry = layerState._catalog.get(noradId);
-      if (entry?.group === 'dense') continue;
-      let docked = false;
-      if (distance(point.pos, stationPosition) <= spec.companionCoarseM) {
-        const teme = _temeKm(entry?.satrec, date);
-        docked =
-          Boolean(teme) &&
-          Math.hypot(
-            teme.x - stationTeme.x,
-            teme.y - stationTeme.y,
-            teme.z - stationTeme.z,
-          ) *
-            1000 <=
-            spec.companionRadiusM;
+    const stationSatrec = layerState._catalog.get(norad)?.satrec;
+    const stationTeme = _temeKm(stationSatrec, date);
+    if (!stationPosition || !stationTeme) {
+      if (handedCompanions.size) _releaseCompanions();
+      return;
+    }
+    // The core ids by index: an iterator would make a result for each id
+    // while the scan runs unoptimized (the first scans of a page).
+    const coreIds = layerState._coreIds;
+    if (coreIds?.length > 0) {
+      const atMs = date.getTime();
+      if (
+        coreIds !== shellIds ||
+        coreIds.length !== shellLength ||
+        (layerState._catalogRevision ?? -1) !== shellRevision ||
+        stationSatrec !== shellStation ||
+        !(atMs >= shellFromMs && atMs <= shellToMs)
+      )
+        _buildShellSkips(coreIds, stationSatrec, atMs);
+      for (let i = 0; i < coreIds.length; i++) {
+        const noradId = coreIds[i];
+        // Passed over, it would be found not docked: so it is when it was
+        // not before, and nothing changes.
+        if (
+          shellSkips[i] === 1 &&
+          !dockedByOrbit.has(noradId) &&
+          !handedCompanions.has(noradId)
+        )
+          continue;
+        _scanCompanion(noradId, stationPosition, stationTeme, date, suppress);
       }
-      if (docked) dockedByOrbit.add(noradId);
-      else dockedByOrbit.delete(noradId);
-      if (docked && handOver) {
-        const activeFarRange = parts.stationHandoff?.(norad)?.ownsDots
-          ? exactFarRange
-          : farRange;
-        parts.rendering._setPointDisplayRange(noradId, activeFarRange); // no-op when equal
-        handedCompanions.add(noradId);
-      } else if (handedCompanions.has(noradId)) {
-        parts.rendering._setPointDisplayRange(noradId, null);
-        parts.rendering._setPointAlphaFactor?.(noradId, 1);
-        handedCompanions.delete(noradId);
+    } else
+      for (const noradId of layerState._points.keys())
+        _scanCompanion(noradId, stationPosition, stationTeme, date, suppress);
+    // Through `forEach` and functions made once, as the ids above: an
+    // iterator would make a result for each.
+    dockedByOrbit.forEach(_forgetGoneDocked);
+    handedCompanions.forEach(_forgetGoneHanded);
+  }
+
+  /**
+   * Mark the core ids whose orbit can never come within the docked radius
+   * of the station's (`shellSkips`): their shells (orbitShell.js) are more
+   * than `companionRadiusM` and `COMPANION_SHELL_MARGIN_KM` apart while the
+   * scanned time is within `COMPANION_SHELL_HORIZON_MS` of `atMs`. Docking
+   * needs the orbits within that radius whatever the dots show, so such an
+   * object never docks; one docked already (held to the wider undocking
+   * radius) is scanned in full whatever its mark. An object without a shell
+   * (elements missing, odd or old) is never passed over, nor is any when the
+   * station has none.
+   *
+   * A catalog entry may give its own shell: `entry.orbitShellKm(atMs,
+   * horizonMs, out)`, answering as `orbitShellKm` does for its elements
+   * (true with `out` = [inner, outer] km, or false for no shell). The entry's
+   * `satrec` is then never read, so a catalog that makes one only when asked
+   * is not made to make them all.
+   * @param {number[]} coreIds
+   * @param {object|undefined} stationSatrec
+   * @param {number} atMs The scanned time, ms.
+   */
+  function _buildShellSkips(coreIds, stationSatrec, atMs) {
+    shellIds = coreIds;
+    shellLength = coreIds.length;
+    shellRevision = layerState._catalogRevision ?? -1;
+    shellStation = stationSatrec;
+    shellFromMs = atMs - COMPANION_SHELL_HORIZON_MS;
+    shellToMs = atMs + COMPANION_SHELL_HORIZON_MS;
+    if (shellSkips.length < coreIds.length)
+      shellSkips = new Uint8Array(coreIds.length);
+    else shellSkips.fill(0);
+    shellSkipped = 0;
+    if (
+      !orbitShellKm(
+        stationSatrec,
+        atMs,
+        COMPANION_SHELL_HORIZON_MS,
+        stationShell,
+      )
+    )
+      return;
+    const apartKm = spec.companionRadiusM / 1000 + shellMarginKm;
+    for (let i = 0; i < coreIds.length; i++) {
+      const noradId = coreIds[i];
+      if (noradId === norad) continue;
+      const entry = layerState._catalog.get(noradId);
+      if (
+        (typeof entry?.orbitShellKm === 'function'
+          ? entry.orbitShellKm(atMs, COMPANION_SHELL_HORIZON_MS, objectShell)
+          : orbitShellKm(
+              entry?.satrec,
+              atMs,
+              COMPANION_SHELL_HORIZON_MS,
+              objectShell,
+            )) &&
+        (objectShell[0] - stationShell[1] > apartKm ||
+          stationShell[0] - objectShell[1] > apartKm)
+      ) {
+        shellSkips[i] = 1;
+        shellSkipped++;
       }
     }
-    for (const noradId of dockedByOrbit)
-      if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+  }
+
+  /** Whether the last shell list passes over `noradId` (tests). */
+  function _companionShellSkipped(noradId) {
+    if (!shellIds) return false;
+    for (let i = 0; i < shellLength; i++)
+      if (shellIds[i] === noradId) return shellSkips[i] === 1;
+    return false;
+  }
+
+  /** Forget a docked object whose dot is gone. */
+  function _forgetGoneDocked(noradId) {
+    if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+  }
+
+  /** Forget a handed-over object whose dot is gone. */
+  function _forgetGoneHanded(noradId) {
+    if (!layerState._points.has(noradId)) {
+      handedCompanions.delete(noradId);
+      companionRevision++;
+    }
+  }
+
+  /** `_scanCompanions` for one object (`noradId`). */
+  function _scanCompanion(
+    noradId,
+    stationPosition,
+    stationTeme,
+    date,
+    suppress,
+  ) {
+    if (noradId === norad) return;
+    // The dot read into the scan's own vector, never the rendering's object.
+    if (!pointInto(parts.rendering, noradId, scratchCompanion)) return;
+    const entry = layerState._catalog.get(noradId);
+    if (entry?.group === 'dense') return;
+    let docked = false;
+    if (distance(scratchCompanion, stationPosition) <= spec.companionCoarseM) {
+      const teme = _temeKm(entry?.satrec, date);
+      docked =
+        Boolean(teme) &&
+        hypot3(
+          teme.x - stationTeme.x,
+          teme.y - stationTeme.y,
+          teme.z - stationTeme.z,
+        ) *
+          1000 <=
+          // Docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
+          spec.companionRadiusM *
+            (dockedByOrbit.has(noradId) ? UNDOCK_RADIUS_FACTOR : 1);
+    }
+    if (docked) dockedByOrbit.add(noradId);
+    else dockedByOrbit.delete(noradId);
+    if (docked && suppress) {
+      parts.rendering._setPointDisplayRange(noradId, suppressedRange); // no-op when equal
+      if (!handedCompanions.has(noradId)) {
+        handedCompanions.add(noradId);
+        companionRevision++;
+      }
+    } else if (handedCompanions.has(noradId)) {
+      parts.rendering._setPointDisplayRange(noradId, null);
+      parts.rendering._setPointAlphaFactor?.(noradId, 1);
+      handedCompanions.delete(noradId);
+      companionRevision++;
+    }
+  }
+
+  /**
+   * Immediately reconcile docked-companion suppression against the current
+   * catalog (called by ingestion right before newly rebuilt points flush so
+   * docked companion dots never flash for even one frame).
+   */
+  function _reconcileCompanions() {
+    const dotPosition = parts.rendering._pointPosition(norad);
+    const show = _shouldShow() && Boolean(dotPosition);
+    lastScanRevision = layerState._catalogRevision ?? -1;
+    if (!show) {
+      wasShowing = false;
+      if (handedCompanions.size) _releaseCompanions();
+      for (const noradId of dockedByOrbit)
+        if (!layerState._points.has(noradId)) dockedByOrbit.delete(noradId);
+      return;
+    }
+    wasShowing = true;
+    _scanCompanions(Date.now(), true, true);
   }
 
   /** Give docked objects their dots back at every distance. */
@@ -598,6 +898,7 @@ export function createStationModel(
       parts.rendering._setPointDisplayRange(noradId, null);
       parts.rendering._setPointAlphaFactor?.(noradId, 1);
     }
+    if (handedCompanions.size > 0) companionRevision++;
     handedCompanions.clear();
   }
 
@@ -644,11 +945,17 @@ export function createStationModel(
       parts.rendering._setOrbitPathAlpha?.(fadedCompanion, alpha, 'station');
       companionRingFaded = fadedCompanion;
     }
+    if (
+      trackedCompanion !== null &&
+      (smoothWithCompanion === null ||
+        smoothWithCompanion[1] !== trackedCompanion)
+    )
+      smoothWithCompanion = Object.freeze([norad, trackedCompanion]);
     smoothOrbitNorads =
       cameraDistance < smoothFarM
         ? trackedCompanion !== null
-          ? [norad, trackedCompanion]
-          : [norad]
+          ? smoothWithCompanion
+          : smoothStationOnly
         : null;
   }
 
@@ -663,19 +970,21 @@ export function createStationModel(
    * motion (over 100 m) away from where the camera looks. Otherwise it is
    * placed from the station's own orbit now.
    * @param {{x:number,y:number,z:number}} result Receives the centre.
-   * @returns {{date: Date, axes: {x:number[], y:number[], z:number[]}}|null}
-   *   Null when the orbit cannot be propagated.
+   * @param {{x:number[], y:number[], z:number[]}} axes Receives the flight
+   *   axes.
+   * @returns {Date|null} The instant (`frameDate`, written again on the next
+   *   call), or null when the orbit cannot be propagated.
    */
-  function _stationFrame(result) {
+  function _stationFrame(result, axes) {
     const sat = layerState._catalog.get(norad);
     if (!sat) return null;
     const trackedSample =
       _trackedOnStation() && Number.isFinite(layerState._trackedFrameGeo?.atMs)
         ? layerState._trackedFrameGeo
         : null;
-    const date = new Date(
-      trackedSample ? trackedSample.atMs : layerState.now(),
-    );
+    // satellite.js reads the instant and keeps no hold of it.
+    const date = frameDate;
+    date.setTime(trackedSample ? trackedSample.atMs : layerState.now());
     let posVel;
     try {
       posVel = propagate(sat.satrec, date);
@@ -695,16 +1004,23 @@ export function createStationModel(
       copyInto(layerState._trackedFrameCartesian, result);
     } else {
       const geo = eciToGeodetic(posVel.position, gmst);
-      copyInto(
-        fromRadians(geo.longitude, geo.latitude, geo.height * 1000),
-        result,
-      );
+      fromRadiansInto(geo.longitude, geo.latitude, geo.height * 1000, result);
     }
-    const axes = stationFlightAxes(
-      result,
-      temeToEcefAxes(posVel.velocity, gmst),
-    );
-    return axes ? { date, axes } : null;
+    // `temeToEcefAxes` and `stationFlightAxes`, as numbers into `axes`.
+    const velocity = posVel.velocity;
+    const c = Math.cos(gmst);
+    const s = Math.sin(gmst);
+    return flightAxesInto(
+      result.x,
+      result.y,
+      result.z,
+      c * velocity.x + s * velocity.y,
+      -s * velocity.x + c * velocity.y,
+      velocity.z,
+      axes,
+    )
+      ? date
+      : null;
   }
 
   /**
@@ -721,13 +1037,12 @@ export function createStationModel(
   function _cockpitMount(key = null) {
     if (!spec.cockpitMount) return null;
     if (!ready || !_trackedOnStation() || !_shouldShow()) return null;
-    const frame = _stationFrame(scratchMountCentre);
-    if (!frame) return null;
+    if (!_stationFrame(scratchMountCentre, mountAxes)) return null;
     layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
     return spec.cockpitMount({
       key,
       centre: scratchMountCentre,
-      axes: frame.axes,
+      axes: mountAxes,
       name: (noradId) => layerState._catalog.get(noradId)?.name ?? null,
       // An entry is offered to ride only when it has a dot to track.
       entry: (noradId) =>
@@ -764,17 +1079,18 @@ export function createStationModel(
    */
   function _updateStationModel() {
     visualValid = false;
-    // The docked set first: whether the model may show (the Cockpit riding
-    // the station) is read from it, so it is kept current before that. Once
-    // a second; the dots are handed over or given back with the scan.
-    if (item) _scanCompanions(Date.now(), handingOver);
-    const show = _shouldShow();
+    // Kept past the companion scan, which reads every other dot.
+    const dotPosition = pointInto(parts.rendering, norad, stationDotAt)
+      ? stationDotAt
+      : null;
+    const show = _shouldShow() && Boolean(dotPosition);
     if (!show) {
       _hide();
-      // The dots draw at every distance while the model may not.
+      // The dots draw at every distance while the station may not show.
       _releaseDots();
       if (handedCompanions.size) _releaseCompanions();
       handingOver = false;
+      wasShowing = false;
       _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       // Off, the layer gives the model's memory back at once; hidden, after
       // a while.
@@ -782,7 +1098,13 @@ export function createStationModel(
       else _undrawn();
       return;
     }
-    const dotPosition = parts.rendering._pointPosition(norad);
+    // Suppress docked companion dots at ALL altitudes (near and far, before
+    // the 3D GLB is even loaded) so they never Z-fight with the station dot.
+    const revision = layerState._catalogRevision ?? -1;
+    const forceScan = !wasShowing || revision !== lastScanRevision;
+    wasShowing = true;
+    lastScanRevision = revision;
+    _scanCompanions(Date.now(), true, forceScan);
     const eye = _eye();
     const cameraDistance =
       dotPosition && eye
@@ -800,13 +1122,19 @@ export function createStationModel(
         _load(dotPosition);
       return;
     }
-    // Until the renderer has the model loaded and posed, the dots stand at
-    // every distance: the station never goes dark while the file loads, nor
-    // for good when it fails to.
-    if (!ready) {
+    // Out of range the model would not draw anyway: no SGP4 sample is taken.
+    const inRange = cameraDistance <= spec.maxDistanceM * 1.5;
+    const date =
+      ready && inRange ? _stationFrame(scratchPosition, frameAxes) : null;
+    // Until the renderer has the model loaded and posed, the station's own dot
+    // stands at every distance: the station never goes dark while the file
+    // loads, nor for good when it fails to. Docked companions stay suppressed
+    // under the station dot unless the station's own orbit cannot propagate.
+    if (!ready || (inRange && !date)) {
       _hide();
       _releaseDots();
-      if (handedCompanions.size) _releaseCompanions();
+      if (ready && inRange && !date && handedCompanions.size)
+        _releaseCompanions();
       handingOver = false;
       _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       if (
@@ -815,36 +1143,27 @@ export function createStationModel(
           (spec.retryAfterMs ?? STATION_MODEL_RETRY_AFTER_MS)
       )
         _unload(); // asked for again on the next frame in range
-      else if (cameraDistance > spec.maxDistanceM * 1.5) _undrawn();
-      else undrawnSince = null;
+      // In range, a model still loading, or one with no orbit to draw it on,
+      // is waited for: released, it would be asked for again on the next
+      // frame. One not drawn otherwise is released after a while.
+      else if (inRange) undrawnSince = null;
+      else _undrawn();
       return;
     }
-    // The docked dots are the model's within its range: handed over at
-    // once when the model starts drawing, then with each scan.
     if (!handingOver) {
       handingOver = true;
-      lastCompanionScanMs = Number.NEGATIVE_INFINITY;
-      _scanCompanions(Date.now(), true);
+      _scanCompanions(Date.now(), true, true);
     }
     _handOverDots(cameraDistance);
     _syncOrbitCloseUp(cameraDistance);
-    // Out of range the model would not draw anyway: skip the SGP4 sample.
-    if (cameraDistance > spec.maxDistanceM * 1.5) {
+    if (!date) {
+      // Out of range: not drawn, and beyond its range the dots draw.
       _hide();
       _undrawn();
       return;
     }
     undrawnSince = null;
-
-    const frame = _stationFrame(scratchPosition);
-    if (!frame) {
-      // Nowhere to draw the model (the orbit would not propagate): the dots
-      // draw at every distance rather than nothing at all.
-      _hide();
-      _releaseDots();
-      return;
-    }
-    const { date, axes } = frame;
+    const axes = frameAxes;
     copyInto(scratchPosition, visualPosition);
     copyInto(scratchPosition, item.pos);
     const handoff = parts.stationHandoff?.(norad) ?? null;
@@ -862,10 +1181,13 @@ export function createStationModel(
       dotMatchPx,
     );
     item.minPixelSize = currentMinPx * _drawingPixelRatio();
-    item.orientation = stationModelOrientation(
+    orientationTurn ^= 1;
+    item.orientation = stationModelOrientationInto(
       scratchPosition,
       axes,
       spec.localAxes,
+      frameEnu,
+      orientations[orientationTurn],
     );
     telemetry?.touch();
     articulation.update(nodePoses, date, scratchPosition, axes);
@@ -930,7 +1252,6 @@ export function createStationModel(
    */
   function _unload() {
     _releaseDots();
-    _releaseCompanions();
     handingOver = false;
     loading = false;
     failed = false;
@@ -945,14 +1266,19 @@ export function createStationModel(
     set?.dispose();
     set = null;
     item = null;
+    itemList[0] = null;
   }
 
   function _destroyStationModel() {
     _unload();
+    _releaseCompanions();
+    wasShowing = false;
+    lastScanRevision = -1;
     articulation.reset();
     nodePoses.clear();
     telemetry?.destroy();
     dockedByOrbit.clear();
+    shellIds = null;
     lastCompanionScanMs = Number.NEGATIVE_INFINITY;
     _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
   }
@@ -960,6 +1286,11 @@ export function createStationModel(
   /** Whether the model is standing in for this docked object's dot. */
   function _standsInFor(noradId) {
     return handedCompanions.has(noradId) && _visualPosition() !== null;
+  }
+
+  /** Whether this station currently suppresses this docked companion's ambient dot. */
+  function _suppressesCompanion(noradId) {
+    return handedCompanions.has(noradId);
   }
 
   /**
@@ -983,6 +1314,13 @@ export function createStationModel(
     _visualPosition,
     _cardClearPx,
     _standsInFor,
+    _suppressesCompanion,
+    /** Bumped whenever the companions it suppresses change. */
+    _companionRevision: () => companionRevision,
+    _reconcileCompanions,
+    _companionShellSkipped,
+    /** How many core ids the last shell list passes over. */
+    _companionShellSkips: () => shellSkipped,
     _hitNorad,
     _cockpitMount,
     _trackedOnStation,

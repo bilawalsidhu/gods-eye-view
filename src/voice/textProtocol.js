@@ -149,10 +149,13 @@ export function addTextUsage(total, usage) {
   }
 }
 
-const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+/** A value's size as UTF-8 JSON. */
+export const jsonBytes = (value) =>
+  new TextEncoder().encode(JSON.stringify(value)).length;
 // Adapted from Darren Dignam's GEV COMMAND (#976): reduce values, never cut JSON.
 // Byte limits also cover multibyte strings; success/failure and the say line survive.
-export function boundedToolResult(result, maxBytes = 12000) {
+export const TEXT_TOOL_MAX_BYTES = 12_000;
+export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
   let value;
   try {
     value = JSON.parse(JSON.stringify(result ?? { ok: false }));
@@ -161,7 +164,7 @@ export function boundedToolResult(result, maxBytes = 12000) {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     value = { ok: false, value };
-  if (bytes(value) <= maxBytes) return value;
+  if (jsonBytes(value) <= maxBytes) return value;
   const essential = new Set([
     'ok',
     'action',
@@ -174,11 +177,13 @@ export function boundedToolResult(result, maxBytes = 12000) {
     'responseGuidance',
   ]);
   value.truncated = true;
+  const fitted = fitRows(value, maxBytes);
+  if (fitted) return fitted;
   for (const key of Object.keys(value)
     .filter((key) => !essential.has(key) && key !== 'truncated')
-    .sort((a, b) => bytes(value[b]) - bytes(value[a]))) {
+    .sort((a, b) => jsonBytes(value[b]) - jsonBytes(value[a]))) {
     value[key] = '[omitted oversized field]';
-    if (bytes(value) <= maxBytes) return value;
+    if (jsonBytes(value) <= maxBytes) return value;
   }
   // Preserve the action outcome while explicitly omitting oversized details.
   return {
@@ -187,4 +192,35 @@ export function boundedToolResult(result, maxBytes = 12000) {
     partial: true,
     error: 'Detailed tool result exceeded the response limit',
   };
+}
+
+/**
+ * A list result (`data.rows`, as capRows builds it) with the most rows from
+ * the start that fit, saying so in `data.truncated` and `data.returned`, so the
+ * rest of `data` (the total, the view) is not lost to the list's size. Null
+ * when there are no rows, or the result is over the limit even without them.
+ */
+function fitRows(value, maxBytes) {
+  const { data } = value;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.rows))
+    return null;
+  const keeping = (count) => ({
+    ...value,
+    data: {
+      ...data,
+      ...(data.returned === undefined ? {} : { returned: count }),
+      truncated: true,
+      rows: data.rows.slice(0, count),
+    },
+  });
+  // All of them is over the limit: that is why the result is being reduced.
+  let kept = -1;
+  for (let low = 0, high = data.rows.length - 1; low <= high;) {
+    const middle = (low + high) >> 1;
+    if (jsonBytes(keeping(middle)) <= maxBytes) {
+      kept = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return kept < 0 ? null : keeping(kept);
 }

@@ -5,13 +5,18 @@ import {
   AIRCRAFT_VIEW_EDGE_SHRINK,
   AIRCRAFT_VIEW_FILL,
   VEHICLE_SPRITE_FILL,
+  aircraftViewFrame,
   aircraftViewQuadDiameterM,
   aircraftViewRef,
   registerAircraftViews,
   AIRCRAFT_VIEWS,
 } from './aircraftViews.js';
-import { ROTOR_FRAMES, ROTOR_STILL_FRAME } from './rotorFrames.js';
-import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
+import {
+  aircraftIcon,
+  FLEET_ICON_PX,
+  ROTOR_FRAMES,
+  ROTOR_STILL_FRAME,
+} from './aircraftIcons.js';
 import { CLASS_MODELS } from './fleetModels.js';
 import manifest from './aircraftViews.json' with { type: 'json' };
 
@@ -57,8 +62,8 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     const ref = aircraftViewRef('helicopter', frame);
     assert.equal(
       ref.first,
-      AIRCRAFT_VIEWS.subjects[`helicopter${frame}`],
-      `frame ${frame}`,
+      AIRCRAFT_VIEWS.subjects.helicopter + frame * AIRCRAFT_VIEWS.frames,
+      `frame ${frame}: the subject's blocks follow one another`,
     );
     assert.equal(
       ref.fallback,
@@ -70,9 +75,26 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     aircraftViewRef('helicopter').fallback,
     aircraftIcon('helicopter', FLEET_ICON_PX, ROTOR_STILL_FRAME),
   );
-  const still = AIRCRAFT_VIEWS.subjects[`helicopter${ROTOR_STILL_FRAME}`];
+  const still =
+    AIRCRAFT_VIEWS.subjects.helicopter +
+    ROTOR_STILL_FRAME * AIRCRAFT_VIEWS.frames;
   for (const frame of [undefined, -1, 3, 1.5, NaN])
     assert.equal(aircraftViewRef('helicopter', frame).first, still, `${frame}`);
+});
+
+test("every rotor frame of a helicopter's view is framed by the helicopter's own model", () => {
+  // Each frame's box is sized from the model this names, so a frame named by
+  // another subject (or none) made the box change shape as the rotor turned.
+  const still = aircraftViewFrame(aircraftViewRef('helicopter'));
+  assert.equal(still.name, 'generic_heli');
+  for (let frame = 0; frame < ROTOR_FRAMES; frame++)
+    assert.deepEqual(
+      aircraftViewFrame(aircraftViewRef('helicopter', frame)),
+      still,
+      `rotor frame ${frame}`,
+    );
+  // The subject after the helicopter's frames keeps its own.
+  assert.equal(aircraftViewFrame(aircraftViewRef('vehicle'))?.name, 'car');
 });
 
 test('the TR-3B, ground stations and unknown kinds have no views', () => {
@@ -118,8 +140,16 @@ test('the sheet is registered with its image resolved as the layer resolves its 
     sheet.image,
     'https://cdn.example/app/sprites/aircraft-views.webp',
   );
+  assert.equal(
+    sheet.halfImage,
+    'https://cdn.example/app/sprites/aircraft-views-half.webp',
+  );
   assert.deepEqual(
-    { ...sheet, image: AIRCRAFT_VIEWS.sheet.image },
+    {
+      ...sheet,
+      image: AIRCRAFT_VIEWS.sheet.image,
+      halfImage: AIRCRAFT_VIEWS.sheet.halfImage,
+    },
     { ...AIRCRAFT_VIEWS.sheet },
     'the layout as it is',
   );
@@ -221,7 +251,7 @@ test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiu
     ) < 1e-6,
   );
 
-  // Helicopters map to helicopter0; airport vehicles (ZVEH) compensate for
+  // Helicopters map to their one subject; airport vehicles (ZVEH) compensate for
   // the ~0.89 van glyph body fill so visual length matches real car length.
   assert.ok(aircraftViewQuadDiameterM('helicopter') > 14);
   const zvehCar = aircraftViewQuadDiameterM('vehicle', {

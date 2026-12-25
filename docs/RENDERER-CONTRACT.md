@@ -19,6 +19,9 @@ The pieces that do not depend on Cesium are exported too, each with its
 own `.d.ts`:
 
 - `gods-eye-view/render/input/router`: the input port's leases and routing;
+- `gods-eye-view/render/camera/anchoredZoom`: the wheel zoom on the selected
+  thing (`controls.zoomAnchor`): when a gesture anchors, its stop short of
+  the thing and its steps, for a camera controller to zoom by the same rule;
 - `gods-eye-view/render/stub/camera`, `.../stub/viewRectangle` and
   `.../stub/harness`: the stub's camera, its view rectangle and its
   conformance harness;
@@ -82,6 +85,15 @@ optional:
   target's east-north-up frame, or the identity. `setView` keeps that frame
   while it places a world pose. A share link's follow offset is
   re-expressed in it, satellites included.
+- `camera.followLift` (capability `followLift`) is how far above the canvas's
+  middle a follow shows its target, as a share of the canvas's height (0, the
+  middle, to under 0.5). The view turns down from the user's own eye, and only
+  where that would take it past straight down does the eye move too
+  (`render/camera/followLift.js`). `followOffset` stays the user's eye, which
+  looks at the target, and gestures act on it: the Cesium port gives it back
+  to the camera before each frame's input and shows the lifted one from the
+  end of the frame's updates. The application sets it above a phone's open
+  sheet (`src/ui/followAboveSheet.js`).
 - `camera.visiblePoints(points, horizonMarginM)` (capability `pointVisibility`)
   is whether any of the points may be on screen: `false` only when their
   bounding sphere is outside the view or all of them are below the horizon
@@ -89,6 +101,10 @@ optional:
   cannot tell (not a 3D scene, an empty point set, or a non-finite point or
   camera vector), and callers count that as visible. Supply a finite,
   nonnegative margin smaller than the shortest WGS84 radius.
+- `camera.eyeHeight()` (capability `eyeHeight`) is the eye's height above
+  the ellipsoid in metres, `pose().height`, read without making a pose of
+  the caller's own: a check on every drawn frame allocates nothing while the
+  camera stands.
 - `globe.surfaceVersion()` (capability `surfaceIdentity`) is a number that
   changes whenever what surface heights answer against changes (base,
   terrain or photoreal route swapped, the globe shown or hidden) and never
@@ -124,6 +140,11 @@ optional:
 - A line item's `depthFail` style, solid or dashed, draws the parts behind
   the surface (the Draw tool's rubber band is dashed there too); without one
   they are hidden.
+- `LineItem.preserveDashOnDepthFail`: a dashed draped line drawn over the
+  surface (`clampTo: 'overlay'`, or where the renderer cannot drape) keeps
+  its dash where the surface hides it instead of the solid colour it draws
+  there by default (the Context ring over mountains and 3D tiles); it is
+  still hidden past the horizon.
 - `LineItem.ageFade` (capability `lineAgeFade`, `LineAgeFade`) fades a
   line with the age of its points on the scene clock (`frame.setTime`):
   each position has a time, a point's recency is
@@ -176,6 +197,38 @@ optional:
   draped and not, with segment colours and without, and
   `draw.lines.breaks.timeWindow` a line in runs cut by time whose first
   run is later than its second, each run cut by its own times.
+- Renderers with the `setDrawn` capability return `DrawnSet`s for shapes and
+  lines. Other adapters keep the base `DrawSet` events. `DrawnSet.on('drawn')` says
+  once per write (`set`, `upsert`, `remove`, `clear`, `setColumns`), or once
+  for writes made before one is drawn, that the set's latest write is drawn
+  whole, or is from the next frame drawn on; never while hidden. A set
+  disposed or hidden in the listener is gone in that same next frame, so a
+  layer can keep items in one set until the set that takes them over says
+  it draws them, with no frame where neither does (the Fire Perimeters
+  layer hands a fire's fill or edge from one set to another so). A renderer
+  without the capability never fires it. The Cesium port lists it: a set
+  whose write builds ground primitives tells it as they swap in
+  (`swapReady`), any other after the next frame drawn. The stub tells it
+  after the next frame rendered while the set shows. The check
+  `draw.sets.drawn` covers it on a shape set and a line set.
+- Renderers with the `backgroundLines` capability build a line set made with
+  `SetSpec.build: 'background'` off the frame: each write that builds the
+  set anew is built over the frames that follow instead of in one, even
+  while the set is hidden (`show: false`, `alpha: 0`), and draws once all
+  of it is built, the same as a set built at once draws it; until then the
+  set draws what it drew before. `DrawSet.ready`, on every set of such a
+  renderer, says whether the latest write is built: false while it builds,
+  true once it is (a failed build counts), at once for a write that draws
+  nothing, and always for any other set. Reading it allocates nothing, so a
+  layer can make a set hidden, poll `ready` each frame, and show it once it
+  is ready. The default, `build: 'sync'`, builds as before. The Cesium port
+  lists it: a background set's lines drawn over the surface (a batch of
+  plain ones, a line in runs batched, a line with a depth-fail style) are
+  built by Cesium's workers (`asynchronous: true`, all else the same), its
+  host hidden and updated hidden until they are built, its old host drawn
+  until then (`draw.js`); lines changed in place are still built at once.
+  `drawn` waits for the build too. The stub lists it, every set ready at
+  once. The check `draw.lines.background` covers it.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws
@@ -215,6 +268,19 @@ optional:
   trail still draws after a farther frustum). Ground-clamped lines keep
   their classification passes (already before `Pass.OPAQUE`). Depth-only
   pick passes restore the command's original pass and render state.
+- `SetSpec.drawOrder` also stacks sets of ground items (clamped shapes,
+  draped lines): a higher one draws over a lower one and is picked first,
+  whatever order they were made or first drawn in; equal ones stack as the
+  renderer stacks them (on Cesium they keep the places they have: a set
+  drawn for the first time comes on top of its order). Ground sets at or
+  below `TRAIL_DRAW_ORDER` (trails, rail routes) stack over every other
+  ground set, as they did before ground sets stacked by order. A set
+  holding any ground item stacks as ground. Sets clamped to an `overlay`
+  draw in a pass of their own over the ground, whatever their order. The
+  Cesium port sorts the hosts holding ground primitives among their own
+  slots, lower order earlier, and moves a rebuilt set's retiring host
+  with it. A moved ready ground primitive keeps drawing from the next
+  frame, without a rebuild. The check `draw.drawOrder.ground` covers it.
 - A rectangle shape's `rotation` (radians counter-clockwise) turns it about
   its centre in longitude and latitude, as a KML ground overlay turns, and
   its image fill turns with it. The Cesium port drapes image fills too, each
@@ -226,6 +292,17 @@ optional:
   commands are not held to it and end its turn. The Cesium port eases the
   view until the Earth's limb is 8° below its centre line above 300 km
   (`zoomOutGuard.js`). The application turns it on where a renderer has it.
+- `camera.controls.zoomAnchor` (capability `zoomAnchor`) is a function that
+  answers the selected thing a wheel zoom can head for (`ZoomAnchor`: where
+  it is drawn, which thing it is, its follow minimum, its speed on screen),
+  or null. A wheel gesture that starts zooming in with the cursor on that
+  point moves the eye along its ray to it, so it keeps its pixel, and eases
+  to a stop short of it (`render/camera/anchoredZoom.js`), staying on that
+  thing until the wheel rests; any other wheel zooms as before. The Cesium
+  port listens on the canvas ahead of Cesium's own handler and holds
+  Cesium's wheel zoom for the anchored gesture, leaving the events to every
+  other listener (`anchoredZoom.js`). The application sets it to the current
+  selection where a renderer has it.
 - `query.occlusionTest()` (capability `occlusionTest`) tests many points
   against the depth of the frames drawn without waiting for the GPU; the
   detection overlay leaves out the street vehicles it finds hidden. The
@@ -233,6 +310,16 @@ optional:
   (`createDepthOcclusionTest`, given a `DepthSource`: depth packed into
   RGBA8 or a depth texture, standard or logarithmic, with the view it was
   drawn from).
+- `query.pickPositionsAsync(points)` (optional) answers `pickPosition`,
+  `pickEllipsoid` and the globe pick along each point's ray for several
+  points of one drawn frame, a frame or two later, without the main thread
+  waiting on the GPU; null where the renderer cannot (the synchronous picks
+  answer there). Its promise resolves null when the renderer is disposed
+  first and rejects when the read fails. The Cesium port copies the pick-depth texels into a pixel
+  buffer after the frame, fences them and decodes them as Cesium's own
+  `pickPosition` would in that frame (`render/cesium/depthReadback.js`),
+  with WebGL 2, depth textures and opaque depth picking in 3D. Context's
+  Inspect reads its view's centre and corners this way.
 - `RendererPlugin.applicationHooks(renderer)` hands the application what
   lies beside the contract (`ApplicationHooks`); see
   [The application and its renderer](#the-application-and-its-renderer).
@@ -275,16 +362,34 @@ optional:
   nothing, a move stretches with `axisScale`, and a slide and a hinge stop
   at their limits. The live layers drive it from each vehicle's record
   (`src/data/modelPartDrivers.js`).
+- `ModelItem.animation` names one of a model's glTF animations, looped by
+  the wall clock for as long as the item has it, so it plays on while the
+  scene's clock is paused or moved. Every renderer reads it, under no
+  capability; one that cannot play glTF animations, and any model without
+  that animation, draws the model still, as its file draws it. The Cesium
+  port adds it to the model's `activeAnimations` once the model is ready
+  (`loopAnimation`, `src/render/cesium/drawModels.js`), playing while the
+  scene's time is paused, and asks for frames while an animated model is in
+  view.
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
-  registers a grey sheet of views. Registering the same id again replaces it
+  registers a sheet of views, grey unless it says `colour: true`. A grey
+  sheet's views take the icon's colour; a colour sheet's views keep their
+  own colours, drawn with a white tint (the icon's alpha still applies),
+  while the view's fallback keeps the icon's colour, also as they fade.
+  Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
   it throws a `RangeError` and keeps the previous sheet.
   Register the sheet before drawing an icon with a `ViewRef` image
-  (`{views, first, fallback?}`). The icon draws the frame that shows its subject
-  from the eye. It requires `rotationMode: 'course'`, takes no `imageLod`, and
-  shares one sheet with the set's other view icons. Until the sheet loads, and
-  for good if it fails, the icon draws its fallback or nothing if omitted.
-  Cesium offers this on WebGL 2 and keeps the texture for the context's life.
+  (`{views, first, fallback?, upright?}`). The icon draws the frame that shows
+  its subject from the eye. It requires `rotationMode: 'course'` and takes no
+  `imageLod`. A set draws from at most two sheets, the first two its views
+  name; a write with a view of a third is refused whole. Until the sheet
+  loads, and for good if it fails, the icon draws its fallback along its
+  course, upright on screen with `upright: true`, or nothing if omitted.
+  Cesium offers this on WebGL 2 and keeps each texture for the context's
+  life: each icon set holds its two sheets in two textures, a grey one as
+  grey and alpha and a colour one as red, green, blue and alpha, and each
+  row reads its own (`src/render/cesium/iconSetPrimitive.js`).
   Layers send flat images to renderers without the capability.
 
 The Cesium port lists `gpuTiming` where its context has
@@ -350,6 +455,31 @@ under it up to its `extrudeHeight`, a wall with its foot on the surface under
 each position and its heights above it, and an image fill where the scene
 cannot drape materials (no depth textures). The check `draw.shapes.clamped`
 draws each.
+
+A clamped point or icon given a `floor` (`Placed.floor`: the ground's height
+under it as the application knows it, its ground floor) may be drawn
+unclamped at that floor while the eye is far from it, and clamped as its
+`height` says up close. The Cesium port does this
+(`src/render/cesium/flooredItems.js`): each such item clamps once it comes
+within 2,000 m of the eye and stands on its floor again past 2,500 m, the
+band keeping it from switching back and forth at one distance. Clamped, it
+is placed where Cesium's own clamp places a billboard, by the same reads
+(one as it comes near, then one each time a tile loads under it); on its
+floor it reads nothing. The item reaches its set unclamped at the height
+chosen, so a switch moves it on the primitive that draws it and it is shown
+in every frame across the switch. A switch is not a step: the item moves
+from where it is drawn to its new height over 400 ms (`FLOOR_BLEND_MS`,
+eased), written each frame with no read and nothing allocated, frames asked
+for while it moves; it then stands where the clamp (or its floor) puts it.
+An item's distance changes by no more than the eye moves, so each is looked
+at again only once the eye has moved as far as it stood from crossing the
+band: a frame in which none can cross, writing and blending nothing, does no
+work and allocates nothing, and a write of a set's other items (none floored,
+nor ever was) is handed to the set as it is.
+With the capability `flooredItems`, `DrawSet.flooredHeight(id)` tells the
+height an item is drawn at now, blend included, so a label or card drawn at
+it follows it (`pinAnchor`, `src/data/floorPins.js`). A renderer that
+ignores `floor` clamps the item at any distance.
 
 A set clamped as an overlay (`clampTo: 'overlay'`) draws its clamped flat
 fills and outlines, and its draped lines, as a flat layer over everything:
@@ -548,7 +678,12 @@ The rules that hold everywhere:
 - **Picks see the scene before effects.** A style that moves pixels does not
   move what is picked, so the application maps a pointer through its own
   style first
-  (`src/input/sensorPick.js`). A bounded `drillPick` (`limit`) also bounds
+  (`src/input/sensorPick.js`, through the lens in `src/styles/sensorWarp.js`).
+- **Animated styles may step.** A style with `timeHz` steps its `time` at
+  that rate and asks for one frame a step instead of holding the loop, so an
+  idle scene redraws only that often. A style with `passes` runs them before
+  its own shader over the same frame colour and reads each one's output by
+  its `texture` name (the Cesium port builds one composite stage). A bounded `drillPick` (`limit`) also bounds
   its work: it looks through at most `max(limit, 16)` things under the
   pointer.
 - **Heights are physical.** All heights are metres above the ellipsoid,

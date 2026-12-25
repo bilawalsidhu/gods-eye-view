@@ -21,7 +21,8 @@ import { greatCircleKm } from '../../geoDistance.js';
  * A train has at most one copy per feed; the strongest matches join first.
  *
  * Choosing the copy drawn:
- *  1. position source: live GPS, then station reports;
+ *  1. position source: live GPS, then station reports, then a server's
+ *     timetable placement;
  *  2. the line: a copy bound to its operator's shape (a built pack), then
  *     one without.
  * The copy drawn stays drawn until another scores strictly higher, so equal
@@ -56,6 +57,7 @@ const CELL_DEG = 0.25;
 const POSITION_RANK = Object.freeze({
   gps: 2,
   event: 1,
+  schedule: 0,
 });
 /**
  * Products whose trains carry short numbers of their own (`EC 7`, `NJ 40`).
@@ -361,7 +363,8 @@ export function createDuplicateFilter({
     const selected = state._selectedKey;
     if (selected && hidden.has(selected)) {
       const drawn = winners.get(selected);
-      if (drawn && state._trains.has(drawn)) parts.selection.selectTrain(drawn);
+      if (drawn && state._trains.has(drawn))
+        parts.selection.selectTrain(drawn, { sameTrain: true });
     }
     return { groups: new Set(winners.values()).size, hidden: hidden.size };
   }

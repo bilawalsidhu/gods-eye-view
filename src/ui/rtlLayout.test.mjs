@@ -144,3 +144,24 @@ test('Radio and camera controls in Context keep their sense in right-to-left', (
   assert.doesNotMatch(expand, /(^|\s)(left|right):/);
   assert.match(ruleBody(card, '.paused-chip'), /inset-inline-start:/);
 });
+
+test('a Data Layers row slider keeps its ticks over their values in right-to-left', () => {
+  // The ticks sit at a physical left: --at; a native range runs right to
+  // left under dir=rtl, so both run left to right instead.
+  assert.match(
+    ruleBody(sheet('radio.css'), '.data-toggle-slider-tick'),
+    /(?:^|\s)left: var\(--at\);/,
+  );
+  assert.match(
+    sheet('rtl.css'),
+    /html\[dir='rtl'\]\s+\.data-toggle-slider\s+:is\(\.data-toggle-slider-input, \.data-toggle-slider-ticks\) \{\s*direction: ltr;\s*\}/,
+  );
+});
+
+test("the back arrows of 'All runs' and 'All areas' point back in right-to-left", () => {
+  const css = sheet('entity-card.css');
+  assert.match(
+    css,
+    /:root\[dir='rtl'\]\s+:is\(\.run-detail__back, \.area-page__back\)\s+\.material-symbols-outlined\s*\{\s*transform: scaleX\(-1\);/,
+  );
+});

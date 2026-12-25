@@ -3,7 +3,10 @@ import { openExternal, overlayHost } from './overlayHost.js';
 import { inputFor } from '../../input/dispatcher.js';
 import * as picking from '../../data/pickRegistry.js';
 import * as context from '../../data/contextStore.js';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import {
+  cockpitHoldsCamera,
+  isPointerFree,
+} from '../../data/inputOwnership.js';
 import { requestWorldFocus } from '../../worldFocus.js';
 import { createEarthquakeRipples } from './earthquakeRipples.js';
 import { heightsOf } from '../../queries/heights.js';
@@ -36,7 +39,7 @@ export function createApplicationEarthquakes(options) {
     input: (viewer) => inputFor(viewer),
     picking,
     context,
-    pointer: { isPointerFree },
+    pointer: { isPointerFree: () => isPointerFree() && !cockpitHoldsCamera() },
     openExternal,
     focus: { requestWorldFocus },
     ripples: createEarthquakeRipples(),

@@ -113,11 +113,10 @@ export function createPresentation({
   ) {
     if (!active) {
       return layerState._records.length
-        ? t(
+        ? tn(
+            layerState._records.length,
+            '{count} CAMERA STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE',
             '{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE',
-            {
-              count: layerState._records.length,
-            },
           )
         : t('No cameras available in catalog.');
     }
@@ -152,7 +151,7 @@ export function createPresentation({
       ),
       t('COVERAGE {value}km²', { value: area }),
       overlap > 0
-        ? t('OVERLAP {count} cams', { count: overlap })
+        ? tn(overlap, 'OVERLAP {count} cam', 'OVERLAP {count} cams')
         : t('ISOLATED VIEW'),
       layerState._showProjection ? t('PROJ MONITOR') : t('PROJ OFF'),
       layerState._coverageMode === 'viewshed' ? t('VIEWSHED') : null,
@@ -268,6 +267,9 @@ export function createPresentation({
       accuracyM: Number.isFinite(camera.accuracyM) ? camera.accuracyM : null,
       positionSource: camera.positionSource || '',
       isVideo,
+      // A recorded stream attached but waiting for video: its plane shows
+      // stills, and a docked view of it does too rather than a second stream.
+      videoWaiting: Boolean(record.projection?.waiting),
       liveSnapshotUrl:
         isVideo && camera.hasSnapshot
           ? parts.frames.frameUrlFor(camera, refreshMs, { snapshotOnly: true })
@@ -297,9 +299,11 @@ export function createPresentation({
       // separately from the currently applied frustum ground. Google-3D may
       // legitimately refine the latter to the rendered mesh, so callers must
       // not infer the prior by subtracting mount height from live geometry.
-      // A height read from drawn terrain is unavailable as a Re:Earth prior.
+      // A shipped height or one read from drawn terrain is unavailable as a
+      // Re:Earth prior.
       groundPriorM:
         Number.isFinite(record.groundPrior?.ellipsoid) &&
+        record.groundPrior.source !== 'shipped' &&
         record.groundPrior.source !== 'drawn-terrain'
           ? record.groundPrior.ellipsoid
           : null,
@@ -360,6 +364,8 @@ export function createPresentation({
         hoverId: layerState._hoverCardId,
       },
       activeCameraId: activeId,
+      // The cameras show the past (`showPast`).
+      showingPast: layerState._showingPast,
       // Layer-owned opening, restored and timed steps leave Context on its
       // current card. A manual or voice step is a pick even with Auto-hop on.
       openingCamera: Boolean(
@@ -391,6 +397,8 @@ export function createPresentation({
   /** Dispatches the current UI state to all registered subscriber callbacks. */
 
   function notifyListeners() {
+    // A video plane follows the URL its source gives now.
+    parts.projection?.syncMediaSources?.();
     // Loading progress and its end show in the layer row too.
     layerState._panel?.invalidate();
     const payload = uiState();

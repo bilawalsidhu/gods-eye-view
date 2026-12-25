@@ -18,9 +18,18 @@ import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
 import { validateArgs } from '../../scripts/voice-bench/grade.mjs';
 
 const HOUR = 3_600_000;
+// The wall clock and the clock play runs on, held still for each test.
+const NOW = Date.UTC(2026, 10, 30, 17, 30);
+
+/** Hold the wall clock at NOW and the monotonic clock at 0 for the test. */
+function holdTime(t) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  t.mock.method(globalThis.performance, 'now', () => 0);
+}
 
 /** The world time store over the page's clock, reset after the test. */
 function timeStore(t) {
+  holdTime(t);
   const pinia = createPinia();
   const store = useWorldTimeStore(pinia);
   t.after(() => {
@@ -159,7 +168,6 @@ test('with no layer that has time to show, a move is refused plainly and status 
 test('a relative seek moves from the time shown and pauses, as a slider drag does', (t) => {
   const store = timeStore(t);
   timedLayer(t);
-  const before = Date.now();
   const back = controlTime({ action: 'seek', offsetMinutes: -60 }, { store });
   assert.equal(back.ok, true);
   assert.equal(back.applied, true);
@@ -168,7 +176,7 @@ test('a relative seek moves from the time shown and pauses, as a slider drag doe
   assert.equal(back.playing, false);
   assert.equal(worldClock.isLive(), false);
   const at = worldClock.now();
-  assert.ok(Math.abs(at - (before - HOUR)) < 2_000, 'an hour back');
+  assert.equal(at, NOW - HOUR, 'an hour back');
   assert.equal(Date.parse(back.timeIso), at);
   assert.match(back.say, /paused at/);
   // "Back another hour" moves from the time shown.
@@ -179,21 +187,20 @@ test('a relative seek moves from the time shown and pauses, as a slider drag doe
     { action: 'seek', offsetMinutes: -30, relativeTo: 'now' },
     { store },
   );
-  assert.ok(Math.abs(worldClock.now() - (Date.now() - HOUR / 2)) < 2_000);
+  assert.equal(worldClock.now(), NOW - HOUR / 2);
 });
 
 test('an absolute seek goes to that time; outside the timeline it is held to the nearest end', (t) => {
   const store = timeStore(t);
   timedLayer(t, 6);
-  const target = Date.now() - 2 * HOUR;
+  const target = NOW - 2 * HOUR;
   const to = controlTime(
     { action: 'seek', at: new Date(target).toISOString() },
     { store },
   );
   assert.equal(to.ok, true);
   assert.equal(to.clamped, false);
-  // ISO to the second: the milliseconds were dropped.
-  assert.ok(Math.abs(worldClock.now() - target) < 1_000);
+  assert.equal(worldClock.now(), target);
   assert.ok(to.earliestIso && to.latestIso, 'the reach is reported');
 
   // Before the earliest time the timeline reaches.
@@ -229,6 +236,13 @@ test('an absolute seek goes to that time; outside the timeline it is held to the
     assert.equal(result.ok, false);
     assert.equal(result.code, 'BAD_VALUE');
   }
+  // An unreadable at names the form that does read: a time of day plus dayOffset.
+  const unread = controlTime(
+    { action: 'seek', at: 'yesterday 18:00' },
+    { store },
+  );
+  assert.equal(unread.ok, false);
+  assert.match(unread.say, /"18:00" with dayOffset -1/);
 });
 
 test('play, pause, speed and live go through the timeline store and report the result', (t) => {
@@ -303,8 +317,8 @@ test('play at the end of the track starts again from the start, as the Play butt
   const store = timeStore(t);
   // A track that runs into the future (a satellite's), so its end is not now.
   const release = worldClock.hold('voice-test-future');
-  const start = Date.now() - HOUR;
-  const end = Date.now() + 2 * HOUR;
+  const start = NOW - HOUR;
+  const end = NOW + 2 * HOUR;
   const unregister = worldClock.register({
     id: 'voice-test-future',
     coverage: () => ({ start, end }),
@@ -353,6 +367,7 @@ test('the voice runner moves the page timeline, and refuses while a scene plays'
   const { fakeVoiceManager, fakeVoiceViewer, installVoiceWindow } =
     await import('../testSupport/voiceRunnerFakes.mjs');
   installVoiceWindow();
+  holdTime(t);
   const store = useWorldTimeStore(applicationPinia());
   t.after(() => {
     worldClock.goLive();
@@ -376,7 +391,7 @@ test('the voice runner moves the page timeline, and refuses while a scene plays'
   assert.equal(back.action, 'control_time');
   assert.equal(back.live, false);
   assert.equal(store.time.live, false, 'the timeline store shows it');
-  assert.ok(Math.abs(worldClock.now() - (Date.now() - HOUR)) < 2_000);
+  assert.equal(worldClock.now(), NOW - HOUR);
 
   sceneDirector.running = true;
   const refused = await runner('control_time', { action: 'live' });
@@ -388,4 +403,23 @@ test('the voice runner moves the page timeline, and refuses while a scene plays'
   assert.equal(worldClock.isLive(), false);
   const live = await runner('control_time', { action: 'live' });
   assert.equal(live.live, true);
+});
+
+test('a day offset alone ("yesterday") moves back whole days from now', (t) => {
+  const store = timeStore(t);
+  timedLayer(t);
+  const back = controlTime(
+    { action: 'seek', dayOffset: -1, relativeTo: 'now' },
+    { store },
+  );
+  assert.equal(back.ok, true, back.error);
+  assert.equal(back.applied, true);
+  const expected = NOW - 24 * HOUR;
+  const at = back.clamped ? null : worldClock.now();
+  if (at !== null) assert.equal(at, expected, 'a day back');
+  assert.equal(
+    Date.parse(back.requestedIso),
+    expected,
+    'a day back was asked for',
+  );
 });

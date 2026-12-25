@@ -8,8 +8,8 @@ import {
 /**
  * Derive display parameters for a Space Missions satellite dependency.
  * Satellites the person already had on keep their dots and orbits as they
- * were; Satellites switched on only for orbit data draws nothing. Neither
- * case changes the catalog or its class choices.
+ * were; Satellites switched on only for orbit data shows its dots without
+ * orbits. Neither case changes the catalog or its class choices.
  * @param {object|null} currentParams Complete pre-mission Satellite parameters.
  * @param {{ shown?: boolean }} [options] Whether Satellites was on before.
  * @returns {object} Temporary mission-specific Satellite parameters.
@@ -20,7 +20,7 @@ export function satelliteParamsForSpaceMissions(
 ) {
   const params = satelliteParamsAfterSpaceMissions(currentParams);
   if (shown) return params;
-  return { ...params, showPoints: false, showOrbits: false };
+  return { ...params, showPoints: true, showOrbits: false };
 }
 
 /**

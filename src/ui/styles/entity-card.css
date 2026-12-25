@@ -302,21 +302,44 @@
 
 /* The aircraft's model, turning at the top of its card on a soft spotlight. */
 
-/* Origin to destination, as one line with the craft on it. */
+/* Origin to destination, as one line with the craft at its share of the way
+   (RouteLine.vue), drawn left to right in every language. */
 .entity-card__route {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0.15rem 0 0.55rem;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
   font-family: var(--font-mono);
   font-size: 0.85rem;
+  direction: ltr;
+}
+
+/* A long city is cut before the line between the ends gets too short to read. */
+.entity-card__route-end {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  max-width: 32%;
+}
+
+.entity-card__route-end:last-child {
+  text-align: right;
+}
+
+.entity-card__route-end small {
+  display: block;
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-sans);
+  font-size: 0.62rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .entity-card__route-line {
   position: relative;
-  display: grid;
   flex: 1;
-  place-items: center;
+  min-width: 3rem;
   height: 1rem;
   background: linear-gradient(
       90deg,
@@ -326,12 +349,83 @@
     center / 7px 1px repeat-x;
 }
 
-.entity-card__route-line .material-symbols-outlined {
-  padding: 0 0.25rem;
+.entity-card__route-done {
+  position: absolute;
+  top: calc(50% - 0.5px);
+  left: 0;
+  width: calc(var(--route-share) * 100%);
+  height: 1px;
+  background: #36dcff;
+}
+
+/* Kept whole on the line at either end. */
+.entity-card__route-craft {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--route-share) * (100% - 0.95rem));
   color: #36dcff;
   font-size: 0.95rem;
-  background: rgba(40, 44, 52, 1);
-  transform: rotate(90deg);
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.entity-card__route-craft--turned {
+  transform: translateY(-50%) rotate(90deg);
+}
+
+.entity-card__route--pending,
+.entity-card__route--missing {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: inherit;
+  font-size: 0.7rem;
+  direction: inherit;
+}
+
+/* A wide card shows the route's chart in full view just below; a phone's
+   shows this line first, and the chart then leaves the airports to it. */
+body:not(.mobile-shell) .entity-card__route--charted {
+  display: none;
+}
+
+body.mobile-shell .route-profile__ends,
+body.mobile-shell .entity-card__route .airport-link__flag {
+  display: none;
+}
+
+/* Where a vessel reports it is bound, and what the line is: under it when
+   both do not fit in one row. */
+.entity-card__destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  margin: 0.5rem 0 0;
+}
+
+.entity-card__destination strong {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.entity-card__destination small {
+  line-height: 1.25;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+}
+
+.entity-card__destination-arrow {
+  flex: none;
+  color: #36dcff;
+  font-size: 0.95rem;
+}
+
+:root[dir='rtl'] .entity-card__destination-arrow {
+  transform: scaleX(-1);
 }
 
 /* A reading on its layer's banded scale (ReadingHero.vue): the value in its
@@ -446,13 +540,6 @@
   letter-spacing: -0.02em;
 }
 
-/* Mission launch times need the full date and time on touch as well. */
-.entity-card__tile[data-mission-tile='time'] strong {
-  display: block;
-  overflow: visible;
-  line-clamp: none;
-}
-
 /* The callout on the turning model, in the frame's top-left corner. The
    leader sits under the text: a dot near the craft lights first, the line
    draws from it up to the corner, then the label and value fade in. */
@@ -527,6 +614,13 @@
   letter-spacing: -0.01em;
 }
 
+/* Words in place of a figure ("No weather reading here."): small, and whole. */
+#entity-card .entity-card__tile strong.entity-card__tile-status {
+  font-size: 0.68rem;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
 #entity-card .entity-card__tile small {
   margin-inline-start: 0.2rem;
   color: rgba(199, 214, 222, 0.6);
@@ -587,6 +681,167 @@
   height: 2.2rem;
 }
 
+/* The lead button alone keeps the actions' layout; beside "Back to the run"
+   (a card a pass's Open showed) the two share a row. */
+#entity-card .entity-card__lead-slot {
+  display: contents;
+}
+
+/* A long translated entry label and "Back to the run" take a row each
+   rather than run past the card. */
+#entity-card .entity-card__action-row--lead {
+  flex-wrap: wrap;
+}
+
+#entity-card .entity-card__action-row--lead > .entity-card__action {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip,
+.cctv-cal-grid {
+  gap: 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip
+  .entity-card__tile {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip
+  .entity-card__tile
+  + .entity-card__tile {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__actions:has(.entity-card__action-row--joined) {
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+/* The place line and figures precede the actions. Its lists follow them in DOM order. */
+#entity-card:has(> .place-details--ordered) {
+  display: flex;
+  flex-direction: column;
+}
+
+#entity-card > .place-details--ordered {
+  display: contents;
+}
+
+#entity-card:has(> .place-details--ordered) > .entity-card__actions {
+  margin-block: 0.6rem 0.75rem;
+}
+
+#entity-card .entity-card__codes {
+  color: var(--gev-tool-on, #36dcff);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+}
+
+.nearby-lists__note {
+  margin: 0.4rem 0 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.66rem;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined {
+  gap: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action,
+.cctv-tools__row .gev-tool-button {
+  border-radius: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action
+  + .entity-card__action,
+.cctv-tools__row .gev-tool-button + .gev-tool-button {
+  margin-inline-start: -1px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action:first-child,
+.cctv-tools__row .gev-tool-button:first-child {
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action:last-child,
+.cctv-tools__row .gev-tool-button:last-child {
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+
+/* Enter Cockpit: a quiet outline like Follow and Pin, the aircraft in a
+   cyan badge on the left and an arrow on the right. */
+#entity-card .entity-card__action.entity-card__action--lead {
+  justify-content: flex-start;
+  gap: 0.6rem;
+  padding-inline: 0.3rem 0.55rem;
+  color: #e8fbff;
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+}
+
+#entity-card .entity-card__action.entity-card__action--lead:hover,
+#entity-card .entity-card__action.entity-card__action--lead:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+#entity-card .entity-card__ride-badge {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 6px;
+  color: #04121a;
+  background: var(--gev-tool-on, #36dcff);
+  font-size: 1rem;
+}
+
+#entity-card .entity-card__ride-arrow {
+  margin-inline-start: auto;
+  color: var(--gev-tool-on, #36dcff);
+  font-size: 1rem;
+}
+
+:root[dir='rtl'] #entity-card .entity-card__ride-arrow {
+  transform: scaleX(-1);
+}
+
+/* Recent imagery here: under the row, its label too long to share it. A
+   dated or translated label wraps onto a second line. */
+#entity-card .entity-card__action--imagery {
+  width: 100%;
+  height: auto;
+  min-height: 2.1rem;
+  white-space: normal;
+  text-align: center;
+}
+
 /* The full list of details folds under its heading; the heading opens it. */
 .entity-card__more > summary {
   list-style: none;
@@ -627,6 +882,10 @@
   font-size: 0.7rem;
 }
 
+.view-context__return-live {
+  margin: 0.35rem 0 0.2rem;
+}
+
 /* A scheduled route that does not fit the plane's position: amber, dashed,
    with a note, so it cannot pass for the flight's actual route. */
 .entity-card__route--unverified strong {
@@ -641,17 +900,11 @@
   );
 }
 
-.entity-card__route--unverified
-  .entity-card__route-line
-  .material-symbols-outlined {
-  color: #ffb86b;
-}
-
 .entity-card__route-note {
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  margin: -0.3rem 0 0.55rem;
+  margin: 0.15rem 0 0;
   color: rgba(255, 184, 107, 0.85);
   font-size: 0.6rem;
 }
@@ -684,7 +937,7 @@
 .spot-conditions__block h4,
 .entity-card__section h4,
 .item-charts h4,
-.place-details__head {
+.view-context__suggest-heading {
   margin: 0 0 0.4rem;
   color: rgba(199, 214, 222, 0.55);
   font-family: var(--font-mono);
@@ -754,14 +1007,15 @@
   margin-bottom: 0.4rem;
 }
 
-/* Keep the compact Inspector weather row the same height while its spot changes. */
+/* Reserve a minimum height for the Inspector weather card as its spot changes. */
 .spot-conditions__weather.view-context__weather {
   box-sizing: border-box;
-  block-size: 4rem;
-  grid-template-columns: minmax(4.9rem, 1fr) minmax(0, 2.75fr);
-  gap: 0.35rem;
+  block-size: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
   margin-top: 0.6rem;
-  padding: 0.35rem 0.55rem;
+  padding: 0.6rem 0.65rem;
+  min-block-size: 6.6rem;
 }
 
 .view-context__temperature {
@@ -771,11 +1025,11 @@
 }
 
 .view-context__weather .spot-conditions__weather-icon {
-  font-size: 1.1rem;
+  font-size: 1.5rem;
 }
 
 .view-context__weather .spot-conditions__weather-now strong {
-  font-size: 1rem;
+  font-size: 1.75rem;
   white-space: nowrap;
 }
 
@@ -783,34 +1037,48 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+.view-context__weather-note {
+  color: rgba(199, 214, 222, 0.85);
+  font-size: 0.68rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .view-context__weather .spot-conditions__weather-facts {
   grid-column: auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: center;
-  gap: 0.2rem 0.35rem;
+  gap: 0;
   margin: 0;
   line-height: 1.15;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
 }
 
 .view-context__weather .spot-conditions__weather-facts div {
   gap: 0;
+  padding: 0.3rem 0.4rem;
 }
 
 .view-context__weather .spot-conditions__weather-facts :is(dt, dd) {
-  white-space: normal;
+  white-space: nowrap;
   overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .view-context__weather .spot-conditions__weather-facts dt {
-  font-size: 0.47rem;
-  letter-spacing: normal;
+  font-size: 0.48rem;
+  letter-spacing: 0;
 }
 
 .view-context__weather .spot-conditions__weather-facts dd {
-  overflow: visible;
-  font-size: 0.61rem;
+  font-size: 0.7rem;
 }
 
 .view-context__weather .view-context__weather-source {
@@ -818,6 +1086,16 @@
   font-size: 0.57rem;
   letter-spacing: normal;
   white-space: nowrap;
+}
+
+.view-context__weather .spot-conditions__weather-now {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.view-context__weather .spot-conditions__weather-facts div + div {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .view-context__weather-source {
@@ -842,18 +1120,20 @@
 /* The radius, on the line above the counts it sets. */
 .view-context__radius {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.15rem 0.6rem;
+  gap: 0.25rem;
   margin-top: 0.7rem;
   padding-top: 0.6rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.view-context__radius-label {
+.view-context__radius-head {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
+}
+
+.view-context__radius-label {
+  flex: 1;
   color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -867,7 +1147,9 @@
   width: 1.55rem;
   height: 1.55rem;
   padding: 0;
+  border: 0;
   border-radius: 0.3rem;
+  background: transparent;
   color: inherit;
 }
 
@@ -877,6 +1159,7 @@
 }
 
 .view-context__radius-value {
+  white-space: nowrap;
   color: rgba(240, 247, 250, 0.95);
   font-family: var(--font-mono);
   font-size: 0.66rem;
@@ -885,7 +1168,6 @@
 
 .view-context__radius-steps {
   display: flex;
-  grid-column: 2;
   justify-content: space-between;
   color: rgba(199, 214, 222, 0.45);
   font-family: var(--font-mono);
@@ -912,6 +1194,9 @@
   font-size: 0.52rem;
   overflow-wrap: anywhere;
 }
+.view-context__tile-age-value {
+  white-space: nowrap;
+}
 
 .view-context__tile {
   display: flex;
@@ -936,7 +1221,8 @@
 
 /* A long layer name ("Street Traffic") wraps to a second line rather than
    being cut short. */
-.view-context__tile-name > span:last-child {
+.view-context__tile-name > span:last-child,
+.view-context__tile-name > .view-context__tile-label {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -975,9 +1261,7 @@
   font-size: 0.72rem;
 }
 
-/* A reason in place of a 0 (bikeshare: zoom in), and a field layer's value
-   at the centre of the view: words, so smaller and allowed to wrap. */
-.view-context__tile strong.view-context__tile-status,
+/* A field layer's value at the centre of the view can wrap. */
 .view-context__tile--value strong {
   font-size: 0.72rem;
   overflow-wrap: anywhere;
@@ -995,15 +1279,29 @@
   background: #36dcff;
 }
 
-.view-context__dot--stale,
+/* Data that only stopped updating ('stale') keeps the usual colour: its
+   words say its age. Attention marks what needs a look, such as a failed
+   run or a layer with no frame at the chosen time. */
+.view-context__dot--attention,
 .view-context__dot--fallback,
 .view-context__dot--degraded,
 .view-context__dot--partial {
   background: #ffb547;
 }
 
+/* Replay: playing the past, a hollow green ring as on the dock's dot. */
+.view-context__dot--replay {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #4be3a0;
+}
+
 .view-context__dot--unavailable {
   background: #ff5c6c;
+}
+
+/* Paused: a list held to a span in the past, not the live feed. */
+.view-context__dot--paused {
+  background: rgba(199, 214, 222, 0.45);
 }
 
 .view-context__problem,
@@ -1018,9 +1316,17 @@
   color: #ffcf8a;
 }
 
+/* Data that only stopped updating: what it holds, in the usual colour. */
+.view-context__problem--quiet {
+  color: rgba(199, 214, 222, 0.85);
+}
+
 /* Globe view: each layer once, with what its count is made of. */
 .view-context__blocks {
   display: grid;
+  /* One column the panel's width: a list's chip strip scrolls inside it
+     instead of widening the column. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
 }
 
@@ -1116,6 +1422,7 @@
 }
 
 .layer-card__scope {
+  white-space: pre-line;
   margin: 0.15rem 0 0.3rem;
 }
 
@@ -1274,6 +1581,10 @@
   flex: 1;
 }
 
+.view-context__pointer-date {
+  white-space: nowrap;
+}
+
 .view-context__pointer-go {
   color: #36dcff;
   font-family: var(--font-mono);
@@ -1322,7 +1633,9 @@
 
 /* Keep list rows distinct from actions, filters and paging controls. */
 .nearby-lists .nearby-lists__layer li > button,
-.view-context__block-rows li > button {
+.view-context__block-rows li > button,
+.workflow-runs .workflow-runs__open,
+.workflow-runs .workflow-runs__area {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -1343,6 +1656,10 @@
 
 .nearby-lists .nearby-lists__layer li > button:hover,
 .nearby-lists .nearby-lists__layer li > button:focus-visible,
+.workflow-runs .workflow-runs__open:hover,
+.workflow-runs .workflow-runs__open:focus-visible,
+.workflow-runs .workflow-runs__area:hover,
+.workflow-runs .workflow-runs__area:focus-visible,
 .view-context__block-rows li > button:hover,
 .view-context__block-rows li > button:focus-visible {
   background: rgba(255, 255, 255, 0.06);
@@ -1361,6 +1678,13 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
+}
+
+.nearby-lists__estimate {
+  flex: none;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
 }
 
 .nearby-lists__badge {
@@ -1423,6 +1747,2063 @@
   white-space: nowrap;
 }
 
+/* Context's Areas (AreasPanel.vue): search with New area and Import as
+   icon buttons, Draw's settings while drawing, the count and sort, then one
+   group per source (Drawn, each file) with its fold, colour, count, show or
+   hide and more menu, and rows as a Nearby card's: colour, kind, name, the
+   latest run's line, size and how many runs. Text at Context's sizes. */
+.areas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.2rem 0.4rem 0.4rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.7rem;
+}
+.areas-panel__list {
+  display: contents;
+}
+.areas-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.areas-panel__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Context's own search fields (Areas, Runs, Setup's places): a dark frame
+   as Runs on's, the text as Context's search field, its glyph 17px. */
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) {
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 6px;
+  color: rgba(199, 214, 222, 0.65);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+:is(
+  .areas-panel__search,
+  .workflow-runs__search,
+  .run-setup__place-filter
+):focus-within {
+  border-color: rgba(54, 220, 255, 0.7);
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .material-symbols-outlined {
+  font-size: 17px;
+}
+:is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter)
+  .ui-search-field__input {
+  flex: 1;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.74rem;
+  outline: 0;
+}
+/* Areas' own buttons are the kit's ghost (no style of its own): plain
+   glyphs and rows that light on hover, as a Nearby list's rows do. */
+.areas-group__fold,
+.areas-group__action,
+.areas-row,
+.area-page__run {
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.areas-group__fold:hover,
+.areas-group__fold:focus-visible,
+.areas-group__action:hover,
+.areas-group__action:focus-visible,
+.areas-row:hover,
+.areas-row:focus-visible,
+.area-page__run:hover,
+.area-page__run:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+/* One glyph size in every 30px button, as Setup's shapes. */
+:is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .area-page__icon-button,
+    .areas-group__action,
+    .areas-group__fold
+  )
+  .material-symbols-outlined {
+  font-size: 1.05rem;
+}
+.areas-panel__icon-button,
+.workflow-runs__icon-button,
+.area-page__icon-button,
+.areas-group__action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  justify-content: center;
+  color: var(--gev-tool-text);
+}
+.areas-panel__empty,
+.areas-group__none {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+}
+/* How many, the sort and Select, as a section label: 9px mono capitals;
+   while selecting, the count, Select all, Delete and Done. */
+.areas-panel__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.areas-panel__summary > [data-areas-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Selecting: the count on its line, then Select all, Delete and Cancel
+   sharing the width; Delete's question the same way. */
+.areas-panel__selecting {
+  flex-wrap: wrap;
+}
+.areas-panel__summary > .areas-panel__selected,
+.areas-panel__confirm > .areas-group__ask {
+  flex: 1 1 100%;
+}
+:is(.areas-panel__selecting, .areas-panel__confirm)
+  > .ui-button--action:not(.areas-panel__icon-button) {
+  flex: 1 1 0;
+  justify-content: center;
+}
+.areas-panel__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.areas-rows__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.areas-tick .ui-checkbox__input {
+  accent-color: #36dcff;
+}
+.areas-panel__sort {
+  flex: none;
+  max-width: 9rem;
+  min-height: 24px;
+  padding: 2px 4px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+.areas-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.areas-group__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.areas-group__fold {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  justify-content: flex-start;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.areas-group__fold > .ui-icon:first-child {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
+  transform: rotate(90deg);
+}
+.areas-group__swatch,
+.areas-row__swatch {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.areas-group__mark,
+.areas-row__kind {
+  flex: none;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.9rem;
+}
+.areas-group__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A file simplified to fit the import's limits: a line of its own under
+   the file's name, which keeps the head's width, in the amber of the card
+   that offered it (GeoImport.vue). */
+.areas-group__fold:has(.areas-group__note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.areas-group__fold:has(.areas-group__note) .areas-group__title {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: start;
+}
+.areas-group__note {
+  order: 1;
+  flex-basis: 100%;
+  padding-inline-start: calc(1.05rem + 0.9rem + 12px);
+  color: rgba(255, 207, 138, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+.areas-group__count {
+  margin-left: auto;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 400;
+}
+/* A line under a file's head, as "Converted from British National Grid",
+   starting under its title: past the head's arrow and mark (1.05rem glyphs,
+   each followed by the fold's 6px gap). */
+.areas-group__converted {
+  margin: 0;
+  padding-left: calc(2 * 1.05rem + 12px);
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+}
+.areas-group--hidden .areas-group__rows {
+  opacity: 0.5;
+}
+.areas-group__menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 1.4rem;
+}
+.areas-group__ask {
+  color: var(--text-primary);
+  font-size: 0.68rem;
+}
+.areas-group__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.areas-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 0.68rem;
+  text-align: start;
+}
+.areas-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.areas-row__latest {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.areas-row__runs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: #36dcff;
+}
+.areas-row__thumbnail {
+  flex: none;
+  width: 54px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.areas-row__warning {
+  flex: none;
+  font-size: 16px;
+  color: var(--warning, #ffb547);
+}
+.areas-row--hidden .areas-row {
+  opacity: 0.5;
+}
+/* A row's ⋮ (move to a group) shows on hover or focus, and its moves wrap
+   under the row. */
+.areas-rows__item {
+  flex-wrap: wrap;
+}
+.view-context__block-rows .areas-rows__item > .areas-row {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.view-context__block-rows .areas-rows__item > .areas-group__action {
+  flex: none;
+  width: 1.9rem;
+  padding: 0;
+}
+.areas-row__more {
+  opacity: 0;
+}
+.areas-rows__item:hover .areas-row__more,
+.areas-row__more:focus-visible,
+.areas-row__more[aria-expanded='true'] {
+  opacity: 1;
+}
+.areas-row__menu {
+  flex: 1 1 100%;
+  padding-bottom: 4px;
+}
+/* A new group's name, typed where its title goes. */
+.areas-group__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 1.9rem;
+  padding: 0 6px;
+  color: var(--text-primary, #e8eaed);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  outline: 0;
+}
+.areas-group__name:focus-visible {
+  border-color: #36dcff;
+}
+/* A finger needs the ⋮ 44px wide; these beat the list's narrow width above. */
+@media (pointer: coarse) {
+  .areas-row__more {
+    opacity: 1;
+  }
+  .view-context__block-rows .areas-rows__item > .areas-group__action {
+    width: 44px;
+    min-inline-size: 44px;
+  }
+}
+body.mobile-shell .areas-row__more {
+  opacity: 1;
+}
+body.mobile-shell
+  .view-context__block-rows
+  .areas-rows__item
+  > .areas-group__action {
+  width: 44px;
+  min-inline-size: 44px;
+}
+@media (pointer: coarse) {
+  .areas-panel__icon-button,
+  .workflow-runs__icon-button,
+  .area-page__icon-button,
+  .areas-group__action {
+    width: 44px;
+    height: 44px;
+  }
+  .areas-group__fold,
+  .areas-row {
+    min-height: 44px;
+  }
+  .areas-tick {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+body.mobile-shell
+  :is(
+    .areas-panel__icon-button,
+    .workflow-runs__icon-button,
+    .area-page__icon-button,
+    .areas-group__action
+  ) {
+  width: 44px;
+  height: 44px;
+}
+body.mobile-shell :is(.areas-group__fold, .areas-row) {
+  min-height: 44px;
+}
+body.mobile-shell .areas-tick {
+  width: 44px;
+  min-height: 44px;
+}
+
+/* An area's page (AreaPage.vue): Back, the title as a card's, what it is,
+   Zoom and Copy GeoJSON, its workflows, and the runs made on it. */
+.area-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+/* A drawn shape's name row: colour, name, then Rename, Hide and Remove. */
+.area-page__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.area-page__title-row > .area-page__title,
+.area-page__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.area-page__rename {
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.area-page__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+  line-height: 1.2;
+}
+.area-page__subtitle,
+.area-page__note {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+/* Its colour before what it is, as the list's rows show it. */
+.area-page__color {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+}
+/* Run a workflow here leads, full width, with Inspect's lead look; its menu
+   opens under it; Zoom, Hide and Copy share the row under that, as
+   Inspect's Fly to row does. Every button on the page is 30px tall, as the
+   name row's icons. */
+.area-page__lead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+.area-page__run-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.area-page .entity-card__action.area-page__run-menu {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+}
+.area-page .entity-card__action-row .entity-card__action,
+.area-page .drawn-shape-controls .drawn-shape-controls__action {
+  height: 30px;
+}
+/* The caret turns over while the menu shows. */
+.area-page__run-menu[aria-expanded='true'] .area-page__caret {
+  transform: rotate(180deg);
+}
+.area-page__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.area-page .area-page__menu-item {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding-inline: 10px;
+}
+/* An imported area's own fields. The lines chosen for its file sit under
+   its name, each field's name in the section label's face, its own case,
+   before the value; Choose lines for this file follows them, its ticks
+   floating under it. Field names keep the file's case everywhere. */
+.area-page__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.area-page__line {
+  color: var(--text-primary);
+}
+.area-page .area-page__field-name {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.area-page__lines-choose,
+.area-lines-picker {
+  position: relative;
+}
+.area-page__lines-choose {
+  margin-top: 4px;
+}
+.area-page__lines-choose .area-inside__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.area-lines-picker__list.run-setup__picks-list {
+  right: auto;
+  left: 0;
+  max-width: 100%;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+/* A long field name is cut short; its tick's tip has it whole. */
+.area-lines-picker__list .run-setup__pick > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.area-lines-picker__head.drawn-shape-workflows__head {
+  padding: 2px 8px;
+}
+/* Clear and Done stay in view while the ticks scroll. */
+.area-lines-picker__list .run-setup__picks-foot {
+  position: sticky;
+  bottom: -6px;
+  padding-bottom: 6px;
+  background: #151a1f;
+}
+/* Details from the file: a head like What's inside now's, folded, with a
+   chevron at its end that turns down while open; then field | value rows
+   as a card's fact rows, values from the column's start. */
+.area-page__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 0.75rem 4px;
+}
+.area-page__fields-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.area-page__fields-toggle:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.area-page__fields-toggle > .drawn-shape-workflows__head {
+  margin: 0;
+}
+.area-page__fields-toggle > .area-page__fields-chevron {
+  letter-spacing: 0;
+  transition: transform 0.15s ease;
+}
+.area-page__fields-toggle[aria-expanded='true'] .area-page__fields-chevron {
+  transform: rotate(90deg);
+}
+.area-page__field-rows.mission-card__rows {
+  margin: 0;
+}
+/* Compact, on the page's own scale: names in the section label's face,
+   values at the size of the line under the title. */
+.area-page__field-rows .mission-card__row {
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.7rem;
+}
+.area-page__field-rows .mission-card__row dt {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__field-rows .mission-card__row dd {
+  color: var(--text-primary);
+  text-align: start;
+}
+/* What's inside now: a head with how many layers are on, then a row per
+   layer: its name, a bar against the largest count, and the count. */
+.area-inside {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 0.3rem;
+}
+.area-inside__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.area-inside__head > .drawn-shape-workflows__head {
+  margin: 0;
+}
+.area-inside__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-inside__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.74rem;
+}
+.area-inside__name {
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__bar {
+  height: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+}
+.area-inside__fill {
+  display: block;
+  height: 100%;
+  min-width: 4px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.area-inside__count {
+  min-width: 2ch;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.area-inside__item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.area-inside__toggle,
+.area-inside__bucket,
+.area-inside__thing,
+.area-inside__action,
+.area-inside__more {
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.area-inside__toggle,
+.area-inside__bucket {
+  font-size: 0.74rem;
+}
+.area-inside__toggle:focus-visible,
+.area-inside__bucket:focus-visible,
+.area-inside__thing:focus-visible,
+.area-inside__action:focus-visible,
+.area-inside__more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.area-inside__toggle,
+.area-inside__waiting {
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 6px;
+}
+.area-inside__chevron {
+  color: var(--accent);
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+.area-inside__toggle[aria-expanded='true'] .area-inside__chevron {
+  transform: rotate(90deg);
+}
+.area-inside__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block: 2px 4px;
+  margin-inline-start: 7px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
+}
+.area-inside__buckets,
+.area-inside__items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-inside__buckets {
+  gap: 2px;
+}
+.area-inside__bucket {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.area-inside__bucket:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.area-inside__bucket.is-picked {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.area-inside__list-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+.area-inside__list-head {
+  margin: 0;
+}
+.area-inside__thing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 0.72rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.area-inside__thing:hover .area-inside__thing-title {
+  color: var(--accent);
+}
+.area-inside__thing-title {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__thing-detail {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-inside__thing-value {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.area-inside__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+}
+.area-inside__trend {
+  margin-inline-start: 6px;
+}
+.area-inside__action,
+.area-inside__more {
+  width: auto;
+  align-self: flex-start;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.area-inside__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.area-inside__action > .ui-icon {
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
+.area-page__run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.area-page__run {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+}
+/* A run in Runs here is a framed card: its workflow's icon, its name over
+   its result, Live while it holds the map, and an arrow to open it. */
+.area-page .area-page__run-card {
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: rgba(54, 220, 255, 0.04);
+  border: 1px solid rgba(54, 220, 255, 0.28);
+  border-radius: 8px;
+}
+.area-page .area-page__run-card:hover,
+.area-page .area-page__run-card:focus-visible {
+  background: rgba(54, 220, 255, 0.09);
+  border-color: rgba(54, 220, 255, 0.5);
+}
+.area-page__run-icon {
+  flex: none;
+  color: #36dcff;
+  font-size: 1.15rem;
+}
+.area-page__run-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.area-page__run-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-result {
+  overflow: hidden;
+  color: rgba(225, 236, 242, 0.62);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.area-page__run-card .workflow-runs__live {
+  flex: none;
+  margin-inline-end: 0;
+  align-self: flex-start;
+}
+.area-page__run-arrow {
+  flex: none;
+  color: rgba(225, 236, 242, 0.55);
+  font-size: 1rem;
+}
+
+/* Context's Runs (RunDetail.vue): one run's title, place and state, its
+   actions, then its notes and what it found, each with Fly to and Open.
+   Text at Context's sizes: the title as a card's (entity-card__title), the
+   lines under it as its subtitle, buttons as a card's Fly to and Pin. */
+.run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.2rem 0.4rem 0.4rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.7rem;
+}
+
+.run-detail__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+  line-height: 1.2;
+}
+
+.run-detail__meta,
+.run-detail__steps li {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+
+/* Clear all, Setup's and Areas' buttons as a
+   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
+   row's own Fly to, Path, Image and Open keep the kit's compact size. */
+:is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
+  .ui-button--action:not(.ui-button--compact) {
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  color: var(--gev-tool-text);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+  letter-spacing: var(--gev-tool-tracking);
+  text-transform: uppercase;
+  background: var(--gev-tool-fill);
+  border-color: var(--gev-tool-border);
+  border-radius: var(--gev-tool-radius);
+}
+.run-detail .run-detail__rename-button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.run-detail__status {
+  margin: 0;
+  color: #36dcff;
+}
+
+/* Heard, not seen: a finished run with no summary still says "Done". */
+.run-detail__status--spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* A live run's tag while it holds the map. */
+.run-detail__live,
+.workflow-runs__live {
+  margin-inline-end: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.run-detail__status[data-status='failed'],
+.run-detail__steps li[data-status='failed'] {
+  color: #ffb86b;
+}
+
+.run-detail__item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* "‹ All runs" and, at the right end, when the run ran (a fresh live run's
+   LIVE tag before it), on one line, as Inspect's label line over its title. */
+.run-detail__label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.run-detail__ran {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.run-detail__label-line .run-detail__live {
+  margin-inline-end: 0;
+}
+
+/* "All runs" and "All areas": back to the list, in words, as Context's
+   section labels, after the kit's chevron. */
+:is(.run-detail__back, .area-page__back) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+:is(.run-detail__back, .area-page__back) .material-symbols-outlined {
+  font-size: 12px;
+}
+:is(.run-detail__back, .area-page__back):hover,
+:is(.run-detail__back, .area-page__back):focus-visible {
+  color: var(--accent);
+}
+
+/* The run's name with Rename's pencil beside it, then the actions on a line
+   of their own under it. Renaming, a field takes the name's place. */
+.run-detail__head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 0.5rem;
+}
+.run-detail__name {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.run-detail__rename input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+}
+
+/* Where, how big and the head settings, under the name (runHead.js). */
+.run-detail__place {
+  flex: 1 0 100%;
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
+
+/* Run again, Edit, Hide and Remove (Cancel while it runs) share the width
+   under the name, each a cyan icon over its word in 9px mono capitals; a
+   long word breaks onto a second line. */
+.run-detail__actions {
+  display: flex;
+  flex: 1 0 100%;
+  justify-content: space-between;
+  gap: 0;
+  max-width: 100%;
+}
+.run-detail__action {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 2.4rem;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.run-detail__caption {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  max-width: 4.6rem;
+  text-align: center;
+  text-transform: uppercase;
+}
+.run-detail__action:hover:not(:disabled),
+.run-detail__action:focus-visible {
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.06);
+}
+.run-detail__action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* A run kept from an earlier visit says what Run again would find. */
+.run-detail__kept {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+}
+/* Its drawn area changed since it ran: a faint amber band across the card
+   that runs it again on the area as it is now. */
+.run-detail__modified {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: stretch;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(255, 181, 71, 0.08);
+  color: #ffb547;
+  font-size: 0.66rem;
+  text-align: start;
+  cursor: pointer;
+}
+.run-detail__modified:hover:not(:disabled),
+.run-detail__modified:focus-visible {
+  text-decoration: underline;
+}
+.run-detail__modified:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.run-detail__name .run-detail__title {
+  min-width: 0;
+}
+/* Sized as the name, so leaving the field never moves the actions under the
+   pointer mid-click. */
+.run-detail__rename {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+/* A passes run's next pass, above the list. */
+.run-detail__next {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  border-radius: 8px;
+  background: rgba(0, 212, 255, 0.08);
+}
+.run-detail__next .run-detail__section {
+  margin: 0;
+  color: #7ce3f2;
+}
+.run-detail__next-head {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* The list: each row's name over one line about it; above them a count row
+   with Remove, in the Areas tab's look (its count row, select row and
+   question: 9px mono capitals, kit action buttons sharing the width). In
+   Remove mode a tick box stands where the status tick was. */
+.workflow-runs__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.workflow-runs__open {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__tick {
+  flex: none;
+  justify-content: center;
+  width: 1.4rem;
+  min-height: 1.4rem;
+}
+.workflow-runs__tick .ui-checkbox__input {
+  accent-color: #36dcff;
+}
+body.mobile-shell .workflow-runs__tick {
+  width: 44px;
+  min-height: 44px;
+}
+/* A run whose drawn area changed: its line stays for the row's height, and
+   a button with the same words sits over it, in the line's place. */
+.workflow-runs__row--modified {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.workflow-runs__row--modified .workflow-runs__open {
+  grid-area: 1 / 1 / 3 / 2;
+}
+.workflow-runs__row--modified .workflow-runs__line {
+  visibility: hidden;
+}
+.workflow-runs__row--modified .run-place-link {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.workflow-runs__again {
+  z-index: 1;
+  grid-area: 2 / 1 / 3 / 2;
+  justify-self: start;
+  align-self: end;
+  /* Under the run's name: the row's edge, padding, status icon and gap. */
+  margin-block-end: 0.3rem;
+  margin-inline-start: calc(2px + 0.4rem + 16px + 0.45rem);
+  padding: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.workflow-runs__again:hover,
+.workflow-runs__again:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.workflow-runs__again:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}
+/* A run made on an area names it at the row's end, as a link in its
+   colour; the search's matching areas list above the runs. */
+.workflow-runs__search {
+  margin-top: 0.4rem;
+}
+.workflow-runs__areas {
+  margin-top: 0.45rem;
+}
+.workflow-runs__areas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-runs__area-icon {
+  flex: none;
+  color: var(--area-color, #36dcff);
+}
+.run-place-link {
+  flex: none;
+  align-self: flex-end;
+  max-width: 9rem;
+  padding-block: 0.3rem;
+  padding-inline: 0.2rem 0.75rem;
+  overflow: hidden;
+  color: var(--area-color, #36dcff);
+  font: inherit;
+  font-size: 0.62rem;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-overflow: ellipsis;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.run-place-link:hover,
+.run-place-link:focus-visible {
+  text-decoration-thickness: 2px;
+}
+.run-setup__place-filter {
+  margin-bottom: 0.35rem;
+}
+@media (pointer: coarse) {
+  .run-place-link,
+  .workflow-runs .workflow-runs__area {
+    min-height: 44px;
+  }
+}
+body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
+  min-height: 44px;
+}
+.workflow-runs__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: start;
+}
+.workflow-runs__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.workflow-runs__line[data-modified] {
+  color: #ffb547;
+}
+.workflow-runs__line[data-status='failed'] {
+  color: #ffb86b;
+}
+.workflow-runs__tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0.6rem 0 0.2rem;
+}
+.workflow-runs__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(225, 236, 242, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.workflow-runs__note {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+/* The host's action reads as a link inside its sentence. */
+.workflow-runs__note-action {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #36dcff;
+  font: inherit;
+  letter-spacing: inherit;
+  text-decoration: underline;
+  text-transform: inherit;
+  cursor: pointer;
+}
+/* Kept from the last visit and still hidden: dimmed until opened or shown. */
+.workflow-runs__row--kept {
+  opacity: 0.6;
+}
+.workflow-runs__summary > [data-runs-summary] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-runs__selecting,
+.workflow-runs__confirm {
+  flex-wrap: wrap;
+}
+.workflow-runs__selected,
+.workflow-runs__ask {
+  flex: 1 1 100%;
+}
+.workflow-runs__confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.workflow-runs__ask {
+  color: var(--text-primary);
+  font-size: 0.68rem;
+}
+:is(.workflow-runs__selecting, .workflow-runs__confirm)
+  > .ui-button--action:not(.workflow-runs__icon-button) {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.run-detail__item-actions .ui-button--action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.run-detail__notes,
+.run-detail__evidence,
+.run-detail__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-detail__notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.62rem;
+}
+
+.run-detail__notes .ui-icon {
+  flex: none;
+  margin-top: 0.05rem;
+}
+
+.run-detail__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.run-detail__label {
+  overflow-wrap: anywhere;
+}
+
+/* An item's name, then at the line's end its constellation: on the first
+   item a toggle that opens to every satellite, on the others its name. */
+.run-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.run-detail__head .run-detail__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.run-detail__cluster-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.4rem 0.05rem 0.15rem;
+  color: rgba(199, 214, 222, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.run-detail__cluster-toggle:hover,
+.run-detail__cluster-toggle:focus-visible,
+.run-detail__cluster-toggle[aria-expanded='true'] {
+  color: #fff;
+  border-color: rgba(54, 220, 255, 0.45);
+}
+
+.run-detail__cluster-name {
+  font-weight: 600;
+}
+
+.run-detail__cluster-tag {
+  flex: none;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+}
+
+/* A section of a run's list (a passes list's coming up and recent). */
+.run-detail__when {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.run-detail__countdown {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.run-detail__countdown--now {
+  color: var(--accent, #36dcff);
+}
+
+.run-detail__section {
+  margin: 0.4rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(199, 214, 222, 0.7);
+}
+
+/* A passes run laid out as a list (RunPassList.vue): a label and a Context
+   block for the card, then for the window. Sizes are Context's own: the
+   label a card's section head, the countdown a card's figures, the facts a
+   card's rows, the buttons a card's Fly to and Pin. */
+.run-passes {
+  display: contents;
+}
+
+.run-passes__label {
+  margin: 0.3rem 0 0;
+}
+
+.run-passes__box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.run-passes__figure {
+  margin: 0;
+  color: rgba(236, 244, 248, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes__figure--now {
+  color: #4be3a0;
+}
+
+.run-passes__facts {
+  margin: 0;
+}
+
+.run-passes__facts .mission-card__row {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  padding: 0.3rem 0;
+}
+
+.run-passes__facts .mission-card__row:first-child {
+  border-top: 0;
+}
+
+.run-passes__facts dt {
+  font-size: 0.68rem;
+}
+
+.run-passes__facts dd {
+  color: rgba(236, 244, 248, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+/* Visible keeps to one line ("From 12:58 AM · NE, low"): its label takes
+   no more room than "Visible" and a longer translation wraps under it. */
+.run-passes__facts .mission-card__row[data-fact='visible'] {
+  grid-template-columns: fit-content(3rem) minmax(0, 1fr);
+}
+
+.run-passes__facts .mission-card__row[data-fact='visible'] dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-passes__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.run-passes__actions .entity-card__action {
+  flex: 1;
+}
+
+.run-passes__actions .entity-card__action[aria-pressed='true'] {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+.run-passes__over {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.68rem;
+}
+
+/* The window's bar: a tick per pass (green while it is up), the stretch
+   already gone dimmed. */
+.run-passes__bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+.run-passes__tick,
+.run-passes__past {
+  position: absolute;
+  inset-block: 0;
+}
+
+.run-passes__tick {
+  min-width: 3px;
+  background: #7ce3f2;
+}
+
+.run-passes__tick--now {
+  background: #4be3a0;
+}
+
+.run-passes__past {
+  inset-inline-start: 0;
+  z-index: 1;
+  background: rgba(5, 8, 12, 0.55);
+}
+
+.run-passes__scale {
+  position: relative;
+  height: 0.8rem;
+  margin: 0.15rem 0 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.run-passes__scale span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.run-passes__scale span:nth-child(1) {
+  inset-inline-start: 0;
+}
+
+/* Centred in either direction: a physical left, as the translate is. */
+.run-passes__scale span:nth-child(2) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.run-passes__scale span:nth-child(3) {
+  inset-inline-end: 0;
+}
+
+/* "now" on the now line, which runs from the inline start: physical, so
+   mirrored in a right-to-left page. */
+.run-passes__scale span.run-passes__scale-now {
+  left: var(--at);
+}
+
+[dir='rtl'] .run-passes__scale span.run-passes__scale-now {
+  left: calc(100% - var(--at));
+}
+
+/* Every row on one grid (subgrid all the way down), so the time, peak and
+   countdown columns line up across days. A row's hover and the card's row
+   fill the box edge to edge (`::before`) while its text keeps the box's
+   edges. */
+.run-passes__days {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto auto;
+  column-gap: 0.45rem;
+  margin: 0.2rem 0 0;
+}
+
+.run-passes__day,
+.run-passes__rows,
+.run-passes__rows > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-passes__day-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0.1rem;
+}
+
+.run-passes .run-passes__days .nearby-lists__layer li > button.run-passes__row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-inline: 0;
+  font-size: 0.68rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.run-passes__row::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -0.6rem;
+  z-index: -1;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+}
+
+.run-passes__row:hover::before,
+.run-passes__row:focus-visible::before {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.run-passes .nearby-lists__row--nearest .run-passes__row::before {
+  background: rgba(54, 220, 255, 0.07);
+  border-inline-start-color: #36dcff;
+}
+
+.run-passes .run-passes__time {
+  display: block;
+  overflow: hidden;
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Several satellites: each row names its satellite on a line of its own, from
+   the time's column to the row's end, so the columns keep their places. */
+.run-passes .run-passes__satellite {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  margin-top: -0.1rem;
+  color: rgba(199, 214, 222, 0.55);
+  white-space: nowrap;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row .nearby-lists__meta,
+.run-passes__row .nearby-lists__estimate {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-passes .run-passes__left--now {
+  color: #4be3a0;
+}
+
+.run-passes .run-passes__left--past {
+  color: rgba(199, 214, 222, 0.45);
+}
+
+/* The current time on a bar that also looks back (Imaging passes); the
+   stretch before it is dimmed, recent ticks with it. */
+.run-passes__now {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: rgba(236, 244, 248, 0.85);
+}
+
+/* A row per satellite (Imaging passes): coming up and recent, each under
+   its head and by day, the satellite's name first and its time, distance
+   and passes under it, on the same grid as a row per pass. */
+.run-passes__section {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes__section + .run-passes__section {
+  margin-top: 0.45rem;
+}
+
+.run-passes__section-label {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+  color: rgba(236, 244, 248, 0.8);
+}
+
+/* The section's line: its label, and Group by at its end. */
+.run-passes__section-head {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.run-passes__section-head .run-passes__section-label {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__group-by {
+  position: relative;
+  flex: none;
+}
+
+/* Group by: a small pill in the accent, in the section line's own type. */
+.run-passes .run-passes__group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px 6px 2px 9px;
+  color: var(--gev-tool-on, #4cc9f0);
+  /* The section line's own type (.nearby-lists__head). */
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+  background: none;
+  border: 1px solid
+    color-mix(in srgb, var(--gev-tool-on, #4cc9f0) 55%, transparent);
+  border-radius: 999px;
+}
+
+.run-passes .run-passes__group-pill .ui-icon {
+  margin: -2px 0;
+  font-size: 1rem;
+}
+
+.run-passes__group-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  background: #151a1f;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.run-passes .run-passes__group-option {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 0;
+  padding: 7px 9px;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0;
+  text-align: start;
+  text-transform: none;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+}
+
+.run-passes .run-passes__group-option:hover,
+.run-passes .run-passes__group-option:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.run-passes .run-passes__group-option[aria-checked='true'] {
+  color: var(--gev-tool-on, #4cc9f0);
+  background: rgba(76, 201, 240, 0.12);
+}
+
+.run-passes .run-passes__group-option .ui-icon {
+  font-size: 0.875rem;
+}
+
+/* A group's line: its name, then how many and when its next pass comes,
+   the time in the accent; a click opens or folds its rows, which keep the
+   list's grid, not indented. */
+.run-passes .run-passes__group {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 0;
+  padding: 9px 0;
+  color: #e6edf3;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: none;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+}
+
+.run-passes__group-name {
+  min-width: 0;
+  margin-inline-end: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__group-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: #8b98a5;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.run-passes__group-meta .ui-icon {
+  font-size: 1rem;
+  color: #8b98a5;
+}
+
+.run-passes__group-when {
+  color: var(--gev-tool-on, #4cc9f0);
+}
+
+.run-passes__group-rows {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.run-passes .run-passes__name {
+  display: block;
+  grid-column: 2 / 4;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-passes__row--satellite .run-passes__left {
+  grid-column: 4;
+}
+
+.run-passes__image {
+  margin-inline-start: 0.3rem;
+  color: #7ce3f2;
+  vertical-align: -1px;
+}
+
+.run-passes__more {
+  grid-column: 1 / -1;
+  justify-content: center;
+  margin-top: 0.35rem;
+}
+
+/* A note that changes the answer (old orbit data, nothing found) stays on
+   top, in amber; the notes that only explain it fold into the Steps row. */
+.run-detail__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-detail__warnings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: #ffb86b;
+  font-size: 0.7rem;
+}
+.run-detail__warnings .ui-icon {
+  flex: none;
+  margin-top: 0.05rem;
+}
+
+/* Steps: when it ran, its settings, its notes and its steps, folded into
+   one plain row at the run's foot that scrolls with it: small capitals,
+   a chevron at the right end that turns down when open. */
+.run-detail__steps-row {
+  margin-top: auto;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.run-detail__steps-row > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  list-style: none;
+  cursor: pointer;
+}
+.run-detail__steps-row > summary::-webkit-details-marker {
+  display: none;
+}
+.run-detail__steps-open {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  color: rgba(199, 214, 222, 0.85);
+  transition: transform 120ms ease;
+}
+.run-detail__steps-row > summary:hover .run-detail__steps-open,
+.run-detail__steps-row > summary:focus-visible .run-detail__steps-open {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.run-detail__steps-row[open] .run-detail__steps-open {
+  transform: rotate(90deg);
+}
+.run-detail__steps-row[open] > summary {
+  margin-bottom: 0.4rem;
+}
+.run-detail__about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.run-detail__about-line {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+.run-detail__about-label {
+  color: rgba(225, 236, 242, 0.92);
+  font-weight: 600;
+}
+
 /* A list card in Context (kit/ContextListCard.vue): a layer's block, its
    head a heading in the block head's look, then its rows, a pager under
    them. */
@@ -1435,6 +3816,51 @@
 .context-list-card .context-list-card__head {
   margin: 0;
   font-weight: inherit;
+}
+/* A plain card (News): no block around it, its head a section label with
+   the count at its end. */
+.context-list-card.context-list-card--plain {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.context-list-card--plain .context-list-card__head {
+  color: rgba(232, 234, 237, 0.5);
+  font: 400 9px var(--font-mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+
+/* A plain head wraps: a long area name keeps its time span in view. */
+.context-list-card--plain .context-list-card__head .view-context__block-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.context-list-card--plain .context-list-card__head strong {
+  color: rgba(232, 234, 237, 0.72);
+  font: inherit;
+}
+
+/* An open run is a page, as Inspect's: no list card around it. */
+.workflow-runs.context-list-card--detail {
+  padding-inline: 0;
+  background: none;
+  border: 0;
+}
+
+/* A card that is its tab's whole content: the tab names it, so its head is
+   for screen readers only. */
+.context-list-card .context-list-card__head--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .context-list-card__head .context-list-card__close {
@@ -1652,13 +4078,11 @@
 
 .cctv-tools__row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: 0.5rem;
+  margin-top: 0.6rem;
 }
 
 .cctv-tools__row .gev-tool-button {
-  flex: 1 1 auto;
+  flex: 1 1 0;
 }
 
 .cctv-tools__status {
@@ -1671,11 +4095,14 @@
   border-radius: 999px;
 }
 
-/* Calibration: a label beside each value, two columns. */
 .cctv-cal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.3rem 0.75rem;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip {
+  margin-bottom: 0.4rem;
 }
 
 .cctv-cal-grid__row {
@@ -1684,6 +4111,16 @@
   justify-content: space-between;
   gap: 0.4rem;
   min-width: 0;
+  padding: 0.35rem 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cctv-cal-grid__row:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.cctv-cal-grid__row:nth-child(even) {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .cctv-cal-grid__label {
@@ -1728,6 +4165,14 @@
 @media (max-width: 420px) {
   .cctv-cal-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cctv-cal-grid__row:nth-child(2) {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .cctv-cal-grid__row:nth-child(even) {
+    border-inline-start: 0;
   }
 }
 
@@ -2011,7 +4456,8 @@
 /* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
 /* The lead action reads as on: cyan outline and text, a faint tint, no
    solid fill. */
-#entity-card .entity-card__action--primary {
+#entity-card .entity-card__action--primary,
+.area-page .entity-card__action--primary {
   width: 100%;
   height: 2.3rem;
   color: var(--gev-tool-on);
@@ -2021,13 +4467,43 @@
   box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
 }
 
+/* Cued from the tracked box over the map: one accent pulse round the
+   controls. */
+#entity-card .entity-card__actions--cued {
+  border-radius: 9px;
+  animation: entity-card-controls-cue 1.4s ease-out 1;
+}
+
+@keyframes entity-card-controls-cue {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0.85),
+      0 0 18px rgba(54, 220, 255, 0.45);
+  }
+
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0),
+      0 0 18px rgba(54, 220, 255, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #entity-card .entity-card__actions--cued {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(54, 220, 255, 0.85);
+  }
+}
+
 /* In the button row, the lead (Fly to, Follow) is as tall as the others. */
 #entity-card .entity-card__action-row .entity-card__action--primary {
   width: auto;
   height: 2.1rem;
 }
 
-#entity-card .entity-card__action--primary:hover {
+#entity-card .entity-card__action--primary:hover,
+.area-page .entity-card__action--primary:hover {
   color: #7be8ff;
   background: rgba(0, 212, 255, 0.2);
   border-color: #7be8ff;
@@ -2582,6 +5058,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A photo view without a photo: its lookup still running, or none found. */
+.entity-hero .entity-hero__photo-state {
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  color: rgba(232, 251, 255, 0.85);
+  font-size: 0.62rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .entity-hero__photo:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
@@ -2598,107 +5085,88 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
+/* Play/Pause on its own, in the hero's opposite bottom corner. */
+.entity-hero .entity-hero__play {
+  inset-inline-start: auto;
+  inset-inline-end: 6px;
+}
 .satellite-ground {
+  --track-gold: #ffb020;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  background: #05080b;
+  background: rgba(8, 15, 22, 0.94);
+  color: #b4c4cf;
+  font: 0.58rem/1.25 var(--font-mono);
 }
-
+.satellite-ground__label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  align-items: baseline;
+  padding: 4px 8px 2px;
+  overflow-wrap: anywhere;
+}
+.satellite-ground__label strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-weight: 500;
+}
 .satellite-ground__map {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  transform-origin: 0 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  direction: ltr;
 }
-
-/* The tiles' scale, round the spot, so the swath takes the share of the
-   width it is framed for. */
-.satellite-ground__scale {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-}
-
-.satellite-ground__tile {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 257px;
-  height: 257px;
-  max-width: none;
-  user-select: none;
-}
-
-/* The projected swath shares the tile scale and stays clipped to the card. */
-.satellite-ground__swath {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.satellite-ground__swath-fill {
-  fill: rgba(54, 220, 255, 0.04);
-}
-
-.satellite-ground__swath-edge {
-  fill: none;
-  stroke: rgba(54, 220, 255, 0.3);
-  stroke-width: 1px;
+.satellite-ground__map path {
   vector-effect: non-scaling-stroke;
 }
-
+.satellite-ground__land {
+  fill: #293944;
+  stroke: #536875;
+  stroke-width: 0.7;
+  paint-order: stroke fill;
+}
+.satellite-ground__grid {
+  fill: none;
+  stroke: rgb(151 174 188 / 18%);
+  stroke-width: 0.55;
+}
+.satellite-ground__track,
+.satellite-ground__swath {
+  fill: none;
+  stroke: var(--track-gold);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.satellite-ground__past {
+  stroke-opacity: 0.55;
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.satellite-ground__future,
+.satellite-ground__arrows {
+  stroke-width: 1.25;
+}
+.satellite-ground__swath {
+  stroke-opacity: 0.65;
+  stroke-width: 0.8;
+}
+.satellite-ground__halo {
+  fill: var(--track-gold);
+  opacity: 0.23;
+}
 .satellite-ground__point {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  border: 1px solid #fff;
-  border-radius: 50%;
-  background: #36dcff;
-  box-shadow: 0 0 0 1px #10171d;
-  pointer-events: none;
+  fill: #fff2c7;
+  stroke: var(--track-gold);
+  stroke-width: 0.9;
 }
-
 .satellite-ground__credit {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 2;
-}
-
-.satellite-ground__credit > summary {
-  display: list-item;
-  overflow-x: auto;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.satellite-ground__label {
-  position: absolute;
-  top: 8px;
-  inset-inline-start: 10px;
-  display: grid;
-  gap: 1px;
-  color: rgba(54, 220, 255, 0.75);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.1rem;
-  text-transform: uppercase;
-}
-
-.satellite-ground__label strong {
-  color: #e8fbff;
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.04rem;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  padding: 1px 8px 3px;
+  color: #9caeb9;
+  text-align: end;
+  font-size: 0.54rem;
 }
 
 /* A card map's foot: its caption, if any, over its credit. The credit
@@ -3228,8 +5696,13 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 2.1rem;
-  height: 2.1rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  /* The glyph fills the small square; a padding from elsewhere (a stylesheet
+     that brings jQuery UI's `.ui-button` rule into the page) would push it
+     off-centre. */
+  padding: 0;
+  font-size: 0.9rem;
   color: #e8fbff;
   background: #111921;
   border: 1px solid #667480;
@@ -3266,6 +5739,16 @@
   box-shadow:
     0 0 0 6px var(--accent-dim, rgba(0, 212, 255, 0.15)),
     0 0 18px 4px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
+/* The close-up map marks its item with a dot, not a glyph in a ring. */
+.close-up-map .close-up-map__dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent, #00d4ff);
+  border: 2px solid rgba(5, 8, 11, 0.85);
+  box-shadow:
+    0 0 0 4px var(--accent-dim, rgba(0, 212, 255, 0.18)),
+    0 0 12px 3px var(--accent-glow, rgba(0, 212, 255, 0.4));
 }
 
 /* A pinned place wears the same marker as its card's map: its glyph in the
@@ -3329,11 +5812,6 @@
 
 .view-context__tiles--facts .view-context__tile strong {
   display: block;
-}
-
-.view-context__tiles--facts
-  .view-context__tile
-  strong:not(.view-context__tile-status) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3455,6 +5933,23 @@
 
 .context-pin-tabs__strip::-webkit-scrollbar {
   display: none;
+}
+
+/* A host's "something new here" on the Areas tab (areas.setAttention),
+   amber like a run's "new" badge. */
+.context-tab__dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 0.35rem;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: #ffb800;
+}
+@media (forced-colors: active) {
+  .context-tab__dot {
+    background: CanvasText;
+  }
 }
 
 .context-pin-tabs__strip.is-clipped {
@@ -3609,6 +6104,12 @@
 .feed-dot[data-state='live'] {
   background: #4be3a0;
   animation: feed-dot-pulse 1.6s ease-in-out infinite;
+}
+
+/* Replay: playing, but the past: a hollow green ring, never the live pulse. */
+.feed-dot[data-state='replay'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #4be3a0;
 }
 
 .feed-dot[data-state='paused'] {
@@ -3809,11 +6310,11 @@
   margin-bottom: 0.7rem;
 }
 
-.place-details__suggested {
+.view-context__suggest {
   margin: 0.7rem 0;
 }
 
-.place-details__chips {
+.view-context__suggest-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
@@ -3822,7 +6323,7 @@
   list-style: none;
 }
 
-.place-details__chip {
+.view-context__suggest-item {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -3835,25 +6336,29 @@
   border-radius: 999px;
 }
 
-.place-details__chip .material-symbols-outlined {
+.view-context__suggest-item .material-symbols-outlined {
   font-size: 0.8rem;
 }
 
-.place-details__open {
+.view-context__suggest-open {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
   padding: 0.45rem 0.6rem;
   color: #e8fbff;
   font: inherit;
   font-size: 0.7rem;
+  text-align: start;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 7px;
   cursor: pointer;
 }
 
-.place-details__open-go {
+.view-context__suggest-go {
+  flex: none;
   color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 0.56rem;
@@ -4516,7 +7021,9 @@ body.recording-mode .context-corner {
 }
 
 /* Switching views: the one that was showing stays under the new one until
-   it has drawn, then the new one fades in over it. Never a black tile. */
+   it has drawn, then the new one fades in over it. Never a black tile. A
+   see-through view (3D, Route) drops it as it shows instead, or it would show
+   through (EntityPreview.vue SEE_THROUGH). */
 .entity-hero .entity-hero__layer.is-behind {
   z-index: 0;
 }
@@ -4585,6 +7092,10 @@ body.recording-mode .context-corner {
 
 .route-profile__flown {
   stroke: #36dcff;
+}
+
+.route-profile__flown-fill {
+  stroke: none;
 }
 
 .route-profile__ahead {
@@ -4724,6 +7235,28 @@ button.airport-link:focus-visible {
   white-space: nowrap;
 }
 
+/* A vessel's note is too long to sit beside its name: a line of its own
+   under the name, cut at the row's end. */
+.nearby-lists__row--note {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.nearby-lists__row--note > button:first-child {
+  flex-basis: 100%;
+}
+
+.nearby-lists__row--note > .nearby-lists__via {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -0.2rem;
+  padding-block-end: 0.3rem;
+  /* The row's start padding and border, the 16 px mark and the gap. */
+  padding-inline: calc(0.4rem + 2px + 16px + 0.45rem) 0.75rem;
+}
+
 .nearby-lists .nearby-lists__via .airport-link {
   display: inline;
   width: auto;
@@ -4744,7 +7277,9 @@ button.airport-link:focus-visible {
   align-items: center;
   gap: 0.15rem;
   justify-self: start;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   margin: 0 0 0.4rem;
   padding-block: 0.15rem;
   padding-inline: 0.1rem 0.4rem;
@@ -4767,7 +7302,14 @@ button.airport-link:focus-visible {
   transform: scaleX(-1);
 }
 
+:root[dir='rtl']
+  :is(.run-detail__back, .area-page__back)
+  .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
 .entity-card__back-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4782,36 +7324,6 @@ button.airport-link:focus-visible {
 .entity-card__back:focus-visible {
   outline: 2px solid #36dcff;
   outline-offset: 1px;
-}
-
-/* Suggested layers: their names, then one Open that shows
-   them in Data Layers. Display only: a name switches nothing on. */
-.view-context__suggest {
-  margin-top: 0.8rem;
-}
-
-.view-context__suggest-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.35rem 0 0;
-}
-
-.view-context__suggest-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
-  color: rgba(225, 236, 242, 0.88);
-  font-size: 0.62rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-}
-
-.view-context__suggest-item .material-symbols-outlined {
-  color: #36dcff;
-  font-size: 0.8rem;
 }
 
 /* Radio with no station picked: a clear state under its name. */
@@ -4880,4 +7392,987 @@ button.airport-link:focus-visible {
   .marquee.is-moving .marquee__text {
     animation: none;
   }
+}
+
+/* The receiver's seek pair joins the Connect bar: only the bar's two ends
+   keep their rounded corners. */
+.local-receiver .entity-card__action-row--joined .radio-stations__seek {
+  display: contents;
+}
+
+.local-receiver
+  .entity-card__action-row--joined
+  .radio-stations__seek
+  .entity-card__action:first-child {
+  margin-inline-start: -1px;
+  border-radius: 0;
+}
+
+.view-context__weather-layers {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.view-context__weather-layers li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.1rem 0.4rem;
+  padding: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.view-context__weather-layers li + li {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.view-context__weather-layers .ui-icon {
+  color: var(--gev-tool-on, #36dcff);
+  font-size: 0.85rem;
+}
+
+.view-context__weather-layer-name {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.85);
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-swatch {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--field-band);
+  border-radius: 50%;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--field-band) 70%, transparent);
+}
+
+.view-context__weather-layer-note {
+  grid-column: 3 / -1;
+  min-width: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  overflow-wrap: anywhere;
+}
+
+/* A Weather card holding only layer rows (no point reading at this scale, or
+   local conditions failed): no reserved height for the point reading. */
+.spot-conditions__weather.view-context__weather--globe {
+  min-block-size: 0;
+}
+
+.view-context__weather-title {
+  margin: 0;
+}
+
+.view-context__weather-scale {
+  display: grid;
+  grid-column: 3 / -1;
+  gap: 0.15rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.view-context__weather-scale-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.view-context__weather-scale-foot small {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-credit {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 0.52rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-credit:hover,
+.view-context__weather-layer-credit:focus-visible {
+  color: var(--text-primary);
+}
+
+.view-context__weather-scale i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.view-context__weather-scale small {
+  justify-self: end;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+}
+
+/* Recent Imagery's run, straight on the panel as Inspect's sections: the
+   satellites and days lead, then the compare modes and opacity; the hint and
+   details fold under one button at the foot. */
+/* ContextView's host for the readout: the body stays a grid item of the section. */
+.view-context__imagery-host {
+  display: contents;
+}
+
+/* minmax(0, 1fr) and min-width: 0 keep a wide row, such as the satellite
+   chips, scrolling inside the card instead of widening it. */
+.view-context__imagery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  padding: 0;
+}
+
+.view-context__imagery #ri-notice:empty,
+.view-context__imagery #ri-notice:not(:has(.ri-notice-text:not(:empty))) {
+  display: none;
+}
+
+.view-context__imagery .context-list__body {
+  overflow: visible;
+  max-height: none;
+}
+
+/* The readout's blocks join the run's column, so the fold's button can sit
+   between opacity and what it folds. */
+.view-context__imagery .recent-imagery-readout:not([hidden]) {
+  display: contents;
+}
+
+.view-context__imagery :is(#ri-notice, #ri-actions) {
+  order: -1;
+}
+
+/* The passes list's heading leads the whole card: the list joins the card's
+   column, so the area tools can sit between its heading and its rows. */
+.view-context__imagery .ri-strip {
+  display: contents;
+}
+
+.view-context__imagery .ri-strip > * {
+  order: 1;
+}
+
+.view-context__imagery .ri-strip > .context-list-card__head {
+  order: -2;
+}
+
+.view-context__imagery #ri-selection {
+  order: 2;
+}
+
+.view-context__imagery #ri-controls {
+  order: 3;
+}
+
+/* Compare's modes under its label, with no box of their own. */
+.view-context__imagery #ri-selection {
+  grid-template-rows: auto 36px 20px 20px;
+  padding: 0;
+  border: 0;
+}
+
+.view-context__imagery-more {
+  --context-fold-padding: 0.35rem 0.55rem;
+  --context-fold-color: rgba(199, 214, 222, 0.75);
+}
+
+.view-context__imagery #ri-controls {
+  display: grid;
+  height: auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.view-context__imagery #ri-controls .ri-opacity-label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+
+.view-context__imagery #ri-controls .ri-opacity {
+  width: 100%;
+}
+
+.view-context__imagery #ri-controls > .ri-label {
+  grid-column: 1 / -1;
+}
+
+.view-context__imagery #ri-controls > :is(.ri-swap, .ri-exports) {
+  grid-row: 3;
+}
+
+.view-context__imagery #ri-controls .ri-swap {
+  grid-column: 1;
+  width: 100%;
+}
+
+.view-context__imagery #ri-controls .ri-exports {
+  grid-column: 2 / -1;
+}
+
+/* Show clouds ends the opacity row: a square icon toggle. Off, its crossed
+   cloud is see-through; with no cloud map for the day it fades further and
+   only its tooltip says why. */
+.view-context__imagery #ri-controls .ri-clouds {
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+}
+
+.view-context__imagery #ri-controls .ri-clouds .ui-icon {
+  font-size: 18px;
+}
+
+.view-context__imagery #ri-controls .ri-clouds:not(.active) .ui-icon {
+  opacity: 0.55;
+}
+
+.view-context__imagery #ri-controls .ri-clouds[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:is(.is-reserved, [aria-hidden='true']) {
+  display: none;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:is(.is-reserved, [aria-hidden='true'])
+  + .ri-exports {
+  grid-column: 1 / -1;
+}
+
+.view-context__imagery #ri-controls .ri-exports .rail-card-actions {
+  display: flex;
+  margin: 0;
+}
+
+.view-context__imagery #ri-controls .ri-exports .is-reserved {
+  display: none;
+}
+
+.view-context__imagery
+  #ri-controls
+  :is(.ri-swap, .ri-exports .data-toggle-chip) {
+  justify-content: center;
+  height: 1.9rem;
+}
+
+.view-context__imagery #ri-controls .ri-exports .data-toggle-chip {
+  flex: 1;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:not(.is-reserved, [aria-hidden='true']) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:not(.is-reserved, [aria-hidden='true'])
+  + .ri-exports
+  .data-toggle-chip {
+  margin-inline-start: calc(-0.7rem - 1px);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.view-context__imagery .ri-strip .nearby-lists__layer ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.view-context__imagery .ri-strip .nearby-lists__layer li {
+  margin: 0;
+}
+
+.view-context__imagery .ri-strip .ri-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  height: 100%;
+  margin: 0;
+  padding: 3px;
+}
+
+.view-context__imagery .ri-strip .ri-card-open {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 62px auto auto auto;
+  grid-template-areas:
+    'thumb thumb'
+    'date cloud'
+    'sensor sensor'
+    'bar bar';
+}
+
+.view-context__imagery .ri-strip .ri-card-open .ri-thumb {
+  grid-area: thumb;
+  width: 100%;
+  height: 62px;
+}
+
+.view-context__imagery .ri-strip .ri-card-date {
+  grid-area: date;
+}
+
+.view-context__imagery .ri-strip .ri-card-sensor {
+  grid-area: sensor;
+}
+
+/* The cloud figure and its bar stand for the cloud line. */
+.view-context__imagery .ri-strip .ri-card-cloud {
+  display: none;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudpct {
+  display: block;
+  grid-area: cloud;
+}
+
+.view-context__imagery .ri-strip .ri-card-cloudbar {
+  display: block;
+  grid-area: bar;
+  align-self: end;
+  margin-top: 2px;
+}
+
+/* The list view: one day a row, its picture small, the words first, the
+   cloud figure and bar at the end, so clear and cloudy days scan down one
+   column. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .nearby-lists__layer
+  ul {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open {
+  grid-template-columns: 34px minmax(0, 1fr) 74px;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'thumb date cloud'
+    'thumb sensor bar';
+  column-gap: 8px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-open
+  .ri-thumb {
+  width: 34px;
+  height: 34px;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudpct {
+  justify-self: end;
+}
+
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  .ri-card-cloudbar {
+  align-self: start;
+  margin-top: 0;
+}
+
+/* A list row's picture is too small for its flags' words. */
+.view-context__imagery
+  .recent-imagery-readout[data-day-view='list']
+  .ri-strip
+  :is(.ri-card-flag, .ri-card-start) {
+  display: none;
+}
+
+.view-context__imagery .ri-strip .ri-card-flag {
+  font-size: 7px;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips {
+  display: flex;
+  width: 100%;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips .ri-chip:not(.is-reserved) {
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips .ri-chip.is-reserved {
+  display: none;
+}
+
+/* Outside A / B a tile's click shows it, so it has no SHOW chip. */
+.view-context__imagery
+  .recent-imagery-readout:not([data-mode='ab'])
+  .ri-strip
+  .ri-card-chips {
+  display: none;
+}
+
+:is(.street-card-controls, .layer-filters) {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.street-card-controls__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+
+.street-card-controls__label {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.street-card-controls__value {
+  justify-self: end;
+  color: var(--gev-tool-on, #36dcff);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+}
+
+.street-card-controls__since {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+:is(.street-card-controls, .layer-filters)
+  :is(.street-card-controls__info, .street-card-controls__alert) {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: rgba(199, 214, 222, 0.6);
+}
+
+:is(.street-card-controls, .layer-filters) .street-card-controls__alert {
+  color: #f5a623;
+}
+
+.context-fold-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--context-fold-padding, 0.4rem 0.55rem);
+  color: var(--context-fold-color, rgba(199, 214, 222, 0.8));
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.context-fold-button:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.context-fold-button .ui-icon {
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+
+.context-fold-button[aria-expanded='true'] .ui-icon {
+  transform: rotate(90deg);
+}
+
+/* Airspace figures read as a list: label left, value right, one per row,
+   so a long ceiling ("1,000 ft MSL") never wraps. */
+#entity-card[data-layer='drone-airspace'] .entity-card__tiles--strip {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.65rem;
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile
+  + .entity-card__tile {
+  border-inline-start: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile
+  strong {
+  font-size: 0.85rem;
+  text-align: end;
+}
+
+.quake-summary {
+  margin: 0.4rem 0 0.6rem;
+}
+
+.quake-summary__lead {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.quake-summary__mag {
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.quake-summary__meta {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+}
+
+.quake-summary__class {
+  justify-self: start;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid rgba(255, 170, 80, 0.6);
+  border-radius: 5px;
+  color: rgb(255, 190, 120);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+}
+
+.quake-summary__ago {
+  color: rgba(225, 236, 242, 0.6);
+}
+
+.quake-summary__ago a {
+  color: inherit;
+}
+
+.quake-summary__depth {
+  margin-top: 0.7rem;
+}
+
+.quake-summary__depth-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(225, 236, 242, 0.6);
+}
+
+.quake-summary__bar {
+  position: relative;
+  height: 8px;
+  margin: 0.35rem 0 0.2rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.quake-summary__bar i {
+  background: rgba(225, 236, 242, 0.55);
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+
+.quake-summary__bar b {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.quake-summary__scale {
+  position: relative;
+  height: 0.9rem;
+  font-size: 0.62rem;
+  color: rgba(225, 236, 242, 0.45);
+}
+
+.quake-summary__scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.quake-summary__scale span:first-child {
+  transform: none;
+}
+
+.quake-summary__scale span:last-child {
+  transform: none;
+}
+
+.item-charts__quakes {
+  margin-top: 0.4rem;
+}
+
+.item-charts__quakes-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.item-charts__quakes-head strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.item-charts__scale {
+  max-width: 160px;
+  margin-inline: auto;
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin-top: 0.3rem;
+  overflow: visible;
+}
+
+.item-charts__scale line {
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 1;
+}
+
+.item-charts__scale circle {
+  fill: rgba(225, 236, 242, 0.55);
+}
+
+.item-charts__scale circle.is-last {
+  fill: rgb(255, 140, 80);
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1;
+}
+
+.item-charts__scale-labels {
+  width: 100%;
+  max-width: 160px;
+  margin-inline: auto;
+  direction: ltr;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.62rem;
+  color: rgba(225, 236, 242, 0.45);
+}
+
+.item-charts__scale-labels span {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  white-space: nowrap;
+}
+
+.quake-summary__rows a {
+  color: inherit;
+}
+
+.fire-summary__unit {
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.fire-summary__bar {
+  height: 6px;
+}
+
+.fire-summary__mark {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+}
+
+.layer-filters {
+  margin-top: 0.4rem;
+}
+
+.street-card-controls .layer-filters {
+  margin: 0;
+}
+
+.layer-filters__ramp {
+  position: relative;
+  grid-column: 1 / -1;
+}
+
+.layer-filters__ramp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--layer-filter-track, none);
+  clip-path: var(
+    --layer-filter-steps,
+    polygon(0 78%, 100% 0, 100% 100%, 0 100%)
+  );
+  pointer-events: none;
+}
+
+.layer-filters__ramp .street-card-controls__since {
+  position: relative;
+  min-height: 22px;
+  height: 22px;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Keep the slider aligned with the low and high ends of its ramp and ticks. */
+.layer-filters__slider .street-card-controls__since {
+  direction: ltr;
+}
+
+.filtered-out__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filtered-out__row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  opacity: 0.6;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.filtered-out__row:hover,
+.filtered-out__row:focus-visible {
+  opacity: 0.9;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.filtered-out__row .nearby-lists__name {
+  flex: 1;
+}
+
+.filtered-out__value {
+  font-size: 0.72rem;
+  color: rgba(225, 236, 242, 0.7);
+}
+
+.layer-filters__ramp
+  .street-card-controls__since::-webkit-slider-runnable-track {
+  height: 22px;
+  background: transparent;
+}
+
+.layer-filters__ramp .street-card-controls__since::-moz-range-track {
+  height: 22px;
+  background: transparent;
+}
+
+.layer-filters__ramp .street-card-controls__since::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 28px;
+  margin-top: -3px;
+  border: 2px solid rgba(11, 17, 22, 0.9);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+}
+
+.layer-filters__ramp .street-card-controls__since::-moz-range-thumb {
+  width: 8px;
+  height: 28px;
+  border: 2px solid rgba(11, 17, 22, 0.9);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+}
+
+.layer-filters__ramp
+  .street-card-controls__since:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(96, 205, 255, 0.6);
+}
+
+#entity-card .entity-card__more .entity-card__facts {
+  display: block;
+}
+
+#entity-card .entity-card__more .entity-card__fact,
+.mission-card__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.78rem;
+}
+
+#entity-card .entity-card__more .entity-card__fact:first-child {
+  border-top: 0;
+}
+
+#entity-card .entity-card__more .entity-card__fact dt,
+.mission-card__row dt {
+  color: rgba(225, 236, 242, 0.55);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#entity-card .entity-card__more .entity-card__fact dd,
+.mission-card__row dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+#entity-card .entity-card__more .entity-card__weather-credit-line {
+  grid-column: 2;
+  font-size: 0.66rem;
+  opacity: 0.7;
+}
+
+.entity-card__weather:empty {
+  display: none;
+}
+.entity-card__weather > .view-context__weather {
+  margin: 0;
+}
+
+.view-context__counts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.view-context__counts-head .view-context__label {
+  margin-block-end: 0;
+}
+.view-context__counts-head + #view-context-counts {
+  margin-block-start: 6px;
+}
+
+.spot-conditions__field-source {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(199, 214, 222, 0.35);
+  text-underline-offset: 2px;
+}
+.spot-conditions__field-source:hover,
+.spot-conditions__field-source:focus-visible {
+  color: #e8fbff;
+}
+
+.layer-filters__ticks {
+  grid-column: 1 / -1;
+  margin: 0 4px;
+}
+
+/* ── Directions: a Directions run's turns and FLY in Context ▸ Runs ── */
+.directions-card {
+  display: grid;
+  gap: 0.45rem;
+}
+.directions-card__steps {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  color: rgba(199, 214, 222, 0.8);
+  font-size: 0.72rem;
+}
+/* A block, so a turn that wraps keeps its number on its first line. */
+.directions-card__step {
+  display: block;
+  padding: 0.05rem 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.directions-card__step:hover,
+.directions-card__steps .is-active .directions-card__step {
+  color: var(--accent);
+}
+.directions-card__step.is-note {
+  cursor: default;
+  color: rgba(199, 214, 222, 0.55);
+}
+.directions-card__actions {
+  display: flex;
+  gap: 0.4rem;
 }

@@ -1,4 +1,9 @@
+import { createAircraftOverlapThinner } from '../../data/aircraftThinning.js';
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
@@ -96,8 +101,11 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.error = null;
     state.feed.loadingLabel = '';
     state.feed.lastUpdate = null;
+    state.feed.loadedCountArea = undefined;
+    state.feed.countCap = null;
     state.feed.count = 0;
     vesselState.categoryCounts = new Map();
+    vesselState.shownShipCount = 0;
     state.feed.newestPositionAt = null;
     state.feed.transportStatus = null;
     state.feed.nextAttemptAt = null;
@@ -109,22 +117,28 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.firstConnectStartedAt = null;
     state.feed.firstConnectDeadline = null;
     state.feed.firstConnectTimer = null;
+    state.feed.timedReads?.reset();
     state.feed.abort = null;
+    state.feed.lastArea = null;
+    state.feed.appliedArea = undefined;
+    state.feed.appliedAtMs = null;
     state.icons = null;
     if (services.placement)
       for (const id of state.records.byId.keys()) services.placement.forget(id);
-    state.records.all = [];
-    state.records.byId = new Map();
-    state.records.unkeyed = [];
+    state.records.reset();
     state.clickSubscription = null;
     state.keyTarget = null;
     state.keydownHandler = null;
     state.trackedEntityRemover = null;
+    // Its frame pass let go of, not only forgotten: the next enable installs
+    // another, and two would run.
+    state.preRenderRemover?.();
     state.preRenderRemover = null;
     components.rendering.cancelTrailingVisibilityPass();
     state.lastVisibilityUpdate = 0;
     state.lastFocusUpdate = 0;
     state.activeFocusCount = 0;
+    state.focusTransitioning = false;
     state.activeLabelCount = 0;
     state.selectedRecord = null;
     state.trail = null;
@@ -167,6 +181,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       const activeViewer = viewer || state.viewer;
       components.rendering.ensureCollections(activeViewer);
       components.selection.installInteraction(activeViewer);
+      // Its frame pass again (let go of while it was off).
+      components.rendering.installRuntime(activeViewer);
       components.rendering.setVisible(true);
       // Height-datum fix: warm the geoid grid once per layer-enable, never
       // blocking a poll. The first refresh may land pre-resolve (N = 0), and
@@ -196,7 +212,15 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       if (camera)
         state.feed.removeViewListener = camera.on('moveEnd', () => {
           components.ingestion.refreshIfMoved(activeViewer);
+          components.rendering.updateVisibility(true);
         });
+      // Vessels are drawn on the surface the globe shows: at 0 on a flat one.
+      components.tracking.watchSurface(activeViewer);
+      if (!vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub = subscribeSpotlight(() => {
+          if (state.feed.enabled) components.rendering.updateVisibility(true);
+        });
+      }
       vesselState.timeline?.start();
       return components.ingestion.loadLivePositions(activeViewer);
     },
@@ -204,12 +228,28 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     disable() {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
+      if (vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub();
+        vesselState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('ais-live-vessels');
+      vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
+      vesselState._thinHigh = false;
       state.feed.enabled = false;
+      // Off, detection never asks for the vessels: the objects made for it
+      // and the last list handed it go now, not with the layer.
+      components.queries?.forgetDetection?.();
       components.rendering.forgetStationGround();
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
       components.rendering.cancelPlacementFrame();
+      // No frame pass while off, as the aircraft layers stop theirs: it is
+      // made again by the next enable.
+      state.preRenderRemover?.();
+      state.preRenderRemover = null;
       unregisterPickOwner('ais-live-vessels');
       components.rendering.setVisible(false);
       vesselState._vesselOverlayHost.clearSource(VESSEL_OVERLAY_SOURCE_ID);
@@ -224,9 +264,54 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       state.feed.loadingLabel = '';
     },
 
+    /**
+     * Reclaim cached vessel records, GPU icon collections, and 3D fleet models
+     * while the layer is disabled (invoked by Smart Layers on constrained
+     * retirement). Preserves `state.viewer` and runtime listeners so the next
+     * `enable()` re-hydrates cleanly.
+     */
+    releaseMemory() {
+      if (state.feed.enabled) return false;
+      components.rendering.resetRecordVisuals();
+      components.rendering.disposeCollections();
+      components.rendering.destroyModels();
+      vesselState._thinner.clear();
+      vesselState._thinner = createAircraftOverlapThinner();
+      vesselState._thinningHashes.clear();
+      if (services.placement) {
+        for (const id of state.records.byId.keys())
+          services.placement.forget(id);
+      }
+      state.records.reset();
+      vesselState.categoryCounts = new Map();
+      vesselState.shownShipCount = 0;
+      state.feed.loaded = false;
+      state.feed.count = 0;
+      state.feed.rawRowCount = 0;
+      state.feed.acceptedRowCount = 0;
+      state.feed.lastUpdate = null;
+      state.feed.loadedCountArea = undefined;
+      state.feed.countCap = null;
+      state.feed.lastArea = null;
+      state.feed.appliedArea = undefined;
+      state.feed.appliedAtMs = null;
+      state.icons = null;
+      return true;
+    },
+
     destroy(viewer) {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
+      if (vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub();
+        vesselState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('ais-live-vessels');
+      vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
+      vesselState._thinHigh = false;
+      vesselState._thinningHashes.clear();
       const activeViewer = viewer || state.viewer;
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');

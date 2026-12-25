@@ -26,6 +26,11 @@
  *   are here, lie within 8 km of the same latitude 90° or 180° of longitude
  *   away. This catches a bad first fix (also two aircraft misdecoded to the
  *   same place), and a bad fix the feed keeps re-sending.
+ *
+ * A simulated contact is the exception: its fixes are generated, not
+ * received, and it may fly far faster than any aircraft, so the flights
+ * layer takes each of them as reported, never holding one back as a jump
+ * nor putting it in quadrant doubt.
  */
 import { approxDistanceKm } from './approxDistance.js';
 import { greatCircleKm } from '../geoDistance.js';

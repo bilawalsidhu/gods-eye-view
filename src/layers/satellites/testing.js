@@ -59,6 +59,7 @@ export function createTesting({ state: layerState, services, parts, source }) {
         satrec: neighbour.satrec || satrec,
         group: neighbour.group || 'stations',
         satelliteClass: neighbour.satelliteClass,
+        ...(neighbour.source ? { source: neighbour.source } : {}),
       });
       layerState._points.set(neighbour.noradId, neighbour.point);
     }

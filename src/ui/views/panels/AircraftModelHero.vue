@@ -1,15 +1,17 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { fleetModelSet, fleetModelSetLoading, subjectModelSpec } from '../../../data/fleetModels.js';
+import { fleetModelSet, fleetModelSetLoading } from '../../../data/fleetModels.js';
+import { heroModel } from '../../entityHeroViews.js';
 import { t } from '../../../i18n/index.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import PreviewHud from './PreviewHud.vue';
 
 // The selected item's own model (an aircraft, a vessel, a train), turning
-// slowly at the top of its card: the same fleet model the globe draws for
-// it, from the bytes loaded at startup, so nothing is fetched when a card
-// opens. The renderer draws it in a small scene of its own (the
-// `cardPreviews` hook); this tile lays the callouts and HUD over it. As it
+// slowly at the top of its card: the same model the globe draws for it (its
+// fleet model, or a model it brings of its own, with its clip), from the
+// bytes loaded at startup, so nothing is fetched when a card opens. The
+// renderer draws it in a small scene of its own (the `cardPreviews` hook);
+// this tile lays the callouts and HUD over it. As it
 // turns it changes look: a whole rotation as it is, then a short wireframe
 // scan, then round again.
 //
@@ -21,8 +23,10 @@ import PreviewHud from './PreviewHud.vue';
 //   hold  2.3-5.2 s a thin timer under the value fills;
 //   exit  5.2-6.2 s the text fades; a short gap, then the next one.
 const props = defineProps({
-  /** What picks the item's fleet model (`card.modelSubject`, subjectModelSpec). */
+  /** What picks the item's model (`card.modelSubject`, heroModel). */
   subject: { type: Object, default: null },
+  /** The item's layer, which gives a model the item brings of its own. */
+  layerId: { type: String, default: '' },
   /** The item's heading, so the turntable starts facing its way. */
   heading: { type: Number, default: 0 },
   /** `[{label, value}]` figures to call out, in order. */
@@ -53,13 +57,6 @@ const shown = computed(() => {
 });
 const pad = (n) => String(n).padStart(2, '0');
 
-/** The fleet model's spec and bytes, or null when it has none. */
-function fleetModel(set, subject) {
-  const spec = subjectModelSpec(set, subject);
-  const gltf = spec && set.bytes.get(spec.model);
-  return gltf ? { gltf, basePath: spec.url } : null;
-}
-
 let showing = 0;
 async function show() {
   preview?.destroy();
@@ -67,20 +64,21 @@ async function show() {
   phase.value = 'plain';
   const asked = ++showing;
   emit('pending');
-  // A card opened before the layers' model set has loaded waits for
-  // that load rather than giving up.
+  // A model of its own is in hand already; a fleet model shown before the
+  // layers' model set has loaded waits for that load rather than giving up.
+  const own = store.contactModel(props.layerId, props.subject?.model);
   let set = fleetModelSet();
-  if (!set) set = await fleetModelSetLoading()?.catch(() => null);
+  if (!own && !set) set = await fleetModelSetLoading()?.catch(() => null);
   if (asked !== showing) return;
   const previews = store.previews();
-  const model = fleetModel(set, props.subject);
+  const model = heroModel(props.subject, { set, own });
   if (!previews?.model || !model || !host.value) {
     failed.value = true;
     return;
   }
   preview = previews.model(
     host.value,
-    { ...model, heading: props.heading },
+    { gltf: model.gltf, basePath: model.basePath, animation: model.animation ?? undefined, heading: props.heading },
     {
       onReady: () => { if (asked === showing) emit('ready'); },
       onPhase: (next) => (phase.value = next),

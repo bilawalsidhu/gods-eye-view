@@ -4,8 +4,7 @@ import { reactive } from 'vue';
 // The card's per-card memory for the session and the split of its items
 // into groups for the bar under its heading.
 
-/** Rows on a page of every Context list. */
-export const LIST_PAGE_SIZE = 5;
+import { LIST_PAGE_SIZE } from '../contextNearby.js';
 
 /** How many groups the bar names before "Other". */
 export const GROUPS_NAMED = 3;
@@ -69,6 +68,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onBeforeUpdate,
+  onMounted,
   onUpdated,
   ref,
   shallowRef,
@@ -96,7 +96,7 @@ const props = defineProps({
   title: { type: String, required: true },
   /** A Material Symbols name. */
   icon: { type: String, default: '' },
-  /** The feed dot: `nominal`, `loading`, `stale`, …, with its words. */
+  /** The feed dot: `nominal`, `loading`, `stale`, `attention`, …, with its words. */
   tone: { type: String, default: 'nominal' },
   toneText: { type: String, default: '' },
   items: { type: Array, default: () => [] },
@@ -112,14 +112,27 @@ const props = defineProps({
   query: { type: String, default: '' },
   /** An item's group for the bar; no bar when not given. */
   groupBy: { type: Function, default: null },
+  /** How many groups the bar names before Other. */
+  groupsNamed: { type: Number, default: GROUPS_NAMED },
+  /** No block around the card, and its head a plain section label: no feed
+   * dot or icon, the count at its end. */
+  plain: Boolean,
   /** Which listed items belong to the headline count and breakdown. */
   summaryFilter: { type: Function, default: null },
   /** Let this roster fold away its filters, rows and pager. */
   collapsible: Boolean,
+  /** The caller draws Previous and Next in its filter slot, from the slot's
+   * `pager` and `turn`; none under the rows. */
+  pagerInFilter: Boolean,
+  /** The head for screen readers only: a card that is a tab's whole content,
+   * whose tab already names it. */
+  hideHead: Boolean,
   /** Keep matching rows open during search. */
   forceOpen: Boolean,
   /** The key of the item whose detail shows, or null for the list. */
   selected: { type: [String, Number], default: null },
+  /** An item whose detail stays mounted, hidden, while the list shows (a camera's enlarged view outlives Inspect's overview). */
+  heldKey: { type: [String, Number], default: null },
   /** `ready`, or `loading`, `empty` or `failed` with nothing to list. */
   state: { type: String, default: 'ready' },
   /** Each row a button; false for rows that hold controls of their own,
@@ -149,9 +162,28 @@ const emit = defineEmits([
 
 const headId = computed(() => `context-list-card-${props.id}`);
 const memory = listCardMemory(props.id, props.pageSize);
+// A folded card with no matching rows has no toggle, so it opens to keep its
+// filters reachable; the stored fold comes back with the rows.
 const rowsOpen = computed(
-  () => !props.collapsible || props.forceOpen || (memory.open ?? true),
+  () =>
+    !props.collapsible ||
+    props.forceOpen ||
+    (memory.open ?? true) ||
+    (['ready', 'empty'].includes(presentationState.value) &&
+      !order.value.length),
 );
+// Working inside a card opened by its empty filter keeps it open when rows return.
+function keepSelfOpened(event) {
+  if (
+    memory.open !== false ||
+    props.forceOpen ||
+    order.value.length ||
+    !rowsOpen.value
+  )
+    return;
+  if (event.target?.closest?.('.context-list-card__head')) return;
+  memory.open = true;
+}
 function toggleRows() {
   memory.open = !rowsOpen.value;
 }
@@ -189,7 +221,8 @@ const summaryItems = computed(() =>
 const providerGroups = computed(() => {
   if (!props.groupBy && !props.pageWindow?.groups) return [];
   const parts =
-    props.pageWindow?.groups ?? groupSplit(summaryItems.value, props.groupBy);
+    props.pageWindow?.groups ??
+    groupSplit(summaryItems.value, props.groupBy, props.groupsNamed);
   const other = t('Other');
   const aggregate = parts.some((part) => !part.other && part.label === other)
     ? t('Remaining groups')
@@ -251,6 +284,15 @@ const rangeText = computed(() =>
     total: formatNumber(total.value),
   }),
 );
+// Where the page stands, for a caller that draws its own Previous and Next.
+const pager = computed(() => ({
+  paged: paged.value,
+  from: first.value + 1,
+  to: Math.min(first.value + pageView.value.size, total.value),
+  total: total.value,
+  atStart: atStart.value,
+  atEnd: atEnd.value,
+}));
 // At either end its button stays focusable (aria-disabled), so a key held
 // on Next never drops focus to the page.
 function turn(step) {
@@ -270,6 +312,22 @@ const detailShown = computed(
   () =>
     Boolean(selectedItem.value) ||
     (props.allowUnlisted && props.selected !== null),
+);
+// The page's rows as shown: none behind a detail, a closed list or a state.
+const pageRows = computed(() =>
+  !detailShown.value && rowsOpen.value && presentationState.value === 'ready'
+    ? rows.value
+    : [],
+);
+// Folded or not and the page shown, for a caller that reports what the card shows.
+const shownPage = computed(() => ({
+  folded: !rowsOpen.value,
+  page: pageView.value.page,
+  pages: pageView.value.pages,
+}));
+defineExpose({ visiblePageRows: pageRows, shownPage });
+const detailMounted = computed(
+  () => detailShown.value || props.heldKey !== null,
 );
 // A pick or Back made with the card's own controls moves focus with it,
 // also when the click left focus on the page (Safari does not focus a
@@ -428,7 +486,13 @@ onUpdated(() => {
     card?.querySelector(`#${headId.value}`);
   next?.focus({ preventScroll: true });
 });
+onMounted(() => {
+  root.value.addEventListener('pointerdown', keepSelfOpened);
+  root.value.addEventListener('focusin', keepSelfOpened);
+});
 onBeforeUnmount(() => {
+  root.value.removeEventListener('pointerdown', keepSelfOpened);
+  root.value.removeEventListener('focusin', keepSelfOpened);
   const active = globalThis.document?.activeElement;
   if (!active || !root.value?.contains(active)) return;
   const scroller = scrollerOf();
@@ -444,15 +508,21 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="view-context__block nearby-lists context-list-card"
+    :class="{
+      'context-list-card--detail': detailShown,
+      'context-list-card--plain': plain,
+    }"
     :data-list-card="id"
     :aria-labelledby="headId"
   >
     <h4
       :id="headId"
       class="view-context__block-head context-list-card__head"
+      :class="{ 'context-list-card__head--hidden': hideHead }"
       tabindex="-1"
     >
       <i
+        v-if="!plain"
         class="view-context__dot"
         :class="`view-context__dot--${tone}`"
         :role="toneText ? 'img' : undefined"
@@ -461,7 +531,7 @@ onBeforeUnmount(() => {
         :title="toneText || undefined"
       ></i>
       <UiIcon
-        v-if="icon"
+        v-if="icon && !plain"
         class="entity-mark entity-mark--glyph"
         :name="icon"
         :size="null"
@@ -511,7 +581,8 @@ onBeforeUnmount(() => {
     </p>
     <!-- The detail in the list's place: Esc here is the card's (Back). -->
     <div
-      v-if="detailShown"
+      v-if="detailMounted"
+      v-show="detailShown"
       class="context-list-card__detail"
       data-owns-escape
       @keydown="onDetailKey"
@@ -526,11 +597,13 @@ onBeforeUnmount(() => {
       >
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>
-    <template v-else>
+    <template v-if="!detailShown">
       <slot
         v-if="rowsOpen"
         name="filter"
-        :page-items="presentationState === 'ready' ? rows : []"
+        :page-items="pageRows"
+        :pager="pager"
+        :turn="turn"
       />
       <p
         v-if="presentationState === 'loading'"
@@ -572,7 +645,7 @@ onBeforeUnmount(() => {
         </template>
         <div v-if="rowsOpen" class="nearby-lists__layer">
           <ul>
-            <li v-for="(item, index) in rows" :key="itemKey(item)">
+            <li v-for="(item, index) in pageRows" :key="itemKey(item)">
               <div
                 v-if="!rowButton"
                 class="context-list-card__row"
@@ -604,6 +677,7 @@ onBeforeUnmount(() => {
           </ul>
           <!-- Previous, where the page is, Next: carets only. -->
           <nav
+            v-if="!pagerInFilter"
             class="context-list-card__pager"
             :class="{ 'context-list-card__pager--paged': paged }"
             :aria-label="t('Pages')"
@@ -632,7 +706,7 @@ onBeforeUnmount(() => {
           </nav>
         </div>
       </template>
-      <slot name="footer" />
+      <slot v-if="rowsOpen" name="footer" />
     </template>
   </section>
 </template>

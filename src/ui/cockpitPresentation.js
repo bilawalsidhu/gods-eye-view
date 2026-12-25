@@ -7,6 +7,10 @@ import {
 } from '../data/headingDegrees.js';
 import { kilometreDigits } from '../data/distanceFormat.js';
 
+/** An aircraft's name on the HUD: callsign, else registration, else hex. */
+export const aircraftCallsign = (info) =>
+  info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+
 export const COCKPIT_HEADING_SLEW_DPS = 28;
 
 export const COCKPIT_FORWARD_OFFSET_M = 7;
@@ -17,8 +21,6 @@ export const COCKPIT_MIN_GROUND_CLEARANCE_M = 12;
 
 export const COCKPIT_VIEW_PITCH_DEG = -4;
 
-export const COCKPIT_CAMERA_UPDATE_MS = 50;
-
 export const COCKPIT_HUD_UPDATE_MS = 100;
 
 export const COCKPIT_CONTEXT_UPDATE_MS = 250;
@@ -27,11 +29,11 @@ export const COCKPIT_UTILITY_REC_GAP_PX = 12;
 
 export const COCKPIT_UTILITY_SIGNAL_GAP_PX = 8;
 
-// Display and Radio start where the left rail does (max(206px, 22vh) in
+// Display and Radio start where the left rail does (the left rail's top in
 // cockpit-panels.css), so the two rails' tops line up.
-export const COCKPIT_UTILITY_MIN_TOP_PX = 206;
+export const COCKPIT_UTILITY_MIN_TOP_PX = 238;
 
-export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.22;
+export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.24;
 
 export const COCKPIT_UTILITY_LAUNCHER_MIN_HEIGHT_PX = 50;
 
@@ -61,10 +63,13 @@ export function isRenderedOnScreen(element) {
   return rect.width > 0 && rect.height > 0;
 }
 
-export function formatCockpitBriefAge(value) {
+/**
+ * How long before `now` (epoch ms, else the wall clock) `value` was.
+ */
+export function formatCockpitBriefAge(value, now = Date.now()) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return t('TIME UNKNOWN');
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000));
+  const minutes = Math.max(0, Math.round((now - timestamp) / 60_000));
   if (minutes < 60) return t('{count}M AGO', { count: minutes });
   const hours = Math.round(minutes / 60);
   return hours < 48

@@ -10,7 +10,7 @@
  * is checked against. `drawable` says whether any of it can be drawn.
  */
 import { plainPin } from './geojsonPins.js';
-import { importFeatureName } from './geoImportShared.js';
+import { importFeatureName, importFields } from './geoImportShared.js';
 import { cssColor } from '../render/color.js';
 
 /** KML icons are drawn this many pixels square, times their scale. */
@@ -451,16 +451,68 @@ function featureName(el) {
   }
 }
 
+/** A placemark's ExtendedData values, then its description when it is plain text. */
+function* kmlFieldEntries(el) {
+  for (const extended of children(el, 'ExtendedData'))
+    for (const node of extended.childNodes) {
+      if (node.nodeType !== 1 || !isKml(node)) continue;
+      if (node.localName === 'Data')
+        yield [
+          node.getAttribute('name') || text(node, 'displayName'),
+          text(node, 'value'),
+        ];
+      else if (node.localName === 'SchemaData')
+        for (const simple of children(node, 'SimpleData'))
+          yield [simple.getAttribute('name'), simple.textContent.trim()];
+    }
+  // A description written as HTML is a balloon, not a value.
+  const description = text(el, 'description');
+  if (description && !description.includes('<'))
+    yield ['description', description];
+}
+
 /**
- * The features of a sanitized KML document.
+ * Each placemark's and ground overlay's own fields (`importFields`), read
+ * before sanitizing takes ExtendedData and descriptions out.
  * @param {Document} doc
- * @returns {{features: object[], entityCount: number, drawable: boolean}}
+ * @returns {Map<Element, Array<[string, string|number]>>}
  */
-export function readKmlFeatures(doc) {
+export function readKmlFields(doc) {
+  const fields = new Map();
+  for (const el of doc.getElementsByTagName('*')) {
+    if (
+      !isKml(el) ||
+      (el.localName !== 'Placemark' && el.localName !== 'GroundOverlay')
+    )
+      continue;
+    const own = importFields(kmlFieldEntries(el));
+    if (own) fields.set(el, own);
+  }
+  return fields;
+}
+
+/**
+ * The features of a sanitized KML document. `fields` (from `readKmlFields`)
+ * gives `fields` back by source feature.
+ * @param {Document} doc
+ * @param {{fields?: Map<Element, Array>}} [options]
+ * @returns {{features: object[], entityCount: number, drawable: boolean,
+ *   fields: Array<Array|undefined>}}
+ */
+export function readKmlFeatures(doc, { fields: given } = {}) {
   const styles = sharedStyles(doc);
   const out = [];
   out.entities = 0;
   let positionless = false;
+  // Each placemark and overlay is one source feature; its parts say which.
+  let sources = 0;
+  const fields = [];
+  const tagged = (from, node) => {
+    for (let k = from; k < out.length; k++) out[k].source = sources;
+    const own = given?.get(node);
+    if (own) fields[sources] = own;
+    sources += 1;
+  };
   const visit = (node) => {
     switch (node.localName) {
       case 'Document':
@@ -478,18 +530,24 @@ export function readKmlFeatures(doc) {
         const geometry = [...node.childNodes].find(
           (kid) => kid.nodeType === 1 && KML_GEOMETRIES.has(kid.localName),
         );
-        if (geometry) kmlGeometry(geometry, name, style, out);
-        else {
+        if (geometry) {
+          const from = out.length;
+          kmlGeometry(geometry, name, style, out);
+          tagged(from, node);
+        } else {
           // No geometry: an icon with nowhere to stand.
           const pin = kmlPin(name, style, null, 'absolute');
           if (pin.image) positionless = true;
         }
         return;
       }
-      case 'GroundOverlay':
+      case 'GroundOverlay': {
         out.entities += 1;
+        const from = out.length;
         kmlOverlay(node, featureName(node), out);
+        tagged(from, node);
         return;
+      }
       default:
     }
   };
@@ -509,6 +567,7 @@ export function readKmlFeatures(doc) {
     features,
     entityCount,
     drawable: positionless || features.some(drawable),
+    fields,
   };
 }
 
@@ -603,6 +662,8 @@ export function readGeoJsonFeatures(geojson, color) {
   const features = [];
   let entityCount = 0;
   const at = (c) => [c[0], c[1], c[2] ?? 0];
+  // The index in the file of the feature being read: its parts carry it.
+  let source = 0;
   const geometry = (g, name) => {
     switch (g?.type) {
       case 'Point':
@@ -644,6 +705,7 @@ export function readGeoJsonFeatures(geojson, color) {
   const geoPin = (name, c) => ({
     kind: 'pin',
     name,
+    source,
     lon: c[0],
     lat: c[1],
     height: c[2] ?? 0,
@@ -656,6 +718,9 @@ export function readGeoJsonFeatures(geojson, color) {
   const geoLine = (name, coords) => ({
     kind: 'line',
     name,
+    source,
+    // As the file gave it, for the feature's geometry; `coords` is drawn.
+    raw: coords,
     coords: rhumbPath(coords.map(at), budget),
     mode: 'draped',
     color: rgba,
@@ -664,6 +729,8 @@ export function readGeoJsonFeatures(geojson, color) {
   const geoPolygon = (name, rings) => ({
     kind: 'polygon',
     name,
+    source,
+    raw: rings,
     rings: rings.map((ring) => rhumbPath(ring.map(at), budget)),
     clamp: true,
     extrude: false,
@@ -679,7 +746,10 @@ export function readGeoJsonFeatures(geojson, color) {
     geometry(f.geometry, f.properties?.name || undefined);
   };
   if (geojson?.type === 'FeatureCollection')
-    for (const f of geojson.features) feature(f);
+    geojson.features.forEach((f, i) => {
+      source = i;
+      feature(f);
+    });
   else if (geojson?.type === 'Feature') feature(geojson);
   else geometry(geojson, undefined);
   return { features, entityCount, drawable: features.some(drawable) };

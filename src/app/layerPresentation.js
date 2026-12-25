@@ -15,6 +15,7 @@ export class LayerPresentation {
     this.manager = manager;
     this.weatherClock = weatherClock;
     this._panel = null;
+    this._smartLayers = null;
     this._unsubscribe = manager.subscribeActivity((change) => {
       // A layer's state or its `panel.invalidate()`: the panel paints on its
       // next frame, whatever else changes before then included.
@@ -42,6 +43,7 @@ export class LayerPresentation {
       this._panel = new LayerPanel({
         weatherClock: this.weatherClock,
         getLayers: () => this.manager.getAll(),
+        getLayer: (id) => this.manager.getLayerRow(id),
         isEnabled: (id) => this.manager.isEnabled(id),
         setEnabled: (id, enabled, options) =>
           this.manager.setEnabled(id, enabled, options),
@@ -59,11 +61,24 @@ export class LayerPresentation {
         hasRowControls: (id) =>
           typeof this.manager.layers.get(id)?.module?.getRowControls ===
           'function',
+        isAutoLayer: (id) => Boolean(this._smartLayers?.isAuto?.(id)),
+        pinLayer: (id) => this._smartLayers?.pin?.(id),
       });
     return this._panel;
   }
+  /** Connect or disconnect Smart Layers ownership queries for row `AUTO` chips. */
+  attachSmartLayers(controller) {
+    this._smartLayers = controller || null;
+    this._panel?.invalidate();
+  }
   mount(container) {
     this.panel.mount(container);
+  }
+  /** Leave a layer's switch row out of the panel, or put it back (LayerPanel). */
+  setRowHidden(layerId, hidden) {
+    // Putting a row back never builds a panel that teardown already released.
+    if (hidden) this.panel.setRowHidden(layerId, true);
+    else this._panel?.setRowHidden(layerId, false);
   }
   /** Hand the Recent Imagery readout factory to the panel (see LayerPanel). */
   attachRecentImagery(factory) {

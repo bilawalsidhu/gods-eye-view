@@ -129,22 +129,28 @@ export function destinationPoint(
   bearingDeg,
   distanceM,
   radiusM = EARTH_RADIUS_M,
+  out = {},
 ) {
   const delta = distanceM / radiusM;
   const lat1 = latDeg * DEGREES_TO_RADIANS;
   const lon1 = lonDeg * DEGREES_TO_RADIANS;
   const theta = bearingDeg * DEGREES_TO_RADIANS;
+  const sinLat = Math.sin(lat1);
+  const cosLat = Math.cos(lat1);
+  const sinDelta = Math.sin(delta);
+  const cosDelta = Math.cos(delta);
+  const north = sinDelta * Math.cos(theta);
   const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(delta) +
-      Math.cos(lat1) * Math.sin(delta) * Math.cos(theta),
+    Math.max(-1, Math.min(1, sinLat * cosDelta + cosLat * north)),
   );
+  // Cancel the common cos(latitude) factor before atan2. At a pole the
+  // usual difference cos(delta) - sin(lat1) * sin(lat2) loses its bearing.
   const lon2 =
     lon1 +
-    Math.atan2(
-      Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
-      Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2),
-    );
-  return { lat: lat2 * RADIANS_TO_DEGREES, lon: lon2 * RADIANS_TO_DEGREES };
+    Math.atan2(sinDelta * Math.sin(theta), cosLat * cosDelta - sinLat * north);
+  out.lat = lat2 * RADIANS_TO_DEGREES;
+  out.lon = lon2 * RADIANS_TO_DEGREES;
+  return out;
 }
 
 /**

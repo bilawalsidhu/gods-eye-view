@@ -127,7 +127,9 @@ export function layoutRightPanelRail({
   }
 
   if (isMobile) {
-    stack.classList.remove('layout-focus');
+    // Only on a change: a class write lays the rail out again
+    // (see leftPanelRail.js).
+    stack.classList.toggle('layout-focus', false);
     stack.style.removeProperty('--right-stack-safe-top');
     stack.style.removeProperty('--right-stack-max-height');
     for (const panel of panels)
@@ -334,6 +336,16 @@ export function layoutRightPanelRail({
     pendingCollapseRetries.add(stack);
     onRetry();
     return;
+  }
+  const contextIndex = expandedPanels.findIndex(
+    ({ id }) => id === 'global-context-panel',
+  );
+  if (contextIndex >= 0) {
+    const used = expandedHeights.reduce((total, height) => total + height, 0);
+    expandedHeights[contextIndex] += Math.max(
+      0,
+      expandedAvailableHeight - used,
+    );
   }
   // Write-if-changed. This pass runs on the 500 ms stats cadence. Rewriting
   // an unchanged allocation wakes the world-overlay occluder observer and

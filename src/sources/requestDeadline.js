@@ -1,5 +1,13 @@
 /** Bound acquisition and body consumption, including transports that ignore abort. */
-export async function requestWithDeadline(operation, { signal, timeoutMs }) {
+export async function requestWithDeadline(
+  operation,
+  {
+    signal,
+    timeoutMs,
+    setTimeoutImpl = globalThis.setTimeout,
+    clearTimeoutImpl = globalThis.clearTimeout,
+  },
+) {
   const controller = new AbortController();
   const cancel = () => controller.abort(signal.reason);
   if (signal?.aborted) cancel();
@@ -10,7 +18,7 @@ export async function requestWithDeadline(operation, { signal, timeoutMs }) {
   });
   const rejectAbort = () => rejectWait(controller.signal.reason);
   controller.signal.addEventListener('abort', rejectAbort, { once: true });
-  const timer = setTimeout(
+  const timer = setTimeoutImpl(
     () =>
       controller.abort(new DOMException('Request timed out', 'TimeoutError')),
     timeoutMs,
@@ -19,7 +27,7 @@ export async function requestWithDeadline(operation, { signal, timeoutMs }) {
     controller.signal.throwIfAborted();
     return await Promise.race([operation(controller.signal), aborted]);
   } finally {
-    clearTimeout(timer);
+    clearTimeoutImpl(timer);
     signal?.removeEventListener('abort', cancel);
     controller.signal.removeEventListener('abort', rejectAbort);
     controller.abort();

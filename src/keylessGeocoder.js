@@ -1,4 +1,5 @@
 import { foldPlaceText } from './data/placeNames.js';
+import { osmIdentity } from './search/osmIdentity.js';
 
 /** Photon/OpenStreetMap place-search adapter. */
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
@@ -99,7 +100,12 @@ export function photonResultTypes(properties) {
     const mapped = OSM_TAG_TO_GOOGLE[tag];
     return mapped ? [mapped] : [];
   }
-  if (AREA_OSM_KEYS.has(key)) return ['natural_feature'];
+  // `waterway` also marks the hit, so area callers do not size a circle from
+  // a river's extent, which spans whole regions.
+  if (AREA_OSM_KEYS.has(key))
+    return key === 'waterway'
+      ? ['natural_feature', 'waterway']
+      : ['natural_feature'];
   if (key === 'highway') return ['route'];
 
   const coarse = PHOTON_TYPE_TO_GOOGLE[String(properties?.type || '')];
@@ -158,7 +164,7 @@ export function photonResultLabel(properties) {
  * this app can match; the composed label is the only honest use for it.
  * @param {object} feature - One entry of Photon's `features` array.
  * @returns {?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object}}
+ *   types:string[], viewport:?object, osm:?{type:string, id:number}}}
  */
 export function normalizePhotonFeature(feature) {
   if (
@@ -179,6 +185,7 @@ export function normalizePhotonFeature(feature) {
     label: photonResultLabel(properties) || name,
     types: photonResultTypes(properties),
     viewport: photonExtentToBounds(properties.extent),
+    osm: osmIdentity(properties.osm_type, properties.osm_id),
   };
 }
 

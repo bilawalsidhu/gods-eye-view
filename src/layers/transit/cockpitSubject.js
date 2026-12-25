@@ -203,10 +203,11 @@ export function createTransitCockpitSubject({ state, parts, services }) {
     /**
      * Select the vehicle `key`, as a click on it does.
      * @param {string} key
-     * @returns {boolean} False for a vehicle the layer does not show.
+     * @returns {boolean} False for a vehicle the layer does not show, or one of a hidden category.
      */
     focusVehicle(key) {
-      if (!state._vehicles.get(key)?.marker) return false;
+      const entry = state._vehicles.get(key);
+      if (!entry?.marker || !parts.rendering.categoryShown(entry)) return false;
       parts.selection.selectVehicle(key, { byUser: true });
       return true;
     },

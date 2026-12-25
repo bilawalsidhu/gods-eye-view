@@ -39,6 +39,15 @@ import { respondToPlanespotters } from './qa-photo-stub.mjs';
 import { arrivalAngleViolated, arrivalRotationPassed } from '../src/tooling/trackArrivalObservation.mjs';
 import { aircraftModelSpec } from '../src/data/fleetModels.js';
 import { ensureGeoidReady, geoidHeight } from '../src/data/geoid.js';
+import { MODEL_DISSOLVE_MS } from '../src/data/iconTrueSize.js';
+
+/**
+ * How close the camera comes to an aircraft whose 3D model a check needs.
+ * A model takes over from its icon once the aircraft's true size on screen
+ * outgrows the icon (iconModelHandoffThresholds); in this 1280×800 viewport
+ * an airliner crosses that between 1.2 and 1.6 km.
+ */
+const MODEL_VIEW_M = 800;
 
 /** The fleet model set the aircraft layers draw from, read from disk. */
 const FLEET_SET = Object.freeze({
@@ -336,6 +345,15 @@ async function main() {
         });
         return;
       }
+      // Worldwide counts stay local so these checks never warm provider caches.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/layer-counts') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
       request.continue();
     });
 
@@ -463,6 +481,16 @@ async function main() {
             'OBJECT_NAME,OBJECT_ID,NORAD_CAT_ID,OBJECT_TYPE,OPS_STATUS_CODE,LAUNCH_DATE\n',
             { status: 200, headers: { 'Content-Type': 'text/csv' } },
           ));
+        }
+        // The classified group (amateur observers' element sets), stubbed so
+        // the run never reaches their server. It serves the same fixed
+        // catalog as the CelesTrak groups below: dedupe keeps the earlier
+        // tags, and a group left empty would count as failed and keep every
+        // refresh `partial`.
+        if (isAppRequest && url.pathname === '/api/satellites/classified') {
+          return Promise.resolve(new Response(window.__SYNTH.tle, {
+            status: 200, headers: { 'Content-Type': 'text/plain' },
+          }));
         }
         // CelesTrak TLE groups. Served from a fixed two-satellite catalog so
         // the satellite assertions are deterministic and the run never depends
@@ -1179,7 +1207,8 @@ async function main() {
       // alias opens Nearby while preserving the current mode and enabled layers.
       // ============================================================
       console.log('\nPanel === spoken — Nearby and voice use the same window');
-      const nearbyOpened = await evalPage(async () => {
+      const nearbyCenter = { lat: 30.27, lon: -97.74 };
+      const nearbyOpened = await evalPage(async ({ lat, lon }) => {
         const app = window.__godsEyeView;
         const manager = app.dataManager;
         await window.__gevVoiceCommands.runner('set_context_mode', { mode: 'off' });
@@ -1190,7 +1219,7 @@ async function main() {
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         app.viewer.camera.cancelFlight();
         app.viewer.camera.setView({
-          destination: Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 40000),
+          destination: Cesium.Cartesian3.fromDegrees(lon, lat, 40000),
           orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
         });
         const enabledLayers = () => [...manager.layers.keys()]
@@ -1205,7 +1234,7 @@ async function main() {
           stateMode: state?.context?.mode ?? null,
           active: state?.context?.active ?? null,
         };
-      });
+      }, nearbyCenter);
       record(
         'context: contacts opens Nearby without changing layers or activating a mode',
         nearbyOpened.ok === true && nearbyOpened.mode === 'nearby'
@@ -1214,37 +1243,76 @@ async function main() {
           && JSON.stringify(nearbyOpened.before) === JSON.stringify(nearbyOpened.after),
         JSON.stringify(nearbyOpened),
       );
-      await page.waitForFunction(() => ['flights', 'military'].every((id) =>
-        document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`),
-      ), { timeout: 15000 });
+      // The settled view keeps the previous card figures during camera motion.
+      // Wait for the Austin footprint before comparing those figures with the store.
+      await page.waitForFunction(async ({ lat, lon }) => {
+        const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
+        const store = useEntityCardStore();
+        const center = store.settledView?.center;
+        return !store.viewMoving && center
+          && Math.abs(center.lat - lat) < 0.02 && Math.abs(center.lon - lon) < 0.02
+          && ['flights', 'military'].every((id) =>
+            /\d/.test(document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)?.textContent ?? ''),
+          );
+      }, { timeout: 15000 }, nearbyCenter);
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
-        const { contextRadiusKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
+        const { contextRadiusKm, overheadRangeKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
         const store = useEntityCardStore();
         const center = store.view?.center;
         const km = contextRadiusKm.value;
-        const counts = ['flights', 'military'].map((id) => Number(
-          document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`)
-            ?.textContent.replace(/[^0-9]/g, ''),
-        ));
+        // The panel's answer over the voice query's own area: each layer's
+        // count within the Context radius of the view centre, as a card for a
+        // place there would show it. The rendered head counts (in view) cover
+        // a different area: the gate needs them shown and positive, and does
+        // not compare them with the spoken count.
+        const groups = store.nearbyLayers(center?.lat, center?.lon, {
+          radiusKm: km,
+          onlyLayers: ['flights', 'military'],
+        });
+        const counts = ['flights', 'military'].map((id) =>
+          groups.find((group) => group.layerId === id)?.count ?? null);
+        const headGroups = store.inspectorGroups(['flights', 'military'], {
+          list: true,
+          overheadRadius: overheadRangeKm.value,
+        });
+        const headSource = ['flights', 'military'].map((id) => {
+          const group = headGroups.find((row) => row.layerId === id);
+          return group ? group.count + (group.overhead?.count ?? 0) : null;
+        });
+        const inView = ['flights', 'military'].map((id) => Number(document
+          .querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)
+          ?.textContent.replace(/[^0-9]/g, '')));
+        // Sample the scope labels with the figures, before the async voice query.
+        const scopes = ['flights', 'military'].map((id) =>
+          document.querySelector(`.view-context .layer-card[data-layer="${id}"] .layer-card__scope`)?.textContent ?? null);
         const spoken = await window.__gevVoiceCommands.runner('analyst_query', {
           layers: ['flights', 'military'],
           scope: { kind: 'radius', center, km },
         });
         return {
-          center, km, counts,
+          center, km, counts, inView, headSource,
+          scopes,
           panelAircraft: counts.reduce((total, count) => total + count, 0),
           spokenOk: spoken?.ok,
           spokenCount: spoken?.count ?? null,
+          spokenScope: spoken?.scopeLabel ?? null,
+          spokenItems: (spoken?.items ?? []).map((item) => item.id ?? item.label ?? null),
           selected: store.card?.key ?? null,
         };
       });
       record(
-        'panel===spoken: rendered Nearby and voice aircraft counts agree',
+        'panel===spoken: Context-radius counts and the voice count agree, head counts shown',
         panelVsSpoken.spokenOk === true
           && panelVsSpoken.counts.every((count) => Number.isFinite(count) && count > 0)
+          && panelVsSpoken.inView.every((count) => Number.isFinite(count) && count > 0)
           && panelVsSpoken.spokenCount === panelVsSpoken.panelAircraft
           && panelVsSpoken.selected === null,
+        JSON.stringify(panelVsSpoken),
+      );
+      record(
+        'panel: each layer card head count equals its In view plus Overhead count',
+        panelVsSpoken.inView.every((n, index) => n === panelVsSpoken.headSource[index]),
         JSON.stringify(panelVsSpoken),
       );
 
@@ -1402,8 +1470,8 @@ async function main() {
     // plane with a calibrated viewFrom, so the follow camera lands
     // in the few-km band (altitude*1.1+2500, clamped 3–30 km) — below the
     // MODEL_ALT_CEIL_M ceiling, so _modelRegimeActive() is true; the checks below
-    // zoom in to within the 3 km model range so the standalone tracked model renders. That's the exact path the invariants
-    // protect, so we exercise it rather than a synthetic setView.
+    // zoom in to MODEL_VIEW_M so the standalone tracked model renders. That's the
+    // exact path the invariants protect, so we exercise it rather than a synthetic setView.
 
     // ============================================================
     // INVARIANT 1: NO JITTER
@@ -1465,8 +1533,8 @@ async function main() {
         // is "tracked model not up yet", not a match.
         return bestD < 1000 * 1000 ? best : null;
       };
-      // Models draw only within 3 km of the camera, and the follow camera
-      // frames a cruising plane from farther out: zoom in on the followed
+      // A model draws only once the plane looks bigger than its icon, and the
+      // follow camera frames a cruising plane from farther out: zoom in on the followed
       // plane until it is within `metres`. Returns the distance reached.
       window.__qaFollowWithin = async function (metres) {
         const v = window.__godsEyeView.viewer;
@@ -1485,14 +1553,13 @@ async function main() {
     });
 
     // Track a synthetic commercial plane, then zoom the follow camera to
-    // within 2 km of it: models draw only within 3 km, so the standalone 3D
-    // model renders there.
+    // MODEL_VIEW_M of it, where the standalone 3D model takes over from the icon.
     const trackedIcao = SYNTH.flights[0].icao;
     await evalPage((icao) => {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, trackedIcao);
     await sleep(1500); // let the follow camera settle
-    await evalPage(() => window.__qaFollowWithin(2000));
+    await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
 
     // Wait until the tracked Cesium.Model primitive exists, is ready & shown.
     const modelUp = await page.waitForFunction((icao) => {
@@ -1845,7 +1912,7 @@ async function main() {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, h1Icao);
     await sleep(1500); // follow camera settles
-    await evalPage(() => window.__qaFollowWithin(2000)); // within the 3 km model range
+    await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
 
     // (i) The tracked standalone model must expose its pick id (= the icao).
     const h1ModelUp = await page.waitForFunction((icao) => {
@@ -2477,9 +2544,9 @@ async function main() {
       record('ground-3d: sampleHeight stub installed + tiles-ready forced', g3dSetup.tilesForced,
         JSON.stringify(g3dSetup));
 
-      // Ingest one grounded plane per layer, then park the camera 8 km above them
-      // (inside the model regime + add radius; on-screen so they win cap slots).
-      const g3dIngest = await evalPage(async () => {
+      // Ingest one grounded plane per layer, then park the camera MODEL_VIEW_M
+      // above them (close enough for models; on-screen so they win cap slots).
+      const g3dIngest = await evalPage(async (heightM) => {
       const v = window.__godsEyeView.viewer;
       const dm = window.__godsEyeView.dataManager;
       const fl = dm.layers.get('flights').module;
@@ -2495,18 +2562,17 @@ async function main() {
       const milBB = findBB('bbb177');
       if (!flBB || !milBB) return { error: `ground billboards missing (fl=${!!flBB} mil=${!!milBB})` };
       const radius = (pos) => Math.hypot(pos.x, pos.y, pos.z);
-      // Park the camera 2 km radially above the flights plane (both in view
-      // nadir-ish, both within the 3 km model range).
+      // Park the camera radially above the flights plane (both in view nadir-ish).
       const p = flBB.position;
       const r = Math.hypot(p.x, p.y, p.z);
-      const k = (r + 2000) / r;
+      const k = (r + heightM) / r;
       v.camera.cancelFlight();
       v.camera.setView({
         destination: { x: p.x * k, y: p.y * k, z: p.z * k },
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
       return { flBBRadius: radius(flBB.position), milBBRadius: radius(milBB.position) };
-      });
+      }, MODEL_VIEW_M);
       if (g3dIngest.error) {
         record('ground-3d: grounded synthetics ingested', false, g3dIngest.error);
       } else {
@@ -2551,6 +2617,11 @@ async function main() {
 
       if (g3dModelsUp) {
         // (c) + handoff + (e): heights snapped, billboards handed off, snap one-shot.
+        // An icon dissolves out over MODEL_DISSOLVE_MS once its model shows,
+        // and is hidden on the fleet tick after that.
+        await page.waitForFunction(() => window.__qaFindIcon('aaa077')?.show === false
+          && window.__qaFindIcon('bbb177')?.show === false,
+        { timeout: MODEL_DISSOLVE_MS + 2000, polling: 50 }).catch(() => {});
         const g3dState = await evalPage(() => {
           const v = window.__godsEyeView.viewer;
           const findBB = (id) => {
@@ -2726,6 +2797,8 @@ async function main() {
           trackedTransitionFramesComplete
             && (trackedTransitionCallsAfter - trackedTransitionCallsBefore) <= 8,
           `sampleHeight growth from before trackById across 30 verified frames=${trackedTransitionCallsAfter - trackedTransitionCallsBefore} (per-frame would be ~30+)`);
+        // trackById frames the plane from farther out than its model shows.
+        await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
         const g3dTrackedUp = await page.waitForFunction(() => {
           const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
           const ti = fl.getTrackedInfo();
@@ -3384,6 +3457,14 @@ async function main() {
       skip('display-floor: drift clamp (harness could not seed the shared floor cache)',
         'the identity probe above failed — assertions would be meaningless');
     } else {
+      // The airborne control overlaps the grounded sprite on screen. Keep both
+      // eligible to draw so this exercises the fleet height clamp on a visible row.
+      const priorOverlap = await evalPage(() => {
+        const tuning = window.__gevFlightThinTuning;
+        const { overlap } = tuning.get();
+        tuning.set({ overlap: 0 });
+        return overlap;
+      });
       const dfDrift = await evalPage(async (lat, lon) => {
         const v = window.__godsEyeView.viewer;
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -3404,7 +3485,7 @@ async function main() {
         await window.__dfSettle(400);
 
         const bb = window.__dfFindBB(icao);
-        if (!bb) return { error: `${icao} billboard missing` };
+        if (!bb?.show) return { error: `${icao} billboard is not visible` };
         const d0 = window.__dfCarto(bb.position);
         const driftedCells = cell(d0.lat) !== cell(lat) || cell(d0.lon) !== cell(lon);
         const driftM = Math.hypot((d0.lat - lat) * 111320,
@@ -3428,7 +3509,7 @@ async function main() {
           await window.__dfSettle(250);
           bb2 = window.__dfFindBB(icao);
           d1 = bb2 ? window.__dfCarto(bb2.position) : null;
-        } while (Date.now() < clampDeadline && (!d1 || d1.h < seeded + 1));
+        } while (Date.now() < clampDeadline && (!bb2?.show || !d1 || d1.h < seeded + 1));
         const air = window.__dfFindBB(airIcao);
         const a1 = air ? window.__dfCarto(air.position) : null;
         return {
@@ -3439,15 +3520,18 @@ async function main() {
           fixCellMesh: gf.cachedMeshFloor(lat, lon),
           fixCellFloor: gf.cachedGroundFloor(lat, lon),
           airborneH: a1 ? a1.h : null,
-          airborneFound: !!air,
+          groundedVisible: bb2?.show === true,
+          airborneVisible: air?.show === true,
         };
-      }, DF_LAT, DF_LON);
+      }, DF_LAT, DF_LON).finally(() => evalPage((overlap) => {
+        window.__gevFlightThinTuning.set({ overlap });
+      }, priorOverlap));
 
       record('display-floor: the displayed position really has drifted off the fix cell',
         dfDrift.driftedCells === true,
         dfDrift.error || `displayed ${Number(dfDrift.driftM).toFixed(0)} m from the fix (render delay × taxi speed)`);
 
-      const clampOk = Number.isFinite(dfDrift.afterH) && Number.isFinite(dfDrift.floorUnderSprite)
+      const clampOk = dfDrift.groundedVisible && Number.isFinite(dfDrift.afterH) && Number.isFinite(dfDrift.floorUnderSprite)
         && dfDrift.afterH >= dfDrift.floorUnderSprite + DISPLAY_FLOOR_LIFT_M - 0.5;
       record('display-floor: a grounded sprite never renders below the cell it drifted onto',
         clampOk,
@@ -3464,7 +3548,7 @@ async function main() {
       // Grounded-only: an AIRBORNE contact drifting over the same seeded cells
       // keeps its reported altitude — the fix-time clamp owns airborne heights.
       record('display-floor: an AIRBORNE contact over the same cells is not lifted',
-        dfDrift.airborneFound === true && Number.isFinite(dfDrift.airborneH)
+        dfDrift.airborneVisible === true && Number.isFinite(dfDrift.airborneH)
           && dfDrift.airborneH < dfDrift.seeded - 10,
         `airborne renders at ${Number(dfDrift.airborneH).toFixed(1)} m (seeded floor ${Number(dfDrift.seeded).toFixed(1)} m)`);
 
@@ -3617,7 +3701,7 @@ async function main() {
       // The fleet pass skips the tracked icao and the tracked entity draws from
       // _trackedDisplayPosition, so selecting a correctly floored grounded
       // billboard used to swap it for an unfloored cyan target under the mesh.
-      const dfTracked = await evalPage(async () => {
+      const dfTracked = await evalPage(async ({ modelViewM, dissolveMs }) => {
         const v = window.__godsEyeView.viewer;
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -3670,6 +3754,8 @@ async function main() {
         // before testing the cold-ground gate and the warm model handoff.
         fl.setParams({ models3d: true });
         await window.__dfSettle(1500);
+        // Close enough for the tracked model to take over from the icon.
+        await window.__qaFollowWithin(modelViewM);
         // Read the tracked entity's rendered height plus the floor under it and
         // the sensor value the data APIs report, at whatever regime the camera
         // is currently in.
@@ -3693,7 +3779,7 @@ async function main() {
         };
 
         // --- Regime IN, COLD ground: the model is WITHHELD ------------------
-        // trackById re-frames the camera to the close follow range, so the
+        // The camera is within MODEL_VIEW_M of the contact, so the
         // tracked model regime is already active. `__dfSkinM` is still null, so
         // groundSnap has never resolved for this contact: there is no evidence
         // of where the ground is, and a depth-tested glTF placed at the feed
@@ -3762,6 +3848,8 @@ async function main() {
         const trackedModel = findOwnModel();
         if (!trackedModel) return { error: 'tracked model absent before exit' };
         const achievedOut = await window.__dfZoomAbove(window.__dfRegime.exit + 5000);
+        // The model stays for its exit dissolve while the billboard fades back in.
+        await window.__dfSettle(dissolveMs + 300);
         const zoomedOut = await window.__dfObserveTrackedExit({
           scene: v.scene, trackedEntity, trackedModel, getTrackedModel: findOwnModel,
           getTrackedEntity: () => window.__qaFollowed(),
@@ -3798,7 +3886,7 @@ async function main() {
         } finally {
           if (!handOffSkin) window.__dfSkinM = null;
         }
-      });
+      }, { modelViewM: MODEL_VIEW_M, dissolveMs: MODEL_DISSOLVE_MS });
 
       record('display-floor: the fleet billboard lifts onto the planted floor (control for the tracked check)',
         !dfTracked.error && Number.isFinite(dfTracked.fleetH)
@@ -4247,7 +4335,7 @@ async function main() {
       // supplied by the harness rather than by the poll, which is exactly what a
       // taxi is; waiting out the 30 s render delay for the feed to move the
       // display would measure the same thing half a minute later.
-      const dfHold = await evalPage(async () => {
+      const dfHold = await evalPage(async (modelViewM) => {
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         const v = window.__godsEyeView.viewer;
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -4283,6 +4371,11 @@ async function main() {
         // Offered skin: unmistakably not the feed altitude, for the case where
         // this contact's cache is cold and a real sample has to fire.
         const skin = base.h + 60;
+        // Close enough for its model to take over from its icon.
+        v.camera.setView({
+          destination: Cesium.Cartesian3.fromDegrees(base.lon, base.lat, base.h + modelViewM),
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        });
 
         // 1. Open a deterministic skin and let the REAL fleet tick admit, place
         //    and show the model — the arrival path this scenario then interrupts.
@@ -4359,7 +4452,7 @@ async function main() {
             Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(farPos, new Cesium.Cartesian3()),
           ),
         };
-      });
+      }, MODEL_VIEW_M);
 
       if (dfHold.skipped) {
         skip('display-floor/hold: a taxi-invalidated ground snap holds the model through the resample backoff',

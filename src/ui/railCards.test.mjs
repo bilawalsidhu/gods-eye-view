@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { h, nextTick, render } from 'vue';
 import RailCards from './rail/RailCards.vue';
-import { createWeatherPanel } from './weatherPanel.js';
 import { railDocumentFixture as railFixture } from './railTestFixture.mjs';
 
 const legend = {
@@ -461,8 +460,7 @@ test('a tiles block draws one button per tile with its value, bracketed note and
   const view = railCards(f);
   view.update([{ ...card, blocks: [tilesBlock()] }]);
   const block = f.find((n) => n.dataset.blockId === 'tiles-index');
-  // The Globe view's worldwide tiles, two to a row.
-  assert.ok(block.classList.contains('view-context__world'));
+  assert.ok(block.classList.contains('rail-card-tiles'));
   assert.equal(block.querySelector('h4').firstChild.textContent, 'Pollutants');
   assert.equal(
     block.querySelector('.rail-card-tiles-sub').textContent,
@@ -473,9 +471,7 @@ test('a tiles block draws one button per tile with its value, bracketed note and
     tiles.map((tile) => tile.dataset.tileId),
     ['aqi', 'PM2.5'],
   );
-  assert.ok(
-    tiles.every((tile) => tile.classList.contains('view-context__world-tile')),
-  );
+  assert.ok(tiles.every((tile) => tile.classList.contains('rail-card-tile')));
   const [aqi, pm25] = tiles;
   assert.equal(aqi.querySelector('strong').textContent, '56 (Moderate)');
   assert.equal(aqi.querySelector('span').textContent, 'US AQI');
@@ -523,6 +519,46 @@ test('a group of one tile fills its row; a group of two shares it', async () => 
         ['aqi', 'auto'],
         [pm25.id, 'auto'],
       ],
+    );
+    view.destroy();
+  } finally {
+    style.remove();
+  }
+});
+
+test('the card styles its own tiles: a two-column grid of framed tiles', async () => {
+  // weather.css alone frames the tiles: no other stylesheet lends them rules.
+  const { readFileSync } = await import('node:fs');
+  const style = document.createElement('style');
+  style.textContent = readFileSync(
+    new URL('./styles/weather.css', import.meta.url),
+    'utf8',
+  );
+  document.head.appendChild(style);
+  try {
+    const f = railFixture();
+    const view = railCards(f);
+    view.update([{ ...card, blocks: [tilesBlock()] }]);
+    const block = f.find((n) => n.dataset.blockId === 'tiles-index');
+    const grid = block.querySelector('.rail-card-tiles-grid');
+    assert.ok(grid);
+    assert.equal(getComputedStyle(grid).display, 'grid');
+    assert.match(
+      getComputedStyle(grid).gridTemplateColumns,
+      /repeat\(2, minmax\(0(px)?, 1fr\)\)/,
+    );
+    assert.equal(
+      getComputedStyle(block.querySelector('h4')).textTransform,
+      'uppercase',
+    );
+    const tile = block.querySelector('[data-tile-id="PM2.5"]');
+    const look = getComputedStyle(tile);
+    assert.equal(look.display, 'grid');
+    assert.equal(look.borderTopLeftRadius, '8px');
+    assert.equal(look.textAlign, 'start');
+    assert.equal(
+      getComputedStyle(tile.querySelector('span')).textTransform,
+      'uppercase',
     );
     view.destroy();
   } finally {
@@ -578,71 +614,68 @@ test('a toggle block flips aria-checked and dispatches its params', () => {
   view.destroy();
 });
 
-test('a lead result renders first', () => {
+test('lead results mark the selected record and label its clear button', () => {
   const f = railFixture();
-  const entry = (lead) => ({
-    id: 'air-quality',
-    icon: '◍',
-    summary: {
-      label: 'Air quality',
-      status: '2 stations reporting',
-      toggles: [{ id: 'stations', label: 'STATIONS', on: true, params: {} }],
-      result: {
-        id: 'station',
-        lead,
-        label: 'Cape Town',
-        clear: { label: 'Deselect station', params: { station: null } },
-        lines: [{ id: 'station-source', muted: true, text: 'Measured' }],
+  const view = railCards(f);
+  const paint = (lead) =>
+    view.update([
+      {
+        ...card,
+        blocks: [
+          {
+            id: 'station',
+            type: 'result',
+            lead,
+            label: 'Cape Town',
+            clear: { label: 'Deselect station', params: { station: null } },
+          },
+        ],
       },
-    },
-    legend: [
-      { color: '#00e400', label: 'Good' },
-      { color: '#ffff00', label: 'Moderate' },
-    ],
-    legendCategorical: true,
-    sublists: [
-      { ...tilesBlock(), id: 'index' },
-      { id: 'empty', title: 'None', tiles: [] },
-    ],
-    list: {
-      title: 'HIGHEST IN VIEW',
-      ariaLabel: 'Observations in view',
-      items: [{ id: 'cape-town', lead: '56', text: 'Cape Town' }],
-    },
-  });
-  const panel = createWeatherPanel({ container: f.container });
-  const order = () =>
-    [...f.container.querySelectorAll('.weather-card [data-block-id]')]
-      .map((node) => node.dataset.blockId)
-      .filter((id, index, all) => all.indexOf(id) === index);
-  panel.update([entry(true)]);
-  // The selected station heads the card; the tiles follow the details and
-  // legend; the ranked list, under its title, comes last.
-  assert.deepEqual(order(), [
-    'station',
-    'result-lines',
-    'details',
-    'toggle-stations',
-    'legend',
-    'tiles-index',
-    'list-title',
-    'list',
-  ]);
-  // The heading result is framed by its class, and its close button says
-  // what it lets go of.
-  const head = f.container.querySelector('.weather-card .rail-card-result');
-  assert.ok(head.classList.contains('is-lead'));
-  const close = head.querySelector('[data-action-id="clear"]');
-  assert.equal(close.getAttribute('aria-label'), 'Deselect station');
-  panel.update([entry(false)]);
-  assert.ok(
-    !f.container
-      .querySelector('.weather-card .rail-card-result')
-      .classList.contains('is-lead'),
+    ]);
+  paint(true);
+  const result = f.container.querySelector('.rail-card-result');
+  assert.ok(result.classList.contains('is-lead'));
+  assert.equal(
+    result.querySelector('button').getAttribute('aria-label'),
+    'Deselect station',
   );
-  assert.equal(order()[0], 'details');
-  assert.equal(order().at(-2), 'station');
-  panel.destroy();
+  paint(false);
+  assert.equal(result.classList.contains('is-lead'), false);
+  view.destroy();
+});
+
+test('legend units follow the locale unless the source supplies them verbatim', () => {
+  const f = railFixture();
+  const view = railCards(f);
+  setLocale('ru');
+  try {
+    const paint = (unitsVerbatim) => {
+      view.update([
+        {
+          ...card,
+          blocks: [
+            {
+              id: 'legend',
+              type: 'legend',
+              legend: {
+                ...legend,
+                labels: ['1', '2'],
+                colors: ['#000000', '#ffffff'],
+                units: 'km/h',
+                unitsVerbatim,
+              },
+            },
+          ],
+        },
+      ]);
+      return f.container.querySelector('.rail-card-scale').textContent;
+    };
+    assert.equal(paint(false), '1 — 2 км/ч');
+    assert.equal(paint(true), '1 — 2 km/h');
+  } finally {
+    view.destroy();
+    setLocale('en');
+  }
 });
 
 test('a list row draws its colour dot before its value; a bad colour draws none', () => {

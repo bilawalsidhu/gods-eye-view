@@ -19,11 +19,12 @@ const square = (w, s, e, n) => [
 ];
 
 /** Kathmandu-ish: a 0.2° box whose area is only its western half. */
-function kathmanduArea() {
+function kathmanduArea({ level } = {}) {
   const store = createAreaStore();
   return store.put({
     geometry: [[square(85.2, 27.6, 85.3, 27.8)]],
     name: 'Kathmandu',
+    level,
     source: 'osm',
     sourceId: 'osm:r1',
   });
@@ -348,9 +349,11 @@ test('a truncated list reports at least N', async () => {
 });
 
 test('a capped list stays incomplete through analyst follow-ups', async () => {
+  const area = kathmanduArea({ level: 'city' });
   // Wired as gevActions wires it: the listed places become the last answer.
   const run = async (truncated) => {
     const { value } = deps({
+      area,
       answer: { ok: true, features: FEATURES.slice(2, 3), truncated },
     });
     const records = [];
@@ -390,7 +393,9 @@ test('a capped list stays incomplete through analyst follow-ups', async () => {
     'listed the first 1; there are more',
   );
   assert.equal(capped.followUp.scopeLabel, 'inside Kathmandu');
+  assert.equal(capped.followUp.display.areaLevel, 'city');
   assert.equal(capped.again.complete, false);
+  assert.equal(capped.again.display.areaLevel, 'city');
   assert.equal(
     capped.again.display.caveat,
     'listed the first 1; there are more',
@@ -399,6 +404,7 @@ test('a capped list stays incomplete through analyst follow-ups', async () => {
   const whole = await run(false);
   assert.equal(whole.first.complete, true);
   assert.equal(whole.followUp.complete, true);
+  assert.equal(whole.followUp.display.areaLevel, 'city');
 });
 
 test('spoken kinds map to curated presets', () => {
@@ -499,6 +505,38 @@ test('neighbouring same-name places stay distinct; one site mapped twice merges'
       .records.length,
     2,
   );
+});
+
+test('a merged site keeps its first mapping and gains only what that lacks', () => {
+  const [node, way] = [
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'First',
+      start_date: 'C18',
+    },
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'Second',
+      'operator:type': 'public',
+      start_date: '1760',
+    },
+  ].map((tags, i) =>
+    mapOsmFeature(
+      { id: i ? 'way/2' : 'node/1', lat: 38.7, lon: -9.1, tags },
+      { id: 'school' },
+    ),
+  );
+  const { records, twins } = dedupeOsmRecords([node, way]);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].id, 'node/1');
+  assert.equal(records[0].sector, 'public');
+  assert.equal(records[0].operator, 'First');
+  assert.equal(records[0].startDate, 'C18');
+  assert.equal(records[0].startYear, null, 'no year beside another date');
+  assert.deepEqual([...twins], [['node/1', ['way/2']]]);
+  assert.equal(node.sector, null, 'the input is left alone');
 });
 
 test('osm_query counts two neighbouring branches as two', async () => {

@@ -145,8 +145,9 @@ Use the same controls before attributing a difference to the application:
 
 The baseline above uses the desktop Google 3D tile cache (1536 MiB, with up
 to 1024 MiB over it). Phones, tablets without a fine pointer and devices
-reporting 4 GB of memory or less use 384 MiB and 128 MiB instead, so a
-capture on one of them measures a smaller cache; see
+reporting 4 GB of memory or less use 160 MiB and 32 MiB instead, so a
+capture on one of them measures a smaller cache and builds primitive geometry
+in at most 2 workers instead of one fewer than the CPU cores; see
 [Google 3D tile memory on phones](CURRENT-STATE.md#google-3d-tile-memory-on-phones).
 
 ## What is not established yet

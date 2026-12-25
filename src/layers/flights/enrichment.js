@@ -1,9 +1,9 @@
 import { classifyAircraft, isStationClass } from '../../data/aircraftClass.js';
-import { fromRadians, toCartographicRadians } from '../../geo/ellipsoid.js';
+import * as ownHistoryWrites from './historyWrites.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { frustumPlanes, sphereOutside } from '../../geo/frustum.js';
 import { horizonFrom } from '../../geo/horizon.js';
-import { copyInto, distanceSquared, vec } from '../../geo/vector.js';
+import { distanceSquared, vec } from '../../geo/vector.js';
 import { parsePlanespottersPhoto } from '../../data/planespottersPhoto.js';
 import {
   ENRICH_AMBIENT_BUDGET_CEIL,
@@ -14,14 +14,32 @@ import {
 
 /** A contact counts as on screen while a sphere this big around it is (m). */
 const AMBIENT_CULL_RADIUS_M = 1;
+/** Photo or route lookups whose outcome is remembered per session, oldest dropped first. */
+const LOOKUP_CACHE_LIMIT = 500;
 
+function rememberLookup(lookups, key, outcome) {
+  lookups.delete(key);
+  lookups.set(key, outcome);
+  if (lookups.size > LOOKUP_CACHE_LIMIT)
+    lookups.delete(lookups.keys().next().value);
+}
+
+/**
+ * The layer's enrichment: lookups that add to a contact's record.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.historyWrites] The in-place edits this part makes
+ *   to a contact's history (./historyWrites.js's, by default), for a caller
+ *   that keeps a copy of the histories.
+ */
 export function createEnrichment({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  historyWrites = ownHistoryWrites,
 }) {
+  const { stand: standHistory } = historyWrites;
   const { isMilitaryIcao } = services.militaryRegistry;
   const { isTr3b } = services.aircraftPresentation;
   const _enqueueEnrich = flightState._enrich.enqueue;
@@ -38,11 +56,7 @@ export function createEnrichment({
     flightState._grounded.add(icao24);
     flightState._groundSnap.forget(icao24);
     // A station is fixed: each fix it was drawn from stands on the ground.
-    for (const entry of flightState._positionHistory.get(icao24) ?? []) {
-      const carto = entry?.position && toCartographicRadians(entry.position);
-      if (!carto) continue;
-      copyInto(fromRadians(carto.lon, carto.lat, grounded.toM), entry.position);
-    }
+    standHistory(flightState._positionHistory, icao24, grounded.toM);
     return true;
   }
 
@@ -178,15 +192,30 @@ export function createEnrichment({
     );
   }
 
-  function _requestRouteEnrichment(icao24) {
+  /** Callsign → where its route lookup stands (`_aircraftRouteStatus`). */
+  const routeLookups = new Map();
+
+  /** The callsign an aircraft's route is looked up by, or '' when it has none:
+   *  airline-style only (LLL + digit); GA tails won't resolve. */
+  function _routeCallsign(icao24) {
     const cs = String(flightState.records.data.get(icao24)?.callsign || '')
       .trim()
       .toUpperCase();
-    if (!/^[A-Z]{3}\d/.test(cs)) return; // airline-style callsigns only (LLL + digit); GA tails won't resolve
-    _enqueueEnrich(
+    return /^[A-Z]{3}\d/.test(cs) ? cs : '';
+  }
+
+  function _requestRouteEnrichment(icao24) {
+    const cs = _routeCallsign(icao24);
+    if (!cs) return;
+    const queued = _enqueueEnrich(
       `r:${cs}`,
       { kind: 'route', id: cs },
       (data) => {
+        rememberLookup(
+          routeLookups,
+          cs,
+          data.origin && data.destination ? 'found' : 'missing',
+        );
         const meta = flightState.records.data.get(icao24);
         if (!meta) return;
         // A late answer for a callsign the plane no longer flies is dropped.
@@ -203,33 +232,105 @@ export function createEnrichment({
         if (icao24 === flightState._trackedIcao && flightState._trackedEntity)
           parts.tracking._updateTrackedLabelModel(icao24);
       },
-      true,
-    ); // route lookups only fire for the TRACKED plane — front of the queue
+      true, // only the tracked plane and an open card ask: front of the queue
+      null,
+      (error) => rememberLookup(routeLookups, cs, error ? 'failed' : 'missing'),
+    );
+    if (queued) rememberLookup(routeLookups, cs, 'pending');
   }
 
-  /** The tracked plane's photo from Planespotters, asked once per hex at the
-   *  front of the queue like its route. A miss is final; a temporary failure
-   *  is asked again after the cool-down. A military aircraft or a converted
-   *  TR-3B is never looked up. The answer is read with
-   *  `parsePlanespottersPhoto` whatever shape the source returns (the upstream
-   *  answer, a server's cached shape, or an already-read photo), so only a
-   *  checked photo is ever stored. */
+  /**
+   * Where the lookup of an aircraft's route stands: 'pending', 'found',
+   * 'missing' (answered, with no route) or 'failed'; null when it was never
+   * asked for, or is never looked up (no airline-style callsign).
+   * @param {string} icao24
+   * @returns {?string}
+   */
+  function _aircraftRouteStatus(icao24) {
+    const cs = _routeCallsign(
+      String(icao24 ?? '')
+        .trim()
+        .toLowerCase(),
+    );
+    const status = routeLookups.get(cs) ?? null;
+    // A lookup the queue dropped (the layer stopped) did not answer.
+    return status === 'pending' && !flightState._enrich.held(`r:${cs}`)
+      ? 'failed'
+      : status;
+  }
+
+  /** Hex → `{status, photo?}`: where each aircraft's photo lookup stands
+   *  ('pending', 'found' or 'missing') and the photo it found. */
+  const photoLookups = new Map();
+
+  /** Whether the aircraft `id` (lower-case hex) is ever looked up for a photo. */
+  function _photoLookedUp(id) {
+    return /^[0-9a-f]{6}$/.test(id) && !isMilitaryIcao(id) && !isTr3b(id);
+  }
+
+  /** An aircraft's photo from Planespotters, asked once per hex at the front
+   *  of the queue like its route: for the tracked plane, and for an aircraft
+   *  whose card opens. A miss is final; a temporary failure is asked again
+   *  after the cool-down. A military aircraft or a converted TR-3B is never
+   *  looked up. The answer is read with `parsePlanespottersPhoto` whatever
+   *  shape the source returns (the upstream answer, a server's cached shape,
+   *  or an already-read photo), so only a checked photo is ever stored. */
   function _requestPhotoEnrichment(icao24) {
     if (!/^[0-9a-f]{6}$/i.test(icao24)) return;
     const id = icao24.toLowerCase();
-    if (isMilitaryIcao(id) || isTr3b(id)) return;
-    _enqueueEnrich(
+    if (!_photoLookedUp(id) || photoLookups.get(id)?.status === 'found') return;
+    const queued = _enqueueEnrich(
       `p:${id}`,
       { kind: 'photo', id },
       (data) => {
-        const meta = flightState.records.data.get(id);
-        if (!meta) return; // evicted while the lookup was in flight
         const { src, width, height, photographer, link } = data;
-        meta.photo = { src, width, height, photographer, link };
+        const photo = { src, width, height, photographer, link };
+        rememberLookup(photoLookups, id, { status: 'found', photo });
+        const meta = flightState.records.data.get(id);
+        if (meta) meta.photo = { ...photo };
       },
       true,
       parsePlanespottersPhoto,
+      () => rememberLookup(photoLookups, id, { status: 'missing' }),
     );
+    if (queued) rememberLookup(photoLookups, id, { status: 'pending' });
+  }
+
+  /**
+   * An aircraft's checked photo, once its lookup found one; null for a
+   * military aircraft or a converted TR-3B.
+   * @param {string} icao24
+   * @returns {?{src: string, width: ?number, height: ?number,
+   *   photographer: string, link: string}}
+   */
+  function _aircraftPhoto(icao24) {
+    const id = String(icao24 ?? '')
+      .trim()
+      .toLowerCase();
+    if (!_photoLookedUp(id)) return null;
+    const photo =
+      photoLookups.get(id)?.photo ?? flightState.records.data.get(id)?.photo;
+    return photo ? { ...photo } : null;
+  }
+
+  /**
+   * Where an aircraft's photo lookup stands: 'pending', 'found' or
+   * 'missing'; null when it was never asked for, or is never looked up (a
+   * military aircraft, a converted TR-3B).
+   * @param {string} icao24
+   * @returns {?string}
+   */
+  function _aircraftPhotoStatus(icao24) {
+    const id = String(icao24 ?? '')
+      .trim()
+      .toLowerCase();
+    if (!_photoLookedUp(id)) return null;
+    const entry = photoLookups.get(id);
+    if (!entry) return flightState.records.data.get(id)?.photo ? 'found' : null;
+    // A lookup the queue dropped (the layer stopped) did not answer.
+    if (entry.status === 'pending' && !flightState._enrich.held(`p:${id}`))
+      return 'missing';
+    return entry.status;
   }
 
   /** QA seam: headless harnesses (scripts/qa-enrich-ambient.mjs) shrink the
@@ -341,7 +442,10 @@ export function createEnrichment({
     _enqueueEnrich,
     _requestTypeEnrichment,
     _requestRouteEnrichment,
+    _aircraftRouteStatus,
     _requestPhotoEnrichment,
+    _aircraftPhoto,
+    _aircraftPhotoStatus,
     _ambientBudgetKnobs,
     _sweepAmbientEnrichment,
     /** Stations waiting for their ground floor (tests). */

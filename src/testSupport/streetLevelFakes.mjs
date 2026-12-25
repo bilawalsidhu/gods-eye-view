@@ -177,6 +177,7 @@ export function fakeMapillarySource(overrides = {}) {
     calls,
     hasToken: () => true,
     getStatus: async () => ({ configured: true }),
+    getOverview: async () => ({ configured: false, cells: [] }),
     getTile: async (...args) => {
       calls.tiles.push(args);
       return new Uint8Array(0);
@@ -414,6 +415,15 @@ export function streetPorts(
         if (!scene.sampleHeightSupported) return null;
         if (against === 'tiles' && scene.globe?.show !== false) return null;
         return finite(scene.sampleHeight?.(cartographic(point)));
+      },
+      /** Finest heights: `viewer.groundHeight(point)` where a test sets it, else misses. */
+      async sampleHeight(points) {
+        return points.map((point) => {
+          const height = finite(viewer.groundHeight?.(point));
+          return height === null
+            ? { height: 0, source: 'ellipsoid' }
+            : { height, source: 'tiles' };
+        });
       },
     },
     frame: {

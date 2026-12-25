@@ -5,6 +5,11 @@ export {
 } from './featureSource.js';
 import { normalizeOverpassFeatures } from './overpassFeaturesRecords.js';
 
+/** Half the box a listed object is looked for in: a large airport or park fits. */
+const OBJECT_HALF_SIZE_M = 20_000;
+/** How far around a listed object its kind is asked for: a city block or two. */
+const OBJECT_KIND_RADIUS_M = 300;
+
 function validPoint(lat, lon) {
   if (
     !Number.isFinite(lat) ||
@@ -47,7 +52,7 @@ export function createOverpassFeatureSource({
   async function query(
     text,
     timeoutMs,
-    { signal, focus = false, relationsOnly = false } = {},
+    { signal, focus = false, relationsOnly = false, tellRefused = false } = {},
   ) {
     if (unavailable) return unavailable;
     const controller = new AbortController();
@@ -83,7 +88,7 @@ export function createOverpassFeatureSource({
         };
         return unavailable;
       }
-      return null;
+      return tellRefused && error?.status === 400 ? { refused: true } : null;
     } finally {
       clearTimeout(timer);
     }
@@ -153,6 +158,52 @@ export function createOverpassFeatureSource({
         14000,
         options,
       );
+    },
+    /**
+     * One object a search listed, by its own id ("way/123") near where it was
+     * listed; never another one. Optional: not in `FEATURE_SOURCE_METHODS`, so
+     * a source without it leaves the place a point.
+     *
+     * Asked in two steps, as neither question works everywhere. Some servers
+     * take only tag conditions around a point, no ids, so the object's kind
+     * (`tags`, `[[key, value], …]`) is asked for first and the object picked
+     * out by id. But `around` can measure to an outline's edge alone, which misses a
+     * large site from its middle; that one is asked for by id.
+     */
+    async getObjectOutline({ id, tags = [], lat, lon }, options = {}) {
+      const [, type, number] =
+        /^(way|relation)\/([1-9]\d*)$/.exec(String(id)) || [];
+      if (!type) throw new TypeError('Invalid feature geometry reference');
+      validPoint(lat, lon);
+      const ask = async (selector) => {
+        const found = await query(
+          `[out:json][timeout:20];${selector};out geom;`,
+          14000,
+          { ...options, tellRefused: true },
+        );
+        return Array.isArray(found)
+          ? found.filter(
+              ({ provenance }) =>
+                provenance.type === type && String(provenance.id) === number,
+            )
+          : found;
+      };
+      const ofKind = tags.map(([key, value]) => {
+        if (![key, value].every((word) => /^[\w:]+$/.test(word)))
+          throw new TypeError('Invalid feature kind');
+        return `${type}(around:${OBJECT_KIND_RADIUS_M},${lat},${lon})["${key}"="${value}"]`;
+      });
+      if (ofKind.length) {
+        const found = await ask(
+          ofKind.length > 1 ? `(${ofKind.join(';')};)` : ofKind[0],
+        );
+        // Found, busy, off or down: a second question would not help.
+        if (!found?.refused && found?.length !== 0) return found;
+      }
+      const found = await ask(
+        `${type}(${number})${geometryOutputBox(lat, lon, OBJECT_HALF_SIZE_M)}`,
+      );
+      return found?.refused ? [] : found;
     },
     getStreetLines({ lat, lon }, options = {}) {
       validPoint(lat, lon);

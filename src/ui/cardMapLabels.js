@@ -11,6 +11,7 @@
 import { CARD_MAP_COLOURS, CARD_MAP_LABELS } from './cardMapStyle.js';
 
 import { nameKeys } from '../maps/labelNames.js';
+import { hypot2 } from '../geo/vector.js';
 export { nameKeys };
 
 /**
@@ -43,7 +44,7 @@ export function isRightToLeft(text) {
 function halfway(points) {
   let length = 0;
   for (let i = 1; i < points.length; i++)
-    length += Math.hypot(
+    length += hypot2(
       points[i][0] - points[i - 1][0],
       points[i][1] - points[i - 1][1],
     );
@@ -51,7 +52,7 @@ function halfway(points) {
   for (let i = 1; i < points.length; i++) {
     const [x0, y0] = points[i - 1];
     const [x1, y1] = points[i];
-    const step = Math.hypot(x1 - x0, y1 - y0);
+    const step = hypot2(x1 - x0, y1 - y0);
     if (step >= left && step > 0) {
       const t = left / step;
       return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
@@ -128,8 +129,7 @@ export function collectLabels(tiles, { locale } = {}) {
       ? line
           .slice(1)
           .reduce(
-            (sum, p, i) =>
-              sum + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]),
+            (sum, p, i) => sum + hypot2(p[0] - line[i][0], p[1] - line[i][1]),
             0,
           )
       : 0;
@@ -166,7 +166,7 @@ function roadPlacement(line, width) {
   for (let i = 1; i < line.length; i++) {
     const [x0, y0] = line[i - 1];
     const [x1, y1] = line[i];
-    const step = Math.hypot(x1 - x0, y1 - y0);
+    const step = hypot2(x1 - x0, y1 - y0);
     if (!best || step > best.step) best = { step, x0, y0, x1, y1 };
   }
   if (best && best.step >= width + 2 * CARD_MAP_LABELS.gap) {

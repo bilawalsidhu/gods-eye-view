@@ -1,6 +1,6 @@
 import { selectModelEligible } from '../../data/modelEligibility.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
-import { horizonFrom } from '../../geo/horizon.js';
+import { Horizon, horizonInto } from '../../geo/horizon.js';
 import {
   distanceSquared,
   dot,
@@ -33,6 +33,13 @@ import {
 } from '../../data/aircraftModelLighting.js';
 
 const WHITE = Object.freeze([1, 1, 1, 1]);
+
+/** The feed's feet per minute in metres per second; null without a rate. */
+export function verticalRateMps(record) {
+  return Number.isFinite(record.verticalRateFpm)
+    ? (record.verticalRateFpm * FOOT_M) / 60
+    : null;
+}
 
 /** Whether `point` is inside the eye's view cone (`pose`), a metre's slack. */
 function inView(pose, point) {
@@ -199,10 +206,7 @@ export function createLocalAdsbModels({
       heightAboveGroundM: null,
       altitudeM:
         finite(record.altitudeFt) === null ? null : record.altitudeFt * FOOT_M,
-      verticalRateMps:
-        finite(record.verticalRateFpm) === null
-          ? null
-          : (record.verticalRateFpm * FOOT_M) / 60,
+      verticalRateMps: verticalRateMps(record),
       speedMps,
     });
   }
@@ -246,6 +250,9 @@ export function createLocalAdsbModels({
     return fromDegrees(at.lon, at.lat, height + (record?.bellyM || 0));
   }
 
+  // The frame's horizon test, made again from each frame's eye.
+  const frameHorizon = new Horizon();
+
   return {
     /** Ids whose model admission is current; the layer enriches these. */
     get eligible() {
@@ -274,7 +281,7 @@ export function createLocalAdsbModels({
         lastEligibilityAt = nowMs;
         refreshEligibility(markers, preferences, pose);
       }
-      const horizon = horizonFrom(pose.position);
+      const horizon = horizonInto(frameHorizon, pose.position);
       const items = [];
       for (const [id, marker] of markers) {
         const record = models.get(id);

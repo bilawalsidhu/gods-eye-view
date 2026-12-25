@@ -106,6 +106,33 @@ test('the head is a layer block’s: feed dot, icon, title and how many, as a he
   assert.equal(head.querySelector('strong').textContent, '12');
 });
 
+test('plain: no block, the head a label with no dot or icon, the count at its end', async (t) => {
+  const { $ } = mount(t, { plain: true });
+  await settle();
+  assert.ok($('section').classList.contains('context-list-card--plain'));
+  const head = $('h4.view-context__block-head');
+  assert.equal(head.querySelector('.view-context__dot'), null);
+  assert.equal(head.querySelector('.material-symbols-outlined'), null);
+  assert.equal(
+    head.querySelector('.view-context__block-name').textContent,
+    'Fruit',
+  );
+  assert.equal(head.querySelector('strong').textContent, '12');
+});
+
+test('groupsNamed sets how many groups the bar names before Other', async (t) => {
+  const { state } = mount(t, { groupBy: (item) => item.kind, groupsNamed: 4 });
+  await settle();
+  const legend = () =>
+    [...document.querySelectorAll('.view-context__bar-key span')].map(
+      (part) => part.textContent,
+    );
+  assert.deepEqual(legend(), ['apple 6', 'pear 2', 'plum 2', 'fig 2']);
+  state.groupsNamed = 2;
+  await settle();
+  assert.deepEqual(legend(), ['apple 6', 'pear 2', 'Other 4']);
+});
+
 test('groupBy draws the bar: the three largest groups named, the rest as Other, adding up', async (t) => {
   const { $, state } = mount(t, { groupBy: (item) => item.kind });
   await settle();
@@ -249,6 +276,19 @@ test('a row selects; the detail shows in the list’s place, Back returns to the
   await settle();
   assert.equal(range(), '6–10 of 12');
   assert.equal(focused($('[data-list-key="f7"]')), true, 'and back to the row');
+});
+
+test('the card marks itself while a detail shows, so a page can drop its frame', async (t) => {
+  const { $, state } = mount(t);
+  await settle();
+  const card = $('.context-list-card');
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
+  state.selected = 'f3';
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), true);
+  state.selected = null;
+  await settle();
+  assert.equal(card.classList.contains('context-list-card--detail'), false);
 });
 
 test('Esc in the detail is the card’s: it goes back, and nothing else takes it', async (t) => {
@@ -457,6 +497,43 @@ test('states: loading, failed, empty and no matches, each its slot or default', 
   await settle();
   assert.equal(text(), 'No fruit matches');
   assert.equal($('[data-list-key]'), null);
+});
+
+test('pagerInFilter: no pager under the rows; the filter slot gets the page and turns it', async (t) => {
+  let seen = null;
+  const { $, names } = mount(
+    t,
+    { pagerInFilter: true },
+    {
+      slots: {
+        filter: ({ pager, turn }) => {
+          seen = pager;
+          return h(
+            'button',
+            { class: 'own-next', onClick: () => turn(1) },
+            'Next',
+          );
+        },
+      },
+    },
+  );
+  await settle();
+  assert.equal(
+    Boolean($('.nearby-lists__layer nav')),
+    false,
+    'no pager under the rows',
+  );
+  assert.deepEqual(
+    { ...seen },
+    { paged: true, from: 1, to: 5, total: 12, atStart: true, atEnd: false },
+  );
+  $('.own-next').click();
+  await settle();
+  assert.equal(names()[0], 'Fruit 6');
+  assert.deepEqual(
+    { ...seen },
+    { paged: true, from: 6, to: 10, total: 12, atStart: false, atEnd: false },
+  );
 });
 
 test('the filter slot sits above the list; rows with their own controls get select', async (t) => {

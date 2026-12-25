@@ -37,10 +37,19 @@ function harness({ overlayTop = null, info = null } = {}) {
     setTop: (next) => {
       top = next;
     },
-    click: () =>
+    click: (
+      drawHit = { set: 'c', id: 'x' },
+      windowHits = [],
+      surface = !drawHit,
+    ) =>
       onClick({
         screenPosition: { x: 5, y: 5 },
-        drawHit: { set: 'c', id: 'x' },
+        drawHit,
+        surface,
+        windowHit: (width, height) => {
+          windowHits.push([width, height]);
+          return { drawHit: { set: 'c', id: 'beside' } };
+        },
       }),
   };
 }
@@ -75,4 +84,32 @@ test('a click on nothing clears the name; a card on top leaves it as is', () => 
   });
   covered.click();
   assert.deepEqual(covered.selected, [], "another layer's card keeps it as is");
+});
+
+// Cable lines are thin: a click just beside one, over nothing drawn, finds it
+// in a small window; a click on something else drawn is that thing's.
+test('a click beside a thin cable line finds it in a small window', () => {
+  const h = harness();
+  const windows = [];
+  h.click(null, windows);
+  assert.deepEqual(windows, [[9, 9]]);
+  assert.deepEqual(h.picked, [{ set: 'c', id: 'beside' }]);
+
+  const onOther = harness();
+  const none = [];
+  onOther.click({ set: 'flights', id: 'abc' }, none);
+  assert.deepEqual(
+    none,
+    [],
+    'something drawn under the pointer is not passed over',
+  );
+  assert.deepEqual(onOther.picked, [{ set: 'flights', id: 'abc' }]);
+
+  // A model or contact of another layer drawn outside the draw sets: no
+  // draw-set item, but not bare ground either; the cable stays out of it.
+  const onModel = harness();
+  const model = [];
+  onModel.click(null, model, false);
+  assert.deepEqual(model, [], 'a click on something else is not passed over');
+  assert.deepEqual(onModel.selected, [null]);
 });

@@ -1,0 +1,98 @@
+// The local MCP server's place lookup without a server geocoder.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLocalToolServices } from '../../server/mcp/services.js';
+
+function services(photonUrl) {
+  const asked = [];
+  const { places } = createLocalToolServices({
+    photonUrl,
+    fetchImpl: async (input) => {
+      const url = new URL(String(input));
+      asked.push(url.host);
+      if (url.pathname === '/api/geocode')
+        return Response.json({ code: 'NOMINATIM_DISABLED' }, { status: 503 });
+      return Response.json({
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [2.3522, 48.8566] },
+            properties: { name: 'Paris', country: 'France', type: 'city' },
+          },
+        ],
+      });
+    },
+  });
+  return { places, asked };
+}
+
+test('MCP place names go to the Photon the operator chose', async () => {
+  const usual = services('https://photon.example.test/api/');
+  const paris = await usual.places.resolve('Paris');
+  assert.deepEqual(paris.point, { lat: 48.8566, lon: 2.3522 });
+  assert.deepEqual(usual.asked, ['localhost:4173', 'photon.example.test']);
+});
+
+test('an empty PHOTON_URL keeps MCP place names on the app server', async () => {
+  const off = services('');
+  await assert.rejects(off.places.resolve('Paris'), /Geocode HTTP 503/);
+  assert.deepEqual(off.asked, ['localhost:4173']);
+});
+
+/** One Photon feature: a named place at a point. */
+const place = (name, countrycode, lon, lat) => ({
+  type: 'Feature',
+  geometry: { type: 'Point', coordinates: [lon, lat] },
+  properties: { osm_key: 'place', name, countrycode },
+});
+
+/**
+ * Photon's answers, in its own order: it ranks and names places by the
+ * language asked for, and by their local names when none is.
+ */
+const PHOTON_ANSWERS = {
+  Sweden: {
+    local: [
+      place('Sverige', 'SE', 14.52, 59.67),
+      place('Sweden', 'US', -70.82, 44.13),
+    ],
+    en: [
+      place('Sweden', 'SE', 14.52, 59.67),
+      place('Sweden', 'US', -70.82, 44.13),
+    ],
+  },
+  Gothenburg: {
+    local: [
+      place('Gothenburg', 'US', -100.16, 40.93),
+      place('Göteborg', 'SE', 11.97, 57.71),
+    ],
+    en: [
+      place('Gothenburg', 'SE', 11.97, 57.71),
+      place('Gothenburg', 'US', -100.16, 40.93),
+    ],
+  },
+};
+
+test('an English place name is the place abroad, not its namesake in America', async () => {
+  const { places } = createLocalToolServices({
+    photonUrl: 'https://photon.example.test/api/',
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/geocode')
+        return Response.json({ code: 'NOMINATIM_DISABLED' }, { status: 503 });
+      const answers = PHOTON_ANSWERS[url.searchParams.get('q')];
+      const language = new Headers(init?.headers).get('Accept-Language');
+      return Response.json({
+        features: language === 'en' ? answers.en : answers.local,
+      });
+    },
+  });
+  assert.deepEqual((await places.resolve('Sweden')).point, {
+    lat: 59.67,
+    lon: 14.52,
+  });
+  assert.deepEqual((await places.resolve('Gothenburg')).point, {
+    lat: 57.71,
+    lon: 11.97,
+  });
+});

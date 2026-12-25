@@ -71,12 +71,27 @@ export const useDisplayStore = defineStore('gev-display', () => {
    */
   const [frameRate, publishFrameRate] = presented();
 
+  /** Graphics quality: the selected preset, its resolved tier and renderer support. */
+  const [quality, publishQuality] = presented();
+
   /** The Draw controls; null until the draw tool first renders. */
   const draw = shallowRef(null);
 
   /** @param {object} next A fresh presentation of the Draw controls. */
   function publishDraw(next) {
     draw.value = markRaw(next);
+  }
+
+  /**
+   * A Directions run's turns and FLY (directionsRunView in
+   * src/ui/directionsRunView.js); null while Directions is off, undefined
+   * where the Directions workflow is not installed.
+   */
+  const directions = shallowRef(undefined);
+
+  /** @param {?object|undefined} next A fresh presentation of the run's view. */
+  function publishDirections(next) {
+    directions.value = next ? markRaw(next) : next;
   }
 
   /** The imported files and hint; null until the file import renders. */
@@ -146,8 +161,12 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishSky,
     frameRate,
     publishFrameRate,
+    quality,
+    publishQuality,
     draw,
     publishDraw,
+    directions,
+    publishDirections,
     geoImport,
     publishGeoImport,
     style,

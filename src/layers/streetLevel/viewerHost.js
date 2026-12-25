@@ -186,9 +186,16 @@ export function createViewerHost({ state, parts }) {
       // `applyPose` would otherwise unhook the mount that replaced it.
       const mounted = { id, adapter, unsubscribe: null };
       active = mounted;
-      mounted.unsubscribe = adapter.onPose((pose) => {
+      const offPose = adapter.onPose((pose) => {
         if (active === mounted) onPose(pose);
       });
+      const offSequence = adapter.onSequenceChange?.(() => {
+        if (active === mounted) notify();
+      });
+      mounted.unsubscribe = () => {
+        offPose?.();
+        offSequence?.();
+      };
       adapter.setRenderMode?.(state.street.renderMode);
       return adapter;
     })();
@@ -411,9 +418,25 @@ export function createViewerHost({ state, parts }) {
     active?.adapter.resize();
   }
 
-  /** Stop a sequence playing in the open photo (adapters that play). */
   function stopPlayback() {
     active?.adapter.stopPlayback?.();
+  }
+
+  function step(delta) {
+    return active?.adapter.step?.(delta) ?? Promise.resolve(false);
+  }
+
+  function togglePlayback() {
+    return Boolean(active?.adapter.togglePlayback?.());
+  }
+
+  /** Whether the open viewer steps and plays on its own (Mapillary). */
+  function canPlay() {
+    return typeof active?.adapter.togglePlayback === 'function';
+  }
+
+  function isPlaying() {
+    return Boolean(active?.adapter.isPlaying?.());
   }
 
   function setRenderMode(mode) {
@@ -457,6 +480,11 @@ export function createViewerHost({ state, parts }) {
     resize,
     setRenderMode,
     stopPlayback,
+    step,
+    canStep: (delta) => active?.adapter.canStep?.(delta) ?? true,
+    togglePlayback,
+    canPlay,
+    isPlaying,
     cancelPending: () => cancelPending?.(true),
     unmount,
     release,

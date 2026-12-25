@@ -6,10 +6,13 @@ import {
 } from '../data/entityContext.js';
 import { norm180, norm360, toDegrees } from '../geo/vector.js';
 import { bearingBetweenCoordinates, relativeBearing } from '../cockpitMath.js';
+import { FOOT_M } from '../data/units.js';
 import { pinMap } from './mapTiles.js';
 import { msg } from '../i18n/marker.js';
 import { getLocale, t } from '../i18n/index.js';
 import { countryName } from '../data/wikidataCities.js';
+import { presentLayerRow } from './layerRowState.js';
+import { areaParts, distanceParts } from '../data/distanceFormat.js';
 
 /**
  * Places and spots in Context. A place picked from search
@@ -17,7 +20,8 @@ import { countryName } from '../data/wikidataCities.js';
  * pack, which is part of picking a place rather than a layer. A spot (a
  * click on empty ground, or a place) can be pinned as a still with a map.
  * A base is the Military Installations layer's own record and opens its
- * card; it is never copied here.
+ * card; it is never copied here. A shape drawn with TOOLS ▸ Draw opens as
+ * a place too, at its centre, with its own figures.
  */
 
 /** The card store's layer id for places: not a layer anyone turns on. */
@@ -26,7 +30,8 @@ export const PLACE_LAYER = 'place';
 export const BASES_LAYER = 'military-installations';
 /** How far an airport card looks for the flights coming and going. */
 export const AIRPORT_TRAFFIC_KM = 50;
-const FT_TO_M = 0.3048;
+/** Flights listed under each of an airport's arrivals and departures. */
+export const AIRPORT_TRAFFIC_ROWS = 3;
 
 const fixed = (n) => (Number.isFinite(n) ? n.toFixed(4) : 'x');
 
@@ -56,6 +61,20 @@ export function placeIdentity({
   };
 }
 
+/**
+ * The height an item's Overhead looks up from: its own altitude, else the
+ * height it is drawn at, else the ground it stands on (an airport's field),
+ * else sea level.
+ * @param {{altitudeM?: number|null, renderAltitudeM?: number|null, groundAltitudeM?: number|null}|null} card
+ * @returns {number}
+ */
+export function overheadAnchorAltitudeM(card) {
+  if (Number.isFinite(card?.altitudeM)) return card.altitudeM;
+  if (Number.isFinite(card?.renderAltitudeM)) return card.renderAltitudeM;
+  if (Number.isFinite(card?.groundAltitudeM)) return card.groundAltitudeM;
+  return 0;
+}
+
 /** The card key a place's identity makes. */
 export const placeKey = (identity) => `${PLACE_LAYER}:${identity?.id || ''}`;
 
@@ -63,6 +82,108 @@ export const placeKey = (identity) => `${PLACE_LAYER}:${identity?.id || ''}`;
 export function spotCoordinates(lat, lon, format = (n) => n.toFixed(4)) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
   return `${format(lat)}, ${format(lon)}`;
+}
+
+/**
+ * A drawn shape's card identity, from its Draw row (drawMarks.js
+ * presentDrawMarks): a place at the centre of the shape's box that carries the
+ * shape's figures, so the card, its pin and Nearby treat it as a place. Null
+ * for a pin or a shape with no geometry.
+ * @param {{id: string, title: string, summary: ReturnType<typeof import('../annotations/drawMarks.js').drawMarkSummary>}} row
+ */
+export function drawnPlaceIdentity(row) {
+  const summary = row?.summary;
+  if (!summary) return null;
+  const { lat, lon } = summary.centre;
+  const identity = placeIdentity({ name: row.title, lat, lon, from: 'drawn' });
+  identity.id = `drawn:${row.id}`;
+  identity.place.drawn = { markId: row.id, ...summary };
+  return identity;
+}
+
+// A size in words, so a tile leads with its number (factFigure).
+const UNIT_WORDS = Object.freeze({
+  m: msg('{n} m'),
+  km: msg('{n} km'),
+  'm²': msg('{n} m²'),
+  ha: msg('{n} ha'),
+  'km²': msg('{n} km²'),
+});
+function sizeFact(field, label, parts) {
+  if (!parts) return null;
+  return {
+    field,
+    label,
+    // factLabel words Area and Length as measures.
+    measure: true,
+    value: `${parts.value} ${parts.unit}`,
+    words: {
+      text: UNIT_WORDS[parts.unit],
+      values: { n: parts.value },
+      fixed: parts.digits,
+    },
+  };
+}
+const lengthParts = (m) =>
+  distanceParts(m, { metreStep: 10, exactBelowM: 100 });
+
+/** A drawn shape's icon and the figures its card leads with, by kind. */
+const DRAWN_ICONS = Object.freeze({
+  area: 'pentagon',
+  line: 'timeline',
+  point: 'location_on',
+});
+const DRAWN_HEADLINES = Object.freeze({
+  area: Object.freeze(['area', 'perimeter', 'points']),
+  line: Object.freeze(['length', 'points']),
+  point: Object.freeze(['centre']),
+});
+
+/**
+ * A drawn shape's figures: its size, points, centre and the box it fills. A
+ * pin has only its centre.
+ */
+function drawnFacts(drawn) {
+  const centre = {
+    field: 'centre',
+    label: msg('Centre'),
+    value: spotCoordinates(drawn.centre?.lat, drawn.centre?.lon),
+  };
+  if (drawn.kind === 'point') return [centre];
+  const facts = [
+    drawn.kind === 'line'
+      ? sizeFact('length', msg('Length'), lengthParts(drawn.lengthM))
+      : sizeFact('area', msg('Area'), areaParts(drawn.areaM2)),
+    drawn.kind === 'line'
+      ? null
+      : sizeFact('perimeter', msg('Perimeter'), lengthParts(drawn.perimeterM)),
+    { field: 'points', label: msg('Points'), value: String(drawn.points) },
+    centre,
+  ];
+  const width = lengthParts(drawn.widthM);
+  const height = lengthParts(drawn.heightM);
+  if (width && height)
+    facts.push({
+      field: 'extent',
+      label: msg('Extent'),
+      value: `${width.value} ${width.unit} × ${height.value} ${height.unit}`,
+      words: {
+        text: msg('{width} wide, {height} north to south'),
+        values: {
+          width: {
+            text: UNIT_WORDS[width.unit],
+            values: { n: width.value },
+            fixed: width.digits,
+          },
+          height: {
+            text: UNIT_WORDS[height.unit],
+            values: { n: height.value },
+            fixed: height.digits,
+          },
+        },
+      },
+    });
+  return facts.filter(Boolean);
 }
 
 /**
@@ -81,6 +202,7 @@ export function describePlace(identity) {
     return null;
   const place = identity.place || { from: 'search', airport: null };
   const airport = place.airport || null;
+  const drawn = place.drawn || null;
   const codes =
     airport &&
     [
@@ -97,7 +219,7 @@ export function describePlace(identity) {
     if (airport.city)
       facts.push({ field: 'city', label: msg('City'), value: airport.city });
     if (Number.isFinite(airport.elevationFt)) {
-      const elevationM = Math.round(airport.elevationFt * FT_TO_M);
+      const elevationM = Math.round(airport.elevationFt * FOOT_M);
       facts.push({
         field: 'elevation',
         label: msg('Elevation'),
@@ -115,6 +237,7 @@ export function describePlace(identity) {
         value: String(airport.runways),
       });
   }
+  if (drawn) facts.push(...drawnFacts(drawn));
   const title = airport
     ? `${airport.name}${codes ? ` (${codes})` : ''}`
     : identity.label || '';
@@ -122,16 +245,28 @@ export function describePlace(identity) {
     key: placeKey(identity),
     layerId: PLACE_LAYER,
     layerName: 'Places',
-    kind: airport ? 'airport' : 'place',
-    icon: airport ? 'local_airport' : 'location_on',
+    kind: airport ? 'airport' : drawn ? 'drawn' : 'place',
+    icon: airport
+      ? 'local_airport'
+      : drawn
+        ? DRAWN_ICONS[drawn.kind] || DRAWN_ICONS.area
+        : 'location_on',
     moving: false,
-    headline: [],
+    // A drawn shape leads with its size, a pin with where it is.
+    headline: drawn
+      ? [...(DRAWN_HEADLINES[drawn.kind] || DRAWN_HEADLINES.area)]
+      : [],
     title,
     // A spot without a name goes by what it is.
     titleWords: title ? null : { text: msg('Picked spot') },
     lat: identity.lat,
     lon: identity.lon,
     altitudeM: null,
+    // The ground the place stands on: an airport's field elevation. Overhead
+    // looks up from here; the pin stays on the ground.
+    groundAltitudeM: Number.isFinite(airport?.elevationFt)
+      ? airport.elevationFt * FOOT_M
+      : null,
     facts,
     warnings: [],
     warningWords: [],
@@ -215,6 +350,49 @@ export function airportTraffic(near, airport, { slowing = () => false } = {}) {
   return { arriving, departing, other, guessed, unknown };
 }
 
+/**
+ * An airport's arrival and departure figures, as its card and the assistant
+ * export show them: the flights feed's tone ('unavailable' when the read
+ * failed or nothing has been observed yet) and, per direction, a count
+ * (null when there is none to give) and whether it is an estimate.
+ * @param {ReturnType<typeof airportTraffic>} traffic
+ * @param {object|null} flightsRow The flights layer's row.
+ * @param {boolean} readFailed Whether reading the loaded flights failed.
+ * The feed's `updatedAt` and `atMs` date a tone whose data stopped updating.
+ * @returns {{tone: string, updatedAt: number|null, atMs: number|null,
+ *   arriving: {count: number|null, estimated: boolean},
+ *   departing: {count: number|null, estimated: boolean}}}
+ */
+export function airportTrafficFigures(traffic, flightsRow, readFailed) {
+  const row = flightsRow || {};
+  const presented = presentLayerRow(row);
+  const feed = presented.tone;
+  // Outside historical coverage a clock jump clears the observation without starting a replacement.
+  const unobserved =
+    feed === 'nominal' &&
+    row.stats?.lastUpdate === null &&
+    row.stats?.count === 0;
+  const tone = readFailed || unobserved ? 'unavailable' : feed;
+  const empty =
+    !traffic.arriving.length &&
+    !traffic.departing.length &&
+    !traffic.other.length;
+  const figure = (field) => {
+    const count = traffic[field].length;
+    if (tone !== 'nominal' && empty) return { count: null, estimated: false };
+    if (!traffic.guessed) return { count, estimated: false };
+    if (!count && traffic.unknown) return { count: null, estimated: true };
+    return { count, estimated: true };
+  };
+  return {
+    tone,
+    updatedAt: presented.updatedAt,
+    atMs: presented.atMs,
+    arriving: figure('arriving'),
+    departing: figure('departing'),
+  };
+}
+
 /** How near an airport a flight without a route is judged as its traffic. */
 export const AIRPORT_GUESS_KM = 30;
 /** How near a flight on the ground is taken to be at this airport. */
@@ -222,7 +400,7 @@ export const AIRPORT_GROUND_KM = 5;
 /** How high above the field a flight is still taken to be coming or going: 10,000 ft. */
 const GUESS_CEILING_M = 3048;
 /** A climb or descent this fast or faster counts: about 300 ft a minute. */
-const CLIMB_MPS = 1.5;
+export const CLIMB_MPS = 1.5;
 /** Within this of the airport's point a climb is away from it whatever the heading. */
 const LIFT_OFF_KM = 3;
 /** A change in ground speed this large or larger counts as slowing or speeding up. */
@@ -236,18 +414,22 @@ const PARKED_READINGS = 5;
  * to judge by), or null when it is too far or too high to be this
  * airport's.
  */
-function guessTraffic({ record, km }, airport, slowing) {
+export function guessTraffic({ record, km }, airport, slowing) {
   if (record?.onGround === true) {
     if (!(km <= AIRPORT_GROUND_KM)) return null;
     return slowing(record) ? 'arriving' : 'nearby';
   }
   if (!(km <= AIRPORT_GUESS_KM)) return null;
   const altitude = record?.altitudeM;
+  // With no reported altitude, the height it is drawn at decides the ceiling.
+  const ceilingM = Number.isFinite(altitude)
+    ? altitude
+    : record?.renderAltitudeM;
   const rate = record?.verticalRateMps;
   const fieldM = Number.isFinite(airport?.elevationFt)
-    ? airport.elevationFt * FT_TO_M
+    ? airport.elevationFt * FOOT_M
     : 0;
-  if (Number.isFinite(altitude) && altitude - fieldM > GUESS_CEILING_M)
+  if (Number.isFinite(ceilingM) && ceilingM - fieldM > GUESS_CEILING_M)
     return null;
   if (!Number.isFinite(altitude) || !Number.isFinite(rate)) return 'unknown';
   if (rate <= -CLIMB_MPS)
@@ -386,9 +568,15 @@ export function placePin(identity, title) {
 export function missionSitePin(mission) {
   if (!Number.isFinite(mission?.lat) || !Number.isFinite(mission?.lon))
     return null;
-  const { lat, lon, site, title } = mission;
-  const name = site || title;
-  return placePin(placeIdentity({ name, lat, lon, from: 'spot' }), name);
+  const { lat, lon, site, title, id } = mission;
+  const name = title || site;
+  const identity = placeIdentity({ name, lat, lon, from: 'spot' });
+  // The pin is the mission: opened with Space Missions off its card says so,
+  // and with the layer on the mission's own card opens again.
+  identity.place.layer = 'rocket-launches';
+  identity.place.missionId = id ? String(id) : null;
+  if (id) identity.id = `mission:${id}`;
+  return placePin(identity, name);
 }
 
 export function viewPlaceName(place) {
@@ -456,6 +644,47 @@ export function viewPin(view, place) {
       roll: pose.roll,
     },
     map: pinMap(center.lat, center.lon),
+  };
+}
+
+/**
+ * The flights near an airport's card by route, as its card reads them.
+ * `note` keeps their ground speeds for the next read (the card's own read);
+ * `shareable` leaves out flights whose position may not be shared (the export).
+ */
+export function readAirportTraffic(
+  store,
+  card,
+  speeds,
+  { note = true, shareable = false } = {},
+) {
+  let near = [];
+  let readFailed = false;
+  try {
+    near = store.recordsNear(
+      'flights',
+      card.lat,
+      card.lon,
+      AIRPORT_TRAFFIC_KM,
+      {
+        throwOnReadError: true,
+      },
+    );
+  } catch {
+    readFailed = true;
+  }
+  if (note) speeds?.note?.(near);
+  const counted = shareable
+    ? near.filter(
+        ({ record }) =>
+          !record?.positionUnconfirmed && !record?.locationWithheld,
+      )
+    : near;
+  return {
+    readFailed,
+    traffic: airportTraffic(counted, card.place.airport, {
+      slowing: speeds?.slowing,
+    }),
   };
 }
 

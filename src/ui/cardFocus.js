@@ -45,6 +45,45 @@ export async function focusInCard(selectors, store, { turns = 20 } = {}) {
 }
 
 /**
+ * As focusInCard, in the mission card Back restored: the first of `selectors`
+ * once it renders there, else the mission's title.
+ * @param {string[]} selectors
+ * @param {string} missionId
+ * @param {object} missions The Space Missions store.
+ * @param {{turns?: number}} [options]
+ * @returns {Promise<?Element>} What took focus, if anything.
+ */
+export async function focusInMission(
+  selectors,
+  missionId,
+  missions,
+  { turns = 20 } = {},
+) {
+  const doc = globalThis.document;
+  if (!doc) return null;
+  for (let turn = 0; ; turn++) {
+    await nextTick();
+    if (String(missions.mission?.id ?? '') !== missionId) return null;
+    const panel = doc.getElementById('space-mission-panel');
+    const found =
+      panel &&
+      !panel.hidden &&
+      selectors.map((selector) => panel.querySelector(selector)).find(Boolean);
+    if (found) {
+      found.focus();
+      return found;
+    }
+    if (turn + 1 >= turns) {
+      const title = panel?.querySelector('[data-mission-title]');
+      title?.setAttribute('tabindex', '-1');
+      title?.focus();
+      return title ?? null;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/**
  * Focus the card's title, as the place to land when the control that had
  * the focus is gone and nothing on the card stands in for it.
  * @param {?Element} [card]
@@ -89,3 +128,9 @@ export function replacementRow(root, was, viaSelector) {
   const group = rows.filter((row) => row.dataset.rowLayer === was.layer);
   return group[Math.min(was.index, group.length - 1)];
 }
+
+/** The open mission card's Back, else its close. */
+export const missionCardControl = (root) =>
+  root?.querySelector(
+    '#space-mission-panel:not([hidden]) :is([data-missions-back], [data-missions-close])',
+  ) ?? null;

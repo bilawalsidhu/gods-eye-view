@@ -15,7 +15,12 @@ import EntityCard from './EntityCard.vue';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import CityFilterChips from './CityFilterChips.vue';
 
-const props = defineProps({ shown: { type: Boolean, default: false }, selected: { type: String, default: null } });
+const props = defineProps({
+  shown: { type: Boolean, default: false },
+  selected: { type: String, default: null },
+  held: { type: String, default: null },
+  near: { type: Object, default: null },
+});
 
 const emit = defineEmits(['has-matches']);
 const store = useEntityCardStore();
@@ -23,7 +28,7 @@ const chrome = usePanelChromeStore();
 const cctvView = useCctvStore();
 const layer = computed(() => {
   void store.layerRevision;
-  return store.liveLayers().find((row) => row.id === 'cctv');
+  return store.liveLayer('cctv');
 });
 const layerName = computed(() => layer.value?.name ?? '');
 const catalogLoading = computed(() => {
@@ -47,7 +52,7 @@ const contextOpen = computed(() => chrome.panels['global-context-panel']?.collap
 const shownCenter = computed((previous) =>
   props.shown && contextOpen.value ? previous ?? center.value : null,
 );
-const walkCenter = computed(() => (props.shown ? shownCenter.value : center.value));
+const walkCenter = computed(() => props.near ?? (props.shown ? shownCenter.value : center.value));
 
 // Read the catalog in source order once per camera update. ContextListCard
 // renders just the current page, and the globe pose never invalidates it.
@@ -80,11 +85,8 @@ const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', l
 // In-view cameras lead the list, nearest the centre first. The rest of the
 // catalog follows, ranked from the view edge. Globe keeps the source order.
 const CLOSEST_CITY_SAMPLE = 3;
-const settledView = computed((previous) =>
-  store.viewMoving && previous ? previous : store.view,
-);
 const localView = computed(() => {
-  const where = settledView.value;
+  const where = store.settledView;
   return where?.center && store.scopeTier && !store.scopeTier.globe ? where : null;
 });
 const ranked = (cameras, distanceKm) =>
@@ -101,6 +103,7 @@ const rankedCatalog = computed(() => {
   return where ? ranked(catalog.value.items, fromCentre(where)) : [];
 });
 const selectedCity = ref('');
+watch(() => props.near, (near) => { if (near) selectedCity.value = ''; });
 const cameraCity = (camera) => camera.city?.trim() ?? '';
 const cityChoices = (cameras) => new Set(
   cameras.map(cameraCity).filter((city) => city && city.toLowerCase() !== 'global'),
@@ -112,6 +115,11 @@ const matchesCity = computed(() => {
 const searching = computed(() => Boolean(contextNeedle.value));
 const scoped = computed(() => {
   const items = catalog.value.items;
+  if (props.near && !searching.value) return {
+    scope: 'near',
+    items: ranked(items, (camera) => greatCircleKm(props.near, camera))
+      .filter(({ distanceKm }) => distanceKm <= contextRadiusKm.value),
+  };
   const where = localView.value;
   if (!where) return { scope: 'loaded', items };
   if (searching.value) return { scope: 'search', items: rankedCatalog.value };
@@ -150,10 +158,9 @@ const summaryFilter = computed(() => {
 const scopeText = computed(() => {
   const { scope } = scoped.value;
   if (scope === 'loaded' || catalogState.value !== 'ready') return '';
-  const loaded = t('{n} loaded', {
-    context: 'Cameras list',
-    n: formatNumber(catalog.value.items.length),
-  });
+  const count = scope === 'near' ? scoped.value.items.length : catalog.value.items.length;
+  const loaded = tn(count, '{n} camera loaded', '{n} cameras loaded', { n: formatNumber(count) });
+  if (scope === 'near') return [props.near.name, distanceText(contextRadiusKm.value), loaded].join(' · ');
   return scope === 'search' ? loaded : [inspectorScopeLabel(scope), loaded].join(' · ');
 });
 const catalogCities = computed(() => cityChoices(catalog.value.items));
@@ -174,10 +181,35 @@ const cities = computed(() => {
   if (selectedCity.value) choices.add(selectedCity.value);
   return [...choices].sort(new Intl.Collator(getLocale()).compare);
 });
-const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value)]));
+const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value), props.near]));
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
+const list = shallowRef(null);
+watch(
+  () => {
+    if (!layer.value || !props.shown || props.selected !== null) return null;
+    const state = catalogState.value;
+    const ids = order.value;
+    const inView = scoped.value.inViewIds;
+    return {
+      state,
+      scope: scoped.value.scope,
+      ...(scoped.value.scope === 'near' && {
+        near: { name: props.near.name, lat: props.near.lat, lon: props.near.lon, radiusKm: contextRadiusKm.value },
+      }),
+      loadedCount: catalog.value.items.length,
+      count: inView ? ids.filter((id) => inView.has(id)).length : ids.length,
+      items: (list.value?.visiblePageRows ?? []).slice(0, 5).map((camera) => {
+        const id = String(camera.id);
+        return { id, title: camera.name, distanceKm: camera.distanceKm, inView: inView?.has(id) };
+      }),
+    };
+  },
+  (list) => store.setInspectorList('cameras', list),
+  { immediate: true, flush: 'sync' },
+);
+onBeforeUnmount(() => store.setInspectorList('cameras', null));
 // Expanding the paged catalog does not widen the layer's camera walk.
 const walkOrder = computed(() => {
   const ids = order.value;
@@ -233,10 +265,17 @@ onBeforeUnmount(() => {
 });
 
 const detail = (camera) => [camera.city, camera.provider].filter(Boolean).join(' · ');
-// The open camera's dot: live while its video plays, else paused.
+// The open camera's dot: live while its video plays, replay while that video
+// is the past (the host plays recorded footage), else paused.
 const openId = computed(() => cctvView.view?.activeCameraId ?? null);
 const playing = computed(() => cctvView.liveState === 'playing');
-const liveText = computed(() => (playing.value ? t('Live') : t('Paused')));
+const replaying = computed(() => playing.value && Boolean(cctvView.view?.showingPast));
+const liveText = computed(() =>
+  replaying.value ? t('Replay', { context: 'camera feed' }) : playing.value ? t('Live') : t('Paused'),
+);
+const dotClass = computed(() =>
+  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--attention',
+);
 
 function openCamera(camera) {
   // Another camera picked while one's card is open steps on from that card.
@@ -247,13 +286,15 @@ function openCamera(camera) {
 <template>
   <ContextListCard
     v-if="layer"
+    ref="list"
     id="cctv"
     :class="{ 'camera-list--detail': selected !== null }"
     detail-close
     collapsible
-    :force-open="searching"
+    :force-open="searching || Boolean(near)"
     allow-unlisted
     :selected="selected"
+    :held-key="held"
     @back="store.clear({ dismiss: true })"
     :title="t('Cameras')"
     icon="videocam"
@@ -274,9 +315,9 @@ function openCamera(camera) {
   >
     <template #filter><CityFilterChips v-model="selectedCity" :cities="cities" /></template>
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
-    <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected))" embedded :embedded-close="close" /></template>
+    <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected ?? held))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
-      <i v-if="String(camera.id) === openId" class="view-context__dot" :class="playing ? 'view-context__dot--nominal' : 'view-context__dot--stale'" role="img" :aria-label="liveText" :title="liveText"></i>
+      <i v-if="String(camera.id) === openId" class="view-context__dot" :class="dotClass" role="img" :aria-label="liveText" :title="liveText"></i>
       <span class="camera-list__text">
         <span class="nearby-lists__name" :title="camera.name">{{ camera.name || camera.id }}</span>
         <span v-if="detail(camera)" class="camera-list__detail" :title="detail(camera)">{{ detail(camera) }}</span>
@@ -301,8 +342,9 @@ function openCamera(camera) {
 }
 
 /* Keep the section named for assistive technology. The selected card has
-   its own visible heading. */
-.camera-list--detail :deep(.view-context__block-name) {
+   its own visible heading. Only the head's own name: the Near blocks below
+   use the same class and keep theirs. */
+.camera-list--detail :deep(.context-list-card__head > .view-context__block-name) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;

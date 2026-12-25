@@ -2,7 +2,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guardStoriesKeyboard } from './keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from './keyboard.js';
 
 function page() {
   document.body.innerHTML =
@@ -73,4 +73,21 @@ test("a playing GEV scene's own on-globe controls keep their keys", () => {
   assert.deepEqual(heard, ['window ArrowRight'], 'no scene: GEV stays quiet');
   remove();
   cleanup();
+});
+
+test('a modal dialog outside Stories counts while it shows, one inside or closed does not', () => {
+  document.body.innerHTML =
+    '<div id="gev-stories"><div role="dialog" aria-modal="true"></div></div>' +
+    '<div id="credits" role="dialog" aria-modal="true" hidden></div>';
+  const root = document.getElementById('gev-stories');
+  assert.equal(modalOutsideStories(root), false);
+  const credits = document.getElementById('credits');
+  credits.hidden = false;
+  // Some engines have the API but ignore its computed-visibility option.
+  credits.checkVisibility = () => true;
+  credits.style.visibility = 'hidden';
+  assert.equal(modalOutsideStories(root), false);
+  credits.style.visibility = '';
+  assert.equal(modalOutsideStories(root), true);
+  assert.equal(modalOutsideStories(null), false);
 });

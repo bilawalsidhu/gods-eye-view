@@ -305,8 +305,8 @@ test('entering asks for a panel layout before Vue shows the cards', async (t) =>
   await nextTick();
   cockpit.enter();
   assert.notEqual(cockpit.contextLayoutFrame, null);
+  // A frame asked for after the layout's runs after it.
   await new Promise((resolve) => requestAnimationFrame(resolve));
-  await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(laid, ['context', 'signals']);
 });
 
@@ -321,4 +321,27 @@ test('an aircraft is acquired on its CURSO in Portuguese; a ship keeps RUMO', as
   const acquired = signals.find(([key]) => key === 'track');
   assert.ok(acquired, JSON.stringify(signals));
   assert.equal(acquired[3], 'UAL123 · CURSO 092°');
+});
+
+test('riding another aircraft names it in TRACK ACQUIRED and waits for its surface again', async (t) => {
+  const { cockpit } = fixture(t);
+  const signals = [];
+  cockpit.pushCockpitSignal = (...args) => signals.push(args);
+  cockpit.enter();
+  await nextTick();
+  cockpit.surfaceFallback = true;
+  cockpit.readAircraftInfo = () => ({
+    ...INFO,
+    icao24: 'def456',
+    callsign: 'DAL7',
+    track: 10,
+  });
+  followEntity(cockpit.viewer, { position: {}, show: true });
+  cockpit._adoptTrackedEntity(performance.now());
+  assert.equal(
+    signals.filter(([key]) => key === 'track').at(-1)[3],
+    'DAL7 · COURSE 010°',
+  );
+  assert.equal(cockpit.surfaceFallback, false);
+  assert.ok(cockpit.surfaceWaitStartedMs > 0);
 });

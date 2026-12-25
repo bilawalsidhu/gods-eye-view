@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  HEAT_MAX_ALPHA,
   HEAT_MIN_WEIGHT_MW,
   HEAT_PALETTE,
   heatColorAt,
@@ -24,6 +25,20 @@ test('palette runs ember to white-hot and starts fully transparent', () => {
   for (let i = 1; i <= 100; i++) {
     const [r, , b] = heatColorAt(i / 100);
     assert.ok(r >= b, `no cold hue at ${i}%`);
+  }
+});
+
+test('the heat never hides the map: no stop is more than 60% opaque', () => {
+  assert.equal(HEAT_MAX_ALPHA, 0.6);
+  assert.equal(
+    Math.max(...HEAT_PALETTE.map((stop) => stop.alpha)),
+    HEAT_MAX_ALPHA,
+  );
+  for (let i = 0; i <= 100; i++) {
+    assert.ok(
+      heatColorAt(i / 100)[3] <= 153,
+      `alpha at ${i}% exceeded 60% ceiling`,
+    );
   }
 });
 
@@ -93,6 +108,15 @@ test('blurGaussian keeps mass and wraps across the antimeridian', () => {
   const sum = out.reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(sum - 1) < 1e-3, `mass ${sum}`);
   assert.ok(out[3 * w + (w - 1)] > 0, 'spills to the east edge');
+
+  // Reusing `grid` as `out` and passing a dirty `scratch` matches exactly.
+  const reused = new Float32Array(grid);
+  const scratch = new Float32Array(w * h).fill(99);
+  const inPlace = blurGaussian(reused, w, h, 1.5, { out: reused, scratch });
+  assert.equal(inPlace, reused);
+  for (let i = 0; i < out.length; i++) {
+    assert.ok(Math.abs(inPlace[i] - out[i]) < 1e-6, `mismatch at ${i}`);
+  }
 });
 
 test('buildHeatRaster is transparent where there are no fires', () => {

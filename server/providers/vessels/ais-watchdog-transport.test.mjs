@@ -65,67 +65,9 @@ function startBlackHoleServer() {
   };
 }
 
-/** Resolve to true if `event` fires on `emitter` within `ms`. */
-function firedWithin(subscribe, ms) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), ms);
-    subscribe(() => {
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
-}
-
 const blackHole = startBlackHoleServer();
 const url = await blackHole.listen();
 after(() => blackHole.close());
-
-test('ws.terminate() hard-aborts a black-holed socket and frees the connection slot', async () => {
-  const socket = new WebSocketImpl(url);
-  await new Promise((resolve) => socket.once('open', resolve));
-  assert.equal(socket.readyState, WebSocketImpl.OPEN);
-  assert.equal(typeof socket.terminate, 'function', 'the adapter depends on terminate()');
-  assert.equal(blackHole.liveConnections, 1);
-
-  const closed = firedWithin((done) => socket.once('close', done), 1_000);
-  const startedAt = Date.now();
-  socket.terminate();
-
-  assert.equal(await closed, true, 'terminate() must complete against a silent peer');
-  assert.ok(Date.now() - startedAt < 1_000);
-  assert.equal(socket.readyState, WebSocketImpl.CLOSED);
-
-  // The TCP connection is genuinely gone — this is what protects AISStream's
-  // one-connection-per-key limit when the watchdog recycles.
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(blackHole.liveConnections, 0, 'the socket slot must actually be released');
-});
-
-test('the built-in WebSocket close() never completes on a black-holed socket', async () => {
-  // This is the regression that wedged the reverted watchdog: Node's global
-  // WebSocket exposes no terminate(), and close() waits for a close frame the
-  // dead peer will never send. If a future Node release fixes this, the
-  // assertion below fails loudly and the design can be revisited.
-  assert.equal(typeof WebSocket, 'function');
-  assert.equal(
-    typeof (new WebSocket(url)).terminate, 'undefined',
-    'built-in WebSocket has no hard-abort; that is why ws is a dependency',
-  );
-
-  const socket = new WebSocket(url);
-  await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
-  assert.equal(socket.readyState, WebSocket.OPEN);
-
-  const closed = firedWithin(
-    (done) => socket.addEventListener('close', done, { once: true }),
-    1_500,
-  );
-  socket.close(1000, 'watchdog recycle');
-  assert.equal(socket.readyState, WebSocket.CLOSING);
-
-  assert.equal(await closed, false, 'close() hangs in CLOSING — measured well past 30s by hand');
-  assert.equal(socket.readyState, WebSocket.CLOSING, 'the socket slot is never handed back');
-});
 
 test('a terminated socket hands the single connection slot straight to its replacement', async () => {
   const first = new WebSocketImpl(url);

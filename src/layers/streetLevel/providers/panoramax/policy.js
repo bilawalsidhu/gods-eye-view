@@ -18,6 +18,9 @@ export const PANORAMAX_API = 'https://api.panoramax.xyz/api';
 /** The meta-catalogue's web viewer, where the caption link goes. */
 const PANORAMAX_VIEWER = 'https://api.panoramax.xyz/';
 
+/** A city probe looks this far (m) from the city centre. */
+export const CITY_PROBE_RADIUS_M = 1_000;
+
 /** Stable id prefixes for picked primitives; every one starts with `pnx:`. */
 export const PICK_PREFIX = Object.freeze({
   root: 'pnx:',

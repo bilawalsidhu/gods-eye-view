@@ -13,7 +13,7 @@
  * photoreal base is turned off through the port and on again when shown.
  */
 import { findFrame, findGlobe, rendererOf } from '../render/rendererOf.js';
-import { ESRI_IMAGERY_CREDIT, ESRI_TILES } from './attribution.js';
+import { ESRI_IMAGERY_CREDIT, ESRI_TILES, OSM_TILES } from './attribution.js';
 import { KEYLESS_TERRAIN_URL } from './keylessTerrain.js';
 
 /** Esri World Imagery's deepest level (its tile info lists levels 0–23). */
@@ -25,7 +25,6 @@ const ESRI_MAX_LEVEL = 23;
 const ESRI_MISSING_TILE =
   'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/23/0/0';
 const OSM_MAX_LEVEL = 19;
-const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_CREDIT = '© OpenStreetMap contributors';
 /** Cesium ion's world imagery assets (`MAP_STACKS`' `style`). */
 const WORLD_STYLES = { 2: 'aerial', 3: 'aerialLabels' };

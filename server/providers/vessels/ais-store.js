@@ -129,12 +129,14 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
   const lon = numberValue(
     metadata.longitude ?? metadata.Longitude ?? message.Longitude,
   );
-  // A positionless but well-formed record (static data) is still the feed
-  // delivering AIS traffic, so it counts as liveness.
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return true;
+  // A positionless but well-formed record (static data, or a transponder
+  // without a fix) is still the feed delivering AIS traffic, so it counts as
+  // liveness.
+  if (!isAvailableAisPosition(lat, lon)) return true;
 
   const staticData = _aisStreamStatic.get(mmsi) || {};
   const aidReport = messageType === 'AidsToNavigationReport';
+  const sarReport = messageType === 'StandardSearchAndRescueAircraftReport';
   // Delete then set: a Map keeps insertion order, so the cap evicts the least
   // recently updated vessel first.
   _aisStreamVessels.delete(mmsi);
@@ -155,9 +157,9 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     destination: stringValue(message.Destination ?? staticData.destination),
     length: staticData.length ?? null,
     beam: staticData.beam ?? null,
-    speed: (messageType === 'StandardSearchAndRescueAircraftReport'
-      ? aircraftSpeedOverGround
-      : normalizedSpeedOverGround)(message.Sog ?? message.SOG),
+    speed: (sarReport ? aircraftSpeedOverGround : normalizedSpeedOverGround)(
+      message.Sog ?? message.SOG,
+    ),
     course: normalizedCourseOverGround(message.Cog ?? message.COG),
     heading: normalizedHeading(message.TrueHeading ?? message.Heading),
     last_position_UTC: normalizeAisTimestamp(
@@ -169,14 +171,16 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     // A virtual aid is broadcast where nothing physical stands. Only such a
     // row carries the field, so ship rows stay their size.
     ...(aidReport && message.VirtualAtoN === true && { virtual: true }),
+    // A Message 9 SAR aircraft report keeps its aircraft identity even when
+    // altitude is reported unavailable (4095); only such a row carries it.
+    ...(sarReport && { sarAircraft: true }),
     // A SAR aircraft's altitude (metres) and whether its barometer gave it
     // rather than its GNSS receiver; only such a row carries them.
-    ...(messageType === 'StandardSearchAndRescueAircraftReport' &&
-      aircraftAltitude(message)),
+    ...(sarReport && aircraftAltitude(message)),
     _updatedAt: Date.now(),
     _worldwide: worldwide,
   };
-  row._kind = nonVesselKind(row);
+  row._kind = rowKind(row);
   _aisStreamVessels.set(mmsi, row);
   keepStationsCapped(mmsi, row);
 
@@ -191,6 +195,20 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
   while (_aisStreamVessels.size > AISSTREAM_CACHE_MAX)
     evictAisVessel(_aisStreamVessels.keys().next().value);
   return true;
+}
+
+/**
+ * ITU-R M.1371 reports "position not available" as latitude 91 and longitude
+ * 181. Both are finite, so without a range check a transponder with no fix is
+ * drawn near the pole and seeds its trail with that point.
+ */
+function isAvailableAisPosition(lat, lon) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  );
 }
 
 /** Drop a vessel and everything kept for it. */
@@ -320,9 +338,22 @@ function mergeAisStaticIntoLiveVessel(mmsi, staticData) {
   if (staticData.imo) existing.imo = staticData.imo;
   if (staticData.length) existing.length = staticData.length;
   if (staticData.beam) existing.beam = staticData.beam;
-  // A row's _kind is its nonVesselKind, kept with its type and destination.
-  existing._kind = nonVesselKind(existing);
+  // A row's _kind is its nonVesselKind, kept with its type, destination and altitude.
+  existing._kind = rowKind(existing);
   keepStationsCapped(mmsi, existing);
+}
+
+/** Non-vessel kind of a stored AISStream row (`altitude` maps to `altitudeM`). */
+function rowKind(row) {
+  return nonVesselKind({
+    type: row.type,
+    typeBroad: row.typeBroad,
+    mmsi: row.mmsi,
+    destination: row.destination,
+    virtual: row.virtual,
+    sarAircraft: row.sarAircraft,
+    altitudeM: row.altitude,
+  });
 }
 
 /**
@@ -407,17 +438,23 @@ export function aisStreamVesselCount() {
  * first, up to a tenth of the request; then every vessel; then the rest of
  * those, then aids to navigation, stations and platforms. A capped request
  * keeps a distress signal and never gives up a ship for a buoy.
+ * @returns {{rows: Array<object>, truncated: boolean, worldwideVesselCount: ?number,
+ *   worldwideVesselCountAt: ?string}}
+ *   The worldwide ship total is unknown if any fresh ship was heard regionally.
  */
 export function aisStreamRows(maxRows) {
   const cutoff = aisExpiryCutoffMs();
   const safety = [];
   const vessels = [];
   const fixed = [];
+  let allShipsWorldwide = true;
   for (const row of _aisStreamVessels.values()) {
     if (row._updatedAt < cutoff) continue;
     const kind = row._kind;
-    if (kind === null) vessels.push(row);
-    else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
+    if (kind === null) {
+      vessels.push(row);
+      allShipsWorldwide &&= row._worldwide;
+    } else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
     else fixed.push(row);
   }
   const newestFirst = (a, b) => b._updatedAt - a._updatedAt;
@@ -429,10 +466,21 @@ export function aisStreamRows(maxRows) {
   );
   if (head.length + vessels.length + safety.length < maxRows)
     fixed.sort(newestFirst);
-  return head
+  const truncated =
+    head.length + vessels.length + safety.length + fixed.length > maxRows;
+  const rows = head
     .concat(vessels, safety, fixed)
     .slice(0, maxRows)
     .map(({ _updatedAt, _worldwide, _kind, ...row }) => row);
+  const worldwideVesselCount =
+    allShipsWorldwide && vessels.length ? vessels.length : null;
+  return {
+    rows,
+    truncated,
+    worldwideVesselCount,
+    worldwideVesselCountAt:
+      truncated && worldwideVesselCount ? newestAisPositionAt(vessels) : null,
+  };
 }
 
 /**
