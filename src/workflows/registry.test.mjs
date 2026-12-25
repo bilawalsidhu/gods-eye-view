@@ -775,3 +775,33 @@ test('controlProblem takes what a control takes and says why it refuses the rest
     'must be one of a, b',
   );
 });
+
+test('a Setup panel describes the params that may also be set by name, and a spread definition keeps them', () => {
+  const inputs = [{ param: 'day', kind: 'number', min: 1, whole: true }];
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: {}, params: ['day', 'pick'], inputs } }),
+  );
+  assert.deepEqual(def.setupPanel.params, ['day', 'pick']);
+  assert.deepEqual(def.setupPanel.inputs, inputs);
+  assert.deepEqual(defineWorkflow({ ...def }).setupPanel.inputs, inputs);
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: {}, params: ['pick'], inputs } }),
+      ),
+    /setupPanel.inputs must describe its params/,
+  );
+  assert.equal(controlProblem(inputs[0], 2), null);
+  assert.equal(controlProblem(inputs[0], 2.5), 'must be a whole number');
+  assert.equal(controlProblem(inputs[0], 0), 'must be 1 or more');
+});
+
+test('fromWords is a function, kept on the definition', () => {
+  const fromWords = async () => null;
+  assert.equal(defineWorkflow(cctv({ fromWords })).fromWords, fromWords);
+  assert.equal('fromWords' in defineWorkflow(cctv()), false);
+  assert.throws(
+    () => defineWorkflow(cctv({ fromWords: 'cables' })),
+    /fromWords must be a function/,
+  );
+});

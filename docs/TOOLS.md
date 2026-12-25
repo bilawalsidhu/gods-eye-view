@@ -104,7 +104,11 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   them a control's; Run passes those on as they are. What it sets belongs
   to the place it was set for: another place starts without it, Edit brings
   a run's back, and runs started without Setup never get it. A workflow
-  placed by its own fields shows no panel. Text kept in a run
+  placed by its own fields shows no panel. `setupPanel.inputs` describes, as
+  controls, the params `run_workflow` may set by name. `fromWords` lets a
+  workflow read a `run_workflow` request itself: which cable or satellite
+  pass a name or a day means, what to choose from, or why there is none
+  (`src/workflows/registry.js` `defineWorkflow`). Text kept in a run
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
