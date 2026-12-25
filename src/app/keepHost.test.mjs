@@ -891,3 +891,38 @@ test('a flight-time area round-trips with its time and aircraft', async (t) => {
   assert.deepEqual(mark.reach, reach);
   assert.equal(mark.synthesized, true);
 });
+
+test('onChange hears the aircraft of a renamed flight-time area change', async (t) => {
+  const p = page(t);
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: true,
+    assumed: true,
+  };
+  await p.annotations.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        areaId: 'a1',
+        reach,
+        ring: reachPolygons(reach)[0][0],
+        label: 'My range',
+      },
+    ],
+    { persist: true },
+  );
+  await tick();
+  let calls = 0;
+  p.keep.onChange(() => (calls += 1));
+  const [mark] = p.annotations.list();
+  assert.equal(p.annotations.restyle(mark.id, { reachBy: 'helicopter' }), true);
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(p.keep.snapshot().shapes[0].spec.reach.by, 'helicopter');
+});
