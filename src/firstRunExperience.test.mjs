@@ -1022,7 +1022,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'b67a12c7d96d8719ef77f15655e5b472d77d0fe559cac25da8f7223d3779bf92',
+    '8b58cfcbcc1da4627e8d1db37727554d66ed4c604a3cd3fe4a82498e5f232e3c',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1175,10 +1175,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
-  assert.equal(block.length, 32004, 'serialized tool schema length drifted');
+  // Ocean Currents (HYCOM / CoastWatch / HF radar) extends the manifest.
+  assert.equal(block.length, 32038, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '88d7847be14d316403117028842f217b1eaac2398c0b03af048b4682782e41af',
+    '097025c86226ef8b437ab4d1febdbeb6d29a37fea97fc45043b4d3ce3cab6af4',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

@@ -112,7 +112,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query's drawn scope names "my area" and the selected one.
     // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
     // osm-places gains the facts they read as analyst fields.
-    '7b80ac623973976b6d914ca194c41be50324771345f11d1e26f97d562b07b48e',
+    // Ocean Currents (HYCOM / CoastWatch / HF radar) extends the manifest.
+    '0b9bfcbece6fdad50d6feaad02cb7e18f9e5bd32a06aead885cba2c5aecef636',
   );
 });
 

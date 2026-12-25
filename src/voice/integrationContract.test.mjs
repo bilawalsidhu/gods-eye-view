@@ -738,10 +738,11 @@ test('the Realtime prompt stays within its size budget', () => {
   // to 61,500 for its areaId and buffer_km (190 chars), to 61,600 for its
   // satellite (89 chars), to 61,665 for its params (65 chars), and to
   // 63,300 for osm_query's conditions, relations and order (1,417 chars) and
-  // their analyst fields (189 chars).
+  // their analyst fields (189 chars), and to 63,334 for the ocean-currents
+  // layer id and its alias hint (34 chars).
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 63_300, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 63_300, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 63_334, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 63_334, `with Overpass ${size(true)} chars`);
 });
