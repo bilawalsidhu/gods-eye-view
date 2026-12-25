@@ -200,3 +200,14 @@ test('clearContextDockTop removes measured insets and shift even while docked', 
   );
   assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '');
 });
+
+test('clearing an undocked rail does not queue another layout', (t) => {
+  page(t, {});
+  const rail = document.getElementById('right-context-rail');
+  rail.className = 'ui-scroll';
+  const observer = new MutationObserver(() => {});
+  t.after(() => observer.disconnect());
+  observer.observe(rail, { attributes: true, attributeFilter: ['class'] });
+  placeContextDockTop(document);
+  assert.equal(observer.takeRecords().length, 0);
+});

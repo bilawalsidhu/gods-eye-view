@@ -17,9 +17,11 @@ export function clearContextDockTop(doc = globalThis.document) {
   doc
     .getElementById('top-center-actions')
     ?.style.removeProperty('--top-actions-shift');
-  doc
-    .getElementById('right-context-rail')
-    ?.classList.remove('context-dock-compact');
+  // Even removing an absent class can notify the rail's layout observer,
+  // which measures Context again and asks the overlay for another frame.
+  const rail = doc.getElementById('right-context-rail');
+  if (rail?.classList.contains('context-dock-compact'))
+    rail.classList.remove('context-dock-compact');
   body.style.removeProperty('--context-dock-top');
   body.style.removeProperty('--context-dock-readout');
 }
