@@ -272,7 +272,7 @@ test('Ask GEV uses the approved precision and omits unconfirmed wildlife positio
 
 test('Ask GEV echoes a mapped site as its chip names it and sends the model its data name', async (t) => {
   t.after(() => setLocale('en'));
-  setLocale('ru');
+  await setLocale('ru');
   const pinia = createPinia();
   const { ui, session, send, texts } = chat(t, { pinia });
   const viewer = { scene: {} };
@@ -1068,6 +1068,23 @@ test('assistant chat text and minimized reply render **bold** spans cleanly and 
   assert.deepEqual(
     [...miniText.querySelectorAll('strong')].map((el) => el.textContent),
     ['N33PP', 'DCA'],
+  );
+});
+
+test('an identity boundary clears transcript, draft, attachments and recent command recall', async (t) => {
+  const f = chat(t);
+  await f.send('private account command');
+  f.session.emit({ type: 'completion', status: 'completed' });
+  f.ui.emit('chat-input', 'private unsent draft');
+  f.control.reset();
+  assert.equal(f.ui.state.chat.draft, '');
+  assert.equal(f.ui.state.chat.miniReply, '');
+  assert.equal(f.ui.state.chat.empty, true);
+  assert.deepEqual(f.ui.state.chat.attachments, []);
+  assert.ok(
+    !JSON.stringify(f.ui.state.chat.suggestions).includes(
+      'private account command',
+    ),
   );
 });
 

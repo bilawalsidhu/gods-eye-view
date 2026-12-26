@@ -13344,3 +13344,12 @@ Each solve enforces a unified two-rung hierarchy (`T1 ⊂ box set`,
   (`stableSampleHash` in `src/data/detectionCohort.js`), and `satellites`
   assigns tiered salience using resolved `satelliteClass` (`ISS` / space
   stations highest) with uncapped orbital detection candidates.
+
+
+## Optional ChatGPT authorization for typed commands
+
+GEV COMMAND retains its separate typed console and provider selection. The
+main chat dock can also use the same ChatGPT transport, configured in Chat
+Settings. This sign-in is separate from Voice and its API keys. See
+[ChatGPT COMMAND](CHATGPT-COMMAND.md) and the
+[typed chat integration](COMMAND-TYPED-CHAT-INTEGRATION.md).

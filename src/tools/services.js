@@ -63,6 +63,7 @@ export function createToolServices({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  summaryPresentation = {},
   language,
 }) {
   if (typeof fetchImpl !== 'function')
@@ -102,7 +103,7 @@ export function createToolServices({
     events: createEventPackSource({ fetchImpl }),
     regional: requests.regional,
     terrain: requests.terrain,
-    summary: requests.summary,
+    summary: { ...requests.summary, ...summaryPresentation },
     features: requests.features,
     cyclones: createCycloneSource({ fetchImpl }),
     perimeters: createWfigsPerimeterSource({ fetchImpl }),

@@ -263,6 +263,8 @@ const PANEL_ALIASES = new Map([
   ['authoring', 'scene-panel'],
   ['scenes', 'scene-panel'],
   ['scene', 'scene-panel'],
+  ['display', 'pp-toggles'],
+  ['street-level', 'street-level-panel'],
   ['post processing', 'pp-toggles'],
   ['hud controls', 'pp-toggles'],
   ['map stack', 'pp-toggles'],
@@ -845,14 +847,20 @@ export function createGevActionRunner({
       all: true,
       requestedEnabled: false,
     };
-    const result = await styleManager.clearSelectedLayers();
-    if (result.error || result.cancelled)
-      return {
-        ...answer,
-        ok: false,
-        ...(result.cancelled ? { cancelled: true } : {}),
-        error: result.error?.message || 'The layers could not be turned off',
-      };
+    const failure = (error, cancelled) => ({
+      ...answer,
+      ok: false,
+      ...(cancelled ? { cancelled: true } : {}),
+      error: error?.message || 'The layers could not be turned off',
+    });
+    let result;
+    try {
+      result = await styleManager.clearSelectedLayers();
+    } catch (error) {
+      return failure(error, error?.name === 'AbortError');
+    }
+    if (!result || result.error || result.cancelled)
+      return failure(result?.error, result?.cancelled);
     for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
     const row = (layerId) => ({ layerId, label: layerName(layerId) });
     const failed = result.items
@@ -1321,6 +1329,10 @@ export function createGevActionRunner({
     if (name === 'set_layer_visibility') {
       const layerId = normalizeLayerId(args.layerId);
       if (layerId === 'all') {
+        // normalizeLayerId also stringifies arrays. Only the literal sentinel
+        // may clear the entire map, even for callers outside schema validation.
+        if (args.layerId !== 'all')
+          return { ok: false, action: name, error: 'Invalid layer ID' };
         if (args.enabled !== false)
           return {
             ok: false,
@@ -4214,14 +4226,17 @@ export function createGevActionRunner({
 
     if (name === 'set_hud') {
       const out = { ok: true, action: 'set_hud' };
+      const snapshot = () => styleManager.getControlState?.()?.hud;
       if (args.layout != null) {
         const result = styleManager.setHudLayout(args.layout);
-        if (!result.ok) return { ...result, action: 'set_hud' };
+        if (!result.ok)
+          return { ...result, action: 'set_hud', hud: snapshot() };
         Object.assign(out, result);
       }
       if (args.visible != null) {
         const result = styleManager.setHudVisible(args.visible);
-        if (!result.ok) return { ...result, action: 'set_hud' };
+        if (!result.ok)
+          return { ...result, action: 'set_hud', hud: snapshot() };
         Object.assign(out, result);
       }
       return { ...out, hud: styleManager.getControlState().hud };

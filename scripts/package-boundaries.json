@@ -586,7 +586,13 @@
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
       "src/ui/importAccept.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/views/panels/ChatAccountSettings.vue",
+      "src/ui/stores/agentConsole.js",
+      "src/ui/views/AgentConsoleView.vue",
+      "src/agent/consolePresentation.js",
+      "src/agent/cost.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -594,6 +600,7 @@
     "exports": ["./i18n"],
     "modules": [
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -1146,7 +1153,8 @@
       "server/standalone/key-setup.js",
       "src/i18n/marker.js",
       "src/keySetupCore.mjs",
-      "src/localRequestGate.mjs"
+      "src/localRequestGate.mjs",
+      "server/providers/common/credential-file.mjs"
     ],
     "external": []
   },
@@ -1214,6 +1222,7 @@
     "exports": ["./ui/imagery-split"],
     "modules": [
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -1261,7 +1270,8 @@
       "src/ui/rail/rangeValue.js",
       "src/ui/styleOrder.js",
       "src/ui/styleParameters.js",
-      "src/ui/visualInput.js"
+      "src/ui/visualInput.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["vue"]
   },
@@ -1274,6 +1284,7 @@
     "exports": ["./ui/display/groups"],
     "modules": [
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -1347,7 +1358,8 @@
       "src/localRequestGate.mjs",
       "src/mapStackChips.js",
       "src/ui/mapSource.js",
-      "src/ui/mapSourceControls.js"
+      "src/ui/mapSourceControls.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": []
   },
@@ -1436,7 +1448,8 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["vue"]
   },
@@ -1463,7 +1476,8 @@
       "src/ui/location.js",
       "src/ui/locationControls.js",
       "src/ui/locationSearch.js",
-      "src/ui/placeNames.js"
+      "src/ui/placeNames.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": []
   },
@@ -1502,7 +1516,8 @@
       "src/ui/radioTunerModel.js",
       "src/ui/stores/owners.js",
       "src/ui/stores/radio.js",
-      "src/ui/vueRuntime.js"
+      "src/ui/vueRuntime.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -1554,7 +1569,8 @@
       "src/ui/stores/status.js",
       "src/ui/unitLabels.js",
       "src/ui/views/panels/QuebecCctvOverlay.vue",
-      "src/ui/vueRuntime.js"
+      "src/ui/vueRuntime.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "pinia", "vue", "vue-i18n"]
   },
@@ -1589,7 +1605,8 @@
       "src/ui/contextTransactions.js",
       "src/ui/layerNames.js",
       "src/ui/panelRailGeometry.js",
-      "src/ui/statusText.js"
+      "src/ui/statusText.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": []
   },
@@ -1755,7 +1772,8 @@
       "src/ui/rail/panelContent.js",
       "src/ui/styleOrder.js",
       "src/ui/unitLabels.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1788,7 +1806,8 @@
       "src/ui/unitLabels.js",
       "src/ui/views/SceneOptions.vue",
       "src/ui/views/SceneShotList.vue",
-      "src/ui/vueRuntime.js"
+      "src/ui/vueRuntime.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -2297,7 +2316,8 @@
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
       "src/ui/followAboveSheet.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2523,7 +2543,8 @@
       "src/ui/views/SceneOptions.vue",
       "src/ui/views/SceneShotList.vue",
       "src/ui/vueRuntime.js",
-      "src/view/index.js"
+      "src/view/index.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush", "pinia", "vue", "vue-i18n"]
   },
@@ -2750,7 +2771,8 @@
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
       "src/ui/unitLabels.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2952,7 +2974,8 @@
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
       "src/ui/dataAge.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3168,7 +3191,8 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3213,6 +3237,7 @@
       "src/geoDistance.js",
       "src/globeInView.js",
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -3531,7 +3556,8 @@
       "src/layers/recentImagery/siteCloud.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "geotiff"]
   },
@@ -3664,7 +3690,8 @@
       "src/time/ageUnit.js",
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3829,7 +3856,8 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush", "satellite.js"]
   },
@@ -3951,7 +3979,8 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4087,7 +4116,8 @@
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4188,7 +4218,8 @@
       "src/ui/layerNames.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4350,7 +4381,8 @@
       "src/time/ageUnit.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -4426,7 +4458,8 @@
       "src/render/rendererOf.js",
       "src/sources/gbfsStations.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium"]
   },
@@ -4588,7 +4621,8 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -4747,7 +4781,8 @@
       "src/sources/retryAfter.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -4868,7 +4903,8 @@
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -5000,7 +5036,8 @@
       "src/sources/radioBrowser.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/ui/radioTunerModel.js"
+      "src/ui/radioTunerModel.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5098,7 +5135,8 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5260,7 +5298,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/sources/retryAfter.js"
+      "src/sources/retryAfter.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -5386,7 +5425,10 @@
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceCost.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/i18n/supplements/command-ar.json",
+      "src/voice/hudResult.js",
+      "src/hudLayoutPolicy.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -7161,6 +7203,22 @@
       "src/layers/usTfr/records.js",
       "src/layers/usTfr/source.js",
       "src/ui/worldAgeWatch.js",
+      "src/agent/agentConsole.js",
+      "src/agent/consoleBox.js",
+      "src/agent/boxResize.js",
+      "src/agent/agentLoop.js",
+      "src/agent/dockTextSession.js",
+      "src/agent/dockChatSettings.js",
+      "src/agent/rightRailState.js",
+      "src/agent/menuPanelResult.js",
+      "src/agent/conversation.js",
+      "src/agent/cost.js",
+      "src/i18n/supplements/command-ar.json",
+      "src/agent/chatgptControls.js",
+      "src/agent/responseReasoning.js",
+      "src/voice/hudResult.js",
+      "src/agent/consolePresentation.js",
+      "src/ui/stores/agentConsole.js",
       "src/data/local_data/natural_earth/names/ar.json",
       "src/data/local_data/natural_earth/names/de.json",
       "src/data/local_data/natural_earth/names/es.json",
@@ -8211,7 +8269,8 @@
       "src/layers/usTfr/index.js",
       "src/layers/usTfr/records.js",
       "src/layers/usTfr/source.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8543,7 +8602,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/ui/navigationController.js"
+      "src/ui/navigationController.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8589,7 +8649,8 @@
       "src/share/follow.js",
       "src/time/worldClock.js",
       "src/ui/shareRestoration.js",
-      "src/ui/uiLifetime.js"
+      "src/ui/uiLifetime.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": []
   },
@@ -8664,7 +8725,8 @@
       "src/ui/visualPresets.js",
       "src/ui/visualSettings.js",
       "src/ui/vueRuntime.js",
-      "src/view/index.js"
+      "src/view/index.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "pinia", "vue", "vue-i18n"]
   },
@@ -8704,7 +8766,8 @@
       "src/ui/rightPanelRail.js",
       "src/ui/stores/panelChrome.js",
       "src/ui/uiLifetime.js",
-      "src/ui/vueRuntime.js"
+      "src/ui/vueRuntime.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -8746,6 +8809,7 @@
       "src/i18n/index.js",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locales/de.json",
       "src/i18n/locales/es.json",
       "src/i18n/locales/fr.json",
@@ -8824,6 +8888,7 @@
       "src/i18n/index.js",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locales/de.json",
       "src/i18n/locales/es.json",
       "src/i18n/locales/fr.json",
@@ -8958,7 +9023,8 @@
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium"]
   },
@@ -9079,7 +9145,10 @@
       "src/voice/textProtocol.js",
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/i18n/supplements/command-ar.json",
+      "src/voice/hudResult.js",
+      "src/hudLayoutPolicy.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
   },
@@ -9690,7 +9759,8 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -9858,7 +9928,8 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/contextTime.js",
-      "src/ui/dataAge.js"
+      "src/ui/dataAge.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush", "pbf"]
   },
@@ -10023,7 +10094,8 @@
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium"]
   },
@@ -10066,7 +10138,8 @@
       "src/ui/ageTick.js",
       "src/ui/dataAge.js",
       "src/ui/layerNames.js",
-      "src/ui/statusText.js"
+      "src/ui/statusText.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "h3-js"]
   },
@@ -10237,7 +10310,8 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium", "kdbush", "proj4"]
   },
@@ -10323,7 +10397,8 @@
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium"]
   },
@@ -10341,6 +10416,7 @@
       "src/geo/vector.js",
       "src/geoDistance.js",
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -10413,6 +10489,7 @@
       "src/data/imageryExtensions.js",
       "src/data/imagingSensors.js",
       "src/data/installationFeedback.js",
+      "src/time/ageUnit.js",
       "src/data/layerSnapshot.js",
       "src/data/layerState.js",
       "src/data/layerStateTokenReservations.json",
@@ -10694,7 +10771,8 @@
       "src/ui/keyGuidance.js",
       "src/ui/layerNames.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/i18n/supplements/command-ar.json"
     ],
     "external": ["cesium"]
   },
@@ -10915,6 +10993,7 @@
       "src/geo/horizon.js",
       "src/geo/vector.js",
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -11459,6 +11538,7 @@
       "src/geoDistance.js",
       "src/hudReadouts.js",
       "src/i18n/index.js",
+      "src/i18n/supplements/command-ar.json",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",

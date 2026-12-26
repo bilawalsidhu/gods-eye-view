@@ -19,22 +19,32 @@ import {
   normalizeLocale,
   writeStoredLocale,
 } from './locale.js';
+// Vite serves its converted JSON as JS; Node's native JSON loader needs the
+// attribute. Passing one to a Vite dev URL makes Chromium refuse its MIME.
+const jsonImport = import.meta.env ? undefined : { with: { type: 'json' } };
+
 // Each catalog is its own chunk, loaded when its locale is chosen: the page
 // loads only the language it starts in, and another one when it switches.
 const CATALOG_LOADERS = Object.freeze({
-  ar: () => import('./locales/ar.json', { with: { type: 'json' } }),
-  de: () => import('./locales/de.json', { with: { type: 'json' } }),
-  es: () => import('./locales/es.json', { with: { type: 'json' } }),
-  fr: () => import('./locales/fr.json', { with: { type: 'json' } }),
-  he: () => import('./locales/he.json', { with: { type: 'json' } }),
-  it: () => import('./locales/it.json', { with: { type: 'json' } }),
-  ja: () => import('./locales/ja.json', { with: { type: 'json' } }),
-  pt: () => import('./locales/pt.json', { with: { type: 'json' } }),
-  ru: () => import('./locales/ru.json', { with: { type: 'json' } }),
-  sv: () => import('./locales/sv.json', { with: { type: 'json' } }),
-  uk: () => import('./locales/uk.json', { with: { type: 'json' } }),
-  'zh-CN': () => import('./locales/zh-CN.json', { with: { type: 'json' } }),
-  'zh-Hant': () => import('./locales/zh-Hant.json', { with: { type: 'json' } }),
+  ar: async () => {
+    const [{ default: catalog }, { default: command }] = await Promise.all([
+      import('./locales/ar.json', jsonImport),
+      import('./supplements/command-ar.json', jsonImport),
+    ]);
+    return { default: { ...catalog, ...command } };
+  },
+  de: () => import('./locales/de.json', jsonImport),
+  es: () => import('./locales/es.json', jsonImport),
+  fr: () => import('./locales/fr.json', jsonImport),
+  he: () => import('./locales/he.json', jsonImport),
+  it: () => import('./locales/it.json', jsonImport),
+  ja: () => import('./locales/ja.json', jsonImport),
+  pt: () => import('./locales/pt.json', jsonImport),
+  ru: () => import('./locales/ru.json', jsonImport),
+  sv: () => import('./locales/sv.json', jsonImport),
+  uk: () => import('./locales/uk.json', jsonImport),
+  'zh-CN': () => import('./locales/zh-CN.json', jsonImport),
+  'zh-Hant': () => import('./locales/zh-Hant.json', jsonImport),
 });
 
 /** Loaded catalogs by locale. */
