@@ -96,3 +96,106 @@ test('an English place name is the place abroad, not its namesake in America', a
     lon: 11.97,
   });
 });
+
+/** The same feature as `place`, with the OpenStreetMap object it stands for. */
+const known = (osm_id, name, countrycode, lon, lat) => {
+  const feature = place(name, countrycode, lon, lat);
+  Object.assign(feature.properties, { osm_type: 'R', osm_id });
+  return feature;
+};
+
+/** What Photon answers to local names: in English first, then as they are called there. */
+const LOCAL_NAME_ANSWERS = {
+  Sverige: {
+    en: [
+      known(52822, 'Sweden', 'SE', 14.52, 59.67),
+      known(1, 'Sverige', 'NO', 11.86, 59.89),
+    ],
+    default: [
+      known(52822, 'Sverige', 'SE', 14.52, 59.67),
+      known(1, 'Sverige', 'NO', 11.86, 59.89),
+    ],
+  },
+  Köln: {
+    en: [
+      known(62578, 'Cologne', 'DE', 6.96, 50.94),
+      known(2, 'Kolno', 'PL', 21.93, 53.41),
+    ],
+    default: [
+      known(62578, 'Köln', 'DE', 6.96, 50.94),
+      known(2, 'Kolno', 'PL', 21.93, 53.41),
+    ],
+  },
+  // A fuzzy first answer that is not called that anywhere.
+  Kolno: {
+    en: [
+      known(62578, 'Cologne', 'DE', 6.96, 50.94),
+      known(2, 'Kolno', 'PL', 21.93, 53.41),
+    ],
+    default: [
+      known(62578, 'Köln', 'DE', 6.96, 50.94),
+      known(2, 'Kolno', 'PL', 21.93, 53.41),
+    ],
+  },
+  Sweden: {
+    en: [known(52822, 'Sweden', 'SE', 14.52, 59.67)],
+  },
+};
+
+/** The MCP place lookup over `LOCAL_NAME_ANSWERS`, and the languages it asked in. */
+function localNameServices({ localAnswers = true } = {}) {
+  const languages = [];
+  const { places } = createLocalToolServices({
+    photonUrl: 'https://photon.example.test/api/',
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/geocode')
+        return Response.json({ code: 'NOMINATIM_DISABLED' }, { status: 503 });
+      const language =
+        url.searchParams.get('lang') ??
+        new Headers(init?.headers).get('Accept-Language');
+      languages.push(language);
+      if (language === 'default' && !localAnswers)
+        return new Response(null, { status: 503 });
+      return Response.json({
+        features: LOCAL_NAME_ANSWERS[url.searchParams.get('q')][language],
+      });
+    },
+  });
+  return { places, languages };
+}
+
+test('a local place name is the place, not a namesake or a similar name abroad', async () => {
+  const { places } = localNameServices();
+  const sweden = await places.resolve('Sverige');
+  assert.deepEqual(sweden.point, { lat: 59.67, lon: 14.52 });
+  assert.equal(sweden.name, 'Sweden', 'named in the language asked in');
+  assert.deepEqual((await places.resolve('Köln')).point, {
+    lat: 50.94,
+    lon: 6.96,
+  });
+});
+
+test('a first answer called something else locally too does not beat the name', async () => {
+  const { places } = localNameServices();
+  assert.deepEqual((await places.resolve('Kolno')).point, {
+    lat: 53.41,
+    lon: 21.93,
+  });
+});
+
+test('local names are asked for only when the first answer has another name', async () => {
+  const { places, languages } = localNameServices();
+  await places.resolve('Sweden');
+  assert.deepEqual(languages, ['en']);
+  await places.resolve('Sverige');
+  assert.deepEqual(languages, ['en', 'en', 'default']);
+});
+
+test('without the local names the place is chosen by name, as before', async () => {
+  const { places } = localNameServices({ localAnswers: false });
+  assert.deepEqual((await places.resolve('Köln')).point, {
+    lat: 53.41,
+    lon: 21.93,
+  });
+});

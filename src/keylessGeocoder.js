@@ -204,17 +204,25 @@ export function normalizePhotonFeature(feature) {
  * Hoan Kiem Lake, while "Sixth Street" still resolves to Austin's over Austin
  * and to England's over London. Soft bias is the semantics Google gives, so
  * soft bias is what the adapter must produce.
+ *
+ * `lang` overrides the request's own language; "default" asks for local names.
  * @param {string} query - Free-text place name.
- * @param {{bias?: ?string, limit?: number}} [options]
+ * @param {{bias?: ?string, limit?: number, lang?: ?string}} [options]
  * @returns {string}
  */
 export function photonSearchUrl(
   query,
-  { bias = null, limit = PHOTON_RESULT_LIMIT, endpoint = PHOTON_ENDPOINT } = {},
+  {
+    bias = null,
+    limit = PHOTON_RESULT_LIMIT,
+    endpoint = PHOTON_ENDPOINT,
+    lang = null,
+  } = {},
 ) {
   const url = new URL(endpoint);
   url.searchParams.set('q', String(query ?? ''));
   url.searchParams.set('limit', String(limit));
+  if (lang) url.searchParams.set('lang', lang);
 
   const corners = String(bias ?? '').split('|');
   const tokens = corners.flatMap((corner) => corner.split(','));
@@ -349,6 +357,21 @@ export function selectQualifiedFeature(features, query) {
   );
 }
 
+/** Whether `localFeatures` call the place `feature` stands for `target`. */
+function isCalledLocally(feature, localFeatures, target) {
+  const { osm_type: type, osm_id: id } = feature.properties;
+  const place = osmIdentity(type, id);
+  if (!place) return false;
+  return localFeatures.some(({ properties = {} }) => {
+    const osm = osmIdentity(properties.osm_type, properties.osm_id);
+    return (
+      osm?.type === place.type &&
+      osm.id === place.id &&
+      normalizeToponym(properties.name) === target
+    );
+  });
+}
+
 /** Evict the oldest memo entries until the cache is within its cap. */
 function trimPhotonCache(cache) {
   while (cache.size > PHOTON_CACHE_MAX) {
@@ -434,6 +457,7 @@ export async function geocodeKeylessWithOutcome(
   let feature = null;
   let nearbyNameMatch = null;
   let everyAskAnswered = true;
+  let localNamesMissing = false;
   if (bias) {
     const biased = await ask(photonSearchUrl(trimmed, { bias, endpoint }));
     if (biased === null) everyAskAnswered = false;
@@ -462,11 +486,26 @@ export async function geocodeKeylessWithOutcome(
       // convention every geocoder's free-text field follows. The head segment is
       // the thing being searched for; the tail only says where to look.
       const head = normalizeToponym(trimmed.split(',')[0]);
-      feature =
-        selectQualifiedFeature(anywhere, trimmed) ||
-        nearbyNameMatch ||
-        selectPhotonFeature(anywhere, head, { allowContains: true }) ||
-        anywhere[0];
+      feature = selectQualifiedFeature(anywhere, trimmed) || nearbyNameMatch;
+      if (!feature) {
+        const [first] = anywhere;
+        feature =
+          selectPhotonFeature(anywhere, head, { allowContains: true }) || first;
+        // Photon finds a place by its names in every language but shows one:
+        // asked in English for "Köln", it puts Cologne first, and by the names
+        // shown Kolno in Poland would win. So ask whether the first answer is
+        // called that where it is.
+        if (
+          feature !== first &&
+          SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key)
+        ) {
+          const local = await ask(
+            photonSearchUrl(trimmed, { endpoint, lang: 'default' }),
+          );
+          if (local === null) localNamesMissing = true;
+          else if (isCalledLocally(first, local, head)) feature = first;
+        }
+      }
     }
     if (!feature) feature = nearbyNameMatch;
   }
@@ -479,8 +518,9 @@ export async function geocodeKeylessWithOutcome(
 
   // Answered misses are cached too: a typo re-issued on every keystroke should
   // cost one request, not one per stroke. Unanswered ones are not, so the next
-  // attempt retries instead of replaying a network blip.
-  if (answered) {
+  // attempt retries instead of replaying a network blip. Nor is a place chosen
+  // without the local names it needed.
+  if (answered && !localNamesMissing) {
     cache.set(memoKey, {
       place,
       expires: Date.now() + (place ? 300_000 : 30_000),
