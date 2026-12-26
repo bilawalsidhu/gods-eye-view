@@ -13097,6 +13097,11 @@ changes the tiles.
 - `scripts/qa-form-fields.mjs` exercises native selections, number validity,
   calibration commit/cancel and stale-camera/disposal guards against an installed
   controller with fixture ports, plus default and narrow translated layouts.
+- With no panel open, each side rail's name card is drawn on the rail's
+  borderless host (`.gev-panel-rail`, `rail-split.css`), so the card and the
+  icon rail start and end on the same rows of screen pixels at every browser
+  zoom. `scripts/qa-rail-name-card.mjs` checks both rails, in both reading
+  directions, in Chrome launched at 100% to 300%.
 
 ## Docker health reporting
 

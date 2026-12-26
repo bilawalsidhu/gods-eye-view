@@ -217,17 +217,17 @@ html[dir='rtl'] .rail-card-scale {
    The left stack sits on the right edge, so the left rail's name panel
    opens to its left and the right rail's to its right, each toward the
    middle of the screen, as they do in left-to-right. */
-html[dir='rtl'] .gev-panel-rail--left .ui-rail--expanded::after {
-  right: calc(100% + 6px);
+html[dir='rtl'] .gev-panel-rail--left:has(> .ui-rail--expanded)::before {
+  right: calc(100% + 5px);
   left: auto;
 }
 html[dir='rtl'] .gev-panel-rail--left .ui-rail--expanded .ui-rail__label {
   right: calc(100% + 24px);
   left: auto;
 }
-html[dir='rtl'] .gev-panel-rail--right .ui-rail--expanded::after {
+html[dir='rtl'] .gev-panel-rail--right:has(> .ui-rail--expanded)::before {
   right: auto;
-  left: calc(100% + 6px);
+  left: calc(100% + 5px);
 }
 html[dir='rtl'] .gev-panel-rail--right .ui-rail--expanded .ui-rail__label {
   right: auto;
