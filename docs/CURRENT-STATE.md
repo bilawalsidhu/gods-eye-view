@@ -328,7 +328,7 @@ the same name contain that anchor, the lookup stays unresolved rather than
 selecting the largest entry. Natural outlines try exact names before aliases and
 broader suffix variants, and strait names in other spellings ("Strait of Taiwan",
 "Bab al-Mandab") find the same polygon. Straits with no polygon and outline-less
-natural features resolve to approximate circles (see the voice areas section). Follow-ups retain boundary provenance, and cancelled
+natural features resolve to approximate circles (see the voice areas section); typed coordinates resolve to a 10 km circle around the point. Follow-ups retain boundary provenance, and cancelled
 lookups preserve the previous analyst cohort and boundary source. Navigation
 search keeps a successful geocode, with no search or view-based region recovery.
 
