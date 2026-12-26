@@ -23,7 +23,7 @@ import {
   rampTrackGradient,
   sliderPositionForFrp,
 } from '../../data/firmsIntensity.js';
-import { formatNumber, t } from '../../i18n/index.js';
+import { formatNumber, msg, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
 import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
@@ -535,7 +535,7 @@ export function createQueries({
         // Cached fires alone are no error (the row shows their age); a
         // refresh that failed is one, whatever is still shown.
         error: layerState._keyRequired
-          ? t('KEY REQUIRED')
+          ? msg('KEY REQUIRED')
           : layerState._error || null,
         loadingLabel,
       };

@@ -8,6 +8,7 @@ import { READOUT_WORDS } from '../layers/recentImagery/display.js';
 import { createModel } from '../layers/firms/model.js';
 import { createQueries } from '../layers/firms/queries.js';
 import { renderRadioState } from '../ui/radioPresentation.js';
+import { translateFeedError } from '../ui/statusText.js';
 import { updatedAgoText } from '../ui/dataAge.js';
 import { staleAgeMs } from '../ui/layerRowState.js';
 import { stepLabel } from '../ui/omnibarRows.js';
@@ -46,6 +47,24 @@ test('Chinese HUD and cockpit units keep their case without spacing coordinates'
     assert.equal(hudQuantity(0, 'km'), '0KM');
     assert.equal(hudQuantity(2069, 'km', 1), '2069.0KM');
     assert.equal(formatCockpitDistance(14000), '14\u00a0KM');
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('FIRMS keyless error is English data, shown in the UI language by the Layers panel', () => {
+  const layerState = { _keyRequired: true };
+  const components = {
+    model: createModel({ services: { anchors: {} } }),
+  };
+  const { methods } = createQueries({ layerState, components, config: {} });
+  try {
+    setLocale('zh-CN');
+    const { error, loadingLabel } = methods.getStats();
+    // `error` is what voice, the analyst and the HUD summary read.
+    assert.equal(error, 'KEY REQUIRED');
+    assert.equal(loadingLabel, t('KEY REQUIRED'));
+    assert.equal(translateFeedError(error), '需要密钥');
   } finally {
     setLocale('en');
   }
