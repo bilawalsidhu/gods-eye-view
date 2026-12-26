@@ -34,15 +34,6 @@ const MAX_MOSAICS = 6;
 const MAX_PREFETCH_TILES = 8;
 // How often a staged frame waiting out its quiet interval rechecks readiness.
 export const READY_WAKE_MS = 150;
-// While the view keeps moving, tiles keep being asked for and the quiet
-// interval may never come: once its first tile is in, a frame waits through
-// this much unbroken movement.
-export const MOVING_READY_MS = 3_000;
-// Between two looks at the camera: less than this is standing still, and looks
-// further apart than the gap are not one movement.
-const MOVED_METERS = 0.01;
-const MOVED_RADIANS = 1e-6;
-const MOVING_GAP_MS = 2_000;
 
 /**
  * A degrees rectangle's overlap with another, or null; either may cross the
@@ -265,34 +256,17 @@ function createGlobeRendering({
   }
 
   /**
-   * Look at the view of a staging frame, at most every READY_WAKE_MS: whether
-   * it misses the product's bounds, so no tile will be asked for, and since
-   * when it has kept moving (null while it stands).
+   * Whether the view misses the frame's product, so no tile will be asked
+   * for; looked at no more than every READY_WAKE_MS, unless `again`.
    */
-  function lookAtView(frame) {
+  function missesView(frame, again = false) {
     const at = now();
-    if (at - frame.lookedAt < READY_WAKE_MS) return;
-    frame.lookedAt = at;
-    const camera = cameraOf(viewer);
-    if (!frame.loaded) {
-      const view = camera?.viewRectangle?.();
+    if (again || at - frame.lookedAt >= READY_WAKE_MS) {
+      frame.lookedAt = at;
+      const view = cameraOf(viewer)?.viewRectangle?.();
       frame.outside = Boolean(view && !touches(frame.snapshot.bounds, view));
-      return;
     }
-    const pose = camera?.pose?.();
-    if (!pose) return;
-    const { position: p, direction: d } = pose;
-    const { eye } = frame;
-    // A still camera can drift by a rounding error every frame.
-    const moved =
-      eye !== null &&
-      (Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) > MOVED_METERS ||
-        Math.hypot(d.x - eye.dx, d.y - eye.dy, d.z - eye.dz) > MOVED_RADIANS);
-    // Nothing was drawn for a while (the page was hidden): start again.
-    if (eye && at - eye.at > MOVING_GAP_MS) frame.movingSince = null;
-    frame.eye = { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z, at };
-    if (moved) frame.movingSince ??= at;
-    else frame.movingSince = null;
+    return frame.outside;
   }
 
   function remove(frame) {
@@ -431,11 +405,9 @@ function createGlobeRendering({
         pending: 0,
         loaded: 0,
         lastActivity: now(),
-        // What `lookAtView` last found.
+        // What `missesView` last found.
         lookedAt: -Infinity,
         outside: false,
-        eye: null,
-        movingSince: null,
         startedAt: now(),
         closed: false,
         failed: false,
@@ -488,8 +460,16 @@ function createGlobeRendering({
       };
       signal?.addEventListener('abort', abort, { once: true });
       frame.offAbort = () => signal?.removeEventListener('abort', abort);
+      let loadedBefore = 0;
       frame.offDeadline = startFrameDeadline({
         timeoutMs,
+        // A view that keeps moving keeps asking for tiles: not given up on
+        // while they arrive. The previous observation stays until then.
+        stillLoading: () => {
+          const more = frame.loaded > loadedBefore;
+          loadedBefore = frame.loaded;
+          return more;
+        },
         onTimeout: () => finish(false),
         onResume: requestRender,
         documentRef,
@@ -610,13 +590,11 @@ function createGlobeRendering({
           // Tiles abandoned by a previous viewport are no longer admission work.
           frame.deferred.clear();
           frame.lastActivity = now();
-          frame.movingSince = null;
           settled = 0;
           requestRender();
         });
         frame.offRender = onPostRender(() => {
           if (frame.failed) return finish(false);
-          lookAtView(frame);
           // Unrelated terrain/basemap work must not indefinitely hold a ready
           // observation. Require successful own tiles and a quiet scheduling
           // interval before admitting a frame when the rest of the globe is busy.
@@ -627,27 +605,19 @@ function createGlobeRendering({
           // The view misses the product and asked for none of its tiles:
           // there is nothing to wait for.
           const nothingToLoad =
-            frame.outside && frame.loaded === 0 && frame.deferred.size === 0;
-          // A view that never stops moving always has tiles on their way; the
-          // rest arrive in the shown frame.
-          const movingReady =
-            frame.movingSince !== null &&
-            now() - frame.movingSince >= MOVING_READY_MS;
+            frame.loaded === 0 &&
+            frame.deferred.size === 0 &&
+            missesView(frame);
           if (
-            movingReady ||
-            (((frame.kind === 'globe' && globe.isSettled('imagery')) ||
+            ((frame.kind === 'globe' && globe.isSettled('imagery')) ||
               ownReady ||
               nothingToLoad) &&
-              frame.pending === 0)
+            frame.pending === 0
           ) {
             // The view may have come over the product since it was last read.
-            if (nothingToLoad && settled) {
-              frame.lookedAt = -Infinity;
-              lookAtView(frame);
-              if (!frame.outside) {
-                settled = 0;
-                return requestRender();
-              }
+            if (nothingToLoad && settled && !missesView(frame, true)) {
+              settled = 0;
+              return requestRender();
             }
             if (++settled >= 2) finish(true);
             else requestRender();

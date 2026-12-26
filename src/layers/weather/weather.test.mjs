@@ -1,10 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createWeatherRendering,
-  MOVING_READY_MS,
-  READY_WAKE_MS,
-} from './rendering.js';
+import { createWeatherRendering, READY_WAKE_MS } from './rendering.js';
 import {
   createWeatherLayer,
   lightningAltitudeOpacityFactor,
@@ -637,115 +633,34 @@ test('a view that misses the product is ready while the rest of the globe loads'
   h.rendering.clear();
 });
 
-test('a view that never stops moving shows the frame after three seconds of it', async () => {
-  for (const moves of [true, false]) {
-    let now = 0;
-    const position = { x: 7_000_000, y: 0, z: 0 };
-    const h = renderingHarness({
-      now: () => now,
-      cameraOf: () => ({
-        on: () => () => {},
-        viewRectangle: () => null,
-        pose: () => ({ position, direction: { x: -1, y: 0, z: 0 } }),
-      }),
-    });
-    h.viewer.scene.globe.tilesLoaded = false;
-    const shown = h.rendering.setFrame(snapshot, times[0]);
-    const step = (ms) => {
-      now += ms;
-      if (moves) position.y += 100;
-      h.postRender.emit();
-    };
-    const first = deferred();
-    h.providers[0].response = first;
-    const request = h.providers[0].requestImage(0, 0, 0, {});
-    first.resolve({});
-    await request;
-    // The next tile is always on its way.
-    h.providers[0].response = deferred();
-    void h.providers[0].requestImage(1, 0, 0, {});
-    step(200);
-    for (let at = 0; at < MOVING_READY_MS; at += 200) step(200);
+test('a frame is not given up on while its tiles keep arriving, nor shown before all are in', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  const h = renderingHarness({ now: () => now });
+  h.viewer.scene.globe.tilesLoaded = false;
+  let done = null;
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  void shown.then((ok) => (done = ok));
+  // A moving view: as each tile arrives, the next is already asked for.
+  let next = deferred();
+  h.providers[0].response = next;
+  let request = h.providers[0].requestImage(0, 0, 0, {});
+  for (let x = 1; x <= 4; x += 1) {
+    const arrived = next;
+    const before = request;
+    next = deferred();
+    h.providers[0].response = next;
+    request = h.providers[0].requestImage(x, 0, 0, {});
+    arrived.resolve({});
+    await before;
+    now += 20_000;
+    t.mock.timers.tick(20_000);
+    h.settle();
     assert.equal(h.rendering.getDiagnostics().loading, true);
-    step(200);
-    step(200);
-    assert.equal(
-      h.rendering.getDiagnostics().loading,
-      !moves,
-      'a still view waits for its tiles',
-    );
-    h.rendering.clear();
-    assert.equal(await shown, moves);
+    assert.equal(done, null);
   }
-});
-
-test('a failed tile keeps the previous frame while the view moves', async () => {
-  let now = 0;
-  const position = { x: 7_000_000, y: 0, z: 0 };
-  const h = renderingHarness({
-    now: () => now,
-    cameraOf: () => ({
-      on: () => () => {},
-      viewRectangle: () => null,
-      pose: () => ({ position, direction: { x: -1, y: 0, z: 0 } }),
-    }),
-  });
-  h.viewer.scene.globe.tilesLoaded = false;
-  const shown = h.rendering.setFrame(snapshot, times[0]);
-  const first = deferred();
-  h.providers[0].response = first;
-  const request = h.providers[0].requestImage(0, 0, 0, {});
-  first.resolve({});
-  await request;
-  h.providers[0].errorEvent.emit(new Error('tile missing'));
-  now = MOVING_READY_MS * 2;
-  position.y += 100;
-  h.postRender.emit();
-  assert.equal(await shown, false);
-});
-
-test('one nudge of a still view does not show a frame with tiles on their way', async () => {
-  let now = 0;
-  const position = { x: 7_000_000, y: 0, z: 0 };
-  const h = renderingHarness({
-    now: () => now,
-    cameraOf: () => ({
-      on: () => () => {},
-      viewRectangle: () => null,
-      pose: () => ({ position, direction: { x: -1, y: 0, z: 0 } }),
-    }),
-  });
-  h.viewer.scene.globe.tilesLoaded = false;
-  const shown = h.rendering.setFrame(snapshot, times[0]);
-  const first = deferred();
-  h.providers[0].response = first;
-  const request = h.providers[0].requestImage(0, 0, 0, {});
-  first.resolve({});
-  await request;
-  h.providers[0].response = deferred();
-  void h.providers[0].requestImage(1, 0, 0, {});
-  const step = () => {
-    now += 200;
-    h.postRender.emit();
-  };
-  for (let i = 0; i < 30; i += 1) step();
-  position.y += 100;
-  for (let i = 0; i < 30; i += 1) step();
-  assert.equal(h.rendering.getDiagnostics().loading, true);
-  // Nor does a rounding error every frame, or time nothing was drawn in.
-  for (let i = 0; i < 30; i += 1) {
-    position.y += 1e-9;
-    step();
-  }
-  assert.equal(h.rendering.getDiagnostics().loading, true);
-  position.y += 100;
-  step();
-  now += 10_000;
-  position.y += 100;
-  step();
-  step();
-  assert.equal(h.rendering.getDiagnostics().loading, true);
-  h.rendering.clear();
+  // Nothing more arrives: given up on.
+  t.mock.timers.tick(50_000);
   assert.equal(await shown, false);
 });
 
