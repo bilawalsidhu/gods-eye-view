@@ -21,6 +21,7 @@ import { vesselCategory, vesselKind } from './vesselTypes.js';
 const SATELLITE_CLASS_IDS = Object.freeze([
   'stations',
   'imaging',
+  'nav',
   'telecom',
   'starlink',
   'probes',
@@ -850,15 +851,7 @@ export function canonicalAircraftClassTargets(value) {
 }
 
 /** Canonical satellite class ids accepted by semantic filters. */
-export const ALLOWED_SATELLITE_CLASS_VALUES = Object.freeze([
-  'stations',
-  'imaging',
-  'telecom',
-  'starlink',
-  'probes',
-  'debris',
-  'classified',
-]);
+export const ALLOWED_SATELLITE_CLASS_VALUES = SATELLITE_CLASS_IDS;
 
 const SATELLITE_CLASS_ALIASES = Object.freeze({
   stations: 'stations',
@@ -2124,10 +2117,17 @@ export function buildSpotlightPredicate(spec = {}) {
 
   // 2b') Satellite class (the satellites layer's legend classes)
   if (typeof spec.satelliteClass === 'string' && spec.satelliteClass.trim()) {
-    const lowerClass = spec.satelliteClass.trim().toLowerCase();
-    checks.push((_layerId, record) =>
-      equalsTrimmedIgnoreCase(record.satelliteClass, lowerClass),
-    );
+    const canonical = canonicalSatelliteClass(spec.satelliteClass);
+    if (canonical) {
+      checks.push((_layerId, record) =>
+        matchesSatelliteClass(record, canonical),
+      );
+    } else {
+      const lowerClass = spec.satelliteClass.trim().toLowerCase();
+      checks.push((_layerId, record) =>
+        equalsTrimmedIgnoreCase(record.satelliteClass, lowerClass),
+      );
+    }
   }
 
   // 2c) Country / maritime flag match (ISO / demonym + 9-digit MMSI MID + ICAO24)

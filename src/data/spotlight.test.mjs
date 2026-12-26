@@ -2,6 +2,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AIRLINE_DESIGNATORS,
+  ALLOWED_SATELLITE_CLASS_VALUES,
   SPOTLIGHT_MATCH_COLOR_CSS,
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
@@ -56,6 +57,7 @@ import { mapAnalystRecord as mapMilitaryAnalystRecord } from './militaryFlights.
 import aisLiveVesselsLayer from './aisLiveVessels.js';
 import { mapAnalystRecord as mapEarthquakeAnalystRecord } from '../layers/earthquakes/model.js';
 import { mapAnalystRecord as mapSatelliteAnalystRecord } from '../layers/satellites/records.js';
+import { SATELLITE_CLASS_IDS } from '../layers/satellites/classes.js';
 import { createModel as createFirmsModel } from '../layers/firms/model.js';
 
 afterEach(() => {
@@ -1518,6 +1520,21 @@ test('a satellite class Spotlight matches that legend class alone', () => {
   assert.equal(starlink('satellites', { satelliteClass: 'telecom' }), false);
   assert.equal(starlink('satellites', {}), false);
   assert.equal(starlink('flights', { satelliteClass: 'starlink' }), false);
+
+  const nav = buildSpotlightPredicate({
+    layers: ['satellites'],
+    satelliteClass: 'nav',
+  });
+  assert.equal(nav('satellites', { satelliteClass: 'nav' }), true);
+  assert.equal(nav('satellites', { satelliteClass: 'NAV · GPS' }), true);
+  assert.equal(nav('satellites', { satelliteClass: 'telecom' }), false);
+});
+
+test('spotlight satellite class list stays in sync with satellites/classes.js', () => {
+  assert.deepEqual(ALLOWED_SATELLITE_CLASS_VALUES, SATELLITE_CLASS_IDS);
+  for (const id of SATELLITE_CLASS_IDS) {
+    assert.equal(canonicalSpotlightSatelliteClass(id), id, id);
+  }
 });
 
 test('canonical class names are what the predicate understands', () => {
@@ -1528,6 +1545,7 @@ test('canonical class names are what the predicate understands', () => {
   assert.equal(canonicalSpotlightVesselCategory('coast guard'), 'military');
   assert.equal(canonicalSpotlightVesselCategory('submarine'), null);
   assert.equal(canonicalSpotlightSatelliteClass('DEBRIS'), 'debris');
+  assert.equal(canonicalSpotlightSatelliteClass('NAV'), 'nav');
   assert.equal(canonicalSpotlightSatelliteClass('spy'), null);
   assert.equal(canonicalSpotlightSatelliteClass(7), null);
 });
