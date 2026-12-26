@@ -5188,7 +5188,6 @@
   "Vector tile request timed out": "انتهت مهلة طلب البلاطات المتجهية",
   "Vector tiles unavailable": "البلاطات المتجهية غير متاحة",
   "Vector tiles unavailable (HTTP {status})": "البلاطات المتجهية غير متاحة (HTTP {status})",
-  "Vectors": "المتجهات",
   "vehicle": "مركبة",
   "Vehicle {vehicle}": "المركبة {vehicle}",
   "vehicle motion|Stopped": "متوقفة",
@@ -6266,6 +6265,11 @@
   "Converted from {system}": "حُوِّل من {system}",
   "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
   "Hidden in windows 640px tall or less": "مخفي في النوافذ بارتفاع 640px أو أقل",
+  "Map tools": "أدوات الخريطة",
+  "Satellites & imagery": "الأقمار الصناعية والصور",
+  "Ships & aircraft": "السفن والطائرات",
+  "Fire & heat": "الحرائق والحرارة",
+  "Places & news": "الأماكن والأخبار",
   "{count} pictures": {
     "zero": "{count} صورة",
     "one": "{count} صورة",
@@ -6277,5 +6281,14 @@
   "Choose map files or pictures": "اختر ملفات خرائط أو صورًا",
   "Only PNG, JPEG and WebP pictures can be added.": "لا يمكن إضافة سوى صور PNG وJPEG وWebP.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "هذه الصورة كبيرة جدًا: الحد الأقصى 16 ميغابكسل و8192 بكسل لكل جانب.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "استغرق هذا التشغيل أكثر من {minutes} دقيقة فتم إيقافه. حاول مرة أخرى، أو شغّله على منطقة أصغر.",
+  "Jetliner": "طائرة نفاثة",
+  "{time} there and back": "{time} ذهابًا وإيابًا",
+  "{distance} around": "في نطاق {distance}",
+  "one aircraft|Aircraft": "الطائرة",
+  "assumed": "مفترضة",
+  "Estimate: no wind, climb, fuel or closed airspace": "تقدير: دون احتساب الرياح أو الصعود أو الوقود أو المجال الجوي المغلق",
+  "flight-time estimate": "تقدير لزمن الطيران",
+  "Flight time from {place}": "زمن الطيران من {place}",
+  "Flight time": "زمن الطيران"
 }

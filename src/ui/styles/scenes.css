@@ -505,6 +505,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 #scene-panel.collapsed #scene-status,
 #utilities-panel.collapsed .utilities-list,
 #utilities-panel.collapsed .utilities-tools,
+#utilities-panel.collapsed .tools-heading,
 #param-slider-panel.collapsed #param-sliders {
   display: none !important;
 }

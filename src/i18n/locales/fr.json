@@ -4858,7 +4858,6 @@
   "Vector tile request timed out": "Délai dépassé pour les tuiles vectorielles",
   "Vector tiles unavailable": "Tuiles vectorielles indisponibles",
   "Vector tiles unavailable (HTTP {status})": "Tuiles vectorielles indisponibles (HTTP {status})",
-  "Vectors": "Vecteurs",
   "vehicle": "véhicule",
   "Vehicle {vehicle}": "Véhicule {vehicle}",
   "vehicle motion|Stopped": "À l'arrêt",
@@ -5711,6 +5710,11 @@
   "Converted from {system}": "Converti depuis {system}",
   "Details from the file · first {kept} of {count}": "Détails du fichier · les {kept} premiers sur {count}",
   "Hidden in windows 640px tall or less": "Masqué dans les fenêtres de 640px de haut ou moins",
+  "Map tools": "Outils de carte",
+  "Satellites & imagery": "Satellites et imagerie",
+  "Ships & aircraft": "Navires et aéronefs",
+  "Fire & heat": "Feu et chaleur",
+  "Places & news": "Lieux et actualités",
   "{count} pictures": {
     "one": "{count} image",
     "many": "{count} d’images",
@@ -5719,5 +5723,14 @@
   "Choose map files or pictures": "Choisir des fichiers de carte ou des images",
   "Only PNG, JPEG and WebP pictures can be added.": "Seules les images PNG, JPEG et WebP peuvent être ajoutées.",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "Cette image est trop grande : 16 mégapixels et 8 192 pixels par côté au maximum.",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Cette exécution a pris plus de {minutes} minutes et a été arrêtée. Réessayez, ou lancez-la sur une zone plus petite."
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "Cette exécution a pris plus de {minutes} minutes et a été arrêtée. Réessayez, ou lancez-la sur une zone plus petite.",
+  "Jetliner": "Avion à réaction",
+  "{time} there and back": "{time} aller-retour",
+  "{distance} around": "{distance} à la ronde",
+  "one aircraft|Aircraft": "Aéronef",
+  "assumed": "supposé",
+  "Estimate: no wind, climb, fuel or closed airspace": "Estimation : sans vent, montée, carburant ni espace aérien fermé",
+  "flight-time estimate": "estimation du temps de vol",
+  "Flight time from {place}": "Temps de vol depuis {place}",
+  "Flight time": "Temps de vol"
 }

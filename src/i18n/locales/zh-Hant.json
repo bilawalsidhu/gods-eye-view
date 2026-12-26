@@ -4638,7 +4638,6 @@
   "Vector tile request timed out": "矢量瓦片請求超時",
   "Vector tiles unavailable": "矢量瓦片不可用",
   "Vector tiles unavailable (HTTP {status})": "矢量瓦片不可用（HTTP {status}）",
-  "Vectors": "矢量",
   "vehicle": "車輛",
   "Vehicle {vehicle}": "車輛 {vehicle}",
   "vehicle motion|Stopped": "已停車",
@@ -5341,11 +5340,25 @@
   "Converted from {system}": "已從 {system} 轉換",
   "Details from the file · first {kept} of {count}": "文件中的詳細信息 · {count} 項中的前 {kept} 項",
   "Hidden in windows 640px tall or less": "在高度不超過 640px 的窗口中隱藏",
+  "Map tools": "地圖工具",
+  "Satellites & imagery": "衛星與影像",
+  "Ships & aircraft": "船舶與飛機",
+  "Fire & heat": "火情與熱力",
+  "Places & news": "地點與新聞",
   "{count} pictures": {
     "other": "{count} 張圖片"
   },
   "Choose map files or pictures": "選擇地圖文件或圖片",
   "Only PNG, JPEG and WebP pictures can be added.": "只能添加 PNG、JPEG 和 WebP 圖片。",
   "That picture is too large: up to 16 megapixels and 8,192 pixels a side.": "圖片過大：最多 1600 萬像素，每邊不超過 8,192 像素。",
-  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次運行超過 {minutes} 分鐘，已停止。請重試，或在更小的區域上運行。"
+  "This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.": "此次運行超過 {minutes} 分鐘，已停止。請重試，或在更小的區域上運行。",
+  "Jetliner": "噴氣式客機",
+  "{time} there and back": "往返 {time}",
+  "{distance} around": "周圍 {distance}",
+  "one aircraft|Aircraft": "飛機",
+  "assumed": "假定",
+  "Estimate: no wind, climb, fuel or closed airspace": "估算：未計入風、爬升、燃油或關閉的空域",
+  "flight-time estimate": "飛行時間估算",
+  "Flight time from {place}": "從 {place} 出發的飛行時間",
+  "Flight time": "飛行時間"
 }

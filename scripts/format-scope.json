@@ -1134,6 +1134,7 @@
   "src/ui/groundPickTool.test.mjs",
   "src/ui/recentImagery.test.mjs",
   "src/layers/recentImagery/testDoubles.mjs",
+  "scripts/qa-rail-name-card.mjs",
   "scripts/qa-recent-imagery.mjs",
   "src/ui/streetLevelControls.js",
   "src/ui/streetLevelPresentation.js",
@@ -1984,5 +1985,8 @@
   "src/data/detectionRowsReleased.test.mjs",
   "src/ui/contextDockTop.test.mjs",
   "src/ui/touchTargets.test.mjs",
-  "src/viewportZoom.test.mjs"
+  "src/viewportZoom.test.mjs",
+  "src/data/reachArea.js",
+  "src/data/reachArea.test.mjs",
+  "src/ui/reachText.js"
 ]

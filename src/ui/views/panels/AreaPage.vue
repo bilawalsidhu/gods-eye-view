@@ -18,6 +18,8 @@ import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSegmented from '../../kit/UiSegmented.vue';
+import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText } from '../../reachText.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -44,8 +46,15 @@ const area = computed(() =>
   }),
 );
 const drawn = computed(() => area.value?.source === 'drawn');
+// A flight-time area: its time and aircraft, and a switch when the aircraft
+// was assumed (one the person named or selected is not questioned).
+const reach = computed(() => (drawn.value ? (area.value.mark.reach ?? null) : null));
+const reachOptions = computed(() =>
+  REACH_AIRCRAFT.map((by) => ({ value: by, label: reachAircraftText(by), attrs: { 'data-area-reach-by': by } })),
+);
 const title = computed(() =>
-  drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',
+  // Its time and aircraft are rows below: the place alone, until it is renamed.
+  reach.value?.place && area.value.mark.title === reach.value.title ? reach.value.place : drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',
 );
 // What a shape is, in the words an imported feature's kind uses: a drawn
 // area is a polygon, as a file's is.
@@ -69,6 +78,7 @@ const subtitle = computed(() => {
   const found = area.value;
   if (!found) return '';
   const size = areaSizeText(found);
+  if (reach.value) return t('{distance} around', { distance: reach.value.radius });
   if (drawn.value) return [t('Drawn'), drawnKindWord(found.mark), size].filter(Boolean).join(' · ');
   const features = found.file.features ?? [];
   return [
@@ -328,6 +338,14 @@ function openRun(run) {
         <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><span aria-hidden="true">✎</span>{{ t('Choose lines for this file') }}</UiButton>
         <FileLinesPicker v-if="choosingLines" :id="`area-lines-${areaId}`" :names="fieldNames" :model-value="imported.file.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="chooseLines" @close="choosingLines = false" />
       </div>
+    </div>
+    <div v-if="reach" class="area-page__reach" data-area-reach>
+      <dl class="mission-card__rows area-page__field-rows">
+        <div class="mission-card__row"><dt class="area-page__field-name">{{ t('Flight time') }}</dt><dd data-area-reach-time>{{ reach.time }}</dd></div>
+        <div class="mission-card__row"><dt class="area-page__field-name">{{ t('Aircraft', { context: 'one aircraft' }) }}</dt><dd data-area-reach-aircraft>{{ reach.aircraft }} · {{ reach.speed }}{{ reach.guessed ? ` · ${t('assumed')}` : '' }}</dd></div>
+      </dl>
+      <UiSegmented v-if="reach.assumed" class="area-inside__fields" data-area-reach-switch :model-value="reach.by" :options="reachOptions" :label="t('Aircraft', { context: 'one aircraft' })" @update:model-value="display.act('setDrawMarkReach', area.mark.id, $event)" />
+      <p class="area-page__note" data-area-reach-note>{{ t(REACH_NOTE) }}</p>
     </div>
     <div class="area-page__lead">
       <div class="area-page__run-row" data-area-run-row>
