@@ -847,14 +847,20 @@ export function createGevActionRunner({
       all: true,
       requestedEnabled: false,
     };
-    const result = await styleManager.clearSelectedLayers();
-    if (result.error || result.cancelled)
-      return {
-        ...answer,
-        ok: false,
-        ...(result.cancelled ? { cancelled: true } : {}),
-        error: result.error?.message || 'The layers could not be turned off',
-      };
+    const failure = (error, cancelled) => ({
+      ...answer,
+      ok: false,
+      ...(cancelled ? { cancelled: true } : {}),
+      error: error?.message || 'The layers could not be turned off',
+    });
+    let result;
+    try {
+      result = await styleManager.clearSelectedLayers();
+    } catch (error) {
+      return failure(error, error?.name === 'AbortError');
+    }
+    if (!result || result.error || result.cancelled)
+      return failure(result?.error, result?.cancelled);
     for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
     const row = (layerId) => ({ layerId, label: layerName(layerId) });
     const failed = result.items
@@ -1323,6 +1329,10 @@ export function createGevActionRunner({
     if (name === 'set_layer_visibility') {
       const layerId = normalizeLayerId(args.layerId);
       if (layerId === 'all') {
+        // normalizeLayerId also stringifies arrays. Only the literal sentinel
+        // may clear the entire map, even for callers outside schema validation.
+        if (args.layerId !== 'all')
+          return { ok: false, action: name, error: 'Invalid layer ID' };
         if (args.enabled !== false)
           return {
             ok: false,

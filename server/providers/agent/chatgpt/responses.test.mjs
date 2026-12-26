@@ -506,3 +506,37 @@ test('a final Responses request sends no tools and keeps conversation input', ()
   assert.deepEqual(body.input, [{ role: 'user', content: 'finish' }]);
   assert.equal(body.store, false);
 });
+
+test('ChatGPT offers and validates the same global clear in the gev namespace', async () => {
+  const name = 'set_layer_visibility';
+  const args = { layerId: 'all', enabled: false };
+  let sent;
+  const handler = createAgentCommandHandler({
+    chatgpt: authentication(),
+    env: {},
+    limiter: () => null,
+    fetchImpl: async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return stream([
+        complete([{ ...call, name, arguments: JSON.stringify(args) }]),
+      ]);
+    },
+  });
+  const res = response();
+  await handler(
+    request({
+      provider: 'chatgpt',
+      binding: 'binding',
+      model: 'account-model',
+      messages: [{ role: 'user', content: 'Turn everything off' }],
+    }),
+    res,
+  );
+  assert.equal(res.statusCode, 200);
+  const { parameters } = sent.tools
+    .find((ns) => ns.name === 'gev')
+    .tools.find((tool) => tool.name === name);
+  assert.ok(parameters.properties.layerId.enum.includes('all'));
+  assert.match(parameters.properties.layerId.description, /enabled false/);
+  assert.deepEqual(res.getJson().toolCalls, [{ id: call.call_id, name, args }]);
+});

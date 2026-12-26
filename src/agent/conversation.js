@@ -138,6 +138,33 @@ function boundedResultJson(
     });
   }
 
+  // The clear summary and display repeat the per-layer errors. Prefer the
+  // failed rows over those copies and over the (usually longer) success list.
+  if (value.action === 'set_layer_visibility' && value.all === true) {
+    const { display, error, changed, failed, ...summary } = value;
+    const compact = { ...summary, truncated: true };
+    for (const [key, rows] of [
+      ['failed', failed],
+      ['changed', changed],
+    ]) {
+      if (!Array.isArray(rows)) continue;
+      compact[key] = [];
+      const omitted = key + 'Omitted';
+      compact[omitted] = rows.length;
+      for (const row of rows) {
+        compact[key].push(row);
+        if (JSON.stringify(compact).length > maxChars) {
+          compact[key].pop();
+          break;
+        }
+        compact[omitted]--;
+      }
+      if (!compact[omitted]) delete compact[omitted];
+    }
+    json = JSON.stringify(compact);
+    if (json.length <= maxChars) return json;
+  }
+
   // Preserve ordered catalog rows and the metadata describing the full set.
   // Fit the largest prefix before shedding the data object or feed evidence.
   if (Array.isArray(value.data?.rows)) {

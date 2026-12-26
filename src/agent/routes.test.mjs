@@ -1070,3 +1070,40 @@ test('the final route sends no tools to the same API provider and refuses a malf
   assert.equal(bad.statusCode, 400);
   assert.equal(fetchImpl.calls.length, 1);
 });
+
+for (const provider of ['openai', 'openrouter', 'ollama']) {
+  test(`${provider} offers a single global clear and rejects lists before dispatch`, async () => {
+    const name = 'set_layer_visibility';
+    const args = { layerId: 'all', enabled: false };
+    const fetchImpl = stubFetch([
+      toolCallReply(name, { ...args, layerId: ['all'] }),
+      toolCallReply(name, args, { id: 'clear' }),
+    ]);
+    const res = response();
+    await createAgentCommandHandler({
+      env: { ...KEYED, OPENROUTER_API_KEY: 'test-router' },
+      fetchImpl,
+      limiter: admitAll,
+    })(
+      request({
+        method: 'POST',
+        body: JSON.stringify({
+          provider,
+          model: provider === 'ollama' ? 'qwen3:14b' : 'gpt-5-mini',
+          messages: [{ role: 'user', content: 'Turn everything off' }],
+        }),
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json.corrections, 1);
+    assert.deepEqual(res.json.toolCalls, [{ id: 'clear', name, args }]);
+    const { parameters } = fetchImpl.calls[0].body.tools.find(
+      (tool) => tool.function.name === name,
+    ).function;
+    assert.ok(parameters.properties.layerId.enum.includes('all'));
+    assert.match(parameters.properties.layerId.description, /enabled false/);
+    assert.deepEqual(parameters.required, ['layerId', 'enabled']);
+    assert.equal(parameters.properties.enabled.type, 'boolean');
+  });
+}

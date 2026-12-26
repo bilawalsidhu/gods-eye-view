@@ -111,6 +111,23 @@ function cameraRefusalReply(name, args, result) {
   return 'The requested globe rotation did not start. Check the camera tool result. No further actions were run for this request.';
 }
 
+function isGlobalLayerCall(name, args) {
+  return name === 'set_layer_visibility' && args?.layerId === 'all';
+}
+
+// The shared runner owns both the mutation and its readback. A refusal must
+// not become a retry (or a list of individual enables) in another round.
+function layerRefusalReply(name, args, result) {
+  if (!isGlobalLayerCall(name, args)) return null;
+  if (result?.cancelled) return 'Layer request cancelled.';
+  if (result?.ok === true) return null;
+  const summary = result?.say || "Couldn't turn the layers off.";
+  // Speech counts long lists. In text, also identify every remaining layer.
+  return result?.failed?.length > 3 && result.display?.lines?.length
+    ? [summary, ...result.display.lines].join('\n')
+    : summary;
+}
+
 // Panel operations can be unavailable or lose ownership during a Cockpit exit.
 // Keep refusals local, just like camera refusals, so another model round cannot
 // turn them into a success claim or retry after a newer manual choice.
@@ -316,7 +333,9 @@ function createAgentSession({
               (call) =>
                 ['move_camera', 'zoom_to_globe', 'set_hud'].includes(
                   call.name,
-                ) || isPanelCommand(call.name, call.args),
+                ) ||
+                isGlobalLayerCall(call.name, call.args) ||
+                isPanelCommand(call.name, call.args),
             );
           const railState = railCommandSeen ? readRightRailState() : null;
           const finalRailReply =
@@ -434,7 +453,7 @@ function createAgentSession({
                   action: call.name,
                   skipped: true,
                   error:
-                    'Not run: a camera, panel or HUD request was refused, normalized or cancelled.',
+                    'Not run: a camera, layer, panel or HUD request was refused, normalized or cancelled.',
                 }
               : await runActionSafely(
                   runAction,
@@ -466,6 +485,7 @@ function createAgentSession({
             railCommandSeen ||= Boolean(isRailCall);
             panelOnly &&= Boolean(isRailCall);
             refusalReply ||=
+              layerRefusalReply(call.name, call.args, result) ||
               cameraRefusalReply(call.name, call.args, result) ||
               panelRefusalReply(call.name, call.args, result);
             onEvent({
