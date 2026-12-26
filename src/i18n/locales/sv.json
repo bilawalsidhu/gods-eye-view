@@ -5204,6 +5204,7 @@
   "{count} · last {when}": "{count} · senast {when}",
   "{count} · next {when}": "{count} · nästa {when}",
   "Back to the run": "Tillbaka till körningen",
+  "Fix on OSM": "Rätta på OSM",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Fartyg i realtid, över hela världen. AISStream tar inte emot nya nycklar och upphör den 31 dec 2026",
   "Imagery kind": "Bildtyp",
   "{name} day": "{name} · dag",

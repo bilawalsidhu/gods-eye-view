@@ -5716,6 +5716,7 @@
   "{count} · last {when}": "{count} · الأخير {when}",
   "{count} · next {when}": "{count} · المرور {when}",
   "Back to the run": "العودة إلى التشغيل",
+  "Fix on OSM": "تصحيح على OSM",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "بيانات مباشرة عن السفن حول العالم. AISStream مغلقة أمام المفاتيح الجديدة وتنتهي خدمتها في 31 ديسمبر 2026",
   "Imagery kind": "نوع الصور",
   "{name} day": "يوم {name}",

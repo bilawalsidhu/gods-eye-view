@@ -1215,7 +1215,7 @@ function linksAs(field, value) {
 }
 
 /** Reference links a record carries. */
-function recordLinks(record, properties) {
+function recordLinks(record, properties, layerId) {
   const flat = {
     ...(properties || {}),
     ...(properties?.tags && typeof properties.tags === 'object'
@@ -1252,6 +1252,14 @@ function recordLinks(record, properties) {
   const source = text(record?.sourceLink);
   if (/^https?:\/\/\S+$/i.test(source))
     links.push({ kind: 'source', label: msg('Source'), href: source });
+  // A mapped plate reader is corrected where it was mapped: its OSM node.
+  const osmId = properties?.osmId;
+  if (layerId === 'alpr-cameras' && Number.isSafeInteger(osmId) && osmId > 0)
+    links.push({
+      kind: 'osm-edit',
+      label: msg('Fix on OSM'),
+      href: `https://www.openstreetmap.org/node/${osmId}`,
+    });
   return links;
 }
 
@@ -2102,7 +2110,7 @@ export function describeEntity(
     // What the item's data says it is, as a paragraph; null when it says
     // nothing.
     description: recordDescription(record, stored?.properties),
-    links: recordLinks(record, stored?.properties),
+    links: recordLinks(record, stored?.properties, layerId),
     observationHref:
       layerId === 'wildlife-sightings' &&
       record?.source === 'iNaturalist' &&

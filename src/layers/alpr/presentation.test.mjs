@@ -16,6 +16,8 @@ import { markerScale } from './visuals.js';
 import { readEntityRecord } from '../../data/entityRecords.js';
 import { SELECTED_MARKER_ICON_SIZE } from './policy.js';
 import { createAlprPresentation } from './presentation.js';
+import { describeEntity } from '../../data/entityContext.js';
+import { registerEntityContext } from '../../data/contextStore.js';
 import { atlasUpAxis } from '../../data/atlasMarkers.js';
 import { placementVariants } from '../../overlays/worldOverlayDraw.js';
 
@@ -28,7 +30,14 @@ const ATLAS = Object.freeze({ accent: '#ff5f87', selectedAccent: '#fff1c2' });
  */
 function harness(
   t,
-  { atlas = null, project = null, eye = null, floor = 150 } = {},
+  {
+    atlas = null,
+    project = null,
+    eye = null,
+    floor = 150,
+    registerContext = () => {},
+    recordFields = {},
+  } = {},
 ) {
   const previousImage = globalThis.Image;
   const sceneProject = Cesium.SceneTransforms.worldToWindowCoordinates;
@@ -46,6 +55,7 @@ function harness(
     latitude: 30,
     longitude: -97,
     directionDeg: 90,
+    ...recordFields,
   };
   const drawPort = fakeDrawPort();
   const markers = createAlprMarkerSet({ atlas });
@@ -96,7 +106,7 @@ function harness(
           selected = null;
         },
         getSelectedEntityContext: () => selected,
-        registerEntityContext() {},
+        registerEntityContext: registerContext,
         removeEntityContextsForLayer() {},
         selectEntityContext(carrier) {
           selected = { id: carrier.id, layerId: 'alpr-cameras' };
@@ -585,4 +595,52 @@ test('the atlas selected callout drops a straight tick to just past its flat bad
   assert.equal(h.markers.atlasSprite(true).stemUnits, 0);
   assert.equal(h.labelModel().anchorRadiusPx, flat);
   assert.equal(h.readouts.length, published);
+});
+
+test("a mapped camera's card links to its OpenStreetMap node for fixing", (t) => {
+  const previousWindow = globalThis.window;
+  globalThis.window = {};
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  // The layer's own registration, kept by the real context store.
+  const h = harness(t, {
+    registerContext: registerEntityContext,
+    recordFields: { osmId: 4242, operator: 'City Police' },
+  });
+  const layer = {
+    id: 'alpr-cameras',
+    name: 'ALPR Cameras',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [
+        {
+          id: h.record.id,
+          lat: h.record.latitude,
+          lon: h.record.longitude,
+          operator: 'City Police',
+        },
+      ],
+    },
+  };
+  const dataManager = {
+    layers: new Map([[layer.id, layer]]),
+    isEnabled: () => true,
+    getAll: () => [layer],
+  };
+  const card = describeEntity(dataManager, {
+    layerId: 'alpr-cameras',
+    id: h.record.id,
+  });
+  assert.deepEqual(
+    card.links.filter((link) => link.kind === 'osm-edit'),
+    [
+      {
+        kind: 'osm-edit',
+        label: 'Fix on OSM',
+        href: 'https://www.openstreetmap.org/node/4242',
+      },
+    ],
+  );
 });

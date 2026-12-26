@@ -5332,6 +5332,7 @@
   "{count} · last {when}": "{count} · última {when}",
   "{count} · next {when}": "{count} · passagem {when}",
   "Back to the run": "Voltar à execução",
+  "Fix on OSM": "Corrigir no OSM",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Embarcações ao vivo, no mundo todo. A AISStream está fechada para novas chaves e termina em 31 de dez. de 2026",
   "Imagery kind": "Tipo de imagem",
   "{name} day": "Dia de {name}",

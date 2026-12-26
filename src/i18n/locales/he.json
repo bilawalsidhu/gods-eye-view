@@ -5332,6 +5332,7 @@
   "{count} · last {when}": "{count} · האחרון {when}",
   "{count} · next {when}": "{count} · מעבר {when}",
   "Back to the run": "חזרה להרצה",
+  "Fix on OSM": "תיקון ב-OSM",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "אוניות בזמן אמת, בכל העולם. AISStream סגורה למפתחות חדשים והשירות שלה מסתיים ב-31 בדצמבר 2026",
   "Imagery kind": "סוג הצילומים",
   "{name} day": "יום {name}",

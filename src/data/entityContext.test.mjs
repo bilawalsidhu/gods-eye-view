@@ -15,6 +15,7 @@ import {
 } from './contextGeometry.js';
 import { createControls } from '../layers/awareness/controls.js';
 import { createControls as createInstallationControls } from '../layers/installations/controls.js';
+import { registerEntityContext } from './contextStore.js';
 import { createOrbits } from '../layers/satellites/orbits.js';
 import { createSatellitesLayer } from '../layers/satellites/index.js';
 import { gnssAreaRecord } from '../layers/gnss/records.js';
@@ -2643,6 +2644,35 @@ test('what each layer has inside an outline: most first, none left out, off laye
     { on: 3, rows: [] },
   );
   assert.deepEqual(layerCountsInside(layers, null), { on: 3, rows: [] });
+});
+
+test('only an ALPR camera with a positive whole OSM id gets the Fix on OSM link', (t) => {
+  const previousWindow = globalThis.window;
+  globalThis.window = {};
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  const fixLink = (layerId, osmId) => {
+    const id = `${layerId}:${String(osmId)}`;
+    registerEntityContext(
+      {},
+      { id, layerId, label: 'Camera', properties: { osmId } },
+    );
+    const dm = manager({
+      [layerId]: { name: layerId, records: [{ id, lat: 30, lon: -97 }] },
+    });
+    return describeEntity(dm, { layerId, id }).links.find(
+      (link) => link.kind === 'osm-edit',
+    );
+  };
+  assert.equal(
+    fixLink('alpr-cameras', 7)?.href,
+    'https://www.openstreetmap.org/node/7',
+  );
+  for (const osmId of [0, -3, 1.5, '42', null, undefined, 2 ** 60])
+    assert.equal(fixLink('alpr-cameras', osmId), undefined, String(osmId));
+  assert.equal(fixLink('local-dams', 7), undefined, 'another layer');
 });
 
 test('area records count inside an outline, once per record when any of its places is', () => {

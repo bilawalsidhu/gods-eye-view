@@ -5460,6 +5460,7 @@
   "{count} · last {when}": "{count} · последний {when}",
   "{count} · next {when}": "{count} · пролёт {when}",
   "Back to the run": "Назад к запуску",
+  "Fix on OSM": "Исправить в OSM",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Суда в реальном времени по всему миру. AISStream закрыт для новых ключей и завершает работу 31 дек. 2026",
   "Imagery kind": "Тип снимков",
   "{name} day": "День: {name}",

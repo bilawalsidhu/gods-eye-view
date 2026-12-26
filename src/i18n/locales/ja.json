@@ -5076,6 +5076,7 @@
   "{count} · last {when}": "{count} · 前回 {when}",
   "{count} · next {when}": "{count} · 次 {when}",
   "Back to the run": "実行に戻る",
+  "Fix on OSM": "OSMで修正",
   "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "世界中の船舶をライブ表示。AISStreamは新規キーの受付を終了しており、サービスは2026年12月31日で終了します",
   "Imagery kind": "画像の種類",
   "{name} day": "{name}の日",
