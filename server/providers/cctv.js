@@ -1,5 +1,6 @@
 import { createCctvCatalog } from './cctv/catalog.js';
 import { quebec511VideoUrl, quebecBrowserVideoEnabled } from './cctv/quebec.js';
+import { createVaritechSnapshotFetcher } from './cctv/varitech.js';
 import { normalizeFeedType, isVideoFeedType } from './cctv/normalize.js';
 import {
   buildSyntheticCctvSvg,
@@ -60,6 +61,7 @@ const isPullableHlsUrl = (url) =>
  */
 export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
   const getCctvSources = createCctvCatalog({ sourceRoot });
+  const fetchVaritechSnapshot = createVaritechSnapshotFetcher();
   /** @type {Map<string,{id:string,status:string,sourceKind:string,label:string,message:string,updatedAt:number}>} */
   const health = new Map();
   /** Cap on health map entries to prevent unbounded growth. Sized to the
@@ -710,21 +712,24 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           isPullableHlsUrl(source?.url || '');
 
         const upstreamImage =
-          source?.pack === 'world-cameras'
-            ? await fetchThrottledFrame(source, cameraId, upstreamCandidate)
-            : source?.sourceKind === 'ottawa-traffic'
-              ? await fetchThrottledFrame(
-                  source,
-                  cameraId,
-                  ottawaAuthorizedFrameUrl(upstreamCandidate),
-                )
-              : source?.sourceKind === 'txdot-its'
-                ? await fetchTxdotSnapshot(upstreamCandidate)
-                : source?.sourceKind === SINGAPORE_SOURCE_KIND
-                  ? await fetchSingaporeFrame(cameraId, upstreamCandidate)
-                  : await fetchCctvImageFromUpstream(upstreamCandidate, {
-                      allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
-                    });
+          source?.sourceKind === 'varitech-webcam'
+            ? await fetchVaritechSnapshot(upstreamCandidate)
+            : source?.pack === 'world-cameras'
+              ? await fetchThrottledFrame(source, cameraId, upstreamCandidate)
+              : source?.sourceKind === 'ottawa-traffic'
+                ? await fetchThrottledFrame(
+                    source,
+                    cameraId,
+                    ottawaAuthorizedFrameUrl(upstreamCandidate),
+                  )
+                : source?.sourceKind === 'txdot-its'
+                  ? await fetchTxdotSnapshot(upstreamCandidate)
+                  : source?.sourceKind === SINGAPORE_SOURCE_KIND
+                    ? await fetchSingaporeFrame(cameraId, upstreamCandidate)
+                    : await fetchCctvImageFromUpstream(upstreamCandidate, {
+                        allowMjpeg:
+                          source?.sourceKind === 'taiwan-highway-motc',
+                      });
         // A docked still is labeled live. Only a current camera frame may load.
         const liveOnly = url.searchParams.get('liveOnly') === '1';
         if (
