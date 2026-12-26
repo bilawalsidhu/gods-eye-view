@@ -570,6 +570,35 @@ refuses cross-site browser requests. Pick ownership is unregistered, as for
 Prohibited & Restricted Airspace. Voice is off for now (`VOICE_OFF_LAYERS`: the
 Realtime prompt has no room).
 
+## Drone Zones — zones for drones, country by country
+
+The Infrastructure group includes **Drone Zones** (`drone-zones`, share-link
+token `04`), off by default. It covers drones only; aircraft have the two layers
+above. A country is one small file in `src/layers/droneZones/countries/`: its
+source, official map, boxes and how its rules map to a class. Covered are the US
+(the FAA's national security zones only), Switzerland and Norway.
+
+There are three classes, one colour each: **No drones**, **Permission needed**
+and **Conditions apply**. A zone whose class cannot be told reads **See the
+official map**. Most bans have exemptions, which the country's own text on the
+Context card names. A zone outside its set times is dashed and faint, and
+changes at its own start and end; one whose times cannot be read is drawn as in
+force. The card also shows heights, times, hours, the authority and a link to
+the country's official map.
+
+A country is read when the view first reaches one of its boxes below 3,000 km.
+`/api/drone-zones/<us|ch|no>` parses it once an hour, simplifies outlines within
+20 m (100 m for the band along the US coast) and keeps only the compressed
+answer: 588 KB for the US, 255 KB for Switzerland and 406 KB for Norway on 26
+December 2026. A failed read serves the country's last snapshot marked stale for
+at most 24 hours and is not repeated for a minute; the browser drops what it
+holds at the same age. The other countries stay as they are, and the row names
+the one that could not be read. The row also says which countries are covered,
+when the view has no data, that no zone shown does not mean flying is allowed,
+and that the layer is not for flight planning. The route refuses cross-site
+browser requests. Pick ownership is unregistered and voice is off, as for
+Temporary Flight Restrictions (US).
+
 Vessel sources can report healthy empty coverage using a current, complete
 snapshot with zero raw rows, a healthy transport and a positive last-message
 time. This clears obsolete contacts and settles startup without manufacturing
@@ -8241,6 +8270,7 @@ its criteria cannot be silently ignored.
 | Fire Perimeters 🔥                   | NIFC WFIGS current interagency perimeters (keyless, paged past the 2000-record cap); InciWeb catalog + incident page origin and update time checks for verified incident-page links                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/layers/perimeters/` via `src/app/layers/perimeters.js`                                                                  | `/api/fire-perimeters` + `/api/fire-perimeters/inciweb/*`                                                                    | 5 min (server caches: catalog 1 h; publication 30 min)                                                                                                                                |
 | Prohibited & Restricted Airspace 🚫  | FAA Special Use Airspace prohibited (P) and restricted (R) zones (keyless FeatureServer, simplified geometry)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/layers/droneAirspace/` via `src/app/layers/droneAirspace.js`                                                            | `/api/drone-airspace`                                                                                                        | 1 h (server cache 1 h; stale-on-error)                                                                                                                                                |
 | Temporary Flight Restrictions (US) ⛔ | FAA temporary flight restrictions: notice list, polygons and per-area heights and times (keyless)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `src/layers/usTfr/` via `src/app/layers/usTfr.js`                                                                            | `/api/us-tfr`                                                                                                                | 5 min (server cache 5 min; stale-on-error for up to 24 h)                                                                                                                             |
+| Drone Zones 🛸 | Zones for drones published by the FAA (national security zones only), Swiss FOCA and Luftfartstilsynet (keyless) | `src/layers/droneZones/` via `src/app/layers/droneZones.js` | `/api/drone-zones/<us\|ch\|no>` | 30 min (server cache 1 h per country; stale-on-error for up to 24 h) |
 | Shipwrecks ⚓ (`shipwrecks`)         | EMODnet Human Activities heritage shipwrecks (European waters, keyless WFS, CC BY 4.0) and Wikidata (notable wrecks worldwide, keyless, CC0)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/layers/shipwrecks/` via `src/app/layers/shipwrecks.js`                                                                  | `/api/shipwrecks`                                                                                                            | 6 h page check; server refresh once a day (stale-on-error up to 7 days)                                                                                                               |
 | News ◆ (`news`)                      | The last 24 h of reports in two sections, Conflicts and Local, with hotspots, outlines and disputed areas: from a news server (`GEV_NEWS_ORIGIN`), else Core's own reading of GDELT 2.0 events (no key), Liveuamap (`LIVEUAMAP_API_KEY`) and World News API (`WORLDNEWSAPI_KEY`)                                                                                                                                                                                                                                                                                                                           | `src/layers/news/`; panel `src/ui/newsPanel.js`, `src/ui/news/`; server `server/providers/news.js`, `server/providers/news/` | `/api/news/hotspots`, `/api/news/feed`, `/api/news/outline` (forwarded to `GEV_NEWS_ORIGIN` when set, else answered by Core) | 2 min map refresh; Local re-read when the camera settles 0.8 s in a new half-degree cell below 3,000 km                                                                               |
 | Wildlife Sightings 🦉                | iNaturalist wildlife observed within 48 h (whales 7 d), per view; Acartia Salish Sea marine mammal coverage (keyless)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/wildlifeSightings/` via `src/app/layers/wildlifeSightings.js`                                                    | `/api/inaturalist/observations`, `/api/inaturalist/grid`, `/api/acartia/sightings`                                           | camera moveEnd (600 ms debounce; enable settles 300 ms) + 5 min (observations 5 / 10 min; tiles 15 min; stale ≤ 1 h / 24 h)                                                           |
@@ -13291,7 +13321,8 @@ stationary events (`local-firms` / Hosted `wildfire`, `earthquakes`,
 `rocket-launches`, `air-quality`), and fixed ground fixtures (`cctv`,
 `bikeshare`, `alpr-cameras`, `military-installations`), while area/polygon and
 editorial media layers (`cyclones`, `perimeters`, `gnss`, `droneAirspace`,
-`usTfr`, `wildlife`, `news`, `shipwrecks`) stay exclusively on `worldOverlay` cards.
+`usTfr`, `droneZones`, `wildlife`, `news`, `shipwrecks`) stay exclusively on
+`worldOverlay` cards.
 
 Each solve enforces a unified two-rung hierarchy (`T1 ⊂ box set`,
 `paintedCallouts ⊆ paintedBrackets`) and distinct visual grammar in
