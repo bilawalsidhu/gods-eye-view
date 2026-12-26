@@ -3320,7 +3320,9 @@
       "src/sky/assets.js",
       "src/sky/icrf.js",
       "src/sky/stars.js",
+      "src/sources/appBaseUrl.js",
       "src/sources/retryAfter.js",
+      "src/sources/serverKeys.js",
       "src/time/frameWait.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
@@ -3433,7 +3435,9 @@
       "src/sky/assets.js",
       "src/sky/icrf.js",
       "src/sky/stars.js",
+      "src/sources/appBaseUrl.js",
       "src/sources/retryAfter.js",
+      "src/sources/serverKeys.js",
       "src/time/frameWait.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
@@ -4738,6 +4742,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
+      "src/sources/appBaseUrl.js",
       "src/sources/httpBody.js",
       "src/sources/httpUrl.js",
       "src/sources/requestDeadline.js",
@@ -5257,7 +5262,9 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/sources/retryAfter.js"
+      "src/sources/appBaseUrl.js",
+      "src/sources/retryAfter.js",
+      "src/sources/serverKeys.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
@@ -5412,6 +5419,8 @@
       "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "src/app/openingState.js",
+      "src/sources/appBaseUrl.js",
+      "src/sources/serverKeys.js",
       "src/data/floorPins.js",
       "src/data/heldCameras.js",
       "src/data/detectionPhases.js",
@@ -8128,6 +8137,7 @@
       "src/services/terrainHeights.js",
       "src/sources/adsbFields.js",
       "src/sources/adsbRecords.js",
+      "src/sources/appBaseUrl.js",
       "src/sources/capability.js",
       "src/sources/featureGeometry.js",
       "src/sources/featureSource.js",

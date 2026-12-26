@@ -1801,6 +1801,7 @@
   "Draw": "Рисование",
   "Draw an area to see recent passes ›": "Выделите область, чтобы увидеть недавние пролёты ›",
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена",
+  "The application could not start.": "Не удалось запустить приложение.",
   "Select a report first": "Сначала выберите сообщение",
   "Published {time}": "Опубликовано {time}",
   "Drawing and measuring": "Рисование и измерение",

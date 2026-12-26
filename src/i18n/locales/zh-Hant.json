@@ -1534,6 +1534,7 @@
   "Draw": "繪製",
   "Draw an area to see recent passes ›": "繪製區域以查看最近的過境 ›",
   "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地圖上繪製：點擊各點（雙擊或按 Enter 完成），或拖出矩形或手繪輪廓；按 Esc 取消",
+  "The application could not start.": "應用程序無法啟動。",
   "Select a report first": "請先選擇一條報道",
   "Published {time}": "發布於 {time}",
   "Drawing and measuring": "繪製與測量",
