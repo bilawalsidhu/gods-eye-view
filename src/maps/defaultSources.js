@@ -9,11 +9,19 @@ import { mapEngine } from './engine.js';
  * controller. Each source builds its imagery and terrain through the
  * `engine` given (the scene's map engine, `engine.js`), else the one the
  * adapter provided for viewers with no renderer, when it is first shown.
+ *
+ * `basemapUrl` (GEV_BASEMAP_URL, validated by the build) replaces Esri World
+ * Imagery in its slot, and `terrainUrl` (GEV_TERRAIN_URL) the keyless terrain:
+ * a quantized-mesh URL, or null for the flat ellipsoid. Neither falls back to
+ * a public host.
  */
 export function createDefaultMapSources({
   googleTileset = null,
   cesiumToken = '',
   googleApiKey = '',
+  basemapUrl,
+  basemapAttribution = '',
+  terrainUrl,
   engine = null,
 } = {}) {
   const engineOf = () => engine ?? mapEngine();
@@ -24,7 +32,8 @@ export function createDefaultMapSources({
     id: hasIon ? 'world' : 'keyless',
     create: hasIon
       ? (request) => engineOf().terrain.world(ionToken, request)
-      : (request) => engineOf().terrain.keyless(request),
+      : (request) =>
+          engineOf().terrain.keyless({ ...request, url: terrainUrl }),
   };
   return {
     defaultId: googleTileset ? 'photoreal' : 'esri-imagery',
@@ -50,6 +59,20 @@ export function createDefaultMapSources({
           unavailableReason: () =>
             photorealUnavailableReason(hasIon || hasGoogle),
           tileset: googleTileset,
+        };
+      if (descriptor.id === 'esri-imagery' && basemapUrl)
+        // The operator's basemap takes Esri's place, with no OSM fallback:
+        // that would reach the public host the operator chose to avoid.
+        return {
+          ...common,
+          descriptor: {
+            ...descriptor,
+            label: 'Basemap', // i18n-ignore: map source name, as the others
+            shortLabel: 'MAP',
+          },
+          imagery: () =>
+            engineOf().imagery.template(basemapUrl, basemapAttribution),
+          terrain,
         };
       const imagery =
         descriptor.kind === 'ion'

@@ -3,6 +3,11 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
+  basemapUrlSetting,
+  selfHostedMapOrigins,
+  terrainUrlSetting,
+} from '../../build/selfHostedEndpoints.js';
+import {
   composeCatalog,
   coreTools,
   catalogForSurface,
@@ -28,6 +33,8 @@ export function createLocalMcpServer({
   apiBase = DEFAULT_API_BASE,
   fetchImpl,
   photonUrl,
+  basemapUrl = process.env.GEV_BASEMAP_URL,
+  terrainUrl = process.env.GEV_TERRAIN_URL,
   panelKey = randomBytes(32).toString('base64url'),
 } = {}) {
   const { version } = JSON.parse(
@@ -54,6 +61,15 @@ export function createLocalMcpServer({
     name: 'gods-eye-view',
     version,
     instructions: INSTRUCTIONS,
-    resources: [createGlobePanelResource({ runtime: panelRuntime, panelKey })],
+    resources: [
+      createGlobePanelResource({
+        runtime: panelRuntime,
+        panelKey,
+        mapOrigins: selfHostedMapOrigins({
+          basemapUrl: basemapUrlSetting(basemapUrl),
+          terrainUrl: terrainUrlSetting(terrainUrl),
+        }),
+      }),
+    ],
   });
 }
