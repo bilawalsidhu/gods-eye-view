@@ -1273,6 +1273,23 @@ function naturalFeatureLadder({ viewport, outline = null, calls = [] } = {}) {
   };
 }
 
+test('coordinates are a 10 km circle around the point, labelled approximate', async () => {
+  const { areas } = makeAreas();
+  const shown = await areas.resolveAreaAction({ query: '25.25, 56.62' });
+  assert.equal(shown.ok, true);
+  assert.equal(shown.approximate, true);
+  assert.equal(shown.name, '25.2500° N, 56.6200° E');
+  const region = await areas.resolveRegion('25.25, 56.62');
+  assert.equal(pointInPreparedArea(region.prepared, 25.33, 56.62), true);
+  assert.equal(pointInPreparedArea(region.prepared, 25.35, 56.62), false);
+  // A level asks for an administrative unit, never a circle.
+  const city = await areas.resolveAreaAction({
+    query: '25.25, 56.62',
+    level: 'city',
+  });
+  assert.equal(city.ok, false);
+});
+
 test('the Strait of Hormuz resolves offline to an approximate circle, labelled so', async () => {
   const { areas, annotations } = makeAreas();
   const region = await areas.resolveRegion('Strait of Hormuz');
