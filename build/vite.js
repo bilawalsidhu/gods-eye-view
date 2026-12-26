@@ -6,6 +6,7 @@ import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
+import { defaultAiProviderSetting } from './defaultAiProvider.js';
 import { localeChunksPlugin } from './localeChunks.js';
 
 /**
@@ -183,12 +184,14 @@ export function createBrowserViteConfig({
   cesiumToken,
   photonUrl,
   mapillaryToken,
+  defaultAiProvider,
   host = 'localhost',
   port = 4173,
   allowedHosts = DEFAULT_ALLOWED_HOSTS,
   command,
 } = {}) {
   const photonSetting = photonEndpointSetting(photonUrl);
+  const defaultAiProviderValue = defaultAiProviderSetting(defaultAiProvider);
   return {
     plugins: [
       // Plugin middleware runs ahead of Vite's own, as the two below need.
@@ -274,6 +277,14 @@ export function createBrowserViteConfig({
         ? {}
         : {
             'import.meta.env.PHOTON_URL': JSON.stringify(photonSetting),
+          }),
+      // Only expose a validated provider id (never a key).
+      ...(defaultAiProviderValue === undefined
+        ? {}
+        : {
+            'import.meta.env.GEV_DEFAULT_AI_PROVIDER': JSON.stringify(
+              defaultAiProviderValue,
+            ),
           }),
       // Mapillary client tokens are public by design (see SECURITY.md).
       'import.meta.env.MAPILLARY_CLIENT_TOKEN': JSON.stringify(

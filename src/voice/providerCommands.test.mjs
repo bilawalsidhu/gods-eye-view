@@ -117,6 +117,7 @@ function compositionFixture(
   t,
   {
     supportedProviders = ['openai', 'gemini'],
+    defaultProvider,
     factoryProviders = ['openai', 'gemini'],
     savedProvider = null,
     storageDenied = false,
@@ -341,6 +342,7 @@ function compositionFixture(
       dataManager,
       signal: lifetime.signal,
       supportedProviders,
+      ...(defaultProvider ? { defaultProvider } : {}),
       createControl,
       createCard() {
         const card = passiveView();
@@ -444,6 +446,40 @@ test('provider preference uses only the supplied host capability list', () => {
     ),
     'gemini',
   );
+  assert.equal(
+    readVoiceProvider(stored(null), ['openai', 'gemini'], 'gemini'),
+    'gemini',
+  );
+  assert.equal(
+    readVoiceProvider(stored('unknown'), ['openai', 'gemini'], 'gemini'),
+    'gemini',
+  );
+  assert.equal(
+    readVoiceProvider(stored('openai'), ['openai', 'gemini'], 'gemini'),
+    'openai',
+  );
+  assert.equal(
+    readVoiceProvider(stored(null), ['openai', 'gemini'], 'unknown'),
+    'openai',
+  );
+  assert.equal(readVoiceProvider(stored(null), ['openai'], 'gemini'), 'openai');
+});
+
+test('configured defaultProvider mounts when storage is empty and yields to saved choice', (t) => {
+  const fresh = compositionFixture(t, {
+    supportedProviders: ['openai', 'gemini'],
+    defaultProvider: 'gemini',
+  });
+  assert.equal(fresh.facade.provider, 'gemini');
+  assert.equal(fresh.mounts.at(-1).options.provider, 'gemini');
+
+  const saved = compositionFixture(t, {
+    supportedProviders: ['openai', 'gemini'],
+    defaultProvider: 'gemini',
+    savedProvider: 'openai',
+  });
+  assert.equal(saved.facade.provider, 'openai');
+  assert.equal(saved.mounts.at(-1).options.provider, 'openai');
 });
 
 for (const scenario of [
