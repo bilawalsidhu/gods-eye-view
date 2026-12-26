@@ -313,6 +313,8 @@ export async function osmQuery(
     const { records: found, merged, twins } = dedupeOsmRecords(mapped);
     let records = found;
     let complete = !answer.truncated;
+    /** The kinds whose search was cut, for the answer to name. */
+    const cut = answer.truncated ? [preset.label] : [];
     let facts = [];
     let values = new Map();
     /** Relations whose other kind has no place in the searched box. */
@@ -342,14 +344,19 @@ export async function osmQuery(
               `There are more than ${maxLimitText} ${relation.preset.label} around ${areaName}, so I cannot be sure what is far from them — name a smaller area.`,
             );
           complete = false;
+          cut.push(relation.preset.label);
         }
         const others = (other.answer.features || [])
           .map((feature) => mapOsmFeature(feature, relation.preset))
           .filter(Boolean);
-        if (!others.length)
+        if (!others.length) {
           unmapped.push(
             question.relations.find(({ key }) => key === relation.key),
           );
+          // Near a kind nobody mapped there is none, however many were read.
+          if (relation.key === 'near' && !other.answer.truncated)
+            complete = true;
+        }
         records = applyRelation(
           records,
           relation,
@@ -379,6 +386,7 @@ export async function osmQuery(
     // The search was cut and nothing it reached counts: how many there are is
     // not known, and "at least 0" would read as none.
     const unknown = !complete && !count;
+    const cutText = `only the first ${maxLimitText} ${cut.join(' and ')} were checked`;
     if (!question || args.limit) {
       // The count stays whole. "The tallest five" never fills up with places
       // whose height nobody mapped.
@@ -493,11 +501,7 @@ export async function osmQuery(
         ...(told?.notes || []),
         ...(complete
           ? []
-          : [
-              unknown
-                ? `the search stopped at its first ${maxLimitText} places and none of those counts`
-                : `only the first ${maxLimitText} of a kind were checked`,
-            ]),
+          : [unknown ? `${cutText}, and they give no match` : cutText]),
       ].join('; '),
       display: {
         source: 'OpenStreetMap',

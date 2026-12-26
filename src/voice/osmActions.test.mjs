@@ -396,7 +396,7 @@ test('a search cut before it reached the area says so, not "at least 0"', async 
     assert.equal(calls.memory.at(-1), null, 'nothing for a follow-up to count');
     assert.match(
       result.say,
-      /^Unknown number of hospitals in Kathmandu.*; the search stopped at its first 1,000 places and none of those counts$/,
+      /^Unknown number of hospitals in Kathmandu.*; only the first 1,000 hospitals were checked, and they give no match$/,
     );
     assert.equal(
       presentResult('osm_query', result).display.title,
