@@ -38,6 +38,11 @@ export const READY_WAKE_MS = 150;
 // interval may never come: once its first tile is in, a frame waits through
 // this much unbroken movement.
 export const MOVING_READY_MS = 3_000;
+// Between two looks at the camera: less than this is standing still, and looks
+// further apart than the gap are not one movement.
+const MOVED_METERS = 0.01;
+const MOVED_RADIANS = 1e-6;
+const MOVING_GAP_MS = 2_000;
 
 /**
  * A degrees rectangle's overlap with another, or null; either may cross the
@@ -278,15 +283,14 @@ function createGlobeRendering({
     if (!pose) return;
     const { position: p, direction: d } = pose;
     const { eye } = frame;
+    // A still camera can drift by a rounding error every frame.
     const moved =
       eye !== null &&
-      (p.x !== eye.x ||
-        p.y !== eye.y ||
-        p.z !== eye.z ||
-        d.x !== eye.dx ||
-        d.y !== eye.dy ||
-        d.z !== eye.dz);
-    frame.eye = { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z };
+      (Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) > MOVED_METERS ||
+        Math.hypot(d.x - eye.dx, d.y - eye.dy, d.z - eye.dz) > MOVED_RADIANS);
+    // Nothing was drawn for a while (the page was hidden): start again.
+    if (eye && at - eye.at > MOVING_GAP_MS) frame.movingSince = null;
+    frame.eye = { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z, at };
     if (moved) frame.movingSince ??= at;
     else frame.movingSince = null;
   }

@@ -732,6 +732,19 @@ test('one nudge of a still view does not show a frame with tiles on their way', 
   position.y += 100;
   for (let i = 0; i < 30; i += 1) step();
   assert.equal(h.rendering.getDiagnostics().loading, true);
+  // Nor does a rounding error every frame, or time nothing was drawn in.
+  for (let i = 0; i < 30; i += 1) {
+    position.y += 1e-9;
+    step();
+  }
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  position.y += 100;
+  step();
+  now += 10_000;
+  position.y += 100;
+  step();
+  step();
+  assert.equal(h.rendering.getDiagnostics().loading, true);
   h.rendering.clear();
   assert.equal(await shown, false);
 });
