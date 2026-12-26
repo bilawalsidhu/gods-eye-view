@@ -202,7 +202,8 @@ export function createRangeSource(
       +match[2] !== end ||
       (fileSize !== null && fileSize !== total)
     ) {
-      await response.body?.cancel();
+      // A broken error body must not turn an HTTP refusal into a network retry.
+      await response.body?.cancel().catch(() => {});
       throw new Error(
         response.status === 200
           ? 'COG host ignored the byte range'
@@ -215,7 +216,7 @@ export function createRangeSource(
     return { bytes, total };
   }
   /** Starts one download per part of each run and registers each block of the part as pending. */
-  function startDownloads(runs, lane) {
+  function startDownloads(runs, lane, prefetch = false) {
     for (const { first, last } of runs) {
       const count = last - first + 1;
       const size = Math.ceil(count / Math.ceil(count / partBlocks));
@@ -244,7 +245,7 @@ export function createRangeSource(
             .finally(() => {
               if (pending.get(key)?.block === block) pending.delete(key);
             });
-          pending.set(key, { flight, block });
+          pending.set(key, { flight, block, prefetch });
         }
       }
     }
@@ -279,15 +280,20 @@ export function createRangeSource(
     return ids;
   }
 
-  return {
-    async fetch(slices, signal) {
+  // A read can join a prefetch before the connection drops. Give those
+  // blocks one ordinary read, sharing it with other readers and keeping
+  // both passes within the original read's limits.
+  async function readBlocks(ids, signal) {
+    const lane = signal ?? {};
+    const held = new Map();
+    let rangesLeft = MAX_RANGES_PER_READ;
+    let bytesLeft = MAX_READ_BYTES;
+    for (let pass = 0; pass < 2; pass++) {
       signal?.throwIfAborted();
-      const lane = signal ?? {};
-      const ids = blockIds(slices).sort((a, b) => a - b);
-      const held = new Map();
       const missing = [];
       const waits = [];
       for (const id of ids) {
+        if (held.has(id)) continue;
         const key = keyOf(id);
         const cached = blocks.get(key);
         if (cached) {
@@ -299,20 +305,41 @@ export function createRangeSource(
         else missing.push(id);
       }
       const runs = runsOf(missing);
-      if (
-        runs.length > MAX_RANGES_PER_READ ||
-        missing.length * blockSize > MAX_READ_BYTES
-      )
+      rangesLeft -= runs.length;
+      bytesLeft -= missing.length * blockSize;
+      if (rangesLeft < 0 || bytesLeft < 0)
         throw new Error('COG read too large');
       startDownloads(runs, lane);
       for (const id of missing) waits.push([id, pending.get(keyOf(id))]);
       await Promise.all(
-        waits.map(async ([id, { flight, block }]) => {
-          const { part, total } = await flight.join(signal, block);
-          fileSize ??= total;
-          held.set(id, part);
+        waits.map(async ([id, { flight, block, prefetch }]) => {
+          try {
+            const { part, total } = await flight.join(signal, block);
+            fileSize ??= total;
+            held.set(id, part);
+          } catch (error) {
+            // Fetch rejects a lost connection with TypeError. HTTP responses
+            // (including throttling) and invalid ranges stay final.
+            if (
+              pass ||
+              !prefetch ||
+              signal?.aborted ||
+              !(error instanceof TypeError)
+            )
+              throw error;
+          }
         }),
       );
+      if (held.size === ids.length) break;
+    }
+    return held;
+  }
+
+  return {
+    async fetch(slices, signal) {
+      signal?.throwIfAborted();
+      const ids = blockIds(slices).sort((a, b) => a - b);
+      const held = await readBlocks(ids, signal);
       signal?.throwIfAborted();
       return slices.map(({ offset, length }) => {
         const out = new Uint8Array(length);
@@ -340,7 +367,7 @@ export function createRangeSource(
           return !blocks.get(key) && !pending.has(key);
         })
         .sort((a, b) => a - b);
-      startDownloads(runsOf(missing), signal ?? {});
+      startDownloads(runsOf(missing), signal ?? {}, true);
       await Promise.allSettled(
         missing.map((id) => {
           const { flight, block } = pending.get(keyOf(id));
