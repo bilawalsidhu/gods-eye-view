@@ -70,7 +70,8 @@ function wrongPlace(def, scope) {
     return scope.kind === 'aoi' && scope.geometry === 'point'
       ? `${def.title} needs an area, and ${name} is a single spot. Draw an area around it, or name a city or region.`
       : `${def.title} needs an area. Draw one, or name a city or region.`;
-  return `${def.title} cannot run on ${name}.`;
+  const refusal = `${def.title} cannot run on ${name}.`;
+  return def.needs ? `${refusal} ${def.needs}` : refusal;
 }
 
 /** Whether a workflow's Setup has a satellite field (Satellite pass, Imaging passes). */

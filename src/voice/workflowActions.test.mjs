@@ -191,6 +191,37 @@ test('a spot named for a workflow that needs an area says so, and nothing runs',
   assert.equal(runs.list().length, 0);
 });
 
+test('a workflow that says what place it needs says so after a refusal', async () => {
+  const { workflows, runs } = setup();
+  workflows.registry.register({
+    workflowId: 'burned',
+    tool: 'find_cctv_cameras',
+    title: 'Burned',
+    group: 'detect',
+    appliesTo: { scopes: ['entity'], layers: ['fire-perimeters'] },
+    needs: 'Select a fire outline on the map first.',
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'burned', place: 'Pier 400' },
+    {
+      placeSearch: placeSearch({
+        lat: 33.74,
+        lng: -118.27,
+        label: 'Pier 400',
+        exact: true,
+        types: ['point_of_interest'],
+      }),
+    },
+  );
+  assert.equal(result.code, 'WRONG_PLACE');
+  assert.equal(
+    result.say,
+    'Burned cannot run on Pier 400. Select a fire outline on the map first.',
+  );
+  assert.equal(runs.list().length, 0);
+});
+
 test('a live workflow’s own summary is what chat says', async () => {
   const { workflows } = setup();
   workflows.registry.register({
