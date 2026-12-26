@@ -23,7 +23,7 @@ import {
   createRetryableLoader,
 } from './retryableLoad.js';
 import { containsAnchor, decodeRing } from './adminBoundaries.js';
-import { greatCircleKm } from '../geoDistance.js';
+import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 
 /** Marine feature classes named as the place below; oceans come last. */
 const MARINE_KINDS = new Set([
@@ -399,9 +399,12 @@ export async function nearPlace(lat, lon, radiusKm) {
   if (!(radiusKm > 0) || !Number.isFinite(lat) || !Number.isFinite(lon))
     return null;
   const places = await loadPopulatedPlaces();
-  const latSpan = radiusKm / 111;
-  const cosLat = Math.cos((lat * Math.PI) / 180);
-  const lonSpan = cosLat > 0.01 ? latSpan / cosLat : 360;
+  const angular = radiusKm / EARTH_RADIUS_KM;
+  const latSpan = (angular * 180) / Math.PI + 1e-6;
+  const reachesPole = angular >= Math.PI / 2 || Math.abs(lat) + latSpan >= 90;
+  const ratio = Math.sin(angular) / Math.cos((lat * Math.PI) / 180);
+  const lonSpan =
+    reachesPole || ratio >= 1 ? 180 : (Math.asin(ratio) * 180) / Math.PI + 1e-6;
   let best = null;
   for (const [name, pLat, pLon, scalerank, rankMax] of places) {
     if (Math.abs(pLat - lat) > latSpan) continue;
