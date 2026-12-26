@@ -1,6 +1,10 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWeatherRendering, READY_WAKE_MS } from './rendering.js';
+import {
+  createWeatherRendering,
+  MOVING_READY_MS,
+  READY_WAKE_MS,
+} from './rendering.js';
 import {
   createWeatherLayer,
   lightningAltitudeOpacityFactor,
@@ -579,6 +583,124 @@ test('failed and timed-out stages retain the previous observation; a healthy rep
   assert.equal(await healthy, true);
   assert.equal(h.rendering.getDiagnostics().error, null);
   h.rendering.clear();
+});
+
+test('time on a hidden page does not count against a frame', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const documentRef = target({ hidden: true });
+  const h = renderingHarness({ documentRef });
+  h.viewer.scene.globe.tilesLoaded = false;
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  t.mock.timers.tick(60_000);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  const before = h.renders();
+  documentRef.hidden = false;
+  documentRef.emit('visibilitychange');
+  assert.equal(h.renders(), before + 1, 'showing the page asks for a render');
+  t.mock.timers.tick(24_999);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  h.viewer.scene.globe.tilesLoaded = true;
+  h.settle();
+  assert.equal(await shown, true);
+  assert.equal(documentRef.size, 0, 'an accepted frame stops listening');
+
+  // Hidden part way through, then shown: the whole limit again.
+  h.viewer.scene.globe.tilesLoaded = false;
+  const late = h.rendering.setFrame(snapshot, times[1]);
+  t.mock.timers.tick(20_000);
+  documentRef.hidden = true;
+  documentRef.emit('visibilitychange');
+  t.mock.timers.tick(60_000);
+  documentRef.hidden = false;
+  documentRef.emit('visibilitychange');
+  t.mock.timers.tick(24_999);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  t.mock.timers.tick(1);
+  assert.equal(await late, false);
+  assert.equal(documentRef.size, 0, 'a dropped frame stops listening');
+
+  const cancelled = h.rendering.setFrame(snapshot, times[1]);
+  h.rendering.clear();
+  assert.equal(await cancelled, false);
+  assert.equal(documentRef.size, 0, 'a cancelled frame stops listening');
+});
+
+test('a view that misses the product is ready while the rest of the globe loads', async () => {
+  const h = renderingHarness();
+  h.viewer.scene.globe.tilesLoaded = false;
+  h.viewer.camera = {
+    computeViewRectangle: () => Cesium.Rectangle.fromDegrees(0, 45, 10, 50),
+  };
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  h.settle();
+  assert.equal(await shown, true);
+  h.rendering.clear();
+});
+
+test('a view that never stops moving shows the frame three seconds after its first tile', async () => {
+  for (const moves of [true, false]) {
+    let now = 0;
+    const position = { x: 7_000_000, y: 0, z: 0 };
+    const h = renderingHarness({
+      now: () => now,
+      cameraOf: () => ({
+        on: () => () => {},
+        viewRectangle: () => null,
+        pose: () => ({ position, direction: { x: -1, y: 0, z: 0 } }),
+      }),
+    });
+    h.viewer.scene.globe.tilesLoaded = false;
+    const shown = h.rendering.setFrame(snapshot, times[0]);
+    const step = (ms) => {
+      now += ms;
+      if (moves) position.y += 100;
+      h.postRender.emit();
+    };
+    const first = deferred();
+    h.providers[0].response = first;
+    const request = h.providers[0].requestImage(0, 0, 0, {});
+    first.resolve({});
+    await request;
+    // The next tile is always on its way.
+    h.providers[0].response = deferred();
+    void h.providers[0].requestImage(1, 0, 0, {});
+    for (let at = 0; at < MOVING_READY_MS - 200; at += 200) step(200);
+    assert.equal(h.rendering.getDiagnostics().loading, true);
+    step(200);
+    step(200);
+    assert.equal(
+      h.rendering.getDiagnostics().loading,
+      !moves,
+      'a still view waits for its tiles',
+    );
+    h.rendering.clear();
+    assert.equal(await shown, moves);
+  }
+});
+
+test('a failed tile keeps the previous frame while the view moves', async () => {
+  let now = 0;
+  const position = { x: 7_000_000, y: 0, z: 0 };
+  const h = renderingHarness({
+    now: () => now,
+    cameraOf: () => ({
+      on: () => () => {},
+      viewRectangle: () => null,
+      pose: () => ({ position, direction: { x: -1, y: 0, z: 0 } }),
+    }),
+  });
+  h.viewer.scene.globe.tilesLoaded = false;
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  const first = deferred();
+  h.providers[0].response = first;
+  const request = h.providers[0].requestImage(0, 0, 0, {});
+  first.resolve({});
+  await request;
+  h.providers[0].errorEvent.emit(new Error('tile missing'));
+  now = MOVING_READY_MS * 2;
+  position.y += 100;
+  h.postRender.emit();
+  assert.equal(await shown, false);
 });
 
 // A layer built without a clock keeps its own on the page's world clock:

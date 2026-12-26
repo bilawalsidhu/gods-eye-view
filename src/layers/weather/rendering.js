@@ -1,6 +1,7 @@
 import { weatherTileUrl, closeWeatherPixels } from './source.js';
 import { WEATHER_IMAGERY_SHOWS, WEATHER_IMAGERY_Z } from './imageryOrder.js';
 import { imageryHostStatus } from '../../maps/imageryHost.js';
+import { startFrameDeadline } from './frameDeadline.js';
 import { createPrefetchSlot, createWeatherShell } from './shellRendering.js';
 import { globeImageryHost } from './shellPlacement.js';
 import {
@@ -33,6 +34,11 @@ const MAX_MOSAICS = 6;
 const MAX_PREFETCH_TILES = 8;
 // How often a staged frame waiting out its quiet interval rechecks readiness.
 export const READY_WAKE_MS = 150;
+// While the view keeps moving, tiles keep being asked for and the quiet
+// interval may never come: a frame waits this long after its first tile.
+export const MOVING_READY_MS = 3_000;
+// The view counts as moving this long after it last moved.
+const STILL_AFTER_MS = 500;
 
 /**
  * A degrees rectangle's overlap with another, or null; either may cross the
@@ -78,6 +84,7 @@ function createGlobeRendering({
   decodeImage,
   createCanvas,
   frameSource,
+  documentRef,
 }) {
   const requestRender = () => frameOf(viewer)?.requestRender('weather');
   const onPostRender = (cb) => frameOf(viewer).on('postRender', cb);
@@ -241,6 +248,40 @@ function createGlobeRendering({
     if (changed) requestRender();
   }
 
+  /**
+   * Look at the view of a staging frame, at most every READY_WAKE_MS: whether
+   * it misses the product's bounds, so no tile will be asked for, and when it
+   * last moved.
+   */
+  function lookAtView(frame) {
+    const at = now();
+    if (at - frame.lookedAt < READY_WAKE_MS) return;
+    frame.lookedAt = at;
+    const camera = cameraOf(viewer);
+    if (!frame.loaded) {
+      const view = camera?.viewRectangle?.();
+      frame.outside = Boolean(
+        view && !rectangleOverlap(frame.snapshot.bounds, view),
+      );
+      return;
+    }
+    const pose = camera?.pose?.();
+    if (!pose) return;
+    const { position, direction } = pose;
+    const last = frame.eye;
+    if (
+      last &&
+      ['x', 'y', 'z'].some(
+        (axis) =>
+          position[axis] !== last.position[axis] ||
+          direction[axis] !== last.direction[axis],
+      )
+    )
+      frame.movedAt = at;
+    // Copied: a renderer may write its next pose into the same objects.
+    frame.eye = { position: { ...position }, direction: { ...direction } };
+  }
+
   function remove(frame) {
     if (!frame) return;
     frame.closed = true;
@@ -252,7 +293,7 @@ function createGlobeRendering({
     frame.offAbort?.();
     frame.offRender?.();
     frame.offCamera?.();
-    clearTimeout(frame.timeout);
+    frame.offDeadline?.();
     clearTimeout(frame.wake);
     syncCredit(frame);
     // Removing the layer cancels its tile requests in flight.
@@ -376,7 +417,13 @@ function createGlobeRendering({
         deferred: new Set(),
         pending: 0,
         loaded: 0,
+        firstLoadedAt: null,
         lastActivity: now(),
+        // What `lookAtView` last found.
+        lookedAt: -Infinity,
+        outside: false,
+        eye: null,
+        movedAt: -Infinity,
         startedAt: now(),
         closed: false,
         failed: false,
@@ -393,7 +440,7 @@ function createGlobeRendering({
         frame.offRender = null;
         frame.offCamera?.();
         frame.offCamera = null;
-        clearTimeout(frame.timeout);
+        frame.offDeadline?.();
         clearTimeout(frame.wake);
         frame.wake = null;
         frame.offAbort?.();
@@ -429,7 +476,12 @@ function createGlobeRendering({
       };
       signal?.addEventListener('abort', abort, { once: true });
       frame.offAbort = () => signal?.removeEventListener('abort', abort);
-      frame.timeout = setTimeout(() => finish(false), timeoutMs);
+      frame.offDeadline = startFrameDeadline({
+        timeoutMs,
+        onTimeout: () => finish(false),
+        onResume: requestRender,
+        documentRef,
+      });
       const install = (texture) => {
         if (frame.closed) return;
         // Keep at most two installed layers during rapid successive selections.
@@ -465,6 +517,7 @@ function createGlobeRendering({
           return Promise.resolve(result)
             .then((image) => {
               frame.loaded++;
+              frame.firstLoadedAt ??= now();
               return image;
             })
             .finally(() => {
@@ -551,6 +604,7 @@ function createGlobeRendering({
         });
         frame.offRender = onPostRender(() => {
           if (frame.failed) return finish(false);
+          lookAtView(frame);
           // Unrelated terrain/basemap work must not indefinitely hold a ready
           // observation. Require successful own tiles and a quiet scheduling
           // interval before admitting a frame when the rest of the globe is busy.
@@ -558,10 +612,22 @@ function createGlobeRendering({
             frame.loaded > 0 &&
             frame.deferred.size === 0 &&
             now() - frame.lastActivity >= 200;
+          // The view misses the product and asked for none of its tiles:
+          // there is nothing to wait for.
+          const nothingToLoad =
+            frame.outside && frame.loaded === 0 && frame.deferred.size === 0;
+          // A view that never stops moving always has tiles on their way; the
+          // rest arrive in the shown frame.
+          const movingReady =
+            frame.firstLoadedAt !== null &&
+            now() - frame.firstLoadedAt >= MOVING_READY_MS &&
+            now() - frame.movedAt < STILL_AFTER_MS;
           if (
-            ((frame.kind === 'globe' && globe.isSettled('imagery')) ||
-              ownReady) &&
-            frame.pending === 0
+            movingReady ||
+            (((frame.kind === 'globe' && globe.isSettled('imagery')) ||
+              ownReady ||
+              nothingToLoad) &&
+              frame.pending === 0)
           ) {
             if (++settled >= 2) finish(true);
             else requestRender();
@@ -671,6 +737,7 @@ export function createWeatherRendering({
   decodeImage,
   createCanvas = () => document.createElement('canvas'),
   frameSource = null,
+  documentRef = globalThis.document,
 }) {
   const shared = {
     viewer,
@@ -682,6 +749,7 @@ export function createWeatherRendering({
     decodeImage,
     createCanvas,
     frameSource,
+    documentRef,
   };
   const globe = createGlobeRendering({
     ...shared,

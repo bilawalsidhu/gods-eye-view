@@ -283,6 +283,28 @@ for (const outcome of ['fetch', 'decode', 'dimensions', 'timeout']) {
   });
 }
 
+test('time on a hidden page does not count against a frame', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const listeners = new Set();
+  const documentRef = {
+    hidden: true,
+    addEventListener: (_name, fn) => listeners.add(fn),
+    removeEventListener: (_name, fn) => listeners.delete(fn),
+  };
+  const h = harness({ documentRef });
+  const shown = h.shell.setFrame(snapshot(), times[0]);
+  await flush();
+  t.mock.timers.tick(60_000);
+  assert.equal(h.shell.getDiagnostics().loading, true);
+  documentRef.hidden = false;
+  for (const listener of [...listeners]) listener();
+  t.mock.timers.tick(24_999);
+  assert.equal(h.shell.getDiagnostics().loading, true);
+  h.render();
+  assert.equal(await shown, true);
+  assert.equal(listeners.size, 0);
+});
+
 test('alpha writes the uniform and hidden hides without losing the frame', async () => {
   const h = harness();
   h.shell.setAlpha(0.4);
