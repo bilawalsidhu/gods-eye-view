@@ -18,6 +18,7 @@ export const LABEL_LAYERS = new Set([
   'alpr-cameras',
   'drone-airspace',
   'us-tfr',
+  'drone-zones',
   'military-installations',
   'telegeography-submarine-cables',
   'osm-places',

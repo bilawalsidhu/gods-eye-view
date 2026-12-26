@@ -92,6 +92,7 @@ const CARD_HELD_SELECTIONS = new Set([
   'bikeshare',
   'drone-airspace',
   'us-tfr',
+  'drone-zones',
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',

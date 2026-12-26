@@ -651,6 +651,7 @@ const MAP_SELECTS = new Set([
   'alpr-cameras',
   'drone-airspace',
   'us-tfr',
+  'drone-zones',
   'military-installations',
 ]);
 /** How many cards Back can step through. */

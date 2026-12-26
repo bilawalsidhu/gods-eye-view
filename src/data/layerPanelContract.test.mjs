@@ -47,6 +47,13 @@ function offlineFetch(url) {
     return Response.json({ rows: [], records: [], fetchedAt: Date.now() });
   if (/\/api\/us-tfr/.test(text))
     return Response.json({ rows: [], notFullyShown: 0, fetchedAt: Date.now() });
+  if (/\/api\/drone-zones/.test(text))
+    return Response.json({
+      rows: [],
+      notShown: 0,
+      version: '',
+      fetchedAt: Date.now(),
+    });
   if (/usgs/.test(text))
     return Response.json({ type: 'FeatureCollection', features: [] });
   return Response.json([]);

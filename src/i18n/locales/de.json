@@ -5582,5 +5582,44 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-Meldung nicht vollständig auf der Karte",
     "other": "{count} FAA-Meldungen nicht vollständig auf der Karte"
+  },
+  "No drones": "Keine Drohnen",
+  "Permission needed": "Genehmigung nötig",
+  "Conditions apply": "Mit Auflagen",
+  "See the official map": "Siehe offizielle Karte",
+  "In force": "In Kraft",
+  "Not active now": "Derzeit nicht aktiv",
+  "Times": "Zeiten",
+  "Norway": "Norwegen",
+  "Switzerland": "Schweiz",
+  "US": "USA",
+  "US (security zones only)": "USA (nur Sicherheitszonen)",
+  "Official map": "Offizielle Karte",
+  "Zoom in to load drone zones": "Hineinzoomen, um Drohnenzonen zu laden",
+  "No drone zone data for this area": "Keine Drohnenzonen-Daten für dieses Gebiet",
+  "Loading: {countries}": "Wird geladen: {countries}",
+  "Could not read: {countries}": "Nicht lesbar: {countries}",
+  "Covers only: {countries}": "Deckt nur ab: {countries}",
+  "No zone shown does not mean flying is allowed": "Keine angezeigte Zone heißt nicht, dass Fliegen erlaubt ist",
+  "US: national security zones only, not airports, temporary restrictions or local rules. Norway: updated daily, newer notices are missing. Outlines are simplified. Check the official map before you fly.": "USA: nur Zonen der nationalen Sicherheit, keine Flughäfen, temporären Beschränkungen oder örtlichen Regeln. Norwegen: täglich aktualisiert, neuere Meldungen fehlen. Umrisse sind vereinfacht. Vor dem Flug die offizielle Karte prüfen.",
+  "Drone zone source unavailable": "Quelle für Drohnenzonen nicht verfügbar",
+  "Air traffic": "Luftverkehr",
+  "Sensitive site": "Sensibler Ort",
+  "Privacy": "Privatsphäre",
+  "People on the ground": "Menschen am Boden",
+  "Nature protection": "Naturschutz",
+  "Noise": "Lärm",
+  "National security": "Nationale Sicherheit",
+  "drone zone": "Drohnenzone",
+  "Authority": "Behörde",
+  "Reason": "Grund",
+  "Drone Zones": "Drohnenzonen",
+  "{count} zones not active now (dashed)": {
+    "one": "{count} Zone derzeit nicht aktiv (gestrichelt)",
+    "other": "{count} Zonen derzeit nicht aktiv (gestrichelt)"
+  },
+  "{count} published zones could not be drawn": {
+    "one": "{count} veröffentlichte Zone konnte nicht gezeichnet werden",
+    "other": "{count} veröffentlichte Zonen konnten nicht gezeichnet werden"
   }
 }

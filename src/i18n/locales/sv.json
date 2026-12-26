@@ -5582,5 +5582,44 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-meddelande visas inte helt på kartan",
     "other": "{count} FAA-meddelanden visas inte helt på kartan"
+  },
+  "No drones": "Drönare förbjudna",
+  "Permission needed": "Tillstånd krävs",
+  "Conditions apply": "Villkor gäller",
+  "See the official map": "Se den officiella kartan",
+  "In force": "Gäller",
+  "Not active now": "Inte aktiv nu",
+  "Times": "Tider",
+  "Norway": "Norge",
+  "Switzerland": "Schweiz",
+  "US": "USA",
+  "US (security zones only)": "USA (endast säkerhetszoner)",
+  "Official map": "Officiell karta",
+  "Zoom in to load drone zones": "Zooma in för att ladda drönarzoner",
+  "No drone zone data for this area": "Inga drönarzonsdata för detta område",
+  "Loading: {countries}": "Laddar: {countries}",
+  "Could not read: {countries}": "Kunde inte läsas: {countries}",
+  "Covers only: {countries}": "Täcker endast: {countries}",
+  "No zone shown does not mean flying is allowed": "Att ingen zon visas betyder inte att flygning är tillåten",
+  "US: national security zones only, not airports, temporary restrictions or local rules. Norway: updated daily, newer notices are missing. Outlines are simplified. Check the official map before you fly.": "USA: endast zoner för nationell säkerhet, inte flygplatser, tillfälliga restriktioner eller lokala regler. Norge: uppdateras dagligen, nyare meddelanden saknas. Konturerna är förenklade. Kontrollera den officiella kartan före flygning.",
+  "Drone zone source unavailable": "Källan för drönarzoner är otillgänglig",
+  "Air traffic": "Flygtrafik",
+  "Sensitive site": "Känslig plats",
+  "Privacy": "Integritet",
+  "People on the ground": "Människor på marken",
+  "Nature protection": "Naturskydd",
+  "Noise": "Buller",
+  "National security": "Nationell säkerhet",
+  "drone zone": "drönarzon",
+  "Authority": "Myndighet",
+  "Reason": "Orsak",
+  "Drone Zones": "Drönarzoner",
+  "{count} zones not active now (dashed)": {
+    "one": "{count} zon inte aktiv nu (streckad)",
+    "other": "{count} zoner inte aktiva nu (streckade)"
+  },
+  "{count} published zones could not be drawn": {
+    "one": "{count} publicerad zon kunde inte ritas",
+    "other": "{count} publicerade zoner kunde inte ritas"
   }
 }

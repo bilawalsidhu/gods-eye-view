@@ -3,6 +3,7 @@ import { createAirQualitySource } from '../layers/airQuality/providers.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createDroneAirspaceSource } from '../layers/droneAirspace/source.js';
 import { createUsTfrSource } from '../layers/usTfr/source.js';
+import { createDroneZonesSource } from '../layers/droneZones/source.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
 import { createAdsbGnssSource } from '../layers/gnss/source.js';
 import { createWildlifeSightingsSource } from '../layers/wildlifeSightings/source.js';
@@ -41,6 +42,7 @@ export function createReferenceSources() {
     'fire-perimeters': createWfigsPerimeterSource(),
     'drone-airspace': createDroneAirspaceSource(),
     'us-tfr': createUsTfrSource(),
+    'drone-zones': createDroneZonesSource(),
     'wildlife-sightings': createWildlifeSightingsSource(),
     cables: createBundledCableSource(),
     'gnss-integrity': createAdsbGnssSource(),

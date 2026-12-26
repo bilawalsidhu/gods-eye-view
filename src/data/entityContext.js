@@ -169,6 +169,18 @@ const KINDS = Object.freeze({
       'endsAt',
     ],
   },
+  'drone-zones': {
+    kind: msg('drone zone'),
+    icon: 'pentagon',
+    // Its class and status read under the title.
+    headline: [
+      'lowerAltitude',
+      'upperAltitude',
+      'activeHours',
+      'startsAt',
+      'endsAt',
+    ],
+  },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
     kind: msg('train'),
@@ -438,6 +450,8 @@ const FACT_LABELS = Object.freeze({
   endsAt: msg('Ends'),
   activeHours: msg('Active hours'),
   noticeNumber: msg('Notice number'),
+  authority: msg('Authority'),
+  reason: msg('Reason'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
@@ -2053,7 +2067,7 @@ export function describeEntity(
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
     // Airspace: not for planning, as its map label warns.
-    ...((layerId === 'drone-airspace' || layerId === 'us-tfr') && {
+    ...(['drone-airspace', 'us-tfr', 'drone-zones'].includes(layerId) && {
       usageNote: msg('Informational only · not for flight planning'),
     }),
     // For the aircraft card's model and route line.

@@ -168,6 +168,7 @@ export function cardFilter(controls) {
 const AIRSPACE_LINES = {
   'drone-airspace': ['type', 'agency'],
   'us-tfr': ['type', 'status'],
+  'drone-zones': ['type', 'status'],
 };
 
 /**

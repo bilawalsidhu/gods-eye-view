@@ -217,6 +217,16 @@ export const DATA_CREDITS = [
       ' (may be incomplete; informational only)',
   },
   {
+    key: 'drone-zones',
+    html:
+      'Drone zones: ' +
+      '<a href="https://udds-faa.opendata.arcgis.com/" target="_blank" rel="noopener">FAA</a>' +
+      ' (US national security zones); ' +
+      '<a href="https://data.geo.admin.ch/browser/index.html#/collections/ch.bazl.einschraenkungen-drohnen" target="_blank" rel="noopener">Geographical UAS zones of Switzerland, Federal Office of Civil Aviation FOCA</a>; ' +
+      '<a href="https://dronesoner.no/" target="_blank" rel="noopener">Kilde: Luftfartstilsynet / dronesoner.no</a>' +
+      ' (<a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">NLOD 2.0</a>). Outlines simplified; informational only',
+  },
+  {
     key: 'inaturalist',
     html: 'Wildlife sightings: <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a> contributors (licences per record; photos credited on each card)',
   },

@@ -5394,5 +5394,42 @@
   "Heights in force": "生效高度",
   "{count} FAA notices not fully shown on the map": {
     "other": "{count} 條 FAA 通告未在地圖上完整顯示"
+  },
+  "No drones": "禁止無人機",
+  "Permission needed": "需要許可",
+  "Conditions apply": "有附加條件",
+  "See the official map": "請查看官方地圖",
+  "In force": "生效中",
+  "Not active now": "當前未生效",
+  "Times": "時間",
+  "Norway": "挪威",
+  "Switzerland": "瑞士",
+  "US": "美國",
+  "US (security zones only)": "美國（僅安全區域）",
+  "Official map": "官方地圖",
+  "Zoom in to load drone zones": "放大以加載無人機區域",
+  "No drone zone data for this area": "此區域沒有無人機區域數據",
+  "Loading: {countries}": "正在加載：{countries}",
+  "Could not read: {countries}": "無法讀取：{countries}",
+  "Covers only: {countries}": "僅覆蓋：{countries}",
+  "No zone shown does not mean flying is allowed": "未顯示區域並不表示允許飛行",
+  "US: national security zones only, not airports, temporary restrictions or local rules. Norway: updated daily, newer notices are missing. Outlines are simplified. Check the official map before you fly.": "美國：僅國家安全區域，不含機場、臨時限制或地方規定。挪威：每日更新，不含更新的通告。輪廓已簡化。飛行前請查看官方地圖。",
+  "Drone zone source unavailable": "無人機區域數據源不可用",
+  "Air traffic": "空中交通",
+  "Sensitive site": "敏感地點",
+  "Privacy": "隱私",
+  "People on the ground": "地面人員",
+  "Nature protection": "自然保護",
+  "Noise": "噪聲",
+  "National security": "國家安全",
+  "drone zone": "無人機區域",
+  "Authority": "主管機構",
+  "Reason": "原因",
+  "Drone Zones": "無人機區域",
+  "{count} zones not active now (dashed)": {
+    "other": "{count} 個區域當前未生效（虛線）"
+  },
+  "{count} published zones could not be drawn": {
+    "other": "{count} 個已公布的區域無法繪製"
   }
 }
