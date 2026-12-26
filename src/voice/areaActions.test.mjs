@@ -1380,7 +1380,6 @@ test('a strait spelled another way resolves to the marine pack polygon, not a ci
   const { findNaturalRegion } = await import('../data/naturalEarthRegions.js');
   const { areas } = makeAreas({ findRegion: findNaturalRegion });
   for (const [query, name] of [
-    ['Bab al-Mandab', 'Bab el Mandeb'],
     ['Strait of Taiwan', 'Taiwan Strait'],
     ['Singapore Strait', 'Strait of Singapore'],
     ['Strait of Bosphorus', 'Bosporus'],

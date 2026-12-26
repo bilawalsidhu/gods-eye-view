@@ -15,7 +15,9 @@ import {
   DRAWN_WORDS,
   drawnOption,
   namedAreaOption,
+  outlineKey,
   placeScope,
+  viewArea,
 } from '../workflows/placeScope.js';
 import {
   cleanControlValue,
@@ -181,6 +183,8 @@ function resolvedArea(scope, record) {
   return {
     ...scope,
     geometry: 'polygon',
+    // Changed since only when the drawing is, not for its simpler outline.
+    drawnKey: outlineKey(scope),
     // A ring repeats its first point at the end.
     positions: parts.flatMap(({ outer }) =>
       outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
@@ -195,19 +199,6 @@ function resolvedArea(scope, record) {
 /** Whether a workflow starts from an area. */
 const takesArea = ({ appliesTo: { scopes, geometry } }) =>
   scopes.includes('aoi') && (!geometry.length || geometry.includes('polygon'));
-
-/** The view as an area, for a workflow that takes one and no view; null for half the world or more. */
-function viewArea({ bounds, name }) {
-  const { west, south, east, north } = bounds;
-  if ((east - west + 360) % 360 >= 180 || Math.abs(east - west) === 360)
-    return null;
-  return placeScope({
-    name,
-    latitude: south,
-    longitude: west,
-    extent: [west, north, east, south],
-  });
-}
 
 /**
  * The scope a workflow of areas runs on for a point or a line with a buffer
@@ -320,7 +311,7 @@ async function askedScope(
     !def.appliesTo.scopes.includes('scene')
   ) {
     const view = options.find(({ key }) => key === 'view')?.scope;
-    scope = (view && viewArea(view)) ?? scope;
+    scope = viewArea(view) ?? scope;
   }
   return scope
     ? { scope }

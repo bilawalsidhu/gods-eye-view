@@ -1377,7 +1377,12 @@ host to match. A time ("in 2 hours") or a subject ("for the ISS") is no place, s
 a line is left to the other rows. Enter runs it on "run …", or when the line
 names the workflow in more than one word with a place or "here"; a one-word
 name such as "cctv near austin" keeps the layer's own rows first and offers
-the workflow after them. Coordinates are read in any form search reads; a
+the workflow after them. The name alone ("imaging passes", its title in the
+page language too) offers "Setup · {workflow}" first, and Enter opens it; when
+it names a layer as well ("live cameras", "directions"), that layer's row and
+Enter stay first and Setup comes second. A title that ends in "here" runs
+there. A workflow that takes areas and no view
+runs on the view as its rectangle. Coordinates are read in any form search reads; a
 named place is looked up with the place suggester, then the bundled cities;
 its extent becomes the area searched, and the camera flies there. A row that
 cannot start says why in the page language. Voice and
