@@ -62,6 +62,7 @@ import {
   transitFeedsInRange,
 } from '../../data/transitFeeds.js';
 import {
+  COVERAGE_FLY_MIN_M,
   coverageFlyHeightM,
   coverageMarkerId,
 } from '../../data/coverageMarkers.js';
@@ -5006,7 +5007,7 @@ function coverageSet(app) {
   );
 }
 
-test('above the gate every feed has a marker; below it, and with the layer off, none shows', async (t) => {
+test('above the gate every feed has a marker; in range of a feed, and with the layer off, none shows', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const app = harness(t, { altitude: 10_000_000 });
   const set = coverageSet(app);
@@ -5023,9 +5024,58 @@ test('above the gate every feed has a marker; below it, and with the layer off, 
   app.viewer.camera.positionCartographic.height = 4_000;
   app.lookAt({ west: -71.1, south: 42.3, east: -71.0, north: 42.4 });
   app.advance(1_000);
-  assert.equal(set.show, false, 'vehicles take over below the gate');
+  assert.equal(set.show, false, 'vehicles take over in range of a feed');
   app.layer.disable(app.viewer);
   assert.equal(set.show, false);
+});
+
+test('below the gate the markers stay until a feed is in range', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000 });
+  app.layer.enable(app.viewer);
+  app.viewer.camera.positionCartographic.height = 100_000;
+  app.lookAt({ west: -0.2, south: 51.45, east: -0.05, north: 51.55 });
+  app.advance(1_000);
+  assert.equal(coverageSet(app).show, true);
+  assert.match(app.layer.getStats().statusMessage, /^No feed here yet/);
+
+  // A pan toward the equator lowers the camera a little: the globe is wider
+  // there. From the lowest flight's end the markers must still show.
+  app.viewer.camera.positionCartographic.height = COVERAGE_FLY_MIN_M - 200;
+  app.lookAt({ west: -0.2, south: 51.45, east: -0.05, north: 51.55 });
+  app.advance(1_000);
+  assert.equal(
+    coverageSet(app).show,
+    true,
+    'panned away from where a click landed',
+  );
+
+  app.viewer.camera.positionCartographic.height = 29_000;
+  app.lookAt({ west: -0.2, south: 51.45, east: -0.05, north: 51.55 });
+  app.advance(1_000);
+  assert.equal(coverageSet(app).show, false, 'under 30 km none shows');
+  app.viewer.camera.positionCartographic.height = 100_000;
+
+  app.lookAt({ west: -71.1, south: 42.3, east: -71.0, north: 42.4 });
+  app.advance(1_000);
+  assert.equal(coverageSet(app).show, false);
+});
+
+test('below the gate a feed held for a first-person view counts as in range', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  const key = await busRunningNorth(app);
+  assert.equal(app.layer.setCockpitSubject(key), true);
+  app.viewer.camera.positionCartographic.height = 100_000;
+  app.lookAt({ west: -0.2, south: 51.45, east: -0.05, north: 51.55 });
+  app.advance(1_000);
+  assert.deepEqual([...app.state()._activeFeeds.keys()], ['mbta']);
+  assert.equal(coverageSet(app).show, false);
+
+  assert.equal(app.layer.setCockpitSubject(null), true);
+  app.lookAt({ west: -0.2, south: 51.45, east: -0.05, north: 51.55 });
+  app.advance(1_000);
+  assert.equal(coverageSet(app).show, true, 'let go, the markers are back');
 });
 
 test('the catalog is read from orbit and its feeds are marked too', async (t) => {

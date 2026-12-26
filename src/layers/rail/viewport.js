@@ -18,6 +18,7 @@ import {
   CAMERA_PERCENTAGE_CHANGED,
   RANGE_SLACK_KM,
 } from '../../data/transitPolicy.js';
+import { coverageShown } from '../../data/coverageMarkers.js';
 import { realClock, runAtOnce } from '../../data/layerClock.js';
 
 /**
@@ -144,9 +145,8 @@ export function createViewport({ state, services, parts, source }) {
     state._altitudeGateOpen = state._altitudeGateOpen
       ? altitude <= ACTIVATION_EXIT_ALTITUDE_M
       : altitude <= ACTIVATION_ENTER_ALTITUDE_M;
-    // Too high for trains: the globe marks every feed the layer can load.
+    // Mark every feed the layer can load, whatever the camera height.
     state._coverage?.place(pollableFeeds());
-    state._coverage?.show(!state._altitudeGateOpen);
     const center = state._altitudeGateOpen ? cameraCenter() : null;
     const desired = new Map();
     if (center) {
@@ -179,6 +179,10 @@ export function createViewport({ state, services, parts, source }) {
         ? selected.feedId
         : null;
     if (held) desired.set(held, state._activeFeeds.get(held));
+    // Shown until a feed is in range, down to the markers' floor.
+    state._coverage?.show(
+      coverageShown(state._altitudeGateOpen, desired.size, altitude),
+    );
     for (const feedId of [...state._activeFeeds.keys()]) {
       if (desired.has(feedId)) continue;
       state._inFlight.get(feedId)?.controller.abort();
