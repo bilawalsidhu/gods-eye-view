@@ -14157,7 +14157,7 @@ test('the view stops its refresh ticks while Context shows another tab', async (
   assert.equal(reads, 2, 'the read comes once the view is shown again');
 });
 
-test('Radio on with no station picked: the place, then Radio, then Nearby; no worldwide counts or pointer', async (t) => {
+test('Radio on with no station picked shows the place before Radio and no Data Layers pointer', async (t) => {
   const radio = radioLayer();
   radio.emit({ selected: null });
   const { $, cards } = fixture(t, [
@@ -14184,7 +14184,7 @@ test('Radio on with no station picked: the place, then Radio, then Nearby; no wo
   assert.equal(
     $('.view-context__tiles--counts'),
     null,
-    'no worldwide count tiles while a layer is on',
+    'this fixture has no worldwide count to show',
   );
   assert.doesNotMatch(
     view.textContent,
@@ -17197,6 +17197,151 @@ test('with a selection, no worldwide summary', async (t) => {
   await turn();
   await nextTick();
   assert.ok($('.view-context__tiles--counts'), 'back once let go');
+});
+
+test('the view changes with zoom, first with no layers and then with Flights on', async (t) => {
+  const flights = flightsOn([flight('test01', HERE.lat, HERE.lon)]);
+  flights.enabled = false;
+  const { $, cards, notifyLayers } = fixture(t, [flights]);
+  const zoom = async (heightM) => {
+    cards.setView({ ...localView(), heightM });
+    await settleInspectorIndex();
+  };
+  const fact = '.view-context__tiles--facts .view-context__tile-name';
+  const pointer = '.view-context__pointer:not([data-imagery-row])';
+
+  await zoom(20_000_000);
+  assert.equal($('.view-context__title').textContent, 'Globe view');
+  assert.equal($('.view-context__region').textContent, 'No layers on');
+  assert.ok(!$(fact));
+  assert.ok($('.view-context__camera'));
+  assert.match($(pointer).textContent, /see the world now/);
+
+  for (const heightM of [1_500_000, 40_000]) {
+    await zoom(heightM);
+    assert.equal(
+      $('.view-context__eyebrow').textContent,
+      'In view · Nothing selected',
+    );
+    const facts = [...document.querySelectorAll(fact)].map(
+      (n) => n.textContent,
+    );
+    assert.ok(facts.includes('Weather'));
+    assert.ok(facts.includes('Daylight'));
+    assert.ok($('.view-context__camera'));
+    assert.match($(pointer).textContent, /what is around/);
+  }
+
+  flights.enabled = true;
+  notifyLayers();
+  await zoom(20_000_000);
+  assert.match($('.view-context__region').textContent, /UTC · camera/);
+  assert.ok($('.view-context__hint'));
+  assert.ok(!$('.view-context__camera'));
+  assert.ok(!$(pointer));
+
+  await zoom(1_500_000);
+  assert.ok(!$('[data-context-section="weather"]'));
+  assert.ok(!$(fact));
+  assert.ok(!$('.view-context__camera'));
+
+  await zoom(40_000);
+  assert.ok($('.view-context__weather'));
+});
+
+test('picking a flight and closing it with × returns to the view with the search intact', async (t) => {
+  const { $, cards, pinia } = fixture(t, [
+    offSatellites(),
+    flightsOn([flight('test01', HERE.lat, HERE.lon)]),
+  ]);
+  const counts = useLayerCountsStore(pinia);
+  counts.publish({
+    ...counts.state,
+    counts: { satellites: { count: 1261, at: Date.now() - 60_000 } },
+  });
+  cards.setView(localView());
+  await settleInspectorIndex();
+  assert.equal(cards.panelSurface, 'view');
+  assert.ok($('.view-context__tiles--counts'));
+  cards.leadLayer = 'flights';
+
+  cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
+  await nextTick();
+  assert.equal(cards.panelSurface, 'item');
+  assert.ok(!$('.view-context__tiles--counts'));
+  const key = cards.card.key;
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'test';
+  await nextTick();
+  $('.entity-card__close').click();
+  await turn();
+  await nextTick();
+
+  assert.equal(cards.panelSurface, 'view');
+  assert.equal(cards.card, null);
+  assert.ok(cards.wasDismissed(key));
+  assert.equal(cards.leadLayer, '');
+  assert.ok($('.view-context__tiles--counts'));
+  assert.equal(
+    $('.view-context__eyebrow').textContent,
+    'In view · Nothing selected',
+  );
+  assert.equal(contextSearchOpen.value, true);
+  assert.equal(contextSearchText.value, 'test');
+});
+
+test('an overview over a kept flight or mission omits Nothing selected', async (t) => {
+  const { $, cards, pinia } = fixture(t, [
+    flightsOn([flight('test01', HERE.lat, HERE.lon)]),
+  ]);
+  const eyebrow = () => $('.view-context__eyebrow').textContent;
+  cards.setView(localView());
+  cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
+  await nextTick();
+  requestOverview();
+  await nextTick();
+  assert.ok(cards.card);
+  assert.equal(eyebrow(), 'In view', 'overview over a flight');
+  cards.clear();
+  await nextTick();
+
+  showPadMission(pinia, HERE);
+  const missions = useSpaceMissionsStore(pinia);
+  missions.connect({ deselectMission: () => missions.publish(null) });
+  await nextTick();
+  requestOverview();
+  await nextTick();
+  assert.ok(missions.mission);
+  assert.equal(eyebrow(), 'In view', 'overview over a mission');
+
+  escKey($('.view-context'));
+  await nextTick();
+  assert.equal(cards.panelSurface, 'mission');
+  escKey($('#space-mission-panel'));
+  await nextTick();
+  assert.equal(eyebrow(), 'In view · Nothing selected');
+});
+
+test('Satellites show the Overhead range slider only from Regional down', async (t) => {
+  const { $, cards } = fixture(t, [
+    {
+      ...offSatellites(),
+      enabled: true,
+      records: [{ noradId: '1', name: 'Near satellite', ...HERE }],
+    },
+  ]);
+  setOverheadRangeKm(250);
+  cards.setView({ ...localView(), heightM: 1_500_000 });
+  await settleInspectorIndex();
+  assert.ok(!$('.view-context__radius input'));
+  assert.match(
+    $('.layer-card[data-layer="satellites"]').getAttribute('aria-label'),
+    /Overhead within 250 km/,
+  );
+
+  cards.setView({ ...localView(), heightM: 500_000 });
+  await settleInspectorIndex();
+  assert.ok($('.view-context__radius input'));
 });
 
 test('a folded Flights card in the view counts aircraft that moved to Overhead', async (t) => {

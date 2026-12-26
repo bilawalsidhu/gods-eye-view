@@ -282,9 +282,8 @@ const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
 onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
-// Weather, News, Recent Imagery add a list while they are on.
-// Their bodies stay mounted while another tab shows. Space Missions
-// has its roster in Inspect.
+// News adds the Lists tab while on. Its list stays mounted on other tabs.
+// Space Missions has its roster in Inspect.
 const lists = computed(() => listsOn(contextListPresence));
 const listShown = shownContextList;
 // A camera card adds a Camera settings tab while the Cameras layer is on.
