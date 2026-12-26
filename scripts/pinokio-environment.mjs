@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { hardenCredentialFile } from '../server/standalone/key-setup-hardening.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_ENVIRONMENT_FILE = path.join(ROOT, 'pinokio', 'ENVIRONMENT');
@@ -18,6 +19,14 @@ export const PINOKIO_CONFIG_FIELDS = Object.freeze([
   'OPENSKY_CLIENT_SECRET',
   'LL2_API_TOKEN',
   'OPENAQ_API_KEY',
+  'GEMINI_API_KEY',
+  'MAPILLARY_CLIENT_TOKEN',
+  'LIVEUAMAP_API_KEY',
+  'WORLDNEWSAPI_KEY',
+  'ONTARIO_511_API_KEY',
+  'OTTAWA_CAMERA_CERTIFICATE',
+  'GITHUB_TOKEN',
+  'TFL_APP_KEY',
   'GEV_RATELIMIT_OPENAI_PER_MIN',
   'GEV_RATELIMIT_GOOGLE_PER_MIN',
   'GEV_RATELIMIT_OPENAI_CHAT_PER_MIN',
@@ -141,4 +150,21 @@ export function applyPinokioEnvironment({
   // enter the child even if the host's global Pinokio environment defines it.
   environment.PINOKIO_SHARE_PASSCODE = '';
   return configured;
+}
+
+/**
+ * Restrict pinokio/ENVIRONMENT to the user, with the hardener Provider Settings
+ * uses (an owner-only ACL on Windows, 0600 elsewhere). Pinokio's install copies
+ * the tracked template, so the file starts with ordinary permissions and keys
+ * typed into it by hand would stay readable to other accounts. Install and
+ * Start call this every time; a failure only warns, it never stops the app.
+ */
+export function restrictPinokioEnvironment({
+  filepath = DEFAULT_ENVIRONMENT_FILE,
+  harden = hardenCredentialFile,
+  warn = console.warn,
+} = {}) {
+  if (harden(filepath)) return true;
+  warn('[Pinokio] could not restrict pinokio/ENVIRONMENT to your account; keys in it may be readable by other accounts on this computer.');
+  return false;
 }
