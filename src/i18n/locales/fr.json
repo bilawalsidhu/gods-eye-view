@@ -5734,5 +5734,37 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Estimation : sans vent, montée, carburant ni espace aérien fermé",
   "flight-time estimate": "estimation du temps de vol",
   "Flight time from {place}": "Temps de vol depuis {place}",
-  "Flight time": "Temps de vol"
+  "Flight time": "Temps de vol",
+  "Active now": "Active maintenant",
+  "Times unknown": "Horaires inconnus",
+  "Not given": "Non indiqué",
+  "Part of this time only, see the notice": "Une partie de cette période seulement, voir l'avis",
+  "Also": "Aussi",
+  "Flight restriction source unavailable": "Source des restrictions de vol indisponible",
+  "FAA notice": "Avis de la FAA",
+  "May be incomplete · not for flight planning": "Peut être incomplet · ne pas utiliser pour la préparation des vols",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "États-Unis uniquement. La FAA avertit que les restrictions représentées peuvent ne pas constituer une liste complète. Consultez les avis officiels avant de voler.",
+  "Starts": "Début",
+  "Ends": "Fin",
+  "Active hours": "Heures d'activité",
+  "Notice number": "Numéro d'avis",
+  "Security": "Sécurité",
+  "VIP protection": "Protection de personnalités",
+  "Hazard": "Danger",
+  "Space operations": "Opérations spatiales",
+  "Air show or sports event": "Meeting aérien ou événement sportif",
+  "Public gathering (drones only)": "Rassemblement public (drones uniquement)",
+  "Special": "Spécial",
+  "Other restriction": "Autre restriction",
+  "Temporary Flight Restrictions (US)": "Restrictions de vol temporaires (États-Unis)",
+  "{count} more periods in the notice": {
+    "one": "{count} autre période dans l'avis",
+    "many": "{count} d'autres périodes dans l'avis",
+    "other": "{count} autres périodes dans l'avis"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} avis de la FAA sans tracé sur la carte",
+    "many": "{count} d'avis de la FAA sans tracé sur la carte",
+    "other": "{count} avis de la FAA sans tracé sur la carte"
+  }
 }

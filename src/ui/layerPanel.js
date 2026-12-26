@@ -155,6 +155,7 @@ const PANEL_GROUPS = [
       'alpr-cameras',
       'military-installations',
       'drone-airspace',
+      'us-tfr',
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',

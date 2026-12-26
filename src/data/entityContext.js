@@ -156,6 +156,12 @@ const KINDS = Object.freeze({
     // the title.
     headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
   },
+  'us-tfr': {
+    kind: msg('airspace'),
+    icon: 'pentagon',
+    // Its type and status read under the title.
+    headline: ['lowerAltitude', 'upperAltitude', 'startsAt', 'endsAt'],
+  },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
     kind: msg('train'),
@@ -420,6 +426,10 @@ const FACT_LABELS = Object.freeze({
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
   agency: msg('Controlling agency'),
+  startsAt: msg('Starts'),
+  endsAt: msg('Ends'),
+  activeHours: msg('Active hours'),
+  noticeNumber: msg('Notice number'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
@@ -1251,7 +1261,11 @@ function recordLinks(record, properties) {
     });
   const source = text(record?.sourceLink);
   if (/^https?:\/\/\S+$/i.test(source))
-    links.push({ kind: 'source', label: msg('Source'), href: source });
+    links.push({
+      kind: 'source',
+      label: text(record.sourceLinkLabel) || msg('Source'),
+      href: source,
+    });
   return links;
 }
 
@@ -2031,7 +2045,7 @@ export function describeEntity(
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
     // Airspace: not for planning, as its map label warns.
-    ...(layerId === 'drone-airspace' && {
+    ...((layerId === 'drone-airspace' || layerId === 'us-tfr') && {
       usageNote: msg('Informational only · not for flight planning'),
     }),
     // For the aircraft card's model and route line.

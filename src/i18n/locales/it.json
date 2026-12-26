@@ -5734,5 +5734,37 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Stima: senza vento, salita, carburante o spazio aereo chiuso",
   "flight-time estimate": "stima del tempo di volo",
   "Flight time from {place}": "Tempo di volo da {place}",
-  "Flight time": "Tempo di volo"
+  "Flight time": "Tempo di volo",
+  "Active now": "Attiva ora",
+  "Times unknown": "Orari sconosciuti",
+  "Not given": "Non indicato",
+  "Part of this time only, see the notice": "Solo in parte di questo periodo, vedi l'avviso",
+  "Also": "Anche",
+  "Flight restriction source unavailable": "Fonte delle restrizioni di volo non disponibile",
+  "FAA notice": "Avviso FAA",
+  "May be incomplete · not for flight planning": "Può essere incompleto · non per la pianificazione del volo",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Solo Stati Uniti. La FAA avverte che le restrizioni mostrate potrebbero non essere un elenco completo. Controlla gli avvisi ufficiali prima di volare.",
+  "Starts": "Inizio",
+  "Ends": "Fine",
+  "Active hours": "Ore attive",
+  "Notice number": "Numero avviso",
+  "Security": "Sicurezza",
+  "VIP protection": "Protezione di personalità",
+  "Hazard": "Pericolo",
+  "Space operations": "Operazioni spaziali",
+  "Air show or sports event": "Esibizione aerea o evento sportivo",
+  "Public gathering (drones only)": "Raduno pubblico (solo droni)",
+  "Special": "Speciale",
+  "Other restriction": "Altra restrizione",
+  "Temporary Flight Restrictions (US)": "Restrizioni di volo temporanee (USA)",
+  "{count} more periods in the notice": {
+    "one": "{count} altro periodo nell'avviso",
+    "many": "{count} di altri periodi nell'avviso",
+    "other": "{count} altri periodi nell'avviso"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} avviso FAA senza forma sulla mappa",
+    "many": "{count} di avvisi FAA senza forma sulla mappa",
+    "other": "{count} avvisi FAA senza forma sulla mappa"
+  }
 }

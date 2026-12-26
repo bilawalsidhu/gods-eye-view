@@ -5362,5 +5362,33 @@
   "Estimate: no wind, climb, fuel or closed airspace": "估算：未計入風、爬升、燃油或關閉的空域",
   "flight-time estimate": "飛行時間估算",
   "Flight time from {place}": "從 {place} 出發的飛行時間",
-  "Flight time": "飛行時間"
+  "Flight time": "飛行時間",
+  "Active now": "正在生效",
+  "Times unknown": "時間未知",
+  "Not given": "未註明",
+  "Part of this time only, see the notice": "僅限此時段的部分時間，請查看通告",
+  "Also": "另有",
+  "Flight restriction source unavailable": "飛行限制數據源不可用",
+  "FAA notice": "FAA 通告",
+  "May be incomplete · not for flight planning": "可能不完整 · 不可用於飛行規劃",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "僅限美國。FAA 提醒，所顯示的限制可能並非完整列表。飛行前請查看官方通告。",
+  "Starts": "開始",
+  "Ends": "結束",
+  "Active hours": "生效時段",
+  "Notice number": "通告編號",
+  "Security": "安全",
+  "VIP protection": "要人保護",
+  "Hazard": "危險",
+  "Space operations": "航天活動",
+  "Air show or sports event": "航展或體育賽事",
+  "Public gathering (drones only)": "公眾集會（僅限無人機）",
+  "Special": "特殊",
+  "Other restriction": "其他限制",
+  "Temporary Flight Restrictions (US)": "臨時飛行限制（美國）",
+  "{count} more periods in the notice": {
+    "other": "通告中還有 {count} 個時段"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "other": "{count} 條 FAA 通告在地圖上沒有形狀"
+  }
 }

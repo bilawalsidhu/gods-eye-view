@@ -7,7 +7,7 @@ import {
 /** FAA temporary flight restriction categories, as published, in words. */
 export const TFR_TYPES = Object.freeze({
   SECURITY: msg('Security'),
-  VIP: msg('VIP visit'),
+  VIP: msg('VIP protection'),
   HAZARDS: msg('Hazard'),
   'SPACE OPERATIONS': msg('Space operations'),
   'AIR SHOWS/SPORTS': msg('Air show or sports event'),

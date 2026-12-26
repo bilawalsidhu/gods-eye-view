@@ -5734,5 +5734,37 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Estimativa: sem vento, subida, combustível ou espaço aéreo fechado",
   "flight-time estimate": "estimativa por tempo de voo",
   "Flight time from {place}": "Tempo de voo a partir de {place}",
-  "Flight time": "Tempo de voo"
+  "Flight time": "Tempo de voo",
+  "Active now": "Ativa agora",
+  "Times unknown": "Horários desconhecidos",
+  "Not given": "Não informado",
+  "Part of this time only, see the notice": "Só em parte deste período, consulte o aviso",
+  "Also": "Também",
+  "Flight restriction source unavailable": "Fonte de restrições de voo indisponível",
+  "FAA notice": "Aviso da FAA",
+  "May be incomplete · not for flight planning": "Pode estar incompleto · não usar para planejamento de voo",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Somente EUA. A FAA avisa que as restrições mostradas podem não ser uma lista completa. Consulte os avisos oficiais antes de voar.",
+  "Starts": "Início",
+  "Ends": "Fim",
+  "Active hours": "Horas ativas",
+  "Notice number": "Número do aviso",
+  "Security": "Segurança",
+  "VIP protection": "Proteção de autoridades",
+  "Hazard": "Perigo",
+  "Space operations": "Operações espaciais",
+  "Air show or sports event": "Show aéreo ou evento esportivo",
+  "Public gathering (drones only)": "Aglomeração pública (somente drones)",
+  "Special": "Especial",
+  "Other restriction": "Outra restrição",
+  "Temporary Flight Restrictions (US)": "Restrições temporárias de voo (EUA)",
+  "{count} more periods in the notice": {
+    "one": "mais {count} período no aviso",
+    "many": "mais {count} de períodos no aviso",
+    "other": "mais {count} períodos no aviso"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} aviso da FAA sem forma no mapa",
+    "many": "{count} de avisos da FAA sem forma no mapa",
+    "other": "{count} avisos da FAA sem forma no mapa"
+  }
 }

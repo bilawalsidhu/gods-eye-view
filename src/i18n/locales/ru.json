@@ -5920,5 +5920,39 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Оценка: без учёта ветра, набора высоты, топлива и закрытого воздушного пространства",
   "flight-time estimate": "оценка по времени полёта",
   "Flight time from {place}": "Время полёта: {place}",
-  "Flight time": "Время полёта"
+  "Flight time": "Время полёта",
+  "Active now": "Действует сейчас",
+  "Times unknown": "Время неизвестно",
+  "Not given": "Не указано",
+  "Part of this time only, see the notice": "Только часть этого времени, см. уведомление",
+  "Also": "Также",
+  "Flight restriction source unavailable": "Источник данных об ограничениях полётов недоступен",
+  "FAA notice": "Уведомление FAA",
+  "May be incomplete · not for flight planning": "Может быть неполным · не для планирования полётов",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Только США. FAA предупреждает, что показанные ограничения могут быть неполным списком. Перед полётом проверьте официальные уведомления.",
+  "Starts": "Начало",
+  "Ends": "Окончание",
+  "Active hours": "Часы действия",
+  "Notice number": "Номер уведомления",
+  "Security": "Безопасность",
+  "VIP protection": "Охрана высокопоставленных лиц",
+  "Hazard": "Опасность",
+  "Space operations": "Космические операции",
+  "Air show or sports event": "Авиашоу или спортивное событие",
+  "Public gathering (drones only)": "Массовое мероприятие (только дроны)",
+  "Special": "Особое",
+  "Other restriction": "Другое ограничение",
+  "Temporary Flight Restrictions (US)": "Временные ограничения полётов (США)",
+  "{count} more periods in the notice": {
+    "one": "ещё {count} период в уведомлении",
+    "few": "ещё {count} периода в уведомлении",
+    "many": "ещё {count} периодов в уведомлении",
+    "other": "ещё {count} периода в уведомлении"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} уведомление FAA без контура на карте",
+    "few": "{count} уведомления FAA без контура на карте",
+    "many": "{count} уведомлений FAA без контура на карте",
+    "other": "{count} уведомления FAA без контура на карте"
+  }
 }

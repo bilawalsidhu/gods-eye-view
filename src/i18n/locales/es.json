@@ -5734,5 +5734,37 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Estimación: sin viento, ascenso, combustible ni espacio aéreo cerrado",
   "flight-time estimate": "estimación por tiempo de vuelo",
   "Flight time from {place}": "Tiempo de vuelo desde {place}",
-  "Flight time": "Tiempo de vuelo"
+  "Flight time": "Tiempo de vuelo",
+  "Active now": "Activa ahora",
+  "Times unknown": "Horario desconocido",
+  "Not given": "No indicado",
+  "Part of this time only, see the notice": "Solo parte de este periodo, consulta el aviso",
+  "Also": "También",
+  "Flight restriction source unavailable": "Fuente de restricciones de vuelo no disponible",
+  "FAA notice": "Aviso de la FAA",
+  "May be incomplete · not for flight planning": "Puede estar incompleto · no apto para planificar vuelos",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Solo EE. UU. La FAA advierte que las restricciones mostradas pueden no ser una lista completa. Consulta los avisos oficiales antes de volar.",
+  "Starts": "Inicio",
+  "Ends": "Fin",
+  "Active hours": "Horas activas",
+  "Notice number": "Número de aviso",
+  "Security": "Seguridad",
+  "VIP protection": "Protección de personalidades",
+  "Hazard": "Peligro",
+  "Space operations": "Operaciones espaciales",
+  "Air show or sports event": "Exhibición aérea o evento deportivo",
+  "Public gathering (drones only)": "Concentración pública (solo drones)",
+  "Special": "Especial",
+  "Other restriction": "Otra restricción",
+  "Temporary Flight Restrictions (US)": "Restricciones temporales de vuelo (EE. UU.)",
+  "{count} more periods in the notice": {
+    "one": "{count} periodo más en el aviso",
+    "many": "{count} de periodos más en el aviso",
+    "other": "{count} periodos más en el aviso"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} aviso de la FAA sin forma en el mapa",
+    "many": "{count} de avisos de la FAA sin forma en el mapa",
+    "other": "{count} avisos de la FAA sin forma en el mapa"
+  }
 }

@@ -5734,5 +5734,37 @@
   "Estimate: no wind, climb, fuel or closed airspace": "הערכה: ללא רוח, נסיקה, דלק או מרחב אווירי סגור",
   "flight-time estimate": "הערכת זמן טיסה",
   "Flight time from {place}": "זמן טיסה מ־{place}",
-  "Flight time": "זמן טיסה"
+  "Flight time": "זמן טיסה",
+  "Active now": "פעיל עכשיו",
+  "Times unknown": "זמנים לא ידועים",
+  "Not given": "לא צוין",
+  "Part of this time only, see the notice": "רק בחלק מהזמן הזה, ראה את ההודעה",
+  "Also": "גם",
+  "Flight restriction source unavailable": "מקור הגבלות הטיסה אינו זמין",
+  "FAA notice": "הודעת FAA",
+  "May be incomplete · not for flight planning": "ייתכן שהרשימה חלקית · לא לתכנון טיסה",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "ארה״ב בלבד. ה-FAA מזהיר שההגבלות המוצגות עשויות שלא להיות רשימה מלאה. בדוק את ההודעות הרשמיות לפני טיסה.",
+  "Starts": "התחלה",
+  "Ends": "סיום",
+  "Active hours": "שעות פעילות",
+  "Notice number": "מספר הודעה",
+  "Security": "ביטחון",
+  "VIP protection": "אבטחת אישים",
+  "Hazard": "סכנה",
+  "Space operations": "פעילות חלל",
+  "Air show or sports event": "מפגן אווירי או אירוע ספורט",
+  "Public gathering (drones only)": "התקהלות ציבורית (רחפנים בלבד)",
+  "Special": "מיוחד",
+  "Other restriction": "הגבלה אחרת",
+  "Temporary Flight Restrictions (US)": "הגבלות טיסה זמניות (ארה״ב)",
+  "{count} more periods in the notice": {
+    "one": "עוד תקופה אחת ({count}) בהודעה",
+    "two": "עוד {count} תקופות בהודעה",
+    "other": "עוד {count} תקופות בהודעה"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "הודעת FAA אחת ({count}) ללא צורה במפה",
+    "two": "{count} הודעות FAA ללא צורה במפה",
+    "other": "{count} הודעות FAA ללא צורה במפה"
+  }
 }

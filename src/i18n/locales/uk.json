@@ -5920,5 +5920,39 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Оцінка: без урахування вітру, набору висоти, пального та закритого повітряного простору",
   "flight-time estimate": "оцінка за часом польоту",
   "Flight time from {place}": "Час польоту: {place}",
-  "Flight time": "Час польоту"
+  "Flight time": "Час польоту",
+  "Active now": "Діє зараз",
+  "Times unknown": "Час невідомий",
+  "Not given": "Не вказано",
+  "Part of this time only, see the notice": "Лише частина цього часу, див. повідомлення",
+  "Also": "Також",
+  "Flight restriction source unavailable": "Джерело даних про обмеження польотів недоступне",
+  "FAA notice": "Повідомлення FAA",
+  "May be incomplete · not for flight planning": "Може бути неповним · не для планування польотів",
+  "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Лише США. FAA попереджає, що показані обмеження можуть бути неповним списком. Перед польотом перевірте офіційні повідомлення.",
+  "Starts": "Початок",
+  "Ends": "Закінчення",
+  "Active hours": "Години дії",
+  "Notice number": "Номер повідомлення",
+  "Security": "Безпека",
+  "VIP protection": "Охорона високопосадовців",
+  "Hazard": "Небезпека",
+  "Space operations": "Космічні операції",
+  "Air show or sports event": "Авіашоу або спортивна подія",
+  "Public gathering (drones only)": "Масовий захід (лише дрони)",
+  "Special": "Особливе",
+  "Other restriction": "Інше обмеження",
+  "Temporary Flight Restrictions (US)": "Тимчасові обмеження польотів (США)",
+  "{count} more periods in the notice": {
+    "one": "ще {count} період у повідомленні",
+    "few": "ще {count} періоди у повідомленні",
+    "many": "ще {count} періодів у повідомленні",
+    "other": "ще {count} періоду у повідомленні"
+  },
+  "{count} FAA notices have no shape on the map": {
+    "one": "{count} повідомлення FAA без контуру на карті",
+    "few": "{count} повідомлення FAA без контуру на карті",
+    "many": "{count} повідомлень FAA без контуру на карті",
+    "other": "{count} повідомлення FAA без контуру на карті"
+  }
 }

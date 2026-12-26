@@ -511,6 +511,7 @@
   "src/layers/droneAirspace/cards.test.mjs",
   "src/layers/droneAirspace/ownership.test.mjs",
   "src/layers/usTfr/records.test.mjs",
+  "src/layers/usTfr/usTfr.test.mjs",
   "src/data/fireAnchors.js",
   "src/layers/firms/anchors.js",
   "src/layers/firms/cards.js",
