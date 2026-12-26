@@ -9,9 +9,10 @@
 // it starts with "run", or names the workflow in more than one word (or by its
 // title, which Japanese and Chinese write without spaces) with a place or
 // "here" ("live cameras in Austin"). The name alone opens its Setup, first
-// among the rows. A one-word name ("cameras in
-// Austin") is a layer's word too: the row is offered after the others, and
-// only with a place or "here".
+// among the rows unless it names a layer too ("live cameras", "directions"):
+// that layer's row stays first. A one-word name ("cameras in Austin") is a
+// layer's word too: the row is offered after the others, and only with a
+// place or "here".
 import { t, translateKnown } from '../i18n/index.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
 

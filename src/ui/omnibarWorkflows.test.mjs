@@ -330,10 +330,54 @@ test('a workflow\u2019s name alone offers its Setup first, in the page language 
     for (const def of CORE_WORKFLOWS) check(def, translateKnown(def.title));
   }
   setLocale('en');
-  assert.equal(workflowAsk('live cameras', CORE_WORKFLOWS).setup, true);
+  assert.equal(workflowAsk('traffic cameras', CORE_WORKFLOWS).setup, true);
   assert.equal(
     workflowAsk('live cameras in Austin', CORE_WORKFLOWS).setup,
     undefined,
   );
   assert.equal(workflowAsk('show cctv', CORE_WORKFLOWS), null);
+});
+
+test('a layer the line names keeps the first row and Enter, with Setup below it', () => {
+  const named = (workflowId, title) => ({
+    ...CORE_WORKFLOWS[0],
+    workflowId,
+    title,
+    phrases: [],
+  });
+  const workflows = [
+    ...CORE_WORKFLOWS,
+    named('directions', 'Directions'),
+    named('recent_imagery', 'Recent imagery'),
+    named('dark_vessel_detection', 'Dark Vessel Detection'),
+  ];
+  const omnibar = createOmnibar({
+    layers: [
+      { id: 'cctv', name: 'CCTV', enabled: false },
+      { id: 'directions', name: 'Directions', enabled: false },
+      { id: 'recent-imagery', name: 'Recent Imagery', enabled: false },
+      { id: 'ais-live-vessels', name: 'Live Vessels', enabled: false },
+    ],
+  });
+  for (const [line, layer, workflowId] of [
+    ['live cameras', 'cctv', 'live_cameras'],
+    ['show me live cameras', 'cctv', 'live_cameras'],
+    ['recent imagery', 'recent-imagery', 'recent_imagery'],
+    ['directions', 'directions', 'directions'],
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(line, { workflows });
+    assert.deepEqual([rows[0].kind, rows[0].id], ['layer', layer], line);
+    assert.equal(defaultIndex, 0, line);
+    assert.deepEqual(
+      [rows[1].workflowId, rows[1].setup],
+      [workflowId, true],
+      line,
+    );
+  }
+  // No layer answers to these: Setup leads and Enter opens it.
+  for (const line of ['dark vessel detection', 'traffic cameras']) {
+    const { rows, defaultIndex } = omnibar.rows(line, { workflows });
+    assert.equal(rows[0].setup, true, line);
+    assert.equal(defaultIndex, 0, line);
+  }
 });

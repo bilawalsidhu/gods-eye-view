@@ -11191,6 +11191,7 @@
       "./time/timeline-fixes",
       "./ui/age-tick",
       "./ui/data-age",
+      "./ui/omnibar-workflows",
       "./ui/unit-labels",
       "./world-focus",
       "./data/view-bands",
@@ -11235,6 +11236,11 @@
       "./app/layers/cctv"
     ],
     "modules": [
+      "src/search/gridReference.js",
+      "src/search/plusCode.js",
+      "src/search/coordinateParser.js",
+      "src/workflows/registry.js",
+      "src/workflows/placeScope.js",
       "src/data/cctvFrameTime.js",
       "src/data/flightLevelRule.js",
       "src/app/layers/fleetModels.js",
@@ -11569,6 +11575,7 @@
       "src/time/worldClock.js",
       "src/ui/ageTick.js",
       "src/ui/dataAge.js",
+      "src/ui/omnibarWorkflows.js",
       "src/ui/unitLabels.js",
       "src/worldFocus.js",
       "src/data/trafficFlowStyle.js",
