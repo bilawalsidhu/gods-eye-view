@@ -95,3 +95,23 @@ export function localeChunksPlugin() {
     },
   };
 }
+
+const JSON_ATTRIBUTES = /,\s*\{\s*with:\s*\{\s*type:\s*['"]json['"]\s*\}\s*\}/g;
+
+/**
+ * The dev server serves a catalog as a JavaScript module
+ * (`<locale>.json?import`), and the browser refuses a JavaScript module
+ * imported `with { type: 'json' }`, so no language but English loaded. The
+ * dev server drops that attribute from the translator's catalog imports; the
+ * build and Node keep it.
+ */
+export function localeCatalogsDevPlugin() {
+  return {
+    name: 'locale-catalogs-dev',
+    apply: 'serve',
+    transform(code, id) {
+      if (!I18N_ID.test(id)) return null;
+      return { code: code.replace(JSON_ATTRIBUTES, ''), map: null };
+    },
+  };
+}

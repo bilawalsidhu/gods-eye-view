@@ -8092,7 +8092,10 @@ Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, *
   a catalog is in a chunk the page loads at startup, or shares a chunk
   (`build/localeChunks.js`). `npm test` loads every catalog first
   (`src/testSupport/loadCatalogs.mjs`), so a test's `setLocale` applies at
-  once.
+  once. The dev server serves a catalog as a JavaScript module, so it drops
+  the `with { type: 'json' }` attribute from the catalog imports
+  (`localeCatalogsDevPlugin`); without that, no language but English loaded
+  there.
 - **Locale choice.** `?lang=` → stored choice (`gev:locale:v1`) →
   `navigator.languages` → English. Any `pt` tag (`pt-BR`, `pt-PT`) selects `pt`. Chinese tags default to `zh-CN`; Traditional Chinese tags
   select `zh-Hant`. Explicit `Hans` selects `zh-CN` regardless of region. `?lang=` is not stored, and share links drop
