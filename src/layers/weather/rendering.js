@@ -35,10 +35,9 @@ const MAX_PREFETCH_TILES = 8;
 // How often a staged frame waiting out its quiet interval rechecks readiness.
 export const READY_WAKE_MS = 150;
 // While the view keeps moving, tiles keep being asked for and the quiet
-// interval may never come: a frame waits this long after its first tile.
+// interval may never come: once its first tile is in, a frame waits through
+// this much unbroken movement.
 export const MOVING_READY_MS = 3_000;
-// The view counts as moving this long after it last moved.
-const STILL_AFTER_MS = 500;
 
 /**
  * A degrees rectangle's overlap with another, or null; either may cross the
@@ -62,6 +61,18 @@ function rectangleOverlap(a, b) {
   const north = Math.min(a.north, b.north);
   if (south >= north) return null;
   return { west, south, east, north };
+}
+
+/** Whether two degrees rectangles meet; either may cross the antimeridian. */
+function touches(a, b) {
+  const east = (from, to) => (((to - from) % 360) + 360) % 360;
+  const width = (r) =>
+    r.east - r.west >= 360 ? 360 : east(r.west, r.east) || 360;
+  return (
+    a.south <= b.north &&
+    b.south <= a.north &&
+    (east(a.west, b.west) <= width(a) || east(b.west, a.west) <= width(b))
+  );
 }
 
 /** HTTP statuses a weather tile is fetched again for, rather than failing. */
@@ -250,8 +261,8 @@ function createGlobeRendering({
 
   /**
    * Look at the view of a staging frame, at most every READY_WAKE_MS: whether
-   * it misses the product's bounds, so no tile will be asked for, and when it
-   * last moved.
+   * it misses the product's bounds, so no tile will be asked for, and since
+   * when it has kept moving (null while it stands).
    */
   function lookAtView(frame) {
     const at = now();
@@ -260,26 +271,24 @@ function createGlobeRendering({
     const camera = cameraOf(viewer);
     if (!frame.loaded) {
       const view = camera?.viewRectangle?.();
-      frame.outside = Boolean(
-        view && !rectangleOverlap(frame.snapshot.bounds, view),
-      );
+      frame.outside = Boolean(view && !touches(frame.snapshot.bounds, view));
       return;
     }
     const pose = camera?.pose?.();
     if (!pose) return;
-    const { position, direction } = pose;
-    const last = frame.eye;
-    if (
-      last &&
-      ['x', 'y', 'z'].some(
-        (axis) =>
-          position[axis] !== last.position[axis] ||
-          direction[axis] !== last.direction[axis],
-      )
-    )
-      frame.movedAt = at;
-    // Copied: a renderer may write its next pose into the same objects.
-    frame.eye = { position: { ...position }, direction: { ...direction } };
+    const { position: p, direction: d } = pose;
+    const { eye } = frame;
+    const moved =
+      eye !== null &&
+      (p.x !== eye.x ||
+        p.y !== eye.y ||
+        p.z !== eye.z ||
+        d.x !== eye.dx ||
+        d.y !== eye.dy ||
+        d.z !== eye.dz);
+    frame.eye = { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z };
+    if (moved) frame.movingSince ??= at;
+    else frame.movingSince = null;
   }
 
   function remove(frame) {
@@ -417,13 +426,12 @@ function createGlobeRendering({
         deferred: new Set(),
         pending: 0,
         loaded: 0,
-        firstLoadedAt: null,
         lastActivity: now(),
         // What `lookAtView` last found.
         lookedAt: -Infinity,
         outside: false,
         eye: null,
-        movedAt: -Infinity,
+        movingSince: null,
         startedAt: now(),
         closed: false,
         failed: false,
@@ -517,7 +525,6 @@ function createGlobeRendering({
           return Promise.resolve(result)
             .then((image) => {
               frame.loaded++;
-              frame.firstLoadedAt ??= now();
               return image;
             })
             .finally(() => {
@@ -599,6 +606,7 @@ function createGlobeRendering({
           // Tiles abandoned by a previous viewport are no longer admission work.
           frame.deferred.clear();
           frame.lastActivity = now();
+          frame.movingSince = null;
           settled = 0;
           requestRender();
         });
@@ -619,9 +627,8 @@ function createGlobeRendering({
           // A view that never stops moving always has tiles on their way; the
           // rest arrive in the shown frame.
           const movingReady =
-            frame.firstLoadedAt !== null &&
-            now() - frame.firstLoadedAt >= MOVING_READY_MS &&
-            now() - frame.movedAt < STILL_AFTER_MS;
+            frame.movingSince !== null &&
+            now() - frame.movingSince >= MOVING_READY_MS;
           if (
             movingReady ||
             (((frame.kind === 'globe' && globe.isSettled('imagery')) ||
@@ -629,6 +636,15 @@ function createGlobeRendering({
               nothingToLoad) &&
               frame.pending === 0)
           ) {
+            // The view may have come over the product since it was last read.
+            if (nothingToLoad && settled) {
+              frame.lookedAt = -Infinity;
+              lookAtView(frame);
+              if (!frame.outside) {
+                settled = 0;
+                return requestRender();
+              }
+            }
             if (++settled >= 2) finish(true);
             else requestRender();
           } else settled = 0;
