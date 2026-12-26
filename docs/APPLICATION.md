@@ -406,6 +406,15 @@ a manifest names its own, and NOAA nowCOAST when the source names none. The
 name is read once, when the layer is built, and held to the same rule as a
 manifest's `display.source`. The map credit still comes from each manifest's
 `display.credit`, so a source that is not nowCOAST sets that too.
+A `transit` source may say that its server's catalog (`getFeeds`) is the whole
+list of feeds that server serves: `createTransitSource({ catalogComplete: true })`
+from `layers/transit/source`, or `catalogComplete: true` on the host's own
+source. The layer then marks and requests only the feeds the catalog lists, and
+none before it answers or while it fails. Without it (the default) the catalog
+only adds to the feeds this build registers. Smart Layers does not read the
+catalog: it decides from the registered feeds where to turn Transit on, so a
+host whose server serves fewer passes its own areas in `smartLayers.coverage`
+(`{ transit: GeoRect[] }`, below).
 
 `createApplicationScene({ requestServices })` supplies local conditions to the
 Cockpit and to the Context Inspector when no card is selected. Its

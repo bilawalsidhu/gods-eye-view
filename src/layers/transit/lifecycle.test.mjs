@@ -4,6 +4,7 @@ import * as Cesium from 'cesium';
 import { createTransitLayer } from './index.js';
 import { createTrack, insertFix } from '../../data/contactPlayback.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { createTransitSource } from './source.js';
 import {
   TRANSIT_POLL_MS,
   TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
@@ -5091,4 +5092,87 @@ test('a marker belongs to the layer and its click flies straight down over its f
   });
   assert.equal(options.orientation.pitch, -Math.PI / 2);
   assert.equal(app.state()._selectedKey, null, 'nothing is selected');
+});
+
+/** A source whose catalog is the complete feed list; it reads the harness's routes. */
+const completeSource = () =>
+  createTransitSource({
+    fetchImpl: (...args) => fetch(...args),
+    catalogComplete: true,
+  });
+
+test('with a complete catalog only its feeds are marked, and none before it answers', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, { altitude: 10_000_000, source: completeSource() });
+  const marked = () => [...coverageSet(app).items.keys()].sort();
+  app.layer.enable(app.viewer);
+  assert.deepEqual(marked(), [], 'nothing is marked on a guess');
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(app.state()._catalogFailures, 1);
+  assert.deepEqual(marked(), [], 'nor when the catalog fails');
+  const [mbta] = publicTransitCatalog().filter((feed) => feed.id === 'mbta');
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: [mbta, SERVER_FEED] },
+  }));
+  app.advance(CATALOG_RETRY_FIRST_MS);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.deepEqual(
+    marked(),
+    ['mbta', SERVER_FEED.id]
+      .map((id) => coverageMarkerId('transit', id))
+      .sort(),
+  );
+});
+
+test('with a complete catalog a registered feed it leaves out is never requested', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const app = harness(t, { source: completeSource() });
+  app.serve('feeds', () => ({ status: 200, body: { feeds: [SERVER_FEED] } }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  await app.layer.update();
+  app.advance(TRANSIT_POLL_MS);
+  await app.layer.update();
+  assert.deepEqual(
+    app.requested.filter((url) => url !== '/api/transit/feeds'),
+    [],
+    'Boston is registered but this server does not list it',
+  );
+  assert.equal(
+    app.layer.getStats().statusMessage,
+    'No feed here yet · 1 regions available',
+    'the prompt counts the catalog, not the registry',
+  );
+});
+
+test('with a complete catalog a registered feed it lists is polled as registered', async (t) => {
+  const app = harness(t, { source: completeSource() });
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: publicTransitCatalog().filter(({ id }) => id === 'mbta') },
+  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+  app.layer.enable(app.viewer);
+  assert.equal(app.state()._activeFeeds.size, 0, 'none before the answer');
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  await app.layer.update();
+  assert.deepEqual(
+    [...app.state()._activeFeeds.values()],
+    [getTransitFeed('mbta')],
+  );
+  assert.deepEqual(
+    app.vehicles().map((entry) => entry.key),
+    ['mbta:bus-1'],
+  );
+});
+
+test('a complete catalog needs a source that can read one', (t) => {
+  const { getFeeds: _, ...source } = completeSource();
+  assert.throws(
+    () => harness(t, { source }),
+    /complete feed catalog needs a getFeeds operation/,
+  );
 });

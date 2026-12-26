@@ -6168,7 +6168,7 @@ flies straight down into the city from 20 km, an explicit camera action like
 the other camera controls (`attachShellServices({ runNavigation })`).
 Rail and Transit mark their feeds the same way above their gate: a dot per
 feed the layer can load (the server's feed catalog once it has answered, else
-the bundled feeds), blue for Rail and amber for Transit, white-ringed, 5 km up
+the bundled feeds, or none for a Transit source with `catalogComplete`), blue for Rail and amber for Transit, white-ringed, 5 km up
 (`src/data/coverageMarkers.js`). Transit now reads its catalog as soon as the
 layer is on, so the catalog's feeds are marked from orbit too. Clicking a dot
 flies straight down over the feed's centre to twice its load radius up (40 km
@@ -8928,7 +8928,12 @@ catalog's `defaultMode`. A catalog adds at most 500 feeds
 (`CATALOG_MAX_ADDED_FEEDS`), in its own order. A catalog entry never changes a registered feed, and
 the bundled proxy's catalog lists exactly the registered feeds. Until the
 catalog answers, or while it fails (asked again after 30 s, doubling to 10
-minutes, never sooner for a camera move), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
+minutes, never sooner for a camera move), the registered feeds are polled. A
+host whose server serves fewer feeds than this build registers sets
+`catalogComplete` on its transit source (`src/layers/transit/source.js`): the
+catalog is then the whole list, a registered feed it leaves out is neither
+marked nor polled, and nothing is until it answers. Off by default, and the
+standalone app leaves it off. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
 Helsinki, the Netherlands, Norway, South East Queensland, Cairns, Rio de Janeiro
 (municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria,
 Philadelphia, Seattle, Cincinnati, Charlotte, Toyama (the Manyōsen and the

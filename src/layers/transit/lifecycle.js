@@ -1,6 +1,5 @@
 import { destroyTrack } from '../../data/contactPlayback.js';
 import { TRANSIT_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
-import { TRANSIT_ENABLED_FEEDS } from '../../data/transitFeeds.js';
 import { realClock } from '../../data/layerClock.js';
 
 /**
@@ -109,7 +108,7 @@ export function createLifecycle({ state, services, parts }) {
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
       bindStyleEvents();
       console.log(
-        `[Data:Transit] Initialized with ${TRANSIT_ENABLED_FEEDS.length} GTFS-RT feeds`,
+        `[Data:Transit] Initialized with ${parts.viewport.pollableFeeds().length} GTFS-RT feeds`,
       );
     },
 
