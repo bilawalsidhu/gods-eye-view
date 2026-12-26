@@ -186,18 +186,73 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
-/* In the Layers sheet Tools and Authoring keep their own height and the sheet scrolls: shrunk
-   to fit it, an open panel's list ran on under the panel below it. Data Layers, whose list
-   scrolls inside it, still gives way to them, down to a few rows. */
-body.mobile-shell[data-mobile-sheet='layers']
-  #left-panel-stack
-  > :is(#utilities-panel, #scene-panel) {
-  flex-shrink: 0;
+/* Layers, Tools and Authoring are sections of one phone scroll surface.
+   Desktop allocates height to each inner panel; on a phone that would leave
+   nested scroll areas and let the panels' content extend under one another. */
+body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 10px;
 }
+
 body.mobile-shell[data-mobile-sheet='layers']
   #left-panel-stack
-  > #data-panel:not(.collapsed) {
-  min-height: 240px;
+  > :is(#data-panel, #utilities-panel, #scene-panel) {
+  flex: 0 0 auto;
+  height: auto;
+  max-height: none;
+  min-width: 0;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > :is(#data-panel, #utilities-panel, #scene-panel)
+  > :is(.data-panel-inner, .utilities-panel-inner, .scene-panel-inner),
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  .data-toggle-list {
+  flex: 0 0 auto;
+  height: auto;
+  max-height: none;
+  min-width: 0;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > [data-panel-id]
+  .panel-header {
+  position: relative;
+  top: auto;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  :is(.panel-collapse-btn, .data-library-browse, .data-toggle-btn) {
+  min-height: 44px;
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  .panel-collapse-btn {
+  min-width: 44px;
+}
+
+body.mobile-shell.mobile-keyboard-open[data-mobile-sheet='layers']
+  #left-panel-stack {
+  bottom: max(var(--mobile-tab-space), var(--mobile-keyboard-inset, 0px));
+  max-height: min(
+    var(--mobile-sheet-max-height),
+    max(
+      0px,
+      calc(
+        100dvh - max(var(--mobile-tab-space), var(--mobile-keyboard-inset, 0px)) -
+          var(--mobile-top-inset)
+      )
+    )
+  );
 }
 
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────

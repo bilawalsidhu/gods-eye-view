@@ -48,19 +48,25 @@ async function closeSearch(event) {
 const filterEl = ref(null);
 const menuEl = ref(null);
 const options = () => [...(menuEl.value?.querySelectorAll('button') || [])];
-async function toggleFilter() {
+async function toggleFilter(event) {
   store.filtering = !filtering.value;
   if (!filtering.value) return;
   await nextTick();
   const menu = menuEl.value;
   if (!menu) return;
+  const activeOption = menu.querySelector('[aria-pressed="true"]') || options()[0];
+  if (menu.ownerDocument.body.classList.contains('mobile-shell')) {
+    // A tap keeps the trigger in view. Keyboard activation follows desktop.
+    if (event.detail === 0) activeOption?.focus();
+    return;
+  }
   // Keep the menu inside the panel, which clips what leaves it.
   const panel = menu.closest('.ui-panel, [data-panel-id]');
   const room = panel
     ? panel.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 8
     : 0;
   menu.style.maxHeight = room > 80 ? `${Math.floor(room)}px` : '';
-  (menu.querySelector('[aria-pressed="true"]') || options()[0])?.focus();
+  activeOption?.focus();
 }
 function closeFilter({ refocus = false } = {}) {
   store.filtering = false;
@@ -89,8 +95,13 @@ function onOutside(e) {
   if (filtering.value && filterEl.value && !filterEl.value.contains(e.target))
     closeFilter();
 }
+function pickFilter(patch) {
+  store.select(patch);
+  if (filterEl.value?.ownerDocument.body.classList.contains('mobile-shell'))
+    closeFilter({ refocus: true });
+}
 function pickCategory(key) {
-  store.select({ category: selection.value.category === key ? '' : key });
+  pickFilter({ category: selection.value.category === key ? '' : key });
 }
 async function showAllLayers(event) {
   const doc = event.currentTarget.ownerDocument;
@@ -128,7 +139,7 @@ if (props.part === 'buttons') {
       <span v-if="filtering" id="layer-finder-menu" ref="menuEl" class="layer-finder__menu" role="group" :aria-label="t('Filter layers')" @keydown="onMenuKey">
         <span role="group" :aria-label="t('Status')">
           <span class="layer-finder__menu-head" aria-hidden="true">{{ t('Status') }}</span>
-          <UiButton v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="store.select({ show: s.id })">
+          <UiButton v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="pickFilter({ show: s.id })">
             <UiIcon :name="selection.show === s.id ? 'radio_button_checked' : 'radio_button_unchecked'" :size="null" />{{ t(s.label) }}
           </UiButton>
         </span>
