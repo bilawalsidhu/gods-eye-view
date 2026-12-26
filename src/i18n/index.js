@@ -32,6 +32,7 @@ const CATALOG_LOADERS = Object.freeze({
   pt: () => import('./locales/pt.json', { with: { type: 'json' } }),
   ru: () => import('./locales/ru.json', { with: { type: 'json' } }),
   sv: () => import('./locales/sv.json', { with: { type: 'json' } }),
+  tr: () => import('./locales/tr.json', { with: { type: 'json' } }),
   uk: () => import('./locales/uk.json', { with: { type: 'json' } }),
   'zh-CN': () => import('./locales/zh-CN.json', { with: { type: 'json' } }),
   'zh-Hant': () => import('./locales/zh-Hant.json', { with: { type: 'json' } }),

@@ -275,7 +275,7 @@ test('every catalogue names each band of a scale differently', async () => {
     ],
   };
   const files = readdirSync(dir).filter((name) => name.endsWith('.json'));
-  assert.equal(files.length, 13);
+  assert.equal(files.length, 14);
   const clashes = [];
   for (const file of files) {
     const catalogue = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
