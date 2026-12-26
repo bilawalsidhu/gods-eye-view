@@ -14,18 +14,22 @@
   border-radius: var(--btn-radius);
 }
 
-.gev-panel-rail--left .ui-rail--expanded::after {
+/* The name panel is drawn on the rail's borderless host, behind the rail, so
+   both boxes are measured from the same edges. Placed inside the rail it had
+   to step back over the rail's border, which browsers round to whole screen
+   pixels and the step they do not: at 110% zoom it sat a pixel high. It has no
+   blur of its own: inside the rail's blur it never showed one. */
+.gev-panel-rail--left:has(> .ui-rail--expanded)::before {
   content: '';
   position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: calc(100% + 6px);
-  width: 170px;
+  top: 0;
+  bottom: 0;
+  left: calc(100% + 5px);
+  box-sizing: border-box;
+  width: 172px;
   border: 1px solid var(--glass-border);
   border-radius: calc(var(--btn-radius) + 4px);
   background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   pointer-events: none;
 }
 
@@ -69,18 +73,17 @@
   border-radius: var(--btn-radius);
 }
 
-.gev-panel-rail--right .ui-rail--expanded::after {
+.gev-panel-rail--right:has(> .ui-rail--expanded)::before {
   content: '';
   position: absolute;
-  top: -1px;
-  bottom: -1px;
-  right: calc(100% + 6px);
-  width: 170px;
+  top: 0;
+  bottom: 0;
+  right: calc(100% + 5px);
+  box-sizing: border-box;
+  width: 172px;
   border: 1px solid var(--glass-border);
   border-radius: calc(var(--btn-radius) + 4px);
   background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   pointer-events: none;
 }
 
@@ -176,7 +179,9 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
-:is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail--expanded::after {
+:is(.gev-panel-rail--left, .gev-panel-rail--right):has(
+    > .ui-rail--expanded
+  )::before {
   background: rgba(16, 20, 28, 0.82) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);

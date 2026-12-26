@@ -1134,6 +1134,7 @@
   "src/ui/groundPickTool.test.mjs",
   "src/ui/recentImagery.test.mjs",
   "src/layers/recentImagery/testDoubles.mjs",
+  "scripts/qa-rail-name-card.mjs",
   "scripts/qa-recent-imagery.mjs",
   "src/ui/streetLevelControls.js",
   "src/ui/streetLevelPresentation.js",
