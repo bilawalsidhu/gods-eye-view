@@ -3120,6 +3120,7 @@
   "Outline {place}": "{place}の輪郭を描画",
   "Outline area": "エリアの輪郭を描画",
   "Outline traced": "輪郭を描画しました",
+  "Approximate area": "おおよその範囲",
   "Outline unavailable": "輪郭を取得できません",
   "Output": "出力",
   "Outside": "外側",
