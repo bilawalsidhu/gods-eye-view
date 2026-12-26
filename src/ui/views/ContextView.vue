@@ -66,6 +66,7 @@ import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiSearchField from '../kit/UiSearchField.vue';
 import { closeContextSearch, contextNeedle, contextSearchOpen, contextSearchText } from '../contextSearch.js';
+import { setLayoutClass, setLayoutStyle } from '../rail/layoutWrites.js';
 import { clearContextDockTop, placeContextDockTop } from '../contextDockTop.js';
 
 // While the Bhote Koshi event is on, its panel is the rail's only content.
@@ -1096,18 +1097,23 @@ function setCornerReserve(stack, pixels = 0) {
     stack.dataset.cornerReserve = String(pixels);
   }
 }
-function clearColumn(corner, stack) {
-  corner.classList.remove('context-corner--column', 'context-corner--mini-first', 'context-corner--settling');
-  for (const prop of ['inset-inline-end', 'width', 'top', 'bottom']) corner.style.removeProperty(prop);
+function clearColumn(corner, stack, dock, mini) {
+  setLayoutClass(corner, 'context-corner--column', false);
+  setLayoutClass(corner, 'context-corner--settling', false);
+  for (const prop of ['inset-inline-end', 'width', 'top', 'bottom']) setLayoutStyle(corner.style, prop);
   setCornerReserve(stack);
+  if (dock && mini) return besideDock(corner, dock, mini);
+  setLayoutClass(corner, 'context-corner--mini-first', false);
+  setLayoutStyle(corner.style, 'margin-bottom');
 }
 function placeInColumn(corner, stack, across) {
   const gap = parseFloat(globalThis.getComputedStyle?.(stack)?.rowGap) || 8;
   const rtl = globalThis.getComputedStyle?.(corner)?.direction === 'rtl';
   const end = rtl ? across.left : globalThis.innerWidth - across.right;
-  corner.classList.add('context-corner--column');
-  corner.style.setProperty('inset-inline-end', `${Math.round(end)}px`);
-  corner.style.setProperty('width', `${Math.round(across.width)}px`);
+  setLayoutClass(corner, 'context-corner--column', true);
+  setLayoutStyle(corner.style, 'margin-bottom');
+  setLayoutStyle(corner.style, 'inset-inline-end', `${Math.round(end)}px`);
+  setLayoutStyle(corner.style, 'width', `${Math.round(across.width)}px`);
   return gap;
 }
 // With Context closed and no docked view, the radio mini player stands in
@@ -1120,8 +1126,8 @@ function aboveHudReadout(corner, stack) {
   const across = stack.getBoundingClientRect();
   if (!hud?.height || !across.width) return false;
   const gap = placeInColumn(corner, stack, across);
-  corner.style.setProperty('top', 'auto');
-  corner.style.setProperty('bottom', `${Math.round(globalThis.innerHeight - hud.top + gap)}px`);
+  setLayoutStyle(corner.style, 'top', 'auto');
+  setLayoutStyle(corner.style, 'bottom', `${Math.round(globalThis.innerHeight - hud.top + gap)}px`);
   setCornerReserve(stack);
   return true;
 }
@@ -1136,10 +1142,12 @@ function besideDock(corner, dock, mini) {
   const dockTop = dockBottom - dock.offsetHeight;
   const hud = globalThis.document.querySelector('#intel-hud .hud-bottom-right')?.getBoundingClientRect();
   const limit = hud?.height ? hud.top - gap : globalThis.innerHeight;
-  if (dockBottom + gap + mini.offsetHeight <= limit) {
-    corner.style.setProperty('top', `${Math.round(dockTop)}px`);
-    corner.style.setProperty('bottom', 'auto');
-  } else corner.classList.add('context-corner--mini-first');
+  const below = dockBottom + gap + mini.offsetHeight <= limit;
+  setLayoutClass(corner, 'context-corner--mini-first', !below);
+  // Keep the stylesheet's bottom measurable next time. Move the pair
+  // down by the extra height, leaving the dock at the same rounded top.
+  const margin = below ? dockBottom - corner.getBoundingClientRect().height - Math.round(dockTop) : 0;
+  setLayoutStyle(corner.style, 'margin-bottom', margin ? `${Number(margin.toFixed(3))}px` : '');
 }
 function alignCorner() {
   const doc = globalThis.document;
@@ -1153,8 +1161,8 @@ function alignCorner() {
   if (doc.body.classList.contains('mobile-shell')) {
     clearColumn(corner, stack);
     const bar = doc.getElementById('command-dock')?.getBoundingClientRect();
-    if (bar?.height) corner.style.setProperty('--phone-dock-bottom', `${Math.round(globalThis.innerHeight - bar.top + 8)}px`);
-    else corner.style.removeProperty('--phone-dock-bottom');
+    if (bar?.height) setLayoutStyle(corner.style, '--phone-dock-bottom', `${Math.round(globalThis.innerHeight - bar.top + 8)}px`);
+    else setLayoutStyle(corner.style, '--phone-dock-bottom');
     return;
   }
   const panelBox = panel?.getBoundingClientRect();
@@ -1163,24 +1171,21 @@ function alignCorner() {
   const dock = corner.querySelector('.docked-view');
   if (stack && !open && mini) {
     if (!dock && aboveHudReadout(corner, stack)) return;
-    if (dock) {
-      clearColumn(corner, stack);
-      return besideDock(corner, dock, mini);
-    }
+    if (dock) return clearColumn(corner, stack, dock, mini);
   }
   if (!stack || !panelBox?.height) return clearColumn(corner, stack);
-  corner.classList.remove('context-corner--mini-first');
+  setLayoutClass(corner, 'context-corner--mini-first', false);
   const across = open ? panelBox : stack.getBoundingClientRect();
   const gap = placeInColumn(corner, stack, across);
   // The dock and mini player sit at the column's foot. The open panel
   // reserves their measured height in one layout pass.
   const foot = parseFloat(stack.dataset.columnBottom);
   if (open && !docked.value && Number.isFinite(foot)) {
-    corner.style.setProperty('top', 'auto');
-    corner.style.setProperty('bottom', `${Math.round(globalThis.innerHeight - foot)}px`);
+    setLayoutStyle(corner.style, 'top', 'auto');
+    setLayoutStyle(corner.style, 'bottom', `${Math.round(globalThis.innerHeight - foot)}px`);
   } else {
-    corner.style.setProperty('top', `${Math.round(panelBox.bottom + gap)}px`);
-    corner.style.setProperty('bottom', 'auto');
+    setLayoutStyle(corner.style, 'top', `${Math.round(panelBox.bottom + gap)}px`);
+    setLayoutStyle(corner.style, 'bottom', 'auto');
   }
   const reserve = open && corner.offsetHeight ? Math.round(corner.offsetHeight + gap) : 0;
   // Until the column has given up their room, the panel still runs down
@@ -1192,10 +1197,12 @@ function alignCorner() {
   if (!over) {
     clearTimeout(settlingTimer);
     settlingTimer = 0;
-    corner.classList.remove('context-corner--settling');
+    setLayoutClass(corner, 'context-corner--settling', false);
   } else if (!settlingTimer) {
-    corner.classList.add('context-corner--settling');
-    settlingTimer = setTimeout(() => contextCorner.value?.classList.remove('context-corner--settling'), SETTLING_MAX_MS);
+    setLayoutClass(corner, 'context-corner--settling', true);
+    settlingTimer = setTimeout(() => {
+      if (contextCorner.value) setLayoutClass(contextCorner.value, 'context-corner--settling', false);
+    }, SETTLING_MAX_MS);
   }
   setCornerReserve(stack, reserve);
 }

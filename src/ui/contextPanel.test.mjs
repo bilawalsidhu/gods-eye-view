@@ -4571,10 +4571,42 @@ test('under an open Context the corner stands at the column’s foot, whatever t
   await measure();
   assert.ok(corner.querySelector('.docked-view'));
   assert.ok(corner.classList.contains('context-corner--mini-first'));
+  const quietMeasure = async () => {
+    const writes = [];
+    const watched = new MutationObserver((records) => writes.push(...records));
+    watched.observe(corner, {
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
+    await measure();
+    writes.push(...watched.takeRecords());
+    watched.disconnect();
+    assert.deepEqual(
+      writes.map((record) => record.attributeName),
+      [],
+    );
+  };
+  await quietMeasure();
+
+  // With room below the dock the pair moves down, keeping the dock in
+  // its original place. A second measure must still see the same bottom.
+  const sheet = document.createElement('style');
+  sheet.textContent = '.context-corner { bottom: 64px; }';
+  document.head.append(sheet);
+  t.after(() => sheet.remove());
+  Object.defineProperty(corner.querySelector('.docked-view'), 'offsetHeight', {
+    value: 20,
+  });
+  await measure();
+  assert.ok(!corner.classList.contains('context-corner--mini-first'));
+  assert.equal(corner.style.marginBottom, `${20 - HEIGHT}px`);
+  await quietMeasure();
   open();
   await nextTick();
   await measure();
   assert.equal(corner.classList.contains('context-corner--mini-first'), false);
+  await quietMeasure();
+  assert.equal(corner.style.marginBottom, '');
   const standing = corner.style.bottom;
   assert.equal(
     standing,

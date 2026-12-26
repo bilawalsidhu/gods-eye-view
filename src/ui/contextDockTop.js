@@ -1,3 +1,5 @@
+import { setLayoutClass, setLayoutStyle } from './rail/layoutWrites.js';
+
 /**
  * Expanded Context fits between the top row and the Tactical HUD corners.
  * Measure only the chrome that crosses the column's horizontal span.
@@ -14,20 +16,12 @@ const CONTEXT_DOCK_MIN_HEIGHT = 28 + 2 * (4 + 1);
 export function clearContextDockTop(doc = globalThis.document) {
   const body = doc?.body;
   if (!body) return;
-  doc
-    .getElementById('top-center-actions')
-    ?.style.removeProperty('--top-actions-shift');
-  doc
-    .getElementById('right-context-rail')
-    ?.classList.remove('context-dock-compact');
-  body.style.removeProperty('--context-dock-top');
-  body.style.removeProperty('--context-dock-readout');
-}
-
-function setVar(style, name, value) {
-  if (!value) style.removeProperty(name);
-  else if (style.getPropertyValue(name) !== value)
-    style.setProperty(name, value);
+  const actions = doc.getElementById('top-center-actions');
+  if (actions) setLayoutStyle(actions.style, '--top-actions-shift');
+  const rail = doc.getElementById('right-context-rail');
+  if (rail) setLayoutClass(rail, 'context-dock-compact', false);
+  setLayoutStyle(body.style, '--context-dock-top');
+  setLayoutStyle(body.style, '--context-dock-readout');
 }
 
 /**
@@ -38,9 +32,6 @@ function setVar(style, name, value) {
 export function placeContextDockTop(doc = globalThis.document) {
   const body = doc?.body;
   if (!body) return;
-  // Measure the usual position, even after a previous compact layout.
-  const actions = doc.getElementById('top-center-actions');
-  actions?.style.removeProperty('--top-actions-shift');
   const rail = doc.getElementById('right-context-rail');
   const column =
     body.classList.contains('context-docked') && rail?.getBoundingClientRect();
@@ -48,7 +39,7 @@ export function placeContextDockTop(doc = globalThis.document) {
     clearContextDockTop(doc);
     return;
   }
-  const crossing = (element) => {
+  const crossing = (element, shift = 0) => {
     if (!element || element.closest?.('[hidden]')) return;
     if (
       element.checkVisibility?.({
@@ -61,13 +52,18 @@ export function placeContextDockTop(doc = globalThis.document) {
     if (
       rect.width &&
       rect.height &&
-      rect.right > column.left &&
-      rect.left < column.right
+      rect.right - shift > column.left &&
+      rect.left - shift < column.right
     )
       return rect;
   };
   const view = doc.defaultView ?? globalThis;
-  const row = crossing(actions);
+  // The shift is a horizontal translation. Measure the unshifted row
+  // without clearing and restoring its observed style on every pass.
+  const actions = doc.getElementById('top-center-actions');
+  const shift =
+    parseFloat(actions?.style.getPropertyValue('--top-actions-shift')) || 0;
+  const row = crossing(actions, shift);
   const style = crossing(doc.querySelector('#style-indicator'));
   const bottom = Math.max(row?.bottom ?? 0, style?.bottom ?? 0);
   // The column moves to the left in RTL. The readout's top already
@@ -81,7 +77,7 @@ export function placeContextDockTop(doc = globalThis.document) {
       if (rect) readout = Math.max(readout, view.innerHeight - rect.top + GAP);
     }
   }
-  setVar(
+  setLayoutStyle(
     body.style,
     '--context-dock-readout',
     readout ? `${Math.ceil(readout)}px` : '',
@@ -98,10 +94,11 @@ export function placeContextDockTop(doc = globalThis.document) {
   // The rail's minimum height can push its box below the dock's inset.
   const inset = parseFloat(railStyle?.bottom) || 0;
   const floor = view.innerHeight - inset;
+  let nextShift = '';
   if (bottom && top > base && floor - top >= minHeight) {
-    setVar(body.style, '--context-dock-top', `${top}px`);
+    setLayoutStyle(body.style, '--context-dock-top', `${top}px`);
   } else {
-    setVar(body.style, '--context-dock-top', '');
+    setLayoutStyle(body.style, '--context-dock-top', '');
     // If even one Context control cannot fit below the globe actions,
     // keep the row beside the column instead. Its last button is Reset.
     if (
@@ -109,14 +106,16 @@ export function placeContextDockTop(doc = globalThis.document) {
       row.bottom > base &&
       row.top < Math.max(floor, base + minHeight)
     ) {
-      const shift =
+      const offset =
         doc.documentElement.dir === 'rtl'
-          ? column.right + GAP - row.left
-          : column.left - GAP - row.right;
-      actions.style.setProperty('--top-actions-shift', `${shift}px`);
+          ? column.right + GAP - (row.left - shift)
+          : column.left - GAP - (row.right - shift);
+      nextShift = `${offset}px`;
     }
   }
-  rail.classList.toggle(
+  if (actions) setLayoutStyle(actions.style, '--top-actions-shift', nextShift);
+  setLayoutClass(
+    rail,
     'context-dock-compact',
     rail.getBoundingClientRect().height <= 160,
   );
