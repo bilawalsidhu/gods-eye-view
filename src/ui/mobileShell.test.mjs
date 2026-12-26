@@ -1281,3 +1281,14 @@ ${read('mobile-shell.css')}`;
   assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
   page.close();
 });
+
+test('a notice stands above an open sheet and its attribution line', () => {
+  const css = readFileSync(
+    new URL('./styles/status.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /body\.mobile-shell\[data-mobile-sheet\][^{}]*#toast \{\s*bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 36px\);/,
+  );
+});

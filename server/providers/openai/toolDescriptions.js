@@ -108,7 +108,7 @@ export const ACTION_DESCRIPTIONS = {
     parameters: {
       properties: {
         layerId: {
-          description: `Spoken names: ${voiceLayerAliasHint()}.`,
+          description: `"all" with enabled false, only when asked to turn every layer off. Spoken names: ${voiceLayerAliasHint()}.`,
           $position: 1,
         },
       },
@@ -484,7 +484,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   annotate_map: {
     description:
-      'Mark places on the 3D map as you talk about them (see WHITEBOARD): pins, highlights, footprints, arrows, routes and labels. Give place names (or explicit lat/lng); the app resolves real positions and outlines. Several places may go in one call.',
+      'Mark places on the 3D map as you talk about them (see WHITEBOARD): pins, highlights, footprints, arrows, routes and labels. Give place names (or explicit lat/lng); the app resolves real positions and outlines.',
     $position: 1,
     parameters: {
       properties: {
@@ -501,7 +501,7 @@ export const ACTION_DESCRIPTIONS = {
               },
               target: {
                 description:
-                  'Place name to resolve ("Palace of Fine Arts, San Francisco"), or "pointer" for the spot under the cursor. A monument inside a larger landmark gets its own name + city ("Tejano Monument, Austin"), never "X at the Texas State Capitol" (that stacks them on one centroid).',
+                  'Place name to resolve ("Palace of Fine Arts, San Francisco"), "pointer" for the spot under the cursor, or "referent:n" for item n of the last list. A monument inside a larger landmark gets its own name + city ("Tejano Monument, Austin"), never "X at the Texas State Capitol".',
                 $position: 2,
               },
               points: {
@@ -538,7 +538,7 @@ export const ACTION_DESCRIPTIONS = {
               },
               color: {
                 description:
-                  'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.',
+                  'Leave out for the highlight green; only when the user asks for a color or marks need telling apart.',
                 $position: 2,
               },
               footprint: {
@@ -632,7 +632,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). reach: "within a 1 hour flight of <place>", drawn as an estimated circle; no query: from the selected aircraft. needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {
@@ -648,12 +648,26 @@ export const ACTION_DESCRIPTIONS = {
           description: 'Country or state the user added.',
           $position: 1,
         },
+        reach: {
+          description: 'Flights only, not walks or drives.',
+          $position: 1,
+          properties: {
+            by: {
+              description: 'Only an aircraft the user named; never guess.',
+              $position: 1,
+            },
+            roundTrip: {
+              description: 'There and back in that time.',
+              $position: 1,
+            },
+          },
+        },
       },
     },
   },
   find_imagery: {
     description:
-      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
+      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail. kind, show: imagery kind, display preset; alone they switch the open box.',
     $position: 1,
     parameters: {
       properties: {
@@ -666,8 +680,17 @@ export const ACTION_DESCRIPTIONS = {
   },
   osm_query: {
     description:
-      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows them in OSM Places with numbered referents; they become the last answer. countScope bounding-box means an approximate count. OSM_TIMEOUT: retry once.',
+      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows numbered pins (referents), the last answer. "Which one…?": answer, then annotate_map type area, target "referent:n", label "name · fact". countScope bounding-box: approximate count. OSM_TIMEOUT: retry once. Combine freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Say how many have a fact known; unknown is not "no". Tallest: sortBy heightM, limit 1; oldest: startYear, sortDir asc.',
     $position: 1,
+    parameters: {
+      properties: {
+        conditions: {
+          description:
+            'sector (who runs it): public|private|other; access: public|customers|private; wheelchair: yes|limited|no; operator includes brand; a text value may be a list of alternatives.',
+          $position: 1,
+        },
+      },
+    },
   },
   analyst_query: {
     description:
@@ -785,6 +808,10 @@ export const ACTION_DESCRIPTIONS = {
         },
         satellite: {
           description: 'Satellite or NORAD ID said.',
+          $position: 1,
+        },
+        params: {
+          description: 'Other inputs by name.',
           $position: 1,
         },
       },

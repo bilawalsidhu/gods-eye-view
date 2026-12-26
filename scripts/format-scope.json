@@ -1134,6 +1134,7 @@
   "src/ui/groundPickTool.test.mjs",
   "src/ui/recentImagery.test.mjs",
   "src/layers/recentImagery/testDoubles.mjs",
+  "scripts/qa-rail-name-card.mjs",
   "scripts/qa-recent-imagery.mjs",
   "src/ui/streetLevelControls.js",
   "src/ui/streetLevelPresentation.js",
@@ -1525,6 +1526,9 @@
   "src/voice/areaActions.test.mjs",
   "src/voice/imageryActions.test.mjs",
   "src/voice/osmActions.test.mjs",
+  "src/voice/osmQuestion.test.mjs",
+  "src/data/osmFacts.test.mjs",
+  "src/data/osmRelation.test.mjs",
   "src/voice/realtimeProtocol.test.mjs",
   "src/layers/awareness/rangeRing.test.mjs",
   "src/voice/voiceMiniPreview.js",
@@ -1825,6 +1829,7 @@
   "src/sources/retryAfter.js",
   "src/sources/httpUrl.js",
   "src/data/bytesKey.js",
+  "src/data/cctvFrameTime.js",
   "src/data/fnv1a.js",
   "src/ui/styles/hud-styles.css",
   "src/layers/launches/selectionFollow.test.mjs",
@@ -1981,5 +1986,8 @@
   "src/data/detectionRowsReleased.test.mjs",
   "src/ui/contextDockTop.test.mjs",
   "src/ui/touchTargets.test.mjs",
-  "src/viewportZoom.test.mjs"
+  "src/viewportZoom.test.mjs",
+  "src/data/reachArea.js",
+  "src/data/reachArea.test.mjs",
+  "src/ui/reachText.js"
 ]

@@ -37,6 +37,7 @@ import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
@@ -168,6 +169,7 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
+import { HIGHLIGHT_COLOR } from '../annotations/annotationPalette.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -188,6 +190,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 import { runWorkflowAction } from './workflowActions.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
@@ -596,6 +599,9 @@ export function createGevActionRunner({
     placeSearch,
     annotationResolver,
     openCard: () => useEntityCardStore(applicationPinia()).card,
+    selectedAircraft: () => selectedAircraftNow(dataManager),
+    openAreaPage: (markId) =>
+      useAreasStore(applicationPinia()).openArea(`drawn:${markId}`),
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -828,6 +834,51 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * set_layer_visibility for "all": the app's Clear all layers command, so both
+   * cover the same layers. `ok` is true only when every layer turned off.
+   */
+  async function clearAllLayers() {
+    const answer = {
+      action: 'set_layer_visibility',
+      all: true,
+      requestedEnabled: false,
+    };
+    const result = await styleManager.clearSelectedLayers();
+    if (result.error || result.cancelled)
+      return {
+        ...answer,
+        ok: false,
+        ...(result.cancelled ? { cancelled: true } : {}),
+        error: result.error?.message || 'The layers could not be turned off',
+      };
+    for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
+    const row = (layerId) => ({ layerId, label: layerName(layerId) });
+    const failed = result.items
+      .filter((item) => !item.cleared)
+      .map((item) => ({
+        ...row(item.id),
+        error:
+          item.error?.message ||
+          (item.superseded
+            ? 'A newer request changed it'
+            : 'Could not disable the requested layer'),
+      }));
+    return {
+      ...answer,
+      ok: failed.length === 0,
+      changed: result.clearedIds.map(row),
+      failed,
+      ...(failed.length
+        ? {
+            error: failed
+              .map(({ label, error }) => `${label}: ${error}`)
+              .join('; '),
+          }
+        : {}),
+    };
+  }
 
   /**
    * What layers whose coverage wait did not end ready report: those still
@@ -1269,6 +1320,24 @@ export function createGevActionRunner({
 
     if (name === 'set_layer_visibility') {
       const layerId = normalizeLayerId(args.layerId);
+      if (layerId === 'all') {
+        if (args.enabled !== false)
+          return {
+            ok: false,
+            action: name,
+            all: true,
+            requestedEnabled: true,
+            error: '"all" only turns layers off. Name each layer to turn on.',
+          };
+        if (!current())
+          return {
+            ok: false,
+            action: name,
+            cancelled: true,
+            error: 'Layer request was superseded by a newer voice turn',
+          };
+        return clearAllLayers();
+      }
       if (!layerId) {
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
@@ -3012,6 +3081,7 @@ export function createGevActionRunner({
           dataManager,
           getArea: (areaId) => voiceAreas.store.get(areaId),
           viewBox: () => cameraViewBox(viewer),
+          viewCenter: () => voiceAreas.viewCenter(),
           enableLayer: (enabled) =>
             runGevAction(
               'set_layer_visibility',
@@ -4441,6 +4511,15 @@ export function createGevActionRunner({
   // remain owned by voiceAreas for the page lifetime.
   let conversationAbort = new AbortController();
   let disposed = false;
+  const osmPlaces = () =>
+    dataManager?.layers?.get?.(OSM_PLACES_LAYER_ID)?.module || null;
+  /** The pins of the last numbered list carry the numbers "the second one" uses. */
+  const numberOsmPlaces = () =>
+    osmPlaces()?.setNumbered?.(
+      (deixis?.referents?.list?.() || []).map(({ id, layerId }) =>
+        layerId === OSM_PLACES_LAYER_ID ? id : null,
+      ),
+    );
   async function runVoiceAction(name, rawArgs = {}, callerOptions = {}) {
     if (disposed)
       return {
@@ -4552,6 +4631,10 @@ export function createGevActionRunner({
       const deictic = resolveDeicticArgs(name, input, {
         pointer: deixis?.pointer?.activeSnapshot?.() || null,
         referents: deixis?.referents || null,
+        place: (id) =>
+          osmPlaces()
+            ?.getAnalystRecords?.()
+            .find((record) => record.id === id) || null,
         imageFrame: deixis?.imageFrame?.() || null,
         cameraKey: deixis?.cameraKey?.() || null,
       });
@@ -4593,10 +4676,12 @@ export function createGevActionRunner({
       // cancelled turn or one finishing after the session ended must not
       // repopulate a cleared registry.
       const stillCurrent = runOptions.isCurrent();
-      if (stillCurrent)
+      if (stillCurrent) {
         deixis?.referents?.recordResult?.(name, out, {
           since: referentGeneration,
         });
+        numberOsmPlaces();
+      }
       if (stillCurrent && deictic.used?.source === 'pointer')
         deixis?.onPointerUsed?.();
       return out;
@@ -4620,6 +4705,7 @@ export function createGevActionRunner({
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
+    numberOsmPlaces();
   };
   /** Voice was removed: nothing may run or write again. */
   runVoiceAction.dispose = () => {
@@ -4715,6 +4801,26 @@ function riddenAircraft(dataManager, styleManager) {
   }
 }
 
+/** The aircraft selected on the map as a flight-time area reads it, or null. */
+function selectedAircraftNow(dataManager) {
+  const target = selectedCockpitTarget(dataManager);
+  if (!target) return null;
+  const id = target.id.toLowerCase();
+  const record = (
+    dataManager.layers
+      .get(target.layerId)
+      .module.getAnalystRecords?.(ANALYST_RECORD_CAP) || []
+  ).find((row) => String(row?.icao24 || '').toLowerCase() === id);
+  return Number.isFinite(record?.lat) && Number.isFinite(record?.lon)
+    ? {
+        lat: record.lat,
+        lon: record.lon,
+        label: record.callsign || record.registration || target.id,
+        aircraftClass: record.aircraftClass,
+      }
+    : null;
+}
+
 function selectedCockpitTarget(dataManager) {
   const selected = getSelectedEntityContext({ dataManager });
   if (!selected || !['flights', 'military'].includes(selected.layerId))
@@ -4741,10 +4847,19 @@ function clampStr(value, max) {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+/**
+ * Whether a mark points at one thing, so it takes the highlight green when no
+ * colour is asked for. Arrows, routes and bare labels stay neutral, and a
+ * district is a boundary, which keeps its own colour.
+ */
+const pointsAtThing = ({ type, entityKind }) =>
+  ['area', 'highlight', 'pin'].includes(type) && entityKind !== 'district';
+
 /** Bound the free-text + array sizes inside one annotation spec before it reaches the engine. */
 function sanitizeAnnotationSpec(spec) {
   if (!spec || typeof spec !== 'object') return spec;
   const out = { ...spec };
+  if (!out.color && pointsAtThing(out)) out.color = HIGHLIGHT_COLOR;
   if (typeof out.target === 'string')
     out.target = clampStr(out.target, MAX_TARGET_LEN);
   if (typeof out.toTarget === 'string')
@@ -4792,6 +4907,9 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     };
   }
   const requests = raw.map(sanitizeAnnotationSpec);
+  // One thing pointed at is the answer: its label is a speech bubble.
+  if (requests.length === 1 && requests[0]?.color === HIGHLIGHT_COLOR)
+    requests[0].bubble = true;
   const firstTarget = requests.find((spec) => spec?.target || spec?.label);
   reportProgress('resolve', firstTarget?.target || firstTarget?.label || '');
   const result = await annotations.annotate(requests, {

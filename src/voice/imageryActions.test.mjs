@@ -11,6 +11,7 @@ import {
   selectImagery,
 } from './imageryActions.js';
 import { createAreaStore } from '../data/areaStore.js';
+import { reachPolygons } from '../data/reachArea.js';
 import { presentResult } from './resultDisplay.js';
 
 const NOW = Date.parse('2026-09-23T12:00:00Z');
@@ -632,6 +633,17 @@ test('a pin replaced by hand while it loads is not narrated as still loading', a
   assert.equal(layer.getSnapshot().pins.a.key, other.key, 'their pin stays');
 });
 
+test('days the panel’s own Max cloud hides are named when nothing matches', async () => {
+  const { layer, catalog } = realLayer();
+  layer.setParams({ maxCloud: '10' });
+  const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
+  await tick();
+  catalog.resolveLast([candidate('S30', '2026-09-18', 60)]);
+  const result = await pending;
+  assert.equal(result.count, 0);
+  assert.match(result.say, /Max cloud on the panel is 10%, which hides 1 more/);
+});
+
 test('with nobody touching the panel the real layer shows the chosen day', async () => {
   const { layer, catalog } = realLayer();
   const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
@@ -1050,4 +1062,20 @@ test("the card names each day's source when before and after differ", () => {
     presentResult('find_imagery', same).display.title,
     'Sentinel-2 · 10 m · 2026-09-10 → 2026-09-18',
   );
+});
+
+test("an hour's flight around a place is too wide to search, and says so", async () => {
+  const reach = { place: 'Arusha', lat: -3.4, lon: 36.7, minutes: 60 };
+  const area = createAreaStore().put({
+    geometry: reachPolygons({ ...reach, by: 'jetliner' }),
+    name: '1 h by jetliner from Arusha',
+    source: 'flight-time',
+    approximate: true,
+  });
+  const layer = fakeLayer({ refuse: 'Box is 1,700 km wide · limit 1,000 km' });
+  const { value } = deps(layer, { area });
+  const result = await findImagery(value, { areaId: area.areaId });
+  assert.equal(result.code, 'BOX_REFUSED');
+  assert.match(result.error, /pick a smaller area/);
+  assert.ok(!layer.calls.some(([name]) => name === 'setAssignment'));
 });

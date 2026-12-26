@@ -813,6 +813,78 @@ test('short chat keeps the conversation and complete controls reachable through 
   assert.equal(log.minHeight, '128px');
 });
 
+for (const { width, height, short } of [
+  { width: 688, height: 360, short: true },
+  { width: 640, height: 360, short: true },
+  { width: 360, height: 400, short: true },
+  { width: 844, height: 390, short: true },
+  { width: 360, height: 688, short: false },
+]) {
+  test(`${width}×${height} chat keeps its text box in the panel and gives the answers the height`, async (t) => {
+    const { innerWidth, innerHeight } = window;
+    window.happyDOM.setViewport({ width, height });
+    t.after(() =>
+      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
+    );
+    const { pinia, settle } = mountVoiceView(t);
+    const ui = createTestVoiceUi({ panel: true, pinia });
+    ui.setChatMessages([{ id: 1, role: 'assistant', text: 'Ready' }]);
+    ui.update('chat', {
+      open: true,
+      empty: false,
+      status: 'Ready',
+      attachMenuOpen: true,
+      suggestions: [
+        { label: 'Recent', items: ['One', 'Two', 'Three'] },
+        { label: 'Quick commands', items: ['Fly to Tokyo'] },
+      ],
+    });
+    await settle();
+    ui.element('root').parentElement.id = 'command-dock';
+    styleFixture(t, ['ai-chat'], '');
+    const css = (selector) =>
+      getComputedStyle(document.querySelector(selector));
+    // The conversation scrolls and gives way; the header and composer never do.
+    assert.equal(css('#gev-chat-messages').overflow, 'auto');
+    // Docked (720px and wider) it keeps a readable minimum and the panel scrolls.
+    if (width < 720) {
+      assert.equal(parseFloat(css('#gev-chat-messages').minHeight), 0);
+      // An open attach menu gives up its height only after the conversation.
+      assert.ok(Number(css('#gev-chat-messages').flexShrink) > 100);
+    } else assert.equal(css('#gev-chat-messages').minHeight, '128px');
+    for (const row of [
+      '.gev-chat-header',
+      '#gev-chat-status',
+      '#gev-chat-form',
+    ])
+      assert.equal(css(row).flexShrink, '0', row);
+    // An open attach menu scrolls too, rather than push the text box out.
+    if (width < 720)
+      assert.equal(css('#gev-chat-attach-menu').overflowY, 'auto');
+    if (short) {
+      assert.equal(css('#gev-chat-suggestions').display, 'none');
+      assert.equal(css('.gev-chat-header p').display, 'none');
+      return;
+    }
+    // Upright, Recent and Quick commands take one row between them.
+    const row = css('#gev-chat-suggestions');
+    assert.equal(row.display, 'flex');
+    assert.equal(row.overflowX, 'auto');
+    assert.equal(css('#gev-chat-suggestions > div').flexWrap, 'nowrap');
+  });
+}
+
+test('the corner buttons step aside for the open chat on a phone only', () => {
+  // happy-dom cannot match a root class through `:is(.class *, ...)`; when the
+  // class is on is tested in src/ui/pageRootClasses.test.mjs.
+  assert.match(
+    readStylesheet(
+      new URL('../ui/styles/ai-chat.css', import.meta.url),
+    ).replace(/\s+/g, ' '),
+    /body\.mobile-shell:not\(\[data-mobile-sheet\]\):is\( ?\.chat-panel-open \*, #gev-chat-panel:not\(\[hidden\], \[data-minimized='true'\]\) ?\) :is\(#corner-actions, #gev-stories \.gs-entry\) \{ visibility: hidden; \}/,
+  );
+});
+
 for (const { layers, rtl } of [
   { layers: false, rtl: false },
   { layers: true, rtl: false },

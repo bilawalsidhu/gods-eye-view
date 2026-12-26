@@ -212,6 +212,9 @@ export function createAnnotationResolver({
    * @param {string} [opts.entityKind]  Voice model's entity FACT ('building'|'compound'|
    *                                    'district'|'street'|'point_feature') — refines scope
    *                                    routing and the point-first contract; never a style choice.
+   * @param {string|null} [opts.osmId]  The OpenStreetMap object at the coordinates
+   *                                    ("way/123"): only its own outline is drawn.
+   * @param {string[][]} [opts.osmTags] The tags of its kind, `[[key, value], …]`.
    * @param {boolean} [opts.deferFootprint]  Progressive mode: return the anchor immediately
    *                                    (ring:null) plus a `resolveOutline()` continuation the
    *                                    caller runs AFTER drawing, upgrading the mark in place.
@@ -239,8 +242,12 @@ export function createAnnotationResolver({
     onFarMatch = null,
     screenX,
     screenY,
+    osmId = null,
+    osmTags = [],
     signal,
   }) {
+    // A node is a point: it has no outline of its own.
+    if (osmId?.startsWith('node/')) footprint = false;
     signal = lifetime
       ? signal
         ? AbortSignal.any([lifetime, signal])
@@ -964,7 +971,31 @@ export function createAnnotationResolver({
           kind === 'tiles' ? OPENMAPTILES_CREDIT : OSM_CREDIT,
         ),
     };
+    /** The outline of the object `osmId` names, never a neighbour's (tri-state, as above). */
+    const resolveOwnOutline = async () => {
+      if (typeof featureSource.getObjectOutline !== 'function') return null;
+      const elements = await featureSource.getObjectOutline(
+        { id: osmId, tags: osmTags, lat, lon },
+        { signal },
+      );
+      if (isUnavailableCapability(elements) || isRateLimitedOutcome(elements))
+        return elements;
+      if (elements === null || signal?.aborted) return undefined;
+      const element = elements[0];
+      const coords = element?.coordinates || [];
+      const [first, last] = [coords[0], coords.at(-1)];
+      // An open way (a bridge, a street) encloses nothing. A relation's ring
+      // was already checked where its pieces were joined.
+      if (
+        coords.length < 3 ||
+        (element.provenance.type === 'way' &&
+          (first.lat !== last.lat || first.lon !== last.lon))
+      )
+        return null;
+      return finishOutline(elementOutline(element), 'auto');
+    };
     const resolveOutline = async () => {
+      if (osmId) return resolveOwnOutline();
       const result = await outlineRungs.resolve(outlineContext, {
         base: resolveBaseOutline,
         finish: finishOutline,
@@ -2255,18 +2286,29 @@ export function createAnnotationResolver({
 
       if (score > bestScore) {
         bestScore = score;
-        best = {
-          ring: closeRing(coords.map((p) => [p.lon, p.lat])),
-          kind: isBuilding ? 'building' : 'area',
-          heightM: isBuilding
-            ? (element.heightM ??
-              Math.max(10, Math.min(70, Math.sqrt(Math.max(1, areaM2)) * 0.6)))
-            : null,
-        };
+        best = elementOutline(element);
       }
     }
 
     return best;
+  }
+
+  /** A feature's own ring as a footprint; an unmapped building height is estimated. */
+  function elementOutline({ coordinates, building, heightM }) {
+    return {
+      ring: closeRing(coordinates.map((p) => [p.lon, p.lat])),
+      kind: building ? 'building' : 'area',
+      heightM: building
+        ? (heightM ??
+          Math.max(
+            10,
+            Math.min(
+              70,
+              Math.sqrt(Math.max(1, approximateAreaM2(coordinates))) * 0.6,
+            ),
+          ))
+        : null,
+    };
   }
 
   function normalizedWords(value) {

@@ -6,8 +6,9 @@
 // place: such a line is left to the rest of the omnibar.
 //
 // Enter runs the row (src/ui/omnibarEnter.js) when the line asks outright:
-// it starts with "run", or names the workflow in more than one word with a
-// place or "here" ("live cameras in Austin"). A one-word name ("cameras in
+// it starts with "run", or names the workflow in more than one word (or by its
+// title, which Japanese and Chinese write without spaces) with a place or
+// "here" ("live cameras in Austin"). A one-word name ("cameras in
 // Austin") is a layer's word too: the row is offered after the others, and
 // only with a place or "here".
 import { t, translateKnown } from '../i18n/index.js';
@@ -31,14 +32,34 @@ const tidy = (text) =>
     .replace(/\s+/g, ' ')
     .replace(/[?.!]+$/, '');
 
+// A second step after the place ("in Austin, then show flights"): more than
+// one workflow's worth, so the line goes to the rest of the omnibar whole.
+const NEXT_STEP = /(?:[,;]\s*|\s)(?:and\s+)?then\s/;
+// Japanese and Chinese write several words without spaces.
+const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff]/;
+const LAST_PLEASE = /[,\s]\s*please$/i;
+
+/**
+ * What a line may call a workflow, longest first: `several` when the name
+ * says more than a layer's one word does, `here` when it says where to run
+ * ("Live cameras here", in the page language too).
+ */
 function namesOf(def) {
-  const names = new Set(
-    [def.title, translateKnown(def.title), ...(def.phrases ?? [])].map((n) =>
-      tidy(n).toLowerCase(),
-    ),
-  );
+  const title = tidy(def.title).toLowerCase();
+  const own = tidy(translateKnown(def.title)).toLowerCase();
+  const names = new Set([
+    title,
+    own,
+    ...(def.phrases ?? []).map((n) => tidy(n).toLowerCase()),
+  ]);
   names.delete('');
-  return [...names].sort((a, b) => b.length - a.length);
+  return [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => ({
+      name,
+      several: name.includes(' ') || (name === own && UNSPACED.test(name)),
+      here: /\bhere$/.test(name) || (name === own && /\bhere$/.test(title)),
+    }));
 }
 
 /**
@@ -52,13 +73,13 @@ function namesOf(def) {
  *   card is open, else the newest).
  */
 export function workflowAsk(line, workflows = []) {
-  const text = tidy(line);
+  const text = tidy(line).replace(LAST_PLEASE, '');
   const low = text.toLowerCase();
   const lead = LEAD.exec(low);
   const verb = lead[1] ?? null;
   const rest = low.slice(lead[0].length);
   for (const def of workflows)
-    for (const name of namesOf(def)) {
+    for (const { name, several, here: saysHere } of namesOf(def)) {
       if (rest !== name && !rest.startsWith(`${name} `)) continue;
       const tail = rest.slice(name.length);
       const on = ON.exec(tail);
@@ -76,6 +97,7 @@ export function workflowAsk(line, workflows = []) {
         Boolean(placed && HERE.test(placed[1]));
       if (tail && !here && !placed) continue;
       if (placed && !here && TIME.test(placed[1].trim())) continue;
+      if (placed && NEXT_STEP.test(placed[1])) continue;
       // The place as typed, in its own case where lowercasing kept the length.
       const place =
         placed && !here
@@ -84,15 +106,15 @@ export function workflowAsk(line, workflows = []) {
               : placed[1]
             ).trim()
           : null;
-      const saysWhere = Boolean(place) || here || /\bhere$/.test(name);
+      const saysWhere = Boolean(place) || here || saysHere;
       // A layer's word alone ("show cctv") asks for no workflow.
-      if (!name.includes(' ') && !saysWhere && verb !== 'run') continue;
+      if (!several && !saysWhere && verb !== 'run') continue;
       return {
         def,
         phrase: name,
         place,
         where: view ? 'view' : drawn ? 'drawn' : 'here',
-        asked: verb === 'run' || (name.includes(' ') && saysWhere),
+        asked: verb === 'run' || (several && saysWhere),
       };
     }
   return null;
