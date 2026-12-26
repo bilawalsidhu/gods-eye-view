@@ -7941,11 +7941,12 @@ button.airport-link:focus-visible {
 
 /* Airspace figures read as a list: label left, value right, one per row,
    so a long ceiling ("1,000 ft MSL") never wraps. */
-#entity-card[data-layer='drone-airspace'] .entity-card__tiles--strip {
+#entity-card:is([data-layer='drone-airspace'], [data-layer='us-tfr'])
+  .entity-card__tiles--strip {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 
-#entity-card[data-layer='drone-airspace']
+#entity-card:is([data-layer='drone-airspace'], [data-layer='us-tfr'])
   .entity-card__tiles--strip
   .entity-card__tile {
   display: flex;
@@ -7955,7 +7956,7 @@ button.airport-link:focus-visible {
   padding: 0.45rem 0.65rem;
 }
 
-#entity-card[data-layer='drone-airspace']
+#entity-card:is([data-layer='drone-airspace'], [data-layer='us-tfr'])
   .entity-card__tiles--strip
   .entity-card__tile
   + .entity-card__tile {
@@ -7963,7 +7964,7 @@ button.airport-link:focus-visible {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-#entity-card[data-layer='drone-airspace']
+#entity-card:is([data-layer='drone-airspace'], [data-layer='us-tfr'])
   .entity-card__tiles--strip
   .entity-card__tile
   strong {

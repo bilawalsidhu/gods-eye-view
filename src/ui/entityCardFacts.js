@@ -164,20 +164,26 @@ export function cardFilter(controls) {
   return { slider, segmented, active, thresholdActive, optionActive };
 }
 
-const AIRSPACE_LINE = ['type', 'agency'];
+/** The fields an airspace card reads under its title, by layer. */
+const AIRSPACE_LINES = {
+  'drone-airspace': ['type', 'agency'],
+  'us-tfr': ['type', 'status'],
+};
 
 /**
- * Airspace: its type and agency under the title, as its map label reads, and
- * those fields; null for any other card. (Its not-for-planning note comes
+ * Airspace: its type and agency (or status) under the title, as its map label
+ * reads, and those fields; null for any other card. (Its not-for-planning note comes
  * with the card as `usageNote`.)
  */
 export function airspaceCardFields(card) {
-  if (card?.layerId !== 'drone-airspace') return null;
+  const fields = AIRSPACE_LINES[card?.layerId];
+  if (!fields) return null;
   return {
-    subtitle: AIRSPACE_LINE.map((field) => cardFactText(card, field))
+    subtitle: fields
+      .map((field) => cardFactText(card, field))
       .filter(Boolean)
       .join(' · '),
-    fields: AIRSPACE_LINE,
+    fields,
   };
 }
 
