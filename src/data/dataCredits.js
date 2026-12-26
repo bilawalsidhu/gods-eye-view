@@ -95,6 +95,20 @@ export const DATA_CREDITS = [
       '<a href="https://aisstream.io" target="_blank" rel="noopener">AISStream.io</a>',
   },
   {
+    key: 'digitraffic-ais',
+    html:
+      'Live vessels (Finland and the Baltic): Fintraffic / ' +
+      '<a href="https://www.digitraffic.fi/en/marine-traffic/" target="_blank" rel="noopener">digitraffic.fi</a>, ' +
+      'license <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
+  },
+  {
+    key: 'openwaters-ais',
+    html:
+      'Live vessels (with an Open Waters token): ' +
+      '<a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a> ' +
+      '· licensed per source; each source’s terms apply',
+  },
+  {
     key: 'celestrak',
     html:
       'Satellites (TLEs and SATCAT): CelesTrak ' +

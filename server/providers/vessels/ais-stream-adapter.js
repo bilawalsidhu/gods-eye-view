@@ -24,6 +24,14 @@ import { DEFAULT_CLOCK, createAisWatchdog } from './ais-watchdog.js';
 const AUTH_TEXT =
   /(unauthoriz|unauthoris|forbidden|invalid\s*api[\s_-]*key|invalid\s*key|bad\s*api[\s_-]*key|authentic|api\s*key\s*(is\s*)?(invalid|required|missing|not\s*valid))/i;
 
+/**
+ * Upstream text that identifies a refused configuration: Open Waters answers
+ * a box the key may not use with "Bounding Box Not Allowed For This Key".
+ * Retrying the same subscription cannot fix it, and it must not read as a bad
+ * key either.
+ */
+const CONFIG_TEXT = /bounding\s*box(es)?\s*(is\s*|are\s*)?not\s*allowed/i;
+
 /** Upstream text that identifies a rate limit / connection cap. */
 const RATE_TEXT =
   /(rate[\s_-]*limit|too\s*many\s*(requests|connections)|quota\s*exceeded|429)/i;
@@ -31,9 +39,10 @@ const RATE_TEXT =
 /**
  * Classify a transport or upstream failure.
  *
- * Only 'transport' may walk the fast backoff ladder. An auth rejection cannot
- * be fixed by retrying, and a rate limit must honour the server's own pacing —
- * treating either as a generic error is how a watchdog turns into a hammer.
+ * Only 'transport' may walk the fast backoff ladder. An auth rejection or a
+ * refused configuration cannot be fixed by retrying, and a rate limit must
+ * honour the server's own pacing — treating any of them as a generic error is
+ * how a watchdog turns into a hammer.
  *
  * @param {{httpStatus?: number|string, message?: string,
  *   retryAfterHeader?: string|number|null, nowMs?: number}} input
@@ -71,6 +80,7 @@ export function classifyAisFailure(input = {}) {
       message: `AISStream upgrade failed (HTTP ${status})`,
     };
   }
+  if (CONFIG_TEXT.test(text)) return { kind: 'config', message: text };
   if (AUTH_TEXT.test(text)) return { kind: 'auth', message: text };
   if (RATE_TEXT.test(text))
     return { kind: 'rate-limit', message: text, retryAfterMs: fromHeader() };

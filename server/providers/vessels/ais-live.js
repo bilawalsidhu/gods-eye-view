@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createAisStreamAdapter } from './ais-stream-adapter.js';
+import { resolveAisProvider } from './ais-provider.js';
+import { createDigitrafficFeed } from './digitraffic.js';
 import { parseSilenceTimeoutEnv } from './ais-watchdog.js';
 import { clampInt } from '../common/query.js';
+import { providerUserAgent } from '../common/userAgent.js';
 import {
   AISSTREAM_CACHE_MAX,
   AISSTREAM_STALE_MS,
@@ -12,6 +15,7 @@ import {
   newestAisPositionAt,
   aisStreamVesselCount,
   pruneAisStreamCache,
+  clearAisStreamCache,
 } from './ais-store.js';
 // ---------------------------------------------------------------------------
 // AISStream live vessel cache state
@@ -53,6 +57,12 @@ const AISSTREAM_DOWN_RETRY_MS = 900_000;
 const AISSTREAM_AUTH_PROBE_MS = 3_600_000;
 /** How often the watchdog re-evaluates without request traffic. */
 const AISSTREAM_TICK_MS = 15_000;
+/**
+ * Digitraffic is somebody else's bandwidth: it is polled while a client is
+ * asking for vessels and for this long after, never for a server nobody is
+ * looking at. A socket provider keeps its connection, as it always has.
+ */
+const DIGITRAFFIC_IDLE_AFTER_MS = 180_000;
 
 /**
  * @type {ReturnType<typeof createAisStreamAdapter>|null}
@@ -60,6 +70,12 @@ const AISSTREAM_TICK_MS = 15_000;
  * restart across a dev-server reload (see ais-stream-adapter.js ownership rules).
  */
 let _aisAdapter = null;
+/** The provider this module is running, re-read from the environment on every ensure. */
+let _aisProvider = resolveAisProvider({});
+/** @type {ReturnType<typeof createDigitrafficFeed>|null} */
+let _digitraffic = null;
+/** Wall time of the last /api/vessels request, which keeps Digitraffic polling. */
+let _aisLastRequestAt = 0;
 /** Whether the subscription in use is the default world box. */
 let _aisSubscriptionWorldwide = false;
 /** When the subscription in use was sent (ms); a reconnect sends it again. */
@@ -78,28 +94,42 @@ let _aisWebSocketImpl;
  * default world box, heard for the store's whole retention window (the store
  * keeps AISSTREAM_STALE_MS of rows, so only that much listening fills it), and
  * a response nothing was cut from.
- * @param {{worldwide: boolean, truncated: boolean, listeningMs: number}} scope
- * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'}
+ * @param {{worldwide: boolean, truncated: boolean, listeningMs: number,
+ *   regional?: boolean}} scope `regional`: the provider covers one region
+ *   by nature (Digitraffic), so no count of its vessels is a world count.
+ * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'|'regional'}
  */
-export function aisCountScope({ worldwide, truncated, listeningMs }) {
+export function aisCountScope({
+  worldwide,
+  truncated,
+  listeningMs,
+  regional = false,
+}) {
+  if (regional) return 'regional';
   if (!worldwide) return 'configured-region';
   if (!(listeningMs >= AISSTREAM_STALE_MS)) return 'warming-up';
   return truncated ? 'truncated' : 'worldwide';
 }
 
 /**
- * Vite plugin: AISStream live vessel cache.
+ * Vite plugin: live vessel cache.
  *
- * AISStream does not support browser CORS and requires a private API key, so
- * the Vite server keeps one backend websocket open and exposes a same-origin
- * JSON snapshot to the Cesium layer.
+ * The feed is the one AIS_PROVIDER names (see ais-provider.js). AISStream and
+ * Open Waters do not support browser CORS and need a private key, so the Vite
+ * server keeps one backend websocket open; Digitraffic is polled. Either way
+ * the Cesium layer reads a same-origin JSON snapshot.
  */
 export function aisLiveProxy() {
   function install(middlewares) {
     middlewares.use('/api/vessels', async (req, res) => {
       try {
-        res.setHeader('X-Feed-Source', 'AISStream');
-        ensureAisStreamConnection();
+        const provider = resolveAisProvider(process.env);
+        res.setHeader('X-Feed-Source', provider.label);
+        _aisLastRequestAt = Date.now();
+        const poll = ensureAisFeed(provider);
+        // The first Digitraffic poll is awaited: the client asks once a
+        // minute, and an empty first answer would leave it blank until then.
+        if (poll && !aisFeedStatusSnapshot(provider).lastMessageAt) await poll;
         const incoming = new URL(req.url || '', 'http://localhost');
 
         // Track sub-route MUST be handled before the rows snapshot — this
@@ -126,7 +156,7 @@ export function aisLiveProxy() {
             JSON.stringify({
               mmsi,
               samples: readAisTrack(mmsi),
-              source: 'AISStream (accumulated since server start)',
+              source: `${provider.label} (accumulated since server start)`,
               retainedSec: Math.floor(AISSTREAM_STALE_MS / 1000),
             }),
           );
@@ -149,15 +179,15 @@ export function aisLiveProxy() {
         const totalCount =
           truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;
 
-        const feed = aisStreamStatusSnapshot();
+        const feed = aisFeedStatusSnapshot(provider);
 
-        res.statusCode = process.env.AISSTREAM_API_KEY ? 200 : 503;
+        res.statusCode = feed.status === 'missing-key' ? 503 : 200;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.end(
           JSON.stringify({
             rows,
-            source: 'AISStream',
+            source: provider.label,
             truncated,
             totalCount,
             totalCountAt: totalCount ? worldwideVesselCountAt : null,
@@ -167,6 +197,7 @@ export function aisLiveProxy() {
               truncated,
               listeningMs:
                 _aisSubscribedAt === null ? 0 : now - _aisSubscribedAt,
+              regional: provider.regional,
             }),
             status: feed.status,
             error: feed.error,
@@ -201,7 +232,10 @@ export function aisLiveProxy() {
     api: {
       // Counts only what the store already holds, without opening or resubscribing the stream.
       readLayerCount: () =>
-        process.env.AISSTREAM_API_KEY ? aisStreamVesselCount() : null,
+        resolveAisProvider(process.env).id === 'aisstream' &&
+        process.env.AISSTREAM_API_KEY
+          ? aisStreamVesselCount()
+          : null,
     },
     configureServer(server) {
       install(server.middlewares);
@@ -267,9 +301,12 @@ function aisWebSocketImpl() {
  */
 function aisWatchdogPolicy() {
   if (_aisWatchdogPolicy) return _aisWatchdogPolicy;
-  const customSubscription = Boolean(
-    process.env.AISSTREAM_BOUNDING_BOXES || process.env.AISSTREAM_MESSAGE_TYPES,
-  );
+  const customSubscription =
+    _aisProvider.id === 'openwaters' ||
+    Boolean(
+      process.env.AISSTREAM_BOUNDING_BOXES ||
+      process.env.AISSTREAM_MESSAGE_TYPES,
+    );
   const override = parseSilenceTimeoutEnv(
     process.env.AISSTREAM_SILENCE_TIMEOUT_MS,
     (message) => console.warn(message),
@@ -286,7 +323,10 @@ function aisWatchdogPolicy() {
     // Overridable so the watchdog can be exercised end-to-end against a local
     // stand-in upstream without opening a connection to AISStream (which
     // allows only one per key).
-    url: process.env.AISSTREAM_URL || AISSTREAM_URL,
+    url:
+      _aisProvider.id === 'openwaters'
+        ? _aisProvider.url
+        : process.env.AISSTREAM_URL || AISSTREAM_URL,
   };
   return _aisWatchdogPolicy;
 }
@@ -303,7 +343,10 @@ function aisAdapter() {
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
       if (!WebSocketCtor) throw new Error('ws transport unavailable');
-      return new WebSocketCtor(url);
+      // Open Waters asks every client to identify itself.
+      return new WebSocketCtor(url, {
+        headers: { 'User-Agent': providerUserAgent('ais') },
+      });
     },
     resolveUrl: () => aisWatchdogPolicy().url,
     buildSubscription: () => {
@@ -340,14 +383,59 @@ function aisWatchdogBudgets() {
  * auth-failed state. Only a truncated digest is kept — never the key.
  */
 function aisKeyFingerprint() {
-  const key = process.env.AISSTREAM_API_KEY;
+  const key = aisStreamCredential();
   if (!key) return null;
   return createHash('sha256').update(String(key)).digest('hex').slice(0, 12);
 }
 
+/** The key or token the socket provider in use subscribes with. */
+function aisStreamCredential() {
+  return _aisProvider.id === 'openwaters'
+    ? _aisProvider.apiKey
+    : process.env.AISSTREAM_API_KEY;
+}
+
+/** The Digitraffic poller, built on first use. */
+function digitrafficFeed() {
+  _digitraffic ||= createDigitrafficFeed({
+    ingest: (envelope) => ingestAisStreamEnvelope(envelope, false),
+    warn: (message) => console.warn(message),
+  });
+  return _digitraffic;
+}
+
+/** Which feed, over which Open Waters boxes, the store's vessels came from. */
+function aisCoverageKey({ id, boundingBoxes }) {
+  return JSON.stringify([id, boundingBoxes]);
+}
+
 /**
- * Drive the watchdog once. Called on every /api/vessels request and on the
- * background interval, so recovery does not depend on browser traffic.
+ * Drive the selected provider once. Called on every /api/vessels request and
+ * on the background interval, so recovery does not depend on browser traffic.
+ * @param {ReturnType<typeof resolveAisProvider>} provider
+ * @returns {Promise<void>|null} A Digitraffic poll that is out, if any.
+ */
+function ensureAisFeed(provider) {
+  // A different provider, or none that can run, retires whatever was running:
+  // a key removed from .env must hang up its socket, not leave it open.
+  // Vessels of another provider or box go with it: the new one's coverage note
+  // would be wrong about them.
+  const replaced = aisCoverageKey(provider) !== aisCoverageKey(_aisProvider);
+  if (replaced || provider.configError) retireAisFeeds();
+  if (replaced) clearAisStreamCache();
+  _aisProvider = provider;
+  if (provider.configError) return null;
+  if (provider.id !== 'digitraffic') {
+    ensureAisStreamConnection();
+    return null;
+  }
+  return Date.now() - _aisLastRequestAt <= DIGITRAFFIC_IDLE_AFTER_MS
+    ? digitrafficFeed().ensure()
+    : null;
+}
+
+/**
+ * Drive the watchdog once.
  */
 function ensureAisStreamConnection() {
   const adapter = aisAdapter();
@@ -359,13 +447,35 @@ function ensureAisStreamConnection() {
   }
   const policy = aisWatchdogPolicy();
   adapter.ensure({
-    hasKey: Boolean(process.env.AISSTREAM_API_KEY),
+    hasKey: Boolean(aisStreamCredential()),
     hasTransport: Boolean(aisWebSocketImpl()),
     silenceWatch: policy.silenceWatch,
     keyFingerprint: aisKeyFingerprint(),
   });
 }
-/** Status metadata for /api/vessels, safe to call before the first connect. */
+/**
+ * Status metadata for /api/vessels, from whichever feed is running. A provider
+ * that cannot run reads config-error with the reason, and connects nothing.
+ */
+function aisFeedStatusSnapshot(provider) {
+  if (provider.configError) {
+    return {
+      status: 'config-error',
+      error: provider.configError,
+      lastMessageAt: null,
+      silentForMs: null,
+      reconnectAttempt: 0,
+      nextAttemptAt: null,
+      watchdog: 'armed',
+      staleAfterMs: AISSTREAM_SILENCE_REPORT_MS,
+    };
+  }
+  return provider.id === 'digitraffic'
+    ? digitrafficFeed().snapshot()
+    : aisStreamStatusSnapshot();
+}
+
+/** Status metadata for a socket feed, safe to call before the first connect. */
 function aisStreamStatusSnapshot() {
   const snapshot = _aisAdapter ? _aisAdapter.snapshot() : null;
   if (snapshot) return snapshot;
@@ -391,7 +501,7 @@ function startAisStreamWatchdogTick() {
   if (_aisStreamTickTimer) return;
   _aisStreamTickTimer = setInterval(() => {
     try {
-      ensureAisStreamConnection();
+      ensureAisFeed(resolveAisProvider(process.env));
     } catch (error) {
       console.warn('[AISStream] watchdog tick failed', error?.message || '');
     }
@@ -418,6 +528,12 @@ function disposeAisStream() {
     clearInterval(_aisStreamTickTimer);
     _aisStreamTickTimer = null;
   }
+  retireAisFeeds();
+}
+
+/** Hang up the socket and stop the poller; the next ensure starts afresh. */
+function retireAisFeeds() {
+  _digitraffic?.dispose();
   if (_aisAdapter) _aisAdapter.dispose();
   _aisSubscriptionWorldwide = false;
   _aisSubscribedAt = null;
@@ -429,6 +545,13 @@ function disposeAisStream() {
 }
 
 function aisStreamSubscription() {
+  if (_aisProvider.id === 'openwaters') {
+    return {
+      APIKey: _aisProvider.apiKey,
+      BoundingBoxes: _aisProvider.boundingBoxes,
+      FilterMessageTypes: AISSTREAM_DEFAULT_MESSAGE_TYPES,
+    };
+  }
   return {
     APIKey: process.env.AISSTREAM_API_KEY,
     BoundingBoxes: parseJsonEnv(

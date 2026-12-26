@@ -1,7 +1,7 @@
 import { t } from '../../i18n/index.js';
 import { VESSEL_CATEGORIES } from '../../data/vesselTypes.js';
 import { VESSEL_CATEGORY_SWATCH } from '../../data/vesselCategoryLabels.js';
-import { normalizeVesselCategories } from './policy.js';
+import { AIS_REGIONAL_NOTE, normalizeVesselCategories } from './policy.js';
 
 /**
  * A category's chip words: plural category names, told apart from the card's
@@ -60,7 +60,8 @@ export function createControls({ vesselState, parts: components }) {
 
     /**
      * One chip per category; a shown one carries its representative colour
-     * (`VESSEL_CATEGORY_SWATCH`) and its count of records.
+     * (`VESSEL_CATEGORY_SWATCH`) and its count of records. While the feed
+     * covers one region by nature, an info line says so.
      */
     getRowControls() {
       const counts = vesselState.categoryCounts;
@@ -84,7 +85,12 @@ export function createControls({ vesselState, parts: components }) {
         if (counts.get(category) > 0) chip.count = counts.get(category);
         return chip;
       });
-      return { chips };
+      return {
+        chips,
+        ...(vesselState.state.feed.countScope === 'regional' && {
+          info: t(AIS_REGIONAL_NOTE),
+        }),
+      };
     },
   };
 

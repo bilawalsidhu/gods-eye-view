@@ -22,6 +22,7 @@ import {
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
   AIS_DEGRADED_STATUSES,
+  AIS_REFUSED_STATUSES,
   AIS_HEALTHY_STATUSES,
   AIS_STATUS_REASON,
   REFRESH_MS,
@@ -373,7 +374,7 @@ export function createQueries({
   function aisRetryInSec() {
     // A rejected key is terminal until someone changes it; an hour-long
     // countdown would imply waiting is the fix.
-    if (state.feed.transportStatus === 'auth-failed') return 0;
+    if (AIS_REFUSED_STATUSES.has(state.feed.transportStatus)) return 0;
     const at = Number(state.feed.nextAttemptAt);
     if (!Number.isFinite(at) || at <= 0) return 0;
     return Math.max(0, Math.ceil((at - vesselState._aisRuntime.now()) / 1000));
@@ -391,6 +392,12 @@ export function createQueries({
       // Actionable, not a countdown: retrying cannot fix a rejected credential,
       // so the chip asks the operator to do the one thing that can.
       return t('API key rejected — check AISSTREAM_API_KEY');
+    }
+    if (status === 'config-error') {
+      // The server's own sentence names the setting to change.
+      return t('feed settings rejected — {detail}', {
+        detail: String(payload?.error ?? '').trim(),
+      });
     }
     if (status === 'stale') {
       const silentSec = Math.round(Number(payload?.silentForMs) / 1000);

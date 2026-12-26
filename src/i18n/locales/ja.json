@@ -5362,5 +5362,7 @@
   "Estimate: no wind, climb, fuel or closed airspace": "概算：風、上昇、燃料、飛行禁止空域は考慮していません",
   "flight-time estimate": "飛行時間からの概算",
   "Flight time from {place}": "{place}からの飛行時間",
-  "Flight time": "飛行時間"
+  "Flight time": "飛行時間",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "フィンランドとバルト海のみ。無料の全世界AISフィードはありません。",
+  "feed settings rejected — {detail}": "フィード設定が拒否されました：{detail}"
 }

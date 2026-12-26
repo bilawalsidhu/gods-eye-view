@@ -5362,5 +5362,7 @@
   "Estimate: no wind, climb, fuel or closed airspace": "估算：未計入風、爬升、燃油或關閉的空域",
   "flight-time estimate": "飛行時間估算",
   "Flight time from {place}": "從 {place} 出發的飛行時間",
-  "Flight time": "飛行時間"
+  "Flight time": "飛行時間",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "僅限芬蘭和波羅的海。目前沒有免費的全球 AIS 數據源。",
+  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}"
 }

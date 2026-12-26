@@ -15,8 +15,9 @@
 //
 // Failures are CLASSIFIED, because "retry harder" is the wrong answer to most
 // of them. Only genuine transport faults walk the backoff ladder; an auth
-// rejection is terminal until the key changes, and a rate limit honours the
-// server's own Retry-After. Steady-state failure must cost single-digit
+// rejection or a refused configuration (a bounding box the key may not use) is
+// terminal until the key changes, and a rate limit honours the server's own
+// Retry-After. Steady-state failure must cost single-digit
 // connection attempts per hour in every class.
 //
 // The machine owns no sockets, no timers and no environment. It returns
@@ -47,10 +48,28 @@ export const AIS_WATCHDOG_DEFAULTS = Object.freeze({
 });
 
 /** Failure classes. Only 'transport' is allowed to walk the fast ladder. */
-const AIS_FAILURE_KINDS = Object.freeze(['transport', 'auth', 'rate-limit']);
+const AIS_FAILURE_KINDS = Object.freeze([
+  'transport',
+  'auth',
+  'rate-limit',
+  'config',
+]);
+
+/**
+ * The refusals that wait for someone to change something: the status each
+ * leaves behind, keyed by failure kind. Retrying cannot fix either.
+ */
+const REFUSED_STATUS = Object.freeze({
+  auth: 'auth-failed',
+  config: 'config-error',
+});
+
+/** The failure kind a refused status was reached by; undefined for the rest. */
+const refusedKind = (status) =>
+  Object.keys(REFUSED_STATUS).find((kind) => REFUSED_STATUS[kind] === status);
 
 /** Statuses that must not flip back to a hopeful 'connecting' on a retry. */
-const QUIET_TERMINAL = new Set(['down', 'auth-failed']);
+const QUIET_TERMINAL = new Set(['down', ...Object.values(REFUSED_STATUS)]);
 
 /**
  * Strictly interpret an AISSTREAM_SILENCE_TIMEOUT_MS-style override.
@@ -159,26 +178,27 @@ export function createAisWatchdog(options = {}) {
 
   /**
    * Count a failed session and pick the next attempt time, BY FAILURE CLASS.
-   * @param {string} kind 'transport' | 'auth' | 'rate-limit'
+   * @param {string} kind 'transport' | 'auth' | 'rate-limit' | 'config'
    * @param {number} [retryAfterMs] Server-supplied delay (429 Retry-After).
    */
   function scheduleRetry(kind, retryAfterMs) {
     const monoNow = clock.mono();
-    // While the key is being refused, NO outcome of a probe may return the
-    // feed to the fast ladder — not a close, not a transport error, not
-    // silence. A probe that dies for any reason still leaves the credential
-    // unproven, and hammering on an unproven key is the behaviour this whole
-    // state exists to prevent. Only valid data or a key rotation leaves
-    // auth-failed.
+    // While the key (or its configuration) is being refused, NO outcome of a
+    // probe may return the feed to the fast ladder — not a close, not a
+    // transport error, not silence. A probe that dies for any reason still
+    // leaves the credential unproven, and hammering on an unproven key is the
+    // behaviour this whole state exists to prevent. Only valid data or a key
+    // rotation leaves auth-failed or config-error.
     const effective =
-      status === 'auth-failed' && kind !== 'auth' ? 'auth' : kind;
+      refusedKind(status) && !REFUSED_STATUS[kind] ? refusedKind(status) : kind;
     reconnectAttempt += 1;
 
-    if (effective === 'auth') {
-      // The key is being refused. Retrying cannot fix that, so this is
-      // terminal until the credential changes or the server restarts; the
-      // slow probe exists only to recover from an upstream-side mistake.
-      status = 'auth-failed';
+    if (REFUSED_STATUS[effective]) {
+      // The key or its configuration is being refused. Retrying cannot fix
+      // that, so this is terminal until the credential changes or the server
+      // restarts; the slow probe exists only to recover from an upstream-side
+      // mistake.
+      status = REFUSED_STATUS[effective];
       nextAttemptMono = monoNow + authProbeMs;
       return;
     }
@@ -284,14 +304,14 @@ export function createAisWatchdog(options = {}) {
     const monoNow = clock.mono();
 
     if (owned !== null) {
-      // AUTH-FAILED is STICKY against staleness processing. Relabelling the
-      // state to 'stale' at the 120s mark would put the next close, error,
-      // rate limit or recycle OUTSIDE the auth coercion in scheduleRetry —
-      // laundering a refused key onto the fast ladder purely by the passage of
-      // time. While the key is refused the hourly probe cadence is the only
-      // clock that runs; the state leaves auth-failed exclusively via valid
-      // data (onMessage) or a key rotation (configure).
-      if (status === 'auth-failed') {
+      // AUTH-FAILED and CONFIG-ERROR are STICKY against staleness processing.
+      // Relabelling the state to 'stale' at the 120s mark would put the next
+      // close, error, rate limit or recycle OUTSIDE the coercion in
+      // scheduleRetry — laundering a refused key onto the fast ladder purely
+      // by the passage of time. While the key is refused the hourly probe
+      // cadence is the only clock that runs; the state leaves it exclusively
+      // via valid data (onMessage) or a key rotation (configure).
+      if (refusedKind(status)) {
         // The probe is still bounded — on the auth cadence, not the silence
         // budget — so a probe that opens and then says nothing cannot pin the
         // one-connection-per-key slot indefinitely.
@@ -401,7 +421,7 @@ export function createAisWatchdog(options = {}) {
     // A probe dying of some unrelated fault while the key is refused keeps the
     // credential message — surfacing "ECONNRESET" would send the operator
     // chasing the network instead of the key.
-    if (!(status === 'auth-failed' && kind !== 'auth')) {
+    if (!(refusedKind(status) && !REFUSED_STATUS[kind])) {
       error = detail.message || defaultFailureMessage(kind);
     }
     const actions = terminateOwned(kind);
@@ -444,9 +464,7 @@ export function createAisWatchdog(options = {}) {
       reconnectAttempt,
       // Projected onto the wall clock purely for display.
       nextAttemptAt:
-        status === 'reconnecting' ||
-        status === 'down' ||
-        status === 'auth-failed'
+        status === 'reconnecting' || status === 'down' || refusedKind(status)
           ? wallNow + waitingMs
           : null,
       watchdog: silenceWatchArmed ? 'armed' : 'custom-subscription-off',
@@ -481,6 +499,7 @@ export function createAisWatchdog(options = {}) {
 
 function defaultFailureMessage(kind) {
   if (kind === 'auth') return 'AISStream rejected the API key';
+  if (kind === 'config') return 'AIS provider refused this configuration';
   if (kind === 'rate-limit') return 'AISStream rate-limited this key';
   return 'AISStream websocket error';
 }

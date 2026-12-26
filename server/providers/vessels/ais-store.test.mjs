@@ -1028,6 +1028,7 @@ test('a fresh or cut response is not certified worldwide', async (t) => {
     socket.on('message', (raw) => subscribed(JSON.parse(raw)));
   });
   const environment = {
+    AIS_PROVIDER: 'aisstream',
     AISSTREAM_API_KEY: 'fixture-key',
     AISSTREAM_URL: `ws://127.0.0.1:${upstream.address().port}`,
     AISSTREAM_BOUNDING_BOXES: undefined,

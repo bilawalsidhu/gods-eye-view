@@ -5734,5 +5734,7 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Estimativa: sem vento, subida, combustível ou espaço aéreo fechado",
   "flight-time estimate": "estimativa por tempo de voo",
   "Flight time from {place}": "Tempo de voo a partir de {place}",
-  "Flight time": "Tempo de voo"
+  "Flight time": "Tempo de voo",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Apenas Finlândia e Báltico. Não existe feed AIS mundial gratuito.",
+  "feed settings rejected — {detail}": "configurações do feed recusadas — {detail}"
 }

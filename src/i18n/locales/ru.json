@@ -5920,5 +5920,7 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Оценка: без учёта ветра, набора высоты, топлива и закрытого воздушного пространства",
   "flight-time estimate": "оценка по времени полёта",
   "Flight time from {place}": "Время полёта: {place}",
-  "Flight time": "Время полёта"
+  "Flight time": "Время полёта",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Только Финляндия и Балтика. Бесплатного всемирного потока AIS не существует.",
+  "feed settings rejected — {detail}": "настройки потока отклонены — {detail}"
 }

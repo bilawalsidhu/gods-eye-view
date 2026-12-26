@@ -501,6 +501,15 @@ export function pruneAisStreamCache() {
   }
 }
 
+/** Forget every vessel, for a feed whose coverage replaces the last one's. */
+export function clearAisStreamCache() {
+  _aisStreamVessels.clear();
+  _aisStreamStatic.clear();
+  _aisStreamTracks.clear();
+  _aisStreamTrackPending.clear();
+  _aisStreamStations.clear();
+}
+
 /** Map sizes, for tests. */
 export function aisStreamCacheStats() {
   return {
