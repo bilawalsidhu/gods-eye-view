@@ -7165,7 +7165,8 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8195,7 +8196,8 @@
       "src/cockpitSubjects.js",
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",

@@ -18,6 +18,7 @@ import {
   optionSpecs,
   parseStoredLayerState,
   serializeStoredLayerState,
+  userLayerEntries,
 } from './layerState.js';
 import { browserStorage } from '../browserStorage.js';
 
@@ -548,9 +549,13 @@ export class LayerStateCoordinator {
       this._writeClearedLayers({ on: this._durableState.enabledLayerIds });
     }
     // One controller set per run: a superseded run must not clear the newer
-    // run's controllers when it settles.
+    // run's controllers when it settles. User layers carry enabled state in
+    // `ul` and are registered with the manager like any built-in, so they
+    // restore through the same loop. They own no options, so
+    // layerOptionsForRestore returns null for them.
+    const restoreEntries = [...LAYER_STATE_REGISTRY, ...userLayerEntries()];
     const controllers = new Map();
-    for (const entry of LAYER_STATE_REGISTRY) {
+    for (const entry of restoreEntries) {
       controllers.set(entry.id, new AbortController());
     }
     this._restoreControllers = controllers;
@@ -561,7 +566,7 @@ export class LayerStateCoordinator {
       // Satellites' saved options apply.
       const missionsHoldSatellites = enabled.has('rocket-launches');
       const missions = this.dataManager.layers.get('rocket-launches')?.module;
-      const results = new Array(LAYER_STATE_REGISTRY.length);
+      const results = new Array(restoreEntries.length);
       const pending = [];
 
       const cancelledOutcome = (entry, targetEnabled, appliedOptions = {}) => ({
@@ -595,8 +600,8 @@ export class LayerStateCoordinator {
       // ownership handoffs across the registry before any async enable settles,
       // so later explicit params win on their own lane and Satellites options
       // apply before Space Missions borrows them — even when enables serialize.
-      for (let index = 0; index < LAYER_STATE_REGISTRY.length; index += 1) {
-        const entry = LAYER_STATE_REGISTRY[index];
+      for (let index = 0; index < restoreEntries.length; index += 1) {
+        const entry = restoreEntries[index];
         const controller = controllers.get(entry.id);
         const targetEnabled = enabled.has(entry.id);
         try {
