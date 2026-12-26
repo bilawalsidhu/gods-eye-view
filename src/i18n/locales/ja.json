@@ -5010,6 +5010,7 @@
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "{km} kmのバッファーではこのエリアが残りません",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "この図形は点が多すぎるためバッファーを適用できません。図形を簡略化するか、バッファーなしで実行してください。",
+  "This shape has too many points for a buffer. Simplify it first.": "この図形は点が多すぎるためバッファーを適用できません。先に図形を簡略化してください。",
   "Drag a box, or click two opposite corners. Esc cancels.": "ドラッグして長方形を描くか、向かい合う2つの角をクリックします。Escで取り消し。",
   "That box has no area — drag further.": "この長方形には面積がありません。もっと大きくドラッグしてください。",
   "Drawing a box: drag on the map.": "長方形を描画中：地図上でドラッグします。",

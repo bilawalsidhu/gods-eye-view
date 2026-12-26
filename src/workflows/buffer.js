@@ -26,11 +26,16 @@ const MAX_VERTICES = 4000;
 /**
  * Points an outline is worked out from. One over `THIN_ABOVE` is thinned
  * first: by the corner tolerance, then twice that and so on, up to
- * `THIN_MAX_SHARE` of the distance. One still over `MAX_POINTS` is refused.
+ * `THIN_MAX_SHARE` of the distance. One still over `MAX_POINTS` is refused;
+ * each separate ring, line or point counts as `PART_POINTS` more, for the
+ * round shape it grows into.
  */
 const THIN_ABOVE = 5000;
 const THIN_MAX_SHARE = 0.02;
-const MAX_POINTS = 20_000;
+const MAX_POINTS = 60_000;
+const PART_POINTS = 2;
+/** The most work (`joinWork`) an area's parts may be to join. */
+const MAX_JOIN_WORK = 5e7;
 /** Edges grown as one piece, and pieces joined at a time (`bandOf`). */
 const PIECE_EDGES = 64;
 const JOIN_AT_ONCE = 8;
@@ -184,6 +189,37 @@ function thinned(path, tolerance) {
   return kept;
 }
 
+/**
+ * How much work joining `rings` is: over every point's height, the edges
+ * that cross it. A coast of 250,000 points has a few million; one of 20,000
+ * teeth, each as tall as the shape, has 200 million and takes seconds.
+ */
+function joinWork(rings) {
+  const heights = Float64Array.from(
+    rings.flatMap((ring) => ring.map(({ y }) => y)),
+  ).sort();
+  const rankOf = (y) => {
+    let low = 0;
+    let high = heights.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (heights[middle] < y) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  let work = 0;
+  for (const ring of rings) {
+    let last = rankOf(ring[ring.length - 1].y);
+    for (const { y } of ring) {
+      const rank = rankOf(y);
+      work += Math.abs(rank - last);
+      last = rank;
+    }
+  }
+  return work;
+}
+
 /** `paths` thinned until they are few enough to grow by `delta` metres. */
 function fewEnough(paths, delta, tolerance) {
   const total = (list) => list.reduce((n, path) => n + path.length, 0);
@@ -198,12 +234,14 @@ function fewEnough(paths, delta, tolerance) {
       // A ring needs three points; a smaller one stays as it is.
       return thin.length < 3 ? path : thin;
     });
-  if (total(few) > MAX_POINTS) throw new TooManyPointsError();
+  if (total(few) + few.length * PART_POINTS > MAX_POINTS)
+    throw new TooManyPointsError();
   return few;
 }
 
 /**
- * Everything within `d` metres of the lines `paths`. They are grown a few
+ * Everything within `d` metres of the lines `paths`, as areas that may still
+ * overlap: the caller's own step joins them. They are grown a few
  * edges at a time and neighbours joined first: grown whole, an outline whose
  * parts all come to overlap (2,000 islets by 50 km) takes minutes.
  */
@@ -217,13 +255,13 @@ function bandOf(paths, d, { grow, join }) {
     ([a], [b]) => cell(a.x) - cell(b.x) || cell(a.y) - cell(b.y) || a.x - b.x,
   );
   let areas = pieces.map((piece) => grow([piece]));
-  do {
+  while (areas.length > JOIN_AT_ONCE) {
     const joined = [];
     for (let i = 0; i < areas.length; i += JOIN_AT_ONCE)
       joined.push(join(areas.slice(i, i + JOIN_AT_ONCE).flat()));
     areas = joined;
-  } while (areas.length > 1);
-  return areas[0];
+  }
+  return areas.flat();
 }
 
 /** Points as GeoJSON will hold them: each ring repeats its first at the end. */
@@ -297,11 +335,15 @@ export async function bufferOutline(outline, km) {
         if (areaD(path) > 0 !== outer) path.reverse();
         paths.push(path);
       });
-    const solid = unionD(
-      fewEnough(paths, delta, arcTolerance),
-      FillRule.NonZero,
-      PRECISION,
-    );
+    if (!paths.length) return null;
+    if (joinWork(paths) > MAX_JOIN_WORK) throw new TooManyPointsError();
+    // Joined before thinning: parts that share a border, each thinned its own
+    // way, would come apart along it, and a shrink would eat into the gap.
+    const joined = unionD(paths, FillRule.NonZero, PRECISION);
+    const few = fewEnough(joined, delta, arcTolerance);
+    // Thinned rings may cross by the tolerance; joined again when they were.
+    const solid =
+      few === joined ? joined : unionD(few, FillRule.Positive, PRECISION);
     if (!solid.length) return null;
     // Grown, the area and what is near its edge; shrunk, the area without it.
     const edge = band(solid.map((ring) => [...ring, ring[0]]));

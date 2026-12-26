@@ -1094,9 +1094,9 @@ test('a workflow of areas runs on a spot or a line grown by the buffer asked for
     geometry: 'line',
     name: 'Track',
     markId: 'track-1',
-    positions: Array.from({ length: 30_000 }, (_, i) => ({
+    positions: Array.from({ length: 70_000 }, (_, i) => ({
       lat: i % 2 ? 1 : 0.1,
-      lon: i / 30_000,
+      lon: i / 70_000,
     })),
   };
   const lines = area([{ key: 'drawn:track-1', label: 'Track', scope: track }]);

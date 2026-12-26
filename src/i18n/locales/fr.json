@@ -5258,6 +5258,7 @@
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "Un tampon de {km} km ne laisse rien de cette zone",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "Cette forme a trop de points pour un tampon. Simplifiez-la ou lancez l'analyse sans tampon.",
+  "This shape has too many points for a buffer. Simplify it first.": "Cette forme a trop de points pour un tampon. Simplifiez-la d'abord.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Faites glisser pour tracer un rectangle, ou cliquez sur deux coins opposés. Esc annule.",
   "That box has no area — drag further.": "Ce rectangle n'a pas de surface — faites glisser plus loin.",
   "Drawing a box: drag on the map.": "Tracé d'un rectangle : faites glisser sur la carte.",

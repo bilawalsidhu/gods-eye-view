@@ -5010,6 +5010,7 @@
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "{km} km 的缓冲区会使该区域完全消失",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "该形状的点过多，无法应用缓冲区。请简化形状，或不使用缓冲区运行。",
+  "This shape has too many points for a buffer. Simplify it first.": "该形状的点过多，无法应用缓冲区。请先简化形状。",
   "Drag a box, or click two opposite corners. Esc cancels.": "拖出一个矩形，或点击两个对角。按 Esc 取消。",
   "That box has no area — drag further.": "这个矩形没有面积——再拖远一些。",
   "Drawing a box: drag on the map.": "正在绘制矩形：在地图上拖动。",

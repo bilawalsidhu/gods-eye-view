@@ -5134,6 +5134,7 @@
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "Ein Puffer von {km} km lässt nichts von diesem Gebiet übrig",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "Diese Form hat zu viele Punkte für einen Puffer. Vereinfache sie oder starte ohne Puffer.",
+  "This shape has too many points for a buffer. Simplify it first.": "Diese Form hat zu viele Punkte für einen Puffer. Vereinfache sie zuerst.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Rechteck aufziehen oder zwei gegenüberliegende Ecken anklicken. Esc bricht ab.",
   "That box has no area — drag further.": "Dieses Rechteck hat keine Fläche – weiter ziehen.",
   "Drawing a box: drag on the map.": "Rechteck zeichnen: auf der Karte ziehen.",

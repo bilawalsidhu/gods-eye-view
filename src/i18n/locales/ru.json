@@ -5382,6 +5382,7 @@
   "{name} − {km} km": "{name} − {km} км",
   "A {km} km buffer leaves nothing of this area": "При буфере {km} км от этой области ничего не остаётся",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "У этой фигуры слишком много точек для буфера. Упростите её или запустите без буфера.",
+  "This shape has too many points for a buffer. Simplify it first.": "У этой фигуры слишком много точек для буфера. Сначала упростите её.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Растяните прямоугольник или щёлкните два противоположных угла. Esc — отмена.",
   "That box has no area — drag further.": "У прямоугольника нет площади — протяните дальше.",
   "Drawing a box: drag on the map.": "Рисуется прямоугольник: протяните по карте.",

@@ -5258,6 +5258,7 @@
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "Uma margem de {km} km não deixa nada desta área",
   "This shape has too many points for a buffer. Simplify it, or run it without one.": "Esta forma tem pontos demais para uma margem. Simplifique-a ou execute sem margem.",
+  "This shape has too many points for a buffer. Simplify it first.": "Esta forma tem pontos demais para uma margem. Simplifique-a primeiro.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Arraste um retângulo ou clique em dois cantos opostos. Esc cancela.",
   "That box has no area — drag further.": "Esse retângulo não tem área — arraste mais.",
   "Drawing a box: drag on the map.": "Desenhando um retângulo: arraste no mapa.",

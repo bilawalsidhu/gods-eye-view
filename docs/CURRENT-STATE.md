@@ -1220,7 +1220,8 @@ between the stops (+2.5 km) is a stop of its own. The Buffer picked stays
 while Setup is open, through other Context tabs. A shrink that leaves
 nothing fails the run with its value ("A −5 km buffer leaves nothing of this
 area"). An outline of over 5,000 points is thinned first, by at most 2% of the
-distance; one still over 20,000 fails the run, saying it has too many points.
+distance; one still over about 60,000 (fewer when it is many separate parts, or
+long teeth side by side) fails the run, saying it has too many points.
 A buffered pin keeps Recent imagery's 15 km pin box until its disc
 is wider, and Live cameras searches the disc, with no point radius beside
 it. The view, a selected item and Satellite overhead pass have none. Opening

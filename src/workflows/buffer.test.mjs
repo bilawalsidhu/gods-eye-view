@@ -343,3 +343,79 @@ test(
     );
   },
 );
+
+/** A line from `a` to `b` in `2 ** depth` steps, rough at every scale. */
+function roughLine(a, b, depth) {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let line = [a, b];
+  for (let d = 0; d < depth; d += 1)
+    line = line.flatMap(([x, y], i) => {
+      if (!i) return [[x, y]];
+      const [x0, y0] = line[i - 1];
+      const t = (random() - 0.5) * 0.6;
+      return [
+        [(x0 + x) / 2 - (y - y0) * t, (y0 + y) / 2 + (x - x0) * t],
+        [x, y],
+      ];
+    });
+  return line;
+}
+
+test(
+  'parts that share a detailed border stay one when shrunk',
+  SOON,
+  async () => {
+    // Three across, so each border is thinned from different starts.
+    const borders = [10, 10.3].map((x) => roughLine([x, 40], [x, 40.4], 13));
+    const [one, two] = borders;
+    const parts = {
+      type: 'MultiPolygon',
+      coordinates: [
+        [[[9.7, 40], ...one, [9.7, 40.4], [9.7, 40]]],
+        [[...two, ...one.toReversed(), two[0]]],
+        [[[10.6, 40], [10.6, 40.4], ...two.toReversed(), [10.6, 40]]],
+      ],
+    };
+    const whole = polygon([
+      [9.7, 40],
+      [10.6, 40],
+      [10.6, 40.4],
+      [9.7, 40.4],
+      [9.7, 40],
+    ]);
+    for (const km of [-1, -5]) {
+      const shrunk = await bufferOutline(parts, km);
+      assert.equal(shrunk?.type, 'Polygon', `${km} km`);
+      near(
+        areaOf(shrunk),
+        areaOf(await bufferOutline(whole, km)),
+        0.002,
+        `${km} km`,
+      );
+    }
+  },
+);
+
+test(
+  'a rough coast of 32,768 points and 5,500 islets take a 1 km buffer',
+  SOON,
+  async () => {
+    const corners = [
+      [10, 40],
+      [13, 40],
+      [13, 43],
+      [10, 43],
+    ];
+    const coast = corners.flatMap((corner, i) =>
+      roughLine(corner, corners[(i + 1) % 4], 13).slice(0, -1),
+    );
+    assert.ok(await bufferOutline(polygon([...coast, coast[0]]), 1));
+    const islets = Array.from({ length: 5500 }, (_, i) => [
+      squareRing(60 + (i % 100) / 20, 10 + Math.floor(i / 100) / 11, 0.2),
+    ]);
+    assert.ok(
+      await bufferOutline({ type: 'MultiPolygon', coordinates: islets }, 1),
+    );
+  },
+);

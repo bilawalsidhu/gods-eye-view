@@ -1155,6 +1155,22 @@ test('an outline too detailed for a buffer fails the run saying so', async () =>
     'This shape has too many points for a buffer. Simplify it, or run it without one.',
   );
   assert.equal(runStatusText(done), done.error.message);
+  // A line has no area to run on without its buffer.
+  const line = h.begin(
+    {
+      kind: 'aoi',
+      geometry: 'line',
+      positions: Array.from({ length: 70_000 }, (_, i) => ({
+        lat: i % 2 ? 1 : 0.1,
+        lon: i / 70_000,
+      })),
+    },
+    { buffer_km: 1 },
+  );
+  assert.equal(
+    (await h.runs.done(line.runId)).error.message,
+    'This shape has too many points for a buffer. Simplify it first.',
+  );
   assert.equal(h.seen.length, 0);
 });
 
