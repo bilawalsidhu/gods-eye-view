@@ -1,4 +1,5 @@
 import { foldPlaceText } from './data/placeNames.js';
+import { isBusinessKey, namesPlaceWithin } from './search/districtName.js';
 import { osmIdentity } from './search/osmIdentity.js';
 
 /** Photon/OpenStreetMap place-search adapter. */
@@ -349,6 +350,35 @@ export function selectQualifiedFeature(features, query) {
   );
 }
 
+/**
+ * The settlement or district a "<district> <city>" query without a comma
+ * names, or null. Its county is not read as where it is: "Lincoln Park" is
+ * no Lincoln in Park County.
+ * @param {object[]} features - Photon features, in the order returned.
+ * @param {string} query - The query as typed.
+ */
+export function selectDistrictFeature(features, query) {
+  return (
+    (Array.isArray(features) ? features : []).find((feature) => {
+      const properties = feature?.properties ?? {};
+      return (
+        SETTLEMENT_OSM_KEYS.has(properties.osm_key) &&
+        namesPlaceWithin(
+          query,
+          properties.name,
+          [
+            properties.city,
+            properties.state,
+            properties.country,
+            properties.countrycode,
+            COUNTRY_ALIASES[String(properties.countrycode ?? '').toUpperCase()],
+          ].join(' '),
+        )
+      );
+    }) ?? null
+  );
+}
+
 /** Evict the oldest memo entries until the cache is within its cap. */
 function trimPhotonCache(cache) {
   while (cache.size > PHOTON_CACHE_MAX) {
@@ -447,7 +477,19 @@ export async function geocodeKeylessWithOutcome(
             normalizeToponym(candidate?.properties?.name) === whole,
         ) ?? null;
     } else {
-      feature = selectPhotonFeature(biased, normalizeToponym(trimmed));
+      feature =
+        selectDistrictFeature(biased, trimmed) ??
+        selectPhotonFeature(biased, normalizeToponym(trimmed));
+      // A business may be named for a district elsewhere ("Soho London", a
+      // hairdresser in Melbourne): it answers only when no such district
+      // turns up without the bias.
+      if (
+        normalizeToponym(trimmed).includes(' ') &&
+        isBusinessKey(feature?.properties?.osm_key)
+      ) {
+        nearbyNameMatch = feature;
+        feature = null;
+      }
     }
   }
 
@@ -464,6 +506,7 @@ export async function geocodeKeylessWithOutcome(
       const head = normalizeToponym(trimmed.split(',')[0]);
       feature =
         selectQualifiedFeature(anywhere, trimmed) ||
+        selectDistrictFeature(anywhere, trimmed) ||
         nearbyNameMatch ||
         selectPhotonFeature(anywhere, head, { allowContains: true }) ||
         anywhere[0];

@@ -80,13 +80,15 @@ export function createNominatimClient({
   return {
     ...(searchEndpoint
       ? {
-          async search(query, { bias, signal } = {}) {
+          /** `settlement`: only places people live in, from a state to a neighbourhood. */
+          async search(query, { bias, signal, settlement = false } = {}) {
             const viewbox = nominatimViewboxFromBounds(bias);
             const rows = await request(
               searchEndpoint,
               {
                 q: query,
                 limit: '1',
+                ...(settlement ? { featureType: 'settlement' } : {}),
                 ...(viewbox ? { viewbox, bounded: '0' } : {}),
               },
               signal,
