@@ -225,8 +225,19 @@ async function asArea(def, scope, km) {
   const problem = bufferProblem(km, scope.geometry);
   if (problem) return { refusal: refusal('INVALID_BUFFER', `${problem}.`) };
   // The geometry library loads only when a buffer is asked for.
-  const { bufferedScope } = await import('../workflows/buffer.js');
-  return { scope: await bufferedScope(scope, km) };
+  const { bufferedScope, TooManyPointsError } =
+    await import('../workflows/buffer.js');
+  try {
+    return { scope: await bufferedScope(scope, km) };
+  } catch (error) {
+    if (!(error instanceof TooManyPointsError)) throw error;
+    return {
+      refusal: refusal(
+        'INVALID_BUFFER',
+        'That shape has too many points for a buffer. Simplify it first.',
+      ),
+    };
+  }
 }
 
 /** Where a request says to run, as `{scope}`, or `{refusal}` when that is nowhere. */

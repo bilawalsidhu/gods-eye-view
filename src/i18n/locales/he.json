@@ -5257,6 +5257,7 @@
   "{name} + {km} km": "{name} + {km} ק\"מ",
   "{name} − {km} km": "{name} − {km} ק\"מ",
   "A {km} km buffer leaves nothing of this area": "חיץ של {km} ק\"מ לא משאיר דבר מהאזור הזה",
+  "This shape has too many points for a buffer. Simplify it, or run it without one.": "לצורה הזאת יש יותר מדי נקודות עבור חיץ. פשטו אותה, או הריצו בלי חיץ.",
   "Drag a box, or click two opposite corners. Esc cancels.": "גרור מלבן, או לחץ על שתי פינות נגדיות. Esc מבטל.",
   "That box has no area — drag further.": "למלבן הזה אין שטח — גרור רחוק יותר.",
   "Drawing a box: drag on the map.": "שרטוט מלבן: גרור על המפה.",

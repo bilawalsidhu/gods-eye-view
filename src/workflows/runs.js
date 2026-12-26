@@ -131,11 +131,24 @@ const collectFromData = (result) => ({
   artifacts: listOf(result?.data?.artifacts),
 });
 
+const TOO_MANY_POINTS = msg(
+  'This shape has too many points for a buffer. Simplify it, or run it without one.',
+);
+
 /** A failure as a run shows it: a tool's own message, else only its kind. */
-const failure = (error) =>
-  error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code)
-    ? { code: error.code, message: error.message }
-    : { code: 'internal', message: 'The workflow stopped with an error.' };
+const failure = (error) => {
+  if (error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code))
+    return { code: error.code, message: error.message };
+  // The buffer's refusal (buffer.js), told as `nothingLeft` tells its own.
+  if (error?.name === 'TooManyPointsError')
+    return {
+      code: 'refused',
+      message: TOO_MANY_POINTS,
+      text: TOO_MANY_POINTS,
+      values: {},
+    };
+  return { code: 'internal', message: 'The workflow stopped with an error.' };
+};
 
 /** How long a run may take, unless its workflow says otherwise. */
 export const RUN_TIME_LIMIT_MS = 10 * 60_000;

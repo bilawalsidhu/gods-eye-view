@@ -23,6 +23,17 @@ const ARC_TOLERANCE_M = 50;
 const ARC_TOLERANCE_SHARE = 0.002;
 /** The most vertices a buffered outline keeps. */
 const MAX_VERTICES = 4000;
+/**
+ * Points an outline is worked out from. One over `THIN_ABOVE` is thinned
+ * first: by the corner tolerance, then twice that and so on, up to
+ * `THIN_MAX_SHARE` of the distance. One still over `MAX_POINTS` is refused.
+ */
+const THIN_ABOVE = 5000;
+const THIN_MAX_SHARE = 0.02;
+const MAX_POINTS = 20_000;
+/** Edges grown as one piece, and pieces joined at a time (`bandOf`). */
+const PIECE_EDGES = 64;
+const JOIN_AT_ONCE = 8;
 /** Clipper keeps two decimals: centimetres. */
 const PRECISION = 2;
 
@@ -116,6 +127,105 @@ const open = (ring) => {
     : ring;
 };
 
+/** An outline with more points than a buffer can be worked out for. */
+export class TooManyPointsError extends Error {
+  constructor() {
+    super('The outline has too many points for this buffer');
+    this.name = 'TooManyPointsError';
+  }
+}
+
+/**
+ * `path` without the points a straight line passes within `tolerance` metres
+ * of; its first and last stay. One pass, whatever the shape: from the last
+ * point kept, a wedge of the directions that pass every point since narrows
+ * until the next point is outside it, or turns back.
+ */
+function thinned(path, tolerance) {
+  if (path.length < 3) return path;
+  const kept = [path[0]];
+  let from;
+  let axis;
+  let low;
+  let high;
+  let reach;
+  const restart = (point) => {
+    from = point;
+    axis = null;
+    low = -Math.PI;
+    high = Math.PI;
+    reach = 0;
+  };
+  /** Narrow the wedge to `point`; false when it is outside it. */
+  const passes = (point) => {
+    const dx = point.x - from.x;
+    const dy = point.y - from.y;
+    const far = Math.hypot(dx, dy);
+    // This close to the point kept, any direction passes it.
+    if (far <= tolerance && reach <= tolerance) return true;
+    const angle = Math.atan2(dy, dx);
+    axis ??= angle;
+    const turn = Math.atan2(Math.sin(angle - axis), Math.cos(angle - axis));
+    if (turn < low || turn > high || far < reach - tolerance) return false;
+    const half = Math.asin(Math.min(1, tolerance / far));
+    low = Math.max(low, turn - half);
+    high = Math.min(high, turn + half);
+    reach = Math.max(reach, far);
+    return true;
+  };
+  restart(path[0]);
+  for (let i = 1; i < path.length; i += 1) {
+    if (passes(path[i])) continue;
+    kept.push(path[i - 1]);
+    restart(path[i - 1]);
+    passes(path[i]);
+  }
+  kept.push(path[path.length - 1]);
+  return kept;
+}
+
+/** `paths` thinned until they are few enough to grow by `delta` metres. */
+function fewEnough(paths, delta, tolerance) {
+  const total = (list) => list.reduce((n, path) => n + path.length, 0);
+  let few = paths;
+  for (
+    let by = tolerance;
+    total(few) > THIN_ABOVE && by <= Math.abs(delta) * THIN_MAX_SHARE;
+    by *= 2
+  )
+    few = paths.map((path) => {
+      const thin = thinned(path, by);
+      // A ring needs three points; a smaller one stays as it is.
+      return thin.length < 3 ? path : thin;
+    });
+  if (total(few) > MAX_POINTS) throw new TooManyPointsError();
+  return few;
+}
+
+/**
+ * Everything within `d` metres of the lines `paths`. They are grown a few
+ * edges at a time and neighbours joined first: grown whole, an outline whose
+ * parts all come to overlap (2,000 islets by 50 km) takes minutes.
+ */
+function bandOf(paths, d, { grow, join }) {
+  const pieces = [];
+  for (const path of paths)
+    for (let i = 0; i === 0 || i < path.length - 1; i += PIECE_EDGES)
+      pieces.push(path.slice(i, i + PIECE_EDGES + 1));
+  const cell = (value) => Math.floor(value / (4 * d));
+  pieces.sort(
+    ([a], [b]) => cell(a.x) - cell(b.x) || cell(a.y) - cell(b.y) || a.x - b.x,
+  );
+  let areas = pieces.map((piece) => grow([piece]));
+  do {
+    const joined = [];
+    for (let i = 0; i < areas.length; i += JOIN_AT_ONCE)
+      joined.push(join(areas.slice(i, i + JOIN_AT_ONCE).flat()));
+    areas = joined;
+  } while (areas.length > 1);
+  return areas[0];
+}
+
 /** Points as GeoJSON will hold them: each ring repeats its first at the end. */
 const countOf = (paths) => paths.reduce((n, path) => n + path.length + 1, 0);
 
@@ -142,6 +252,7 @@ export async function bufferOutline(outline, km) {
     PolyTreeD,
     areaD,
     booleanOpDWithPolyTree,
+    differenceD,
     inflatePathsD,
     simplifyPathsD,
     unionD,
@@ -151,16 +262,28 @@ export async function bufferOutline(outline, km) {
     ARC_TOLERANCE_M,
     Math.abs(delta) * ARC_TOLERANCE_SHARE,
   );
+  const band = (paths) =>
+    bandOf(paths, Math.abs(delta), {
+      grow: (piece) =>
+        inflatePathsD(
+          piece,
+          Math.abs(delta),
+          JoinType.Round,
+          EndType.Round,
+          2,
+          PRECISION,
+          arcTolerance,
+        ),
+      join: (areas) => unionD(areas, FillRule.NonZero, PRECISION),
+    });
   let grown;
   if (line) {
-    grown = inflatePathsD(
-      parts[0].map((path) => path.map(to)),
-      delta,
-      JoinType.Round,
-      EndType.Round,
-      2,
-      PRECISION,
-      arcTolerance,
+    grown = band(
+      fewEnough(
+        parts[0].map((path) => path.map(to)),
+        delta,
+        arcTolerance,
+      ),
     );
   } else {
     // Each polygon's outer ring counter-clockwise and its holes clockwise,
@@ -174,16 +297,18 @@ export async function bufferOutline(outline, km) {
         if (areaD(path) > 0 !== outer) path.reverse();
         paths.push(path);
       });
-    const solid = unionD(paths, FillRule.NonZero, PRECISION);
-    grown = inflatePathsD(
-      solid,
-      delta,
-      JoinType.Round,
-      EndType.Polygon,
-      2,
+    const solid = unionD(
+      fewEnough(paths, delta, arcTolerance),
+      FillRule.NonZero,
       PRECISION,
-      arcTolerance,
     );
+    if (!solid.length) return null;
+    // Grown, the area and what is near its edge; shrunk, the area without it.
+    const edge = band(solid.map((ring) => [...ring, ring[0]]));
+    grown =
+      delta > 0
+        ? unionD([...solid, ...edge], FillRule.NonZero, PRECISION)
+        : differenceD(solid, edge, FillRule.NonZero, PRECISION);
   }
   // Fewer vertices when there are too many: drop those closer than
   // `epsilon` to the line through their neighbours, doubling it until it fits.

@@ -1088,6 +1088,21 @@ test('a workflow of areas runs on a spot or a line grown by the buffer asked for
   assert.ok(Math.abs((bbox.north - bbox.south) * 111.2 - 4) < 0.1);
   const wide = await run({ place: 'Plant', buffer_km: 80 }, plant);
   assert.equal(wide.code, 'INVALID_BUFFER');
+  // A track too detailed to grow is refused, not thrown.
+  const track = {
+    kind: 'aoi',
+    geometry: 'line',
+    name: 'Track',
+    markId: 'track-1',
+    positions: Array.from({ length: 30_000 }, (_, i) => ({
+      lat: i % 2 ? 1 : 0.1,
+      lon: i / 30_000,
+    })),
+  };
+  const lines = area([{ key: 'drawn:track-1', label: 'Track', scope: track }]);
+  const fine = await lines.run({ areaId: 'track-1', buffer_km: 1 });
+  assert.equal(fine.code, 'INVALID_BUFFER');
+  assert.match(fine.say, /too many points/);
   // Here, with nothing selected or drawn: the ground in view.
   assert.equal((await run({})).ok, true);
   assert.deepEqual(started[1].bbox, { west: 0, south: 0, east: 1, north: 1 });
