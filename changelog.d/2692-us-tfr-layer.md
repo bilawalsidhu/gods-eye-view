@@ -5,4 +5,4 @@
   notice. The layer says how many notices are not fully shown on the map. It
   covers the US only and is not for flight planning. Based on work by Eric Nord
   in #2604.
-  (Denis Groshev, @ZloyS, #0000.)
+  (Denis Groshev, @ZloyS, #2692.)
