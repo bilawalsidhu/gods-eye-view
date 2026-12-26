@@ -295,3 +295,45 @@ test('in German, the title of Satellite overhead pass alone offers it, and with 
     true,
   ]);
 });
+
+test('a workflow\u2019s name alone offers its Setup first, in the page language too', (t) => {
+  t.after(() => setLocale('en'));
+  const museum = {
+    name: 'Detection Museum',
+    latitude: 13.4,
+    longitude: 103.9,
+    region: 'Cambodia',
+  };
+  const check = (def, line) => {
+    const { rows, defaultIndex } = createOmnibar({ layers: [] }).rows(line, {
+      workflows: [...CORE_WORKFLOWS, DARK],
+      places: [museum],
+    });
+    assert.equal(rows[0].kind, 'workflow', line);
+    assert.equal(rows[0].workflowId, def.workflowId, line);
+    assert.equal(defaultIndex, 0, line);
+    // A title that says "here" names its place and runs there.
+    assert.equal(Boolean(rows[0].setup), !/here$/i.test(def.title), line);
+  };
+  const DARK = {
+    ...CORE_WORKFLOWS[0],
+    workflowId: 'dark_vessel_detection',
+    title: 'Dark Vessel Detection',
+    phrases: ['dark vessels'],
+  };
+  for (const def of [...CORE_WORKFLOWS, DARK]) {
+    check(def, def.title);
+    check(def, `${def.title.toLowerCase()}?`);
+  }
+  for (const locale of ['fr', 'ja', 'ru']) {
+    setLocale(locale);
+    for (const def of CORE_WORKFLOWS) check(def, translateKnown(def.title));
+  }
+  setLocale('en');
+  assert.equal(workflowAsk('live cameras', CORE_WORKFLOWS).setup, true);
+  assert.equal(
+    workflowAsk('live cameras in Austin', CORE_WORKFLOWS).setup,
+    undefined,
+  );
+  assert.equal(workflowAsk('show cctv', CORE_WORKFLOWS), null);
+});

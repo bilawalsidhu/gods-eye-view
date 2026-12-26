@@ -963,11 +963,12 @@ const layerRow = (layer, enabled = !layer.enabled, { best = false } = {}) => ({
         : t('Turn off'),
 });
 /**
- * A workflow's row: first when the line asks for it outright, else after the
+ * A workflow's row: first when the line asks for it outright or is its name
+ * alone (its Setup), else after the
  * other rows and before Ask GEV.
  */
 function withWorkflow(rows, row) {
-  if (row.asked) return [row, ...rows];
+  if (row.asked || row.setup) return [row, ...rows];
   const ask = rows.findIndex((item) => item.kind === 'ask');
   return ask === -1
     ? [...rows, row]
