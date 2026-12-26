@@ -5257,6 +5257,8 @@
   "{name} + {km} km": "{name} + {km} km",
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "Un margine di {km} km non lascia nulla di quest'area",
+  "This shape has too many points for a buffer. Simplify it, or run it without one.": "Questa forma ha troppi punti per un margine. Semplificala o avvia l'analisi senza margine.",
+  "This shape has too many points for a buffer. Simplify it first.": "Questa forma ha troppi punti per un margine. Prima semplificala.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Trascina un riquadro o fai clic su due angoli opposti. Esc annulla.",
   "That box has no area — drag further.": "Questo riquadro non ha superficie: trascina più in là.",
   "Drawing a box: drag on the map.": "Disegno di un riquadro: trascina sulla mappa.",

@@ -5629,6 +5629,8 @@
   "{name} + {km} km": "{name} + {km} كم",
   "{name} − {km} km": "{name} − {km} كم",
   "A {km} km buffer leaves nothing of this area": "لا يترك نطاق عازل قدره {km} كم شيئًا من هذه المنطقة",
+  "This shape has too many points for a buffer. Simplify it, or run it without one.": "يحتوي هذا الشكل على نقاط كثيرة جدًا لنطاق عازل. بسّطه، أو شغّله بدون نطاق عازل.",
+  "This shape has too many points for a buffer. Simplify it first.": "يحتوي هذا الشكل على نقاط كثيرة جدًا لنطاق عازل. بسّطه أولًا.",
   "Drag a box, or click two opposite corners. Esc cancels.": "اسحب مستطيلًا، أو انقر زاويتين متقابلتين. Esc للإلغاء.",
   "That box has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Drawing a box: drag on the map.": "رسم مستطيل: اسحب على الخريطة.",

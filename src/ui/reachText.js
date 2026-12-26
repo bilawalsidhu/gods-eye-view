@@ -29,9 +29,10 @@ export const reachAircraftText = (by) => t(AIRCRAFT[by]);
 
 /** "1 h", "1 h 30 min" or "45 min", with "there and back" when it is both ways. */
 export function reachTimeText({ minutes, roundTrip }) {
+  const total = Math.round(minutes);
   const time =
-    minutes >= 60 && Math.round(minutes) % 60 === 0
-      ? t('{n} h', { n: formatNumber(Math.round(minutes) / 60) })
+    total >= 60 && total % 60 === 0
+      ? t('{n} h', { n: formatNumber(total / 60) })
       : durationText(minutes);
   return roundTrip ? t('{time} there and back', { time }) : time;
 }

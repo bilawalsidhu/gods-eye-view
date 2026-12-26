@@ -54,6 +54,7 @@ import {
 } from '../data/reachArea.js';
 import { REACH_NOTE, reachTitle, reachView } from '../ui/reachText.js';
 import { isUnavailableCapability } from '../sources/capability.js';
+import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import {
   cardMarkId,
@@ -130,9 +131,12 @@ const SOURCE_LABELS = Object.freeze({
 
 /** A flight time and its aircraft, for the model: "1 h 30 min there and back by helicopter". */
 function spokenReach({ minutes, by, roundTrip }) {
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes % 60);
-  const time = [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
+  const total = Math.round(minutes);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const time = [h && `${h} h`, (m || !h) && `${m} min`]
+    .filter(Boolean)
+    .join(' ');
   return `${time}${roundTrip ? ' there and back' : ''} by ${by.replace('_', ' ')}`;
 }
 
@@ -1181,7 +1185,10 @@ export function createVoiceAreas({
           origin = {
             lat: place.lat,
             lon: place.lng,
-            place: query.split(',')[0].trim() || query,
+            // "Arusha, Tanzania" is Arusha; "-85, 20" is not "-85".
+            place: parseCoordinateQuery(query)
+              ? query
+              : query.split(',')[0].trim() || query,
           };
       } catch {
         // Not found, too slow or superseded: told apart below.

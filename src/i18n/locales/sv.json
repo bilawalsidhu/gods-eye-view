@@ -5133,6 +5133,8 @@
   "{name} + {km} km": "{name} + {km} km",
   "{name} − {km} km": "{name} − {km} km",
   "A {km} km buffer leaves nothing of this area": "En buffert på {km} km lämnar inget kvar av det här området",
+  "This shape has too many points for a buffer. Simplify it, or run it without one.": "Den här formen har för många punkter för en buffert. Förenkla den eller kör utan buffert.",
+  "This shape has too many points for a buffer. Simplify it first.": "Den här formen har för många punkter för en buffert. Förenkla den först.",
   "Drag a box, or click two opposite corners. Esc cancels.": "Dra en rektangel eller klicka på två motsatta hörn. Esc avbryter.",
   "That box has no area — drag further.": "Rektangeln har ingen yta – dra längre.",
   "Drawing a box: drag on the map.": "Ritar en rektangel: dra på kartan.",
