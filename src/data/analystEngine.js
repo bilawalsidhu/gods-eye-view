@@ -27,7 +27,9 @@
  *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
  *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
  *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
- *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
+ *   getViewContext({signal}?) → {lat, lon, viewRadiusKm, frame?}  (lat/lon under
+ *     the camera, viewRadiusKm only when viewFrameOf cannot supply a frame;
+ *     `frame` may be a promise, read only for a `view` scope)
  *
  * @module data/analystEngine
  */
@@ -39,6 +41,7 @@ import {
   coverageRangeText,
   outsideCoverageEntry,
 } from './timeCoverage.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { greatCircleKm } from '../geoDistance.js';
 import {
   pointInPreparedArea,
@@ -990,7 +993,7 @@ export async function selectAnalystRows(
         if (!isCurrent()) return null;
         sliceStart = clockMs();
       }
-      if (inScope && !inScope(row)) continue;
+      if (inScope && !inScope(row, key)) continue;
       if (!passes(key, row)) {
         if (anyCheckable) countUnknown(key, row);
         continue;
@@ -1280,6 +1283,7 @@ export function createAnalystEngine(providers) {
       ? lastResult.distanceOf || null
       : null;
     let resolvedScope = null;
+    let inFrame = null;
     let scopeNote =
       rememberedPresentation?.coverageScope ||
       (inheritsRememberedScope ? lastResult.coverage?.scope : null) ||
@@ -1430,17 +1434,25 @@ export function createAnalystEngine(providers) {
       scopeAreaLevel = null;
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
-      const view = providers.getViewContext();
-      resolvedScope = {
-        center: { lat: view.lat, lon: view.lon },
-        km: view.viewRadiusKm,
-      };
-      scopeNote = `view:${Math.round(view.viewRadiusKm)}km`;
-      // TODO: "in view" is a radius around the camera centre, not the visible
-      // footprint; the display detail says so until a footprint scope lands.
-      scopeLabel = 'in view';
+      const view = providers.getViewContext({ signal });
+      const frame = await view?.frame;
+      if (signal?.aborted || !isCurrent()) return cancelled();
+      inFrame = recordFrameTest(frame);
+      if (inFrame) {
+        resolvedScope = { frame };
+        scopeNote = 'view:frame';
+        scopeLabel = 'in view';
+      } else {
+        resolvedScope = {
+          center: { lat: view.lat, lon: view.lon },
+          km: view.viewRadiusKm,
+        };
+        const km = Math.round(view.viewRadiusKm);
+        scopeNote = `view:${km}km`;
+        scopeLabel = `within ${km} km of the view centre`;
+      }
       scopeAreaLevel = null;
-      scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
+      scopeDetail = scopeLabel;
     }
     // A fixed scope (an area, or a radius around a given centre) places a
     // record at its own area point when it has one; in view and around the
@@ -1470,7 +1482,9 @@ export function createAnalystEngine(providers) {
               greatCircleKm(resolvedScope.center, at) <= resolvedScope.km
             );
           }
-        : null;
+        : inFrame
+          ? (row, key) => inFrame(key, row)
+          : null;
 
     // Around a given place, distance is to the point the radius measured;
     // a follow-up keeps it.
@@ -1529,7 +1543,7 @@ export function createAnalystEngine(providers) {
     }
     const distanceScoped =
       spec.sortBy === 'distance' ||
-      scope.kind === 'view' ||
+      (scope.kind === 'view' && !inFrame) ||
       scope.kind === 'radius';
     for (const key of layers) {
       const caveat = ANALYST_LAYERS[key]?.caveat;

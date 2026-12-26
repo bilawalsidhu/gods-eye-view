@@ -1,6 +1,6 @@
 import { phaseTiming } from '../../sources/phaseTiming.js';
 import { DOT_HEIGHT_OFFSET, MAX_WAYPOINTS_PER_ROAD } from './policy.js';
-import { heightsOf } from '../../queries/heights.js';
+import { heightsOf, loadedSurfaceHeight } from '../../queries/heights.js';
 import { fromDegreesInto, toLonLatH } from '../../geo/ellipsoid.js';
 import { distanceSquared } from '../../geo/vector.js';
 import {
@@ -195,25 +195,6 @@ export function roadHeightStations(coords) {
 
 const validHeight = (height) =>
   Number.isFinite(height) && Math.abs(height) <= 9000;
-
-/**
- * One loaded-surface height at a point, for the view-height estimate road
- * selection starts from: terrain while the globe is shown, otherwise what is
- * drawn where the renderer can sample it (draw sets, the layer's own dots
- * among them, are seen through). Undefined when it cannot say.
- * @param {object|undefined} viewer
- * @param {{lon: number, lat: number}} location Degrees.
- * @returns {number|null|undefined}
- */
-export function loadedSurfaceHeight(viewer, location) {
-  if (!viewer) return undefined;
-  const heights = heightsOf(viewer);
-  return globeShown(viewer)
-    ? heights.now(location, { against: 'terrain' })
-    : heights.supported().surface
-      ? heights.now(location)
-      : undefined;
-}
 
 /**
  * Reuse the rendered depth buffer instead of drawing a new pick frustum per

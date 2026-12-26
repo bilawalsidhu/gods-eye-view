@@ -25,8 +25,8 @@
  * through already.
  */
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
-import { toDegrees } from '../geo/vector.js';
-import { findQuery, rendererOf } from '../render/rendererOf.js';
+import { distance, dot, toDegrees } from '../geo/vector.js';
+import { findGlobe, findQuery, rendererOf } from '../render/rendererOf.js';
 
 /** @typedef {'surface'|'terrain'|'tiles'} HeightSurface */
 /**
@@ -120,6 +120,100 @@ export function heightsOf(host) {
     services.set(host, service);
   }
   return service;
+}
+
+/**
+ * The loaded height of the ground drawn at `point`: terrain while the globe is
+ * shown, otherwise what is drawn (Google 3D hides the globe, and its terrain
+ * answers nothing). Null or undefined when it cannot say. Without the globe
+ * each call is a synchronous scene sample, too costly for every frame.
+ * @param {object|undefined} host
+ * @param {HeightPoint} point
+ * @returns {number|null|undefined}
+ */
+export function loadedSurfaceHeight(host, point) {
+  if (!host) return undefined;
+  const heights = heightsOf(host);
+  return findGlobe(host)?.isGlobeVisible?.() === true
+    ? heights.now(point, { against: 'terrain' })
+    : heights.supported().surface
+      ? heights.now(point)
+      : undefined;
+}
+
+/** Google 3D is drawn in place of the globe. */
+const globeHidden = (host) => findGlobe(host)?.isGlobeVisible?.() === false;
+
+/**
+ * The ground height a view's frame is tested at (`viewFrameOf`), one rule for
+ * every count of what is in view. Google 3D draws roofs and trees too, so with
+ * the globe hidden the shared ground floor, where ground records are drawn,
+ * comes first. A cell not loaded yet is asked for, and `waitedM` stands in,
+ * else what is drawn.
+ * @param {object|undefined} host
+ * @param {{lon: number, lat: number}} at Degrees.
+ * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [floors]
+ * @param {number|null} [waitedM] What `loadViewGround` answered.
+ * @returns {number|null|undefined}
+ */
+export function viewGroundHeight(host, at, floors, waitedM = null) {
+  if (floors && globeHidden(host)) {
+    const floor = floors.cachedGroundFloor(at.lat, at.lon);
+    if (Number.isFinite(floor)) return floor;
+    floors.warmGroundFloor([at]);
+    if (Number.isFinite(waitedM)) return waitedM;
+  }
+  return loadedSurfaceHeight(host, at);
+}
+
+/**
+ * Whether the camera kept its view while a floor loaded: moved less than 2 km,
+ * more than a followed aircraft covers in one wait, and turned less than about
+ * 25 degrees. Compared at the eye: over high ground the points a slanted view
+ * asks for lie kilometres apart.
+ */
+const sameView = (a, b) =>
+  Boolean(a && b) &&
+  distance(a.position, b.position) < 2000 &&
+  dot(a.direction, b.direction) > 0.9;
+
+/**
+ * Load the ground floor cells `viewGroundHeight` reads for one view, for a
+ * caller that can wait. At most two bounded waits: the height at the first
+ * centre can move it into another cell. Returns at once with the globe shown
+ * or every cell loaded, and stops at the first deadline or when `signal`
+ * aborts. Answers the last floor it waited for, for a camera that moves on
+ * meanwhile to a cell not loaded yet, or null when it has left that view.
+ * @param {object|undefined} host
+ * @param {(groundAt: Function) => {position: object, direction: object}|null} frameOn
+ *   Builds the frame of the view as it is now, or null, asking `groundAt` for
+ *   each height (`viewFrameOf`).
+ * @param {{cachedGroundFloor: Function, resolveGroundFloorCellsBounded: Function}} [floors]
+ * @param {AbortSignal|null} [signal]
+ * @returns {Promise<number|null>}
+ */
+export async function loadViewGround(host, frameOn, floors, signal = null) {
+  if (!floors || !globeHidden(host)) return null;
+  let waitedM = null;
+  for (let pass = 0; pass < 2; pass++) {
+    const cold = [];
+    const asked = frameOn((at) => {
+      const floor = floors.cachedGroundFloor(at.lat, at.lon);
+      if (!Number.isFinite(floor)) cold.push(at);
+      return floor;
+    });
+    if (!cold.length) break;
+    const { late } = await floors.resolveGroundFloorCellsBounded(cold, {
+      signal,
+    });
+    const now = frameOn(() => null);
+    // The centre of the view is asked for first.
+    waitedM = sameView(asked, now)
+      ? (floors.cachedGroundFloor(cold[0].lat, cold[0].lon) ?? waitedM)
+      : null;
+    if (late || signal?.aborted) break;
+  }
+  return waitedM;
 }
 
 function createHeights(host) {

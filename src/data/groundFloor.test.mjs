@@ -664,3 +664,21 @@ test('the bounded floor resolve hands back no lookup when the lookup finished fi
 
   assert.equal(quick.FLOOR_RESOLVE_DEADLINE_MS, 1200);
 });
+
+test('the bounded floor resolve stops with its caller', async () => {
+  const quick = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: () => null,
+      resolveEllipsoidalGround: (_, { signal }) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+    },
+  });
+  const asked = new AbortController();
+  const waiting = quick.resolveGroundFloorCellsBounded([{ lat: 1, lon: 1 }], {
+    signal: asked.signal,
+  });
+  asked.abort();
+  assert.deepEqual(await waiting, { late: null });
+});

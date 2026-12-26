@@ -54,6 +54,7 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.altitudeM = Number.NaN;
     this.klass = '';
     this.salience = 0;
     this.cardSourceId = undefined;
@@ -130,7 +131,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   function _spotlightRecord(noradId, posOverride = null) {
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat) return null;
-    if (!getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!region) return sat;
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
@@ -144,6 +146,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       lon: _spotlightGeo.lon,
       latitude: _spotlightGeo.lat,
       longitude: _spotlightGeo.lon,
+      ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
     };
   }
 
@@ -401,6 +404,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
+      const inFrame = Boolean(getSpotlightState()?.spec?.region?.frame);
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
         let cat = layerState._catalog.get(noradId);
@@ -482,6 +486,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         toLonLatInto(markLonLat, markLonLat);
         object.lon = markLonLat.lon;
         object.lat = markLonLat.lat;
+        object.altitudeM =
+          (inFrame ? toLonLatH(position)?.height : null) ?? Number.NaN;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;

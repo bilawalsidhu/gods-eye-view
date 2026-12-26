@@ -75,12 +75,24 @@ import { presentResult } from './resultDisplay.js';
 import { searchAndFlyTo } from '../locations.js';
 import { placesNearViewRecovery } from '../annotations/annotationResolver.js';
 import { withEntityRecord } from '../data/entityRecords.js';
-import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import {
+  bindFakeCesiumCamera,
+  fakeCameraPort,
+} from '../testSupport/fakeCameraPort.mjs';
+import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { seenHeightM, viewFrameOf, viewFrameTest } from '../geo/viewFrame.js';
+import { mapAnalystRecord } from '../data/flights.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
+import {
+  createAircraftIcons,
+  createContactIcons,
+} from '../data/aircraftIconLayer.js';
 import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
 import { bindRenderer, cameraOf } from '../render/rendererOf.js';
 import { entityFollowTarget, isFollowing } from '../data/followed.js';
 import {
   beginSpotlightReconcile,
+  buildSpotlightPredicate,
   clearSpotlight,
   endSpotlightReconcile,
   getSpotlightLiveCount,
@@ -12240,39 +12252,382 @@ test('a globe rotation in the same reply as a fly-to waits for the flight to lan
   assert.equal(rotationDone(), true);
 });
 
-function vesselDestinationRunner(vessels) {
+function viewRunner(pose, layer, rows, { floorServices, ...ports } = {}) {
+  const canvas = { addEventListener() {}, removeEventListener() {} };
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
-    scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
-    camera: {
-      moveEnd: { addEventListener() {} },
-      // Over Texas, far from the Bay Area.
-      positionCartographic: {
-        height: 300_000,
-        latitude: 0.52,
-        longitude: -1.71,
-      },
-    },
+    scene: { canvas },
   };
+  bindRenderer(viewer, {
+    camera: fakeCameraPort({ pose }).port,
+    canvas,
+    ...ports,
+  });
   return createGevActionRunner({
     viewer,
+    floorServices,
     styleManager: {},
     dataManager: {
-      layers: new Map([
-        ['ais-live-vessels', { module: { getAnalystRecords: () => vessels } }],
-      ]),
-      isEnabled: (id) => id === 'ais-live-vessels',
+      layers: new Map([[layer, { module: { getAnalystRecords: () => rows } }]]),
+      isEnabled: (id) => id === layer,
       getAll: () => [
         {
-          id: 'ais-live-vessels',
-          name: 'Ships',
+          id: layer,
+          name: layer,
           enabled: true,
-          stats: { count: vessels.length },
+          stats: { count: rows.length },
         },
       ],
     },
   });
 }
+
+function vesselDestinationRunner(vessels) {
+  return viewRunner(poseAt(29.8, -98, 300000), 'ais-live-vessels', vessels);
+}
+
+test('highlighting an in-view answer keeps a live, shareable frame predicate', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  const { pose, records } = scenes.tilt;
+  const live = records.flights.map(({ id, lat, lon, altitudeM }) => ({
+    id,
+    rawLat: lat,
+    rawLon: lon,
+    renderAltitudeM: altitudeM,
+    onGround: false,
+  }));
+  const rows = live.map((a) => mapAnalystRecord(a.id, a));
+  const run = viewRunner(pose, 'flights', rows);
+  t.after(() => run.dispose());
+  const query = {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  };
+  const result = await run('analyst_query', query);
+  assert.equal(result.count, 1);
+  assert.equal(result.scopeLabel, 'in view');
+  assert.deepEqual(
+    result.items.map((row) => row.id),
+    ['far-airliner'],
+  );
+  const { spec, matchCount } = getSpotlightState();
+  assert.equal(matchCount, 1);
+  assert.equal(spec.idScopedOnly, undefined);
+  await createAnalystEngine(scenes.tilt).query(query, {
+    beforeCommit: (_, { resolvedScope }) => {
+      assert.deepEqual(spec.region, resolvedScope);
+    },
+  });
+  const matches = buildSpotlightPredicate(spec);
+  assert.deepEqual(
+    live.filter((a) => matches('flights', a)).map((a) => a.id),
+    ['far-airliner'],
+  );
+});
+
+for (const layerId of ['flights', 'military']) {
+  test(`an aircraft is in view where it is drawn, not where it last reported: ${layerId}`, async (t) => {
+    clearSpotlight();
+    const icons = createContactIcons();
+    const state = { _icons: icons, records: { data: new Map() } };
+    t.after(() => {
+      clearSpotlight();
+      icons.clear();
+    });
+    createAircraftIcons({
+      state,
+      services: { focus: { focusPassIsNeeded: () => false } },
+      parts: {},
+      layerId,
+      displayDelay: { currentMs: 0, step: () => 0 },
+    });
+    const { pose } = scenes.tilt;
+    const ahead = { rawLat: 33.87, rawLon: -97.74 };
+    const behind = { rawLat: 30, rawLon: -97.74 };
+    const put = (id, report, drawn, expiresAt = Infinity) => {
+      state.records.data.set(id, { ...report, renderAltitudeM: 11000 });
+      const pos = drawn
+        ? fromDegrees(drawn.rawLon, drawn.rawLat, 11000)
+        : { x: 0, y: 0, z: 0 };
+      icons.put({ id, pos }, { expiresAt });
+    };
+    put('flew-in', behind, ahead);
+    put('flew-out', ahead, behind);
+    // Not planned yet: its report stands in.
+    put('new', ahead, null, -Infinity);
+    const live = [...state.records.data];
+    const run = viewRunner(
+      pose,
+      layerId,
+      live.map(([id, info]) => mapAnalystRecord(id, info)),
+    );
+    t.after(() => run.dispose());
+    const ask = async (args) =>
+      (await run('analyst_query', { layers: [layerId], ...args })).items
+        .map((row) => row.icao24)
+        .sort();
+    const seen = ['flew-in', 'new'];
+    assert.deepEqual(
+      await ask({ scope: { kind: 'view' }, show: 'highlight' }),
+      seen,
+    );
+    beginSpotlightReconcile(layerId);
+    assert.deepEqual(
+      live
+        .filter(([id, info]) => spotlightVisit(layerId, id, info))
+        .map(([id]) => id),
+      seen,
+    );
+    endSpotlightReconcile(layerId);
+    assert.equal(getSpotlightLiveCount(), 2);
+    // A radius still measures to the report.
+    assert.deepEqual(
+      await ask({
+        scope: { kind: 'radius', km: 100, center: { lat: 33.87, lon: -97.74 } },
+      }),
+      ['flew-out', 'new'],
+    );
+  });
+}
+
+for (const globeShown of [false, true]) {
+  test(`in-view ground records are tested at the height drawn, globe ${globeShown ? 'shown' : 'hidden'}`, async (t) => {
+    clearSpotlight();
+    t.after(() => clearSpotlight());
+    const north = (m) => ({
+      id: `n${m}`,
+      lat: 39.74 + m / 111195,
+      lon: -104.99,
+    });
+    const run = viewRunner(
+      poseAt(39.74, -104.99, 2600, 0, -45),
+      'earthquakes',
+      [200, 300, 650, 3600, 3900, 9000].map(north),
+      {
+        globe: { isGlobeVisible: () => globeShown },
+        query: {
+          sampleHeightNow: (_, { against } = {}) =>
+            (against === 'terrain') === globeShown ? 1600 : null,
+        },
+        floorServices: {
+          cachedGroundFloor: () => null,
+          warmGroundFloor() {},
+          resolveGroundFloorCellsBounded: async () => ({ late: null }),
+        },
+      },
+    );
+    t.after(() => run.dispose());
+    const result = await run('analyst_query', {
+      layers: ['earthquakes'],
+      scope: { kind: 'view' },
+      show: 'highlight',
+    });
+    assert.equal(result.scopeLabel, 'in view');
+    assert.deepEqual(result.items.map((row) => row.id).sort(), [
+      'n300',
+      'n3600',
+      'n650',
+    ]);
+    assert.equal(getSpotlightState().spec.region.frame.groundM, 1600);
+  });
+}
+
+for (const [name, eye, drawn, floorM] of [
+  ['a tower under a high eye', [40.75, -73.98, 600, 0, -89], 302, -18],
+  ['a canopy over a street eye', [40.75, -73.98, -31, 0, -5], -20, -33],
+]) {
+  test(`with Google 3D drawn, ${name} is not the ground of the view`, async (t) => {
+    clearSpotlight();
+    t.after(() => clearSpotlight());
+    const run = viewRunner(
+      poseAt(...eye),
+      'earthquakes',
+      [{ id: 'q', lat: 40.751, lon: -73.98 }],
+      {
+        globe: { isGlobeVisible: () => false },
+        query: { sampleHeightNow: () => drawn },
+        floorServices: {
+          cachedGroundFloor: () => floorM,
+          warmGroundFloor() {},
+        },
+      },
+    );
+    t.after(() => run.dispose());
+    const result = await run('analyst_query', {
+      layers: ['earthquakes'],
+      scope: { kind: 'view' },
+      show: 'highlight',
+    });
+    assert.equal(result.scopeLabel, 'in view');
+    assert.equal(result.count, 1);
+    assert.equal(getSpotlightState().spec.region.frame.groundM, floorM);
+  });
+}
+
+/** A tower at the centre of a Google 3D view whose ground floor is not loaded. */
+function coldTowerRunner(t, resolveGroundFloorCellsBounded) {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  let floorM = null;
+  const pose = poseAt(40.75, -73.98, 600, 0, -89);
+  const camera = fakeCameraPort({ pose });
+  const run = viewRunner(
+    pose,
+    'earthquakes',
+    [{ id: 'q', lat: 40.751, lon: -73.98 }],
+    {
+      camera: camera.port,
+      globe: { isGlobeVisible: () => false },
+      query: { sampleHeightNow: () => 302 },
+      floorServices: {
+        cachedGroundFloor: () => floorM,
+        warmGroundFloor() {},
+        resolveGroundFloorCellsBounded: (points, options) =>
+          resolveGroundFloorCellsBounded(options, () => (floorM = -18)),
+      },
+    },
+  );
+  t.after(() => run.dispose());
+  return Object.assign(run, { camera });
+}
+
+test('the first in-view question over Google 3D waits for the ground', async (t) => {
+  let waits = 0;
+  const run = coldTowerRunner(t, async (_, load) => {
+    waits++;
+    load();
+    return { late: null };
+  });
+  const ask = (scope) =>
+    run('analyst_query', { layers: ['earthquakes'], scope, show: 'highlight' });
+  await run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'radius', km: 5 },
+  });
+  assert.equal(waits, 0, 'only a question about the view waits');
+  assert.equal((await ask({ kind: 'view' })).count, 1);
+  assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
+  await ask({ kind: 'view' });
+  assert.equal(waits, 1);
+});
+
+test('a view that moves while the ground loads is the one answered', async (t) => {
+  const moved = poseAt(41, -73.98, 600, 0, -89);
+  const run = coldTowerRunner(t, async (_, load) => {
+    load();
+    run.camera.setPose(moved);
+    return { late: null };
+  });
+  const result = await run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  });
+  assert.equal(result.count, 0);
+  assert.deepEqual(
+    getSpotlightState().spec.region.frame.position,
+    viewFrameOf(moved).position,
+  );
+});
+
+test('a view that keeps moving is tested at the last ground loaded, not at a roof', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  // Each wait takes the camera 167 m on, into another ground floor cell.
+  const poseAfter = (waits) => poseAt(40.75 + waits * 0.0015, -73.98, 600);
+  const camera = fakeCameraPort({ pose: poseAfter(0) });
+  const loaded = new Set();
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  let waits = 0;
+  const run = viewRunner(
+    null,
+    'earthquakes',
+    [
+      { id: 'under', lat: 40.753, lon: -73.98 },
+      { id: 'near-the-edge', lat: 40.7553, lon: -73.98 },
+      { id: 'left-behind', lat: 40.7495, lon: -73.98 },
+    ],
+    {
+      camera: camera.port,
+      globe: { isGlobeVisible: () => false },
+      query: { sampleHeightNow: () => 302 },
+      floorServices: {
+        cachedGroundFloor: (lat, lon) =>
+          loaded.has(cell(lat, lon)) ? 2 : null,
+        warmGroundFloor() {},
+        async resolveGroundFloorCellsBounded(points) {
+          for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+          camera.setPose(poseAfter(++waits));
+          return { late: null };
+        },
+      },
+    },
+  );
+  t.after(() => run.dispose());
+  const result = await run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  });
+  const { frame } = getSpotlightState().spec.region;
+  assert.equal(waits, 2);
+  assert.equal(frame.groundM, 2);
+  assert.deepEqual(frame.position, viewFrameOf(poseAfter(2)).position);
+  assert.deepEqual(result.items.map((row) => row.id).sort(), [
+    'near-the-edge',
+    'under',
+  ]);
+});
+
+test('a question cancelled while the ground loads is not answered', async (t) => {
+  const asked = new AbortController();
+  const run = coldTowerRunner(t, async ({ signal }) => {
+    asked.abort();
+    assert.equal(signal.aborted, true);
+    return { late: null };
+  });
+  const result = await run(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'view' }, show: 'highlight' },
+    { signal: asked.signal },
+  );
+  assert.equal(result.code, 'CANCELLED');
+  assert.equal(getSpotlightState().spec, null);
+});
+
+test('the in-view count and highlight agree on 500 aircraft', () => {
+  let seed = 42;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  const aircraft = Array.from({ length: 500 }, (_, i) => ({
+    id: String(i),
+    rawLat: 29 + random() * 6,
+    rawLon: -100 + random() * 5,
+    altitude: 10000,
+    renderAltitudeM: random() * 12000,
+    onGround: random() < 0.2,
+  }));
+  const { frame } = scenes.tilt.getViewContext();
+  const visible = viewFrameTest(frame);
+  const matches = buildSpotlightPredicate({
+    layers: ['flights'],
+    region: { frame },
+  });
+  const rows = aircraft.map((a) => mapAnalystRecord(a.id, a));
+  const counted = rows
+    .filter((row) => visible(row, seenHeightM(row)))
+    .map((row) => row.id);
+  const highlighted = aircraft
+    .filter((a) => matches('flights', a))
+    .map((a) => a.id);
+  assert.equal(counted.length, 243);
+  assert.deepEqual(counted.slice(0, 5), ['2', '5', '8', '9', '12']);
+  assert.deepEqual(highlighted, counted);
+});
 
 const HEADED_TO_OAKLAND = {
   layers: ['ais-live-vessels'],

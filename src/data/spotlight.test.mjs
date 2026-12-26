@@ -1,5 +1,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
 import {
   AIRLINE_DESIGNATORS,
   SPOTLIGHT_MATCH_COLOR_CSS,
@@ -593,6 +595,39 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   const deShip = { id: 'v-de', mmsi: '211001122', type: 'Cargo' };
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-ru', ruShip), true);
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-de', deShip), false);
+});
+
+test('a frame region tests aircraft at their drawn height', () => {
+  const frame = viewFrameOf(poseAt(30.27, -97.74, 5000, 0, -20));
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  const air = { rawLat: 33.87, rawLon: -97.74, renderAltitudeM: 11000, onGround: false };
+  assert.equal(matches('flights', air), true);
+  assert.equal(matches('flights', { ...air, onGround: true }), false);
+  assert.equal(matches('flights', { ...air, rawLat: 30.27 }), false);
+});
+
+test('a frame region matches across the antimeridian', () => {
+  const frame = viewFrameOf(poseAt(-17, 179.9, 200000, 90, -70));
+  const layer = 'ais-live-vessels';
+  const matches = buildSpotlightPredicate({ layers: [layer], region: { frame } });
+  assert.equal(matches(layer, { lat: -17, lon: -178.5 }), true);
+  assert.equal(matches(layer, { lat: -17, lon: 178 }), false);
+  assert.equal(matches(layer, { lat: -17, lon: -175 }), false);
+});
+
+test('an unreadable frame matches nothing', () => {
+  const frame = { position: { x: 0, y: 0, z: 0 } };
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  assert.equal(matches('flights', { lat: 30.36, lon: -97.74 }), false);
+});
+
+test('an aircraft entering the frozen frame matches on the next test', () => {
+  const pose = poseAt(30.27, -97.74, 5000, 0, -20);
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame: viewFrameOf(pose) } });
+  const record = { rawLat: 30.18, rawLon: -97.74, renderAltitudeM: 9000 };
+  assert.equal(matches('flights', record), false);
+  record.rawLat = 30.9;
+  assert.equal(matches('flights', record), true);
 });
 
 test('spatial region scoping supports antimeridian bbox, polygon with holes, and center+radiusKm', () => {

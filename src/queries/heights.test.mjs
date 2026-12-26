@@ -5,7 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
-import { heightsOf } from './heights.js';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { heightsOf, loadViewGround, viewGroundHeight } from './heights.js';
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -260,6 +262,116 @@ test('one service per host', () => {
   const { viewer } = bound();
   assert.equal(heightsOf(viewer), heightsOf(viewer));
   assert.notEqual(heightsOf(viewer), heightsOf(bound().viewer));
+});
+
+test('a view is tested at the ground floor under Google 3D, at what is drawn until its cell loads', () => {
+  const { calls, port } = bound({ height: 302 });
+  const viewer = {};
+  let floor = -18;
+  let globeShown = false;
+  const warmed = [];
+  const floors = {
+    cachedGroundFloor: (lat, lon) =>
+      lat === AUSTIN.lat && lon === AUSTIN.lon ? floor : null,
+    warmGroundFloor: (points) => warmed.push(...points),
+  };
+  bindRenderer(viewer, {
+    query: port,
+    capabilities: new Set(['sampleHeight']),
+    globe: { isGlobeVisible: () => globeShown },
+  });
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), -18);
+  assert.deepEqual([calls, warmed], [[], []]);
+  floor = null;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
+  assert.deepEqual(warmed, [AUSTIN]);
+  // A floor its caller waited for stands in before what is drawn.
+  calls.length = 0;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors, -20), -20);
+  assert.deepEqual([calls, warmed], [[], [AUSTIN, AUSTIN]]);
+  floor = -18;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors, -20), -18);
+  globeShown = true;
+  assert.equal(viewGroundHeight(viewer, AUSTIN, floors), 302);
+  assert.deepEqual(calls.at(-1), ['now', AUSTIN, { against: 'terrain' }]);
+});
+
+/** Google 3D over ground floor cells that load only when a resolve is awaited. */
+function coldGround({ loads = true, late = null, globeShown = false } = {}) {
+  const { calls, port } = bound({ height: 1902 });
+  const viewer = {};
+  bindRenderer(viewer, {
+    query: port,
+    capabilities: new Set(['sampleHeight']),
+    globe: { isGlobeVisible: () => globeShown },
+  });
+  const loaded = new Set();
+  const asked = [];
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const floors = {
+    cachedGroundFloor: (lat, lon) => (loaded.has(cell(lat, lon)) ? 1600 : null),
+    warmGroundFloor() {},
+    async resolveGroundFloorCellsBounded(points, { signal }) {
+      asked.push({ points, signal });
+      if (loads) for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+      return { late };
+    },
+  };
+  return { viewer, floors, asked, calls };
+}
+
+test('a view that waits for its ground is not tested at a roof', async () => {
+  const { viewer, floors, asked, calls } = coldGround();
+  const pose = poseAt(39.74, -104.99, 2400, 0, -45);
+  const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
+  assert.equal(await loadViewGround(viewer, frameOn, floors), 1600);
+  // The height at the first centre moved it to a second cell.
+  assert.equal(asked.length, 2);
+  const frame = frameOn((at) => viewGroundHeight(viewer, at, floors));
+  assert.equal(frame.groundM, 1600);
+  assert.deepEqual(calls, []);
+  await loadViewGround(viewer, frameOn, floors);
+  assert.equal(asked.length, 2, 'loaded cells are not asked for again');
+});
+
+test('the wait for the ground of a view is bounded', async () => {
+  const pose = poseAt(39.74, -104.99, 2400, 0, -45);
+  const frameOn = (groundAt) => viewFrameOf(pose, groundAt);
+  const asks = async (options, signal) => {
+    const { viewer, floors, asked } = coldGround(options);
+    const waitedM = await loadViewGround(viewer, frameOn, floors, signal);
+    assert.equal(waitedM, options.answers ?? null);
+    return asked.length;
+  };
+  assert.equal(await asks({ globeShown: true }), 0);
+  assert.equal(await asks({ loads: false }), 2);
+  assert.equal(await asks({ late: Promise.resolve(), answers: 1600 }), 1);
+  assert.equal(await asks({ answers: 1600 }, AbortSignal.abort()), 1);
+  await loadViewGround({}, frameOn, undefined);
+});
+
+test('a floor waited for stands in for the same view, not for another place', async () => {
+  /** The view takes the next pose during each wait; the last wait runs late. */
+  const waitedOver = async (...poses) => {
+    const { viewer, floors } = coldGround();
+    const load = floors.resolveGroundFloorCellsBounded;
+    let at = 0;
+    floors.resolveGroundFloorCellsBounded = async (...args) => {
+      await load(...args);
+      return { late: ++at === poses.length - 1 ? Promise.resolve() : null };
+    };
+    const frameOn = (groundAt) => viewFrameOf(poses[at], groundAt);
+    return loadViewGround(viewer, frameOn, floors);
+  };
+  const eye = (lat, heading = 0) => poseAt(lat, -104.99, 2400, heading, -30);
+  const street = (lat) => poseAt(lat, -73.98, -31, 0, -5);
+  // Followed for 300 m, over high ground and at an eye under the ellipsoid.
+  assert.equal(await waitedOver(eye(39.74), eye(39.7427)), 1600);
+  assert.equal(await waitedOver(street(40.75), street(40.7527)), 1600);
+  // Flown 20 km away, in the first wait or the second, and turned round.
+  assert.equal(await waitedOver(eye(39.74), eye(39.92)), null);
+  assert.equal(await waitedOver(eye(39.74), eye(39.7427), eye(39.92)), null);
+  assert.equal(await waitedOver(eye(39.74), eye(39.74, 90)), null);
 });
 
 test('height queries go through the service', () => {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
 import { inLocale } from '../testSupport/inLocale.mjs';
 import { baladSite } from '../testSupport/baladInstallation.mjs';
 import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
@@ -2594,6 +2595,37 @@ test('a sky-only view counts an airborne aircraft with no reported altitude at t
     { hemisphere: true, skyFrustum, includeEmpty: true },
   );
   assert.equal(result.count, 1);
+});
+
+test('a sky-only view from an eye below the ellipsoid counts the aircraft in it', () => {
+  const pose = poseAt(40.75, -73.98, -31, 0, 20);
+  const tanY = Math.tan(pose.fovy / 2);
+  const skyFrustum = { ...pose, tanY, tanX: tanY * pose.aspectRatio };
+  const at = (id, lat) => ({
+    id,
+    icao24: id,
+    lat,
+    lon: -73.98,
+    onGround: false,
+    altitudeM: 10000,
+  });
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [at('a00001', 41), at('a00002', 40.5)],
+    },
+  });
+  const result = viewSummaryForLayer(
+    data,
+    data.layers.get('flights'),
+    null,
+    { lat: 40.75, lon: -73.98 },
+    { hemisphere: true, skyFrustum, includeEmpty: true },
+  );
+  assert.deepEqual(
+    result.items.map((item) => item.identity.id),
+    ['a00001'],
+  );
 });
 
 test('what each layer has inside an outline: most first, none left out, off layers not read', () => {
