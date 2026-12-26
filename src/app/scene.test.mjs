@@ -1,7 +1,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApplicationScene } from './scene.js';
+import { createApplicationScene, raceAbort } from './scene.js';
 import { createApplicationRequestServices } from '../services/requests.js';
 import { createStubRendererPlugin } from '../render/stub/index.js';
 import { rendererOf } from '../render/rendererOf.js';
@@ -155,4 +155,70 @@ test('with credentials, the photoreal base loads through the globe port', async 
   );
   await scene.mapStackController.setStack('photoreal');
   assert.equal(renderer.globe.isGlobeVisible(), false);
+});
+
+/** A promise and the functions that settle it. */
+function settleable() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test('raceAbort: a stop while waiting rejects at once and hands the late result over', async () => {
+  const work = settleable();
+  const controller = new AbortController();
+  const late = [];
+  const raced = raceAbort(work.promise, controller.signal, (value) =>
+    late.push(value),
+  );
+  controller.abort(new Error('stopped'));
+  await assert.rejects(raced, /stopped/);
+  assert.deepEqual(late, []);
+  work.resolve('tiles');
+  await work.promise;
+  await Promise.resolve();
+  assert.deepEqual(late, ['tiles']);
+});
+
+test('raceAbort: a result before any stop is returned and never handed over', async () => {
+  const controller = new AbortController();
+  const late = [];
+  const value = await raceAbort(
+    Promise.resolve('tiles'),
+    controller.signal,
+    (v) => late.push(v),
+  );
+  controller.abort();
+  await Promise.resolve();
+  assert.equal(value, 'tiles');
+  assert.deepEqual(late, []);
+});
+
+test('raceAbort: an already stopped signal rejects; a failure after it is not unhandled', async () => {
+  const work = settleable();
+  const controller = new AbortController();
+  controller.abort(new Error('stopped'));
+  const late = [];
+  await assert.rejects(
+    raceAbort(work.promise, controller.signal, (v) => late.push(v)),
+    /stopped/,
+  );
+  work.reject(new Error('request failed'));
+  await work.promise.catch(() => {});
+  assert.deepEqual(late, []);
+});
+
+test('raceAbort: a failure before any stop rejects with that failure', async () => {
+  await assert.rejects(
+    raceAbort(
+      Promise.reject(new Error('request failed')),
+      new AbortController().signal,
+      () => {},
+    ),
+    /request failed/,
+  );
 });
