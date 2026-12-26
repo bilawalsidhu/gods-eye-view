@@ -5791,6 +5791,16 @@ Pitfalls:
   production build writes NaN into the camera's pose.
   `createApplicationViewer()` makes the camera skip that turn
   (`guardDegenerateRotation()` in `src/render/cesium/applicationViewer.js`).
+- Cesium sizes its framebuffers to the canvas with no limit. A window wider or
+  taller than the GPU's largest texture or renderbuffer makes a debug build
+  throw and stops the loop. `createApplicationViewer()` draws such a window at
+  the largest resolution that fits (`limitDrawingBuffer()` in
+  `src/render/cesium/applicationViewer.js`); the widget's `resolutionScale`
+  still reads as it was set, and is drawn again once the window is small
+  enough. Until then `quality.get().pixelRatio`, which the layers read, is
+  still the set ratio; the quality port's frame signals give the one drawn.
+  Models keep their size: the set ratio does not drop, and Cesium takes
+  `minimumPixelSize` in CSS pixels.
 - An error thrown outside Scene's error handling (a frame listener, `onTick`,
   a resize) stops the loop without a `renderError`. The notice wraps the
   widget's `render()` and `resize()` and raises it as one, once even with

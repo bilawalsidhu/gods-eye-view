@@ -6,6 +6,7 @@ import * as Cesium from 'cesium';
 import {
   createApplicationViewer,
   guardDegenerateRotation,
+  limitDrawingBuffer,
   limitZoomOut,
   resetViewportBeforeRender,
   zoomOutLimit,
@@ -176,6 +177,119 @@ test('every frame starts with the canvas’s viewport, even after a probe in a p
   stop();
   scene.preRender.raiseEvent(scene, 'after');
   assert.equal(uniformState.viewport.width, 1, 'stopped, Cesium’s own again');
+});
+
+const hadWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+
+/**
+ * A widget as Cesium's constructor leaves it, its canvas sized with no limit,
+ * with Cesium's own `resize` and resolution settings.
+ */
+function sizedWidget(t, { width, height, devicePixelRatio = 1 }) {
+  globalThis.window = { devicePixelRatio };
+  t.after(() => {
+    delete globalThis.window;
+    if (hadWindow) Object.defineProperty(globalThis, 'window', hadWindow);
+  });
+  const widget = Object.create(Cesium.CesiumWidget.prototype);
+  Object.assign(widget, {
+    _canvas: { clientWidth: width, clientHeight: height },
+    _scene: {
+      camera: { frustum: { aspectRatio: 1 } },
+      requestRender() {},
+    },
+    _useBrowserRecommendedResolution: true,
+    _resolutionScale: 1,
+  });
+  widget.resize();
+  return widget;
+}
+
+const picture = ({ canvas }) => [
+  Math.round(canvas.width),
+  Math.round(canvas.height),
+];
+
+const GPU_LIMITS = { maximumTextureSize: 2048, maximumRenderbufferSize: 4096 };
+
+test('a window larger than the GPU can draw is drawn at the largest resolution that fits', (t) => {
+  const widget = sizedWidget(t, { width: 2560, height: 1440 });
+  assert.deepEqual(picture(widget), [2560, 1440], 'Cesium sets no limit');
+  limitDrawingBuffer(widget, GPU_LIMITS);
+  assert.deepEqual(picture(widget), [2048, 1152]);
+  assert.equal(widget.scene.pixelRatio, 0.8);
+  assert.equal(widget.resolutionScale, 1, 'reads as it was set');
+});
+
+test('a window grown past the limit fits before its next frame, and is drawn in full once smaller', (t) => {
+  const widget = sizedWidget(t, { width: 1920, height: 1080 });
+  limitDrawingBuffer(widget, GPU_LIMITS);
+  assert.deepEqual(picture(widget), [1920, 1080]);
+  // Cesium's loop calls resize, then render, each frame.
+  const { canvas } = widget;
+  canvas.clientWidth = 2560;
+  canvas.clientHeight = 1440;
+  widget.resize();
+  assert.deepEqual(picture(widget), [2048, 1152]);
+  let resizes = 0;
+  widget.scene.requestRender = () => (resizes += 1);
+  widget.resize();
+  assert.equal(resizes, 0, 'an unchanged window is not sized again');
+  canvas.clientWidth = 1920;
+  canvas.clientHeight = 1080;
+  widget.resize();
+  assert.deepEqual(picture(widget), [1920, 1080]);
+});
+
+test('the resolution asked for is drawn when it fits, and lowered only as far as the smaller limit', (t) => {
+  const widget = sizedWidget(t, { width: 1080, height: 1920 });
+  limitDrawingBuffer(widget, GPU_LIMITS);
+  widget.resolutionScale = 0.5;
+  widget.resize();
+  assert.deepEqual(picture(widget), [540, 960]);
+  widget.resolutionScale = 2;
+  widget.resize();
+  assert.deepEqual(picture(widget), [1152, 2048]);
+  assert.equal(widget.resolutionScale, 2, 'reads as it was set');
+
+  const small = sizedWidget(t, { width: 1920, height: 1080 });
+  limitDrawingBuffer(small, {
+    maximumTextureSize: 4096,
+    maximumRenderbufferSize: 960,
+  });
+  assert.deepEqual(picture(small), [960, 540], 'the renderbuffer’s limit');
+});
+
+test('the screen’s own pixel ratio counts towards the limit when the widget draws at it', (t) => {
+  const widget = sizedWidget(t, {
+    width: 1600,
+    height: 900,
+    devicePixelRatio: 2,
+  });
+  limitDrawingBuffer(widget, GPU_LIMITS);
+  assert.deepEqual(picture(widget), [1600, 900]);
+  widget.useBrowserRecommendedResolution = false;
+  widget.resize();
+  assert.deepEqual(picture(widget), [2048, 1152]);
+});
+
+test('a failed resize puts the resolution back', (t) => {
+  const widget = sizedWidget(t, { width: 2560, height: 1440 });
+  limitDrawingBuffer(widget, GPU_LIMITS);
+  widget.canvas.clientWidth = 3000;
+  widget.scene.requestRender = () => {
+    throw new Error('lost');
+  };
+  assert.throws(() => widget.resize(), /lost/);
+  assert.equal(widget.resolutionScale, 1);
+});
+
+// Node has no DOM to build a viewer in, so its source is read.
+test('the standard viewer is kept within the GPU limits', () => {
+  assert.match(
+    createApplicationViewer.toString(),
+    /^\s*limitDrawingBuffer\(viewer\.cesiumWidget\);$/m,
+  );
 });
 
 test('the first viewer on a phone caps primitive geometry workers for the page; a desktop keeps Cesium’s', () => {
