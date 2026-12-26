@@ -2,6 +2,7 @@
 // spot or here, answered with the run's summary once it ends.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { outlineKey } from '../workflows/placeScope.js';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createDefaultPlaceSearch } from '../search/defaults.js';
 import { CITY_POIS } from '../cityPois.js';
@@ -555,6 +556,7 @@ test('an area resolve_area drew runs over every part it resolved, not the drawin
   const lons = scope.positions.map(({ lon }) => lon);
   assert.ok(Math.min(...lons) <= 120.0001, 'the first island is in');
   assert.ok(Math.max(...lons) > 125.89, 'the last island is in');
+  assert.equal(outlineKey(scope), outlineKey(drawn.scope), 'not modified');
   assert.equal(scope.resolvedAreaId, 'osm:r42');
   assert.equal(scope.markId, 'm7', 'Areas still finds the run by its mark');
   const gone = coreWorkflows([VIEW, drawn]);

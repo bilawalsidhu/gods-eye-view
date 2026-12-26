@@ -85,9 +85,6 @@ const ALIASES = {
   'yucatan peninsula': 'pen de yucatan',
   kamchatka: 'kamchatka peninsula',
   'sierra nevada mountains': 'sierra nevada',
-  'bab al mandab': 'bab el mandeb',
-  'bab al mandeb': 'bab el mandeb',
-  'bab el mandab': 'bab el mandeb',
   bosphorus: 'bosporus',
   oresund: 'resund',
 };
@@ -98,10 +95,6 @@ const ALIASES = {
  * Only reached through a strait word, so "Taiwan" alone stays the island.
  */
 const STRAIT_NAMES = {
-  'bab el mandeb': 'bab el mandeb',
-  'bab al mandab': 'bab el mandeb',
-  'bab al mandeb': 'bab el mandeb',
-  'bab el mandab': 'bab el mandeb',
   bosporus: 'bosporus',
   bosphorus: 'bosporus',
   istanbul: 'bosporus',
@@ -175,6 +168,29 @@ const PACKS = {
   },
 };
 
+/**
+ * A water shape narrower than this on average (km) is a sliver Natural Earth
+ * left along the line where two seas meet, not the water it is named for:
+ * its Strait of Gibraltar is 7 km² beside one shore. The narrowest real
+ * strait in the pack, the Bosporus, is 4 km wide.
+ */
+const MIN_WATER_WIDTH_KM = 1.5;
+
+/** The mean width of a shape (km): its area over half its boundary. */
+function meanWidthKm(polygons, areaKm2) {
+  let boundaryKm = 0;
+  for (const ring of polygons)
+    for (let i = 0; i < ring.length; i++) {
+      const [lon1, lat1] = ring[i];
+      const [lon2, lat2] = ring[(i + 1) % ring.length];
+      boundaryKm += greatCircleKm(
+        { lat: lat1, lon: lon1 },
+        { lat: lat2, lon: lon2 },
+      );
+    }
+  return boundaryKm > 0 ? (2 * areaKm2) / boundaryKm : 0;
+}
+
 function buildEntries(pack, kind) {
   const out = [];
   for (const ft of pack.features || []) {
@@ -194,6 +210,12 @@ function buildEntries(pack, kind) {
         if (lat > maxLat) maxLat = lat;
       }
     }
+    // Never handed out as an area: a count inside it would find nothing.
+    if (
+      kind === 'marine' &&
+      meanWidthKm(polygons, areaKm2) < MIN_WATER_WIDTH_KM
+    )
+      continue;
     out.push({
       name: ft.name,
       namealt: ft.namealt || null,

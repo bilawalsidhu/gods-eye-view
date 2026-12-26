@@ -510,6 +510,7 @@
     "./data/click-select": "./src/data/clickSelect.js",
     "./data/selection-slide": "./src/data/selectionSlide.js",
     "./ui/unit-labels": "./src/ui/unitLabels.js",
+    "./ui/omnibar-workflows": "./src/ui/omnibarWorkflows.js",
     "./ui/data-age": "./src/ui/dataAge.js",
     "./ui/age-tick": "./src/ui/ageTick.js",
     "./data/cockpit-air-lod": "./src/data/cockpitAirLod.js",

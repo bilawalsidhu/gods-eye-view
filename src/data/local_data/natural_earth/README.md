@@ -48,7 +48,12 @@ Duplicate names exist upstream (two "Cordillera Oriental", a sliver + real
 
 Main straits the pack lacks (Drake Passage, Luzon Strait, the Strait of Hormuz,
 the Strait of Dover and a few more) are not polygons here: they resolve to
-approximate circles from `src/data/approximateStraits.js`.
+approximate circles from `src/data/approximateStraits.js`. So do the Strait of
+Gibraltar, Bab el Mandeb, the Yucatan Channel, La Pérouse Strait and Karskiye
+Strait: the source has them only as slivers under 1.5 km wide on average, which
+stay in the pack but are never handed out as areas
+(`src/data/naturalEarthRegions.js`). St. Helena Bay and Baia de Maputo are such
+slivers too and go to the outline lookup.
 
 ## States and provinces (`states_provinces.json`)
 
