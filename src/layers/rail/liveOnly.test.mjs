@@ -414,6 +414,35 @@ test('the catalog retry backs off to ten minutes and stops with the layer', asyn
   assert.equal(app.catalogRequests.length, 1, 'no retry while off');
 });
 
+test('turning the layer off and on does not bring a failed catalog forward', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t, {
+    at: MADRID,
+    catalog: () => Promise.reject(new Error('Rail feeds HTTP 500')),
+    paths: {},
+  });
+  liveFeedsAnswer(app);
+  await app.enable();
+  assert.equal(app.catalogRequests.length, 1);
+  app.layer.disable(app.viewer);
+  await app.enable();
+  assert.equal(
+    app.catalogRequests.length,
+    1,
+    'nothing asked before the backoff',
+  );
+  t.mock.timers.tick(SCHEDULE_RETRY_FIRST_MS - 1);
+  await app.settle();
+  assert.equal(app.catalogRequests.length, 1);
+  t.mock.timers.tick(1);
+  await app.settle();
+  assert.equal(
+    app.catalogRequests.length,
+    2,
+    'asked once when the backoff is due',
+  );
+});
+
 test('a source without a catalog polls only the feeds that need no pack', async (t) => {
   const app = harness(t, { at: MADRID, catalog: false, paths: {} });
   liveFeedsAnswer(app);
