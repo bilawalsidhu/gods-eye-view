@@ -702,6 +702,7 @@
   "server/providers/cctv/usgsHivis.test.mjs",
   "server/providers/cctv/iceland.test.mjs",
   "server/providers/cctv/nyc.test.mjs",
+  "server/providers/cctv/auckland.test.mjs",
   "server/providers/cctv/houston.test.mjs",
   "server/providers/cctv/nsw.test.mjs",
   "server/providers/cctv/txdot.test.mjs",

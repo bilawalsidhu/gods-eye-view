@@ -102,6 +102,14 @@ import {
   DEFAULT_VEGVESEN_MAX_SOURCES,
   VEGVESEN_MAX_CATALOG_BYTES,
   NORWAY_ANCHORS,
+  AUCKLAND_CAMERAS_URL,
+  AUCKLAND_IMAGE_URL,
+  AUCKLAND_CAMERA_ID_RE,
+  AUCKLAND_REGION_ID,
+  DEFAULT_AUCKLAND_MAX_SOURCES,
+  AUCKLAND_MAX_CATALOG_BYTES,
+  AUCKLAND_GROUND_ELEVATION_M,
+  AUCKLAND_ANCHORS,
   KARTVERKET_HEIGHT_URL,
   KARTVERKET_MAX_POINTS,
   KARTVERKET_CONCURRENCY,
@@ -156,6 +164,7 @@ import {
   isLikelyTexasCoordinate,
   isLikelyNswCoordinate,
   isLikelyCalgaryCoordinate,
+  isLikelyAucklandCoordinate,
   isLikelyFloridaCoordinate,
   isLikelyCataloniaCoordinate,
   isLikelyIcelandCoordinate,
@@ -3283,6 +3292,161 @@ export async function applyVegvesenGroundHeights(
     );
   }
   return applied;
+}
+
+/** NZTA API flags indicate offline or under-maintenance cameras. */
+function nztaFlagOn(value) {
+  return value === true || value === 1 || value === '1' || value === 'true';
+}
+
+/**
+ * Label for one Auckland NZTA camera: the published site name
+ * ("SH16 Carrington Rd Overbridge").
+ *
+ * @param {object} record - Raw NZTA camera properties.
+ * @param {string} cameraId - Derived stable id.
+ * @returns {string}
+ */
+export function aucklandCameraName(record, cameraId) {
+  const name = String(record?.name ?? '').trim();
+  if (name) return name;
+  const description = String(record?.description ?? '').trim();
+  if (description) return description;
+  const short = String(cameraId || '').replace(/^auckland-/, '');
+  return short ? `Auckland Camera ${short}` : 'Auckland Camera';
+}
+
+/**
+ * Coordinates from one Traffic and Travel API camera record.
+ * @param {object} record - One API camera.
+ * @returns {?{lat:number, lon:number}}
+ */
+function aucklandCoords(record) {
+  const lat = toFiniteNumber(record?.latitude);
+  const lon = toFiniteNumber(record?.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+  return null;
+}
+
+/**
+ * Normalize one NZTA Traffic and Travel API camera.
+ * The frame URL is synthesized from a validated camera id on trafficnz.info;
+ * the untrusted imageUrl field cannot redirect the frame proxy.
+ *
+ * @param {object} record - One element of response.camera.
+ * @returns {?object}
+ */
+export function aucklandCameraToSource(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    return null;
+  }
+  if (nztaFlagOn(record.offline) || nztaFlagOn(record.underMaintenance)) {
+    return null;
+  }
+  if (Number(record.region?.id) !== AUCKLAND_REGION_ID) return null;
+
+  const point = aucklandCoords(record);
+  if (!point || !isLikelyAucklandCoordinate(point.lat, point.lon)) return null;
+
+  const rawId = String(record.id ?? '').trim();
+  if (!AUCKLAND_CAMERA_ID_RE.test(rawId)) return null;
+  const cameraId = `auckland-${rawId}`;
+  const imageUrl = AUCKLAND_IMAGE_URL(rawId);
+  const name = aucklandCameraName(record, cameraId);
+  const extractedHeading = directionToHeading(record.direction);
+  const hasHeading = Number.isFinite(extractedHeading);
+
+  return {
+    id: cameraId,
+    name,
+    city: 'Auckland',
+    cityId: 'auckland',
+    provider: 'Waka Kotahi NZ Transport Agency',
+    lat: point.lat,
+    lon: point.lon,
+    headingDeg: hasHeading ? extractedHeading : fallbackHeadingFromId(cameraId),
+    headingConfidence: hasHeading ? 'high' : 'low',
+    pitchDeg: hasHeading ? -24 : -18,
+    fovDeg: hasHeading ? 56 : 44,
+    rangeM: hasHeading ? 210 : 145,
+    mountHeightM: hasHeading ? 10 : 8,
+    groundElevationM: AUCKLAND_GROUND_ELEVATION_M,
+    feedType: 'image',
+    url: imageUrl,
+    snapshotUrl: imageUrl,
+    sourceKind: 'auckland-nzta',
+    license: 'NZTA Traffic and Travel API (operator terms apply)',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch Auckland cameras from the documented NZTA Traffic and Travel API.
+ * Only API region.id 2 cameras within the metro bounding box are kept.
+ * Redirects are refused and response bodies remain capped.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera sources.
+ */
+export async function loadAucklandSourcesFromOpenData() {
+  try {
+    const endpoint =
+      process.env.CCTV_AUCKLAND_CAMERAS_URL || AUCKLAND_CAMERAS_URL;
+    const resp = await fetch(endpoint, {
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+    });
+    const discard = async () => {
+      try {
+        await resp.body?.cancel();
+      } catch {
+        /* no-op */
+      }
+      return [];
+    };
+    if (resp.status >= 300 && resp.status < 400) {
+      console.warn(
+        '[CCTV] Auckland catalog redirected; redirects are not followed',
+      );
+      return discard();
+    }
+    if (!resp.ok) {
+      console.warn('[CCTV] Auckland camera download failed:', resp.status);
+      return discard();
+    }
+    const payload = await readResponseJsonCapped(
+      resp,
+      AUCKLAND_MAX_CATALOG_BYTES,
+    );
+    const rows = Array.isArray(payload?.response?.camera)
+      ? payload.response.camera
+      : [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = aucklandCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const maxRaw = Number(
+      process.env.CCTV_AUCKLAND_MAX_SOURCES || DEFAULT_AUCKLAND_MAX_SOURCES,
+    );
+    const maxCount = Number.isFinite(maxRaw)
+      ? Math.max(8, Math.min(200, Math.floor(maxRaw)))
+      : DEFAULT_AUCKLAND_MAX_SOURCES;
+    const prioritized = prioritizeSources(cameras, maxCount, AUCKLAND_ANCHORS);
+    console.log(
+      `[CCTV] Loaded Auckland camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Auckland camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
 }
 
 const NYC_BOROUGHS = new Set([

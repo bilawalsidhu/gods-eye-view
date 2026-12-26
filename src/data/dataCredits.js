@@ -453,6 +453,13 @@ export const DATA_CREDITS = [
       'modified: heights over water set to 0 m and rounded to 0.1 m',
   },
   {
+    key: 'auckland-cctv',
+    html:
+      'CCTV cameras &amp; frames (Auckland, when enabled): ' +
+      '<a href="https://nzta.govt.nz/about-us/our-data-and-official-information/use-our-data/terms-of-use" target="_blank" rel="noopener">Waka Kotahi NZ Transport Agency — Traffic and Travel API</a>. ' +
+      'Projection requires operator permission; retain source rights notices.',
+  },
+  {
     key: 'nyc-cctv',
     html:
       'CCTV cameras &amp; frames (New York City, when enabled): ' +
