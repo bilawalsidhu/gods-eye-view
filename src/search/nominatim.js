@@ -60,7 +60,11 @@ export function createNominatimProvider(options = {}) {
       ? {
           async geocode(query, options = {}) {
             try {
-              const { row, provisional } = await firstRow(client, query, options);
+              const { row, provisional } = await firstRow(
+                client,
+                query,
+                options,
+              );
               return {
                 place: row
                   ? normalizeGooglePlace({
