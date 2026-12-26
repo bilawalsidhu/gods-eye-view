@@ -838,6 +838,51 @@ export function createGevActionRunner({
     layerId;
 
   /**
+   * set_layer_visibility for "all": the app's Clear all layers command, so both
+   * cover the same layers. `ok` is true only when every layer turned off.
+   */
+  async function clearAllLayers() {
+    const answer = {
+      action: 'set_layer_visibility',
+      all: true,
+      requestedEnabled: false,
+    };
+    const result = await styleManager.clearSelectedLayers();
+    if (result.error || result.cancelled)
+      return {
+        ...answer,
+        ok: false,
+        ...(result.cancelled ? { cancelled: true } : {}),
+        error: result.error?.message || 'The layers could not be turned off',
+      };
+    for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
+    const row = (layerId) => ({ layerId, label: layerName(layerId) });
+    const failed = result.items
+      .filter((item) => !item.cleared)
+      .map((item) => ({
+        ...row(item.id),
+        error:
+          item.error?.message ||
+          (item.superseded
+            ? 'A newer request changed it'
+            : 'Could not disable the requested layer'),
+      }));
+    return {
+      ...answer,
+      ok: failed.length === 0,
+      changed: result.clearedIds.map(row),
+      failed,
+      ...(failed.length
+        ? {
+            error: failed
+              .map(({ label, error }) => `${label}: ${error}`)
+              .join('; '),
+          }
+        : {}),
+    };
+  }
+
+  /**
    * What layers whose coverage wait did not end ready report: those still
    * loading, those whose read failed, and those whose time coverage does not
    * reach the world clock, with where their data starts and ends.
@@ -1277,6 +1322,24 @@ export function createGevActionRunner({
 
     if (name === 'set_layer_visibility') {
       const layerId = normalizeLayerId(args.layerId);
+      if (layerId === 'all') {
+        if (args.enabled !== false)
+          return {
+            ok: false,
+            action: name,
+            all: true,
+            requestedEnabled: true,
+            error: '"all" only turns layers off. Name each layer to turn on.',
+          };
+        if (!current())
+          return {
+            ok: false,
+            action: name,
+            cancelled: true,
+            error: 'Layer request was superseded by a newer voice turn',
+          };
+        return clearAllLayers();
+      }
       if (!layerId) {
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
