@@ -237,3 +237,45 @@ test('a business that borrows a district\u2019s name gives way to the district i
   assert.match((await ask('Soho London', [])).place.label, /^Soho London/);
   assert.equal((await ask('Soho', [soho])).urls.length, 1);
 });
+
+test('a business shown while the district lookup fails is asked for again, not cached', async () => {
+  const shop = {
+    ...hit,
+    name: 'Soho London',
+    display_name: 'Soho London, Puckle Street, Melbourne, Australia',
+    category: 'shop',
+    type: 'hairdresser',
+  };
+  const soho = {
+    ...hit,
+    name: 'Soho',
+    display_name: 'Soho, Greater London, England, United Kingdom',
+    type: 'suburb',
+  };
+  let down = true;
+  let requests = 0;
+  const service = createPlaceSearch({
+    providers: [
+      createNominatimProvider({
+        ...endpoints,
+        fetchImpl: async (url) => {
+          requests += 1;
+          if (!new URL(url).searchParams.has('featureType'))
+            return Response.json([shop]);
+          return down
+            ? new Response('busy', { status: 503 })
+            : Response.json([soho]);
+        },
+      }),
+    ],
+  });
+  assert.match(
+    (await service.geocode('Soho London')).place.label,
+    /^Soho London/,
+  );
+  down = false;
+  assert.equal((await service.geocode('Soho London')).place.name, 'Soho');
+  // An answer both requests stand behind is cached.
+  await service.geocode('Soho London');
+  assert.equal(requests, 4);
+});

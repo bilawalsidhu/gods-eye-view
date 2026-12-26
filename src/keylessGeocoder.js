@@ -354,29 +354,34 @@ export function selectQualifiedFeature(features, query) {
  * The settlement or district a "<district> <city>" query without a comma
  * names, or null. Its county is not read as where it is: "Lincoln Park" is
  * no Lincoln in Park County.
+ *
+ * Null too when `chosen`, the feature picked without this rule, stands: it is
+ * no business and lies in the city, state or country typed. "Anfield
+ * Liverpool" is the stadium, not the district around it.
  * @param {object[]} features - Photon features, in the order returned.
  * @param {string} query - The query as typed.
+ * @param {?object} [chosen] - The feature picked without this rule.
  */
-export function selectDistrictFeature(features, query) {
-  return (
-    (Array.isArray(features) ? features : []).find((feature) => {
-      const properties = feature?.properties ?? {};
-      return (
-        SETTLEMENT_OSM_KEYS.has(properties.osm_key) &&
-        namesPlaceWithin(
-          query,
-          properties.name,
-          [
-            properties.city,
-            properties.state,
-            properties.country,
-            properties.countrycode,
-            COUNTRY_ALIASES[String(properties.countrycode ?? '').toUpperCase()],
-          ].join(' '),
-        )
-      );
-    }) ?? null
+export function selectDistrictFeature(features, query, chosen = null) {
+  const where = ({ city, state, country, countrycode }) =>
+    [
+      city,
+      state,
+      country,
+      countrycode,
+      COUNTRY_ALIASES[String(countrycode ?? '').toUpperCase()],
+    ].join(' ');
+  const district = (Array.isArray(features) ? features : []).find(
+    ({ properties } = {}) =>
+      SETTLEMENT_OSM_KEYS.has(properties?.osm_key) &&
+      namesPlaceWithin(query, properties.name, where(properties)),
   );
+  if (!district) return null;
+  const stands =
+    chosen?.properties &&
+    !isBusinessKey(chosen.properties.osm_key) &&
+    namesPlaceWithin(query, district.properties.name, where(chosen.properties));
+  return stands ? null : district;
 }
 
 /** Evict the oldest memo entries until the cache is within its cap. */
@@ -477,9 +482,9 @@ export async function geocodeKeylessWithOutcome(
             normalizeToponym(candidate?.properties?.name) === whole,
         ) ?? null;
     } else {
-      feature =
-        selectDistrictFeature(biased, trimmed) ??
-        selectPhotonFeature(biased, normalizeToponym(trimmed));
+      feature = selectPhotonFeature(biased, normalizeToponym(trimmed));
+      if (feature)
+        feature = selectDistrictFeature(biased, trimmed, feature) ?? feature;
       // A business may be named for a district elsewhere ("Soho London", a
       // hairdresser in Melbourne): it answers only when no such district
       // turns up without the bias.
@@ -506,10 +511,10 @@ export async function geocodeKeylessWithOutcome(
       const head = normalizeToponym(trimmed.split(',')[0]);
       feature =
         selectQualifiedFeature(anywhere, trimmed) ||
-        selectDistrictFeature(anywhere, trimmed) ||
         nearbyNameMatch ||
         selectPhotonFeature(anywhere, head, { allowContains: true }) ||
         anywhere[0];
+      feature = selectDistrictFeature(anywhere, trimmed, feature) ?? feature;
     }
     if (!feature) feature = nearbyNameMatch;
   }

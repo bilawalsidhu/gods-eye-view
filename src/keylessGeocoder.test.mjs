@@ -818,6 +818,35 @@ test('"<district> <city>" is the district in that city, not a business of that n
   assert.equal(nearby.urls.length, 2);
 });
 
+// Photon's real answers, trimmed: a landmark first, the district of the same
+// name beside it in the same city.
+test('a landmark in the city typed is not displaced by the district of its name', async () => {
+  const suburb = (lon, lat, name, city, country) =>
+    at(lon, lat, { osm_key: 'place', osm_value: 'suburb', type: 'district', name, city, country });
+  const cases = [
+    ['Anfield Liverpool', suburb(-2.95454, 53.43247, 'Anfield', 'Liverpool', 'United Kingdom'),
+      at(-2.96097, 53.4309, { osm_key: 'leisure', osm_value: 'stadium', type: 'house', name: 'Anfield', district: 'Anfield', city: 'Liverpool', country: 'United Kingdom' })],
+    ['Changi Singapore', suburb(103.99783, 1.35016, 'Changi', 'Singapore', 'Singapore'),
+      at(103.98941, 1.35109, { osm_key: 'aeroway', osm_value: 'aerodrome', type: 'house', name: 'Singapore Changi Airport (SIN)', district: 'Changi', city: 'Singapore', country: 'Singapore' })],
+    ['Waterloo London', suburb(-0.11264, 51.50149, 'Waterloo', 'London', 'United Kingdom'),
+      at(-0.11398, 51.503, { osm_key: 'railway', osm_value: 'station', type: 'house', name: 'Waterloo', district: 'Waterloo', city: 'London', country: 'United Kingdom' })],
+  ];
+  for (const [query, district, landmark] of cases)
+    // With the view over the city, and with no view at all.
+    for (const bias of ['51.40,-0.30|51.60,0.10', null]) {
+      const both = [landmark, district];
+      const place = await geocodeKeyless(query, { bias, fetchImpl: photonPair(both, both), cache: new Map() });
+      assert.equal(place.lat, landmark.geometry.coordinates[1], `${query} ${bias}`);
+    }
+  // The same landmark in another city is not what was typed.
+  const [, waterloo, station] = cases[2];
+  const elsewhere = { ...station, properties: { ...station.properties, name: 'Waterloo London Road', city: 'Sydney', country: 'Australia' } };
+  assert.equal(
+    (await geocodeKeyless('Waterloo London', { fetchImpl: photonPair([], [elsewhere, waterloo]), cache: new Map() })).name,
+    'Waterloo',
+  );
+});
+
 test('a business keeps its name when no district elsewhere answers to it, and a landmark costs no second request', async () => {
   const coffee = at(-97.74, 30.27, { osm_key: 'amenity', osm_value: 'cafe', type: 'house', name: 'Blue Bottle Coffee', city: 'Austin', country: 'United States' });
   const blue = at(-109, 33.6, { osm_key: 'place', osm_value: 'hamlet', type: 'city', name: 'Blue', state: 'Arizona', country: 'United States' });

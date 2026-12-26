@@ -14,7 +14,8 @@ export {
 /**
  * The first answer, unless it is a business that borrows a district's name
  * ("Soho London", a hairdresser in Melbourne): Nominatim then gives the
- * business alone, so the district is asked for by itself.
+ * business alone, so the district is asked for by itself. `provisional`: that
+ * second request failed, so the business is only the answer for now.
  */
 async function firstRow(client, query, options) {
   const [row] = await client.search(query, options);
@@ -23,23 +24,31 @@ async function firstRow(client, query, options) {
     !isBusinessKey(row.category || row.class) ||
     !/\S\s+\S/.test(query)
   )
-    return row;
-  const [district] = await client
-    .search(query, { ...options, settlement: true })
-    .catch(() => {
-      options.signal?.throwIfAborted();
-      return [];
-    });
+    return { row };
+  let district;
+  try {
+    [district] = await client.search(query, { ...options, settlement: true });
+  } catch {
+    options.signal?.throwIfAborted();
+    return { row, provisional: true };
+  }
   const where = String(district?.display_name || '')
     .split(',')
     .slice(1)
     .join(' ');
   return district && namesPlaceWithin(query, district.name, where)
-    ? district
-    : row;
+    ? { row: district }
+    : { row };
 }
 
-/** Forward and reverse operations only; feature queries and routing are separate. */
+/**
+ * Forward and reverse operations only; feature queries and routing are separate.
+ *
+ * `geocode` makes one request, and a second (`featureType=settlement`) when a
+ * query of several words is answered by a business. When the second fails the
+ * business is returned with `provisional: true`, which `createPlaceSearch`
+ * does not cache.
+ */
 export function createNominatimProvider(options = {}) {
   const client = createNominatimClient(options);
   return {
@@ -51,7 +60,7 @@ export function createNominatimProvider(options = {}) {
       ? {
           async geocode(query, options = {}) {
             try {
-              const row = await firstRow(client, query, options);
+              const { row, provisional } = await firstRow(client, query, options);
               return {
                 place: row
                   ? normalizeGooglePlace({
@@ -60,6 +69,7 @@ export function createNominatimProvider(options = {}) {
                     })
                   : null,
                 answered: true,
+                ...(provisional ? { provisional } : {}),
               };
             } catch {
               options.signal?.throwIfAborted();
