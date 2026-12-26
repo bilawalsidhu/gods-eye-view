@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   buildTfrSnapshot,
   parseTfrDetail,
+  tfrNextChange,
   tfrNoticeIds,
   tfrNoticeUrl,
   tfrPeriodsLeft,
@@ -48,10 +49,10 @@ const feature = (overrides = {}, geometry = {}) => ({
 const listed = [{ notam_id: '6/6654' }];
 
 test('listed notices without a polygon are counted, not dropped', () => {
-  const { rows, withoutShape } = snapshot();
+  const { rows, notFullyShown } = snapshot();
   assert.equal(list.length, 8);
   assert.equal(new Set(rows.map((row) => row.noticeId)).size, 5);
-  assert.equal(withoutShape, 3);
+  assert.equal(notFullyShown, 3);
   // A polygon that cannot be drawn leaves its notice without a shape.
   const broken = buildTfrSnapshot([...listed, { notam_id: '6/0001' }], {
     features: [
@@ -59,7 +60,39 @@ test('listed notices without a polygon are counted, not dropped', () => {
       feature({ NOTAM_KEY: '6/0001-1-FDC-F' }, { coordinates: [[[0, 0]]] }),
     ],
   });
-  assert.deepEqual([broken.rows.length, broken.withoutShape], [1, 1]);
+  assert.deepEqual([broken.rows.length, broken.notFullyShown], [1, 1]);
+});
+
+test('a notice drawn only in part is counted once with those not drawn', () => {
+  // One of its two polygons cannot be drawn.
+  const partly = buildTfrSnapshot(listed, {
+    features: [feature(), feature({ GID: 8 }, { coordinates: [[[0, 0]]] })],
+  });
+  assert.deepEqual([partly.rows.length, partly.notFullyShown], [1, 1]);
+  // Two of the notice's outlines have no polygon.
+  const without = (gids) =>
+    buildTfrSnapshot(
+      list,
+      {
+        features: polygons.features.filter(
+          ({ properties }) => !gids.includes(properties.GID),
+        ),
+      },
+      new Map(tfrNoticeIds(polygons).map((id) => [id, detailOf(id)])),
+    ).notFullyShown;
+  const gids = polygons.features
+    .map(({ properties }) => properties)
+    .filter(({ NOTAM_KEY }) => NOTAM_KEY.startsWith('6/2481'))
+    .map(({ GID }) => GID);
+  assert.equal(without(gids.slice(1, 3)), 4);
+});
+
+test('a listed entry without a notice number is passed over', () => {
+  const { rows, notFullyShown } = buildTfrSnapshot(
+    [{ notam_id: ' ' }, null, ...listed],
+    { features: [feature()] },
+  );
+  assert.deepEqual([rows.length, notFullyShown], [1, 0]);
 });
 
 test('each area keeps its own time window; areas that share an outline share a shape', () => {
@@ -143,6 +176,7 @@ test('unreadable heights are unknown and an unreadable time voids the detail', (
       startMs: Date.UTC(2026, 11, 1, 6),
       endMs: Date.UTC(2026, 11, 5, 14),
       partTime: false,
+      hours: null,
       lowerAltitude: 'SFC',
       upperAltitude: null,
     },
@@ -161,21 +195,81 @@ test('unreadable heights are unknown and an unreadable time voids the detail', (
   assert.equal(parseTfrDetail(null), null);
 });
 
-test('hours that cover only part of a window are marked', () => {
-  const hours = (start, end) =>
-    window(`<startTime>${start}</startTime><endTime>${end}</endTime>`);
-  const partTime = (xml) => parseTfrDetail(xml)[0].periods[0].partTime;
+// 6/2481 Area E: "1100 to 1300 UTC Tuesday, Thursday, Saturday".
+const weekly = () => ({
+  periods: detailOf('6/2481').at(-1).periods,
+});
+// 6/5048 Area B: "0600 to 1400 UTC Daily".
+const daily = () => ({ periods: detailOf('6/5048')[1].periods });
+
+test('an area with set days and hours is active only inside them', () => {
+  const row = weekly();
+  for (const [time, status] of [
+    ['29T10:59', 'upcoming'],
+    ['29T11:00', 'active'],
+    ['29T12:59', 'active'],
+    ['29T13:00', 'upcoming'],
+    ['30T12:00', 'upcoming'],
+    ['31T12:00', 'active'],
+  ])
+    assert.equal(tfrStatus(row, at(time)), status, time);
+  assert.equal(tfrStatus(row, Date.UTC(2026, 9, 27, 12)), 'upcoming');
+  assert.equal(tfrStatus(row, Date.UTC(2027, 2, 13, 12)), 'active');
+  // Its window runs to Sunday 14 March, after its last Saturday.
+  assert.equal(tfrStatus(row, Date.UTC(2027, 2, 13, 13)), 'ended');
+  for (const [time, status] of [
+    ['29T05:59', 'upcoming'],
+    ['29T06:00', 'active'],
+    ['29T14:00', 'upcoming'],
+    ['30T13:59', 'active'],
+    ['30T14:00', 'ended'],
+  ])
+    assert.equal(tfrStatus(daily(), at(time)), status, time);
+});
+
+test('the next change follows the hours as well as the window', () => {
+  const next = (rows, time) => iso(tfrNextChange(rows, at(time)));
+  assert.equal(next([weekly()], '29T10:00'), '12-29T11:00');
+  assert.equal(next([weekly()], '29T11:00'), '12-29T13:00');
+  assert.equal(next([weekly()], '29T13:00'), '12-31T11:00');
+  assert.equal(next([weekly(), daily()], '29T05:00'), '12-29T06:00');
+  assert.equal(next(rowsOf('6/5102'), '27T20:00'), '12-27T20:15');
   assert.equal(
-    partTime(areaXml(hours('2026-12-01T06:00:00', '2026-12-05T14:00:00'))),
-    false,
+    next([...rowsOf('6/6925'), { periods: null }], '27T20:00'),
+    null,
   );
-  assert.equal(
-    partTime(areaXml(hours('2026-12-01T06:00:00', '2026-12-01T14:00:00'))),
-    true,
-  );
-  assert.equal(
-    partTime(areaXml(window()).replace('Oper>false', 'Oper>true')),
-    true,
+});
+
+test('hours that cannot be read with certainty are never a plain "active" or inactive', () => {
+  const xml = fixture('detail_6_2481.xml');
+  const statusOf = (from, to) =>
+    tfrStatus(
+      { periods: parseTfrDetail(xml.replaceAll(from, to)).at(-1).periods },
+      at('30T12:00'),
+    );
+  assert.equal(statusOf('Tuesday', 'Tuesday'), 'upcoming');
+  for (const [from, to] of [
+    ['<dayCode>Tuesday<', '<dayCode>Holidays<'],
+    [/<dayCode>.*<\/dayCode>\n/g, ''],
+    ['<isTimeSeparate>TRUE<', '<isTimeSeparate>FALSE<'],
+    [/<startTime>.*<\/startTime>/g, ''],
+    ['T13:00:00</endTime>', 'T11:00:00</endTime>'],
+    // Past midnight on named days: which day it starts on is not said.
+    ['T13:00:00</endTime>', 'T02:00:00</endTime>'],
+  ])
+    assert.equal(statusOf(from, to), 'setHours', String(to || from));
+});
+
+test('daily hours can run past midnight', () => {
+  const periods = parseTfrDetail(
+    fixture('detail_6_5048.xml')
+      .replace('T06:00:00</startTime>', 'T22:00:00</startTime>')
+      .replace('T14:00:00</endTime>', 'T04:00:00</endTime>'),
+  )[1].periods;
+  const statusAt = (time) => tfrStatus({ periods }, at(time));
+  assert.deepEqual(
+    ['29T21:00', '29T23:00', '30T03:00', '30T04:00'].map(statusAt),
+    ['upcoming', 'active', 'active', 'ended'],
   );
 });
 
@@ -210,7 +304,7 @@ test('a malformed or empty list or collection is no snapshot', () => {
   for (const [badList, badCollection] of [
     [null, collection],
     [[], collection],
-    [[{}], collection],
+    [[{}, null], collection],
     [listed, null],
     [listed, { type: 'ServiceException' }],
     [listed, { features: [] }],
@@ -228,7 +322,7 @@ test('the source reads the same-origin route and checks the snapshot', async () 
       },
     }).getSnapshot();
   const { rows } = snapshot();
-  const body = { fetchedAt: 5, rows, withoutShape: 3 };
+  const body = { fetchedAt: 5, rows, notFullyShown: 3 };
   const read = await answering(body);
   assert.deepEqual(read, JSON.parse(JSON.stringify({ ...body, stale: false })));
   assert.equal((await answering({ ...body, stale: true })).stale, true);

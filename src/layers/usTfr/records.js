@@ -22,6 +22,16 @@ export const TFR_STALE_MAX_MS = 24 * 60 * 60 * 1000;
 // A detail area and its published polygon share one outline; summed
 // bounding-box error (degrees) allowed for rounding.
 const OUTLINE_TOLERANCE_DEG = 0.001;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
 const NOTICE_ID = /^\d\/\d{4}$/;
 /** What each FAA altitude code is measured from, as `droneAirspaceAltitude` names it. */
 const ALTITUDE_CODES = Object.freeze({ HEI: 'SFC', ALT: 'MSL', STD: 'STD' });
@@ -92,22 +102,47 @@ function areaBounds(group) {
   return boundsOf(points);
 }
 
+/**
+ * The UTC weekdays and hours a scheduled area is in force inside its window,
+ * as offsets from midnight. Null when they cannot be read with certainty.
+ */
+function scheduledHours(dayCodes, schedule) {
+  const days =
+    dayCodes.join() === 'Daily'
+      ? WEEKDAYS.map((_, day) => day)
+      : dayCodes.map((name) => WEEKDAYS.indexOf(name));
+  const [from, to] = ['startTime', 'endTime'].map((name) =>
+    noticeTime(schedule, name),
+  );
+  if (!days.length || days.includes(-1) || from === null || to === null)
+    return null;
+  if (tag(schedule, 'isTimeSeparate') !== 'TRUE') return null;
+  const fromMs = from % DAY_MS;
+  let toMs = to % DAY_MS;
+  // Hours past midnight are certain only when every day has them.
+  if (toMs < fromMs && days.length === 7) toMs += DAY_MS;
+  return toMs > fromMs ? { days, fromMs, toMs } : null;
+}
+
 /** An area's own time windows; the notice's when the area gives none. */
 function areaWindows(head, group) {
-  const daily = tag(head, 'codeDailyOper') === 'true';
-  const schedules = group.split('<ScheduleGroup>').slice(1);
+  const [area, ...schedules] = group.split('<ScheduleGroup>');
+  const dayCodes = [...area.matchAll(/<dayCode>([^<]*)</g)].map(([, name]) =>
+    name.trim(),
+  );
+  const scheduled = tag(area, 'isScheduledTfrArea') === 'TRUE';
   return (schedules.length ? schedules : [head]).map((part) => {
     const schedule = part.split('</ScheduleGroup>')[0];
-    const startMs = noticeTime(schedule, 'dateEffective');
-    const endMs = noticeTime(schedule, 'dateExpire');
+    // In force for only some hours of the window.
+    const partTime =
+      scheduled ||
+      dayCodes.length > 0 ||
+      tag(schedule, 'isTimeSeparate') === 'TRUE';
     return {
-      startMs,
-      endMs,
-      // In force for only some hours of the window.
-      partTime:
-        daily ||
-        (noticeTime(schedule, 'startTime') ?? startMs) !== startMs ||
-        (noticeTime(schedule, 'endTime') ?? endMs) !== endMs,
+      startMs: noticeTime(schedule, 'dateEffective'),
+      endMs: noticeTime(schedule, 'dateExpire'),
+      partTime,
+      hours: partTime ? scheduledHours(dayCodes, schedule) : null,
     };
   });
 }
@@ -137,28 +172,21 @@ export function parseTfrDetail(xml) {
 }
 
 /**
- * The periods of every area with this outline: the FAA publishes one polygon
- * for areas that share it. Null when no area does, so a polygon never takes
- * another area's times or heights.
+ * The areas with this outline: the FAA publishes one polygon for areas that
+ * share it. Empty when no area does, so a polygon never takes another area's
+ * times or heights.
  */
-function periodsFor(polygons, areas) {
-  if (!areas) return null;
+function areasOf(polygons, areas) {
+  if (areas.length === 1) return areas;
   const bounds = boundsOf(polygons.flatMap(([outer]) => outer));
-  const matched =
-    areas.length === 1
-      ? areas
-      : areas.filter(
-          (area) =>
-            area.bounds &&
-            area.bounds.reduce(
-              (sum, value, index) => sum + Math.abs(value - bounds[index]),
-              0,
-            ) <= OUTLINE_TOLERANCE_DEG,
-        );
-  if (!matched.length) return null;
-  return matched
-    .flatMap((area) => area.periods)
-    .sort((a, b) => (a.startMs ?? -Infinity) - (b.startMs ?? -Infinity) || 0);
+  return areas.filter(
+    (area) =>
+      area.bounds &&
+      area.bounds.reduce(
+        (sum, value, index) => sum + Math.abs(value - bounds[index]),
+        0,
+      ) <= OUTLINE_TOLERANCE_DEG,
+  );
 }
 
 const noticeIdOf = (properties) => {
@@ -180,30 +208,43 @@ export function tfrNoticeIds(collection) {
 
 /**
  * Join the FAA's list of notices, its polygons and each notice's detail.
- * `withoutShape` counts the listed notices with nothing to draw. A polygon
- * whose detail is missing keeps null periods: unknown, not unrestricted.
+ * `notFullyShown` counts the listed notices with nothing to draw, or with an
+ * area that is not drawn. A polygon whose detail is missing keeps null periods:
+ * unknown, not unrestricted.
  * @param {unknown} list The FAA's full list of notices.
  * @param {unknown} collection GeoJSON FeatureCollection of polygons.
  * @param {Map<string, object[]|null>} [details] parseTfrDetail by notice.
- * @returns {{rows: object[], withoutShape: number}|null} Null when the list
+ * @returns {{rows: object[], notFullyShown: number}|null} Null when the list
  *   or the collection is malformed or empty.
  */
 export function buildTfrSnapshot(list, collection, details = new Map()) {
   if (!Array.isArray(list) || !list.length) return null;
   if (!Array.isArray(collection?.features)) return null;
-  const listed = new Set(list.map((notice) => text(notice?.notam_id)));
-  if (listed.has(null)) return null;
+  const listed = new Set(
+    list.map((notice) => text(notice?.notam_id)).filter(Boolean),
+  );
+  if (!listed.size) return null;
   const rows = [];
+  const drawn = new Set();
+  const partly = new Set();
+  const drawnAreas = new Set();
   const ids = new Set();
   for (const [index, feature] of collection.features.entries()) {
     const properties = feature?.properties;
     const noticeId = noticeIdOf(properties);
     const polygons = normalizePolygons(feature?.geometry);
-    if (!noticeId || !polygons?.length) continue;
+    if (!noticeId) continue;
+    if (!polygons?.length) {
+      partly.add(noticeId);
+      continue;
+    }
     const gid = Number.isSafeInteger(properties.GID) ? properties.GID : index;
     const stableId = `${noticeId}#${gid}`;
     if (ids.has(stableId)) continue;
     ids.add(stableId);
+    drawn.add(noticeId);
+    const areas = areasOf(polygons, details.get(noticeId) ?? []);
+    for (const area of areas) drawnAreas.add(area);
     const typeCode = text(properties.LEGAL)?.toUpperCase();
     rows.push({
       stableId,
@@ -217,15 +258,18 @@ export function buildTfrSnapshot(list, collection, details = new Map()) {
             '',
           ),
         ) ?? text(properties.STATE),
-      periods: periodsFor(polygons, details.get(noticeId)),
+      periods: areas.length ? areas.flatMap((area) => area.periods) : null,
       polygons,
     });
   }
   if (!rows.length) return null;
-  const drawn = new Set(rows.map((row) => row.noticeId));
+  const shown = (id) =>
+    drawn.has(id) &&
+    !partly.has(id) &&
+    (details.get(id) ?? []).every((area) => drawnAreas.has(area));
   return {
     rows,
-    withoutShape: [...listed].filter((id) => !drawn.has(id)).length,
+    notFullyShown: [...listed].filter((id) => !shown(id)).length,
   };
 }
 
@@ -233,18 +277,67 @@ export function buildTfrSnapshot(list, collection, details = new Map()) {
 export const tfrNoticeUrl = (noticeId) =>
   `https://tfr.faa.gov/tfr3/?page=detail_${noticeId.replace('/', '_')}`;
 
+/** When a period is, or is next, in force; null once it is over. */
+function forceSpan({ startMs, endMs, hours }, nowMs) {
+  if (endMs !== null && endMs <= nowMs) return null;
+  if (!hours) return { startMs, endMs };
+  const from = Math.max(nowMs, startMs ?? nowMs);
+  const today = Math.floor(from / DAY_MS);
+  // From yesterday, whose hours can run past midnight, to this day next week.
+  for (let day = today - 1; day <= today + 7; day += 1) {
+    const midnight = day * DAY_MS;
+    if (!hours.days.includes(new Date(midnight).getUTCDay())) continue;
+    const start = Math.max(midnight + hours.fromMs, startMs ?? -Infinity);
+    const end = Math.min(midnight + hours.toMs, endMs ?? Infinity);
+    if (end > from && start < end) return { startMs: start, endMs: end };
+  }
+  return null;
+}
+
 /**
- * An area's periods that are not over, the one in force or next first. A
- * period with no start is in force; one with no end is open-ended, as the
- * FAA lists standing restrictions.
+ * An area's periods that are not over, those in force first, then the next to
+ * start; `changesAt` is when each next starts or stops being in force. A
+ * period with no start is in force; one with no end is open-ended, as the FAA
+ * lists standing restrictions.
  */
 export const tfrPeriodsLeft = (row, nowMs) =>
-  (row.periods ?? []).filter(({ endMs }) => endMs === null || nowMs < endMs);
+  (row.periods ?? [])
+    .map((period) => ({ period, span: forceSpan(period, nowMs) }))
+    .filter(({ span }) => span)
+    .sort(
+      (a, b) =>
+        (a.span.startMs ?? -Infinity) - (b.span.startMs ?? -Infinity) || 0,
+    )
+    .map(({ period, span }) => {
+      const inForce = span.startMs === null || span.startMs <= nowMs;
+      return {
+        ...period,
+        inForce,
+        changesAt: inForce ? span.endMs : span.startMs,
+      };
+    });
 
-/** @returns {'active'|'upcoming'|'ended'|'unknown'} */
+/**
+ * `setHours` is an area inside its window whose hours could not be read.
+ * @returns {'active'|'setHours'|'upcoming'|'ended'|'unknown'}
+ */
 export function tfrStatus(row, nowMs) {
   if (!row.periods) return 'unknown';
-  const [next] = tfrPeriodsLeft(row, nowMs);
-  if (!next) return 'ended';
-  return next.startMs === null || next.startMs <= nowMs ? 'active' : 'upcoming';
+  const left = tfrPeriodsLeft(row, nowMs);
+  if (!left.length) return 'ended';
+  const inForce = left.filter((period) => period.inForce);
+  if (!inForce.length) return 'upcoming';
+  return inForce.every(({ partTime, hours }) => partTime && !hours)
+    ? 'setHours'
+    : 'active';
+}
+
+/** When any of these areas next starts or stops being in force; null if never. */
+export function tfrNextChange(rows, nowMs) {
+  const next = Math.min(
+    ...rows
+      .flatMap((row) => tfrPeriodsLeft(row, nowMs))
+      .map(({ changesAt }) => changesAt ?? Infinity),
+  );
+  return Number.isFinite(next) ? next : null;
 }

@@ -160,7 +160,14 @@ const KINDS = Object.freeze({
     kind: msg('airspace'),
     icon: 'pentagon',
     // Its type and status read under the title.
-    headline: ['lowerAltitude', 'upperAltitude', 'startsAt', 'endsAt'],
+    headline: [
+      'heightsInForce',
+      'lowerAltitude',
+      'upperAltitude',
+      'activeHours',
+      'startsAt',
+      'endsAt',
+    ],
   },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
@@ -426,6 +433,7 @@ const FACT_LABELS = Object.freeze({
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
   agency: msg('Controlling agency'),
+  heightsInForce: msg('Heights in force'),
   startsAt: msg('Starts'),
   endsAt: msg('Ends'),
   activeHours: msg('Active hours'),

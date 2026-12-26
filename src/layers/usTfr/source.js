@@ -6,7 +6,7 @@ export function createUsTfrSource({
 } = {}) {
   return {
     /**
-     * @returns {Promise<{rows: object[], withoutShape: number,
+     * @returns {Promise<{rows: object[], notFullyShown: number,
      *   stale: boolean, fetchedAt: number}>}
      */
     async getSnapshot({ signal } = {}) {
@@ -21,13 +21,13 @@ export function createUsTfrSource({
       signal?.throwIfAborted();
       if (
         !Array.isArray(payload?.rows) ||
-        !Number.isInteger(payload.withoutShape) ||
+        !Number.isInteger(payload.notFullyShown) ||
         !Number.isFinite(payload.fetchedAt)
       )
         throw new Error('Malformed TFR snapshot');
       return {
         rows: payload.rows,
-        withoutShape: payload.withoutShape,
+        notFullyShown: payload.notFullyShown,
         stale: payload.stale === true,
         fetchedAt: payload.fetchedAt,
       };

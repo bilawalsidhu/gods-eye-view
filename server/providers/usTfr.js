@@ -30,6 +30,8 @@ const detailUrl = (noticeId) =>
 
 const MIB = 1024 * 1024;
 const SNAPSHOT_TTL_MS = 5 * 60_000;
+/** How long the FAA is left alone after a read that gave no snapshot. */
+const FAILURE_WAIT_MS = 60_000;
 // The FAA changes a notice by issuing a new number, so a detail keeps.
 const DETAIL_TTL_MS = 6 * 3_600_000;
 const DETAIL_RETRY_MS = 10 * 60_000;
@@ -45,6 +47,7 @@ export function usTfrProxy({
 } = {}) {
   let snapshot = null;
   let details = new Map();
+  let retryAt = 0;
   const inFlight = new Map();
   const allow = makeRateLimiter({ windowMs: 60_000, max: 60, globalMax: 1200 });
 
@@ -87,7 +90,10 @@ export function usTfrProxy({
       upstream(LIST_URL, readResponseJsonCapped, 2 * MIB, signal),
       upstream(POLYGONS_URL, readResponseJsonCapped, 8 * MIB, signal),
     ]);
-    const queue = (tfrNoticeIds(collection) ?? []).slice(0, MAX_DETAILS);
+    // An answer that cannot be used is refused before its details are read.
+    if (!buildTfrSnapshot(list, collection))
+      throw new Error('invalid_snapshot');
+    const queue = tfrNoticeIds(collection).slice(0, MAX_DETAILS);
     const deadline = AbortSignal.timeout(DETAILS_TIMEOUT_MS);
     const found = new Map();
     await Promise.all(
@@ -98,25 +104,31 @@ export function usTfrProxy({
         }
       }),
     );
-    const built = buildTfrSnapshot(
-      list,
-      collection,
-      new Map([...found].map(([id, { value }]) => [id, value])),
-    );
-    if (!built) throw new Error('invalid_snapshot');
     // Only the notices still published keep their detail.
     details = found;
-    return { fetchedAt: now(), ...built };
+    const values = new Map([...found].map(([id, { value }]) => [id, value]));
+    return {
+      fetchedAt: now(),
+      ...buildTfrSnapshot(list, collection, values),
+    };
   }
 
   async function acquire() {
     if (snapshot && now() - snapshot.fetchedAt < SNAPSHOT_TTL_MS)
       return { value: snapshot, stale: false };
     try {
+      if (now() < retryAt) throw new Error('upstream_unavailable');
       const { promise } = coalesceProxyRequest(
         inFlight,
         'snapshot',
-        async () => (snapshot = await fetchSnapshot()),
+        async () => {
+          try {
+            return (snapshot = await fetchSnapshot());
+          } catch (error) {
+            retryAt = now() + FAILURE_WAIT_MS;
+            throw error;
+          }
+        },
       );
       return { value: await promise, stale: false };
     } catch (error) {

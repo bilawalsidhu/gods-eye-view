@@ -5552,7 +5552,6 @@
   "Active now": "Aktiv nu",
   "Times unknown": "Okända tider",
   "Not given": "Ej angivet",
-  "Part of this time only, see the notice": "Endast en del av denna tid, se meddelandet",
   "Also": "Även",
   "Flight restriction source unavailable": "Källan för flygrestriktioner är otillgänglig",
   "FAA notice": "FAA-meddelande",
@@ -5575,8 +5574,13 @@
     "one": "{count} period till i meddelandet",
     "other": "{count} perioder till i meddelandet"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "{count} FAA-meddelande saknar form på kartan",
-    "other": "{count} FAA-meddelanden saknar form på kartan"
+  "Active at set hours, see the notice": "Aktiv vissa tider, se meddelandet",
+  "Every day": "Varje dag",
+  "Also in force": "Gäller också",
+  "Not for flight planning": "Inte för flygplanering",
+  "Heights in force": "Gällande höjder",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "{count} FAA-meddelande visas inte helt på kartan",
+    "other": "{count} FAA-meddelanden visas inte helt på kartan"
   }
 }

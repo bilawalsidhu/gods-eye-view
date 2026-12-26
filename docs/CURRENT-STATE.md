@@ -552,17 +552,23 @@ an outline, so each shape holds every period of its areas, each with its own
 start, end and heights; an area is matched to its polygon by outline. An area
 is **Active now** (solid outline), **Upcoming** (dashed, fainter) or, when its
 detail could not be read, **Times unknown**; one whose periods are all over is
-not drawn. A notice with no start or no end is treated as open-ended. The row's
-info line says how many listed notices have no shape, that the list may be
-incomplete, and that it is not for flight planning.
+not drawn. A notice with no start or no end is treated as open-ended. An area
+the FAA schedules on set days and hours is active only inside them; when they
+cannot be read with certainty it says **Active at set hours, see the notice**.
+The layer redraws at the next start or end, without waiting for a refresh. The
+row's info line says how many listed notices are missing from the map in whole
+or in part, that the list may be incomplete, and that it is not for flight
+planning.
 
 Selecting an area labels it on the map and opens its Context card: the kind of
-restriction and its status, floor and ceiling, start and end in UTC, the notice
-number, further periods, and a link to the FAA notice. The server caches the
-join for five minutes. A failed read serves the last snapshot marked stale for
-at most 24 hours, and the browser drops what it holds at the same age. The
-route refuses cross-site browser requests. Pick ownership is unregistered, as
-for Prohibited & Restricted Airspace, and voice is off for the same reason.
+restriction and its status, the heights of every period in force, start and end
+in UTC, any set days and hours, the notice number, further periods, and a link
+to the FAA notice. The server caches the join for five minutes. A failed read
+serves the last snapshot marked stale for at most 24 hours and is not repeated
+for a minute; the browser drops what it holds at the same age. The route
+refuses cross-site browser requests. Pick ownership is unregistered, as for
+Prohibited & Restricted Airspace. Voice is off for now (`VOICE_OFF_LAYERS`: the
+Realtime prompt has no room).
 
 Vessel sources can report healthy empty coverage using a current, complete
 snapshot with zero raw rows, a healthy transport and a positive last-message

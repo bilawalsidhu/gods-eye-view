@@ -5738,7 +5738,6 @@
   "Active now": "Ativa agora",
   "Times unknown": "Horários desconhecidos",
   "Not given": "Não informado",
-  "Part of this time only, see the notice": "Só em parte deste período, consulte o aviso",
   "Also": "Também",
   "Flight restriction source unavailable": "Fonte de restrições de voo indisponível",
   "FAA notice": "Aviso da FAA",
@@ -5762,9 +5761,14 @@
     "many": "mais {count} de períodos no aviso",
     "other": "mais {count} períodos no aviso"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "{count} aviso da FAA sem forma no mapa",
-    "many": "{count} de avisos da FAA sem forma no mapa",
-    "other": "{count} avisos da FAA sem forma no mapa"
+  "Active at set hours, see the notice": "Ativa em horas fixas, ver o aviso",
+  "Every day": "Todos os dias",
+  "Also in force": "Também em vigor",
+  "Not for flight planning": "Não usar para planejamento de voo",
+  "Heights in force": "Alturas em vigor",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "{count} aviso da FAA não aparece por completo no mapa",
+    "many": "{count} de avisos da FAA não aparecem por completo no mapa",
+    "other": "{count} avisos da FAA não aparecem por completo no mapa"
   }
 }

@@ -99,7 +99,7 @@ for (const hook of ['configureServer', 'configurePreviewServer'])
     assert.equal(res.status, 200);
     assert.equal(res.headers['Cache-Control'], 'no-store');
     assert.equal(res.body.fetchedAt, 1000);
-    assert.equal(res.body.withoutShape, 1);
+    assert.equal(res.body.notFullyShown, 1);
     assert.equal('stale' in res.body, false);
     assert.deepEqual(
       res.body.rows.map((row) => [row.stableId, row.periods[0].upperAltitude]),
@@ -154,6 +154,7 @@ test('a failed read serves the last snapshot as stale, for a day at most', async
   assert.equal(res.status, 502);
   assert.deepEqual(res.body, { error: 'us_tfr_unavailable' });
   state.down = false;
+  clock = 60_000;
   await request();
   // An aged snapshot whose refresh succeeds is not stale.
   clock = HOUR;
@@ -170,9 +171,35 @@ test('a failed read serves the last snapshot as stale, for a day at most', async
   assert.equal((await request()).status, 502);
 });
 
-test('a malformed list or an empty polygon answer is an outage, not an empty sky', async () => {
-  for (const broken of [{ listed: [] }, { drawn: [] }])
-    assert.equal((await install(faa(broken))()).status, 502);
+test('a malformed list or an empty polygon answer is an outage that costs no details', async () => {
+  for (const broken of [{ listed: [] }, { drawn: [] }]) {
+    const { calls, fetchImpl } = faa(broken);
+    assert.equal((await install({ fetchImpl })()).status, 502);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test('after a failure the FAA is left alone for a minute', async () => {
+  let clock = 0;
+  const { state, calls, fetchImpl } = faa({ listed: [] });
+  const request = install({ now: () => clock, fetchImpl });
+  for (let i = 0; i < 5; i += 1) assert.equal((await request()).status, 502);
+  assert.equal(calls.length, 2);
+  clock = 60_000;
+  state.listed = ['6/6654'];
+  assert.equal((await request()).status, 200);
+  assert.equal(calls.length, 6);
+  // With a snapshot in hand the wait serves it as stale, and the details
+  // already read are not read again.
+  clock += 5 * 60_000;
+  state.listed = [];
+  for (let i = 0; i < 5; i += 1)
+    assert.equal((await request()).body.stale, true);
+  assert.equal(calls.length, 8);
+  clock += 60_000;
+  state.listed = ['6/6654'];
+  assert.equal((await request()).body.stale, undefined);
+  assert.equal(calls.length, 10);
 });
 
 test('a cross-site page is refused before it reaches the FAA', async () => {

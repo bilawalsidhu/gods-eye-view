@@ -5924,14 +5924,13 @@
   "Active now": "Діє зараз",
   "Times unknown": "Час невідомий",
   "Not given": "Не вказано",
-  "Part of this time only, see the notice": "Лише частина цього часу, див. повідомлення",
   "Also": "Також",
   "Flight restriction source unavailable": "Джерело даних про обмеження польотів недоступне",
   "FAA notice": "Повідомлення FAA",
   "May be incomplete · not for flight planning": "Може бути неповним · не для планування польотів",
   "US only. The FAA warns that the restrictions it depicts may not be a complete listing. Check the official notices before you fly.": "Лише США. FAA попереджає, що показані обмеження можуть бути неповним списком. Перед польотом перевірте офіційні повідомлення.",
   "Starts": "Початок",
-  "Ends": "Закінчення",
+  "Ends": "Кінець",
   "Active hours": "Години дії",
   "Notice number": "Номер повідомлення",
   "Security": "Безпека",
@@ -5949,10 +5948,15 @@
     "many": "ще {count} періодів у повідомленні",
     "other": "ще {count} періоду у повідомленні"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "{count} повідомлення FAA без контуру на карті",
-    "few": "{count} повідомлення FAA без контуру на карті",
-    "many": "{count} повідомлень FAA без контуру на карті",
-    "other": "{count} повідомлення FAA без контуру на карті"
+  "Active at set hours, see the notice": "Діє за годинами, див. повідомлення",
+  "Every day": "Щодня",
+  "Also in force": "Також діє",
+  "Not for flight planning": "Не для планування польотів",
+  "Heights in force": "Чинні висоти",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "{count} повідомлення FAA показано на карті не повністю",
+    "few": "{count} повідомлення FAA показано на карті не повністю",
+    "many": "{count} повідомлень FAA показано на карті не повністю",
+    "other": "{count} повідомлення FAA показано на карті не повністю"
   }
 }

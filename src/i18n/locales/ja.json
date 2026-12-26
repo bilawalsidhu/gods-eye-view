@@ -5366,7 +5366,6 @@
   "Active now": "現在有効",
   "Times unknown": "時間不明",
   "Not given": "記載なし",
-  "Part of this time only, see the notice": "この期間の一部のみ（通知を参照）",
   "Also": "その他の期間",
   "Flight restriction source unavailable": "飛行制限のデータソースを利用できません",
   "FAA notice": "FAAの通知",
@@ -5388,7 +5387,12 @@
   "{count} more periods in the notice": {
     "other": "通知にほか{count}件の期間"
   },
-  "{count} FAA notices have no shape on the map": {
-    "other": "FAAの通知{count}件は地図上に形状がありません"
+  "Active at set hours, see the notice": "指定時間に有効（通知を参照）",
+  "Every day": "毎日",
+  "Also in force": "同時に有効",
+  "Not for flight planning": "飛行計画には使用しないでください",
+  "Heights in force": "有効な高度",
+  "{count} FAA notices not fully shown on the map": {
+    "other": "{count} 件のFAA通知は地図に完全には表示されていません"
   }
 }

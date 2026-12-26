@@ -6296,7 +6296,6 @@
   "Active now": "ساري الآن",
   "Times unknown": "الأوقات غير معروفة",
   "Not given": "غير محدد",
-  "Part of this time only, see the notice": "خلال جزء من هذه الفترة فقط، راجع الإشعار",
   "Also": "أيضًا",
   "Flight restriction source unavailable": "مصدر قيود الطيران غير متاح",
   "FAA notice": "إشعار FAA",
@@ -6323,12 +6322,17 @@
     "many": "{count} فترة أخرى في الإشعار",
     "other": "{count} فترة أخرى في الإشعار"
   },
-  "{count} FAA notices have no shape on the map": {
-    "zero": "{count} إشعار من FAA بلا شكل على الخريطة",
-    "one": "إشعار واحد ({count}) من FAA بلا شكل على الخريطة",
-    "two": "إشعاران ({count}) من FAA بلا شكل على الخريطة",
-    "few": "{count} إشعارات من FAA بلا شكل على الخريطة",
-    "many": "{count} إشعارًا من FAA بلا شكل على الخريطة",
-    "other": "{count} إشعار من FAA بلا شكل على الخريطة"
+  "Active at set hours, see the notice": "يسري في ساعات محددة، راجع الإشعار",
+  "Every day": "كل يوم",
+  "Also in force": "ساري أيضًا",
+  "Not for flight planning": "لا يصلح لتخطيط الرحلات",
+  "Heights in force": "الارتفاعات السارية",
+  "{count} FAA notices not fully shown on the map": {
+    "zero": "{count} إشعار من FAA لا يظهر كاملًا على الخريطة",
+    "one": "إشعار واحد ({count}) من FAA لا يظهر كاملًا على الخريطة",
+    "two": "إشعاران ({count}) من FAA لا يظهران كاملين على الخريطة",
+    "few": "{count} إشعارات من FAA لا تظهر كاملة على الخريطة",
+    "many": "{count} إشعارًا من FAA لا يظهر كاملًا على الخريطة",
+    "other": "{count} إشعار من FAA لا يظهر كاملًا على الخريطة"
   }
 }

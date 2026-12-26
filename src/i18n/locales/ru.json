@@ -5924,7 +5924,6 @@
   "Active now": "Действует сейчас",
   "Times unknown": "Время неизвестно",
   "Not given": "Не указано",
-  "Part of this time only, see the notice": "Только часть этого времени, см. уведомление",
   "Also": "Также",
   "Flight restriction source unavailable": "Источник данных об ограничениях полётов недоступен",
   "FAA notice": "Уведомление FAA",
@@ -5949,10 +5948,15 @@
     "many": "ещё {count} периодов в уведомлении",
     "other": "ещё {count} периода в уведомлении"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "{count} уведомление FAA без контура на карте",
-    "few": "{count} уведомления FAA без контура на карте",
-    "many": "{count} уведомлений FAA без контура на карте",
-    "other": "{count} уведомления FAA без контура на карте"
+  "Active at set hours, see the notice": "Действует по часам, см. уведомление",
+  "Every day": "Каждый день",
+  "Also in force": "Также действует",
+  "Not for flight planning": "Не для планирования полётов",
+  "Heights in force": "Действующие высоты",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "{count} уведомление FAA показано на карте не полностью",
+    "few": "{count} уведомления FAA показаны на карте не полностью",
+    "many": "{count} уведомлений FAA показаны на карте не полностью",
+    "other": "{count} уведомления FAA показаны на карте не полностью"
   }
 }

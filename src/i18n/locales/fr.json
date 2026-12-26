@@ -5738,7 +5738,6 @@
   "Active now": "Active maintenant",
   "Times unknown": "Horaires inconnus",
   "Not given": "Non indiqué",
-  "Part of this time only, see the notice": "Une partie de cette période seulement, voir l'avis",
   "Also": "Aussi",
   "Flight restriction source unavailable": "Source des restrictions de vol indisponible",
   "FAA notice": "Avis de la FAA",
@@ -5753,7 +5752,7 @@
   "Hazard": "Danger",
   "Space operations": "Opérations spatiales",
   "Air show or sports event": "Meeting aérien ou événement sportif",
-  "Public gathering (drones only)": "Rassemblement public (drones uniquement)",
+  "Public gathering (drones only)": "Rassemblement public (drones seuls)",
   "Special": "Spécial",
   "Other restriction": "Autre restriction",
   "Temporary Flight Restrictions (US)": "Restrictions de vol temporaires (États-Unis)",
@@ -5762,9 +5761,14 @@
     "many": "{count} d'autres périodes dans l'avis",
     "other": "{count} autres périodes dans l'avis"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "{count} avis de la FAA sans tracé sur la carte",
-    "many": "{count} d'avis de la FAA sans tracé sur la carte",
-    "other": "{count} avis de la FAA sans tracé sur la carte"
+  "Active at set hours, see the notice": "Active à heures fixes, voir l'avis",
+  "Every day": "Tous les jours",
+  "Also in force": "Aussi en vigueur",
+  "Not for flight planning": "Pas pour la préparation des vols",
+  "Heights in force": "Hauteurs en vigueur",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "{count} avis de la FAA n'est pas entièrement affiché sur la carte",
+    "many": "{count} d'avis de la FAA ne sont pas entièrement affichés sur la carte",
+    "other": "{count} avis de la FAA ne sont pas entièrement affichés sur la carte"
   }
 }

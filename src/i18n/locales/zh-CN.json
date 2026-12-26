@@ -5366,7 +5366,6 @@
   "Active now": "正在生效",
   "Times unknown": "时间未知",
   "Not given": "未注明",
-  "Part of this time only, see the notice": "仅限此时段的部分时间，请查看通告",
   "Also": "另有",
   "Flight restriction source unavailable": "飞行限制数据源不可用",
   "FAA notice": "FAA 通告",
@@ -5388,7 +5387,12 @@
   "{count} more periods in the notice": {
     "other": "通告中还有 {count} 个时段"
   },
-  "{count} FAA notices have no shape on the map": {
-    "other": "{count} 条 FAA 通告在地图上没有形状"
+  "Active at set hours, see the notice": "在规定时段生效，请查看通告",
+  "Every day": "每天",
+  "Also in force": "同时生效",
+  "Not for flight planning": "不可用于飞行规划",
+  "Heights in force": "生效高度",
+  "{count} FAA notices not fully shown on the map": {
+    "other": "{count} 条 FAA 通告未在地图上完整显示"
   }
 }

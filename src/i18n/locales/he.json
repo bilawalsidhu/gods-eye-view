@@ -5738,7 +5738,6 @@
   "Active now": "פעיל עכשיו",
   "Times unknown": "זמנים לא ידועים",
   "Not given": "לא צוין",
-  "Part of this time only, see the notice": "רק בחלק מהזמן הזה, ראה את ההודעה",
   "Also": "גם",
   "Flight restriction source unavailable": "מקור הגבלות הטיסה אינו זמין",
   "FAA notice": "הודעת FAA",
@@ -5762,9 +5761,14 @@
     "two": "עוד {count} תקופות בהודעה",
     "other": "עוד {count} תקופות בהודעה"
   },
-  "{count} FAA notices have no shape on the map": {
-    "one": "הודעת FAA אחת ({count}) ללא צורה במפה",
-    "two": "{count} הודעות FAA ללא צורה במפה",
-    "other": "{count} הודעות FAA ללא צורה במפה"
+  "Active at set hours, see the notice": "פעיל בשעות קבועות, ראה את ההודעה",
+  "Every day": "כל יום",
+  "Also in force": "גם בתוקף",
+  "Not for flight planning": "לא לתכנון טיסה",
+  "Heights in force": "גבהים בתוקף",
+  "{count} FAA notices not fully shown on the map": {
+    "one": "הודעת FAA אחת ({count}) לא מוצגת במלואה במפה",
+    "two": "{count} הודעות FAA לא מוצגות במלואן במפה",
+    "other": "{count} הודעות FAA לא מוצגות במלואן במפה"
   }
 }

@@ -18,7 +18,12 @@ import {
   buildUsTfrCard,
   usTfrRecord,
 } from './cards.js';
-import { TFR_STALE_MAX_MS, tfrNoticeUrl, tfrStatus } from './records.js';
+import {
+  TFR_STALE_MAX_MS,
+  tfrNextChange,
+  tfrNoticeUrl,
+  tfrStatus,
+} from './records.js';
 export { createUsTfrSource } from './source.js';
 
 const PICK_PREFIX = 'us-tfr:';
@@ -30,7 +35,8 @@ const ringDegrees = (ring) => ring.map(([lon, lat]) => ({ lon, lat }));
 /**
  * Own one display of US temporary flight restrictions, its refresh lifecycle
  * and click selection. Each area is a ground-clamped fill with a draped
- * boundary: solid while in force, faint and dashed while upcoming.
+ * boundary: solid while in force, faint and dashed while upcoming. It is drawn
+ * again when an area next starts or stops being in force.
  */
 export function createUsTfrLayer({
   source,
@@ -43,6 +49,8 @@ export function createUsTfrLayer({
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('US TFR requires a snapshot source');
   let _viewer = null;
+  let _panel = null;
+  let _timer = null;
   let _request = null;
   let _snapshot = null;
   let _signature = null;
@@ -58,11 +66,17 @@ export function createUsTfrLayer({
   /** The areas drawn now, by id. */
   const _areas = new Map();
 
+  /** An area drawn and not over: one can end before the next draw. */
+  const liveArea = (id) => {
+    const area = _areas.get(id);
+    return area && tfrStatus(area.row, now()) !== 'ended' ? area : null;
+  };
+
   const canSelect = () => overlayHost && inputFor && picking;
 
   function publishSelectedCard() {
     if (!canSelect()) return;
-    const area = _selectedId ? _areas.get(_selectedId) : null;
+    const area = _selectedId ? liveArea(_selectedId) : null;
     if (!area) _selectedId = null;
     overlayHost.setEntries(
       US_TFR_OVERLAY_SOURCE_ID,
@@ -83,7 +97,7 @@ export function createUsTfrLayer({
     if (typeof hit.id !== 'string' || !hit.id.startsWith(PICK_PREFIX))
       return null;
     const id = hit.id.slice(PICK_PREFIX.length).split(':')[0];
-    return _areas.has(id) ? id : null;
+    return liveArea(id) ? id : null;
   }
 
   function installClickHandler() {
@@ -111,6 +125,8 @@ export function createUsTfrLayer({
   }
 
   function release() {
+    clearTimeout(_timer);
+    _timer = null;
     _request?.abort();
     _request = null;
     _enabled = false;
@@ -121,9 +137,33 @@ export function createUsTfrLayer({
     overlayHost?.setVisible(US_TFR_OVERLAY_SOURCE_ID, false);
   }
 
-  /** Draw the held snapshot as it stands now; areas that are over are left out. */
+  /**
+   * Wake at the next start or end, or when the snapshot is a day old. So no
+   * wait is longer than a browser timer can hold (about 24 days).
+   */
+  function scheduleDraw(nowMs) {
+    clearTimeout(_timer);
+    _timer = null;
+    if (!_snapshot) return;
+    const expiry = _snapshot.fetchedAt + TFR_STALE_MAX_MS + 1;
+    const next = tfrNextChange(_snapshot.rows, nowMs) ?? expiry;
+    _timer = setTimeout(
+      () => {
+        draw();
+        _panel?.invalidate();
+      },
+      Math.min(next, expiry) - nowMs,
+    );
+  }
+
+  /**
+   * Draw the held snapshot as it stands now; areas that are over are left out,
+   * and so is a snapshot more than a day old. Only while the layer is on.
+   */
   function draw() {
     const nowMs = now();
+    if (_snapshot && nowMs - _snapshot.fetchedAt > TFR_STALE_MAX_MS)
+      _snapshot = null;
     const shown = (_snapshot?.rows ?? [])
       .map((row) => ({ row, status: tfrStatus(row, nowMs) }))
       .filter(({ status }) => status !== 'ended');
@@ -168,6 +208,7 @@ export function createUsTfrLayer({
       _signature = signature;
     }
     if (_selectedId) publishSelectedCard();
+    scheduleDraw(nowMs);
   }
 
   const layer = {
@@ -177,7 +218,7 @@ export function createUsTfrLayer({
     source: 'FAA TFR',
     updateInterval: 5 * 60_000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('US TFR layer is already initialized');
       const port = drawOf(viewer);
       const prefix = `us-tfr:${++instances}`;
@@ -186,6 +227,7 @@ export function createUsTfrLayer({
       _lines = port.lines({ id: `${prefix}:lines`, ...options });
       _setIds = new Set([_fills.id, _lines.id]);
       _viewer = viewer;
+      _panel = panel;
     },
 
     enable() {
@@ -193,6 +235,7 @@ export function createUsTfrLayer({
       if (_fills) _fills.show = _lines.show = true;
       overlayHost?.setVisible(US_TFR_OVERLAY_SOURCE_ID, true);
       installClickHandler();
+      if (_fills) draw();
     },
 
     disable() {
@@ -222,9 +265,6 @@ export function createUsTfrLayer({
         console.warn('[Data:UsTfr] Fetch error:', e);
         _lastError = e?.message || msg('Flight restriction source unavailable');
         _stale = false;
-        // What is held stays up for a day, its areas still starting and ending.
-        if (_snapshot && now() - _snapshot.fetchedAt > TFR_STALE_MAX_MS)
-          _snapshot = null;
         draw();
         return false;
       } finally {
@@ -236,7 +276,7 @@ export function createUsTfrLayer({
       release();
       _areas.clear();
       _snapshot = _signature = null;
-      _viewer = null;
+      _viewer = _panel = null;
       _fills?.dispose();
       _lines?.dispose();
       _fills = _lines = null;
@@ -248,7 +288,7 @@ export function createUsTfrLayer({
     /** Select an area picked elsewhere (a Context row), as a click on it does. */
     selectById(id) {
       const key = String(id ?? '');
-      if (!_areas.has(key)) return false;
+      if (!liveArea(key)) return false;
       _selectedId = key;
       publishSelectedCard();
       return true;
@@ -270,6 +310,7 @@ export function createUsTfrLayer({
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const nowMs = now();
       return [..._areas.values()]
+        .filter(({ row }) => tfrStatus(row, nowMs) !== 'ended')
         .slice(0, limit)
         .map(({ row, anchor, contextPaths }) =>
           Object.defineProperties(
@@ -285,13 +326,16 @@ export function createUsTfrLayer({
     },
 
     getRowControls() {
-      const counts = { active: 0, upcoming: 0, unknown: 0 };
+      const counts = { active: 0, upcoming: 0, setHours: 0, unknown: 0 };
       for (const { status } of _areas.values()) counts[status] += 1;
-      const missing = _snapshot?.withoutShape ?? 0;
+      const missing = _snapshot?.notFullyShown ?? 0;
       return {
         chips: [],
         legend: Object.entries(TFR_STATUSES)
-          .filter(([status]) => status !== 'unknown' || counts.unknown)
+          .filter(
+            ([status]) =>
+              status === 'active' || status === 'upcoming' || counts[status],
+          )
           .map(([status, { label, color }]) => ({
             label: t(label),
             color,
@@ -301,8 +345,8 @@ export function createUsTfrLayer({
           missing > 0 &&
             tn(
               missing,
-              '{count} FAA notice has no shape on the map',
-              '{count} FAA notices have no shape on the map',
+              '{count} FAA notice not fully shown on the map',
+              '{count} FAA notices not fully shown on the map',
             ),
           t('May be incomplete · not for flight planning'),
         ]

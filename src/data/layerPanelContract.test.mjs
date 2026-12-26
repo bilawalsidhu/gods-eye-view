@@ -46,7 +46,7 @@ function offlineFetch(url) {
   if (/\/api\/(shipwrecks|drone-airspace|fire-perimeters)/.test(text))
     return Response.json({ rows: [], records: [], fetchedAt: Date.now() });
   if (/\/api\/us-tfr/.test(text))
-    return Response.json({ rows: [], withoutShape: 0, fetchedAt: Date.now() });
+    return Response.json({ rows: [], notFullyShown: 0, fetchedAt: Date.now() });
   if (/usgs/.test(text))
     return Response.json({ type: 'FeatureCollection', features: [] });
   return Response.json([]);
