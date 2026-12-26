@@ -1283,8 +1283,8 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
-    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
-        <!-- Folded, the name opens the panel too, not only the ◀ button. -->
+    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" scroll rail-scroller>
+        <!-- Folded, the name opens the panel too, not only the + button. -->
         <template #title>
           <UiButton v-if="!contextOpen" class="ui-panel__title panel-title context-title-open" :label="t('Expand {name}', { name: t('CONTEXT') })" :native-title="false" @click="openContext">{{ t('CONTEXT') }}</UiButton>
           <span v-else class="ui-panel__title panel-title">{{ t('CONTEXT') }}</span>

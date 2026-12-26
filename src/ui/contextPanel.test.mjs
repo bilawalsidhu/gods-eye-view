@@ -10909,7 +10909,7 @@ test('a layer holding nothing says why in place of its 0', async (t) => {
   );
 });
 
-test("folded, Context's name opens it, as its ◀ button does", async (t) => {
+test("folded, Context's name opens it, as its + button does", async (t) => {
   const { $, pinia, close } = fixture(t, [flightsOn([])]);
   const chrome = usePanelChromeStore(pinia);
   const acted = [];
