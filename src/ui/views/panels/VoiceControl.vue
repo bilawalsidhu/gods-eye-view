@@ -146,7 +146,8 @@ const frameStyle = (panel) => ({
         </div>
       </section>
       <VoiceCard v-else :card="view.card" @dismiss="emit('card-dismiss')" />
-      <div class="gev-voice-error-tray" role="alert" aria-live="assertive">
+      <!-- The open chat says a typed error itself; the tray would cover its text box. -->
+      <div class="gev-voice-error-tray" role="alert" aria-live="assertive" :hidden="Boolean(view.error.typed && view.chat?.open && !view.chat.minimized)">
         <div class="gev-voice-error-header">
           <span>{{ view.error.typed ? `${t('Chat')} · ${t('ERROR', { context: 'voice' })}` : t('VOICE SYSTEM ERROR') }}</span>
           <UiButton class="gev-voice-error-dismiss" @click="controls?.dismissError()">{{ t('DISMISS') }}</UiButton>

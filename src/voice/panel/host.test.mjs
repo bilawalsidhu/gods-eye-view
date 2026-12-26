@@ -197,6 +197,18 @@ test('actual control default remains opt-out; panel markup has unique controlled
   const tray = $('#gev-voice-control .gev-voice-error-tray');
   assert.equal(tray !== null, true);
   assert.equal(panel.contains(tray), false);
+  // The open chat says its own typed error; the tray would cover its text box.
+  for (const [typed, chat, hidden] of [
+    [true, { open: true, minimized: false }, true],
+    [true, { open: true, minimized: true }, false],
+    [true, { open: false, minimized: false }, false],
+    [false, { open: true, minimized: false }, false],
+  ]) {
+    ui.update('error', { typed });
+    ui.update('chat', chat);
+    await view.settle();
+    assert.equal(tray.hasAttribute('hidden'), hidden, JSON.stringify(chat));
+  }
   assert.equal(
     $('#gev-voice-control').querySelectorAll('#gev-voice-card').length,
     1,
