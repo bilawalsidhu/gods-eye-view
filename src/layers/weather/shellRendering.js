@@ -12,6 +12,7 @@ import { imageryHostStatus } from '../../maps/imageryHost.js';
 import { WEATHER_IMAGERY_SHOWS } from './imageryOrder.js';
 import { WEATHER_DETAIL_SIZE, WEATHER_IMAGE_SIZES } from './source.js';
 import { msg } from '../../i18n/index.js';
+import { startFrameDeadline } from './frameDeadline.js';
 import { followShellLift, WEATHER_SHELL_HEIGHTS } from './shellPlacement.js';
 
 // Decoded canvases per renderer, full-extent and detail images alike: the shown
@@ -164,6 +165,7 @@ export function createWeatherShell({
   frameOf = findFrame,
   maxTextureSize,
   frameSource = null,
+  documentRef = globalThis.document,
 }) {
   if (!Object.hasOwn(WEATHER_IMAGE_SIZES, product))
     throw new TypeError('Unknown weather product');
@@ -473,7 +475,7 @@ export function createWeatherShell({
   function close(frame) {
     frame.closed = true;
     frame.controller.abort();
-    clearTimeout(frame.timeout);
+    frame.offDeadline?.();
     frame.offAbort?.();
     unstage(frame);
   }
@@ -496,7 +498,7 @@ export function createWeatherShell({
   function commit(frame) {
     if (incoming !== frame) return;
     incoming = null;
-    clearTimeout(frame.timeout);
+    frame.offDeadline?.();
     frame.offAbort?.();
     const { west, south, east, north } = frame.snapshot.bounds;
     if (frame.staged) {
@@ -649,7 +651,12 @@ export function createWeatherShell({
         frame.resolve = resolve;
       });
       watch(frame, signal);
-      frame.timeout = setTimeout(() => fail(frame), timeoutMs);
+      frame.offDeadline = startFrameDeadline({
+        timeoutMs,
+        onTimeout: () => fail(frame),
+        onResume: requestRender,
+        documentRef,
+      });
       void acquire(time, frame.controller.signal, {
         onFetched: () => {
           frame.mosaic.fetched = true;

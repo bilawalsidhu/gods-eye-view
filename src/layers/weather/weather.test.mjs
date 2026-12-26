@@ -581,6 +581,116 @@ test('failed and timed-out stages retain the previous observation; a healthy rep
   h.rendering.clear();
 });
 
+test('time on a hidden page does not count against a frame', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const documentRef = target({ hidden: true });
+  const h = renderingHarness({ documentRef });
+  h.viewer.scene.globe.tilesLoaded = false;
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  t.mock.timers.tick(60_000);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  const before = h.renders();
+  documentRef.hidden = false;
+  documentRef.emit('visibilitychange');
+  assert.equal(h.renders(), before + 1, 'showing the page asks for a render');
+  t.mock.timers.tick(24_999);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  h.viewer.scene.globe.tilesLoaded = true;
+  h.settle();
+  assert.equal(await shown, true);
+  assert.equal(documentRef.size, 0, 'an accepted frame stops listening');
+
+  // Hidden part way through, then shown: the whole limit again.
+  h.viewer.scene.globe.tilesLoaded = false;
+  const late = h.rendering.setFrame(snapshot, times[1]);
+  t.mock.timers.tick(20_000);
+  documentRef.hidden = true;
+  documentRef.emit('visibilitychange');
+  t.mock.timers.tick(60_000);
+  documentRef.hidden = false;
+  documentRef.emit('visibilitychange');
+  t.mock.timers.tick(24_999);
+  assert.equal(h.rendering.getDiagnostics().loading, true);
+  t.mock.timers.tick(1);
+  assert.equal(await late, false);
+  assert.equal(documentRef.size, 0, 'a dropped frame stops listening');
+
+  const cancelled = h.rendering.setFrame(snapshot, times[1]);
+  h.rendering.clear();
+  assert.equal(await cancelled, false);
+  assert.equal(documentRef.size, 0, 'a cancelled frame stops listening');
+});
+
+test('a view that misses the product is ready while the rest of the globe loads', async () => {
+  const h = renderingHarness();
+  h.viewer.scene.globe.tilesLoaded = false;
+  h.viewer.camera = {
+    computeViewRectangle: () => Cesium.Rectangle.fromDegrees(0, 45, 10, 50),
+  };
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  h.settle();
+  assert.equal(await shown, true);
+  h.rendering.clear();
+});
+
+test('a frame is not given up on while its tiles keep arriving, nor shown before all are in', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  const h = renderingHarness({ now: () => now });
+  h.viewer.scene.globe.tilesLoaded = false;
+  let done = null;
+  const shown = h.rendering.setFrame(snapshot, times[0]);
+  void shown.then((ok) => (done = ok));
+  // A moving view: as each tile arrives, the next is already asked for.
+  let next = deferred();
+  h.providers[0].response = next;
+  let request = h.providers[0].requestImage(0, 0, 0, {});
+  for (let x = 1; x <= 4; x += 1) {
+    const arrived = next;
+    const before = request;
+    next = deferred();
+    h.providers[0].response = next;
+    request = h.providers[0].requestImage(x, 0, 0, {});
+    arrived.resolve({});
+    await before;
+    now += 20_000;
+    t.mock.timers.tick(20_000);
+    h.settle();
+    assert.equal(h.rendering.getDiagnostics().loading, true);
+    assert.equal(done, null);
+  }
+  // Nothing more arrives: given up on.
+  t.mock.timers.tick(50_000);
+  assert.equal(await shown, false);
+});
+
+test('a view that comes over the product, or meets it across the antimeridian, waits for tiles', async () => {
+  let view = [0, 45, 10, 50];
+  let now = 0;
+  const h = renderingHarness({ now: () => now });
+  h.viewer.scene.globe.tilesLoaded = false;
+  h.viewer.camera = {
+    computeViewRectangle: () => Cesium.Rectangle.fromDegrees(...view),
+  };
+  for (const met of [
+    [-110, 30, -90, 45],
+    // Wider than half the globe, over the antimeridian and the product.
+    [-140, 20, -170, 60],
+  ]) {
+    view = [0, 45, 10, 50];
+    const shown = h.rendering.setFrame(snapshot, times[0]);
+    h.postRender.emit();
+    view = met;
+    for (let i = 0; i < 4; i += 1) {
+      now += 10;
+      h.postRender.emit();
+    }
+    assert.equal(h.rendering.getDiagnostics().loading, true);
+    h.rendering.clear();
+    assert.equal(await shown, false);
+  }
+});
+
 // A layer built without a clock keeps its own on the page's world clock:
 // each test leaves that clock live, with no layer of its own on it.
 const harnessed = new Set();

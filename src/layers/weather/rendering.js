@@ -1,6 +1,7 @@
 import { weatherTileUrl, closeWeatherPixels } from './source.js';
 import { WEATHER_IMAGERY_SHOWS, WEATHER_IMAGERY_Z } from './imageryOrder.js';
 import { imageryHostStatus } from '../../maps/imageryHost.js';
+import { startFrameDeadline } from './frameDeadline.js';
 import { createPrefetchSlot, createWeatherShell } from './shellRendering.js';
 import { globeImageryHost } from './shellPlacement.js';
 import {
@@ -58,6 +59,18 @@ function rectangleOverlap(a, b) {
   return { west, south, east, north };
 }
 
+/** Whether two degrees rectangles meet; either may cross the antimeridian. */
+function touches(a, b) {
+  const east = (from, to) => (((to - from) % 360) + 360) % 360;
+  const width = (r) =>
+    r.east - r.west >= 360 ? 360 : east(r.west, r.east) || 360;
+  return (
+    a.south <= b.north &&
+    b.south <= a.north &&
+    (east(a.west, b.west) <= width(a) || east(b.west, a.west) <= width(b))
+  );
+}
+
 /** HTTP statuses a weather tile is fetched again for, rather than failing. */
 const RETRY_STATUSES = [429, 503];
 
@@ -78,6 +91,7 @@ function createGlobeRendering({
   decodeImage,
   createCanvas,
   frameSource,
+  documentRef,
 }) {
   const requestRender = () => frameOf(viewer)?.requestRender('weather');
   const onPostRender = (cb) => frameOf(viewer).on('postRender', cb);
@@ -241,6 +255,20 @@ function createGlobeRendering({
     if (changed) requestRender();
   }
 
+  /**
+   * Whether the view misses the frame's product, so no tile will be asked
+   * for; looked at no more than every READY_WAKE_MS, unless `again`.
+   */
+  function missesView(frame, again = false) {
+    const at = now();
+    if (again || at - frame.lookedAt >= READY_WAKE_MS) {
+      frame.lookedAt = at;
+      const view = cameraOf(viewer)?.viewRectangle?.();
+      frame.outside = Boolean(view && !touches(frame.snapshot.bounds, view));
+    }
+    return frame.outside;
+  }
+
   function remove(frame) {
     if (!frame) return;
     frame.closed = true;
@@ -252,7 +280,7 @@ function createGlobeRendering({
     frame.offAbort?.();
     frame.offRender?.();
     frame.offCamera?.();
-    clearTimeout(frame.timeout);
+    frame.offDeadline?.();
     clearTimeout(frame.wake);
     syncCredit(frame);
     // Removing the layer cancels its tile requests in flight.
@@ -377,6 +405,9 @@ function createGlobeRendering({
         pending: 0,
         loaded: 0,
         lastActivity: now(),
+        // What `missesView` last found.
+        lookedAt: -Infinity,
+        outside: false,
         startedAt: now(),
         closed: false,
         failed: false,
@@ -393,7 +424,7 @@ function createGlobeRendering({
         frame.offRender = null;
         frame.offCamera?.();
         frame.offCamera = null;
-        clearTimeout(frame.timeout);
+        frame.offDeadline?.();
         clearTimeout(frame.wake);
         frame.wake = null;
         frame.offAbort?.();
@@ -429,7 +460,23 @@ function createGlobeRendering({
       };
       signal?.addEventListener('abort', abort, { once: true });
       frame.offAbort = () => signal?.removeEventListener('abort', abort);
-      frame.timeout = setTimeout(() => finish(false), timeoutMs);
+      let loadedBefore = 0;
+      frame.offDeadline = startFrameDeadline({
+        timeoutMs,
+        // A view that keeps moving keeps asking for tiles: not given up on
+        // while they arrive. The previous observation stays until then.
+        stillLoading: () => {
+          const more = frame.loaded > loadedBefore;
+          loadedBefore = frame.loaded;
+          return more;
+        },
+        onTimeout: () => finish(false),
+        onResume: () => {
+          loadedBefore = frame.loaded;
+          requestRender();
+        },
+        documentRef,
+      });
       const install = (texture) => {
         if (frame.closed) return;
         // Keep at most two installed layers during rapid successive selections.
@@ -546,6 +593,7 @@ function createGlobeRendering({
           // Tiles abandoned by a previous viewport are no longer admission work.
           frame.deferred.clear();
           frame.lastActivity = now();
+          frame.lookedAt = -Infinity;
           settled = 0;
           requestRender();
         });
@@ -558,11 +606,23 @@ function createGlobeRendering({
             frame.loaded > 0 &&
             frame.deferred.size === 0 &&
             now() - frame.lastActivity >= 200;
+          // The view misses the product and asked for none of its tiles:
+          // there is nothing to wait for.
+          const nothingToLoad =
+            frame.loaded === 0 &&
+            frame.deferred.size === 0 &&
+            missesView(frame);
           if (
             ((frame.kind === 'globe' && globe.isSettled('imagery')) ||
-              ownReady) &&
+              ownReady ||
+              nothingToLoad) &&
             frame.pending === 0
           ) {
+            // The view may have come over the product since it was last read.
+            if (nothingToLoad && settled && !missesView(frame, true)) {
+              settled = 0;
+              return requestRender();
+            }
             if (++settled >= 2) finish(true);
             else requestRender();
           } else settled = 0;
@@ -671,6 +731,7 @@ export function createWeatherRendering({
   decodeImage,
   createCanvas = () => document.createElement('canvas'),
   frameSource = null,
+  documentRef = globalThis.document,
 }) {
   const shared = {
     viewer,
@@ -682,6 +743,7 @@ export function createWeatherRendering({
     decodeImage,
     createCanvas,
     frameSource,
+    documentRef,
   };
   const globe = createGlobeRendering({
     ...shared,
