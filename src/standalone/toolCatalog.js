@@ -55,7 +55,7 @@ function loadComposed({ viewBounds } = {}) {
 /** The catalog as voice offers it. */
 export function loadToolCatalog(options) {
   voiceView ??= loadComposed(options).then(({ catalog, catalogForSurface }) =>
-    catalogForSurface(catalog, 'voice'),
+    voiceCatalog(catalog, catalogForSurface),
   );
   voiceView.catch(() => {
     voiceView = null;
@@ -66,4 +66,13 @@ export function loadToolCatalog(options) {
 /** Every tool, for workflow runs (src/workflows/runs.js). */
 export function loadWorkflowCatalog(options) {
   return loadComposed(options).then(({ catalog }) => catalog);
+}
+
+// Keep the internal feed operation out of the model-facing tool list/schema.
+function voiceCatalog(catalog, surface) {
+  return Object.freeze({
+    ...surface(catalog, 'voice'),
+    lookupAircraft: (args, options) =>
+      catalog.call('find_aircraft', args, options),
+  });
 }

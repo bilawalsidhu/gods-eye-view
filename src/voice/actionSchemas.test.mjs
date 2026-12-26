@@ -100,6 +100,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    // track_entity adds lookupOnly for aircraft feed lookups.
     // Unified analyst_query.show adds show (list|highlight|only|hide), marks
     // spotlight_entities and legacy analyst_query.spotlight internal for
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
@@ -107,6 +108,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // run_workflow adds one tool, then areaId and buffer_km.
     // find_imagery adds beforeDate: an earlier day beside the pick (A/B);
     // then kind and show: an imagery kind, a display preset.
+    // track_entity's lookupOnly wording is shortened to fit the prompt budget.
     // run_workflow's where names drawn ("my area").
     // run_workflow adds satellite, for a workflow whose Setup takes one,
     // then params, for any other input a workflow takes.
@@ -115,7 +117,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // osm-places gains the facts they read as analyst fields.
     // resolve_area adds reach: a flight time, its aircraft, there and back.
     // set_layer_visibility adds "all".
-    'b1c4df37e0602959d525cef03b70479ea8f03871e8888b67c42fd2dc2325079c',
+    '34b57ec662e116064247bb2c2b88990d9287e4ca51c62d6aab918291b1a17d71',
   );
 });
 
@@ -283,6 +285,8 @@ test('all legacy action arguments are byte-identical after removing the delibera
     }
   }
   const track = legacy.find((tool) => tool.name === 'track_entity').parameters;
+  // Feed lookup reuses tracking without changing legacy follow arguments.
+  delete track.properties.lookupOnly;
   delete track.anyOf;
   delete track.properties.query.minLength;
   delete track.properties.query.pattern;
