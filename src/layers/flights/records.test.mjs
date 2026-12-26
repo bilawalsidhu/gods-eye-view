@@ -203,6 +203,44 @@ test('an airborne contact with only a GPS altitude keeps its aviation altitude u
   assert.equal(meta.renderAltitudeM, 3048);
 });
 
+test('a type from the type database styles the record; adsbdb answers win', () => {
+  const store = records();
+  store.geoidReady = true;
+  const typed = observation({
+    typeCode: 'B744',
+    typeName: 'BOEING 747-400',
+    registration: 'N123AB',
+  });
+  const first = store.receive(typed, view());
+  assert.equal(first.meta.typeCode, 'B744');
+  assert.equal(first.meta.typeName, 'BOEING 747-400');
+  assert.equal(first.meta.registration, 'N123AB');
+  // Untyped aircraft default to 'airliner'; the 747 shape comes from the type.
+  assert.equal(first.meta.klass, 'quadjet');
+  // An adsbdb answer written onto the record outlives the next poll's fill.
+  first.meta.typeCode = 'B39M';
+  first.meta.typeLookedUp = true;
+  first.meta.registration = 'N999ZZ';
+  const second = store.receive(typed, view());
+  assert.equal(second.meta.typeCode, 'B39M');
+  assert.equal(second.meta.registration, 'N999ZZ');
+  // With no type anywhere, the record says so.
+  const untyped = records().receive(observation({ id: 'def456' }), view());
+  assert.equal(untyped.meta.typeCode, null);
+  assert.equal(untyped.meta.registration, null);
+});
+
+test('the database mark goes with the type it came with', () => {
+  const store = records();
+  const mark = (fields) =>
+    store.receive(observation(fields), view()).meta.typeFromDatabase;
+  assert.equal(mark({ typeCode: 'B738', typeFromDatabase: true }), true);
+  assert.equal(mark({}), true, 'held like the type');
+  store.reset();
+  assert.equal(mark({}), true, 'kept across a time jump');
+  assert.equal(mark({ typeCode: 'B738' }), false, "the feed's own");
+});
+
 test('a route belongs to its callsign: a new callsign drops it, a blank one keeps it', () => {
   const store = records();
   store.geoidReady = true;

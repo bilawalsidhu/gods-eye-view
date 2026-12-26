@@ -404,6 +404,9 @@ export function createEnrichment({
         // Answered, queued, negative this session, or cooling down after a
         // failure: never spend a token on it.
         if (flightState._enrich.held(`t:${icao24}`)) continue;
+        const meta = flightState.records.data.get(icao24);
+        if (meta?.typeCode && (meta.typeFromDatabase || meta.typeName))
+          continue; // database answered, or named
         if (!/^[0-9a-f]{6}$/i.test(icao24)) continue; // adsbdb keys are 6-char hex only
         if (flightState.records.data.get(icao24)?.onGround) continue; // ground traffic never spends ambient budget (click-to-enrich still works)
         if (!icons.position(icao24, t, position)) continue;

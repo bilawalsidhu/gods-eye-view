@@ -560,7 +560,10 @@ export class FlightRecords {
       // across polls; the type is the feed's own until a lookup answers:
       typeCode,
       typeLookedUp,
-      typeName: airframe?.typeName ?? null,
+      typeFromDatabase: feedType
+        ? observation.typeFromDatabase === true
+        : airframe?.typeFromDatabase === true,
+      typeName: airframe?.typeName ?? observation.typeName ?? null,
       registration: lookedUpRegistration ?? ownRegistration,
       airline: lookedUpAirline ?? ownOperator,
       ownRegistration,
@@ -750,6 +753,7 @@ function airframeFacts(meta) {
   return {
     typeCode: meta.typeCode,
     typeLookedUp: meta.typeLookedUp,
+    typeFromDatabase: meta.typeFromDatabase,
     typeName: meta.typeName,
     registration: meta.registration,
     airline: meta.airline,
