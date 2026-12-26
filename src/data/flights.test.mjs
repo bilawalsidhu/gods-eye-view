@@ -3,7 +3,13 @@
 // Pure function — no viewer/DOM needed; imported directly.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followedOf } from './followed.js';
+import { followedOf, stopFollowing } from './followed.js';
+import {
+  getContextStore,
+  getSelectedEntityContext,
+  registerEntityContext,
+  selectEntityContext,
+} from './contextStore.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import * as Cesium from 'cesium';
 import flightsLayer, { mapAnalystRecord } from './flights.js';
@@ -686,6 +692,7 @@ test('real civil track path creates no native label and publishes every cached h
       },
     });
 
+    assert.equal(flightsLayer.publishTrackedSelection('user'), false);
     assert.equal(
       flightsLayer.trackById(icao24, { origin: 'programmatic' }),
       true,
@@ -776,6 +783,28 @@ test('real civil track path creates no native label and publishes every cached h
       'host must reuse the exact cached display Cartesian',
     );
 
+    const otherEntity = {};
+    registerEntityContext(otherEntity, {
+      id: 'base-1',
+      layerId: 'military-installations',
+      label: 'Base 1',
+    });
+    selectEntityContext(otherEntity);
+    stopFollowing(viewer);
+    assert.equal(followedOf(viewer), null);
+    assert.equal(getSelectedEntityContext()?.id, 'base-1');
+    const publishedCount = selectionEvents.length;
+    assert.equal(flightsLayer.publishTrackedSelection('user'), true);
+    assert.equal(selectionEvents.length, publishedCount + 1);
+    assert.equal(selectionEvents.at(-1)?.origin, 'user');
+    assert.equal(getSelectedEntityContext()?.id, icao24);
+    assert.equal(followedOf(viewer), null);
+    const contextStore = getContextStore();
+    contextStore.entities.delete('base-1');
+    contextStore.entities.delete(icao24);
+    contextStore.selectedEntityId = null;
+    contextStore.selectedAt = null;
+
     flightsLayer.setParams(
       { selectedFlightsTrackingId: 'late001' },
       { origin: 'share-restore' },
@@ -800,6 +829,7 @@ test('real civil track path creates no native label and publishes every cached h
     assert.equal(flightsLayer.getParams().selectedFlightsTrackingId, icao24);
 
     flightsLayer.stopTracking();
+    assert.equal(flightsLayer.publishTrackedSelection('user'), false);
     flightsLayer.setParams(
       { selectedFlightsTrackingId: 'late002' },
       { origin: 'local-restore' },

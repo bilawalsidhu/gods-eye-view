@@ -43,6 +43,7 @@ import {
   createVesselSource,
   createFlightSource,
 } from '../sources/live/standalone.js';
+import { createBundledOutlineService } from './outlines.js';
 import {
   createGeocodePlaceService,
   createPlaceSearchService,
@@ -116,6 +117,7 @@ export function createToolServices({
       language,
       ...(typeof viewBounds === 'function' ? { bounds: viewBounds } : {}),
     }),
+    outlines: createBundledOutlineService(),
   };
 }
 

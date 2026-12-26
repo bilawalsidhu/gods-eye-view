@@ -3,12 +3,14 @@ import { useAgeTick } from '../../useAgeTick.js';
 import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { useWorldTimeStore } from '../../stores/worldTime.js';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
+import { isTimeZone, zonedParts } from '../../../data/railTimeZones.js';
 import { weatherPoint } from '../../viewWeather.js';
 import ViewWeather from './ViewWeather.vue';
 import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
@@ -22,7 +24,7 @@ import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '..
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
-import { clockLine, contextAgeShort, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
+import { clockLine, contextAgeShort, contextAgeText, dayLengthForDay, daylightDay, solarDay } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { displayDay, displayMetres } from '../../../layers/recentImagery/display.js';
@@ -65,12 +67,18 @@ const { view, viewWeather } = storeToRefs(store);
 const counts = useLayerCountsStore();
 const missions = useSpaceMissionsStore();
 const props = defineProps({ listSearchMatches: Boolean, inlineCamera: Boolean, inlineSpatialCard: Boolean });
-const emit = defineEmits(['keyboardSelection']);
+const emit = defineEmits(['keyboardSelection', 'layerCardOpened']);
 const tick = ref(0);
-// Resample when Context becomes visible, before the next periodic tick.
+const replayAt = shallowRef(null);
+const replaying = computed(() => replayAt.value !== null);
+// Shares WorldTimeline's singleton store so silent coverage loss still reveals Back to live; WorldTimeline mounts it in the standard shell.
+const worldTime = useWorldTimeStore();
+const replayWithoutTimeline = computed(() => !worldTime.time.live && !worldTime.time.span);
+// Resample when Context becomes visible or returns to Live between ticks.
 const inspectorNow = computed(() => {
   void tick.value;
   void store.inspector.shown;
+  void replaying.value;
   return Date.now();
 });
 const doc = globalThis.document;
@@ -136,23 +144,93 @@ function toggleHeaderPin() {
 }
 
 const weather = computed(() => viewWeather.value?.reading ?? null);
-const weatherFailed = computed(() => Boolean(viewWeather.value?.failed && !viewWeather.value.pending));
+const weatherFailed = computed(() => Boolean(viewWeather.value?.failed));
 const viewZone = computed(() => {
   const point = weatherPoint(view.value?.center);
   const zone = viewWeather.value?.zone;
   return point && zone?.point === point ? zone : null;
 });
+const sceneZone = computed(() => {
+  const zone = viewZone.value;
+  if (!replaying.value) return zone;
+  // Replay drops the live UTC offset, which can belong to another season.
+  const name = zone?.timeZone;
+  return isTimeZone(name) ? { timeZone: name } : null;
+});
+// Historical offsets can include seconds. Cache the local minute boundary
+// so playback frames need no time zone lookup.
+const nextLocalMinute = computed(() => {
+  const at = replayAt.value;
+  const name = sceneZone.value?.timeZone;
+  if (at === null || !name) return Infinity;
+  const { second } = zonedParts(at, name);
+  return (Math.floor(at / 1000) + 60 - second) * 1000;
+});
+let sampledJump;
+function readScene({ live, timeMs: at, jumps }) {
+  if (!store.inspector.shown) return;
+  const previous = replayAt.value;
+  const lon = view.value?.center?.lon ?? 0;
+  if (
+    live || previous === null || jumps !== sampledJump ||
+    Math.floor(at / 60_000) !== Math.floor(previous / 60_000) ||
+    at >= nextLocalMinute.value ||
+    solarDay(at, lon) !== solarDay(previous, lon)
+  ) {
+    sampledJump = jumps;
+    replayAt.value = live ? null : at;
+  }
+}
+watch([() => store.inspector.shown, () => view.value?.center?.lon, () => viewZone.value?.timeZone], ([shown]) => {
+  if (shown && (!worldClock.isLive() || replaying.value)) readScene(worldClock.getState());
+}, { immediate: true });
+onBeforeUnmount(worldClock.subscribe(readScene));
+// Weather and worldwide counts stay current, so in replay they say Live.
+const liveMark = computed(() => (replaying.value ? t('Live') : ''));
+const sceneNow = computed(() => replayAt.value ?? inspectorNow.value);
+const daylightDayNumber = computed(() =>
+  daylightDay(sceneNow.value, {
+    lon: view.value?.center?.lon ?? 0,
+    zone: sceneZone.value,
+  }),
+);
 const clock = computed(() => {
-  const now = inspectorNow.value;
+  const now = sceneNow.value;
   const point = weatherPoint(view.value?.center);
   if (globeView.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
-  const loading = observation?.pending || (!observation?.reading && !observation?.failed);
-  return clockLine(viewZone.value, now, loading);
+  const loading = !observation?.failed && (observation?.pending || !observation?.reading);
+  return clockLine(sceneZone.value, now, loading);
 });
 const cameraText = computed(() => {
   const m = view.value?.heightM ?? 0;
   return m >= 10_000 ? t('{n} km', { n: formatNumber(Math.round(m / 1000)) }) : t('{n} m', { n: formatNumber(Math.round(m)) });
+});
+// Own render scope so fast replay updates only the header clock line.
+const HeaderClock = defineComponent({
+  name: 'ViewContextClock',
+  setup() {
+    return () => {
+      const time = clock.value;
+      if (globeView.value) {
+        const text = anyOn.value
+          ? `${time} · ${t('camera {height}', { height: cameraText.value })}`
+          : replaying.value
+            ? `${time} · ${t('No layers on')}`
+            : t('No layers on');
+        return h('p', { class: 'view-context__region' }, text);
+      }
+      const coords = centerCoordinates.value;
+      return h(
+        'p',
+        {
+          class: 'view-context__region view-context__region--clock',
+          title: [coords, time].filter(Boolean).join(' · '),
+        },
+        [coords ? h('span', coords) : null, h('span', time)],
+      );
+    };
+  },
 });
 
 // These scenes show state on their tiles. Evidence and places appear in Nearby.
@@ -343,10 +421,9 @@ const weatherRows = computed(() => {
 // rows and facts, and the weather card renders again only for a change.
 const weatherCard = computed((previous) => {
   const next = {
-    pointWeather: pointWeather.value,
+    pointWeather: pointWeather.value && !weatherFailed.value,
     weatherRows: weatherRows.value,
     weatherNow: weatherNow.value,
-    weatherFailed: weatherFailed.value,
     weatherIcon: look.value.icon,
   };
   return sameValue(previous, next, 6) ? previous : next;
@@ -452,11 +529,10 @@ function tileScopeLabel(tile) {
   if (tile.id === 'flights' && !tile.count && countStatus(tile)) return '';
   if (tile.id === 'flights' && !contextNeedle.value && tile.scope === 'none' && !tile.count && !tile.list?.overhead?.count && !flightsFeedStatus(tile)) return t('No nearby aircraft');
   const scope = scopeLabel(tile.scope);
-  if (tile.scope === 'total' && Number.isFinite(tile.totalAt)) {
-    const age = inspectorNow.value - tile.totalAt;
-    if (age >= LAYER_COUNTS_REFETCH_MS) return [scope, t('Last known {age}', { age: contextAgeText(age) })].join(' · ');
-  }
-  return scope;
+  if (tile.scope !== 'total') return scope;
+  const age = inspectorNow.value - tile.totalAt;
+  const known = Number.isFinite(tile.totalAt) && age >= LAYER_COUNTS_REFETCH_MS && t('Last known {age}', { age: contextAgeText(age) });
+  return [scope, liveMark.value, known].filter(Boolean).join(' · ');
 }
 // Items in range, then rows only past the range, then empty layers.
 const scopeRank = (tile) => cardScopeRank(tile.scope, tile.list?.beyond?.length);
@@ -662,7 +738,6 @@ const layerCardsInOrder = computed((previous) => {
       ...tile,
       beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
-      stateWord: !sentence && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countStatus(card)),
       scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
       rows,
       beyond,
@@ -735,6 +810,8 @@ onBeforeUpdate(() => {
   }
   // The imagery row goes while the camera moves and when its layer turns on.
   if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
+  // Back to live goes when live returns or Timeline coverage comes back.
+  if (!heldFocus && active.matches('[data-return-live]')) heldFocus = { fallback: viewBox.value, preventScroll: true };
   if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
     heldFocus = { fallback: active };
   }
@@ -764,9 +841,11 @@ onUpdated(() => {
   heldFocus = null;
   const box = viewBox.value;
   const active = globalThis.document?.activeElement;
-  if (!was || !box || (active && active !== globalThis.document.body && active !== awaitingRow?.fallback)) return;
+  if (!was || !box || (active?.isConnected && active !== globalThis.document.body && active !== awaitingRow?.fallback)) return;
   if (was.fallback) {
-    (box.contains(was.fallback) ? was.fallback : rowFallback(box))?.focus?.();
+    const target = box.contains(was.fallback) ? was.fallback : rowFallback(box);
+    if (was.preventScroll) target?.focus?.({ preventScroll: true });
+    else target?.focus?.();
     return;
   }
   const next = replacementRow(box, was, '[data-via-key]');
@@ -812,11 +891,11 @@ const look = computed(() => weatherLook(weather.value?.weatherCode));
 // visibility and rain, as a selected item's card shows them. A reading older
 // than half an hour (the server keeps one through an outage) says its age.
 const WEATHER_STALE_MS = 30 * 60_000;
-const weatherAge = computed(() => {
+const weatherNote = computed(() => {
   const at = viewWeather.value?.freshnessAt;
-  if (!Number.isFinite(at)) return '';
   const age = inspectorNow.value - at;
-  return age > WEATHER_STALE_MS ? t('Updated {age}', { age: contextAgeText(age) }) : '';
+  const stale = Number.isFinite(at) && age > WEATHER_STALE_MS && t('Updated {age}', { age: contextAgeText(age) });
+  return [liveMark.value, stale].filter(Boolean).join(' · ');
 });
 const roundOf = (n) => (Number.isFinite(n) ? Math.round(n) : null);
 const weatherNow = computed(() => {
@@ -828,7 +907,7 @@ const weatherNow = computed(() => {
     // With the Wind layer's own reading in view, the card's wind says it
     // is the current reading, so the two sources read apart.
     facts: weatherFacts(now).map((fact) => (fact.field === 'wind' && valueTiles.value.some(({ id }) => id === 'wind') ? { ...fact, label: t('Wind now') } : fact)),
-    stale: weatherAge.value,
+    note: weatherNote.value,
     weatherCredit: now.source === 'open-meteo',
   };
 });
@@ -860,6 +939,7 @@ const countTiles = computed((previous) => {
       name: metadata ? t(metadata.label) : shownLayerName(row.name, id),
       hint: worldwide && metadata?.hint ? t(metadata.hint) : '',
       count: formatNumber(count),
+      live: worldwide && liveMark.value,
       countNoun: typeof row.stats?.countNoun === 'string' ? row.stats.countNoun : '',
       // A capped layer says how much of the worldwide count it shows.
       shownText: shown != null ? t('{n} shown', { n: formatCappedCounts(shown, count).shown }) : '',
@@ -887,6 +967,7 @@ function tileOpens(tile) {
   return tile.id in LIST_CARDS || cardIds.value.has(tile.id);
 }
 function showLayerCard(id) {
+  emit('layerCardOpened');
   store.leadLayer = id;
   const ids = new Set([...layerCards.value.map((card) => card.id), ...Object.keys(LIST_CARDS), id]);
   if (missions.enabled) ids.add(MISSIONS_LAYER);
@@ -979,6 +1060,10 @@ function openTile(tile) {
   if (tileOpens(tile)) showLayerCard(tile.id);
 }
 const hasLoadedCounts = computed(() => countTiles.value.some((tile) => !tile.worldwide && !tile.pending));
+function countCaptionLead(tile) {
+  const scope = (hasLoadedCounts.value || tile.shownText) && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded'));
+  return [tile.countNoun, scope, tile.shownText, tile.live].filter(Boolean).join(' · ');
+}
 const countsTitle = computed(() => hasLoadedCounts.value ? t('Layer counts') : t('Worldwide, last known'));
 const cameraTick = ref(0);
 watch([view, tick], () => cameraTick.value++);
@@ -990,31 +1075,28 @@ function dayLength(minutes, display) {
   const rest = minutes % 60;
   return hours ? `${unit(hours, 'hour')} ${unit(rest, 'minute')}` : unit(rest, 'minute');
 }
-const emptyFacts = computed(() => {
-  const time = inspectorNow.value;
-  // The globe view shows no place facts; the HUD already shows the time.
-  if (globeView.value) return [];
+const placeFacts = computed(() => {
+  // Globe view shows no place facts; with layers on, only replay adds Daylight.
+  if (globeView.value || (anyOn.value && !replaying.value)) return [];
   const facts = [];
-  const now = weather.value;
-  const failure = weatherFailed.value ? t('No weather reading here.') : '';
-  facts.push({
-    label: t('Weather'),
-    section: 'weather',
-    value: Number.isFinite(now?.temperatureC)
-      ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
-      : failure || '…',
-    title: failure || (now ? t(look.value.label) : ''),
-    failure,
-    weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
-    age: Number.isFinite(now?.temperatureC) ? weatherAge.value : '',
-    busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
-  });
+  if (!anyOn.value && !weatherFailed.value) {
+    const now = weatherNow.value;
+    facts.push({
+      label: t('Weather'),
+      section: 'weather',
+      value: now?.temperature ?? '…',
+      title: weather.value ? t(look.value.label) : '',
+      weatherCredit: Boolean(now?.weatherCredit),
+      note: now?.note ?? '',
+      busy: !now,
+    });
+  }
   const center = view.value?.center;
   if (center) {
-    const minutes = dayLengthMinutes(center.lat, time, { lon: center.lon, zone: viewZone.value });
+    const minutes = dayLengthForDay(center.lat, daylightDayNumber.value);
     facts.push({ label: t('Daylight'), value: dayLength(minutes, 'narrow'), title: dayLength(minutes, 'long') });
   }
-  if (Number.isFinite(view.value?.groundM))
+  if (!anyOn.value && Number.isFinite(view.value?.groundM))
     facts.push({ label: t('Elevation'), value: t('{n} m', { n: formatNumber(Math.round(view.value.groundM)) }) });
   return facts;
 });
@@ -1039,6 +1121,7 @@ const imageryRow = computed(() => {
 // The Imagery readout shows in its run's panel (Context ▸ Runs) on its next
 // panel frame. After the timeout, focus stays where the row's removal put it.
 const IMAGERY_SHOW_WAIT_MS = 2_000;
+const supersedeWeatherReveal = inject('supersedeWeatherReveal', null);
 // The layer's own search lists the days. Focus waits on the day list until
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
@@ -1046,6 +1129,7 @@ const IMAGERY_DAY_WAIT_MS = 15_000;
 // The row opens Recent imagery's Setup. Without the workflow the layer turns
 // on: when the row goes, hand its focus to the imagery days unless the user moved it.
 async function openImagery(event) {
+  supersedeWeatherReveal?.();
   const button = event.currentTarget;
   const doc = globalThis.document;
   const held = button?.contains(doc?.activeElement);
@@ -1119,7 +1203,7 @@ function openSuggested() {
     <!-- Where the view looks: the place and its local time, or the globe. -->
     <template v-if="globeView">
       <h3 class="view-context__title">{{ t('Globe view') }}</h3>
-      <p class="view-context__region">{{ anyOn ? `${clock} · ${t('camera {height}', { height: cameraText })}` : t('No layers on') }}</p>
+      <HeaderClock />
     </template>
     <template v-else>
       <p class="view-context__eyebrow">{{ t('In view') }}<template v-if="!store.card"> · {{ t('Nothing selected') }}</template></p>
@@ -1129,8 +1213,9 @@ function openSuggested() {
           <UiIcon name="keep" :size="null" />
         </UiButton>
       </h3>
-      <p class="view-context__region view-context__region--clock" :title="[centerCoordinates, clock].filter(Boolean).join(' · ')"><span v-if="centerCoordinates">{{ centerCoordinates }}</span><span>{{ clock }}</span></p>
+      <HeaderClock />
     </template>
+    <UiButton v-if="replayWithoutTimeline" class="view-context__return-live" data-return-live variant="action" @click="worldTime.goLive()">{{ t('Back to live') }}</UiButton>
     <!-- Worldwide counts lead every no-selection view, above the Radio and
          Missions rosters; layer cards follow. -->
     <template v-if="countTiles.length">
@@ -1149,7 +1234,7 @@ function openSuggested() {
           </span>
           <span class="view-context__tile-on" :data-on="String(Boolean(tile.on))">{{ tile.on ? t('On') : t('Off') }}</span>
           <strong>{{ tile.count }}</strong>
-          <small v-if="hasLoadedCounts || tile.age || tile.shownText" class="view-context__tile-age">{{ [tile.countNoun, (hasLoadedCounts || tile.shownText) && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.shownText, tile.age].filter(Boolean).join(' · ') }}</small>
+          <small v-if="hasLoadedCounts || tile.age || tile.shownText || tile.live" class="view-context__tile-age">{{ countCaptionLead(tile) }}<template v-if="countCaptionLead(tile) && tile.age"> · </template><span v-if="tile.age" class="view-context__tile-age-value">{{ tile.age }}</span></small>
         </component>
         <!-- A short last page keeps the grid's height: blanks take the empty places. -->
         <div v-for="n in (tilePages > 1 ? COUNT_TILE_PAGE - shownTiles.length : 0)" :key="`blank-${n}`" class="view-context__tile view-context__tile--blank" aria-hidden="true"></div>
@@ -1168,16 +1253,16 @@ function openSuggested() {
       <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
     </UiButton>
 
-    <template v-if="!anyOn">
-      <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
-      <div class="view-context__tiles view-context__tiles--facts">
-        <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
-          <span class="view-context__tile-name">{{ fact.label }}</span>
-          <strong :class="{ 'view-context__tile-status': fact.failure }">{{ fact.value }}</strong>
-          <small v-if="fact.age" class="view-context__tile-age">{{ fact.age }}</small>
-          <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
-        </div>
+    <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
+    <div v-if="!anyOn || placeFacts.length" class="view-context__tiles view-context__tiles--facts">
+      <div v-for="fact in placeFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
+        <span class="view-context__tile-name">{{ fact.label }}</span>
+        <strong>{{ fact.value }}</strong>
+        <small v-if="fact.note" class="view-context__tile-age">{{ fact.note }}</small>
+        <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
       </div>
+    </div>
+    <template v-if="!anyOn">
       <AltitudeGraph v-if="Number.isFinite(view?.heightM)" class="view-context__camera" :altitude-m="view.heightM" :tick="cameraTick" :label="t('Camera height')" unit="metric" compact />
       <!-- Radio and Cameras count as no layer here, but their lists still show. -->
       <template v-if="!inlineCamera">
@@ -1221,7 +1306,6 @@ function openSuggested() {
           :tone="card.tone"
           :tone-text="card.toneText"
           :headline="card.headline"
-          :state-word="card.stateWord"
           :scope="card.scopeText"
           :bar="summaries[card.id] ? null : card.bar"
           :rows="card.rows"

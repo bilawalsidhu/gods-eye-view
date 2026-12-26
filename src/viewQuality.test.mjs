@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPinia } from 'pinia';
+import { createStubRenderer } from './render/stub/index.js';
 import { memoryStorage } from './testSupport/memoryStorage.mjs';
 import { useDisplayStore } from './ui/stores/display.js';
 import { createViewFrameRate } from './viewFrameRate.js';
@@ -86,45 +87,8 @@ test('Auto resolves from the boot probe, including mobile, low-end Macs, and des
       resolved,
       available: true,
     });
-    // Touch-only devices draw without multisampling on Auto.
-    const msaa = browser.touchOnly === true ? 0 : patches[resolved].msaa;
-    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio, msaa }]);
+    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }]);
   }
-});
-
-test('Auto on a touch-only device draws without multisampling; a preset picked there keeps its own', () => {
-  // A phone with 8 cores and no memory reported: Balanced, without MSAA.
-  const phone = {
-    touchOnly: true,
-    hardwareConcurrency: 8,
-    devicePixelRatio: 3,
-  };
-  const { store, applied } = fixture(phone);
-  assert.equal(store.quality.resolved, 'balanced');
-  assert.deepEqual(applied, [{ ...patches.balanced, msaa: 0 }]);
-  for (const preset of ['balanced', 'high', 'ultra', 'low']) {
-    store.act('setQualityPreset', preset);
-    assert.equal(applied.at(-1).msaa, patches[preset].msaa, preset);
-  }
-  store.act('setQualityPreset', 'auto');
-  assert.deepEqual(applied.at(-1), { ...patches.balanced, msaa: 0 });
-  // A desktop on Auto keeps its tier's.
-  assert.equal(fixture(desktop).applied[0].msaa, patches.high.msaa);
-  // A renderer that lists its sample counts gets none as one of them.
-  const listed = [];
-  createViewQuality({
-    store: useDisplayStore(createPinia()),
-    storage: memoryStorage(),
-    quality: {
-      probe: () => ({ browser: phone }),
-      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
-      set(patch) {
-        listed.push(patch);
-        return [];
-      },
-    },
-  });
-  assert.deepEqual(listed, [{ msaa: 0 }]);
 });
 
 test('Auto picks Balanced on a desktop screen where High would draw more than 4 megapixels', () => {
@@ -275,7 +239,58 @@ test('a partial renderer gets only its supported keys and sample counts, even if
   ]);
 });
 
-test('missing or wholly unsupported quality is disabled without overwriting a saved preference', () => {
+test('resetQualityPreset restores Auto and overwrites saved quality across tabs', (t) => {
+  const renderer = createStubRenderer();
+  const { quality } = renderer;
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const view = createViewQuality({ store, quality, storage });
+  t.after(() => {
+    view.destroy();
+    renderer.destroy();
+  });
+  store.act('setQualityPreset', 'low');
+  assert.equal(storage.getItem(key), 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+  storage.setItem(key, 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+});
+
+test('resetQualityPreset reapplies the resolved Auto tier patch', () => {
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const applied = [];
+  createViewQuality({
+    store,
+    storage,
+    quality: {
+      probe: () => ({
+        browser: {
+          touchOnly: true,
+          hardwareConcurrency: 8,
+          devicePixelRatio: 2,
+        },
+      }),
+      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
+      set(patch) {
+        applied.push(patch);
+      },
+    },
+  });
+  store.act('setQualityPreset', 'high');
+  store.act('setQualityPreset', 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(store.quality.resolved, 'balanced');
+  assert.equal(storage.getItem(key), 'auto');
+  assert.equal(applied.at(-1).msaa, patches.balanced.msaa);
+});
+
+test('unsupported quality keeps the saved preference until an explicit reset', () => {
   for (const quality of [
     undefined,
     { knobs: () => [{ key: 'targetFps' }], set: assert.fail },
@@ -291,5 +306,9 @@ test('missing or wholly unsupported quality is disabled without overwriting a sa
     });
     store.act('setQualityPreset', 'ultra');
     assert.equal(storage.getItem(key), 'high');
+    store.act('resetQualityPreset');
+    assert.equal(store.quality.preset, 'auto');
+    assert.equal(store.quality.available, false);
+    assert.equal(storage.getItem(key), 'auto');
   }
 });

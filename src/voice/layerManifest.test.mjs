@@ -58,7 +58,7 @@ test('each layer declares a query or the reason it has none', () => {
 test('tool enums are generated from the manifest', () => {
   const toggle = tool('set_layer_visibility').parameters.properties.layerId
     .enum;
-  assert.deepEqual(toggle, [...VOICE_TOGGLE_LAYER_IDS]);
+  assert.deepEqual(toggle, [...VOICE_TOGGLE_LAYER_IDS, 'all']);
   for (const id of [
     'transit',
     'recent-imagery',
@@ -207,8 +207,8 @@ test('spoken aliases resolve to real layers, keep every legacy phrase and never 
     }
 });
 
-test('drone airspace and wildlife sightings stay out of voice and the analyst', () => {
-  for (const id of ['drone-airspace', 'wildlife-sightings']) {
+test('airspace layers and wildlife sightings stay out of voice and the analyst', () => {
+  for (const id of ['drone-airspace', 'us-tfr', 'wildlife-sightings']) {
     assert.ok(Object.hasOwn(VOICE_OFF_LAYERS, id), `${id} is voice-off`);
     assert.ok(
       !Object.hasOwn(ANALYST_LAYERS, id),

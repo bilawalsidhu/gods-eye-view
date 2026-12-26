@@ -1,7 +1,7 @@
 /** Public camera and radio queries over the CCTV and radio sources. */
 
 import { suggestView } from '../views.js';
-import { defineTool, ToolError } from '../catalog.js';
+import { defineTool, fromSourceError, ToolError } from '../catalog.js';
 import {
   AREA_SCHEMA,
   areaCenter,
@@ -9,6 +9,7 @@ import {
   distanceKm,
   resolveArea,
 } from '../area.js';
+import { pointInRing } from '../../geoDistance.js';
 import { LIMIT_SCHEMA, capRows, countNoun, toBase64 } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 
@@ -20,7 +21,17 @@ const round = (value, digits) =>
 const text = (value) => (typeof value === 'string' && value ? value : null);
 
 async function readCatalog(services, signal) {
-  const payload = await services.cctv.getCatalog({ signal });
+  let payload;
+  try {
+    payload = await services.cctv.getCatalog({ signal });
+  } catch (error) {
+    const known = fromSourceError(error);
+    if (signal?.aborted || known?.name === 'ToolError') throw known;
+    throw new ToolError(
+      'unavailable',
+      'The list of public cameras could not be read. Try again in a moment.',
+    );
+  }
   return {
     cameras: payload.sources.filter(
       (camera) =>
@@ -52,15 +63,54 @@ async function readCameras(services, signal) {
   return (await readCatalog(services, signal)).cameras;
 }
 
+/** The most rings, and points in each, an `outline` may have. */
+export const OUTLINE_MAX = Object.freeze({ rings: 64, points: 2_000 });
+
+/**
+ * Whether a point lies in the shape `rings` draw (`[lon, lat]` points): inside
+ * an odd number of them, so holes and separate parts count as drawn, across
+ * ±180° too.
+ */
+function inOutline(rings) {
+  const lon0 = rings[0][0][0];
+  const near = (lon) => lon - 360 * Math.round((lon - lon0) / 360);
+  const unwrapped = rings.map((ring) =>
+    ring.map(([lon, lat]) => [near(lon), lat]),
+  );
+  return ({ lat, lon }) =>
+    unwrapped.filter((ring) => pointInRing(ring, lat, near(lon))).length % 2 ===
+    1;
+}
+
 export const findCctvCameras = defineTool({
   name: 'find_cctv_cameras',
   title: 'Public cameras in an area',
   description:
-    'Public traffic and city cameras in an area, nearest the center first. ' +
-    'Use get_cctv_snapshot with a camera id to see its current view.',
+    'Public traffic and city cameras in an area, nearest the center first.',
   inputSchema: {
     type: 'object',
-    properties: { area: AREA_SCHEMA, limit: LIMIT_SCHEMA },
+    properties: {
+      area: AREA_SCHEMA,
+      outline: {
+        type: 'array',
+        minItems: 1,
+        maxItems: OUTLINE_MAX.rings,
+        items: {
+          type: 'array',
+          minItems: 3,
+          maxItems: OUTLINE_MAX.points,
+          items: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 2,
+            items: { type: 'number' },
+          },
+        },
+        description:
+          "A drawn shape's rings as [lon, lat] points: only cameras of the area inside it count.",
+      },
+      limit: LIMIT_SCHEMA,
+    },
     required: ['area'],
     additionalProperties: false,
   },
@@ -69,8 +119,9 @@ export const findCctvCameras = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const center = areaCenter(area);
     const catalog = await readCatalog(services, signal);
-    const found = catalog.cameras.filter((camera) =>
-      areaContains(area, camera),
+    const inside = args.outline ? inOutline(args.outline) : () => true;
+    const found = catalog.cameras.filter(
+      (camera) => areaContains(area, camera) && inside(camera),
     );
     // A trimmed pack matters wherever its cameras are, served or not, so
     // its region decides, not the cameras returned.

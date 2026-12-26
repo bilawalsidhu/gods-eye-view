@@ -1,0 +1,106 @@
+/* Text fields keep a 16px floor on every coarse-pointer touch screen so
+   focusing does not zoom (phones included). On tablets (desktop layout,
+   without body.mobile-shell), the compact desktop controls below get at
+   least a 24px press area. */
+@media (pointer: coarse) {
+  textarea,
+  select,
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image'],
+    [type='hidden']
+  ) {
+    /* Override smaller class and ID rules on search and chat fields. */
+    font-size: max(16px, 1em) !important;
+  }
+
+  .gev-field--compact {
+    height: auto;
+    min-height: 24px;
+  }
+
+  /* The drawer headers' icons and Data Layers' filter buttons and chips. */
+  body:not(.mobile-shell) .ui-panel__head button,
+  body:not(.mobile-shell) .pp-header-row button,
+  body:not(.mobile-shell) .layer-finder__btn,
+  body:not(.mobile-shell) .layer-finder__chip {
+    min-width: 24px;
+    min-height: 24px;
+  }
+
+  /* The layer and Sonar switches are already wider. Keep the sliders' thin track. */
+  body:not(.mobile-shell) .data-toggle-btn,
+  body:not(.mobile-shell) #cyber-sonar-toggle,
+  body:not(.mobile-shell) #pp-toggles .pp-slider {
+    min-height: 24px;
+  }
+
+  /* Keep foundation.css's 32px target at 575px and below. */
+  @media (min-width: 576px) {
+    body:not(.mobile-shell) .gev-credits-close {
+      min-width: 24px;
+      min-height: 24px;
+    }
+  }
+
+  /* Keep the tick marks at the edge. Scroll the index if its 24px
+     buttons cannot all fit without overlapping. */
+  body:not(.mobile-shell) .layer-section-index {
+    width: 24px;
+    gap: 0;
+    justify-content: flex-start;
+    overflow-y: auto;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+
+  body:not(.mobile-shell) .layer-section-index::-webkit-scrollbar {
+    display: none;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    pointer-events: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick:first-child {
+    margin-block-start: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick:last-of-type {
+    margin-block-end: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick::before {
+    top: 6px;
+    bottom: 6px;
+    inset-inline: auto 4px;
+  }
+
+  /* The footer's Data attribution link: a 24px press around the text
+     (phones fill their footer band instead, mobile-shell.css). */
+  body:not(.mobile-shell) #gev-credits .gev-credits-expand {
+    position: relative;
+  }
+
+  body:not(.mobile-shell) #gev-credits .gev-credits-expand::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    min-width: 24px;
+    height: 100%;
+    min-height: 24px;
+    transform: translate(-50%, -50%);
+    content: '';
+  }
+}

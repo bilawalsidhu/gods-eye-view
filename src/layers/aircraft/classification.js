@@ -25,6 +25,8 @@ function lowerIcao(icao24) {
 
 export function createMilitaryRegistry({ source, now = Date.now } = {}) {
   const MIL_POLL_INTERVAL_MS = 60000;
+  // Longest one refresh may take: time for a slow connection's download.
+  const MIL_REQUEST_TIMEOUT_MS = 30_000;
 
   /** @type {Set<string>} Lowercase ICAO24 hexes known to be military. */
   const _milIcaos = new Set();
@@ -166,7 +168,20 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
     if (_polling || now() - _lastRefreshMs < MIL_POLL_INTERVAL_MS) return;
     const owner = lifetime;
     const requestSource = currentSource;
-    const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(10000)]);
+    const request = new AbortController();
+    const release = () => request.abort(owner.signal.reason);
+    let signal = request.signal;
+    if (typeof AbortSignal.any === 'function')
+      signal = AbortSignal.any([owner.signal, request.signal]);
+    // Without it, the request's own controller takes the owner's abort.
+    else owner.signal.addEventListener('abort', release, { once: true });
+    const timer = setTimeout(
+      () =>
+        request.abort(
+          new DOMException('Military request timed out', 'TimeoutError'),
+        ),
+      MIL_REQUEST_TIMEOUT_MS,
+    );
     _polling = true;
     try {
       const ids = await requestSource.getIdentities({}, { signal });
@@ -179,6 +194,8 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
       // Keep the existing classification through source outages and for a source
       // without getIdentities.
     } finally {
+      clearTimeout(timer);
+      owner.signal.removeEventListener('abort', release);
       if (lifetime === owner) _polling = false;
     }
   }

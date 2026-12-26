@@ -16,6 +16,7 @@
  * Pure data: no Cesium, DOM or Node imports (the server imports this module).
  * @module voice/layerManifest
  */
+import { OSM_FACT_FIELDS } from '../data/osmFacts.js';
 
 /**
  * Field type shorthands: n = number, t = text, f = flag (boolean),
@@ -96,6 +97,9 @@ const layers = [
         routeDestination: ['t'],
       },
       viewportLoaded: true,
+      // On the regional fallback feed a region or area count holds only the
+      // aircraft loaded around the view.
+      viewportAreas: true,
     },
   },
   {
@@ -469,13 +473,20 @@ const layers = [
     context: false,
     query: {
       fields: {
-        name: ['t'],
+        ...OSM_FACT_FIELDS,
         kind: ['t'],
-        operator: ['t'],
+        brand: ['t'],
+        // The tag's own yes/no text.
         emergency: ['t'],
-        wheelchair: ['t'],
         openingHours: ['t'],
+        startDate: ['t'],
         city: ['t'],
+        // From the last osm_query's near and farFrom.
+        nearKm: ['n', 'km'],
+        nearName: ['t'],
+        farFromKm: ['n', 'km'],
+        farFromAtLeastKm: ['n', 'km'],
+        farFromName: ['t'],
       },
     },
   },
@@ -500,6 +511,7 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   // query for this layer wait until there is room.
   'drone-airspace':
     'informational airspace layer; no room in the prompt budget',
+  'us-tfr': 'informational airspace layer; no room in the prompt budget',
   // Same budget: a historical wreck archive waits for room too.
   shipwrecks: 'historical shipwreck archive; no room in the prompt budget',
   news: 'browsed in the News panel; voice tools are a later step',

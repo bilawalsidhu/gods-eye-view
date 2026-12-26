@@ -2012,6 +2012,21 @@ test('view field readings say the centre they were read at', async () => {
   const panel = await readPanelContext(c, opts());
   assert.deepEqual(panel.view.center, { lat: 10, lon: 20 });
   assert.deepEqual(panel.view.fieldsAt, { lat: 11, lon: 21 });
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
+});
+
+test('a failed spot hides weather but keeps field readings', async () => {
+  const c = cards({
+    view: { center: { lat: 10, lon: 20 } },
+    settledView: { center: { lat: 11, lon: 21 } },
+    scopeTier: { globe: false, band: 3 },
+    viewWeather: { reading: null, failed: true, pending: true },
+    liveLayers: () => [{ id: 'wind', name: 'Wind' }],
+    valueAt: () => ({ value: '12 km/h from NW' }),
+  });
+  const panel = await readPanelContext(c, opts());
+  assert.equal(panel.view.weather.status, 'hidden');
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
 });
 
 test('a weather refresh keeps the reading Inspect shows', async () => {
@@ -2038,6 +2053,10 @@ test('a weather refresh keeps the reading Inspect shows', async () => {
   assert.deepEqual(await read({ reading: null, pending: true }), {
     status: 'pending',
   });
+  const failed = { reading: null, failed: true, pending: false };
+  const missed = await read(failed);
+  const retry = await read({ ...failed, pending: true });
+  assert.deepEqual([missed.status, retry.status], ['hidden', 'hidden']);
 });
 
 test('Recent Imagery exports the day each slot shows', async (t) => {

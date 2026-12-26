@@ -5,33 +5,101 @@
   /* The column starts below the top-right row (the Stories button and the
      ACTIVE STYLE readout, both 32px down and up to about 40px tall), so
      neither ever draws over its header. contextDockLayout.test.mjs pins it
-     against those two. */
+     against those two. Where the globe actions or the readout sit lower
+     over the column, contextDockTop.js lowers it on the body. */
   --context-dock-top: 84px;
 }
 
-/* End level with the desktop Tactical readout when it is shown. */
-:where(:root.hud-tactical-active)
-  body.context-docked:not(
+/* The corner chips sit 0.9rem up. Their 0.95rem icons, 0.45rem padding
+   on each side and two borders leave an 8px gap at the usual font size. */
+body.context-docked:not(
     .cockpit-mode,
     .mobile-shell,
     .scene-playback-mode,
     .ui-clean-view,
     .recording-mode
   ) {
-  --context-dock-bottom: var(--tactical-hud-bottom);
+  --context-dock-corner-clear: var(--context-dock-corner-stack, 3.375rem);
 }
 
-/* The column runs from below the top row to the readout or the viewport floor. */
+/* The two chips stack here, even just above the phone breakpoint. */
+@media (max-width: 767.98px) {
+  :root {
+    --context-dock-corner-stack: 6rem;
+  }
+}
+
+/* Reserve the Tactical inset until Context measures the visible readout.
+   Desktop hides the HUD at 640px tall and below (overlays.css). */
+@media not all and (max-height: 640px) {
+  :where(:root.hud-tactical-active)
+    body.context-docked:not(
+      .cockpit-mode,
+      .mobile-shell,
+      .scene-playback-mode,
+      .ui-clean-view,
+      .recording-mode
+    ) {
+    --context-dock-bottom: var(
+      --context-dock-readout,
+      var(--tactical-hud-bottom)
+    );
+  }
+}
+
+body.context-docked:not(
+    .cockpit-mode,
+    .mobile-shell,
+    .scene-playback-mode,
+    .ui-clean-view,
+    .recording-mode
+  ):is(.has-world-timeline *, #world-timeline):not(
+    :where(.has-omnibar.dock-has-voice *)
+  ) {
+  --context-dock-timeline-clear: calc(74px + var(--world-timeline-lift, 0px));
+}
+
+/* The Omnibar dock and the bar under it (omnibar-dock.css) pass beside the
+   column from 1120px. Narrower, the column ends above the dock, as the
+   Tactical readout does there; that inset already counts the bar's lift. */
+@media (max-width: 1119px) {
+  body.context-docked:not(
+      .cockpit-mode,
+      .mobile-shell,
+      .scene-playback-mode,
+      .ui-clean-view,
+      .recording-mode
+    ):where(.has-omnibar.dock-has-voice *) {
+    --context-dock-timeline-clear: calc(
+      var(--omnibar-dock-raised) + 56px + 4px
+    );
+  }
+}
+
+/* End above the highest of the readout, timeline, dock and corner chips. */
 body.context-docked #right-context-rail {
+  --context-dock-floor: max(
+    var(--context-dock-bottom, 0px),
+    var(--context-dock-timeline-clear, 0px),
+    var(--context-dock-corner-clear, 0px)
+  );
   z-index: 170;
   top: var(--context-dock-top) !important;
   right: 0 !important;
-  bottom: var(--context-dock-bottom, 0px) !important;
+  bottom: var(--context-dock-floor) !important;
   width: var(--context-dock-width) !important;
+  /* When the insets cannot both fit, keep one 28px control reachable
+     with 4px padding and a 1px border on each side (contextDockTop.js). */
+  min-height: 38px !important;
   max-height: none !important;
   height: calc(
-    100vh - var(--context-dock-top) - var(--context-dock-bottom, 0px)
+    100vh - var(--context-dock-top) - var(--context-dock-floor)
   ) !important;
+}
+
+/* Keep the open language picker usable over the expanded column. */
+body.context-docked #corner-actions[data-locale-picker-open] {
+  z-index: 171;
 }
 
 /* The map credits stay readable beside the column: their row ends short of
@@ -373,6 +441,26 @@ body.context-docked
   #global-context-panel
   .global-context-panel-inner:has(.context-mini-foot > .radio-mini) {
   scroll-padding-bottom: 4rem;
+}
+
+/* If the fixed controls would fill the column, scroll them with the cards. */
+#right-context-rail.context-dock-compact
+  #global-context-panel
+  .global-context-panel-inner {
+  padding: 4px 24px;
+  scroll-padding-block: 0 !important;
+}
+
+#right-context-rail.context-dock-compact #global-context-panel .panel-header,
+#right-context-rail.context-dock-compact #global-context-panel .context-search,
+#right-context-rail.context-dock-compact
+  #global-context-panel
+  .context-mini-foot {
+  position: static;
+}
+
+#right-context-rail.context-dock-compact #global-context-panel .panel-header {
+  box-shadow: none;
 }
 
 /* Worldwide counts: an even two-column grid of same-height tiles, icon and

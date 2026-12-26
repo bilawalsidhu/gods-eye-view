@@ -4,7 +4,20 @@
  * until an app adds some.
  */
 import { imageryExtensions } from '../../data/imageryExtensions.js';
+import { msg } from '../../i18n/marker.js';
 import { kindOf } from './model.js';
+
+/**
+ * Optical, then the kinds an app registered.
+ * @returns {Array<{ id: string, label: string }>}
+ */
+export function imageryKinds() {
+  const { kinds, kindLabels } = imageryExtensions();
+  return [
+    { id: 'optical', label: msg('Optical') },
+    ...kinds.map((id) => ({ id, label: kindLabels[id] ?? id })),
+  ];
+}
 
 /**
  * @param {string} kind
@@ -34,6 +47,31 @@ export function displayFor(id) {
  */
 export function canShow(display, productKey) {
   return Boolean(display?.products.includes(productKey));
+}
+
+/**
+ * The key of the day the SHOW row judges its presets by: the preview, else A.
+ * @param {object} snapshot The layer's snapshot.
+ * @returns {string | null}
+ */
+export function dayOnMap(snapshot) {
+  return snapshot.preview?.key || snapshot.shown?.a || null;
+}
+
+/**
+ * Why a day of `productKey` cannot be drawn with `display`, in English: the
+ * preset's full reason and its few words for the SHOW row. Null when the day
+ * can, or when no day is on the map.
+ * @param {object} display
+ * @param {string | null | undefined} productKey
+ * @returns {{ text: string, hint: string } | null}
+ */
+export function whyUnavailable(display, productKey) {
+  if (!productKey || canShow(display, productKey)) return null;
+  return {
+    text: display.unavailable ?? '',
+    hint: display.unavailableHint ?? '',
+  };
 }
 
 /**

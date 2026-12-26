@@ -39,7 +39,7 @@ function validRing(ring) {
 
 /** Normalize Polygon/MultiPolygon geometry to an array of polygons (each an
  * array of rings). Returns null on malformed geometry, [] when empty. */
-function normalizePolygons(geometry) {
+export function normalizePolygons(geometry) {
   if (!geometry || typeof geometry !== 'object') return null;
   let polygons;
   if (geometry.type === 'Polygon') polygons = [geometry.coordinates];

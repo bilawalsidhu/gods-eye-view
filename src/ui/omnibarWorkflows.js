@@ -6,10 +6,13 @@
 // place: such a line is left to the rest of the omnibar.
 //
 // Enter runs the row (src/ui/omnibarEnter.js) when the line asks outright:
-// it starts with "run", or names the workflow in more than one word with a
-// place or "here" ("live cameras in Austin"). A one-word name ("cameras in
-// Austin") is a layer's word too: the row is offered after the others, and
-// only with a place or "here".
+// it starts with "run", or names the workflow in more than one word (or by its
+// title, which Japanese and Chinese write without spaces) with a place or
+// "here" ("live cameras in Austin"). The name alone opens its Setup, first
+// among the rows unless it names a layer too ("live cameras", "directions"):
+// that layer's row stays first. A one-word name ("cameras in Austin") is a
+// layer's word too: the row is offered after the others, and only with a
+// place or "here".
 import { t, translateKnown } from '../i18n/index.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
 
@@ -31,34 +34,56 @@ const tidy = (text) =>
     .replace(/\s+/g, ' ')
     .replace(/[?.!]+$/, '');
 
+// A second step after the place ("in Austin, then show flights"): more than
+// one workflow's worth, so the line goes to the rest of the omnibar whole.
+const NEXT_STEP = /(?:[,;]\s*|\s)(?:and\s+)?then\s/;
+// Japanese and Chinese write several words without spaces.
+const UNSPACED = /[\u3040-\u30ff\u3400-\u9fff]/;
+const LAST_PLEASE = /[,\s]\s*please$/i;
+
+/**
+ * What a line may call a workflow, longest first: `several` when the name
+ * says more than a layer's one word does, `here` when it says where to run
+ * ("Live cameras here", in the page language too).
+ */
 function namesOf(def) {
-  const names = new Set(
-    [def.title, translateKnown(def.title), ...(def.phrases ?? [])].map((n) =>
-      tidy(n).toLowerCase(),
-    ),
-  );
+  const title = tidy(def.title).toLowerCase();
+  const own = tidy(translateKnown(def.title)).toLowerCase();
+  const names = new Set([
+    title,
+    own,
+    ...(def.phrases ?? []).map((n) => tidy(n).toLowerCase()),
+  ]);
   names.delete('');
-  return [...names].sort((a, b) => b.length - a.length);
+  return [...names]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => ({
+      name,
+      titled: name === title || name === own,
+      several: name.includes(' ') || (name === own && UNSPACED.test(name)),
+      here: /\bhere$/.test(name) || (name === own && /\bhere$/.test(title)),
+    }));
 }
 
 /**
  * The workflow a line asks for, and where, or null.
  * @param {string} line The typed line.
  * @param {Array<object>} workflows Registered definitions.
- * @returns {?{def: object, phrase: string, place: ?string, where: string, asked: boolean}}
+ * @returns {?{def: object, phrase: string, place: ?string, where: string, asked: boolean, setup?: true}}
  *   `place`: the place as typed, or null for `where`: `here` (the selected
  *   item, the newest drawn shape or the view, the first the workflow takes),
  *   `view` (asked for in so many words) or `drawn` (the drawn shape whose
- *   card is open, else the newest).
+ *   card is open, else the newest). `setup`: the line is the workflow's name
+ *   alone, so its row opens Setup.
  */
 export function workflowAsk(line, workflows = []) {
-  const text = tidy(line);
+  const text = tidy(line).replace(LAST_PLEASE, '');
   const low = text.toLowerCase();
   const lead = LEAD.exec(low);
   const verb = lead[1] ?? null;
   const rest = low.slice(lead[0].length);
   for (const def of workflows)
-    for (const name of namesOf(def)) {
+    for (const { name, several, titled, here: saysHere } of namesOf(def)) {
       if (rest !== name && !rest.startsWith(`${name} `)) continue;
       const tail = rest.slice(name.length);
       const on = ON.exec(tail);
@@ -76,6 +101,7 @@ export function workflowAsk(line, workflows = []) {
         Boolean(placed && HERE.test(placed[1]));
       if (tail && !here && !placed) continue;
       if (placed && !here && TIME.test(placed[1].trim())) continue;
+      if (placed && NEXT_STEP.test(placed[1])) continue;
       // The place as typed, in its own case where lowercasing kept the length.
       const place =
         placed && !here
@@ -84,22 +110,45 @@ export function workflowAsk(line, workflows = []) {
               : placed[1]
             ).trim()
           : null;
-      const saysWhere = Boolean(place) || here || /\bhere$/.test(name);
+      const saysWhere = Boolean(place) || here || saysHere;
+      // The workflow's name and nothing else ("dark vessel detection", in the
+      // page language too): its Setup, which asks where.
+      const setup = !saysWhere && verb !== 'run' && (several || titled);
       // A layer's word alone ("show cctv") asks for no workflow.
-      if (!name.includes(' ') && !saysWhere && verb !== 'run') continue;
+      if (!setup && !saysWhere && verb !== 'run') continue;
       return {
         def,
         phrase: name,
         place,
         where: view ? 'view' : drawn ? 'drawn' : 'here',
-        asked: verb === 'run' || (name.includes(' ') && saysWhere),
+        asked: verb === 'run' || (several && saysWhere),
+        ...(setup ? { setup } : {}),
       };
     }
   return null;
 }
 
 /** The Omnibar row that starts it (Omnibar.vue `choose`). */
-export function workflowRow({ def, phrase, place, where = 'here', asked }) {
+export function workflowRow({
+  def,
+  phrase,
+  place,
+  where = 'here',
+  asked,
+  setup = false,
+}) {
+  if (setup)
+    return {
+      key: `workflow:${def.workflowId}:setup`,
+      kind: 'workflow',
+      icon: 'tune',
+      workflowId: def.workflowId,
+      phrase,
+      setup,
+      asked,
+      label: t('Setup · {name}', { name: translateKnown(def.title) }),
+      hint: t('Workflows'),
+    };
   return {
     key: `workflow:${def.workflowId}:${place ?? where}`,
     kind: 'workflow',

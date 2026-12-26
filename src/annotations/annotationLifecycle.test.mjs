@@ -9,8 +9,10 @@ import {
   ANNOTATION_COLORS,
   ANNOTATION_COLOR_CSS,
   ANNOTATION_CASING_CSS,
+  HIGHLIGHT_COLOR,
   annotationColorCss,
 } from './annotationPalette.js';
+import { SPOTLIGHT_MATCH_COLOR_CSS } from '../data/spotlight.js';
 import { DRAW_COLORS, DRAW_COLOR_CSS } from './drawMarks.js';
 import { createAnnotationEngine } from './annotationEngine.js';
 import { createScreenAnnotationRenderer } from './screenAnnotationRenderer.js';
@@ -92,6 +94,11 @@ function makeViewer() {
   bindFakeCesiumScene(viewer);
   return viewer;
 }
+
+test('the highlight colour is the Spotlight green, and not a Draw swatch', () => {
+  assert.equal(annotationColorCss(HIGHLIGHT_COLOR), SPOTLIGHT_MATCH_COLOR_CSS);
+  assert.equal(DRAW_COLORS.includes(HIGHLIGHT_COLOR), false);
+});
 
 test('annotationPalette exports five distinct hues shared with drawMarks', () => {
   assert.deepEqual([...ANNOTATION_COLORS], ['primary', 'amber', 'cyan', 'green', 'red']);

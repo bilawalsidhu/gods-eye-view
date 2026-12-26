@@ -27,10 +27,23 @@ export const ANNOTATION_COLOR_CSS = Object.freeze({
   red: '#ef4444',
 });
 
+/**
+ * What GEV itself points at: the same green as a Spotlight match
+ * (`SPOTLIGHT_MATCH_COLOR_CSS`, spotlight.js). Not a Draw swatch, so a shape
+ * drawn by hand never looks like an answer.
+ */
+export const HIGHLIGHT_COLOR = 'highlight';
+
+/** Every colour a mark can be drawn in: Draw's swatches and the highlight. */
+export const MARK_COLOR_CSS = Object.freeze({
+  ...ANNOTATION_COLOR_CSS,
+  [HIGHLIGHT_COLOR]: '#3bff7a',
+});
+
 /** Dark optical casing laid beneath 3D perimeters, routes, and anchor dots. */
 export const ANNOTATION_CASING_CSS = '#05080c';
 
 /** Resolve an annotation colour key to its canonical CSS hex string. */
 export function annotationColorCss(key) {
-  return ANNOTATION_COLOR_CSS[key] || ANNOTATION_COLOR_CSS.primary;
+  return MARK_COLOR_CSS[key] || MARK_COLOR_CSS.primary;
 }

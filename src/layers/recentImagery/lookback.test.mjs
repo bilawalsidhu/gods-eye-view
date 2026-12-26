@@ -149,6 +149,22 @@ test('a failed look-back says 30 days', async () => {
   assert.deepEqual(olderKeys(snap()), []);
 });
 
+test('a look-back that got no answer is asked again at the next change', async () => {
+  const { layer, catalog, answer, snap } = fixture();
+  layer.setParams(QBOX);
+  answer(0, cloudy);
+  await settle();
+  catalog.searches[1].reject(new Error('CMR down'));
+  await settle();
+  layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.equal(catalog.searches.length, 3);
+  answer(2, older);
+  await settle();
+  assert.equal(snap().lookback.state, 'done');
+  assert.ok(olderKeys(snap()).length > 0);
+});
+
 test('a look-back answer after the box changed is ignored', async () => {
   const { layer, catalog, answer, snap } = fixture();
   layer.setParams(QBOX);

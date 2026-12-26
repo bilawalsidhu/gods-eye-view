@@ -1,3 +1,4 @@
+import { reachPolygons } from '../data/reachArea.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 // Voice-annotation resilience contract tests — pure logic, no network, no browser.
@@ -2237,6 +2238,22 @@ test('a drawn line that rounds up to the next unit is labelled in it, not as 100
   engine.destroy();
 });
 
+test('a mark in the highlight colour keeps it, and an unknown colour is neutral', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const pin = (longitude, color) => ({ type: 'pin', latitude: 30.27, longitude, color });
+  await engine.annotate([pin(-97.74, 'highlight'), pin(-97.9, 'mauve')], {
+    persist: true,
+  });
+  assert.deepEqual(
+    engine.list().map(({ color }) => color),
+    ['highlight', 'primary'],
+  );
+});
+
 test('hand-drawn marks: two unnamed pins close together are two pins, whatever their colours', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();
@@ -2852,4 +2869,101 @@ test('clear can keep marks: the kept ones stay selected, and undo restores only 
   assert.equal(engine.count(), 0, 'with no keep, the whole board goes');
   assert.equal(engine.getSelectedId(), null);
   assert.equal(engine.undoCount(), 2);
+});
+
+test('a mark by OpenStreetMap id hands the id on, and a new caption replaces it', async (t) => {
+  installAnimationFrameStubs(t);
+  const asked = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer: { add() {}, remove() {}, update() {}, sync() {} },
+    resolveTarget: async (request) => {
+      asked.push(request);
+      return { ...FIXED_POINT, resolveOutline: () => new Promise(() => {}) };
+    },
+  });
+  t.after(() => engine.clear());
+  const mark = (label) =>
+    engine.annotate([
+      {
+        type: 'area',
+        latitude: 1,
+        longitude: 2,
+        osmId: 'way/42',
+        osmTags: [['amenity', 'hospital']],
+        label,
+      },
+    ]);
+  await mark('Hospital · 189 m');
+  assert.equal(asked[0].osmId, 'way/42');
+  assert.deepEqual(asked[0].osmTags, [['amenity', 'hospital']]);
+  await mark('Hospital · 1901');
+  assert.deepEqual(
+    engine.list().map(({ label }) => label),
+    ['Hospital · 1901'],
+  );
+});
+
+test('two listed places side by side without outlines are two marks', async (t) => {
+  installAnimationFrameStubs(t);
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer: { add() {}, remove() {}, update() {}, sync() {} },
+    resolveTarget: async () => ({ ...FIXED_POINT }),
+  });
+  t.after(() => engine.clear());
+  const mark = (osmId, label) =>
+    engine.annotate([{ type: 'area', latitude: 1, longitude: 2, osmId, label }]);
+  await mark('node/1', 'Cafe A');
+  await mark('node/2', 'Cafe B');
+  await mark('node/2', 'Cafe B · 20 m');
+  assert.deepEqual(
+    engine.list().map(({ label }) => label),
+    ['Cafe A', 'Cafe B · 20 m'],
+  );
+});
+
+test('a flight-time area takes another aircraft, and keeps a name of its own', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: false,
+    assumed: true,
+  };
+  const spec = {
+    type: 'area',
+    manual: true,
+    origin: 'area',
+    areaId: 'a1',
+    ring: reachPolygons(reach)[0][0],
+    reach,
+    label: 'Nadi · 1 h · Jetliner',
+  };
+  await engine.annotate([spec], { persist: true });
+  const [mark] = engine.list();
+  assert.deepEqual(mark.reach, reach);
+  assert.equal(mark.synthesized, true, 'dashed');
+  assert.equal(
+    mark.polygons.length,
+    2,
+    'counted in two parts at the date line',
+  );
+  assert.equal(engine.restyle(mark.id, { reachBy: 'helicopter' }), true);
+  assert.equal(mark.reach.by, 'helicopter');
+  assert.equal(mark.reach.assumed, true, 'still open to a switch');
+  assert.equal(mark.label, 'Nadi · 1 h · Helicopter');
+  assert.equal(mark.polygons.length, 1);
+  engine.restyle(mark.id, { name: 'Search box' });
+  engine.restyle(mark.id, { reachBy: 'jetliner' });
+  assert.equal(mark.label, 'Search box');
+  assert.equal(engine.restyle(mark.id, { reachBy: 'balloon' }), false);
+  engine.clear();
 });
