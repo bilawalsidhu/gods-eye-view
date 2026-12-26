@@ -97,20 +97,27 @@ onBeforeUnmount(() => stopOpenClass?.());
   </RailPanel>
 
   <!-- TOOLS (id kept from its old name, Utilities), in sections like Data
-       Layers: Vectors (Import, Draw and Directions; where no Directions
-       tool is installed, LayerPanel renders its layer row in the list below),
-       Imagery (Recent Imagery's workflow row), Workflows. -->
+       Layers, by what a tool looks at (WORKFLOW_SECTIONS): Map tools (Import,
+       Draw and Directions; where no Directions workflow is installed,
+       LayerPanel renders its layer row in the list below), Satellites &
+       imagery, then the sections only workflows fill, each shown once it has
+       a row. Workflows holds those that name no section. -->
   <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" title-tag="h2" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
-    <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
-      <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
+    <section class="tools-section" data-section="map" :aria-label="t('Map tools')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="map">{{ t('Map tools') }}</h3>
       <div class="utilities-tools"><GeoImport /><DrawControls /></div>
+      <WorkflowsSection section="map" />
       <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
     </section>
-    <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">
-      <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Imagery') }}</h3>
+    <section class="tools-section" data-section="imagery" :aria-label="t('Satellites & imagery')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Satellites & imagery') }}</h3>
       <WorkflowsSection section="imagery" />
       <div id="tools-imagery-toggles" class="data-toggle-list utilities-list"></div>
     </section>
+    <WorkflowsSection section="movement" :heading="t('Ships & aircraft')" />
+    <WorkflowsSection section="heat" :heading="t('Fire & heat')" />
+    <WorkflowsSection section="places" :heading="t('Places & news')" />
+    <WorkflowsSection section="cameras" :heading="t('Cameras')" />
     <WorkflowsSection />
   </RailPanel>
 

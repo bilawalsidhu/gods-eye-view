@@ -1009,16 +1009,23 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
   // run_workflow adds one tool, then areaId and buffer_km.
-  // find_imagery adds beforeDate (before and after side by side).
+  // find_imagery adds beforeDate (before and after side by side), then kind
+  // and show (an imagery kind, a display preset).
   // run_workflow's where names drawn ("my area").
-  // run_workflow adds satellite, for a workflow whose Setup takes one.
+  // resolve_area adds reach, the area within a flight time.
+  // run_workflow adds satellite, for a workflow whose Setup takes one, then
+  // params, for any other input a workflow takes.
   // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  // annotate_map targets take "referent:n", and osm_query says how to mark
+  // the answer to "which one". Its color is left out for the highlight green.
+  // set_layer_visibility adds "all", every layer off in one call.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd31e76c4890fc4d2481a57c5da43ff4c0cc68731beb8f38a31cd41ef058fbe07',
+    'da77b691cac34fa0bcb08c13df631d8021f9d7b12b9402327190244224db8570',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1075,6 +1082,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // A mark's color is left out for the highlight green; restore the list of
+  // colors to keep the pin.
+  legacyTools.find(
+    (tool) => tool.name === 'annotate_map',
+  ).parameters.properties.annotations.items.properties.color.description =
+    'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.';
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
   const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
@@ -1129,6 +1142,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
+  // "all" is a later value of the layer argument.
+  const layerId = legacyTools.find(
+    (tool) => tool.name === 'set_layer_visibility',
+  ).parameters.properties.layerId;
+  layerId.enum = layerId.enum.filter((id) => id !== 'all');
+  layerId.description = layerId.description.replace(
+    '"all" with enabled false, only when asked to turn every layer off. ',
+    '',
+  );
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1164,10 +1186,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
-  assert.equal(block.length, 31841, 'serialized tool schema length drifted');
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  assert.equal(block.length, 32004, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '509171a25a01860b24d68fff9141bb4ae9cad9858c25c631fb6d9985360d0f6b',
+    '88d7847be14d316403117028842f217b1eaac2398c0b03af048b4682782e41af',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

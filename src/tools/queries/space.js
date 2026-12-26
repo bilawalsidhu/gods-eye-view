@@ -12,7 +12,7 @@ import {
   satrecFromElements,
 } from '../../sources/orbitalElements.js';
 import { POINT_SCHEMA, resolvePoint } from '../area.js';
-import { defineTool, ToolError } from '../catalog.js';
+import { defineTool, fromSourceError, ToolError } from '../catalog.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { classifySatellite } from '../../layers/satellites/classify.js';
@@ -190,12 +190,20 @@ function followSatellite(services, point, satellite) {
 }
 
 async function readCatalog(services, group, signal) {
-  const result = await services.satellites.readGroup(group, { signal });
-  if (!result.ok)
-    throw new ToolError(
+  const unread = () =>
+    new ToolError(
       'unavailable',
       `The satellite list (${group}) could not be read. Try again in a moment.`,
     );
+  let result;
+  try {
+    result = await services.satellites.readGroup(group, { signal });
+  } catch (error) {
+    const known = fromSourceError(error);
+    if (signal?.aborted || known?.name === 'ToolError') throw known;
+    throw unread(); // the connection dropped
+  }
+  if (!result.ok) throw unread();
   const entries = parseOrbitalElements(result.text).flatMap((entry) => {
     try {
       return [
@@ -209,6 +217,9 @@ async function readCatalog(services, group, signal) {
       return [];
     }
   });
+  // A page, an error body or a cut-off answer sent as a success is no list;
+  // only `[]` is an empty one.
+  if (!entries.length && !/^\s*\[\s*\]\s*$/.test(result.text)) throw unread();
   // The proxy serves its last copy when CelesTrak is down; old orbital
   // elements make predictions drift.
   return {
@@ -785,9 +796,16 @@ export const nextSatellitePass = defineTool({
     const listed = ` ${passes.length} pass${passes.length === 1 ? '' : 'es'} in the next ${hours} hours${list.capped ? ` (the first ${PASS_LIST_MAX} listed)` : ''}.`;
     const searched = candidates.entries.length;
     const only = searched === 1 ? candidates.entries[0] : null;
+    // With every pass listed under way, none is still to rise; it is no
+    // answer to say there is none.
+    const under = list.found.every(({ upNow }) => upNow)
+      ? [...new Set(list.found.map(({ entry }) => entry.name))]
+      : [];
     if (!found)
       return {
-        summary: `${only ? only.name : `No satellite in ${candidates.where}`} has no ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
+        summary: under.length
+          ? `${andList(under)} ${under.length === 1 ? 'is' : 'are'} over ${point.label} now; no other ${args.visible_only ? 'visible ' : ''}pass starts in the next ${hours} hours${staleNote}.`
+          : `${only ? `${only.name} has no` : `No satellite in ${candidates.where} has a`} ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
         data: {
           view: only ? followSatellite(services, point, only) : null,
           stale,

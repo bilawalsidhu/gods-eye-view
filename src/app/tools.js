@@ -21,7 +21,10 @@ import {
 } from '../ui/contextLists.js';
 import { IMAGERY_WORKFLOW, showPassImagery } from '../ui/imageryHere.js';
 import { installRecentImageryWorkflow } from './recentImageryWorkflow.js';
-import { installDirectionsWorkflow } from './directionsWorkflow.js';
+import {
+  DIRECTIONS_WORKFLOW,
+  installDirectionsWorkflow,
+} from './directionsWorkflow.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
@@ -343,7 +346,7 @@ export function createApplicationTools({
     disconnectGroundPick();
     groundPick.destroy();
   });
-  // TOOLS ▸ Workflows ▸ Directions: a run in Context ▸ Runs drives the
+  // TOOLS ▸ Map tools ▸ Directions: a run in Context ▸ Runs drives the
   // Directions layer, whose switch row goes (src/app/directionsWorkflow.js).
   const directionsWorkflow = installDirectionsWorkflow({
     workflows,
@@ -357,6 +360,8 @@ export function createApplicationTools({
         { latitude: lat, longitude: lon, viewMode: 'overview', rangeM },
         { signal },
       ),
+    openSetup: () =>
+      useRunsStore(applicationPinia()).openSetup(DIRECTIONS_WORKFLOW),
   });
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {

@@ -58,7 +58,7 @@ test('each layer declares a query or the reason it has none', () => {
 test('tool enums are generated from the manifest', () => {
   const toggle = tool('set_layer_visibility').parameters.properties.layerId
     .enum;
-  assert.deepEqual(toggle, [...VOICE_TOGGLE_LAYER_IDS]);
+  assert.deepEqual(toggle, [...VOICE_TOGGLE_LAYER_IDS, 'all']);
   for (const id of [
     'transit',
     'recent-imagery',

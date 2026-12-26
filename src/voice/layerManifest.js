@@ -16,6 +16,7 @@
  * Pure data: no Cesium, DOM or Node imports (the server imports this module).
  * @module voice/layerManifest
  */
+import { OSM_FACT_FIELDS } from '../data/osmFacts.js';
 
 /**
  * Field type shorthands: n = number, t = text, f = flag (boolean),
@@ -472,13 +473,20 @@ const layers = [
     context: false,
     query: {
       fields: {
-        name: ['t'],
+        ...OSM_FACT_FIELDS,
         kind: ['t'],
-        operator: ['t'],
+        brand: ['t'],
+        // The tag's own yes/no text.
         emergency: ['t'],
-        wheelchair: ['t'],
         openingHours: ['t'],
+        startDate: ['t'],
         city: ['t'],
+        // From the last osm_query's near and farFrom.
+        nearKm: ['n', 'km'],
+        nearName: ['t'],
+        farFromKm: ['n', 'km'],
+        farFromAtLeastKm: ['n', 'km'],
+        farFromName: ['t'],
       },
     },
   },

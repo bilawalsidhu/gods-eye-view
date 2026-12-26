@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- A vessel request has 30 seconds, not 10, before it is given up, so a slow
+  connection finishes downloading the worldwide snapshot instead of failing
+  every minute. Flights' refresh of the known military aircraft has the same 30
+  seconds, and works in browsers without `AbortSignal.any` (Sameh Khamis,
+  @samehkhamis).
 - The Cockpit's Regional News lists the 24 hours before the world time its
   brief was asked at, with headline ages counted from that time, so a brief
   asked at a past time keeps its headlines; a seek clears them until the new

@@ -17,7 +17,7 @@
  * @module voice/areaActions
  */
 
-import { msg } from '../i18n/index.js';
+import { msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
@@ -42,7 +42,19 @@ import {
   WOF_CREDIT,
   registerDynamicCredit,
 } from '../data/dataCredits.js';
+import {
+  REACH_DEFAULT,
+  REACH_MAX_KM,
+  REACH_SPEEDS_KMH,
+  cleanReach,
+  reachAircraftOf,
+  reachPolygons,
+  reachRadiusKm,
+  sameReach,
+} from '../data/reachArea.js';
+import { REACH_NOTE, reachTitle, reachView } from '../ui/reachText.js';
 import { isUnavailableCapability } from '../sources/capability.js';
+import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import {
   cardMarkId,
@@ -114,7 +126,19 @@ const SOURCE_LABELS = Object.freeze({
   drawn: msg('drawn by hand'),
   annotation: msg('map outline'),
   approximate: msg('approximate outline'),
+  'flight-time': msg('flight-time estimate'),
 });
+
+/** A flight time and its aircraft, for the model: "1 h 30 min there and back by helicopter". */
+function spokenReach({ minutes, by, roundTrip }) {
+  const total = Math.round(minutes);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const time = [h && `${h} h`, (m || !h) && `${m} min`]
+    .filter(Boolean)
+    .join(' ');
+  return `${time}${roundTrip ? ' there and back' : ''} by ${by.replace('_', ' ')}`;
+}
 
 const ADMIN_IDENTITY_LEVEL = Object.freeze({
   country: 'country',
@@ -203,6 +227,10 @@ const cancelledResult = () => ({
  * @param {object} [options.annotationResolver] The annotation outline ladder.
  * @param {?() => ?object} [options.openCard] Context's open card: a drawn
  *   shape's own card selects that shape.
+ * @param {?() => ?{lat: number, lon: number, label: string, aircraftClass: ?string}} [options.selectedAircraft]
+ *   The aircraft selected on the map, for a flight-time area.
+ * @param {(markId: string) => void} [options.openAreaPage] Shows a drawn
+ *   area's page in Context.
  */
 export function createVoiceAreas({
   viewer,
@@ -215,14 +243,52 @@ export function createVoiceAreas({
   findApproximateRegion = async (query) => findApproximateStrait(query),
   resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
+  selectedAircraft = () => null,
+  openAreaPage = () => {},
 } = {}) {
   // An area an outline on the map still refers to is never evicted: its
   // counting geometry must outlive the display copy drawn from it.
-  const store = createAreaStore({
+  const areaStore = createAreaStore({
     isPinned: (areaId) =>
       typeof annotations?.list === 'function' &&
       annotations.list().some((anno) => anno?.areaId === areaId),
   });
+
+  // A flight-time area is what its mark says: its aircraft can be switched on
+  // its page, and a mark kept from before a reload can be worked out again.
+  const store = {
+    ...areaStore,
+    get size() {
+      return areaStore.size;
+    },
+    get(areaId) {
+      const stored = areaStore.get(areaId);
+      const reach = annotations
+        ?.list?.()
+        .find((anno) => anno?.reach && anno.areaId === areaId)?.reach;
+      return reach && !sameReach(stored?.meta.reach, reach)
+        ? putReach(reach, areaId)
+        : stored;
+    },
+  };
+
+  function putReach(reach, areaId) {
+    const radiusKm = reachRadiusKm(reach);
+    return areaStore.put({
+      geometry: reachPolygons(reach),
+      name: `${spokenReach(reach)} from ${reach.place}`,
+      source: 'flight-time',
+      sourceId: areaId,
+      approximate: true,
+      meta: {
+        reach,
+        rung: 'flight-time',
+        center: { lat: reach.lat, lon: reach.lon },
+        radiusKm,
+        basis: `${Math.round(radiusKm)} km at ${REACH_SPEEDS_KMH[reach.by]} km/h; no wind, climb, fuel or closed airspace`,
+      },
+    });
+  }
 
   /** The ground at the centre of the view, else the camera's position. */
   function viewCenter() {
@@ -567,7 +633,10 @@ export function createVoiceAreas({
           areaId: record.areaId,
           ring: polygons[0][0],
           polygons,
-          label: record.name,
+          ...(record.meta.reach ? { reach: record.meta.reach } : {}),
+          label: record.meta.reach
+            ? reachTitle(record.meta.reach)
+            : record.name,
           color,
           approximate: record.approximate,
           ...(transient ? { transient: true } : {}),
@@ -1089,6 +1158,90 @@ export function createVoiceAreas({
   }
 
   /**
+   * "Within an hour's flight of <place>": a circle at a cruising speed. The
+   * aircraft is the one named, else the one selected on the map, else a
+   * jetliner, marked assumed. With no place it starts at the selected aircraft.
+   */
+  async function resolveReach(args, { signal }) {
+    const asked = args.reach || {};
+    const bad = (error) => ({ ok: false, code: 'BAD_AREA', error });
+    const minutes = Number(asked.minutes);
+    if (!(minutes > 0)) return bad('Say how long the flight is.');
+    if (asked.by != null && !Object.hasOwn(REACH_SPEEDS_KMH, asked.by))
+      return bad(
+        `Flight times are for ${Object.keys(REACH_SPEEDS_KMH).join(', ')}.`,
+      );
+    const selected = selectedAircraft() || null;
+    const query = String(args.query || '').trim();
+    let origin = null;
+    if (query) {
+      const budget = AbortSignal.timeout(AROUND_BUDGET_MS);
+      try {
+        const { place } =
+          (await placeSearch.geocode(query, {
+            signal: signal ? AbortSignal.any([signal, budget]) : budget,
+          })) || {};
+        if (place)
+          origin = {
+            lat: place.lat,
+            lon: place.lng,
+            // "Arusha, Tanzania" is Arusha; "-85, 20" is not "-85".
+            place: parseCoordinateQuery(query)
+              ? query
+              : query.split(',')[0].trim() || query,
+          };
+      } catch {
+        // Not found, too slow or superseded: told apart below.
+      }
+      if (signal?.aborted) return cancelledResult();
+      if (!origin)
+        return budget.aborted
+          ? {
+              ok: false,
+              code: 'AREA_TIMEOUT',
+              error: `Finding ${query} is taking a while — ask again in a moment.`,
+            }
+          : {
+              ok: false,
+              code: 'AREA_NOT_FOUND',
+              error: `Could not find ${query}.`,
+            };
+    } else if (selected)
+      origin = { lat: selected.lat, lon: selected.lon, place: selected.label };
+    else return bad('Name the place to fly from, or select an aircraft.');
+    const by =
+      asked.by ?? reachAircraftOf(selected?.aircraftClass) ?? REACH_DEFAULT;
+    const wanted = {
+      ...origin,
+      minutes,
+      by,
+      roundTrip: asked.roundTrip === true,
+      assumed: !asked.by && !reachAircraftOf(selected?.aircraftClass),
+    };
+    const reach = cleanReach(wanted);
+    if (!reach)
+      return reachRadiusKm(wanted) > REACH_MAX_KM
+        ? {
+            ok: false,
+            code: 'AREA_TOO_LARGE',
+            error: `${spokenReach(wanted)} is ${Math.round(reachRadiusKm(wanted))} km, more than the ${REACH_MAX_KM} km I can draw. Ask for a shorter flight.`,
+          }
+        : bad(`I have no usable position for ${origin.place}.`);
+    // The same circle already on the map keeps its handle.
+    const drawn = annotations
+      ?.list?.()
+      .find((anno) => !anno.hidden && sameReach(anno.reach, reach));
+    const id =
+      drawn?.areaId || `reach-${Math.random().toString(36).slice(2, 10)}`;
+    return {
+      ok: true,
+      record: putReach(reach, id),
+      confidence: 0.5,
+      rung: 'flight-time',
+    };
+  }
+
+  /**
    * The `resolve_area` action.
    * @param {object} args Tool arguments.
    * @param {{signal?: AbortSignal, isCurrent?: () => boolean, progress?: Function}} [runOptions]
@@ -1106,21 +1259,28 @@ export function createVoiceAreas({
     // The board as it was when the user asked: a clear while the lookup runs
     // means the outline (and its camera move) is no longer wanted.
     const boardAtStart = boardGeneration();
-    let result = args.around
-      ? await resolveAround(args, { signal: runOptions.signal })
-      : await resolver.resolve(
-          {
-            query: args.query,
-            level: args.level,
-            within: args.within,
-            candidateId: args.candidateId,
-          },
-          { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
-        );
+    let result = args.reach
+      ? await resolveReach(args, { signal: runOptions.signal })
+      : args.around
+        ? await resolveAround(args, { signal: runOptions.signal })
+        : await resolver.resolve(
+            {
+              query: args.query,
+              level: args.level,
+              within: args.within,
+              candidateId: args.candidateId,
+            },
+            { signal: runOptions.signal, budgetMs: RESOLVE_BUDGET_MS },
+          );
     // The same host-first order the analyst's region scope uses.
-    const hosted = args.around
-      ? null
-      : await hostOutranks(result, String(args.query || ''), runOptions.signal);
+    const hosted =
+      args.around || args.reach
+        ? null
+        : await hostOutranks(
+            result,
+            String(args.query || ''),
+            runOptions.signal,
+          );
     const hostRecord = hosted?.areaId
       ? store.get(hosted.areaId)
       : hostBoxRecord(hosted);
@@ -1157,7 +1317,9 @@ export function createVoiceAreas({
     }
     const { record } = result;
     const draw =
-      args.draw !== undefined ? args.draw === true : Boolean(args.around);
+      args.draw !== undefined
+        ? args.draw === true
+        : Boolean(args.around || args.reach);
     const boardCleared = draw && boardGeneration() !== boardAtStart;
     if (draw && !boardCleared) progress('draw', record.name);
     const drawing =
@@ -1177,11 +1339,16 @@ export function createVoiceAreas({
         cancelled: true,
         error: 'This request was superseded.',
       };
+    // Its time, aircraft and what the estimate leaves out are on its page.
+    if (drawing?.drawn && record.meta.reach) openAreaPage(drawing.annotationId);
     const size = spokenArea(record.areaKm2);
     const basis = record.meta.basis;
-    const baseSay = record.approximate
-      ? `Rough area around ${record.name}${size ? ` — ${size}` : ''}`
-      : `${record.name}${record.meta.country ? `, ${record.meta.country}` : ''}${size ? ` — ${size}` : ''}`;
+    const reach = record.meta.reach;
+    const baseSay = reach
+      ? `About ${Math.round(record.meta.radiusKm)} km around ${reach.place}: ${spokenReach(reach)}${reach.assumed ? ', the aircraft assumed' : ''}`
+      : record.approximate
+        ? `Rough area around ${record.name}${size ? ` — ${size}` : ''}`
+        : `${record.name}${record.meta.country ? `, ${record.meta.country}` : ''}${size ? ` — ${size}` : ''}`;
     const notDrawn = boardCleared
       ? 'the map was cleared while looking it up'
       : drawing && !drawing.drawn
@@ -1192,6 +1359,17 @@ export function createVoiceAreas({
       ok: true,
       action: 'resolve_area',
       ...summarizeArea(record),
+      ...(reach
+        ? {
+            reach: {
+              minutes: reach.minutes,
+              by: reach.by,
+              roundTrip: reach.roundTrip,
+              assumed: reach.assumed,
+              radiusKm: Math.round(record.meta.radiusKm),
+            },
+          }
+        : {}),
       ...(record.meta.adminName
         ? { sourceIdentity: record.meta.adminName }
         : {}),
@@ -1214,8 +1392,18 @@ export function createVoiceAreas({
       display: {
         source:
           result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
-        ...(basis ? { basis } : {}),
-        ...(record.parts > 1 ? { parts: `${record.parts} parts` } : {}),
+        ...(reach
+          ? {
+              title: reachTitle(reach),
+              basis: `${reachView(reach).radius} · ${reachView(reach).speed}`,
+              caveat: t(REACH_NOTE),
+            }
+          : basis
+            ? { basis }
+            : {}),
+        ...(record.parts > 1 && !reach
+          ? { parts: `${record.parts} parts` }
+          : {}),
         ...(drawing?.totalParts
           ? {
               drawnParts: `${drawing.drawnParts} of ${drawing.totalParts} parts drawn`,
