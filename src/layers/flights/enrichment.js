@@ -217,7 +217,11 @@ export function createEnrichment({
           data.origin && data.destination ? 'found' : 'missing',
         );
         const meta = flightState.records.data.get(icao24);
-        if (!meta) return;
+        if (!meta) {
+          // Gone: it may be asked again when it is seen.
+          flightState._enrich.forget(`r:${cs}`);
+          return;
+        }
         // A late answer for a callsign the plane no longer flies is dropped.
         if (
           String(meta.callsign || '')
