@@ -19,9 +19,9 @@
  * The page is the application's own (`index.html`), served with the stub
  * entry in place of `src/main.js`. Without `--url` it starts a Vite dev
  * server of this checkout on `--port` (default 5290) and stops it after.
- * Live feeds answer through the dev server's providers, so without network
- * access or keys a layer turns on with nothing to draw: the run says so,
- * and only `--strict` fails it.
+ * The default smoke run uses a minimal Shipwrecks fixture for its layer
+ * lifecycle. Other feeds use the dev server's providers. `--strict` and
+ * `--record` bypass the default fixture.
  *
  * `--all-capabilities` gives the stub every capability instead, to see what
  * the layers draw where a renderer has them all. `--shard i/n` runs every
@@ -70,6 +70,12 @@ export const STUB_BOOT_LAYERS = Object.freeze([
 /** A request that is Cesium: the package, its pre-bundle, or its assets. */
 export const isCesiumRequest = (url) =>
   /(?:^|[/._-])cesium(?:[/._-]|$)/i.test(new URL(url).pathname);
+
+const SHIPWRECKS_FIXTURE = JSON.stringify({
+  records: [
+    { id: 'emodnet:stub-boot', source: 'emodnet', lat: 50.74, lon: -0.92 },
+  ],
+});
 
 /** The stylesheet `vite-plugin-cesium` links into every page it serves. */
 const isPluginStylesheet = (url, type) =>
@@ -336,6 +342,7 @@ async function run(args) {
   const errors = [];
   const replay = args.fixtures ? readRecording(args.fixtures) : null;
   const recording = args.record ? createRecording() : null;
+  const useShipwrecksFixture = !args.strict && !replay && !recording;
   /** Feed requests the recording has no answer for. */
   const unanswered = [];
   /** Feed requests the page is waiting on, and when one last started or ended. */
@@ -345,7 +352,7 @@ async function run(args) {
   };
   const cesiumRequests = [];
   const cesiumStylesheets = [];
-  const report = { url: base, layers: {}, ok: false };
+  const report = { url: base, layers: {}, ok: false, shipwrecksFixtureHits: 0 };
   try {
     const page = await browser.newPage();
     page.on('console', (message) => {
@@ -450,6 +457,19 @@ async function run(args) {
           contentType: 'text/html',
           body: html,
         });
+        return;
+      }
+      if (
+        useShipwrecksFixture &&
+        pathKey(feedKey(request.method(), url, base)) === 'GET /api/shipwrecks'
+      ) {
+        await request.respond({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'Cache-Control': 'no-store' },
+          body: SHIPWRECKS_FIXTURE,
+        });
+        report.shipwrecksFixtureHits++;
         return;
       }
       await request.continue();
@@ -781,6 +801,10 @@ async function run(args) {
   if (failedResponses.length)
     console.log(
       `note: ${failedResponses.length} feed response(s) failed (keys or network)`,
+    );
+  if (report.shipwrecksFixtureHits)
+    console.log(
+      `note: ${report.shipwrecksFixtureHits} Shipwrecks fixture response(s) for the stub lifecycle check`,
     );
   if (problems.length) {
     console.error(`FAIL: ${problems.join('; ')}`);

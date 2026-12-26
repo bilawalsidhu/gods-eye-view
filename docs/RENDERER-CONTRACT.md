@@ -863,13 +863,17 @@ on (no `renderer.id`, no engine type, no engine object's presence).
   see `docs/CURRENT-STATE.md` § Map source factories and coordination.
 - **The proof.** `npm run qa:stub-boot` (`scripts/qa-stub-boot.mjs`) serves
   the application's page with `dev/stub-app/main.js` as its entry: the whole
-  application on the stub with no capability at all. It fails when the page
+  application on the stub with no capability at all. The default smoke run
+  serves one Shipwrecks record as a fixture to exercise layer enable, draw
+  and disable without depending on that provider. It fails when the page
   requests any Cesium module or asset, when the credits line is not shown
   with its data credits, on a page or console error, or when a
   data layer (flights, military aircraft, transit, traffic, CCTV, vessels,
   weather, wind, satellites, FIRMS, wildlife, shipwrecks, news) fails to
-  turn on or off; `--strict` also fails
-  a layer that draws nothing on the stub (it needs the live feeds).
+  turn on or off. `--strict` bypasses the default fixture and requires each
+  layer to draw. Run it without `--fixtures` to exercise live feeds, or use
+  `--fixtures scripts/fixtures/stub-boot` for recorded responses. `--record`
+  also bypasses the default fixture.
   `src/app/scene.test.mjs` runs the scene itself on the stub in Node.
 
 ## The stub renderer
