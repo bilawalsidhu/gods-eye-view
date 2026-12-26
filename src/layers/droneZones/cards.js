@@ -1,6 +1,6 @@
 /** Class, card and record text of one drone zone. Pure, no renderer types. */
 
-import { formatDate, msg, t } from '../../i18n/index.js';
+import { formatDate, formatNumber, msg, t, tn } from '../../i18n/index.js';
 import { airspaceAltitudeLine } from '../droneAirspace/cards.js';
 import { ZONE_REASONS, zoneStatus } from './records.js';
 
@@ -41,6 +41,18 @@ const utc = (ms) =>
 export const zoneClassOf = (row) =>
   Object.hasOwn(ZONE_CLASSES, row.zoneClass ?? '') ? row.zoneClass : 'unknown';
 
+/** The drones or heights a rule leaves out, as one short line; else null. */
+function limitLine({ overGrams, aboveMetres }) {
+  if (!overGrams)
+    return aboveMetres ? t('Above {metres} m', { metres: aboveMetres }) : null;
+  return aboveMetres
+    ? t('Drones over {grams} g, above {metres} m', {
+        grams: overGrams,
+        metres: aboveMetres,
+      })
+    : t('Drones over {grams} g', { grams: overGrams });
+}
+
 /** Periods not over, first the one in force or next; the last one if all are. */
 function periodsLeft({ periods = [] }, nowMs) {
   const byStart = [...periods].sort(
@@ -50,15 +62,25 @@ function periodsLeft({ periods = [] }, nowMs) {
   return left.length ? left : byStart.slice(-1);
 }
 
-/** One zone as a plain record for the Context card and tools. */
-export function droneZoneRecord(row, nowMs) {
-  const [current, ...others] = periodsLeft(row, nowMs);
-  const details = others.slice(0, MAX_PERIODS).map(([start, end]) => ({
+/**
+ * One zone as a plain record for the Context card and tools. `others` is how
+ * many more zones are where it was clicked.
+ */
+export function droneZoneRecord(row, nowMs, others = 0) {
+  const [current, ...later] = periodsLeft(row, nowMs);
+  const limit = limitLine(row);
+  const details = later.slice(0, MAX_PERIODS).map(([start, end]) => ({
     label: msg('Also'),
     value: `${utc(start)} – ${utc(end)}`, // i18n-ignore: two times
   }));
-  if (row.timesUnclear || others.length > MAX_PERIODS)
+  if (row.timesUnclear || later.length > MAX_PERIODS)
     details.push({ label: msg('Times'), value: t('See the official map') });
+  if (limit) details.unshift({ label: msg('Applies to'), value: limit });
+  if (others)
+    details.unshift({
+      label: msg('Other zones here'),
+      value: formatNumber(others),
+    });
   return {
     id: row.stableId,
     name: row.name ?? t('Unnamed zone'),
@@ -81,7 +103,7 @@ export function droneZoneRecord(row, nowMs) {
  * cuts a line at about 36 characters, so the country's own text is only on the
  * Context card.
  */
-export function buildDroneZoneCard(row, nowMs) {
+export function buildDroneZoneCard(row, nowMs, others = 0) {
   const { label, color } = ZONE_CLASSES[zoneClassOf(row)];
   const status = zoneStatus(row, nowMs);
   const [period] = periodsLeft(row, nowMs);
@@ -92,6 +114,7 @@ export function buildDroneZoneCard(row, nowMs) {
     title: row.name ?? t('Unnamed zone'),
     details: [
       t(label),
+      limitLine(row),
       status === 'active' && !period ? null : t(STATUSES[status]),
       airspaceAltitudeLine(row),
       ...(period
@@ -101,6 +124,8 @@ export function buildDroneZoneCard(row, nowMs) {
           ]
         : []),
       row.hours,
+      others > 0 &&
+        tn(others, '{count} other zone here', '{count} other zones here'),
       t('Not for flight planning'),
     ].filter(Boolean),
     accent: color,

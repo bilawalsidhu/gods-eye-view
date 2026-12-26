@@ -5,7 +5,7 @@ import {
 } from '../../data/contextGeometry.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
-import { fromDegrees } from '../../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { pointInRing } from '../../geoDistance.js';
 import { formatList, msg, t, tn } from '../../i18n/index.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
@@ -21,7 +21,12 @@ import {
   zoneClassOf,
 } from './cards.js';
 import { DRONE_ZONE_COUNTRIES, countriesInView } from './countries/index.js';
-import { ZONES_STALE_MAX_MS, zoneStatus, zonesNextChange } from './records.js';
+import {
+  ZONES_STALE_MAX_MS,
+  polygonAreaM2,
+  zoneStatus,
+  zonesNextChange,
+} from './records.js';
 export { createDroneZonesSource } from './source.js';
 
 const PICK_PREFIX = 'drone-zones:';
@@ -31,6 +36,25 @@ export const MAX_LOAD_HEIGHT_M = 3_000_000;
 const RETRY_MS = 60_000;
 /** Each layer's draw sets have their own ids, so several can share a renderer. */
 let instances = 0;
+
+/** Which class a click takes where zones overlap, the strictest first. */
+const STRICTEST = ['prohibited', 'unknown', 'permission', 'conditions'];
+
+const covers = ({ polygons }, { lat, lon }) =>
+  polygons.some(
+    ([outer, ...holes]) =>
+      pointInRing(outer, lat, lon) &&
+      !holes.some((hole) => pointInRing(hole, lat, lon)),
+  );
+
+/** Why the view needs no country, as the status a layer gives for guidance. */
+const nothingToRead = (reached) =>
+  reached === null
+    ? { status: 'zoom-in', statusMessage: msg('Zoom in to load drone zones') }
+    : {
+        status: 'empty',
+        statusMessage: msg('No drone zone data for this area'),
+      };
 
 const ringDegrees = (ring) => ring.map(([lon, lat]) => ({ lon, lat }));
 
@@ -60,7 +84,8 @@ function anchorOf(polygons) {
  * and click selection. A country is read when the view first reaches it, and
  * drawn in its own sets, so one that fails or changes leaves the others alone.
  * Each zone is a ground-clamped fill with a draped boundary in the colour of
- * its class: solid while in force, faint and dashed while it is not.
+ * its class, faint while it is not in force. Every outline is solid: a dashed
+ * one is a ground primitive of its own, and Norway has hundreds not in force.
  */
 export function createDroneZonesLayer({
   source,
@@ -81,7 +106,11 @@ export function createDroneZonesLayer({
   let _selectedId = null;
   /** Where the selected zone was clicked; null when picked elsewhere. */
   let _selectedAt = null;
+  /** How many more zones are there. */
+  let _othersThere = 0;
   let _setIds = new Set();
+  /** Since when the view has had nothing to read, for `getStats`. */
+  let _nothingSince = null;
   /** Each country's zones, draw sets and read, by country id. */
   const _held = new Map();
   /** The zones drawn now, by id. */
@@ -89,16 +118,43 @@ export function createDroneZonesLayer({
 
   const canSelect = () => overlayHost && inputFor && picking;
 
+  /** The ids of the zones at a ground point (none without one). */
+  function zonesAt(ground) {
+    const at = ground && toLonLatH(ground);
+    if (!at) return [];
+    return [..._zones]
+      .filter(([, { row }]) => covers(row, at))
+      .map(([id]) => id);
+  }
+
+  /** The strictest of these zones; of two alike, the smaller one. */
+  function strictestOf(ids) {
+    const nowMs = now();
+    const rank = (id) => {
+      const { row, areaM2 } = _zones.get(id);
+      const inForce = zoneStatus(row, nowMs) === 'active';
+      return [inForce ? 0 : 1, STRICTEST.indexOf(zoneClassOf(row)), areaM2];
+    };
+    return ids
+      .map((id) => ({ id, rank: rank(id) }))
+      .sort(
+        ({ rank: a }, { rank: b }) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2],
+      )[0].id;
+  }
+
   function publishSelectedCard() {
     if (!canSelect()) return;
     const zone = _selectedId ? _zones.get(_selectedId) : null;
     if (!zone) _selectedId = _selectedAt = null;
+    _othersThere = zonesAt(_selectedAt).filter(
+      (id) => id !== _selectedId,
+    ).length;
     overlayHost.setEntries(
       DRONE_ZONES_OVERLAY_SOURCE_ID,
       zone
         ? [
             {
-              ...buildDroneZoneCard(zone.row, now()),
+              ...buildDroneZoneCard(zone.row, now(), _othersThere),
               position:
                 _selectedAt ?? fromDegrees(zone.anchor.lon, zone.anchor.lat),
             },
@@ -123,12 +179,15 @@ export function createDroneZonesLayer({
     _clickSubscription = inputFor(_viewer).onClick((event) => {
       if (picking.clickCard(event)) return;
       const picked = event.topHit;
-      const id = picked ? pickedZoneId(event.drawHit) : null;
-      if (id) {
+      const hitId = picked ? pickedZoneId(event.drawHit) : null;
+      if (hitId) {
         // A camera drag that ends near its start is not a selection.
         if (!isTrackingSelectionGesture(event.gesture)) return;
-        _selectedId = id;
         _selectedAt = event.ground?.() ?? null;
+        // Zones overlap, and the one drawn on top can be the milder one. The
+        // one hit counts too: a click on an outline can be just outside it.
+        const id = strictestOf([...new Set([hitId, ...zonesAt(_selectedAt)])]);
+        _selectedId = id;
         publishSelectedCard();
         openContextCard?.({ layerId: layer.id, id });
         return;
@@ -153,7 +212,7 @@ export function createDroneZonesLayer({
     _clickSubscription = null;
     _offCamera?.();
     _offCamera = null;
-    _selectedId = _selectedAt = null;
+    _selectedId = _selectedAt = _nothingSince = null;
     overlayHost?.clearSource(DRONE_ZONES_OVERLAY_SOURCE_ID);
     overlayHost?.setVisible(DRONE_ZONES_OVERLAY_SOURCE_ID, false);
   }
@@ -206,9 +265,10 @@ export function createDroneZonesLayer({
           positions: rings[0].map(([lon, lat]) => fromDegrees(lon, lat)),
           widthPx: 2,
           mode: 'draped',
-          style: active
-            ? { kind: 'solid', color: withAlpha(color, 0.9) }
-            : { kind: 'dash', color: withAlpha(color, 0.9), length: 16 },
+          style: {
+            kind: 'solid',
+            color: withAlpha(color, active ? 0.9 : 0.35),
+          },
         });
       }
       _zones.set(row.stableId, {
@@ -216,6 +276,10 @@ export function createDroneZonesLayer({
         country: held.country,
         contextPaths,
         anchor: anchorOf(row.polygons),
+        areaM2: row.polygons.reduce(
+          (area, rings) => area + polygonAreaM2(rings),
+          0,
+        ),
       });
       held.zoneIds.push(row.stableId);
     }
@@ -223,20 +287,26 @@ export function createDroneZonesLayer({
     held.lines.set(lines);
   }
 
-  /**
-   * Draw what is held as it stands now, and wake at the next start or end,
-   * when a country's zones are a day old, or to ask again for a country in
-   * view that could not be read. So no wait is longer than a browser timer can
-   * hold (about 24 days). Only while the layer is on.
-   */
+  /** Draw what is held as it stands now. Only while the layer is on. */
   function draw() {
+    const nowMs = now();
+    for (const held of _held.values()) drawCountry(held, nowMs);
+    if (_selectedId) publishSelectedCard();
+    wakeLater();
+  }
+
+  /**
+   * Wake at the next start or end, when a country's zones are a day old, or to
+   * ask again for a country in view that could not be read. So no wait is
+   * longer than a browser timer can hold (about 24 days).
+   */
+  function wakeLater() {
     clearTimeout(_timer);
     _timer = null;
     const nowMs = now();
     let next = Infinity;
     const inView = heldInView();
     for (const held of _held.values()) {
-      drawCountry(held, nowMs);
       if (!held.snapshot) {
         if (held.failedAt !== null && !held.request && inView.includes(held))
           next = Math.min(next, held.failedAt + RETRY_MS);
@@ -248,7 +318,6 @@ export function createDroneZonesLayer({
         zonesNextChange(held.snapshot.rows, nowMs) ?? Infinity,
       );
     }
-    if (_selectedId) publishSelectedCard();
     if (Number.isFinite(next))
       _timer = setTimeout(
         () => {
@@ -291,12 +360,17 @@ export function createDroneZonesLayer({
   /** Read the countries in view that are not held, once the camera stops. */
   function readNewlyReached() {
     if (!_enabled) return;
+    let skipped = false;
     for (const { id } of countriesReached() ?? []) {
       const held = _held.get(id);
       const waiting =
         held.failedAt !== null && now() - held.failedAt < RETRY_MS;
-      if (!held.snapshot && !held.request && !waiting) void readCountry(held);
+      if (held.snapshot || held.request) continue;
+      if (waiting) skipped = true;
+      else void readCountry(held);
     }
+    // The last wake-up may have been set while the country was out of view.
+    if (skipped) wakeLater();
     _panel?.invalidate();
   }
 
@@ -408,7 +482,11 @@ export function createDroneZonesLayer({
         records.push(
           Object.defineProperties(
             {
-              ...droneZoneRecord(row, nowMs),
+              ...droneZoneRecord(
+                row,
+                nowMs,
+                row.stableId === _selectedId ? _othersThere : 0,
+              ),
               lat: anchor.lat,
               lon: anchor.lon,
             },
@@ -458,8 +536,7 @@ export function createDroneZonesLayer({
             count: counts[zoneClass],
           })),
         info: [
-          reached === null && t('Zoom in to load drone zones'),
-          reached?.length === 0 && t('No drone zone data for this area'),
+          !reached?.length && t(nothingToRead(reached).statusMessage),
           loading.length > 0 &&
             t('Loading: {countries}', { countries: names(loading) }),
           failed.length > 0 &&
@@ -469,8 +546,8 @@ export function createDroneZonesLayer({
           inactive > 0 &&
             tn(
               inactive,
-              '{count} zone not active now (dashed)',
-              '{count} zones not active now (dashed)',
+              '{count} zone not active now (faint)',
+              '{count} zones not active now (faint)',
             ),
           notShown > 0 &&
             tn(
@@ -491,14 +568,18 @@ export function createDroneZonesLayer({
     },
 
     getStats() {
-      const inView = heldInView();
+      const reached = countriesReached();
+      const inView = (reached ?? []).map(({ id }) => _held.get(id));
+      if (inView.length) _nothingSince = null;
+      else if (_enabled) _nothingSince ??= now();
       const read = inView.filter(({ snapshot }) => snapshot);
       return {
         count: _zones.size,
         // As old as the oldest zones in view.
         lastUpdate: read.length
           ? Math.min(...read.map(({ readAt }) => readAt))
-          : null,
+          : // With nothing to read here, its answer is as old as this view.
+            _nothingSince,
         // The row names each country that failed; the layer has failed only
         // when all it needed did.
         error:
@@ -506,6 +587,7 @@ export function createDroneZonesLayer({
             ? msg('Drone zone source unavailable')
             : null,
         stale: read.some(({ snapshot }) => snapshot.stale),
+        ...(_enabled && !inView.length && nothingToRead(reached)),
       };
     },
   };

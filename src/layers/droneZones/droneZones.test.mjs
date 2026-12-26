@@ -5,6 +5,9 @@ import { clickCard } from '../../data/pickRegistry.js';
 import { setLocale } from '../../i18n/index.js';
 import { LOCALES } from '../../i18n/locale.js';
 import { fakeInputUnderLabel } from '../../input/testDoubles.mjs';
+import * as Cesium from 'cesium';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { createCesiumDraw } from '../../render/cesium/draw.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { ZONE_CLASSES, buildDroneZoneCard, droneZoneRecord } from './cards.js';
 import { MAX_LOAD_HEIGHT_M, createDroneZonesLayer } from './index.js';
@@ -50,6 +53,7 @@ function harness(countries, { view = ALPS } = {}) {
   const opened = [];
   let moveEnd = null;
   let hit = null;
+  let ground = null;
   const viewer = { scene: { pick: () => hit } };
   const camera = {
     pose: () => ({ height: state.height }),
@@ -86,7 +90,12 @@ function harness(countries, { view = ALPS } = {}) {
       clearSource: () => (overlay.entries = []),
       hitTest: () => null,
     },
-    inputFor: () => input.input,
+    inputFor: () => ({
+      onClick: (listener) =>
+        input.input.onClick((event) =>
+          listener(Object.create(event, { ground: { value: () => ground } })),
+        ),
+    }),
     picking: {
       resolvePickId: (picked) => picked?.id?.id ?? null,
       isOwnedByOtherLayer: () => false,
@@ -113,7 +122,8 @@ function harness(countries, { view = ALPS } = {}) {
       moveEnd?.();
       await new Promise(setImmediate);
     },
-    click(country, id) {
+    click(country, id, at = null) {
+      ground = at && fromDegrees(...at);
       hit = id && { id: { set: set(country, 'fills').spec.id, id } };
       input.click({ x: 10, y: 10 });
     },
@@ -182,6 +192,42 @@ test('one country failing is named and leaves the others drawn', async (t) => {
   assert.doesNotMatch(h.info(), /Could not read/);
 });
 
+test('a failed country is asked again after the camera left and came back', async (t) => {
+  quiet(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answers = { ch: new Error('HTTP 502'), no: [zone('no-1')] };
+  const h = harness(answers);
+  await h.layer.update();
+  await h.moveTo({ view: OSLO });
+  await h.moveTo({ view: ALPS, now: NOW + 30_000 });
+  assert.deepEqual(h.state.asked, ['ch', 'no']);
+  answers.ch = [zone('ch-1')];
+  h.state.now = NOW + 60_000;
+  t.mock.timers.tick(30_000);
+  await new Promise(setImmediate);
+  assert.deepEqual(h.state.asked, ['ch', 'no', 'ch']);
+});
+
+test('with nothing to read here the layer gives guidance, not endless loading', async () => {
+  const h = harness({ ch: [zone('ch-1')] }, { view: PARIS });
+  await h.layer.update();
+  const read = () => {
+    const { status, statusMessage, lastUpdate, error } = h.layer.getStats();
+    return [status, statusMessage, lastUpdate, error];
+  };
+  const none = ['empty', 'No drone zone data for this area', NOW, null];
+  assert.deepEqual(read(), none);
+  h.state.now += 1000;
+  assert.deepEqual(read(), none, 'and does not change on its own');
+  await h.moveTo({ height: MAX_LOAD_HEIGHT_M + 1 });
+  assert.deepEqual(read().slice(0, 2), [
+    'zoom-in',
+    'Zoom in to load drone zones',
+  ]);
+  await h.moveTo({ height: 100_000, view: ALPS });
+  assert.deepEqual(read(), [undefined, undefined, h.state.now, null]);
+});
+
 test('a failed country is asked again without a camera move', async (t) => {
   quiet(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -228,7 +274,7 @@ test('each class has its colour and count, and an unknown one is said', async ()
   );
 });
 
-test('a zone out of its times is dashed, and changes at its own start', async (t) => {
+test('a zone out of its times is faint, and changes at its own start', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = harness({
     ch: [
@@ -236,19 +282,23 @@ test('a zone out of its times is dashed, and changes at its own start', async (t
       zone('ch-2'),
     ],
   });
-  const kinds = () =>
-    [...h.set('ch', 'lines').items.values()].map(({ style }) => style.kind);
+  const looks = () =>
+    [...h.set('ch', 'lines').items.values()].map(({ style }) => {
+      // A dashed ground line cannot be drawn together with the others.
+      assert.equal(style.kind, 'solid');
+      return style.color.at(-1) > 0.5 ? 'plain' : 'faint';
+    });
   await h.layer.update();
-  assert.deepEqual(kinds(), ['dash', 'solid']);
-  assert.match(h.info(), /1 zone not active now/);
+  assert.deepEqual(looks(), ['faint', 'plain']);
+  assert.match(h.info(), /1 zone not active now \(faint\)/);
   const pass = () => {
     h.state.now += HOUR;
     t.mock.timers.tick(HOUR);
   };
   pass();
-  assert.deepEqual(kinds(), ['solid', 'solid']);
+  assert.deepEqual(looks(), ['plain', 'plain']);
   pass();
-  assert.deepEqual(kinds(), ['dash', 'solid'], 'over, but still published');
+  assert.deepEqual(looks(), ['faint', 'plain'], 'over, but still published');
 });
 
 test('zones held for more than a day are dropped, and a stale answer is said', async () => {
@@ -274,6 +324,144 @@ test('a click selects the zone where it was clicked; empty ground lets go', asyn
   assert.equal(h.layer.selectById('ch-2'), true);
   assert.equal(h.layer.isSelected('ch-2'), true);
   assert.equal(h.layer.selectById('gone'), false);
+});
+
+test('where zones overlap a click takes the strictest one in force, and counts the rest', async () => {
+  const far = [[NOW + DAY, NOW + 2 * DAY]];
+  const outer = [square(8, 47)];
+  const h = harness({
+    ch: [
+      zone('ch-later', { periods: far, polygons: [square(8, 47, 0.01)] }),
+      zone('ch-conditions', { zoneClass: 'conditions', polygons: outer }),
+      zone('ch-permission', { zoneClass: 'permission', polygons: outer }),
+      zone('ch-ban', { polygons: outer }),
+      zone('ch-small-ban', { polygons: [square(8, 47, 0.05)] }),
+      // The clicks below are in the hole of this one.
+      zone('ch-ring', {
+        polygons: [[square(7.9, 46.9, 0.01)[0], square(7.9, 46.9, 0.01)[0]]],
+      }),
+      zone('ch-unknown', {
+        zoneClass: undefined,
+        polygons: [square(8.06, 47.06, 0.01)],
+      }),
+    ],
+  });
+  await h.layer.update();
+  const chosen = (hitId, at) => {
+    h.click('ch', `drone-zones:${hitId}:0`, at);
+    const { id } = h.opened.at(-1);
+    assert.equal(h.layer.isSelected(id), true);
+    return id;
+  };
+  assert.equal(chosen('ch-later', [8.005, 47.005]), 'ch-small-ban');
+  assert.ok(h.overlay.entries[0].details.includes('4 other zones here'));
+  const record = (id) =>
+    h.layer.getAnalystRecords().find((entry) => entry.id === id);
+  assert.deepEqual(record('ch-small-ban').details, [
+    { label: 'Other zones here', value: '4' },
+  ]);
+  assert.deepEqual(record('ch-ban').details, []);
+  assert.equal(chosen('ch-conditions', [8.065, 47.065]), 'ch-ban');
+  // On an outline, just outside every zone, and with no ground to test.
+  assert.equal(chosen('ch-permission', [8.2, 47.2]), 'ch-permission');
+  assert.equal(chosen('ch-later', null), 'ch-later');
+  assert.equal(
+    h.overlay.entries[0].details.some((line) => /other zone/.test(line)),
+    false,
+  );
+});
+
+test('a click in the hole of a ban does not take the ban', async () => {
+  const h = harness({
+    ch: [
+      zone('ch-ring', {
+        polygons: [[square(8, 47, 0.1)[0], square(8.04, 47.04, 0.02)[0]]],
+      }),
+      zone('ch-soft', { zoneClass: 'conditions' }),
+      zone('ch-unclear', { zoneClass: undefined }),
+      zone('ch-permission', { zoneClass: 'permission' }),
+    ],
+  });
+  await h.layer.update();
+  h.click('ch', 'drone-zones:ch-soft:0', [8.05, 47.05]);
+  assert.equal(h.opened.at(-1).id, 'ch-unclear');
+  h.click('ch', 'drone-zones:ch-soft:0', [8.01, 47.01]);
+  assert.equal(h.opened.at(-1).id, 'ch-ring');
+});
+
+test('a ban with a limit says the limit on the label and the card', () => {
+  const weight = zone('ch-1', { overGrams: 250 });
+  assert.deepEqual(buildDroneZoneCard(weight, NOW).details.slice(0, 2), [
+    'No drones',
+    'Drones over 250 g',
+  ]);
+  const high = zone('ch-2', {
+    zoneClass: 'permission',
+    overGrams: 250,
+    aboveMetres: 120,
+  });
+  assert.deepEqual(buildDroneZoneCard(high, NOW).details.slice(0, 2), [
+    'Permission needed',
+    'Drones over 250 g, above 120 m',
+  ]);
+  assert.deepEqual(droneZoneRecord(high, NOW).details, [
+    { label: 'Applies to', value: 'Drones over 250 g, above 120 m' },
+  ]);
+});
+
+test('zones out of their times cost the renderer no primitive each', async (t) => {
+  // Node has no WebGL context to report line-width limits.
+  Cesium.ContextLimits._minimumAliasedLineWidth = 1;
+  Cesium.ContextLimits._maximumAliasedLineWidth = 10;
+  const names = [
+    'HTMLCanvasElement',
+    'HTMLImageElement',
+    'ImageBitmap',
+    'OffscreenCanvas',
+  ];
+  const real = names.map((name) => globalThis[name]);
+  for (const name of names) globalThis[name] ??= class {};
+  const heights = Cesium.ApproximateTerrainHeights;
+  const was = heights._terrainHeights;
+  heights._terrainHeights ??= {};
+  t.after(() => {
+    heights._terrainHeights = was;
+    names.forEach((name, i) => (globalThis[name] = real[i]));
+  });
+  const linePrimitives = async (periods) => {
+    const h = harness({
+      ch: Array.from({ length: 50 }, (_, i) => zone(`ch-${i}`, { periods })),
+    });
+    await h.layer.update();
+    const hosts = [];
+    const scene = {
+      postRender: new Cesium.Event(),
+      preRender: new Cesium.Event(),
+      camera: { positionWC: new Cesium.Cartesian3(2e7, 0, 0) },
+      frameState: { mode: Cesium.SceneMode.SCENE3D },
+      updateHeight: () => () => {},
+      getHeight: () => undefined,
+      primitives: {
+        add: (host) => (hosts.push(host), host),
+        remove: (host) => hosts.splice(hosts.indexOf(host), 1).length > 0,
+        length: 0,
+      },
+      requestRender() {},
+      isDestroyed: () => false,
+    };
+    const { spec, items } = h.set('ch', 'lines');
+    createCesiumDraw({ scene })
+      .port.lines(spec)
+      .set([...items.values()]);
+    return hosts
+      .flatMap((host) =>
+        Array.from({ length: host.length ?? 0 }, (_, i) => host.get(i)),
+      )
+      .filter((item) => item instanceof Cesium.GroundPolylinePrimitive).length;
+  };
+  const active = await linePrimitives();
+  assert.ok(active > 0);
+  assert.equal(await linePrimitives([[NOW + DAY, null]]), active);
 });
 
 test("the Context card gives the country's own text, heights, times, authority and official map", async () => {
@@ -349,12 +537,15 @@ test('every line of the map label is text and none is cut off, in any language',
         hours: '08:00–18:00 (+01:00)',
       }),
       zone('ch-3', { zoneClass, periods: [[NOW - DAY, NOW - HOUR]] }),
+      zone('ch-4', { zoneClass, overGrams: 250 }),
+      zone('ch-5', { zoneClass, overGrams: 250, aboveMetres: 120 }),
+      zone('ch-6', { zoneClass, aboveMetres: 120 }),
     ],
   );
   for (const id of LOCALES) {
     setLocale(id);
     for (const row of rows)
-      for (const line of buildDroneZoneCard(row, NOW).details) {
+      for (const line of buildDroneZoneCard(row, NOW, 12).details) {
         // The label prints anything but text as [object Object].
         assert.equal(typeof line, 'string');
         assert.ok(line && width(line) <= 220, `${id}: ${line}`);

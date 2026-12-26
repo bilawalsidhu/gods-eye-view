@@ -5426,10 +5426,18 @@
   "Authority": "当局",
   "Reason": "理由",
   "Drone Zones": "ドローン区域",
-  "{count} zones not active now (dashed)": {
-    "other": "現在無効な区域{count}件（破線）"
+  "{count} zones not active now (faint)": {
+    "other": "現在無効な区域{count}件（淡色）"
   },
   "{count} published zones could not be drawn": {
     "other": "公開された区域のうち{count}件を描画できませんでした"
+  },
+  "Above {metres} m": "{metres} m超",
+  "Drones over {grams} g": "{grams} g超のドローン",
+  "Drones over {grams} g, above {metres} m": "{grams} g超のドローン、{metres} m超",
+  "Applies to": "対象",
+  "Other zones here": "ここにある他の区域",
+  "{count} other zones here": {
+    "other": "ここに他の区域{count}件"
   }
 }

@@ -22,21 +22,28 @@ function hoursOf({ startTime, endTime }) {
   return `${clock(from)}–${clock(to)}${zone ? ` (${zone})` : ''}`;
 }
 
+/**
+ * Who a ban leaves out, from its text: "… weighing more than 250 g is
+ * prohibited from an altitude of 120 m above ground."
+ */
+const BAN =
+  /^The operation of unmanned aircraft(?: weighing more than (\d+) g)? is prohibited\b(?: from an altitude of (\d+) m)?/;
+
 function zone(feature) {
   const facts = feature?.properties ?? {};
   const rule = textOrNull(facts.restrictionConditions);
   const id = textOrNull(facts.identifier);
+  const [ban, grams, metres] = BAN.exec(rule ?? '') ?? [];
   return zoneRow(
     {
       stableId: id && `ch-${id}`,
       name: textOrNull(facts.name),
       // Every zone's published type is "authorisation required"; for most the
-      // text goes further and bans every drone.
-      zoneClass: /^The operation of unmanned aircraft is prohibited\b/.test(
-        rule ?? '',
-      )
-        ? 'prohibited'
-        : (ED_CLASSES[facts.restriction] ?? null),
+      // text goes further and bans drones, at every height or from some.
+      zoneClass:
+        ban && !metres ? 'prohibited' : (ED_CLASSES[facts.restriction] ?? null),
+      ...(grams && { overGrams: Number(grams) }),
+      ...(metres && { aboveMetres: Number(metres) }),
       rule: [rule, textOrNull(facts.message)].filter(Boolean).join(' ') || null,
       reason: facts.reason,
       authority: textOrNull(facts.authorityName),

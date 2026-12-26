@@ -5802,14 +5802,24 @@
   "Authority": "רשות",
   "Reason": "סיבה",
   "Drone Zones": "אזורי רחפנים",
-  "{count} zones not active now (dashed)": {
-    "one": "אזור אחד ({count}) לא פעיל כעת (מקווקו)",
-    "two": "{count} אזורים לא פעילים כעת (מקווקו)",
-    "other": "{count} אזורים לא פעילים כעת (מקווקו)"
+  "{count} zones not active now (faint)": {
+    "one": "אזור אחד ({count}) לא פעיל כעת (דהוי)",
+    "two": "{count} אזורים לא פעילים כעת (דהוי)",
+    "other": "{count} אזורים לא פעילים כעת (דהוי)"
   },
   "{count} published zones could not be drawn": {
     "one": "לא ניתן היה לצייר אזור אחד ({count}) שפורסם",
     "two": "לא ניתן היה לצייר {count} אזורים שפורסמו",
     "other": "לא ניתן היה לצייר {count} אזורים שפורסמו"
+  },
+  "Above {metres} m": "מעל {metres} מ'",
+  "Drones over {grams} g": "רחפנים מעל {grams} ג'",
+  "Drones over {grams} g, above {metres} m": "רחפנים מעל {grams} ג', מעל {metres} מ'",
+  "Applies to": "חל על",
+  "Other zones here": "אזורים נוספים כאן",
+  "{count} other zones here": {
+    "one": "עוד אזור אחד ({count}) כאן",
+    "two": "עוד {count} אזורים כאן",
+    "other": "עוד {count} אזורים כאן"
   }
 }

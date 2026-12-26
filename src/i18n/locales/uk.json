@@ -5990,16 +5990,27 @@
   "Authority": "Орган влади",
   "Reason": "Причина",
   "Drone Zones": "Зони для дронів",
-  "{count} zones not active now (dashed)": {
-    "one": "{count} зона зараз не діє (пунктир)",
-    "few": "{count} зони зараз не діють (пунктир)",
-    "many": "{count} зон зараз не діють (пунктир)",
-    "other": "{count} зони зараз не діють (пунктир)"
+  "{count} zones not active now (faint)": {
+    "one": "{count} зона зараз не діє (блідим)",
+    "few": "{count} зони зараз не діють (блідим)",
+    "many": "{count} зон зараз не діють (блідим)",
+    "other": "{count} зони зараз не діють (блідим)"
   },
   "{count} published zones could not be drawn": {
     "one": "{count} опубліковану зону не вдалося намалювати",
     "few": "{count} опубліковані зони не вдалося намалювати",
     "many": "{count} опублікованих зон не вдалося намалювати",
     "other": "{count} опублікованої зони не вдалося намалювати"
+  },
+  "Above {metres} m": "Вище {metres} м",
+  "Drones over {grams} g": "Дрони важчі за {grams} г",
+  "Drones over {grams} g, above {metres} m": "Дрони понад {grams} г, вище {metres} м",
+  "Applies to": "Стосується",
+  "Other zones here": "Інші зони тут",
+  "{count} other zones here": {
+    "one": "Тут ще {count} зона",
+    "few": "Тут ще {count} зони",
+    "many": "Тут ще {count} зон",
+    "other": "Тут ще {count} зони"
   }
 }

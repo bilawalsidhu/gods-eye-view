@@ -5614,12 +5614,21 @@
   "Authority": "Myndighet",
   "Reason": "Orsak",
   "Drone Zones": "Drönarzoner",
-  "{count} zones not active now (dashed)": {
-    "one": "{count} zon inte aktiv nu (streckad)",
-    "other": "{count} zoner inte aktiva nu (streckade)"
+  "{count} zones not active now (faint)": {
+    "one": "{count} zon inte aktiv nu (blek)",
+    "other": "{count} zoner inte aktiva nu (bleka)"
   },
   "{count} published zones could not be drawn": {
     "one": "{count} publicerad zon kunde inte ritas",
     "other": "{count} publicerade zoner kunde inte ritas"
+  },
+  "Above {metres} m": "Över {metres} m",
+  "Drones over {grams} g": "Drönare över {grams} g",
+  "Drones over {grams} g, above {metres} m": "Drönare över {grams} g, över {metres} m",
+  "Applies to": "Gäller",
+  "Other zones here": "Andra zoner här",
+  "{count} other zones here": {
+    "one": "{count} annan zon här",
+    "other": "{count} andra zoner här"
   }
 }

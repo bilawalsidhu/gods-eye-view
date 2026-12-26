@@ -5614,12 +5614,21 @@
   "Authority": "Behörde",
   "Reason": "Grund",
   "Drone Zones": "Drohnenzonen",
-  "{count} zones not active now (dashed)": {
-    "one": "{count} Zone derzeit nicht aktiv (gestrichelt)",
-    "other": "{count} Zonen derzeit nicht aktiv (gestrichelt)"
+  "{count} zones not active now (faint)": {
+    "one": "{count} Zone derzeit nicht aktiv (blass)",
+    "other": "{count} Zonen derzeit nicht aktiv (blass)"
   },
   "{count} published zones could not be drawn": {
     "one": "{count} veröffentlichte Zone konnte nicht gezeichnet werden",
     "other": "{count} veröffentlichte Zonen konnten nicht gezeichnet werden"
+  },
+  "Above {metres} m": "Über {metres} m",
+  "Drones over {grams} g": "Drohnen über {grams} g",
+  "Drones over {grams} g, above {metres} m": "Drohnen über {grams} g, ab {metres} m",
+  "Applies to": "Gilt für",
+  "Other zones here": "Weitere Zonen hier",
+  "{count} other zones here": {
+    "one": "{count} weitere Zone hier",
+    "other": "{count} weitere Zonen hier"
   }
 }

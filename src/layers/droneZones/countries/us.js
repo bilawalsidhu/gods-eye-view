@@ -1,5 +1,6 @@
 import { msg } from '../../../i18n/marker.js';
 import {
+  OUTLINE_TOLERANCE_M,
   featuresOf,
   textOrNull,
   zoneHeight,
@@ -29,8 +30,9 @@ const queryUrl = (service, fields, offset) =>
     resultRecordCount: String(PAGE_SIZE),
     outSR: '4326',
     geometryPrecision: '5',
-    // At most 20 m (OUTLINE_TOLERANCE_M), simplified by the service.
-    maxAllowableOffset: '0.00018',
+    // About 2 m, simplified by the service; `zoneRow` does the rest, where it
+    // can keep a small site's shape.
+    maxAllowableOffset: '0.00002',
     f: 'geojson',
   }).toString();
 
@@ -73,7 +75,7 @@ function zone(feature, partTime) {
       ...(partTime && zonePeriods([[facts.ACTIVETIME, facts.ENDTIME]])),
     },
     feature?.geometry,
-    waters ? WATERS_TOLERANCE_M : 0,
+    waters ? WATERS_TOLERANCE_M : OUTLINE_TOLERANCE_M,
   );
 }
 

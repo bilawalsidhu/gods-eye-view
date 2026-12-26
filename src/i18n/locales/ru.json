@@ -5990,16 +5990,27 @@
   "Authority": "Ведомство",
   "Reason": "Причина",
   "Drone Zones": "Зоны для дронов",
-  "{count} zones not active now (dashed)": {
-    "one": "{count} зона сейчас не действует (пунктир)",
-    "few": "{count} зоны сейчас не действуют (пунктир)",
-    "many": "{count} зон сейчас не действуют (пунктир)",
-    "other": "{count} зоны сейчас не действуют (пунктир)"
+  "{count} zones not active now (faint)": {
+    "one": "{count} зона сейчас не действует (бледным)",
+    "few": "{count} зоны сейчас не действуют (бледным)",
+    "many": "{count} зон сейчас не действуют (бледным)",
+    "other": "{count} зоны сейчас не действуют (бледным)"
   },
   "{count} published zones could not be drawn": {
     "one": "{count} опубликованную зону не удалось нарисовать",
     "few": "{count} опубликованные зоны не удалось нарисовать",
     "many": "{count} опубликованных зон не удалось нарисовать",
     "other": "{count} опубликованной зоны не удалось нарисовать"
+  },
+  "Above {metres} m": "Выше {metres} м",
+  "Drones over {grams} g": "Дроны тяжелее {grams} г",
+  "Drones over {grams} g, above {metres} m": "Дроны тяжелее {grams} г, выше {metres} м",
+  "Applies to": "Касается",
+  "Other zones here": "Другие зоны здесь",
+  "{count} other zones here": {
+    "one": "Здесь ещё {count} зона",
+    "few": "Здесь ещё {count} зоны",
+    "many": "Здесь ещё {count} зон",
+    "other": "Здесь ещё {count} зоны"
   }
 }

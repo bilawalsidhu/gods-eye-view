@@ -6366,13 +6366,13 @@
   "Authority": "الجهة المختصة",
   "Reason": "السبب",
   "Drone Zones": "مناطق الطائرات المسيّرة",
-  "{count} zones not active now (dashed)": {
-    "zero": "{count} منطقة غير سارية الآن (متقطعة)",
-    "one": "منطقة واحدة ({count}) غير سارية الآن (متقطعة)",
-    "two": "منطقتان ({count}) غير ساريتين الآن (متقطعتان)",
-    "few": "{count} مناطق غير سارية الآن (متقطعة)",
-    "many": "{count} منطقة غير سارية الآن (متقطعة)",
-    "other": "{count} منطقة غير سارية الآن (متقطعة)"
+  "{count} zones not active now (faint)": {
+    "zero": "{count} منطقة غير سارية الآن (باهتة)",
+    "one": "منطقة واحدة ({count}) غير سارية الآن (باهتة)",
+    "two": "منطقتان ({count}) غير ساريتين الآن (باهتتان)",
+    "few": "{count} مناطق غير سارية الآن (باهتة)",
+    "many": "{count} منطقة غير سارية الآن (باهتة)",
+    "other": "{count} منطقة غير سارية الآن (باهتة)"
   },
   "{count} published zones could not be drawn": {
     "zero": "تعذّر رسم {count} منطقة منشورة",
@@ -6381,5 +6381,18 @@
     "few": "تعذّر رسم {count} مناطق منشورة",
     "many": "تعذّر رسم {count} منطقة منشورة",
     "other": "تعذّر رسم {count} منطقة منشورة"
+  },
+  "Above {metres} m": "فوق {metres} م",
+  "Drones over {grams} g": "المسيّرات فوق {grams} غ",
+  "Drones over {grams} g, above {metres} m": "المسيّرات فوق {grams} غ، فوق {metres} م",
+  "Applies to": "ينطبق على",
+  "Other zones here": "مناطق أخرى هنا",
+  "{count} other zones here": {
+    "zero": "{count} منطقة أخرى هنا",
+    "one": "منطقة أخرى واحدة ({count}) هنا",
+    "two": "منطقتان أخريان ({count}) هنا",
+    "few": "{count} مناطق أخرى هنا",
+    "many": "{count} منطقة أخرى هنا",
+    "other": "{count} منطقة أخرى هنا"
   }
 }

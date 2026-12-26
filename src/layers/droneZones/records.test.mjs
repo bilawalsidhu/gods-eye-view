@@ -6,6 +6,7 @@ import { norway } from './countries/norway.js';
 import { switzerland } from './countries/switzerland.js';
 import { us } from './countries/us.js';
 import {
+  polygonAreaM2,
   simplifyRing,
   zoneHeight,
   zonePeriods,
@@ -108,9 +109,20 @@ test('Switzerland: a ban is "no drones", a limit by weight or height is not a fu
   });
   const basel = zones.get('ch-CTR0016');
   assert.equal(basel.zoneClass, 'permission');
-  assert.match(basel.rule, /250 g/);
+  assert.deepEqual([basel.overGrams, basel.aboveMetres], [250, 120]);
   assert.equal(zoneStatus(zones.get('ch-LSEA001'), NOW), 'active');
   assert.equal(zoneStatus(zones.get('ch-GT9990'), NOW), 'upcoming');
+});
+
+test('Switzerland: a ban for drones over a weight is "no drones", with the weight', async () => {
+  const [feature] = fixture('switzerland').features;
+  feature.properties.restrictionConditions =
+    'The operation of unmanned aircraft weighing more than 250 g is prohibited.';
+  const [zone] = await switzerland.read(async () => ({ features: [feature] }));
+  assert.deepEqual(
+    [zone.zoneClass, zone.overGrams, zone.aboveMetres],
+    ['prohibited', 250, undefined],
+  );
 });
 
 test('Norway: bans, permissions, a camera ban and warnings are told apart', async () => {
@@ -149,6 +161,8 @@ test('a type nobody listed has no class, and is never called harmless', async ()
     const feature = features.at(-1);
     assert.ok(field in feature.properties, `${name} has ${field}`);
     feature.properties[field] = 'NO_RESTRICTION';
+    // A text that bans drones would decide on its own.
+    feature.properties.restrictionConditions = null;
     const [zone] = await country.read(async () => ({ features: [feature] }));
     assert.equal(zone.zoneClass, undefined);
   }
@@ -171,6 +185,24 @@ test('a zone that cannot be drawn is counted; none at all is a failure', () => {
   const bad = zoneRow({ stableId: 'ch-2' }, { type: 'Point', coordinates: [] });
   assert.equal(bad, null);
   assert.deepEqual(zoneSnapshot([good, bad]), { rows: [good], notShown: 1 });
+  // An outline that goes out and back has no area, so nothing is drawn.
+  const flat = [
+    [
+      [7, 46],
+      [7.1, 46.1],
+      [7.2, 46.2],
+      [7, 46],
+    ],
+  ];
+  assert.equal(
+    zoneRow({ stableId: 'ch-3' }, { type: 'Polygon', coordinates: flat }),
+    null,
+  );
+  const both = {
+    type: 'MultiPolygon',
+    coordinates: [flat, geometry.coordinates],
+  };
+  assert.equal(zoneRow({ stableId: 'ch-4' }, both).polygons.length, 1);
   assert.equal(zoneSnapshot([bad]), null);
 });
 
@@ -223,12 +255,16 @@ test('an outline loses its small bends, stays closed and within the tolerance', 
     );
     assert.ok(off <= 21, `${off} m off`);
   }
-  // A zone smaller than the tolerance still has an area.
-  const small = ring.map(([lon, lat]) => [
-    10 + (lon - 10) / 1000,
-    60 + (lat - 60) / 1000,
-  ]);
-  assert.ok(simplifyRing(small, 20).length >= 4);
+  // A site hardly larger than the tolerance keeps its size.
+  for (const metresWide of [4, 30, 60, 200]) {
+    const small = ring.map(([lon, lat]) => [
+      10 + ((lon - 10) * metresWide) / 4000,
+      60 + ((lat - 60) * metresWide) / 4000,
+    ]);
+    const change =
+      polygonAreaM2([simplifyRing(small, 20)]) / polygonAreaM2([small]) - 1;
+    assert.ok(Math.abs(change) <= 0.05, `${metresWide} m: ${change}`);
+  }
 });
 
 test('only the countries in view are named, across the date line too', () => {

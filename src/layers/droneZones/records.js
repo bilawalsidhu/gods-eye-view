@@ -13,6 +13,10 @@ export const OUTLINE_TOLERANCE_M = 20;
 /** Coordinates are kept to about a metre. */
 const COORDINATE_DIGITS = 1e5;
 const METRES_PER_DEGREE = 111_320;
+/** The largest part of its area an outline may gain or lose. */
+const AREA_CHANGE_MAX = 0.05;
+/** Below this an outline has no area to draw: it is a line or a point. */
+const MIN_AREA_M2 = 1;
 
 /** ED-269 and ED-318 reason codes, and the FAA's one reason, in words. */
 export const ZONE_REASONS = Object.freeze({
@@ -83,9 +87,40 @@ export function zonePeriods(windows) {
   return { periods, ...(unclear && { timesUnclear: true }) };
 }
 
-/** Drop the points of a closed ring that move it by less than `toleranceM`. */
+/** The area of a closed ring of a zone's size, in square metres. */
+export function ringAreaM2(ring) {
+  const [lon0, lat0] = ring[0];
+  const scale = METRES_PER_DEGREE * Math.cos((lat0 * Math.PI) / 180);
+  let sum = 0;
+  for (let i = 1; i < ring.length; i += 1) {
+    const [x1, y1] = ring[i - 1];
+    const [x2, y2] = ring[i];
+    sum += (x1 - lon0) * (y2 - lat0) - (x2 - lon0) * (y1 - lat0);
+  }
+  return Math.abs(sum / 2) * scale * METRES_PER_DEGREE;
+}
+
+/** The area of a polygon without its holes, in square metres. */
+export const polygonAreaM2 = ([outer, ...holes]) =>
+  holes.reduce((area, hole) => area - ringAreaM2(hole), ringAreaM2(outer));
+
+/**
+ * Drop the points of a closed ring that move it by less than `toleranceM`. A
+ * ring that would gain or lose more than 5% of its area (a small site) gets
+ * half the tolerance until it does not, or stays as published.
+ */
 export function simplifyRing(ring, toleranceM) {
-  if (!(toleranceM > 0) || ring.length <= 4) return ring;
+  const area = ringAreaM2(ring);
+  for (let tolerance = toleranceM; tolerance >= 1; tolerance /= 2) {
+    const simple = dropPoints(ring, tolerance);
+    if (Math.abs(ringAreaM2(simple) - area) <= area * AREA_CHANGE_MAX)
+      return simple;
+  }
+  return ring;
+}
+
+function dropPoints(ring, toleranceM) {
+  if (ring.length <= 4) return ring;
   const [lon0, lat0] = ring[0];
   const scale = METRES_PER_DEGREE * Math.cos((lat0 * Math.PI) / 180);
   const xs = ring.map(([lon]) => (lon - lon0) * scale);
@@ -124,7 +159,7 @@ export function simplifyRing(ring, toleranceM) {
       spans.push([a, worst], [worst, b]);
     }
   }
-  // Too small to simplify: a zone is never dropped or flattened.
+  // Fewer than three corners is no outline.
   return keep.size < 4 ? ring : ring.filter((_, index) => keep.has(index));
 }
 
@@ -135,14 +170,14 @@ const rounded = ([lon, lat]) => [
 
 /**
  * One zone as the browser gets it: the facts that are known and a simplified
- * outline. Null when it has no id or no outline to draw.
+ * outline. Null when it has no id, or no outline with an area to draw.
  * @param {{stableId: string|null, name: string|null, zoneClass: string|null,
  *   rule?: string|null, reason?: string, authority?: string|null,
  *   lowerAltitude?: string|null, upperAltitude?: string|null,
- *   hours?: string|null, periods?: Array<[number|null, number|null]>,
+ *   overGrams?: number, aboveMetres?: number, hours?: string|null, periods?: Array<[number|null, number|null]>,
  *   timesUnclear?: boolean}} facts
  * @param {unknown} geometry GeoJSON Polygon or MultiPolygon.
- * @param {number} [toleranceM] 0 when the source simplified it already.
+ * @param {number} [toleranceM]
  */
 export function zoneRow(facts, geometry, toleranceM = OUTLINE_TOLERANCE_M) {
   const polygons = normalizePolygons(geometry);
@@ -151,10 +186,14 @@ export function zoneRow(facts, geometry, toleranceM = OUTLINE_TOLERANCE_M) {
   for (const [field, value] of Object.entries(facts))
     if (value !== null && value !== undefined) row[field] = value;
   if (!Object.hasOwn(ZONE_REASONS, row.reason ?? '')) delete row.reason;
-  row.polygons = polygons.map((rings) =>
-    rings.map((ring) => simplifyRing(ring, toleranceM).map(rounded)),
-  );
-  return row;
+  row.polygons = polygons
+    .map((rings) =>
+      rings
+        .map((ring) => simplifyRing(ring, toleranceM).map(rounded))
+        .filter((ring, index) => !index || ringAreaM2(ring) >= MIN_AREA_M2),
+    )
+    .filter(([outer]) => ringAreaM2(outer) >= MIN_AREA_M2);
+  return row.polygons.length ? row : null;
 }
 
 /**

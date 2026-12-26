@@ -581,23 +581,31 @@ source, official map, boxes and how its rules map to a class. Covered are the US
 There are three classes, one colour each: **No drones**, **Permission needed**
 and **Conditions apply**. A zone whose class cannot be told reads **See the
 official map**. Most bans have exemptions, which the country's own text on the
-Context card names. A zone outside its set times is dashed and faint, and
-changes at its own start and end; one whose times cannot be read is drawn as in
-force. The card also shows heights, times, hours, the authority and a link to
-the country's official map.
+Context card names. A Swiss ban for drones over 250 g is **No drones**, and one
+that starts at 120 m is **Permission needed**; the map label states the limit. A
+zone outside its set times is faint (never dashed: a dashed ground line is a
+primitive of its own, and hundreds are out of season), and changes at its own
+start and end; one whose times cannot be read is drawn as in force. The card
+also shows heights, times, hours, the authority and a link to the country's
+official map.
+
+Zones overlap, so a click takes the strictest one at that point: in force before
+not in force, then no drones, unknown, permission needed, conditions apply, then
+the smaller one. The label and the card say how many other zones are there.
 
 A country is read when the view first reaches one of its boxes below 3,000 km.
 `/api/drone-zones/<us|ch|no>` parses it once an hour, simplifies outlines within
-20 m (100 m for the band along the US coast) and keeps only the compressed
-answer: 588 KB for the US, 255 KB for Switzerland and 406 KB for Norway on 26
-December 2026. A failed read serves the country's last snapshot marked stale for
-at most 24 hours and is not repeated for a minute; the browser drops what it
-holds at the same age. The other countries stay as they are, and the row names
-the one that could not be read. The row also says which countries are covered,
-when the view has no data, that no zone shown does not mean flying is allowed,
-and that the layer is not for flight planning. The route refuses cross-site
-browser requests. Pick ownership is unregistered and voice is off, as for
-Temporary Flight Restrictions (US).
+20 m (100 m for the band along the US coast), less for a small site whose area
+would change by more than 5%, and keeps only the compressed answer: 579 KB for
+the US, 264 KB for Switzerland and 417 KB for Norway on 26 December 2026. A
+failed read serves the country's last snapshot marked stale for at most 24 hours
+and is not repeated for a minute; the browser drops what it holds at the same
+age. The other countries stay as they are, and the row names the one that could
+not be read. The row also says which countries are covered, when the view has no
+data, that no zone shown does not mean flying is allowed, and that the layer is
+not for flight planning. The route refuses cross-site browser requests. Pick
+ownership is unregistered and voice is off, as for Temporary Flight Restrictions
+(US).
 
 Vessel sources can report healthy empty coverage using a current, complete
 snapshot with zero raw rows, a healthy transport and a positive last-message

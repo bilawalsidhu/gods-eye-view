@@ -5802,14 +5802,24 @@
   "Authority": "Autoridade",
   "Reason": "Motivo",
   "Drone Zones": "Zonas de drones",
-  "{count} zones not active now (dashed)": {
-    "one": "{count} zona não ativa agora (tracejada)",
-    "many": "{count} de zonas não ativas agora (tracejadas)",
-    "other": "{count} zonas não ativas agora (tracejadas)"
+  "{count} zones not active now (faint)": {
+    "one": "{count} zona não ativa agora (ténue)",
+    "many": "{count} de zonas não ativas agora (ténues)",
+    "other": "{count} zonas não ativas agora (ténues)"
   },
   "{count} published zones could not be drawn": {
     "one": "{count} zona publicada não pôde ser desenhada",
     "many": "{count} de zonas publicadas não puderam ser desenhadas",
     "other": "{count} zonas publicadas não puderam ser desenhadas"
+  },
+  "Above {metres} m": "Acima de {metres} m",
+  "Drones over {grams} g": "Drones com mais de {grams} g",
+  "Drones over {grams} g, above {metres} m": "Drones de +{grams} g, acima de {metres} m",
+  "Applies to": "Aplica-se a",
+  "Other zones here": "Outras zonas aqui",
+  "{count} other zones here": {
+    "one": "{count} outra zona aqui",
+    "many": "{count} de outras zonas aqui",
+    "other": "{count} outras zonas aqui"
   }
 }

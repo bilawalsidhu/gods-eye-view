@@ -5426,10 +5426,18 @@
   "Authority": "主管機構",
   "Reason": "原因",
   "Drone Zones": "無人機區域",
-  "{count} zones not active now (dashed)": {
-    "other": "{count} 個區域當前未生效（虛線）"
+  "{count} zones not active now (faint)": {
+    "other": "{count} 個區域當前未生效（淡色）"
   },
   "{count} published zones could not be drawn": {
     "other": "{count} 個已公布的區域無法繪製"
+  },
+  "Above {metres} m": "{metres} 米以上",
+  "Drones over {grams} g": "超過 {grams} 克的無人機",
+  "Drones over {grams} g, above {metres} m": "超過 {grams} 克的無人機，{metres} 米以上",
+  "Applies to": "適用於",
+  "Other zones here": "此處的其他區域",
+  "{count} other zones here": {
+    "other": "此處還有 {count} 個區域"
   }
 }
