@@ -1,0 +1,66 @@
+[
+  {
+    "notam_id": "6/5102",
+    "type": "VIP",
+    "facility": "ZID",
+    "state": "OH",
+    "description": "Cincinnati, OH, Sunday, December 27, 2026 through Monday, December 28, 2026 Local",
+    "creation_date": "12/25/2026"
+  },
+  {
+    "notam_id": "6/4990",
+    "type": "UAS PUBLIC GATHERING",
+    "facility": "ZFW",
+    "state": "TX",
+    "description": "Arlington, TX, Tuesday, December 29, 2026 through Thursday, December 31, 2026 UTC",
+    "creation_date": "12/23/2026"
+  },
+  {
+    "notam_id": "6/3909",
+    "type": "VIP",
+    "facility": "ZMA",
+    "state": "FL",
+    "description": "West Palm Beach, FL",
+    "creation_date": "12/17/2026"
+  },
+  {
+    "notam_id": "6/3083",
+    "type": "SPECIAL",
+    "facility": "FDC",
+    "state": "USA",
+    "description": "  USA, Thursday, December 17, 2026 through Monday, December 18, 2028 UTC",
+    "creation_date": "12/14/2026"
+  },
+  {
+    "notam_id": "6/1206",
+    "type": "SECURITY",
+    "facility": "ZAB",
+    "state": "TX",
+    "description": "06 ZAB AZ, TX, Friday, December 4, 2026 through Saturday, November 13, 2027 UTC",
+    "creation_date": "12/04/2026"
+  },
+  {
+    "notam_id": "6/6925",
+    "type": "SECURITY",
+    "facility": "ZLA",
+    "state": "CA",
+    "description": "disneyland theme park anaheim, CA",
+    "creation_date": "11/10/2026"
+  },
+  {
+    "notam_id": "6/2481",
+    "type": "SECURITY",
+    "facility": "ZAN",
+    "state": "AK",
+    "description": "Clear, AK, Sunday, November 1, 2026 through Sunday, March 14, 2027 Local",
+    "creation_date": "10/26/2026"
+  },
+  {
+    "notam_id": "0/0367",
+    "type": "SECURITY",
+    "facility": "FDC",
+    "state": "USA",
+    "description": "  USA, Wednesday, January 15, 2020 UTC",
+    "creation_date": "01/02/2020"
+  }
+]
