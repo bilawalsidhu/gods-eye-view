@@ -102,6 +102,7 @@ import njStatewideImagery from './entries/nj-statewide-imagery.json' with { type
 import noaaAwcGairmet from './entries/noaa-awc-gairmet.json' with { type: 'json' };
 import noaaAwcIsigmet from './entries/noaa-awc-isigmet.json' with { type: 'json' };
 import noaaAwcMetars from './entries/noaa-awc-metars.json' with { type: 'json' };
+import noaaAwcPireps from './entries/noaa-awc-pireps.json' with { type: 'json' };
 import noaaNauticalCharts from './entries/noaa-nautical-charts.json' with { type: 'json' };
 import noaaTideStations from './entries/noaa-tide-stations.json' with { type: 'json' };
 import nrwDop from './entries/nrw-dop.json' with { type: 'json' };
@@ -239,6 +240,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   noaaAwcGairmet,
   noaaAwcIsigmet,
   noaaAwcMetars,
+  noaaAwcPireps,
   noaaNauticalCharts,
   noaaTideStations,
   nrwDop,
