@@ -1,4 +1,5 @@
 <script setup>
+import { watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { vClassToggle } from '../../rail/classToggle.js';
@@ -18,9 +19,19 @@ import UiSelect from '../../kit/UiSelect.js';
 // The voice control in the command dock, as its presenter
 // (src/voice/control.js) holds it. The session owners write the presenter;
 // this renders it and reports what the person does.
-defineProps({ view: { type: Object, required: true } });
+const props = defineProps({ view: { type: Object, required: true } });
 const { controls } = storeToRefs(useVoiceStore());
 const emit = (name, ...args) => controls.value?.emit(name, ...args);
+// The open chat says a typed error itself, so it is seen: the error tray, which
+// would cover the chat's text box, stays away also once the chat makes room.
+watch(
+  () => {
+    const { root, error, chat } = props.view;
+    return root.status === 'error' && !root.errorDismissed && error.typed && chat.open && !chat.minimized;
+  },
+  (seen) => seen && controls.value?.dismissError(),
+  { immediate: true },
+);
 
 // The Voice Preview box's note, as one object, so the panel's other renders
 // do not render the box again.
@@ -146,8 +157,7 @@ const frameStyle = (panel) => ({
         </div>
       </section>
       <VoiceCard v-else :card="view.card" @dismiss="emit('card-dismiss')" />
-      <!-- The open chat says a typed error itself; the tray would cover its text box. -->
-      <div class="gev-voice-error-tray" role="alert" aria-live="assertive" :hidden="Boolean(view.error.typed && view.chat?.open && !view.chat.minimized)">
+      <div class="gev-voice-error-tray" role="alert" aria-live="assertive">
         <div class="gev-voice-error-header">
           <span>{{ view.error.typed ? `${t('Chat')} · ${t('ERROR', { context: 'voice' })}` : t('VOICE SYSTEM ERROR') }}</span>
           <UiButton class="gev-voice-error-dismiss" @click="controls?.dismissError()">{{ t('DISMISS') }}</UiButton>

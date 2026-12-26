@@ -197,18 +197,6 @@ test('actual control default remains opt-out; panel markup has unique controlled
   const tray = $('#gev-voice-control .gev-voice-error-tray');
   assert.equal(tray !== null, true);
   assert.equal(panel.contains(tray), false);
-  // The open chat says its own typed error; the tray would cover its text box.
-  for (const [typed, chat, hidden] of [
-    [true, { open: true, minimized: false }, true],
-    [true, { open: true, minimized: true }, false],
-    [true, { open: false, minimized: false }, false],
-    [false, { open: true, minimized: false }, false],
-  ]) {
-    ui.update('error', { typed });
-    ui.update('chat', chat);
-    await view.settle();
-    assert.equal(tray.hasAttribute('hidden'), hidden, JSON.stringify(chat));
-  }
   assert.equal(
     $('#gev-voice-control').querySelectorAll('#gev-voice-card').length,
     1,
@@ -1561,4 +1549,45 @@ test('a slow voice selection never replaces a card clicked since it was asked', 
     location: 'Boston',
   });
   assert.equal(context.card.key, 'flights:a1b2c3');
+});
+
+test('a chat error read in the open chat never covers it, nor what is opened next', async (t) => {
+  // command-dock-trays.css shows the tray on [data-status='error']:not(.error-dismissed).
+  const trayShows = () => {
+    const root = $('#gev-voice-control');
+    return (
+      root.dataset.status === 'error' &&
+      !root.classList.contains('error-dismissed')
+    );
+  };
+  for (const [button, open] of [
+    ['[data-layout-minimize]', true],
+    ['#gev-voice-settings-button', true],
+    [null, false],
+  ])
+    await t.test(button ?? 'the chat is closed', async (t) => {
+      const f = await directActions(t, { typed: true, view: true });
+      await f.settle();
+      const toggleChat = () => $('#gev-chat-button').click();
+      toggleChat();
+      const fail = async () => {
+        f.ui.emit('chat-input', 'Fly to Tokyo');
+        f.ui.emit('chat-submit');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!open) toggleChat();
+        f.instances[0].hooks.emit({
+          type: 'state',
+          state: 'error',
+          detail: 'The provider account is out of credit.',
+        });
+        await f.settle();
+      };
+      await fail();
+      assert.equal(trayShows(), !open);
+      if (!open) return;
+      assert.match($('#gev-chat-status').textContent, /out of credit/);
+      $(button).click();
+      await f.settle();
+      assert.equal(trayShows(), false);
+    });
 });
