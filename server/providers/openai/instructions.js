@@ -1,3 +1,5 @@
+import { voiceLanguageInstruction } from '../../../src/voice/voiceLanguage.js';
+
 const DEFAULT_ANNOTATION_GUIDANCE =
   'Put related places in one annotate_map call. Do not say you are drawing or annotating — talk about the places while the marks appear. Marks accumulate and persist across flights and topics; clearPrevious replaces earlier marks, and clear_annotations removes every mark drawn.';
 
@@ -81,8 +83,19 @@ function realtimeDirectives(
   ];
 }
 
-function realtimeInstructions(annotationGuidance, options) {
-  return realtimeDirectives(annotationGuidance, options).join('\n');
+/**
+ * The voice session instructions: the shared directives, then, for a shipped
+ * non-English interface `language`, one closing LANGUAGE line. The line is
+ * voice-only (text chat reuses the directives without it), and without a
+ * language the text is byte-identical to the directives.
+ */
+function realtimeInstructions(
+  annotationGuidance,
+  { language, ...options } = {},
+) {
+  const lines = realtimeDirectives(annotationGuidance, options);
+  const languageLine = voiceLanguageInstruction(language);
+  return (languageLine ? [...lines, languageLine] : lines).join('\n');
 }
 
 export { realtimeInstructions, realtimeDirectives };

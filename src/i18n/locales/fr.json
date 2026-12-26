@@ -5734,5 +5734,22 @@
   "Estimate: no wind, climb, fuel or closed airspace": "Estimation : sans vent, montée, carburant ni espace aérien fermé",
   "flight-time estimate": "estimation du temps de vol",
   "Flight time from {place}": "Temps de vol depuis {place}",
-  "Flight time": "Temps de vol"
+  "Flight time": "Temps de vol",
+  "Finding {place} on the map.": "Je cherche {place} sur la carte.",
+  "Finding those places.": "Je cherche ces lieux.",
+  "Looking up {place}.": "Je consulte {place}.",
+  "Outlining {place}.": "Je trace le contour de {place}.",
+  "Searching the imagery catalog.": "Je parcours le catalogue d'images.",
+  "Loading the image.": "Je charge l'image.",
+  "Searching OpenStreetMap for {place}.": "Je cherche {place} dans OpenStreetMap.",
+  "Searching OpenStreetMap.": "Je cherche dans OpenStreetMap.",
+  "Heading to {place}.": "En route vers {place}.",
+  "Turning on {place}.": "J'active {place}.",
+  "Loading aircraft there.": "Je charge les avions de la zone.",
+  "Picking the nearest aircraft.": "Je choisis l'avion le plus proche.",
+  "Switching to Google 3D.": "Je passe à Google 3D.",
+  "Switching the map.": "Je change de carte.",
+  "Looking for imagery at {place}.": "Je cherche des images de {place}.",
+  "Still working on {place}.": "Je travaille encore sur {place}.",
+  "Still working on it.": "Je travaille encore dessus."
 }

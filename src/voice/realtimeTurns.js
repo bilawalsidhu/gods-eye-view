@@ -1,5 +1,5 @@
 import { realtimeSessionEvent } from './realtimeEvents.js';
-import { t } from '../i18n/index.js';
+import { getLocale, t } from '../i18n/index.js';
 import { readLayerLifecycleSummary } from './layerSummary.js';
 import {
   CALL_DEDUPE_MS,
@@ -14,6 +14,7 @@ import {
   TOOL_ROUNDS_SPENT,
 } from './realtimeProtocol.js';
 import { narrationLabel } from './speech.js';
+import { voiceLanguageInstruction } from './voiceLanguage.js';
 
 /** The record key shared by calls that carry no response id. */
 const NO_RESPONSE_ID = Symbol('no-response-id');
@@ -1560,7 +1561,9 @@ export class RealtimeTurns {
       this.dc.readyState !== 'open'
     )
       return;
-    const instructions = this.pendingResponseInstructions;
+    const pending = this.pendingResponseInstructions;
+    const response =
+      typeof pending === 'string' ? { instructions: pending } : pending;
     const record = this.pendingReplyCalls;
     this.pendingResponseInstructions = null;
     this.pendingReplyCalls = null;
@@ -1580,8 +1583,18 @@ export class RealtimeTurns {
     const sent = this.sendRealtimeEvent(
       {
         type: 'response.create',
-        response:
-          typeof instructions === 'string' ? { instructions } : instructions,
+        // A response's instructions replace the session's, so the language
+        // line travels with every tool follow-up too. Only the text is
+        // extended; fields such as tool_choice pass through unchanged.
+        response: {
+          ...response,
+          instructions: [
+            response.instructions,
+            voiceLanguageInstruction(getLocale()),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        },
       },
       'client.response_create.tool_followup',
     );

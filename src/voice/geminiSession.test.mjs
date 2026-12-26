@@ -99,6 +99,28 @@ test('ordinary microphone keeps its default setup and automatic stream-end messa
   h.c.stop();
 });
 
+test('the token request names the interface language only when it is not English', async () => {
+  for (const [language, url] of [
+    ['en', '/api/gemini/token'],
+    ['ko', '/api/gemini/token'],
+    ['fr', '/api/gemini/token?lang=fr'],
+    ['es', '/api/gemini/token?lang=es'],
+    ['zh-CN', '/api/gemini/token?lang=zh-CN'],
+  ]) {
+    const urls = [];
+    const h = harness({
+      getLanguage: () => language,
+      fetchImpl: async (requested) => {
+        urls.push(requested);
+        return Response.json(credential);
+      },
+    });
+    await h.c.start();
+    assert.deepEqual(urls, [url], language);
+    h.c.stop();
+  }
+});
+
 for (const phase of ['token', 'setup', 'microphone']) {
   test(`PTT release during ${phase} startup stays muted until a later hold`, async () => {
     const pending = deferred();

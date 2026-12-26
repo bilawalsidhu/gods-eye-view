@@ -1130,7 +1130,8 @@
       "src/voice/actionSchemas.js",
       "src/voice/areaCandidateContract.js",
       "src/voice/layerManifest.js",
-      "src/voice/voiceCost.js"
+      "src/voice/voiceCost.js",
+      "src/voice/voiceLanguage.js"
     ],
     "external": []
   },
@@ -5383,6 +5384,7 @@
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceCost.js",
+      "src/voice/voiceLanguage.js",
       "src/voice/voiceMiniPreview.js"
     ],
     "external": ["pinia", "vue", "vue-i18n"]
@@ -7165,7 +7167,8 @@
       "src/data/local_data/natural_earth/names/zh-CN.json",
       "src/data/local_data/natural_earth/names/zh-Hant.json",
       "src/data/naturalEarthNames.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/voice/voiceLanguage.js"
     ],
     "external": [
       "@jtarrio/signals",
