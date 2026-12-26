@@ -6,4 +6,4 @@
   own rule text, its heights, times and authority, and a link to the official
   map. Nowhere else is covered, no zone shown does not mean flying is allowed,
   and the layer is not for flight planning.
-  (Denis Groshev, @ZloyS, #0000.)
+  (Denis Groshev, @ZloyS, #2694.)
