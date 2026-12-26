@@ -200,3 +200,19 @@ test('clearContextDockTop removes measured insets and shift even while docked', 
   );
   assert.equal(actions.style.getPropertyValue('--top-actions-shift'), '');
 });
+
+test('placing collapsed Context again writes no class on the rail', (t) => {
+  // panelLayoutController.js lays the rail out on each class write, and that
+  // layout places Context again: a write that changes nothing never ends.
+  page(t, { actions: box(394, 96, 212, 36), style: box(856, 32, 108, 38) });
+  const rail = document.getElementById('right-context-rail');
+  rail.classList.add('ui-scroll', 'context-dock-compact');
+  const observer = new MutationObserver(() => {});
+  observer.observe(rail, { attributes: true, attributeFilter: ['class'] });
+  t.after(() => observer.disconnect());
+  placeContextDockTop(document);
+  assert.equal(rail.classList.contains('context-dock-compact'), false);
+  assert.equal(observer.takeRecords().length, 1, 'taken off once');
+  placeContextDockTop(document);
+  assert.equal(observer.takeRecords().length, 0, 'then left alone');
+});
