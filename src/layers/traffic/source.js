@@ -156,8 +156,10 @@ export function roadRequestError(status, cause) {
 export function createTrafficSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   tileFetchImpl = (...args) => globalThis.fetch(...args),
+  tileJsonUrl,
   mapTiles = createOpenFreeMapSource({
     fetchImpl: tileFetchImpl,
+    tileJsonUrl,
     selectDecoded: ({ roads }) => ({ roads }),
   }),
   roadModes,

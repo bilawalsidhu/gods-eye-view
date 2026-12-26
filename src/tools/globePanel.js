@@ -136,12 +136,18 @@ function panelHtml(runtime, panelKey) {
  * providers; everything from the app's own server arrives through the MCP
  * server instead. `panelKey` is the key the panel's requests must carry
  * (see src/tools/queries/panelRequest.js), which this page holds.
+ * `tileJsonUrl` is the validated OPENFREEMAP_TILEJSON_URL the panel build
+ * carries: an absolute address adds its origin to the policy, and a path on the
+ * app's own origin needs none.
  */
-export function createGlobePanelResource({ runtime, panelKey }) {
+export function createGlobePanelResource({ runtime, panelKey, tileJsonUrl }) {
   if (typeof runtime !== 'function')
     throw new TypeError('The globe panel needs its runtime script');
   if (typeof panelKey !== 'string' || panelKey.length === 0)
     throw new TypeError('The globe panel needs its request key');
+  const origins = new Set(PROVIDER_ORIGINS);
+  if (tileJsonUrl && !tileJsonUrl.startsWith('/'))
+    origins.add(new URL(tileJsonUrl).origin);
   return Object.freeze({
     uri: GLOBE_PANEL_URI,
     name: 'globe',
@@ -152,8 +158,8 @@ export function createGlobePanelResource({ runtime, panelKey }) {
     _meta: {
       ui: {
         csp: {
-          resourceDomains: [...PROVIDER_ORIGINS],
-          connectDomains: [...PROVIDER_ORIGINS],
+          resourceDomains: [...origins],
+          connectDomains: [...origins],
         },
         prefersBorder: true,
       },

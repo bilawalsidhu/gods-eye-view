@@ -113,7 +113,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const photonUrl =
       settings.find((value) => photonEndpointSetting(value) === null) ??
       settings[0];
-    const server = createLocalMcpServer({ ...options, photonUrl, panelKey });
+    // The tile server the app was built for: the first mode that sets one.
+    const openFreeMapTileJsonUrl = ['production', 'development']
+      .map(
+        (mode) => loadEnv(mode, root, 'OPENFREEMAP_').OPENFREEMAP_TILEJSON_URL,
+      )
+      .find(Boolean);
+    const server = createLocalMcpServer({
+      ...options,
+      photonUrl,
+      openFreeMapTileJsonUrl,
+      panelKey,
+    });
     await serveStdio(server, {
       input: process.stdin,
       output: process.stdout,

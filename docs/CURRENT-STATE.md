@@ -10132,6 +10132,38 @@ retain the major roads and display the same upstream reason with reduced coverag
 The TomTom /api proxy reports key unavailability (503), daily budget (429),
 and unreachable upstream (502/504) separately from road geometry.
 
+### Optional OpenFreeMap tile endpoint
+
+Street Traffic, Mapped Installations, voice outlines, the close-up card maps and
+the bridge chart's water read OpenFreeMap vector tiles through the TileJSON at
+`https://tiles.openfreemap.org/planet`.
+`OPENFREEMAP_TILEJSON_URL` is an optional build-time setting that replaces that
+address, for an operator who runs an OpenFreeMap-compatible tile server. It is
+read with the other server variables, validated in `build/openFreeMapTileJson.js`
+and handed to the page as `import.meta.env.OPENFREEMAP_TILEJSON_URL`, the way
+`PHOTON_URL` is. `createOpenFreeMapSource` takes its default address from that
+setting, so each reader follows it and a new one cannot miss it.
+Unset or empty keeps the public address. A value is accepted only as an absolute
+`https` URL or a path on the page's own origin (resolved against the page), with
+no credentials, query or fragment. Any other value stops `npm run dev`,
+`npm run build` and `npm run preview` with an error that names the variable,
+rather than quietly falling back to the public host.
+The MCP server (`npm run mcp`) runs in plain Node, where the page's setting does
+not exist, so it reads the variable itself, from the shell or the env files, with
+the same validator, for its Street Traffic and Mapped Installations tools. A path
+resolves against the app address it reads (`--api-base`), and an invalid value
+stops it with the same error. The globe panel's page bundle carries the setting
+too, so the server adds the origin of an absolute address to the panel's `csp`;
+a path loads through `panel_request`.
+The origin check is unchanged: the `tiles[0]` template the TileJSON returns must
+be on the same origin as the TileJSON, so a mirror has to serve its own
+TileJSON, not upstream's verbatim. The page's `connect-src` allows `https:` but
+no plain `http:` origin, so a tile host on another origin needs `https`; behind
+the app's own reverse proxy use a same-origin path. `src/tooling/viteBuild.test.mjs`
+loads each page reader through Vite with the setting applied and asserts the
+TileJSON it requests; `src/tooling/mcpOpenFreeMapTileJson.test.mjs` does the same
+for the MCP server.
+
 ### Share-link v2 layer state
 
 - Generated share links use a deterministic v2 hash. It carries camera, visual,

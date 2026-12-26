@@ -5,8 +5,10 @@
 
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { openFreeMapTileJsonSetting } from '../../build/openFreeMapTileJson.js';
 import { photonEndpointSetting } from '../../build/photonEndpoint.js';
 import { createPhotonGeocoder } from '../../src/keylessGeocoder.js';
+import { openFreeMapTileJsonUrl } from '../../src/sources/openFreeMap.js';
 import { createToolServices } from '../../src/tools/services.js';
 
 // Bundled data some sources read by module-relative URL.
@@ -60,16 +62,26 @@ async function readBundled(url) {
  * Construct every service Core's tools read, backed by the local server. With
  * no geocoder there, place names go to Photon, as the search box's do:
  * `photonUrl` is the operator's PHOTON_URL, and empty turns it off.
+ * `openFreeMapTileJsonUrl` is the operator's OPENFREEMAP_TILEJSON_URL, which
+ * Street Traffic and Mapped Installations read here as the page does; a path on
+ * the app's own origin resolves against `apiBase`, and an invalid value throws.
  */
 export function createLocalToolServices({
   photonUrl = process.env.PHOTON_URL,
+  openFreeMapTileJsonUrl: tileJsonSetting = process.env
+    .OPENFREEMAP_TILEJSON_URL,
   ...options
 } = {}) {
   const fetchImpl = createApiFetch(options);
   const endpoint = photonEndpointSetting(photonUrl);
+  const appUrl = options.apiBase ?? DEFAULT_API_BASE;
   return createToolServices({
     fetchImpl,
-    appUrl: options.apiBase ?? DEFAULT_API_BASE,
+    appUrl,
+    tileJsonUrl: openFreeMapTileJsonUrl(
+      openFreeMapTileJsonSetting(tileJsonSetting),
+      appUrl,
+    ),
     panelKey: options.panelKey,
     keylessGeocoder:
       endpoint === null
