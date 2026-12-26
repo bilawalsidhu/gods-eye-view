@@ -115,10 +115,12 @@ through `9`), then the two-character base-36 namespace (`00` through `zz`). On t
 current published ledger, `0`, `1`, `2` and `3` are already owned, so the next
 choices are `4` through `9`, then `00`. After rebasing onto the latest `main`, run
 `npm run layer-token:next -- <layer-id>`, add that result to both the permanent
-JSON reservation ledger and registry entry, and keep the exact registered-layer
-count assertion up to date. The token is assigned against the merge-time base, not
-claimed when a PR opens, so another merged layer may require rerunning the
-command after a rebase. Never repurpose a published or retired token.
+JSON reservation ledger and registry entry. Do not add a layer count or your
+token to the tests: they derive both from the catalog and the registry, and a
+maintainer extends the published-token snapshot in
+`src/data/layerStateTokenLedger.test.mjs` when your layer merges. The token is
+assigned against the merge-time base, not claimed when a PR opens, so another
+merged layer may require rerunning the command after a rebase. Never repurpose a published or retired token.
 Run `npm run layer-token:check -- --base-ref origin/main` after the rebase;
 this checks that every published assignment remains reserved and that new
 assignments consume free digits before the two-character tokens, in order.
@@ -131,8 +133,8 @@ remove only your still-unpublished layer's registry entry and ledger row so the
 local registry is valid again, then rerun `npm run layer-token:next -- <layer-id>`.
 For example, if PR A publishes `0` while PR B still provisionally uses `0`,
 PR B removes only its own provisional entry, reruns the helper, and receives
-`4`. Put `4` on PR B's registry entry and ledger row, update its pinned count
-and token tests, then rerun `npm run layer-token:check -- --base-ref origin/main`.
+`4`. Put `4` on PR B's registry entry and ledger row, then rerun
+`npm run layer-token:check -- --base-ref origin/main`.
 An invalid duplicate ledger can fail during module import before the helper
 prints anything; never fix that by renaming or deleting PR A's published token.
 

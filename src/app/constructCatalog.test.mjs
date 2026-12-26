@@ -1,7 +1,10 @@
 import { createSurfaceServices } from './surfaceServices.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApplicationCatalog } from './constructCatalog.js';
+import {
+  APPLICATION_LAYER_METADATA,
+  createApplicationCatalog,
+} from './constructCatalog.js';
 import { createApplicationFlights } from './layers/flights.js';
 import { createApplicationVessels } from './layers/aisLiveVessels.js';
 import { createApplicationTransit } from './layers/transit.js';
@@ -57,7 +60,13 @@ test('catalogs construct distinct layers and classification from their supplied 
     signal: b.signal,
     surface: fixtureSurface(b.signal),
   });
-  assert.equal(first.layers.length, 41);
+  const ids = first.layers.map(({ id }) => id);
+  assert.equal(new Set(ids).size, ids.length, 'layer ids are unique');
+  assert.deepEqual(
+    [...ids].sort(),
+    APPLICATION_LAYER_METADATA.map(({ id }) => id).sort(),
+    'every constructed layer has one serialization row and no row is orphaned',
+  );
   assert.ok(first.get('local-adsb'), 'Local ADS-B is registered');
   assert.deepEqual(
     first.metadata.find(({ id }) => id === 'osm-places'),
@@ -189,7 +198,13 @@ test('Mapillary can be omitted or replaced without changing catalog membership',
     surface: fixtureSurface(lifetime.signal),
   };
   const catalog = createApplicationCatalog(options);
-  assert.equal(catalog.layers.length, 41);
+  assert.deepEqual(
+    catalog.layers.map(({ id }) => id),
+    createApplicationCatalog({
+      ...options,
+      sources: fixtureSources([], []),
+    }).layers.map(({ id }) => id),
+  );
   assert.deepEqual(catalog.get('street-level').providerIds, []);
   assert.equal(
     catalogControlServices(catalog).streetLevelLayer,
