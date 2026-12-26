@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Weather radar and satellite pictures are no longer given up on while the page
+  is in the background, nor while the view keeps moving: the 25-second limit
+  waits for the page to be shown again, three seconds of unbroken movement show
+  a picture whose first tiles are in, and a view outside the area a product
+  covers waits for nothing. A still view waits for all its tiles, as before
+  (Sameh Khamis, @samehkhamis).
 - A vessel request has 30 seconds, not 10, before it is given up, so a slow
   connection finishes downloading the worldwide snapshot instead of failing
   every minute. Flights' refresh of the known military aircraft has the same 30
