@@ -86,7 +86,8 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   `appliesTo.geometry` narrow where it is suggested (`workflowApplies`);
   `appliesTo.moving: false` keeps a moving item (an aircraft, a ship, a
   satellite: an `entity` scope with `moving: true`) from being where it runs.
-  `scopeFits(def, scope)` says whether a scope will do. A workflow that takes
+  `scopeFits(def, scope)` says whether a scope will do; `needs`, one sentence,
+  says after a refusal how to get a place that will. A workflow that takes
   `aoi` takes a buffer (`buffers: true` on the definition) unless it says
   `buffer: false`, as Satellite overhead pass does: only the place's centre
   counts there.
