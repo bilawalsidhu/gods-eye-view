@@ -262,6 +262,12 @@ test('Imaging passes asks for a lowest peak only when Show all is ticked', async
 test('a workflow that does not fit the chosen place says so and does not run', async (t) => {
   const { runs } = mount(t);
   await choose('dark_ships');
+  // Setup opens on the view, which it can run on; the item is picked by hand.
+  const select = setup('dark_ships').querySelector('[data-param="scope"] select');
+  assert.equal(select.value, 'view');
+  select.value = 'selected';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
   await run('dark_ships');
   assert.equal(runs.list().length, 0);
   assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th. Draw an area at sea first.');

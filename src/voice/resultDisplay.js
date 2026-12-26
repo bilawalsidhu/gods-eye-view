@@ -773,7 +773,8 @@ function imageryCard(result) {
 function osmCard(result) {
   if (!result?.ok) return null;
   const display = result.display || {};
-  const count = Number(result.count);
+  // Null when the search was cut before it reached a place that counts.
+  const count = result.count === null ? NaN : Number(result.count);
   // The kind is the preset's English noun, the model's data; one place takes
   // its singular ("1 hospital").
   const kind = spokenLabel(

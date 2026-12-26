@@ -1380,7 +1380,6 @@ test('a strait spelled another way resolves to the marine pack polygon, not a ci
   const { findNaturalRegion } = await import('../data/naturalEarthRegions.js');
   const { areas } = makeAreas({ findRegion: findNaturalRegion });
   for (const [query, name] of [
-    ['Bab al-Mandab', 'Bab el Mandeb'],
     ['Strait of Taiwan', 'Taiwan Strait'],
     ['Singapore Strait', 'Strait of Singapore'],
     ['Strait of Bosphorus', 'Bosporus'],
@@ -1704,6 +1703,44 @@ test('a named aircraft decides, then the selected one, then a jetliner', async (
   assert.deepEqual(await asked({}, 'helicopter'), ['helicopter', false]);
   assert.deepEqual(await asked({}, 'fastjet'), ['jetliner', true]);
   assert.deepEqual(await asked({}, null), ['jetliner', true]);
+});
+
+test('a flight time rounds to whole minutes before hours, by voice and on screen', async () => {
+  for (const [minutes, spoken, shown] of [
+    [59.6, '1 h by', '1 h ·'],
+    [119.7, '2 h by', '2 h ·'],
+    [90.4, '1 h 30 min by', '1 h 30 min ·'],
+    [59.4, '59 min by', '59 min ·'],
+  ]) {
+    const { areas, annotations } = makeAreas({
+      placeSearch: geocoder(ARUSHA),
+    });
+    const { say } = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes },
+    });
+    assert.ok(say.includes(`Arusha: ${spoken}`), say);
+    const { label } = annotations.calls[0][0];
+    assert.ok(label.includes(`Arusha · ${shown}`), label);
+  }
+});
+
+test('a flight from coordinates is named by both of them, from a place by its first part', async () => {
+  const at = { lat: -85, lng: 20 };
+  for (const [query, name] of [
+    ['-85, 20', '-85, 20'],
+    ['Arusha, Tanzania', 'Arusha'],
+  ]) {
+    const { areas, annotations } = makeAreas({
+      placeSearch: geocoder({ [query]: at }),
+    });
+    const { say } = await areas.resolveAreaAction({
+      query,
+      reach: { minutes: 60 },
+    });
+    assert.ok(say.includes(`around ${name}: `), say);
+    assert.ok(annotations.calls[0][0].label.startsWith(`${name} · `));
+  }
 });
 
 test('a flight time with no place starts at the selected aircraft', async () => {

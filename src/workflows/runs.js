@@ -131,11 +131,26 @@ const collectFromData = (result) => ({
   artifacts: listOf(result?.data?.artifacts),
 });
 
+const TOO_MANY_POINTS = msg(
+  'This shape has too many points for a buffer. Simplify it, or run it without one.',
+);
+/** For a line or a point, which has no area without its buffer. */
+const TOO_MANY_LINE_POINTS = msg(
+  'This shape has too many points for a buffer. Simplify it first.',
+);
+
 /** A failure as a run shows it: a tool's own message, else only its kind. */
-const failure = (error) =>
-  error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code)
-    ? { code: error.code, message: error.message }
-    : { code: 'internal', message: 'The workflow stopped with an error.' };
+const failure = (error, scope) => {
+  if (error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code))
+    return { code: error.code, message: error.message };
+  // The buffer's refusal (buffer.js), told as `nothingLeft` tells its own.
+  if (error?.name === 'TooManyPointsError') {
+    const text =
+      scope?.geometry === 'polygon' ? TOO_MANY_POINTS : TOO_MANY_LINE_POINTS;
+    return { code: 'refused', message: text, text, values: {} };
+  }
+  return { code: 'internal', message: 'The workflow stopped with an error.' };
+};
 
 /** How long a run may take, unless its workflow says otherwise. */
 export const RUN_TIME_LIMIT_MS = 10 * 60_000;
@@ -528,7 +543,7 @@ export function createRuns({
       finish(runId, {
         status: 'failed',
         liveOn: false,
-        error: Object.freeze(failure(error)),
+        error: Object.freeze(failure(error, scope)),
       });
     }
   }
@@ -640,7 +655,7 @@ export function createRuns({
       finish(runId, {
         status: 'failed',
         steps: Object.freeze([Object.freeze(callStep('failed'))]),
-        error: Object.freeze(failure(error)),
+        error: Object.freeze(failure(error, given)),
       });
     }
   }

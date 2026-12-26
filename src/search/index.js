@@ -5,7 +5,11 @@ export {
   createHttpGeospatialProvider,
   normalizeGoogleReverse,
 } from './http.js';
-export { createPhotonGeocoder } from '../keylessGeocoder.js';
+export {
+  createPhotonGeocoder,
+  selectDistrictFeature,
+} from '../keylessGeocoder.js';
+export { isBusinessKey, namesPlaceWithin } from './districtName.js';
 export { createDefaultPlaceSearch } from './defaults.js';
 export { createCoordinateGeocoder } from './coordinateGeocoder.js';
 export {

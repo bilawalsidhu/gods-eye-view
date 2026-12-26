@@ -2,6 +2,7 @@
 // spot or here, answered with the run's summary once it ends.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { outlineKey } from '../workflows/placeScope.js';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createDefaultPlaceSearch } from '../search/defaults.js';
 import { CITY_POIS } from '../cityPois.js';
@@ -555,6 +556,7 @@ test('an area resolve_area drew runs over every part it resolved, not the drawin
   const lons = scope.positions.map(({ lon }) => lon);
   assert.ok(Math.min(...lons) <= 120.0001, 'the first island is in');
   assert.ok(Math.max(...lons) > 125.89, 'the last island is in');
+  assert.equal(outlineKey(scope), outlineKey(drawn.scope), 'not modified');
   assert.equal(scope.resolvedAreaId, 'osm:r42');
   assert.equal(scope.markId, 'm7', 'Areas still finds the run by its mark');
   const gone = coreWorkflows([VIEW, drawn]);
@@ -1088,6 +1090,21 @@ test('a workflow of areas runs on a spot or a line grown by the buffer asked for
   assert.ok(Math.abs((bbox.north - bbox.south) * 111.2 - 4) < 0.1);
   const wide = await run({ place: 'Plant', buffer_km: 80 }, plant);
   assert.equal(wide.code, 'INVALID_BUFFER');
+  // A track too detailed to grow is refused, not thrown.
+  const track = {
+    kind: 'aoi',
+    geometry: 'line',
+    name: 'Track',
+    markId: 'track-1',
+    positions: Array.from({ length: 70_000 }, (_, i) => ({
+      lat: i % 2 ? 1 : 0.1,
+      lon: i / 70_000,
+    })),
+  };
+  const lines = area([{ key: 'drawn:track-1', label: 'Track', scope: track }]);
+  const fine = await lines.run({ areaId: 'track-1', buffer_km: 1 });
+  assert.equal(fine.code, 'INVALID_BUFFER');
+  assert.match(fine.say, /too many points/);
   // Here, with nothing selected or drawn: the ground in view.
   assert.equal((await run({})).ok, true);
   assert.deepEqual(started[1].bbox, { west: 0, south: 0, east: 1, north: 1 });

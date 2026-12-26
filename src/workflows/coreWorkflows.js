@@ -277,6 +277,19 @@ const SATELLITE_CATEGORIES = [
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 
+/** The longest satellite name the pass searches take (tools/queries/space.js). */
+const SATELLITE_NAME_MAX = 80;
+/** The satellite typed in Setup, trimmed; one too long to search is refused. */
+function satelliteTyped(params) {
+  const typed = String(params.satellite ?? '').trim();
+  if ([...typed].length > SATELLITE_NAME_MAX)
+    throw new ToolError(
+      'invalid_arguments',
+      `That satellite name is too long: use ${SATELLITE_NAME_MAX} characters or fewer.`,
+    );
+  return typed;
+}
+
 /** What a Category asked for: a list, or one word from a run saved before. */
 const asked = (value) =>
   (Array.isArray(value) ? value : typeof value === 'string' ? [value] : [])
@@ -414,6 +427,7 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
+    satelliteTyped(params);
     const { satellite, picked } = passSearch(params);
     return {
       location: { lat, lon },
@@ -867,7 +881,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    const satellite = String(params.satellite ?? '').trim();
+    const satellite = satelliteTyped(params);
     // A shape or a box is judged by its outline, not a circle round its centre.
     const area = placePoints(placeOf(scope));
     // Nothing ticked is all of them; one it cannot list is imaging, as before.
