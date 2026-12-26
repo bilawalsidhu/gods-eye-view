@@ -8,6 +8,7 @@
   ["cctv", "c"],
   ["directions", "n"],
   ["drone-airspace", "8"],
+  ["drone-zones", "04"],
   ["earthquakes", "e"],
   ["fire-perimeters", "2"],
   ["flights", "f"],

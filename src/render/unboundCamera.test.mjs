@@ -77,6 +77,7 @@ const DRAW_FROM_CALLER = new Set([
   './layers/perimeters',
   './layers/drone-airspace',
   './layers/us-tfr',
+  './layers/drone-zones',
   './layers/awareness',
   './layers/submarine-cables',
   './layers/alpr',

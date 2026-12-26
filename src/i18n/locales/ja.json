@@ -5394,5 +5394,50 @@
   "Heights in force": "有効な高度",
   "{count} FAA notices not fully shown on the map": {
     "other": "{count} 件のFAA通知は地図に完全には表示されていません"
+  },
+  "No drones": "ドローン禁止",
+  "Permission needed": "許可が必要",
+  "Conditions apply": "条件あり",
+  "See the official map": "公式マップを参照",
+  "In force": "有効",
+  "Not active now": "現在は無効",
+  "Times": "時間",
+  "Norway": "ノルウェー",
+  "Switzerland": "スイス",
+  "US": "米国",
+  "US (security zones only)": "米国（安全保障区域のみ）",
+  "Official map": "公式マップ",
+  "Zoom in to load drone zones": "ズームインしてドローン区域を読み込み",
+  "No drone zone data for this area": "この地域のドローン区域データはありません",
+  "Loading: {countries}": "読み込み中: {countries}",
+  "Could not read: {countries}": "読み取れませんでした: {countries}",
+  "Covers only: {countries}": "対象は次のみ: {countries}",
+  "No zone shown does not mean flying is allowed": "区域の表示がなくても飛行が許可されているとは限りません",
+  "US: national security zones only, not airports, temporary restrictions or local rules. Norway: updated daily, newer notices are missing. Outlines are simplified. Check the official map before you fly.": "米国: 国家安全保障区域のみで、空港、一時的な制限、地域の規則は含みません。ノルウェー: 毎日更新され、それより新しい通知は含みません。輪郭は簡略化されています。飛行前に公式マップを確認してください。",
+  "Drone zone source unavailable": "ドローン区域のデータソースを利用できません",
+  "Air traffic": "航空交通",
+  "Sensitive site": "重要施設",
+  "Privacy": "プライバシー",
+  "People on the ground": "地上の人々",
+  "Nature protection": "自然保護",
+  "Noise": "騒音",
+  "National security": "国家安全保障",
+  "drone zone": "ドローン区域",
+  "Authority": "当局",
+  "Reason": "理由",
+  "Drone Zones": "ドローン区域",
+  "{count} zones not active now (faint)": {
+    "other": "現在無効な区域{count}件（淡色）"
+  },
+  "{count} published zones could not be drawn": {
+    "other": "公開された区域のうち{count}件を描画できませんでした"
+  },
+  "Above {metres} m": "{metres} m超",
+  "Drones over {grams} g": "{grams} g超のドローン",
+  "Drones over {grams} g, above {metres} m": "{grams} g超のドローン、{metres} m超",
+  "Applies to": "対象",
+  "Other zones here": "ここにある他の区域",
+  "{count} other zones here": {
+    "other": "ここに他の区域{count}件"
   }
 }

@@ -365,6 +365,27 @@ const byRank = (a, b) => a.rank - b.rank || a.km - b.km;
 const LINE_REFINE_BUDGET = 5_000;
 
 /**
+ * The records with the least distance each can have, nearest first when any is
+ * drawn as lines: outlines take long to measure, so the far ones are left out.
+ * A record without lines, or with parts away from its lines, has none (0).
+ */
+function byLeastKm(seen, center) {
+  const least = (record) => {
+    const lines = record?.[CONTEXT_LINES];
+    if (!lines || Array.isArray(record.parts) || !Number.isFinite(record.lat))
+      return 0;
+    let km = greatCircleKm(center, record);
+    for (const { bounds } of lines)
+      km = Math.min(km, distanceToInspectorBounds(center, bounds));
+    return km;
+  };
+  if (!seen.some((record) => record?.[CONTEXT_LINES])) return null;
+  return seen
+    .map((record) => ({ record, leastKm: least(record) }))
+    .sort((a, b) => a.leastKm - b.leastKm);
+}
+
+/**
  * Fill a short list with records the layer has seen, measured and anchored at
  * their nearest point to the centre. Exclude listed rows and the selected item.
  * Layers with listsSeen opt in to using their loaded analyst records here.
@@ -418,7 +439,17 @@ export function rememberedRows(
   if (skip) byId.add(skip);
   // Lines outside the view are refined to the view edge last, nearest first.
   const lineRecords = [];
-  for (const record of seen) {
+  // The best ranks so far, a line's before it is refined: refining only lowers it.
+  const ranks = [];
+  const ordered = byLeastKm(seen, center);
+  for (let i = 0; i < seen.length; i++) {
+    const record = ordered ? ordered[i].record : seen[i];
+    if (
+      ordered &&
+      ranks.length === keep &&
+      ordered[i].leastKm > ranks[keep - 1] + (measure?.reachKm ?? 0)
+    )
+      break;
     if (record?.id === undefined || record.id === null) continue;
     // Listed or selected by its id: nothing to measure. (Its key, a FIRMS
     // getter, is read in admit, for contenders only.)
@@ -455,6 +486,16 @@ export function rememberedRows(
       }
     }
     const rank = measure && !inView ? measure.edgeKm(at) : measure ? 0 : km;
+    if (
+      ordered &&
+      (ranks.length < keep || rank < ranks[keep - 1]) &&
+      !listed.has(`${id}:${record.key ?? record.id}`) &&
+      !isSkipped(record)
+    ) {
+      const after = ranks.findIndex((other) => other > rank);
+      ranks.splice(after < 0 ? ranks.length : after, 0, rank);
+      if (ranks.length > keep) ranks.pop();
+    }
     if (lines && !inView)
       lineRecords.push({
         record,
@@ -651,6 +692,7 @@ const MAP_SELECTS = new Set([
   'alpr-cameras',
   'drone-airspace',
   'us-tfr',
+  'drone-zones',
   'military-installations',
 ]);
 /** How many cards Back can step through. */
