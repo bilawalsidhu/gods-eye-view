@@ -131,8 +131,8 @@ export function buildUsTfrCard(row, nowMs) {
     airspaceAltitudeLine(period),
     ...(span(period)
       ? [
-          { label: t('Starts'), value: utc(period.startMs) },
-          { label: t('Ends'), value: utc(period.endMs) },
+          `${t('Starts')} ${utc(period.startMs)}`, // i18n-ignore: a label and its value
+          `${t('Ends')} ${utc(period.endMs)}`, // i18n-ignore: a label and its value
         ]
       : []),
     ...hoursLines(period).filter((line) => line !== t(status.label)),

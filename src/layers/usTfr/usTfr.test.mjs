@@ -171,8 +171,8 @@ test('a click selects the area, opens its card and labels it; empty ground lets 
     'VIP protection',
     'Active now',
     'SFC to 4,999 ft AGL',
-    { label: 'Starts', value: 'Dec 27, 2026, 19:45 UTC' },
-    { label: 'Ends', value: 'Dec 27, 2026, 21:00 UTC' },
+    'Starts Dec 27, 2026, 19:45 UTC',
+    'Ends Dec 27, 2026, 21:00 UTC',
     '1 more period in the notice',
     'Not for flight planning',
   ]);
@@ -271,11 +271,11 @@ test('every period in force gives its heights; only the others are "more"', () =
     'Special',
     'Active now',
     '2,600 ft AGL to FL430',
-    { label: 'Starts', value: 'Nov 1, 2026, 10:00 UTC' },
-    { label: 'Ends', value: 'Mar 14, 2027, 13:00 UTC' },
+    'Starts Nov 1, 2026, 10:00 UTC',
+    'Ends Mar 14, 2027, 13:00 UTC',
     '1,000 ft AGL to 2,600 ft AGL',
-    { label: 'Starts', value: 'Nov 1, 2026, 11:00 UTC' },
-    { label: 'Ends', value: 'Mar 14, 2027, 13:00 UTC' },
+    'Starts Nov 1, 2026, 11:00 UTC',
+    'Ends Mar 14, 2027, 13:00 UTC',
     'Tue, Thu, Sat',
     '11:00 – 13:00 UTC',
     'Not for flight planning',
@@ -371,8 +371,9 @@ test('no line of the map label is cut off, in any language', (t) => {
       ),
     ])
       for (const line of details) {
-        const text = line.label ? `${line.label} ${line.value}` : line;
-        assert.ok(width(text) <= 220, `${id}: ${text}`);
+        // The label prints anything but text as [object Object].
+        assert.equal(typeof line, 'string');
+        assert.ok(width(line) <= 220, `${id}: ${line}`);
       }
   }
 });
