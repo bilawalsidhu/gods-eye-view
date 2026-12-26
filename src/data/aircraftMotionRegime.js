@@ -6,7 +6,7 @@ import {
   secondsDifference,
 } from '../geo/julian.js';
 import { clone, distance, hypot3 } from '../geo/vector.js';
-import { curvePieceAt, fixCurveCached } from './fixCurve.js';
+import { curvePieceAt, fixCurveKept } from './fixCurve.js';
 import { historyBracketIndex, historyUnseenAt } from './timelineHistory.js';
 import {
   COAST_MAX_SPEED_MPS,
@@ -87,9 +87,13 @@ export function newestReport(history) {
   return undefined;
 }
 
-/** The curve a contact is drawn along between two history fixes, or null. */
-function historyCurve(a, b) {
-  return fixCurveCached(
+/**
+ * The curve a contact is drawn along between two fixes of its history, or
+ * null; kept per history for the pairs it is drawn on (`fixCurveKept`).
+ */
+function historyCurve(history, a, b) {
+  return fixCurveKept(
+    history,
     a.position,
     fixEpochMs(a),
     a.track,
@@ -227,7 +231,7 @@ export function aircraftMotionRegime(
     const fallbackTrack = (info && info[fields.track]) || 0;
     const trackFrom = Number.isFinite(a.track) ? a.track : fallbackTrack;
     const blend = chordCourseWeight(chordLenM);
-    const curve = span > 0 ? historyCurve(a, pairB) : null;
+    const curve = span > 0 ? historyCurve(history, a, pairB) : null;
     result.kind = 'between';
     result.a = a;
     result.b = pairB;
