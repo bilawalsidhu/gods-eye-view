@@ -471,7 +471,10 @@ function createGlobeRendering({
           return more;
         },
         onTimeout: () => finish(false),
-        onResume: requestRender,
+        onResume: () => {
+          loadedBefore = frame.loaded;
+          requestRender();
+        },
         documentRef,
       });
       const install = (texture) => {
@@ -590,6 +593,7 @@ function createGlobeRendering({
           // Tiles abandoned by a previous viewport are no longer admission work.
           frame.deferred.clear();
           frame.lastActivity = now();
+          frame.lookedAt = -Infinity;
           settled = 0;
           requestRender();
         });
