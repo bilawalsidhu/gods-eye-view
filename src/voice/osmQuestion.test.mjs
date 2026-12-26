@@ -593,7 +593,7 @@ test('empty optional parts are the plain question', async () => {
   assert.deepEqual(empty.result, plain.result);
   assert.deepEqual(empty.calls, plain.calls);
   assert.equal(plain.result.say, '40 hospitals in view, per OpenStreetMap');
-  assert.equal(plain.calls[0].limit, 500);
+  assert.equal(plain.calls[0].limit, 1000);
   assert.equal('checked' in plain.result, false);
 });
 

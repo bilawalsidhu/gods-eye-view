@@ -269,11 +269,12 @@ export async function osmQuery(
     return { answer };
   };
   try {
-    // Parts are checked over every place, so the limit then caps the list.
+    // The outline and the parts are checked over every place, so the limit
+    // then caps the list, not the count.
     const { answer, failure } = await ask(
       preset,
       bbox,
-      question ? OSM_QUERY_LIMITS.maxLimit : limit,
+      OSM_QUERY_LIMITS.maxLimit,
     );
     if (failure) return failure;
 
@@ -375,10 +376,13 @@ export async function osmQuery(
           unnamed,
         })
       : null;
-    if (question && args.limit) {
+    // The search was cut and nothing it reached counts: how many there are is
+    // not known, and "at least 0" would read as none.
+    const unknown = !complete && !count;
+    if (!question || args.limit) {
       // The count stays whole. "The tallest five" never fills up with places
       // whose height nobody mapped.
-      if (question.sort)
+      if (question?.sort)
         records = records.filter((row) => values.get(row.id) !== null);
       records = records.slice(0, limit);
     }
@@ -411,9 +415,9 @@ export async function osmQuery(
     // A capped list stays capped: follow-ups count a floor, with the caveat.
     const allListed = complete && records.length === count;
     const cappedCaveat =
-      question && records.length === count
+      records.length === count
         ? `checked the first ${maxLimitText}; there are more`
-        : `listed the first ${question ? records.length : limit}; there are more`;
+        : `listed the first ${records.length}; there are more`;
     // Nothing listed is no "first N".
     const caveats = [
       ...unmapped.map(
@@ -428,7 +432,7 @@ export async function osmQuery(
       ...(caveats.length ? { caveat: caveats.join('; ') } : {}),
     };
     rememberResults(
-      records,
+      unknown ? null : records,
       {
         ...(area
           ? {
@@ -466,7 +470,7 @@ export async function osmQuery(
       action: 'osm_query',
       kind: preset.label,
       kindSingular: singularLabel(preset.label),
-      count,
+      count: unknown ? null : count,
       complete,
       area: areaName,
       ...(area?.areaId ? { areaId: area.areaId } : {}),
@@ -477,19 +481,23 @@ export async function osmQuery(
             checked: found.length,
             ...(told.criteria ? { criteria: told.criteria } : {}),
             ...(told.facts.length ? { facts: told.facts } : {}),
-            ...(records.length < count ? { listed: records.length } : {}),
           }
         : {}),
+      ...(records.length < count ? { listed: records.length } : {}),
       referents,
       say: [
-        `${lead}${complete ? '' : 'At least '}${count.toLocaleString('en-US')} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}${told?.criteria ? ` (${told.criteria})` : ''}, per OpenStreetMap`,
+        `${lead}${unknown ? 'Unknown number of' : `${complete ? '' : 'At least '}${count.toLocaleString('en-US')}`} ${count === 1 ? singularLabel(preset.label) : preset.label} ${area ? `in ${areaName}` : 'in view'}${told?.criteria ? ` (${told.criteria})` : ''}, per OpenStreetMap`,
         ...unmapped
           .filter(({ key }) => key === 'near')
           .map(({ preset: kind }) => `no ${kind.label} mapped around here`),
         ...(told?.notes || []),
-        ...(told && !complete
-          ? [`only the first ${maxLimitText} of a kind were checked`]
-          : []),
+        ...(complete
+          ? []
+          : [
+              unknown
+                ? `the search stopped at its first ${maxLimitText} places and none of those counts`
+                : `only the first ${maxLimitText} of a kind were checked`,
+            ]),
       ].join('; '),
       display: {
         source: 'OpenStreetMap',
