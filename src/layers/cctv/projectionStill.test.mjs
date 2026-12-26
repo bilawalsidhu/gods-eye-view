@@ -1304,6 +1304,7 @@ test('a stream waiting for video has its stills drawn on the next frame, then on
       isBrowserOverlayCamera: () => false,
       isVideoFeedCamera: () => true,
       isVideoFeedType: (type) => type === 'hls',
+      isNoFeedType: (type) => type === 'none',
       normalizeFeedType: (type) => type,
       planeOrientationFor: () => ({}),
     },
