@@ -267,6 +267,33 @@ test('a workflow that does not fit the chosen place says so and does not run', a
   assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th. Draw an area at sea first.');
 });
 
+test('a place that fits, picked after the refusal, is where the open Setup runs', async (t) => {
+  const registry = registryWith();
+  registry.register({ ...DARK_SHIPS, workflowId: 'burned', title: 'Burned', appliesTo: { scopes: ['entity'], layers: ['fire-perimeters'] }, needs: 'Select a fire outline on the map first.' });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }) });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  let now = [VIEW];
+  store.connect({ runs, registry, scopes: () => now });
+  mountBoth(t, pinia);
+  t.after(() => store.connect(null));
+  await choose('burned');
+  await run('burned');
+  assert.equal($('.workflow-message').textContent, 'Burned cannot run on This view. Select a fire outline on the map first.');
+  // An item it cannot run on changes nothing.
+  now = [SELECTED, VIEW];
+  store.publishScopes(now);
+  await nextTick();
+  assert.equal(store.setupScopeKey, 'view');
+  now = [{ key: 'selected', label: 'Selected: Example Fire', scope: { kind: 'entity', layer: 'fire-perimeters', id: 'f1', position: { lat: 30.5, lon: -97.5 }, name: 'Example Fire' } }, VIEW];
+  store.publishScopes(now);
+  await nextTick();
+  assert.equal(store.setupScopeKey, 'selected');
+  assert.equal($('.workflow-message'), null);
+  await run('burned');
+  assert.equal(runs.list()[0].resolvedInput.scope.id, 'f1');
+});
+
 test('with nowhere to run, Setup says how to get a place and Run is off', async (t) => {
   mount(t, { scopes: [] });
   await choose('live_cameras');
