@@ -3,6 +3,7 @@ import { applyModelAtmosphereWorkaround } from '../../app/atmosphereCompat.js';
 import { frameRateCap } from '../../renderGovernor.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
 import { keepBufferReadCopies } from './bufferReadCopies.js';
+import { attachDayNight } from './dayNight.js';
 import { capGeometryWorkers } from './internals.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
@@ -218,6 +219,9 @@ export function createApplicationViewer({
     viewer.scene.skyAtmosphere.atmosphereLightIntensity = 18;
     viewer.scene.skyAtmosphere.saturationShift = -0.12;
     viewer.scene.skyAtmosphere.brightnessShift = -0.08;
+    // Day and night as seen from orbit: a dark night side with city lights,
+    // on the globe and the photorealistic tiles (dayNight.js).
+    attachDayNight(viewer);
     return viewer;
   } catch (error) {
     viewer.destroy();

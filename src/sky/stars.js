@@ -2,7 +2,7 @@
  * Bright-star appearance: catalogue pack → GPU vertex data.
  *
  * Pure functions, no Cesium. The pack is `local_data/sky/bright_stars.json`
- * (Yale Bright Star Catalogue, built by scripts/build-bright-stars.mjs): a
+ * (HYG database v4.1 to V 8.5, built by scripts/build-hyg-stars.mjs): a
  * flat `[raDeg, decDeg, vmag, bv, …]` array in ICRF/J2000. Each star is a
  * small Gaussian sprite, sized in CSS pixels so it stays a crisp dot at any DPR.
  *
@@ -10,13 +10,13 @@
  */
 
 /** Brightness reference; fainter catalogue stars are drawn like it. */
-export const STAR_LIMIT_MAGNITUDE = 6.5;
+export const STAR_LIMIT_MAGNITUDE = 8.5;
 /** Gaussian σ of the faintest star, CSS pixels. */
 export const STAR_MIN_SIGMA_PX = 0.55;
 /** Gaussian σ cap for the brightest star, CSS pixels. */
-export const STAR_MAX_SIGMA_PX = 1.35;
+export const STAR_MAX_SIGMA_PX = 1.6;
 /** Peak opacity of the faintest star. */
-export const STAR_MIN_ALPHA = 0.22;
+export const STAR_MIN_ALPHA = 0.12;
 /** B−V for stars the catalogue gives no colour (a solar-type white). */
 const STAR_DEFAULT_BV = 0.6;
 /** Floats per star in the vertex buffer: xyz, σ, rgb, alpha. */

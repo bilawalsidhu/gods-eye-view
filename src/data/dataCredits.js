@@ -587,9 +587,12 @@ export const DATA_CREDITS = [
   {
     key: 'sky-background',
     html:
-      'Stars: <a href="https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50" target="_blank" rel="noopener">Yale Bright Star Catalogue</a> ' +
-      '(Hoffleit &amp; Warren, via CDS). Milky Way: <a href="https://www.eso.org/public/images/eso0932a/" target="_blank" rel="noopener">ESO/S. Brunier</a> ' +
-      '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>; stars removed, blurred and reprojected)',
+      'Stars: <a href="https://github.com/astronexus/HYG-Database" target="_blank" rel="noopener">HYG database</a> ' +
+      '(astronexus, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>; subset to V 8.5). ' +
+      'Milky Way: <a href="https://www.eso.org/public/images/eso0932a/" target="_blank" rel="noopener">ESO/S. Brunier</a> ' +
+      '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>; stars removed, lightly blurred and reprojected). ' +
+      'Day and night: NASA Black Marble (VIIRS 2016) and Blue Marble (NASA Earth Observatory) via ' +
+      '<a href="https://gibs.earthdata.nasa.gov" target="_blank" rel="noopener">NASA GIBS</a>',
   },
   {
     key: 'dams',
