@@ -386,3 +386,20 @@ test('"the drawn area" is a drawn shape: the selected one, else the newest shape
   assert.equal(drawnOption([paris, yard])?.markId, 'yard');
   assert.equal(drawnOption([paris]), null);
 });
+
+test('an outline of more points than a call takes arguments still gives its hull', () => {
+  const ring = Array.from({ length: 250_000 }, (_, i) => {
+    const angle = (i / 250_000) * 2 * Math.PI;
+    return [20 + Math.cos(angle), 40 + Math.sin(angle)];
+  });
+  const points = placePoints(
+    placeOf({
+      kind: 'aoi',
+      geometry: 'polygon',
+      outline: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+    }),
+  );
+  assert.ok(points.length >= 3 && points.length <= 256, `${points.length}`);
+  const north = Math.max(...points.map(([, lat]) => lat));
+  assert.ok(Math.abs(north - 41) < 0.001, `north ${north}`);
+});
