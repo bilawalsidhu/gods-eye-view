@@ -764,6 +764,24 @@ export function regionLabelFor(latDeg, lonDeg) {
     return 'SOUTH AMERICA';
   }
 
+  // Edges that the wide boxes below get wrong
+  if (latDeg >= 36 && latDeg < 37.4 && lonDeg >= 0 && lonDeg <= 11.2) {
+    return 'AFRICA'; // Algerian and Tunisian coast
+  }
+  if (latDeg >= 36 && latDeg < 37 && lonDeg >= 36.5 && lonDeg <= 45) {
+    return 'MIDDLE EAST'; // northern Syria and Iraq
+  }
+  if (latDeg >= 34.5 && latDeg < 36 && lonDeg >= 12 && lonDeg <= 30) {
+    return 'EUROPE'; // Malta and Crete
+  }
+  const redSeaLon = 34 + (28 - latDeg) * 0.6;
+  if (latDeg >= 12 && latDeg < 28 && lonDeg >= 32 && lonDeg < redSeaLon) {
+    return 'AFRICA'; // west of the Red Sea
+  }
+  if (latDeg >= 28 && latDeg < 31.6 && lonDeg >= 32 && lonDeg < 32.6) {
+    return 'AFRICA'; // Port Said and Suez
+  }
+
   // Europe
   if (lonDeg >= -11 && lonDeg <= 45 && latDeg >= 36 && latDeg < 66.5) {
     return 'EUROPE';
