@@ -210,6 +210,8 @@ function defineControl(id, control) {
  *   pass" asks for the ISS); each counts as a phrase (see defaultParams).
  * - `summary`: one English sentence on what a run finds, shown with its
  *   Setup (optional; `msg()`-marked for translation).
+ * - `needs`: one English sentence on how to get a place it can run on, said
+ *   after a refusal of one it cannot (optional; `msg()`-marked).
  * - `icon`: a Material Symbols name for its row (optional).
  * - `group`: one of WORKFLOW_GROUPS.
  * - `timeLimitMs`: how long a run may take before it is stopped (optional;
@@ -280,6 +282,7 @@ export function defineWorkflow({
   tool,
   title,
   summary,
+  needs,
   icon,
   phrases = [],
   phraseParams = {},
@@ -339,7 +342,7 @@ export function defineWorkflow({
     fail(id, `section must be one of ${WORKFLOW_SECTIONS.join(', ')}`);
   if (typeof inTools !== 'boolean') fail(id, 'inTools must be true or false');
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
-  for (const [key, value] of Object.entries({ summary, icon }))
+  for (const [key, value] of Object.entries({ summary, needs, icon }))
     if (value !== undefined && (typeof value !== 'string' || !value))
       fail(id, `${key} must be text`);
   if (
@@ -440,6 +443,7 @@ export function defineWorkflow({
       : { tool }),
     title,
     ...(summary ? { summary } : {}),
+    ...(needs ? { needs } : {}),
     ...(icon ? { icon } : {}),
     phrases: Object.freeze([
       ...new Set([...phrases.map(phraseKey), ...Object.keys(presets)]),

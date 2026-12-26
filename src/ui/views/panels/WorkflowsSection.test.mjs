@@ -75,6 +75,7 @@ const DARK_SHIPS = {
   title: 'Dark ships',
   group: 'detect',
   appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+  needs: 'Draw an area at sea first.',
 };
 
 // TOOLS' section and Context's Setup, as the two panels show them.
@@ -263,7 +264,7 @@ test('a workflow that does not fit the chosen place says so and does not run', a
   await choose('dark_ships');
   await run('dark_ships');
   assert.equal(runs.list().length, 0);
-  assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th.');
+  assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th. Draw an area at sea first.');
 });
 
 test('with nowhere to run, Setup says how to get a place and Run is off', async (t) => {

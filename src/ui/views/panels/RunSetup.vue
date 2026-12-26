@@ -340,7 +340,8 @@ function run() {
   const now = shown ? store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label) : null;
   const scope = now?.scope;
   if (!scopeFits(workflow, scope)) {
-    message.value = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+    const refusal = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+    message.value = workflow.needs ? `${refusal} ${translateKnown(workflow.needs)}` : refusal;
     return;
   }
   const params = values.value;
