@@ -13738,7 +13738,8 @@
       "src/workflows/runText.js",
       "src/workflows/runs.js",
       "src/ui/kit/UiSwitch.vue",
-      "src/ui/kit/UiToggle.vue"
+      "src/ui/kit/UiToggle.vue",
+      "src/ui/panelRailGeometry.js"
     ],
     "external": [
       "@jtarrio/signals",
