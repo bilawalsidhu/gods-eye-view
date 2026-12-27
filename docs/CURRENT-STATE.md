@@ -11981,7 +11981,8 @@ the contract's required members (`dev/stub-app/main.js`, served in place of
 `src/main.js` on the application's own page), headless. It fails if
 the credits line is hidden, its list is empty or its modal fails to shield
 an embedded frame, if the 800×320 short-window hit test fails on Reset or
-Chat controls, if Cesium's code is
+Chat controls, if the right rail keeps laying itself out while the page is
+left alone (Context closed, then open), if Cesium's code is
 requested (the one stylesheet `vite-plugin-cesium` links
 into every page is reported), on any page or console error, or if a data
 layer (flights, military aircraft, transit, traffic, CCTV, AIS vessels,
