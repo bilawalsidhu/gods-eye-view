@@ -499,6 +499,7 @@
     "./data/aircraft-nearby-policy": "./src/data/aircraftNearbyPolicy.js",
     "./data/locate": "./src/data/locate.js",
     "./data/analyst-record-limit": "./src/data/analystRecordLimit.js",
+    "./data/light-points": "./src/data/lightPoints.js",
     "./data/aircraft-meta": "./src/data/aircraftMeta.js",
     "./data/course-from-fixes": "./src/data/courseFromFixes.js",
     "./data/render-altitude": "./src/data/renderAltitude.js",

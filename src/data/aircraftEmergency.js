@@ -73,6 +73,19 @@ export function aircraftEmergency({ squawk, emergency } = {}) {
 }
 
 /**
+ * Whether an aircraft's loaded state may carry a warning: a status read from
+ * its feed (`aircraftEmergency`), or an emergency squawk. Told without
+ * building its record, to pick out the few that need one.
+ * @param {{squawk?: unknown, emergency?: unknown}|null|undefined} info
+ * @returns {boolean}
+ */
+export function mayCarryWarning(info) {
+  return (
+    Boolean(info?.emergency) || SQUAWK_KINDS[Number(info?.squawk)] !== undefined
+  );
+}
+
+/**
  * How a summary may phrase the status without flattening it into an incident:
  * quote the code when the Mode A squawk itself names the status, otherwise
  * attribute it to the ADS-B emergency field.

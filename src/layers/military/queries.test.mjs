@@ -8,6 +8,7 @@ import { createIcons } from './icons.js';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
 import { createModelRecord } from '../../data/modelRecord.js';
 import { assertOneShape } from '../../testSupport/detectionShape.mjs';
+import { assertLightReaders } from '../../testSupport/lightReaders.mjs';
 
 function modelRecord({ ready, show, at }) {
   const record = createModelRecord({});
@@ -170,4 +171,43 @@ test("a military contact's detection object keeps one shape whatever a pass find
     info.squawk = '1200';
     return read();
   });
+});
+
+test('its light readers give the records its list does', () => {
+  const data = new Map([
+    ['ae0001', { callsign: 'CALM1', rawLat: 1, rawLon: 2, squawk: '1200' }],
+    ['ae0002', { callsign: 'LOST1' }],
+    [
+      'ae0003',
+      {
+        callsign: 'SOS1',
+        rawLat: 3,
+        rawLon: 4,
+        squawk: '7700',
+        emergency: { kind: 'general', severity: 'emergency', squawk: '7700' },
+      },
+    ],
+  ]);
+  const flightState = {
+    feed: {},
+    _icons: { show: true },
+    records: { data },
+  };
+  const { methods } = createQueries({
+    flightState,
+    services: {
+      aircraftPresentation: { tr3bAircraftClass: (_, kind) => kind },
+      militaryRegistry: {},
+      camera: {},
+      focus: {},
+      recession: {},
+      labels: {},
+    },
+    parts: { testing: {} },
+  });
+  const { placed, warning } = assertLightReaders(methods);
+  assert.equal(placed.length, 2);
+  assert.equal(warning.length, 1);
+  flightState._icons.show = false;
+  assert.deepEqual(assertLightReaders(methods).placed, []);
 });
