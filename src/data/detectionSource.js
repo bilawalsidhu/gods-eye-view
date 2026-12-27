@@ -203,6 +203,9 @@ export const OUT_HEADING = 5;
 /** Numbers an override has: x, y, z, bracket half width and half height. */
 export const OVERRIDE_STRIDE = 5;
 
+/** A message's glides where its source has had none. */
+const NO_NUMBERS = new Float64Array(0);
+
 // Each grown without keeping its old copy (`grownColumn`).
 function grownF64(a, size, per) {
   return grownColumn(a, size * per);
@@ -238,6 +241,7 @@ export class DetectionColumns {
     this.kind = new Uint8Array(0);
     this.motion = new Float64Array(0);
     this.course = new Float64Array(0);
+    /** A course glide a slot (`setCourse`), empty until one is given. */
     this.glide = new Float64Array(0);
     this.type = new Uint8Array(0);
     this.tier = new Uint8Array(0);
@@ -279,6 +283,7 @@ export class DetectionColumns {
     /** The frame the overrides of `overrideFrame` hold for. */
     this.frame = 0;
     this.overrideFrame = new Uint32Array(0);
+    /** A slot's override, empty until one is given (`setOverride`). */
     this.override = new Float64Array(0);
     /** Bumped whenever `order` changes. */
     this.orderRevision = 0;
@@ -329,7 +334,7 @@ export class DetectionColumns {
     this.kind = grownU8(this.kind, size);
     this.motion = grownF64(this.motion, size, MOTION_STRIDE);
     this.course = grownF64(this.course, size, 1);
-    this.glide = grownF64(this.glide, size, 3);
+    if (this.glide.length > 0) this.glide = grownF64(this.glide, size, 3);
     this.type = grownU8(this.type, size);
     this.tier = grownU8(this.tier, size);
     this.flags = grownU16(this.flags, size);
@@ -343,9 +348,20 @@ export class DetectionColumns {
     this.rev = grownI32(this.rev, size);
     this.gen = grownU32(this.gen, size);
     this.overrideFrame = grownU32(this.overrideFrame, size);
-    this.override = grownF64(this.override, size, OVERRIDE_STRIDE);
+    if (this.override.length > 0)
+      this.override = grownF64(this.override, size, OVERRIDE_STRIDE);
     this.order = grownI32(this.order, size);
     this.capacity = size;
+  }
+
+  /** Room for every slot's glide, none given yet: made with the first. */
+  _makeGlides() {
+    this.glide = new Float64Array(this.capacity * 3).fill(Number.NaN);
+  }
+
+  /** Room for every slot's override, made with the first. */
+  _makeOverrides() {
+    this.override = new Float64Array(this.capacity * OVERRIDE_STRIDE);
   }
 
   /** Put a slot's columns back to a new contact's. */
@@ -353,7 +369,8 @@ export class DetectionColumns {
     this.kind[slot] = MOTION_POINT;
     this.motion.fill(0, slot * MOTION_STRIDE, (slot + 1) * MOTION_STRIDE);
     this.course[slot] = Number.NaN;
-    this.glide.fill(Number.NaN, slot * 3, slot * 3 + 3);
+    if (this.glide.length > 0)
+      this.glide.fill(Number.NaN, slot * 3, slot * 3 + 3);
     this.type[slot] = 0;
     this.tier[slot] = 0;
     this.flags[slot] = 0;
@@ -883,6 +900,10 @@ export class DetectionSource extends DetectionColumns {
     const st = this._stage;
     st[0] = typeof courseDeg === 'number' ? courseDeg : Number.NaN;
     this._commit(slot, this.course, slot, 1);
+    if (this.glide.length === 0) {
+      if (!glide) return;
+      this._makeGlides();
+    }
     st[0] = glide ? glide.fromCourseDeg : Number.NaN;
     st[1] = glide ? glide.t0 : Number.NaN;
     st[2] = glide ? glide.rateDps : Number.NaN;
@@ -1055,6 +1076,7 @@ export class DetectionSource extends DetectionColumns {
    * bracket's half width and height (CSS px; 0 for one sized by its type).
    */
   setOverride(slot, point, halfW, halfH) {
+    if (this.override.length === 0) this._makeOverrides();
     this.overrideFrame[slot] = this.frame;
     const o = slot * OVERRIDE_STRIDE;
     this.override[o] = point.x;
@@ -1136,7 +1158,9 @@ export class DetectionSource extends DetectionColumns {
     c.kind = fit(c.kind, n);
     c.motion = fit(c.motion, n, MOTION_STRIDE);
     c.course = fit(c.course, n);
-    c.glide = fit(c.glide, n, 3);
+    // Empty where the source has had none.
+    const glides = this.glide.length > 0;
+    c.glide = glides ? fit(c.glide, n, 3) : NO_NUMBERS;
     c.type = fit(c.type, n);
     c.tier = fit(c.tier, n);
     c.flags = fit(c.flags, n);
@@ -1157,9 +1181,11 @@ export class DetectionSource extends DetectionColumns {
         i * MOTION_STRIDE,
       );
       c.course[i] = this.course[s];
-      c.glide[i * 3] = this.glide[s * 3];
-      c.glide[i * 3 + 1] = this.glide[s * 3 + 1];
-      c.glide[i * 3 + 2] = this.glide[s * 3 + 2];
+      if (glides) {
+        c.glide[i * 3] = this.glide[s * 3];
+        c.glide[i * 3 + 1] = this.glide[s * 3 + 1];
+        c.glide[i * 3 + 2] = this.glide[s * 3 + 2];
+      }
       c.type[i] = this.type[s];
       c.tier[i] = this.tier[s];
       c.flags[i] = this.flags[s];
@@ -1284,6 +1310,8 @@ export class DetectionSourceMirror extends DetectionColumns {
       this.dictionaryRevision++;
     }
     const c = msg.columns;
+    const glides = c.glide.length > 0;
+    if (glides && this.glide.length === 0) this._makeGlides();
     for (let i = 0; i < msg.dirtyCount; i++) {
       const s = c.slots[i];
       this.kind[s] = c.kind[i];
@@ -1292,9 +1320,12 @@ export class DetectionSourceMirror extends DetectionColumns {
         s * MOTION_STRIDE,
       );
       this.course[s] = c.course[i];
-      this.glide[s * 3] = c.glide[i * 3];
-      this.glide[s * 3 + 1] = c.glide[i * 3 + 1];
-      this.glide[s * 3 + 2] = c.glide[i * 3 + 2];
+      if (glides) {
+        this.glide[s * 3] = c.glide[i * 3];
+        this.glide[s * 3 + 1] = c.glide[i * 3 + 1];
+        this.glide[s * 3 + 2] = c.glide[i * 3 + 2];
+      } else if (this.glide.length > 0)
+        this.glide.fill(Number.NaN, s * 3, s * 3 + 3);
       this.type[s] = c.type[i];
       this.tier[s] = c.tier[i];
       this.flags[s] = c.flags[i];
@@ -1339,6 +1370,8 @@ export class DetectionSourceMirror extends DetectionColumns {
     this.params.set(msg.params);
     this.clock = msg.clock;
     this.frame = msg.frame;
+    if (msg.overrideCount > 0 && this.override.length === 0)
+      this._makeOverrides();
     for (let i = 0; i < msg.overrideCount; i++) {
       const s = msg.overrideSlots[i];
       this.overrideFrame[s] = msg.frame;
@@ -1555,7 +1588,7 @@ export class DetectionRowReader {
     let target = 0;
     let start = 0;
     const g = slot * 3;
-    const glided = cols.glide[g] === cols.glide[g];
+    const glided = cols.glide.length > 0 && cols.glide[g] === cols.glide[g];
     for (let pass = 0; pass < (glided ? 2 : 1); pass++) {
       const at = pass === 0 ? t : cols.glide[g + 1];
       let deg;

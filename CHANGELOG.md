@@ -11,6 +11,9 @@
   every contact it ever showed: detection keeps those read in the last 120
   frames and lets go of the rest, made again when next in view. Nothing drawn
   changes (Sameh Khamis, @samehkhamis).
+- Detection takes less memory for a layer of many contacts: room for a turning
+  course and for a place worked out on the CPU is made only in a layer that
+  gives one. Nothing drawn changes (Sameh Khamis, @samehkhamis).
 - Weather radar and satellite pictures are no longer given up on while the page
   is in the background, nor while their tiles keep arriving, as they do when the
   view keeps moving; a view outside the area a product covers waits for nothing.
