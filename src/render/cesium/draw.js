@@ -1058,6 +1058,13 @@ const animating = (record) => record.gpu?.animating();
  *   default): at 0.5, a sheet's half-size copy (`halfImage`) where it has
  *   one; at any other scale the sheet itself.
  */
+/**
+ * @param {object} options
+ *   `createGpuIcons`: optional GPU icon set factory overriding Core's
+ *   default (`gpuIcons.js`); called with the same dependency bag.
+ *   `createPointSets`: optional point set factory overriding Core's default
+ *   (`drawPoints.js`); called with the same dependency bag.
+ */
 export function createCesiumDraw({
   scene,
   report,
@@ -1066,6 +1073,8 @@ export function createCesiumDraw({
   date = null,
   now = () => performance.now(),
   viewSheetScale = 1,
+  createGpuIcons: gpuIconsFactory = createGpuIcons,
+  createPointSets: pointSetsFactory = createPointSets,
 }) {
   const sets = new Map();
   // Active prefix-level layer opacity multipliers (`prefix -> alpha in [0, 1)`),
@@ -1610,7 +1619,7 @@ export function createCesiumDraw({
     return handle;
   }
 
-  const gpu = createGpuIcons({
+  const gpu = gpuIconsFactory({
     scene,
     capabilities,
     date,
@@ -3270,7 +3279,7 @@ export function createCesiumDraw({
     patchPoints,
     removePoints,
     setPointsAlpha,
-  } = createPointSets({
+  } = pointSetsFactory({
     scene,
     toColor,
     heightReferenceOf,
