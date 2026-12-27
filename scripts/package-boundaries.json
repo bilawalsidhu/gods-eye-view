@@ -13180,7 +13180,12 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
