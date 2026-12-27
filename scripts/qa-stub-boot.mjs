@@ -8,6 +8,8 @@
  *   `vite-plugin-cesium` links into every page is reported, not failed);
  * - the credits show in the application's own line, and its list opens
  *   with the data credits;
+ * - left alone, it does not keep laying its right rail out, with Context
+ *   closed or open;
  * - each data layer named below turns on, and off, without a page error or
  *   a console error (a feed's failed response is reported as the feed's,
  *   not failed: without network access or keys a feed answers with an
@@ -172,6 +174,15 @@ export function createRecording() {
  */
 const QUIET_MS = 4_000;
 
+/** How long the page is left alone while its panel layouts are counted. */
+const IDLE_MS = 3_000;
+/**
+ * The most layouts of the right rail that may fall in it: one for a late
+ * answer or font is fair, a loop makes dozens. A slow machine makes fewer, so
+ * it cannot fail this by being slow.
+ */
+const MAX_IDLE_LAYOUTS = 5;
+
 /** A JSON answer over this size keeps only the start of its longest list. */
 const TRIM_OVER_BYTES = 100_000;
 /** How much of that list it keeps. */
@@ -286,6 +297,45 @@ async function startViteServer(port) {
   });
   await server.listen();
   return server;
+}
+
+/**
+ * In the page: how many times the right rail lays itself out while nothing
+ * touches the page, with Context closed and then open. The rail marks itself
+ * `data-rail-measuring` for each layout.
+ */
+async function countIdleLayouts(idleMs) {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const rail = document.getElementById('right-context-rail');
+  const context = document.getElementById('global-context-panel');
+  const button = context?.querySelector('.panel-collapse-btn');
+  if (!rail || !button)
+    throw new Error('Missing the right rail or Context for the idle check');
+  const isClosed = () => context.classList.contains('collapsed');
+  const wasClosed = isClosed();
+  const count = async (closed) => {
+    if (isClosed() !== closed) button.click();
+    // The panel's own opening or closing, and the layouts it asks for.
+    await wait(1_000);
+    if (isClosed() !== closed)
+      throw new Error(`Context did not ${closed ? 'close' : 'open'}`);
+    let layouts = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) if (record.oldValue === null) layouts += 1;
+    });
+    observer.observe(rail, {
+      attributes: true,
+      attributeFilter: ['data-rail-measuring'],
+      attributeOldValue: true,
+    });
+    await wait(idleMs);
+    observer.disconnect();
+    return layouts;
+  };
+  const closed = await count(true);
+  const open = await count(false);
+  if (isClosed() !== wasClosed) button.click();
+  return { closed, open };
 }
 
 /**
@@ -603,6 +653,10 @@ async function run(args) {
       return { resetBeforeChat, resetWithChat, chatControls };
     });
     await page.setViewport({ width: 1280, height: 800 });
+    report.idleLayouts = await page.evaluate(countIdleLayouts, IDLE_MS);
+    console.log(
+      `left alone for ${IDLE_MS / 1000} s, the right rail laid out ${report.idleLayouts.closed} time(s) with Context closed, ${report.idleLayouts.open} with it open`,
+    );
     const known = await page.evaluate(() =>
       window.__godsEyeView.dataManager.getAll().map((layer) => layer.id),
     );
@@ -742,6 +796,11 @@ async function run(args) {
     (!report.credits?.visible || !report.credits.listed)
   )
     problems.push('the credits line is not shown, or its list is empty');
+  for (const [context, layouts] of Object.entries(report.idleLayouts ?? {}))
+    if (layouts > MAX_IDLE_LAYOUTS)
+      problems.push(
+        `with Context ${context}, the right rail laid itself out ${layouts} times in ${IDLE_MS / 1000} s with nothing changing: a layout that writes what its own observer watches`,
+      );
   if (cesiumRequests.length)
     problems.push(`Cesium was requested: ${cesiumRequests.join(', ')}`);
   if (report.unanswered.length)
