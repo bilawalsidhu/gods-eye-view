@@ -311,6 +311,7 @@ export function createLifecycle({
       if (layerState._enabled) return false;
       parts.rendering.removeHeatLines();
       layerState._tileCache.clear();
+      layerState._roadPieces = null;
       resetFlowTileCache();
       source.releaseSharedRoadTiles?.();
       layerState._count = 0;
@@ -334,6 +335,7 @@ export function createLifecycle({
       layerState._heatOverSet?.dispose();
       layerState._heatOverSet = null;
       layerState._tileCache.clear();
+      layerState._roadPieces = null;
       resetFlowTileCache();
       layerState._count = 0;
       layerState._lastUpdate = null;
