@@ -13061,7 +13061,8 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "@jtarrio/signals",
