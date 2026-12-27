@@ -180,7 +180,8 @@ const destroyedError = () => new Error('renderer destroyed');
  *   With `cameraController`, the camera port is that controller's over
  *   Cesium's camera (`controlledCamera.js`); the ports then have
  *   `attachInput` and `suspendCamera`, which the renderer's input port is
- *   wired with.
+ *   wired with. Optional `createGpuIcons` and `createPointSets` factories
+ *   override the draw port's GPU icon set and point set hosts.
  */
 export function createCesiumPorts(
   widget,
@@ -188,6 +189,8 @@ export function createCesiumPorts(
     capabilities,
     credentials = {},
     cameraController,
+    createGpuIcons,
+    createPointSets,
     now: clockNow = () => performance.now(),
     date = null,
   },
@@ -490,6 +493,8 @@ export function createCesiumPorts(
     date,
     now: clockNow,
     viewSheetScale: viewSheetScale(browserMemoryClass()),
+    ...(createGpuIcons ? { createGpuIcons } : {}),
+    ...(createPointSets ? { createPointSets } : {}),
   });
   const { port: draw, sets, tilesets } = drawPart;
 

@@ -5,8 +5,18 @@ import { createAnnotationResolver } from '../annotations/resolver.js';
 import { createOutlineRungs } from '../annotations/outlineRungs.js';
 import { searchAndFlyTo } from '../locations.js';
 
-/** Assemble application operations from the caller's request services. */
-export function createApplicationOperations({ requests, signal, eventTarget }) {
+/**
+ * Assemble application operations from the caller's request services.
+ * Optional `surfaceServices` (`{ createTerrainHeights, createGroundFloor }`)
+ * overrides the terrain-cache or ground-floor factory passed to
+ * `createSurfaceServices`.
+ */
+export function createApplicationOperations({
+  requests,
+  signal,
+  eventTarget,
+  surfaceServices = null,
+}) {
   for (const [name, method] of Object.entries({
     terrain: 'getHeights',
     regional: 'getBrief',
@@ -27,6 +37,12 @@ export function createApplicationOperations({ requests, signal, eventTarget }) {
     terrainSource: requests.terrain,
     signal,
     eventTarget,
+    ...(surfaceServices?.createTerrainHeights
+      ? { createTerrainHeights: surfaceServices.createTerrainHeights }
+      : {}),
+    ...(surfaceServices?.createGroundFloor
+      ? { createGroundFloor: surfaceServices.createGroundFloor }
+      : {}),
   });
   // An application whose routes need its own signed requests supplies the
   // outline client (createNominatimOutlineClient with its fetch); otherwise
