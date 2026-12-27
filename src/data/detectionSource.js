@@ -300,6 +300,8 @@ export class DetectionColumns {
      * @type {Array<object|undefined>}
      */
     this.records = [];
+    /** Records detection makes before it lets go of the unread ones. */
+    this.recordRoom = 0;
   }
 
   /**

@@ -1885,8 +1885,36 @@ class SourceRecord {
     this._rev = -1;
     this._dict = -1;
     this._of = null;
+    // The paint frame it was last read in (`_dropUnreadRecords`).
+    this._readFrame = 0;
     declareDetectionFields(this);
   }
+}
+
+/** Paint frames a source's record is kept for after it was last read. */
+const RECORD_KEPT_FRAMES = 120;
+/** The fewest records a source makes between two looks for unread ones. */
+const RECORD_ROOM_MIN = 256;
+
+/**
+ * Let go of a source's records not read in the last `RECORD_KEPT_FRAMES`
+ * paints: a view moved over the globe made one for every contact it ever
+ * showed, and kept them all. A record is a reading of its slot's columns,
+ * made again when the slot is next read. Called as records are made, once
+ * as many were made as the last call left (`recordRoom`): a source holds
+ * about twice those in use, and one whose view stays still never looks.
+ */
+function _dropUnreadRecords(cols) {
+  const records = cols.records;
+  const oldest = _paintFrameStamp - RECORD_KEPT_FRAMES;
+  let kept = 0;
+  for (let slot = 0; slot < records.length; slot++) {
+    const rec = records[slot];
+    if (rec === undefined) continue;
+    if (rec._readFrame < oldest) records[slot] = undefined;
+    else kept++;
+  }
+  cols.recordRoom = Math.max(RECORD_ROOM_MIN, kept);
 }
 
 function _fillRecord(rec, cols, slot) {
@@ -1940,9 +1968,11 @@ function _rowRecord(cols, slot) {
   if (cols.packed) return cols.records[slot];
   let rec = cols.records[slot];
   if (rec === undefined) {
+    if (cols.recordRoom-- <= 0) _dropUnreadRecords(cols);
     rec = new SourceRecord();
     cols.records[slot] = rec;
   }
+  rec._readFrame = _paintFrameStamp;
   if (
     rec._rev !== cols.rev[slot] ||
     rec._dict !== cols.dictionaryRevision ||

@@ -7,6 +7,10 @@
   brackets save the canvas's state once a layer, not once a path, and the hole
   a satellite cuts in a label under it reuses its gradient. Nothing drawn
   changes (Sameh Khamis, @samehkhamis).
+- Moving over the globe no longer fills the browser's memory with a record of
+  every contact it ever showed: detection keeps those read in the last 120
+  frames and lets go of the rest, made again when next in view. Nothing drawn
+  changes (Sameh Khamis, @samehkhamis).
 - Weather radar and satellite pictures are no longer given up on while the page
   is in the background, nor while their tiles keep arriving, as they do when the
   view keeps moving; a view outside the area a product covers waits for nothing.
