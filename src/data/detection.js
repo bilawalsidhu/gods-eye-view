@@ -1901,8 +1901,10 @@ const RECORD_ROOM_MIN = 256;
  * paints: a view moved over the globe made one for every contact it ever
  * showed, and kept them all. A record is a reading of its slot's columns,
  * made again when the slot is next read. Called as records are made, once
- * as many were made as the last call left (`recordRoom`): a source holds
- * about twice those in use, and one whose view stays still never looks.
+ * as many were made as the last call left (`recordRoom`), so a source holds
+ * about twice those in use while its view moves; and every
+ * `RECORD_KEPT_FRAMES` paints (`_dropAllUnreadRecords`), so a view that went
+ * from many contacts to few, and stays, keeps those few.
  */
 function _dropUnreadRecords(cols) {
   const records = cols.records;
@@ -1915,6 +1917,15 @@ function _dropUnreadRecords(cols) {
     else kept++;
   }
   cols.recordRoom = Math.max(RECORD_ROOM_MIN, kept);
+}
+
+/** `_dropUnreadRecords` for each source of the last collection. */
+function _dropAllUnreadRecords() {
+  for (let r = 0; r < _collectedRanges.length; r++) {
+    const cols = _collectedRanges[r].cols;
+    if (cols && !cols.packed && cols.records.length > 0)
+      _dropUnreadRecords(cols);
+  }
 }
 
 function _fillRecord(rec, cols, slot) {
@@ -8273,6 +8284,7 @@ function _drawOverlay(frame) {
   for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
   _releasePaths.clear();
   _paintFrameStamp++;
+  if (_paintFrameStamp % RECORD_KEPT_FRAMES === 0) _dropAllUnreadRecords();
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
   const cameraHeadingRad = Number.isFinite(frame.cameraHeading)
