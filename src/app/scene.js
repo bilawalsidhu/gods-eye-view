@@ -80,6 +80,7 @@ export function loadDefaultRenderer() {
 export async function createApplicationScene({
   renderer: givenPlugin,
   requestServices,
+  surfaceServices = null,
   googleApiKey,
   googleTokens = null,
   cesiumToken,
@@ -93,6 +94,7 @@ export async function createApplicationScene({
   const operations = createApplicationOperations({
     requests: requestServices,
     signal,
+    surfaceServices,
   });
   defer(initLogoGaze());
   const previousKey = window.__GOOGLE_MAPS_API_KEY__;

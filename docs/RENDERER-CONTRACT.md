@@ -865,7 +865,8 @@ on (no `renderer.id`, no engine type, no engine object's presence).
   the application's page with `dev/stub-app/main.js` as its entry: the whole
   application on the stub with no capability at all. It fails when the page
   requests any Cesium module or asset, when the credits line is not shown
-  with its data credits, on a page or console error, or when a
+  with its data credits, when the right rail keeps laying itself out on a
+  page left alone, on a page or console error, or when a
   data layer (flights, military aircraft, transit, traffic, CCTV, vessels,
   weather, wind, satellites, FIRMS, wildlife, shipwrecks, news) fails to
   turn on or off; `--strict` also fails

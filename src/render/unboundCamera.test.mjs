@@ -164,10 +164,13 @@ const DRAW_FROM_CALLER = new Set([
   // weather shells and the wind flow and relief among them, draw, read the
   // eye and shade the globe through the ports alone.
   './application/layers',
+  './application/layers/compose',
+  './application/surface-services',
   './standalone/catalog',
   // The application's tools (scene director, annotations, embed views,
   // Import): they draw, fly and take clicks through the ports.
   './application/tools',
+  './application/tools/core',
   // It loads no factory: Cockpit moves the camera on the frame port's
   // preUpdate (`frameOf` throws, naming the export, until the caller has
   // loaded it), and its orbital view draws the sensor's swath and reach
