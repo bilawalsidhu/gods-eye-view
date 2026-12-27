@@ -1992,5 +1992,6 @@
   "src/viewportZoom.test.mjs",
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
-  "src/ui/reachText.js"
+  "src/ui/reachText.js",
+  "src/app/hostExtensionPoints.test.mjs"
 ]
