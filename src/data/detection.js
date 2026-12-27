@@ -14,8 +14,8 @@ import {
   appendSnappedHalfBracket,
   appendTransitBracket,
   mixColorTowardWhite,
-  paintDetectionBracket,
-  paintDetectionFrame,
+  strokeDetectionBracket,
+  strokeDetectionFrame,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -4566,13 +4566,16 @@ function _paintBracketMap(ctx, map, coreWidth) {
   _bracketMapKeyCount = 0;
   map.forEach(_collectBracketMapKey);
   const count = _bracketMapKeyCount;
+  if (count === 0) return;
+  // Once for the map, not once a path: Chrome makes an object for each save.
+  ctx.save?.();
   for (let k = 0; k < count; k++) {
     const bands = map.get(keys[k]);
     keys[k] = undefined;
     for (const entry of bands) {
       if (entry) {
         if (entry.isFrame) {
-          paintDetectionFrame(
+          strokeDetectionFrame(
             ctx,
             entry.path,
             entry.color,
@@ -4581,7 +4584,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             coreWidth,
           );
         } else if (entry.strongCasing) {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4591,7 +4594,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             2.6,
           );
         } else {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4602,6 +4605,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
       }
     }
   }
+  ctx.restore?.();
 }
 
 function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
@@ -5285,6 +5289,28 @@ function _fillOrbitalScreen(splitIdx) {
   }
 }
 
+/** The fly-over aperture's gradients about (0, 0), by radius. */
+const _apertureGradients = new Map();
+const APERTURE_GRADIENTS_MAX = 256;
+
+/**
+ * The feathered hole for a satellite of radius `r`, about (0, 0): kept, since
+ * a gradient made for each satellite of each frame is garbage in Chrome's own
+ * heap, some 700 a second over a busy globe.
+ */
+function _apertureGradient(ctx, r) {
+  let grad = _apertureGradients.get(r);
+  if (grad === undefined) {
+    grad = ctx.createRadialGradient(0, 0, r + 1.4, 0, 0, r + 4.5);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    if (_apertureGradients.size >= APERTURE_GRADIENTS_MAX)
+      _apertureGradients.clear();
+    _apertureGradients.set(r, grad);
+  }
+  return grad;
+}
+
 /**
  * Replay this frame's unified brackets and callouts onto the shared
  * normal-blend canvas in strict back-to-front 3D Altitude Strata:
@@ -5419,13 +5445,12 @@ function _paintCalloutLane(frame) {
         ctx.globalAlpha = 1;
         saved = true;
       }
-      const grad = ctx.createRadialGradient(ox, oy, r + 1.4, ox, oy, outerR);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
+      ctx.translate(ox, oy);
+      ctx.fillStyle = _apertureGradient(ctx, r);
       ctx.beginPath();
-      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.translate(-ox, -oy);
     }
     if (saved) ctx.restore?.();
   }
