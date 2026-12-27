@@ -9501,7 +9501,8 @@ header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
 
 **Camera.** A click on a train, moving or not, selects it and centres it
-once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+once, keeping the camera's distance and angle, or from far out turning the
+globe to bring it to the middle, seen from above (`src/data/clickSelect.js`);
 in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
 A second click on the selected train, or its card's Follow (`trackById`),
 tracks it as a vessel is tracked: the camera follows the train's marker where
