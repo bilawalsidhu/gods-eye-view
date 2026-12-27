@@ -1047,7 +1047,9 @@ const animating = (record) => record.gpu?.animating();
  *   capabilities?: ReadonlySet<string>,
  *   requestRender?: (reason: string) => void,
  *   date?: () => number,
- *   now?: () => number, viewSheetScale?: number}} options `capabilities` gate
+ *   now?: () => number, viewSheetScale?: number,
+ *   createGpuIcons?: typeof createGpuIcons,
+ *   createPointSets?: typeof createPointSets}} options `capabilities` gate
  *   the GPU icon sets' members (by default they all are); `requestRender`,
  *   the frame port's, asks for the frames a GPU icon set needs on its own
  *   (its images packed), under the reason `icons:<set id>` (by default the
@@ -1056,14 +1058,10 @@ const animating = (record) => record.gpu?.animating();
  *   waits are timed by (`performance.now` by default); `viewSheetScale`, the
  *   scale view sheets are drawn at (`viewSheetScale` in `ports.js`; 1 by
  *   default): at 0.5, a sheet's half-size copy (`halfImage`) where it has
- *   one; at any other scale the sheet itself.
- */
-/**
- * @param {object} options
- *   `createGpuIcons`: optional GPU icon set factory overriding Core's
- *   default (`gpuIcons.js`); called with the same dependency bag.
- *   `createPointSets`: optional point set factory overriding Core's default
- *   (`drawPoints.js`); called with the same dependency bag.
+ *   one; at any other scale the sheet itself; `createGpuIcons` and
+ *   `createPointSets`, optional factories overriding Core's default GPU icon
+ *   set and point set hosts (`gpuIcons.js`, `drawPoints.js`) with the same
+ *   dependency bags.
  */
 export function createCesiumDraw({
   scene,

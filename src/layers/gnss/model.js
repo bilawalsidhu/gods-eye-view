@@ -10,6 +10,17 @@
  * interference is a second, unvalidated interpretation, never the primary
  * state.
  *
+ * Three separately sourced parts make up the method (see `gnssProvenance`):
+ * - Per-aircraft classifier, defined by GEV: aircraft-reported NIC < 7
+ *   (except unknown NIC 0 with NACp >= 10) or NACp < 8 (borrowed
+ *   from the US 14 CFR 91.227(c) ADS-B Out performance minima, which are not
+ *   a published interference classifier) or the readsb/tar1090 `gpsOkBefore`
+ *   flag. gpsjam.org does not publish its per-aircraft threshold.
+ * - Cell aggregation: gpsjam.org's published formula, 2% / 10% bands and
+ *   hex grid (H3 resolution 4). Every cell with an aircraft is shown, as on
+ *   gpsjam.org; the one-aircraft discount is the only small-sample guard.
+ * - Window: a GEV-defined rolling 30 minutes over the views the user visits.
+ *
  * Functions that need H3 cell indexing (`gnssCellKey`,
  * `accumulateGnssObservations`, `binGnssCells`) are constructed by
  * `createGnssH3Records(h3)` so cold-start graphs that only read constants,

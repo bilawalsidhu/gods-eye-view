@@ -64,12 +64,12 @@ export const getGnssIntegrity = defineTool({
         { retryAfterSeconds: seconds },
       );
     }
+    const now = Date.now();
     const h3 = services.gnss?.loadH3
       ? await services.gnss.loadH3()
       : await import('h3-js');
     const { accumulateGnssObservations, binGnssCells, gnssCellKey } =
       createGnssH3Records(h3);
-    const now = Date.now();
     const assessed = snapshot.ageMs <= GNSS_WINDOW_MS;
     const stale = snapshot.stale === true || !assessed;
     const anchor = snapshot.anchor ?? null;
