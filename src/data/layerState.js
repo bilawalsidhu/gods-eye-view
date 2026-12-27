@@ -962,7 +962,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   }),
   Object.freeze({
     id: 'gravity',
-    token: '03',
+    token: '04',
     disposition: 'enabled+options',
     optionOwner: 'gravity',
   }),
