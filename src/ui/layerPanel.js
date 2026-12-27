@@ -173,6 +173,7 @@ const PANEL_GROUPS = [
       'gnss-integrity',
       's2-ghostmaps',
       'shipwrecks',
+      'ufo-encounters',
       'news',
     ],
   },
