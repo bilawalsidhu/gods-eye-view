@@ -1,7 +1,6 @@
 import { createApplicationOperations } from './operations.js';
 import { registerDataCredits } from '../data/dataCredits.js';
 import { selectionZoomAnchor } from '../data/selectionZoomAnchor.js';
-import { blockFloorTopM, warmFloorBlock } from '../data/groundFloor.js';
 import { mountCreditsView } from '../ui/creditsView.js';
 import { trackCreditLineHeight } from '../ui/creditLineHeight.js';
 import { MapStackController } from '../mapStackController.js';
@@ -148,13 +147,16 @@ export async function createApplicationScene({
       rendererPlugin.applicationHooks(renderer),
     );
   const hooks = applicationHooksOf(renderer);
-  // The renderer bounds the ground under its camera by the terrain floor.
-  if (typeof hooks.terrainFloor === 'function')
+  // The renderer bounds the ground under its camera by the application's
+  // terrain floor, read through its own terrain request service.
+  if (typeof hooks.terrainFloor === 'function') {
+    const { blockFloorTopM, warmFloorBlock } = operations.surface.groundFloor;
     defer(
       hooks.terrainFloor(
         Object.freeze({ topM: blockFloorTopM, warm: warmFloorBlock }),
       ),
     );
+  }
   // The renderer follows its container's size (`Renderer.resize`).
   if (typeof ResizeObserver === 'function' && container) {
     const resizes = new ResizeObserver(() => renderer.resize());
