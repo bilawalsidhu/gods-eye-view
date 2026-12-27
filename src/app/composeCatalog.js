@@ -240,7 +240,7 @@ export function composeApplicationCatalog({
           surface,
           source: sources.bikeshare,
         }),
-        createApplicationDirections({ source: sources.directions }),
+        createApplicationDirections({ source: sources.directions, surface }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
         createOsmPlacesLayer({
           overlayHost,

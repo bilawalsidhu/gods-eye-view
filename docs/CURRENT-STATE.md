@@ -8810,9 +8810,10 @@ second press cancels), placing clamped A/B markers; with both placed the layer r
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white
-point primitive per intermediate maneuver. Those dots are anchored on the
-shared ground floor (`cachedGroundFloor` — the rendered mesh cell on the
-photoreal stack, the Re:Earth DEM cell on the keyless terrain stacks) and stay
+point primitive per intermediate maneuver. Those dots are anchored on a
+ground floor of the layer's own over the application's terrain service
+(`createApplicationDirections`; the DEM cell on every map stack, never a height
+read off a 3D tile, which would leave a dot in the air after a map switch) and stay
 hidden until their cell answers, so a route through Denver is not marked a
 kilometre and a half below the city. Clicking a dot opens a protected
 shared-host card with the instruction, the leg after it, and the next
