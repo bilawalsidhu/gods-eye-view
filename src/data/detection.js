@@ -1904,7 +1904,8 @@ const RECORD_ROOM_MIN = 256;
  * as many were made as the last call left (`recordRoom`), so a source holds
  * about twice those in use while its view moves; and every
  * `RECORD_KEPT_FRAMES` paints (`_dropAllUnreadRecords`), so a view that went
- * from many contacts to few, and stays, keeps those few.
+ * from many contacts to few, and stays, keeps those few. Returns how many
+ * it keeps.
  */
 function _dropUnreadRecords(cols) {
   const records = cols.records;
@@ -1917,14 +1918,20 @@ function _dropUnreadRecords(cols) {
     else kept++;
   }
   cols.recordRoom = Math.max(RECORD_ROOM_MIN, kept);
+  return kept;
 }
 
-/** `_dropUnreadRecords` for each source of the last collection. */
+/** The sources with records (`recordsListed`), held weakly: a layer switched
+ *  off is not kept by it. */
+const _recordSources = new Set();
+
+/** `_dropUnreadRecords` for each source with records, collected or not. */
 function _dropAllUnreadRecords() {
-  for (let r = 0; r < _collectedRanges.length; r++) {
-    const cols = _collectedRanges[r].cols;
-    if (cols && !cols.packed && cols.records.length > 0)
-      _dropUnreadRecords(cols);
+  for (const ref of _recordSources) {
+    const cols = ref.deref();
+    if (cols !== undefined && _dropUnreadRecords(cols) > 0) continue;
+    if (cols !== undefined) cols.recordsListed = false;
+    _recordSources.delete(ref);
   }
 }
 
@@ -1982,6 +1989,10 @@ function _rowRecord(cols, slot) {
     if (cols.recordRoom-- <= 0) _dropUnreadRecords(cols);
     rec = new SourceRecord();
     cols.records[slot] = rec;
+    if (!cols.recordsListed) {
+      cols.recordsListed = true;
+      _recordSources.add(new WeakRef(cols));
+    }
   }
   rec._readFrame = _paintFrameStamp;
   if (

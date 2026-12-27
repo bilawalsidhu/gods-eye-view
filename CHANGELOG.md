@@ -17,7 +17,8 @@
 - Lines drawn over the surface, such as borders, no longer keep a second copy
   of a long line's positions to tell whether it moved, only a 64-bit print of
   them; and detection lets go of the records of contacts no longer in view when
-  the view stays still too. Nothing drawn changes (Sameh Khamis, @samehkhamis).
+  the view stays still too. A border line in several runs that moved can be
+  sent again: it threw (Sameh Khamis, @samehkhamis).
 - Weather radar and satellite pictures are no longer given up on while the page
   is in the background, nor while their tiles keep arriving, as they do when the
   view keeps moving; a view outside the area a product covers waits for nothing.

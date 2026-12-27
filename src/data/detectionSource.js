@@ -307,6 +307,8 @@ export class DetectionColumns {
     this.records = [];
     /** Records detection makes before it lets go of the unread ones. */
     this.recordRoom = 0;
+    /** Whether detection has it listed as having records. */
+    this.recordsListed = false;
   }
 
   /**

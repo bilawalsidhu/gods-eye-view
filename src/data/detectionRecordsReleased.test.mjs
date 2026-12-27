@@ -104,69 +104,73 @@ test('a source keeps records for the contacts read lately, not for every one it 
   );
 });
 
-test('a view that went from many contacts to a few, and stays, keeps those few', async () => {
-  const MANY = 800;
-  const FEW = 20;
-  const source = new DetectionSource();
-  const point = new Vec3();
-  const order = [];
-  const place = (i, lon) =>
-    source.setPoint(
-      source.slotFor(`c${i}`),
-      fromDegreesInto(lon, 48 + Math.floor(i / 40) * 0.05, 9_000, point),
+for (const [view, height] of [
+  ['near', 900_000],
+  ['of the whole globe', 14_000_000],
+])
+  test(`a view ${view} that went from many contacts to a few, and stays, keeps those few`, async () => {
+    const MANY = 800;
+    const FEW = 20;
+    const source = new DetectionSource();
+    const point = new Vec3();
+    const order = [];
+    const place = (i, lon) =>
+      source.setPoint(
+        source.slotFor(`c${i}`),
+        fromDegreesInto(lon, 48 + Math.floor(i / 40) * 0.05, 9_000, point),
+      );
+    for (let i = 0; i < MANY; i++) {
+      const slot = source.slotFor(`c${i}`);
+      source.setType(slot, 'AIR');
+      source.setLabel(slot, `C${i}`);
+      order.push(slot);
+      place(i, 6 + (i % 40) * 0.05);
+    }
+    source.setOrder(order, order.length);
+    const layer = {
+      module: {
+        id: 'still',
+        getDetectableObjects: () => [],
+        getDetectionSource() {
+          source.beginFrame();
+          return source;
+        },
+      },
+      enabled: true,
+    };
+    const held = () => source.records.filter((rec) => rec !== undefined).length;
+    let many = 0;
+    let few = 0;
+    let kept = null;
+    await runScene(`detectionRecordsStill ${view}`, {
+      scene: {
+        camera: { lon: 7, lat: 48.5, height },
+        posed: true,
+        density: 100,
+        mode: 'DENSE',
+        frames: 400,
+        dtMs: 50,
+        build: () => [],
+      },
+      variant: {
+        afterInit({ core }) {
+          core.detection.registerDetectionLayers(new Map([['still', layer]]));
+        },
+        afterFrame({ frame }) {
+          if (frame === 20) {
+            many = held();
+            for (let i = FEW; i < MANY; i++) place(i, -174 + (i % 40) * 0.05);
+            kept = source.records[source.slotFor('c0')];
+          }
+          if (frame === 399) few = held();
+        },
+      },
+    });
+    assert.ok(many > 4 * FEW, `${many} records at first`);
+    assert.ok(few > 0 && few <= FEW, `${few} records left of ${many}`);
+    assert.equal(
+      source.records[source.slotFor('c0')],
+      kept,
+      'one still read is never made again',
     );
-  for (let i = 0; i < MANY; i++) {
-    const slot = source.slotFor(`c${i}`);
-    source.setType(slot, 'AIR');
-    source.setLabel(slot, `C${i}`);
-    order.push(slot);
-    place(i, 6 + (i % 40) * 0.05);
-  }
-  source.setOrder(order, order.length);
-  const layer = {
-    module: {
-      id: 'still',
-      getDetectableObjects: () => [],
-      getDetectionSource() {
-        source.beginFrame();
-        return source;
-      },
-    },
-    enabled: true,
-  };
-  const held = () => source.records.filter((rec) => rec !== undefined).length;
-  let many = 0;
-  let few = 0;
-  let kept = null;
-  await runScene('detectionRecordsStill', {
-    scene: {
-      camera: { lon: 7, lat: 48.5, height: 900_000 },
-      posed: true,
-      density: 100,
-      mode: 'DENSE',
-      frames: 400,
-      dtMs: 50,
-      build: () => [],
-    },
-    variant: {
-      afterInit({ core }) {
-        core.detection.registerDetectionLayers(new Map([['still', layer]]));
-      },
-      afterFrame({ frame }) {
-        if (frame === 20) {
-          many = held();
-          for (let i = FEW; i < MANY; i++) place(i, -174 + (i % 40) * 0.05);
-          kept = source.records[source.slotFor('c0')];
-        }
-        if (frame === 399) few = held();
-      },
-    },
   });
-  assert.ok(many > 4 * FEW, `${many} records at first`);
-  assert.ok(few > 0 && few <= FEW, `${few} records left of ${many}`);
-  assert.equal(
-    source.records[source.slotFor('c0')],
-    kept,
-    'one still read is never made again',
-  );
-});

@@ -5410,9 +5410,12 @@ export function createCesiumDraw({
         }
         if (old) deep.remove(old);
         if (batched) {
-          was.overlayFrom = overlayPositions(was.overlayFrom, item.positions);
-          was.overlayShape = overlayShape(item);
+          // Not among the lines culled at the horizon, as when first built;
+          // what tells whether it moved kept after (sent again, it is read).
+          const from = overlayPositions(was.overlayFrom, item.positions);
           overlayLeft(record, was);
+          was.overlayFrom = from;
+          was.overlayShape = overlayShape(item);
         } else if (item.overlaid) overlayMoved(record, was, item);
         else if (was.overlayFrom) overlayLeft(record, was);
         continue;
