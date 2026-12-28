@@ -36,7 +36,7 @@ export function isFirmsOrbitalQuiet(heightM, wasQuiet = false) {
  * every 65 ms or more, so a fire the moving camera brings over the horizon
  * meanwhile must be collected already. The horizon moves less than that in
  * any one move of the camera that does not itself force a collection
- * (`cameraTeleported`): at most some 800 km, climbing 250 km from 167 km.
+ * (`cameraTeleported`): at most some 1,000 km, for a fire near sea level.
  */
 export const FIRE_DETECTION_HORIZON_LIFT_M = 100_000;
 

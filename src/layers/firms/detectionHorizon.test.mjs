@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adaptFirmsRecords } from '../../data/firmsAdapt.js';
 import {
+  PARAM_HORIZON_COUNTS,
   PARAM_HORIZON_CULLS,
   PARAM_HORIZON_LIFT_M,
 } from '../../data/detectionSource.js';
@@ -242,4 +243,8 @@ test('with every fire past the horizon, the last other contact lost fades as wit
     'the ship is labelled',
   );
   assert.equal(firstDifference(all.frames, near.frames), -1);
+  const uncounted = await run((source) => {
+    source.params[PARAM_HORIZON_COUNTS] = 0;
+  });
+  assert.notEqual(firstDifference(all.frames, uncounted.frames), -1);
 });
