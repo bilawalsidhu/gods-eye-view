@@ -289,10 +289,12 @@ test("the attachments' note counts what the draft carries, and goes with the las
   const box = el.querySelector('#gev-chat-attachments');
   assert.equal(box.querySelector('.note'), null, 'none without a slot');
   const chips = [...box.querySelectorAll('button')];
-  assert.equal(chips[0].querySelector('.ui-icon').textContent, 'crop_square');
+  const icons = (chip) =>
+    [...chip.querySelectorAll('.ui-icon')].map((icon) => icon.textContent);
+  assert.deepEqual(icons(chips[0]), ['crop_square', 'close']);
   assert.equal(chips[0].getAttribute('aria-label'), 'Remove attachment: Yard');
-  assert.equal(chips[1].querySelector('.ui-icon'), null);
-  assert.equal(chips[1].textContent, 'notes.txt ×');
+  assert.deepEqual(icons(chips[1]), ['close'], 'a file has no icon of its own');
+  assert.equal(chips[1].textContent, 'notes.txt close');
   const host = installAnswerHost({ attachmentsNote: Note });
   await nextTick();
   const note = box.querySelector('.note');
