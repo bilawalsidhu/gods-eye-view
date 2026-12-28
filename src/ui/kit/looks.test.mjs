@@ -3,7 +3,7 @@
 //   variant="primary" (action-button.css), at most one in a view;
 // - the option selected among several, and a state a button holds, is a cyan
 //   outline with a tint: the tokens of selected.css;
-// - a setting that is on is the kit's toggle (toggles.test.mjs).
+// - what is on is the kit's toggle or switch (toggles.test.mjs).
 // No view has two main actions, no stylesheet fills a control with the
 // accent on its own, and none draws a selected state with colours of its own
 // (a fill, an orange, or its own cyan).
@@ -249,9 +249,6 @@ function ownFills(css) {
 // something other than selection. Each is named with its reason, and the
 // tests below drop an entry that goes.
 const NOT_A_MAIN_ACTION = {
-  'src/ui/styles/entity-card.css': [
-    '.directions-card__letter { background: var(--accent) }', // A/B endpoint markers
-  ],
   'src/ui/styles/stories.css': [
     '#gev-stories .fh-filter b { background: var(--accent) }', // the count of filters on, a badge
   ],
@@ -264,10 +261,6 @@ const NOT_THE_SELECTED_LOOK = {
   'src/ui/styles/cockpit.css': [
     // The pitch scale's tick at the current pitch: an instrument's reading.
     '.cockpit-pitch-rail span.active { color: var(--cockpit-accent) }',
-  ],
-  'src/ui/styles/radio.css': [
-    // The local receiver's card is amber throughout (its own palette).
-    '.sdr-radio-card button:where(:not(.ui-toggle)).active { border-color: #ffd38a }',
   ],
   'src/ui/styles/stories.css': [
     // A pager's dot: the dot itself is the mark.
