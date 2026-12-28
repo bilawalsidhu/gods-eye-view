@@ -1,5 +1,6 @@
 // src/app/keepHost.test.mjs — what a host keeps across a reload: shapes,
 // files, groups and ended runs, and how it hears of changes.
+import { reachPolygons } from '../data/reachArea.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -863,4 +864,65 @@ test('a file fitted to the limit is kept with its fit and comes back simplified'
   assert.equal(result.files, 1);
   assert.deepEqual(loads[0].fit, { simplify: 263.4 });
   assert.equal(b.geoImport.list()[0].fit.simplify, 263.4);
+});
+
+test('a flight-time area round-trips with its time and aircraft', async (t) => {
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: true,
+    assumed: true,
+  };
+  const { b } = await roundTrip(t, [
+    {
+      type: 'area',
+      manual: true,
+      origin: 'area',
+      areaId: 'a1',
+      reach,
+      ring: reachPolygons(reach)[0][0],
+      label: 'Nadi',
+    },
+  ]);
+  const [mark] = b.annotations.list();
+  assert.deepEqual(mark.reach, reach);
+  assert.equal(mark.synthesized, true);
+});
+
+test('onChange hears the aircraft of a renamed flight-time area change', async (t) => {
+  const p = page(t);
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: true,
+    assumed: true,
+  };
+  await p.annotations.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        areaId: 'a1',
+        reach,
+        ring: reachPolygons(reach)[0][0],
+        label: 'My range',
+      },
+    ],
+    { persist: true },
+  );
+  await tick();
+  let calls = 0;
+  p.keep.onChange(() => (calls += 1));
+  const [mark] = p.annotations.list();
+  assert.equal(p.annotations.restyle(mark.id, { reachBy: 'helicopter' }), true);
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(p.keep.snapshot().shapes[0].spec.reach.by, 'helicopter');
 });

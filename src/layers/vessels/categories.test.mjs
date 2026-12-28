@@ -27,6 +27,7 @@ import { vesselModelSpec } from '../../data/fleetModels.js';
 import { cssColor } from '../../render/color.js';
 import { setLocale, t } from '../../i18n/index.js';
 import { formatFact } from '../../data/entityContext.js';
+import { assertLightReaders } from '../../testSupport/lightReaders.mjs';
 import {
   createDefaultLayerState,
   decodeLayerStateParams,
@@ -600,4 +601,11 @@ test('the card of what is not a vessel names what it is', async () => {
     selected('111244100').details[0],
     /^SAR AIRCRAFT · .*KT · 180°$/,
   );
+});
+
+test('its light points are the vessels its list shows, without a hidden category', async () => {
+  const { layer } = await setup();
+  assert.equal(assertLightReaders(layer).placed.length, FLEET.length);
+  layer.setParams({ fishing: false });
+  assert.equal(assertLightReaders(layer).placed.length, FLEET.length - 1);
 });

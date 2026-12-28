@@ -502,23 +502,57 @@ test('a kind near itself never matches the place itself', async () => {
 });
 
 test('a cut-off list of the other kind: near is a floor, far is refused', async () => {
-  const cut = (request) =>
-    serve(LISBON)(request).then((answer) =>
-      request.preset === 'fire_station'
-        ? { ...answer, truncated: true }
-        : answer,
-    );
+  const cutting =
+    (preset, elements = LISBON) =>
+    (request) =>
+      serve(elements)(request).then((answer) =>
+        request.preset === preset ? { ...answer, truncated: true } : answer,
+      );
+  const cut = cutting('fire_station');
   const near = await ask(
     { what: 'schools', near: { what: 'fire stations', km: 1 } },
     { search: cut },
   );
   assert.equal(near.result.complete, false);
-  assert.match(near.result.say, /^At least .*only the first 1,000 of a kind/);
+  assert.match(
+    near.result.say,
+    /^At least .*only the first 1,000 fire stations were checked$/,
+  );
   assert.equal(
     near.result.display.caveat,
     'checked the first 1,000; there are more',
   );
   assert.equal(near.remembered.at(-1).truncated, true);
+  // None near the ones read: not known, for want of the cut kind.
+  const lone = await ask(
+    { what: 'schools', near: { what: 'fire stations', km: 1 } },
+    {
+      search: cutting('fire_station', [
+        school(1, 0.5, 0.5, 'A'),
+        station(2, 0.55, 0.5),
+      ]),
+      box: [0.4, 0.4, 0.6, 0.6],
+    },
+  );
+  assert.equal(lone.result.count, null);
+  assert.match(
+    lone.result.say,
+    /^Unknown number of schools .*only the first 1,000 fire stations were checked, and they give no match$/,
+  );
+  // Near a kind nobody mapped: none, though the schools themselves were cut.
+  const none = await ask(
+    { what: 'schools', near: { what: 'fire stations', km: 1 } },
+    {
+      search: cutting('school', [school(1, 0.5, 0.5, 'A')]),
+      box: [0.4, 0.4, 0.6, 0.6],
+    },
+  );
+  assert.equal(none.result.count, 0);
+  assert.equal(none.result.complete, true);
+  assert.equal(
+    none.result.say,
+    '0 schools in view (within 1 km of fire stations), per OpenStreetMap; no fire stations mapped around here',
+  );
   const far = await ask(
     { what: 'schools', farFrom: { what: 'fire stations', km: 1 } },
     { search: cut },
@@ -593,7 +627,7 @@ test('empty optional parts are the plain question', async () => {
   assert.deepEqual(empty.result, plain.result);
   assert.deepEqual(empty.calls, plain.calls);
   assert.equal(plain.result.say, '40 hospitals in view, per OpenStreetMap');
-  assert.equal(plain.calls[0].limit, 500);
+  assert.equal(plain.calls[0].limit, 1000);
   assert.equal('checked' in plain.result, false);
 });
 

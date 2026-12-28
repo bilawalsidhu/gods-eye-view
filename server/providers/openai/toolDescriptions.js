@@ -108,7 +108,7 @@ export const ACTION_DESCRIPTIONS = {
     parameters: {
       properties: {
         layerId: {
-          description: `Spoken names: ${voiceLayerAliasHint()}.`,
+          description: `"all" with enabled false, only when asked to turn every layer off. Spoken names: ${voiceLayerAliasHint()}.`,
           $position: 1,
         },
       },
@@ -632,7 +632,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). reach: "within a 1 hour flight of <place>", drawn as an estimated circle; no query: from the selected aircraft. needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {
@@ -648,12 +648,26 @@ export const ACTION_DESCRIPTIONS = {
           description: 'Country or state the user added.',
           $position: 1,
         },
+        reach: {
+          description: 'Flights only, not walks or drives.',
+          $position: 1,
+          properties: {
+            by: {
+              description: 'Only an aircraft the user named; never guess.',
+              $position: 1,
+            },
+            roundTrip: {
+              description: 'There and back in that time.',
+              $position: 1,
+            },
+          },
+        },
       },
     },
   },
   find_imagery: {
     description:
-      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
+      'Satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; else the view. source s2: 10 m only. beforeDate: plus best day ≤ it, side by side. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail. kind, show: imagery kind, display preset; alone they switch the open box.',
     $position: 1,
     parameters: {
       properties: {

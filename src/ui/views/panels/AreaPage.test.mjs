@@ -17,6 +17,8 @@ import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { presentDrawMarks } from '../../../annotations/drawMarks.js';
 import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
+import { reachPolygons } from '../../../data/reachArea.js';
+import { reachTitle } from '../../reachText.js';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -1128,4 +1130,31 @@ test('Choose lines for this file picks up to three of the file’s fields', asyn
   );
   await settle();
   assert.equal($('[data-lines-picker]'), null, 'Escape closes it');
+});
+
+test("a flight-time area's page says its time and aircraft, and offers a switch only when it was assumed", async (t) => {
+  const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 60, by: 'jetliner', roundTrip: false, assumed: true };
+  const row = (of) =>
+    presentDrawMarks([
+      { id: 'anno-9', type: 'area', manual: true, synthesized: true, color: 'amber', anchor: { lat: of.lat, lon: of.lon }, origin: 'area', name: reachTitle(of), reach: of, polygons: reachPolygons(of), ring: reachPolygons(of)[0][0] },
+    ])[0];
+  const { calls, display } = mount(t, 'drawn:anno-9', { marks: [row(reach)] });
+  await settle();
+  assert.equal($('[data-area-title]').textContent.trim(), 'Arusha');
+  assert.equal($('[data-area-reach-time]').textContent, '1 h');
+  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850 km\/h · assumed$/);
+  assert.match($('[data-area-reach-note]').textContent, /^Estimate: no wind/);
+  assert.match(document.body.textContent, /850 km around/);
+  assert.equal($$('[data-area-reach-by]').length, 3);
+  $('[data-area-reach-by="helicopter"]').click();
+  await settle();
+  assert.deepEqual(calls.filter(([name]) => name === 'setDrawMarkReach'), [['setDrawMarkReach', 'anno-9', 'helicopter']]);
+  display.publishDraw({ active: false, marks: [row({ ...reach, by: 'helicopter' })] });
+  await settle();
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240 km/h', 'one picked on the switch is no guess');
+  assert.equal($$('[data-area-reach-by]').length, 3, 'and can be switched again');
+  display.publishDraw({ active: false, marks: [row({ ...reach, assumed: false })] });
+  await settle();
+  assert.equal($$('[data-area-reach-by]').length, 0, 'a named aircraft is not questioned');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850 km/h');
 });

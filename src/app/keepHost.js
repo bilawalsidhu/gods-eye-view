@@ -72,6 +72,7 @@ function specOf(mark) {
       ...(mark.drawnAs ? { drawnAs: mark.drawnAs } : {}),
       ...(mark.synthesized ? { approximate: true } : {}),
       ...(typeof mark.areaId === 'string' ? { areaId: mark.areaId } : {}),
+      ...(mark.reach ? { reach: { ...mark.reach } } : {}),
     };
   }
   return null;
@@ -177,7 +178,14 @@ export function installKeepHost({
   const signatures = {
     marks: () =>
       JSON.stringify(
-        marks().map((m) => [m.id, m.name, m.color, m.hidden, m.type]),
+        marks().map((m) => [
+          m.id,
+          m.name,
+          m.color,
+          m.hidden,
+          m.type,
+          m.reach?.by ?? null,
+        ]),
       ),
     files: () =>
       JSON.stringify(

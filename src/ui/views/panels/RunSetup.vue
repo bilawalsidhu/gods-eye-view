@@ -19,7 +19,8 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
-import { cleanControlValue, placeIsSet, scopeFits } from '../../../workflows/registry.js';
+import { cleanControlValue, placeIsSet } from '../../../workflows/registry.js';
+import { runnableScope } from '../../../workflows/placeScope.js';
 import { formatCoordinateLabel } from '../../../search/coordinateParser.js';
 import { PLACE_SUGGESTER, defaultPlaceSuggester, placeOfSuggestion } from '../../setupPlace.js';
 import { runName } from '../../../workflows/runText.js';
@@ -277,13 +278,26 @@ const bufferSlider = computed(() => {
 });
 
 // The select shows the place a run uses: when the chosen one goes, the first.
+// One the workflow cannot run on gives way to one it can, a new one first: a
+// fire outline just picked, a line just drawn.
 watch(
   scopeOptions,
-  (options) => {
+  (options, before = []) => {
     if (!options.some((option) => option.key === setupScopeKey.value)) setupScopeKey.value = options[0]?.key ?? '';
+    const workflow = def.value;
+    if (!workflow || placed.value) return;
+    const places = store.setupScopes();
+    const now = places.find((option) => option.key === setupScopeKey.value);
+    if (!now || runnableScope(workflow, now.scope)) return;
+    const fits = places.filter((option) => runnableScope(workflow, option.scope));
+    const isNew = (option) => !before.some(({ key, label }) => key === option.key && label === option.label);
+    const place = fits.find(isNew) ?? fits[0];
+    if (place) setupScopeKey.value = place.key;
   },
   { immediate: true },
 );
+// What was said of the place before is not true of the next one.
+watch(setupScopeKey, () => (message.value = ''));
 watch(setupWorkflowId, () => {
   message.value = '';
   newAreaOpen.value = false;
@@ -312,7 +326,8 @@ async function focusRun(runId, from) {
 // The place Runs on shows, as Run takes it, for the workflow's own Setup panel.
 const panelPlace = computed(() => {
   const shown = chosen.value;
-  return shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+  const scope = shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+  return runnableScope(def.value, scope) ?? scope;
 });
 // What the workflow's own Setup panel picked for the place shown; another
 // place has its own picks.
@@ -338,9 +353,10 @@ function run() {
   const shown = chosen.value;
   // The place as it is now, and only the one the select shows.
   const now = shown ? store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label) : null;
-  const scope = now?.scope;
-  if (!scopeFits(workflow, scope)) {
-    message.value = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+  const scope = runnableScope(workflow, now?.scope);
+  if (!scope) {
+    const refusal = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+    message.value = workflow.needs ? `${refusal} ${translateKnown(workflow.needs)}` : refusal;
     return;
   }
   const params = values.value;
@@ -360,6 +376,7 @@ function run() {
 }
 // Run on the fields' places: each set or typed, a typed one looked up now
 // (the place search's first answer); the run's place is their names.
+let lookingUp = false;
 async function runPlaced(workflow) {
   const places = placeControls.value;
   const empty = places.find((control) => !hasText(values.value[control.param]));
@@ -367,14 +384,19 @@ async function runPlaced(workflow) {
     message.value = t('Set {name} first.', { name: labelOf(empty) });
     return;
   }
+  // A second Run while the first looks its places up adds nothing.
+  if (lookingUp) return;
   cancelPick();
   for (const control of places) {
     const value = values.value[control.param];
     if (placeIsSet(value)) continue;
     const text = value.label.trim();
+    lookingUp = true;
     const found = (await suggester.suggest(text).catch(() => [])) ?? [];
+    lookingUp = false;
     const hit = found.find((each) => Number.isFinite(each?.latitude) && Number.isFinite(each?.longitude));
-    if (def.value !== workflow) return;
+    // The field changed meanwhile: what it holds now waits for its own Run.
+    if (def.value !== workflow || values.value[control.param]?.label?.trim() !== text) return;
     if (!hit) {
       message.value = t('No place found for “{text}”.', { text });
       return;

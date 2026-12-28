@@ -140,6 +140,9 @@ const wrap360 = (lon) => {
 
 /** The shortest circular longitude interval containing every outer-ring vertex. */
 function longitudeEnvelope(parts) {
+  // An area over a pole has every longitude, however far apart its vertices.
+  if (parts.some(({ bbox }) => bbox[2] - bbox[0] >= 360 - 1e-9))
+    return { west: -180, east: 180, crosses: false };
   const values = parts
     .flatMap(({ outer }) => outer.map(([lon]) => wrap360(lon)))
     .sort((a, b) => a - b);

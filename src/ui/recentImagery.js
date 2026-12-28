@@ -35,11 +35,13 @@ import {
 import { channelImage } from '../layers/recentImagery/channels.js';
 import {
   canShow,
+  dayOnMap,
   displayForDay,
   defaultDisplay,
   displayFor,
   displaysFor,
   layerFor,
+  whyUnavailable,
 } from '../layers/recentImagery/displays.js';
 import {
   ARCHIVE_SATELLITES,
@@ -1049,7 +1051,7 @@ export function createRecentImageryPanel({
     const kind = snapshot.kind ?? 'optical';
     const displays = displaysFor(kind);
     if (!displays.length) return null;
-    const dayKey = snapshot.preview?.key || snapshot.shown?.a || null;
+    const dayKey = dayOnMap(snapshot);
     const product = dayKey ? parseCandidateKey(dayKey)?.product : null;
     // What the day on the map draws with: the pick, or the first preset the
     // day can make (the pick itself is kept for the next day that can).
@@ -1059,19 +1061,18 @@ export function createRecentImageryPanel({
       ? snapshot.candidates.find((c) => c.key === dayKey)?.thumbnail
           ?.objectUrl || ''
       : '';
-    const can = (display) => !product || canShow(display, product);
-    const option = (display) => ({
-      value: display.id,
-      label: t(display.label),
-      hint: display.hint ? t(display.hint) : '',
-      swatch: display.swatch ?? '',
-      disabled: !can(display),
-      title: can(display) ? '' : t(display.unavailable ?? ''),
-      reason:
-        can(display) || !display.unavailableHint
-          ? ''
-          : t(display.unavailableHint),
-    });
+    const option = (display) => {
+      const why = whyUnavailable(display, product);
+      return {
+        value: display.id,
+        label: t(display.label),
+        hint: display.hint ? t(display.hint) : '',
+        swatch: display.swatch ?? '',
+        disabled: Boolean(why),
+        title: why ? t(why.text) : '',
+        reason: why?.hint ? t(why.hint) : '',
+      };
+    };
     const groups = [];
     for (const display of displays) {
       const name = display.group ? t(display.group) : '';
@@ -1103,7 +1104,7 @@ export function createRecentImageryPanel({
           : null,
         text: chosen.key ? '' : t(chosen.notes),
         // Picked, but the day on the map cannot make it.
-        fallback: can(chosen) ? '' : t(chosen.unavailable ?? ''),
+        fallback: t(whyUnavailable(chosen, product)?.text ?? ''),
         ramp:
           chosen.recipe.ramp?.map(([value, colour]) => ({
             label: formatNumber(value),

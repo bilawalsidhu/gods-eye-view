@@ -468,6 +468,35 @@ test('Setup’s satellite box starts empty with no hint: nothing typed searches 
   assert.equal(picked.satellite, undefined);
 });
 
+test('a satellite name past what the search takes is refused in plain words', async () => {
+  const runs = setup();
+  for (const workflowId of ['satellite_pass', 'satellite_passes']) {
+    const done = await runs.done(
+      runs.start({
+        workflowId,
+        params: { category: [], satellite: 'x'.repeat(81) },
+        scope: { kind: 'aoi', geometry: 'point', positions: [austin] },
+      }).runId,
+    );
+    assert.equal(done.status, 'failed');
+    assert.equal(
+      done.error.message,
+      'That satellite name is too long: use 80 characters or fewer.',
+    );
+  }
+});
+
+test('one satellite is worded as one', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const side = { total: 1, rows: [], coverage: { swath: 1 } };
+  const words = (data) =>
+    runText(def.collect({ data }, { params: {}, scope: null }).summary);
+  assert.match(words({ upcoming: side }), /1 satellite has the place/);
+  assert.match(words({ upcoming: side, show: 'all' }), /^1 satellite passes/);
+});
+
 test('a typed ISS is the ISS whatever is ticked; another name with the starting or every tick searches every satellite', () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_pass',

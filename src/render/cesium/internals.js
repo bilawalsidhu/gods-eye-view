@@ -9,6 +9,16 @@
  */
 
 /**
+ * The shader code Cesium places a polyline's corners with. Used by
+ * `drawLineRuns.js`, whose lines are drawn as Cesium's own.
+ * @param {object} Cesium The Cesium module.
+ * @returns {string} GLSL.
+ */
+export function polylineShaderCommon({ _shadersPolylineCommon }) {
+  return _shadersPolylineCommon;
+}
+
+/**
  * The scene's main view, whose per-pass command arrays outlive a frame.
  * Used by `sceneCommandRelease.js` to drop references to destroyed commands.
  * @param {object} scene Cesium Scene.

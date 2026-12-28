@@ -225,6 +225,28 @@ test('typed text with no point is looked up on Run; nothing found says so and ru
   assert.equal(f.started[0].params.from.label, 'South Lake Tahoe');
 });
 
+test('Run pressed twice looks a place up once, and text typed meanwhile stays', async (t) => {
+  let answer;
+  const waiting = new Promise((resolve) => (answer = resolve));
+  const f = mount(t, { runWhenSet: false, suggestions: { Tahoe: waiting } });
+  f.store.openSetup('route_here');
+  await settle();
+  await f.click(1, 2);
+  await type('to', 'Tahoe');
+  f.asked.length = 0;
+  submit();
+  submit();
+  await settle();
+  assert.deepEqual(f.asked, ['Tahoe']);
+  const input = field('to');
+  input.value = 'Reno';
+  input.dispatchEvent(new Event('input'));
+  answer([{ name: 'South Lake Tahoe', latitude: 38.94, longitude: -119.98 }]);
+  await settle();
+  assert.equal(field('to').value, 'Reno');
+  assert.equal(f.started.length, 0);
+});
+
 test('Run with a place left empty asks for it', async (t) => {
   const f = mount(t, { runWhenSet: false });
   f.store.openSetup('route_here');

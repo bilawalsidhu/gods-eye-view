@@ -2,6 +2,7 @@
 // spot or here, answered with the run's summary once it ends.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { outlineKey } from '../workflows/placeScope.js';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createDefaultPlaceSearch } from '../search/defaults.js';
 import { CITY_POIS } from '../cityPois.js';
@@ -187,6 +188,37 @@ test('a spot named for a workflow that needs an area says so, and nothing runs',
   assert.equal(
     result.say,
     'Count ships needs an area, and Pier 400 is a single spot. Draw an area around it, or name a city or region.',
+  );
+  assert.equal(runs.list().length, 0);
+});
+
+test('a workflow that says what place it needs says so after a refusal', async () => {
+  const { workflows, runs } = setup();
+  workflows.registry.register({
+    workflowId: 'burned',
+    tool: 'find_cctv_cameras',
+    title: 'Burned',
+    group: 'detect',
+    appliesTo: { scopes: ['entity'], layers: ['fire-perimeters'] },
+    needs: 'Select a fire outline on the map first.',
+  });
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'burned', place: 'Pier 400' },
+    {
+      placeSearch: placeSearch({
+        lat: 33.74,
+        lng: -118.27,
+        label: 'Pier 400',
+        exact: true,
+        types: ['point_of_interest'],
+      }),
+    },
+  );
+  assert.equal(result.code, 'WRONG_PLACE');
+  assert.equal(
+    result.say,
+    'Burned cannot run on Pier 400. Select a fire outline on the map first.',
   );
   assert.equal(runs.list().length, 0);
 });
@@ -524,6 +556,7 @@ test('an area resolve_area drew runs over every part it resolved, not the drawin
   const lons = scope.positions.map(({ lon }) => lon);
   assert.ok(Math.min(...lons) <= 120.0001, 'the first island is in');
   assert.ok(Math.max(...lons) > 125.89, 'the last island is in');
+  assert.equal(outlineKey(scope), outlineKey(drawn.scope), 'not modified');
   assert.equal(scope.resolvedAreaId, 'osm:r42');
   assert.equal(scope.markId, 'm7', 'Areas still finds the run by its mark');
   const gone = coreWorkflows([VIEW, drawn]);
@@ -861,4 +894,234 @@ test('a workflow that also runs on a place still runs with a place control left 
   );
   assert.equal(result.ok, true);
   assert.equal(runs.list()[0].resolvedInput.params.other, null);
+});
+
+/** A workflow of lines that reads the names of its own things. */
+function reads(fromWords, { scopes = [VIEW], ...more } = {}) {
+  const { workflows, runs } = setup({ scopes });
+  const started = [];
+  workflows.registry.register({
+    workflowId: 'river_watch',
+    title: 'River watch',
+    group: 'monitor',
+    appliesTo: { scopes: ['aoi'], geometry: ['line'] },
+    live: {
+      start: async ({ place, params }) => {
+        started.push({ place, params });
+        return { summary: '3 boats' };
+      },
+      stop: () => {},
+      panel: { name: 'Stub' },
+    },
+    fromWords,
+    ...more,
+  });
+  return { workflows, runs, started };
+}
+const RIVER = {
+  kind: 'aoi',
+  geometry: 'line',
+  positions: [
+    { lat: 0, lon: 0 },
+    { lat: 1, lon: 1 },
+  ],
+  name: 'Elbe',
+};
+const ask = (workflows, args, place = austin) =>
+  runWorkflowAction(
+    workflows,
+    { workflow: 'river_watch', ...args },
+    { placeSearch: placeSearch(place) },
+  );
+
+test('a workflow with names of its own runs on what it reads in the words, and the answer says what', async () => {
+  const heard = [];
+  const { workflows, started } = reads(
+    async ({ said, params, scopeOf, scopes }) => {
+      heard.push([
+        said,
+        params,
+        (await scopeOf())?.name,
+        (await scopeOf('Reno'))?.name,
+        scopes.length,
+      ]);
+      return {
+        scope: RIVER,
+        params: { depth: 4 },
+        note: 'The Elbe near Austin.',
+      };
+    },
+  );
+  const result = await ask(workflows, { place: 'the Elbe' });
+  assert.deepEqual(heard, [
+    ['the Elbe', {}, 'Austin, Texas', 'Austin, Texas', 1],
+  ]);
+  assert.equal(result.ok, true, result.say);
+  assert.equal(result.place, 'Elbe');
+  assert.equal(result.note, 'The Elbe near Austin.');
+  assert.equal(result.say, 'The Elbe near Austin. 3 boats');
+  assert.equal(result.summary, '3 boats');
+  assert.deepEqual(started[0].params, { depth: 4 });
+});
+
+test('several things it may mean come back to choose from, none as a reason; neither starts a run', async () => {
+  const candidates = [
+    { id: 'r1', name: 'Elbe' },
+    { id: 'r2', name: 'White Elbe' },
+  ];
+  const several = reads(async () => ({ candidates, say: 'Two rivers.' }));
+  const which = await ask(several.workflows, { place: 'Elbe' });
+  assert.equal(which.ok, false);
+  assert.equal(which.code, 'NEEDS_CLARIFICATION');
+  assert.equal(which.needsClarification, true);
+  assert.equal(which.say, 'Two rivers.');
+  assert.deepEqual(which.candidates, candidates);
+  assert.match(which.then, /place set to that candidate id/);
+  const none = reads(async () => ({ refused: 'No river is called Styx.' }));
+  const refused = await ask(none.workflows, { place: 'Styx' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.say, 'No river is called Styx.');
+  const broken = reads(async () => {
+    throw new Error('HTTP 503');
+  });
+  const failed = await ask(broken.workflows, { place: 'Elbe' });
+  assert.equal(failed.code, 'LOOKUP_FAILED');
+  assert.equal(failed.say, 'River watch could not look that up. Try again.');
+  for (const each of [several, none, broken])
+    assert.equal(each.runs.list().length, 0);
+});
+
+test('words it leaves alone go by the usual rules', async () => {
+  const drawn = { key: 'drawn', markId: 'm1', scope: RIVER };
+  const heard = [];
+  const { workflows, started } = reads(
+    async ({ said, where }) => {
+      heard.push([said, where]);
+      return null;
+    },
+    { scopes: [drawn, VIEW] },
+  );
+  const result = await ask(workflows, { place: 'my area' });
+  assert.deepEqual(heard, [['', 'drawn']], 'the drawn shape is no name');
+  assert.equal(result.say, '3 boats');
+  assert.equal('note' in result, false);
+  assert.equal(started.length, 1);
+  const place = await ask(workflows, { place: 'Austin' });
+  assert.equal(place.code, 'WRONG_PLACE');
+});
+
+test('an area or a place given beside the words is told apart from the words', async () => {
+  const heard = [];
+  const { workflows } = reads(
+    async ({ scopeOf }) => {
+      heard.push((await scopeOf(''))?.name ?? null);
+      return { refused: 'No.' };
+    },
+    { scopes: [VIEW, RESOLVED] },
+  );
+  await ask(workflows, { place: 'Elbe' });
+  await ask(workflows, { place: 'Elbe', where: 'here' });
+  await ask(workflows, { place: 'Elbe', where: 'view' });
+  await ask(workflows, { place: 'Elbe', areaId: 'osm:r42' });
+  assert.deepEqual(heard, [null, null, 'This view', RESOLVED.scope.name]);
+});
+
+test('a param the Setup panel describes is set by name and checked as a control is; the rest are not taken', async () => {
+  const { workflows, started } = reads(async () => null, {
+    scopes: [{ key: 'drawn', markId: 'm1', scope: RIVER }],
+    setupPanel: {
+      component: { name: 'Pick' },
+      params: ['day', 'pick'],
+      inputs: [{ param: 'day', kind: 'number', min: 1, whole: true }],
+    },
+  });
+  assert.equal((await ask(workflows, { params: { day: 3 } })).ok, true);
+  assert.deepEqual(started[0].params, { day: 3 });
+  const half = await ask(workflows, { params: { day: 1.5 } });
+  assert.equal(half.code, 'INVALID_PARAM');
+  assert.match(half.say, /day must be a whole number/);
+  assert.deepEqual(half.takes, [
+    { param: 'day', kind: 'number', min: 1, whole: true },
+  ]);
+  const own = await ask(workflows, { params: { pick: 'x' } });
+  assert.equal(own.code, 'UNKNOWN_PARAM');
+});
+
+test('a workflow of areas runs on a spot or a line grown by the buffer asked for, and on the view', async () => {
+  const area = (scopes) => {
+    const made = setup({ scopes });
+    const started = [];
+    made.workflows.registry.register({
+      workflowId: 'survey_area',
+      title: 'Survey',
+      group: 'detect',
+      appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+      live: {
+        start: async ({ place }) => {
+          started.push(place);
+          return { summary: 'Surveyed' };
+        },
+        stop: () => {},
+        panel: { name: 'Stub' },
+      },
+    });
+    const run = (args, place) =>
+      runWorkflowAction(
+        made.workflows,
+        { workflow: 'survey_area', ...args },
+        { placeSearch: placeSearch(place) },
+      );
+    return { run, started };
+  };
+  const plant = {
+    lat: 50,
+    lng: 10,
+    label: 'Plant',
+    exact: true,
+    types: ['point_of_interest'],
+  };
+  const { run, started } = area([VIEW]);
+  assert.equal((await run({ place: 'Plant' }, plant)).code, 'WRONG_PLACE');
+  const grown = await run({ place: 'Plant', buffer_km: 2 }, plant);
+  assert.equal(grown.ok, true, grown.say);
+  assert.equal(grown.place, 'Plant');
+  const { bbox, outline } = started[0];
+  assert.equal(outline.type, 'Polygon');
+  assert.ok(Math.abs((bbox.north - bbox.south) * 111.2 - 4) < 0.1);
+  const wide = await run({ place: 'Plant', buffer_km: 80 }, plant);
+  assert.equal(wide.code, 'INVALID_BUFFER');
+  // A track too detailed to grow is refused, not thrown.
+  const track = {
+    kind: 'aoi',
+    geometry: 'line',
+    name: 'Track',
+    markId: 'track-1',
+    positions: Array.from({ length: 70_000 }, (_, i) => ({
+      lat: i % 2 ? 1 : 0.1,
+      lon: i / 70_000,
+    })),
+  };
+  const lines = area([{ key: 'drawn:track-1', label: 'Track', scope: track }]);
+  const fine = await lines.run({ areaId: 'track-1', buffer_km: 1 });
+  assert.equal(fine.code, 'INVALID_BUFFER');
+  assert.match(fine.say, /too many points/);
+  // Here, with nothing selected or drawn: the ground in view.
+  assert.equal((await run({})).ok, true);
+  assert.deepEqual(started[1].bbox, { west: 0, south: 0, east: 1, north: 1 });
+  assert.equal((await run({ where: 'view' })).ok, true);
+  // Something selected that it cannot run on is not quietly the view.
+  const ship = {
+    key: 'selected',
+    scope: { kind: 'entity', layer: 'ships', id: '1', name: 'Ship' },
+  };
+  assert.equal((await area([ship, VIEW]).run({})).code, 'NO_PLACE');
+  // The whole globe is no area.
+  const globe = {
+    ...VIEW,
+    scope: {
+      ...VIEW.scope,
+      bounds: { west: -180, south: -90, east: 180, north: 90 },
+    },
+  };
+  assert.equal((await area([globe]).run({})).code, 'NO_PLACE');
 });

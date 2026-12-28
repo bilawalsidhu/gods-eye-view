@@ -3,6 +3,7 @@ import test from 'node:test';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRunArtifacts } from './artifacts.js';
+import { runStatusText } from './runText.js';
 import { createRuns, RUN_TIME_LIMIT_MS, RunError } from './runs.js';
 
 /** A tool whose calls the test answers by hand, one at a time. */
@@ -1129,6 +1130,47 @@ test('a buffer that leaves nothing fails the run', async () => {
     text: 'A {km} km buffer leaves nothing of this area',
     values: { km: -5 },
   });
+  assert.equal(h.seen.length, 0);
+});
+
+test('an outline too detailed for a buffer fails the run saying so', async () => {
+  const h = areaSetup();
+  const pairs = Array.from({ length: 30_000 }, (_, i) => [
+    i / 30_000,
+    i % 2 ? 1 : 0.1,
+  ]);
+  const run = h.begin(
+    {
+      kind: 'aoi',
+      geometry: 'polygon',
+      positions: pairs.map(([lon, lat]) => ({ lat, lon })),
+    },
+    { buffer_km: 1 },
+  );
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.equal(done.error.code, 'refused');
+  assert.equal(
+    done.error.message,
+    'This shape has too many points for a buffer. Simplify it, or run it without one.',
+  );
+  assert.equal(runStatusText(done), done.error.message);
+  // A line has no area to run on without its buffer.
+  const line = h.begin(
+    {
+      kind: 'aoi',
+      geometry: 'line',
+      positions: Array.from({ length: 70_000 }, (_, i) => ({
+        lat: i % 2 ? 1 : 0.1,
+        lon: i / 70_000,
+      })),
+    },
+    { buffer_km: 1 },
+  );
+  assert.equal(
+    (await h.runs.done(line.runId)).error.message,
+    'This shape has too many points for a buffer. Simplify it first.',
+  );
   assert.equal(h.seen.length, 0);
 });
 
