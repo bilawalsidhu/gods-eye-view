@@ -29,6 +29,16 @@ export function isFirmsOrbitalQuiet(heightM, wasQuiet = false) {
 }
 
 /**
+ * How high above the ellipsoid (m) a fire is judged when detection collects
+ * the fires on this side of the horizon: raised this far, a fire some 350 km
+ * past the horizon still counts. Detection tests each collected fire at its
+ * own height on every paint, but collects again only every 65 ms or more, so
+ * a fire the moving camera brings over the horizon meanwhile must be
+ * collected already.
+ */
+export const FIRE_DETECTION_HORIZON_LIFT_M = 10_000;
+
+/**
  * LOD bands keyed by camera height. `heat` bands (above ~4,500 km) drape a
  * Snap Map–style heatmap over the globe (firmsHeatRaster.js); their
  * `gridDegrees` aggregation only feeds the "N FIRES" cards. `detections`

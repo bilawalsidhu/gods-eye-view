@@ -27,6 +27,7 @@ import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
 import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
+  FIRE_DETECTION_HORIZON_LIFT_M,
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
   isFirmsOrbitalQuiet,
@@ -866,6 +867,9 @@ export function createQueries({
     bySlot: [],
   };
   detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
+  // A day's fires are worldwide, and near the ground nearly all are past the
+  // horizon: detection leaves those out once a collection, not every paint.
+  detect.source.setHorizonCulls(true, FIRE_DETECTION_HORIZON_LIFT_M);
 
   /** A listed fire's anchor point is pinned while it is listed. */
   function pinListed(fire) {
