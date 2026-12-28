@@ -308,6 +308,17 @@ test('a failed lookup says why, from the reason the route gave', async () => {
   assert.equal(plain.reason, null);
 });
 
+test('a place answered in another language keeps its English name', async () => {
+  const resolve = (extra) =>
+    createGeocodePlaceService({
+      fetchImpl: async () =>
+        Response.json({ results: [{ ...answer.results[0], ...extra }] }),
+    }).resolve('Bayern');
+  const place = await resolve({ english_name: 'Bavaria, Germany' });
+  assert.equal(place.englishName, 'Bavaria, Germany');
+  assert.equal('englishName' in (await resolve({})), false);
+});
+
 test('a partial match keeps its mark through the place lookup', async () => {
   const places = createGeocodePlaceService({
     fetchImpl: async () =>

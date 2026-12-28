@@ -2,12 +2,16 @@
  * The outline a place name has in the bundled boundary packs: Natural Earth's
  * named seas and natural regions, countries, and states or provinces.
  *
- * `outlines.resolve(name, { point, types, signal })` gives
+ * `outlines.resolve(name, { point, types, found, countryCode, signal })` gives
  * `{ id, name, level, source, bbox, contains(point) }`, with `country` for a
  * state or province, or null when the packs have no outline for the name.
  * Names are matched by the ladder the app's own area questions use
  * (data/areaResolver.js), without its rungs that need the page or the
- * network, so a name is the same area, with the same id, in both.
+ * network, so a name is the same area, with the same id, in both. The packs
+ * carry English names, so a name they do not have ("Sverige") is looked up by
+ * the one the caller's geocoder gave the place it found (`found`, "Sweden"),
+ * and a country then by its code (`countryCode`, "SE"), since a geocoder may
+ * answer in the page's language.
  *
  * The packs ship beside the source and load on the first lookup: a browser
  * fetches them, Node reads them from disk (data/bundledJson.js), so this works
@@ -15,7 +19,11 @@
  * any object with the same contract.
  */
 
-import { findAdminCandidates } from '../data/adminBoundaries.js';
+import {
+  findAdminCandidates,
+  findCountriesByCode,
+  polygonsContain,
+} from '../data/adminBoundaries.js';
 import { pointInPreparedArea, prepareBboxArea } from '../data/areaGeometry.js';
 import { createAreaResolver } from '../data/areaResolver.js';
 import { createAreaStore } from '../data/areaStore.js';
@@ -76,6 +84,19 @@ function outlineOf(record) {
   };
 }
 
+/**
+ * The packs' name for the country with this code, or null. Of several units
+ * with one code (Australia and its islands) it is the one holding the point.
+ */
+async function countryNameOf(code, { lat, lon }) {
+  const units = code ? await findCountriesByCode(code) : [];
+  const own =
+    units.length > 1
+      ? units.filter((unit) => polygonsContain(unit.polygons, lat, lon))
+      : units;
+  return own.length === 1 ? own[0].name : null;
+}
+
 /** Outlines from the packs bundled with the source. */
 export function createBundledOutlineService({
   budgetMs = OUTLINE_BUDGET_MS,
@@ -86,6 +107,35 @@ export function createBundledOutlineService({
     findAdminCandidates,
   });
   const ask = (args, signal) => resolver.resolve(args, { signal, budgetMs });
+
+  /** The one outline `name` has for the place at `point`, or null. */
+  async function outlineNamed(name, { point, types, signal }) {
+    const usable = (record) =>
+      !record.approximate && kindFits(record, types, point);
+    const found = await ask({ query: name }, signal);
+    if (found.ok)
+      return usable(found.record) && (!point || boxHolds(found.record, point))
+        ? outlineOf(found.record)
+        : null;
+    if (!found.needsClarification) return null;
+    const records = (
+      await Promise.all(
+        found.candidates.map(({ candidateId }) => ask({ candidateId }, signal)),
+      )
+    )
+      .filter((candidate) => candidate.ok)
+      .map((candidate) => candidate.record)
+      .filter(usable);
+    const inside = point
+      ? records.filter((record) => holds(record, point))
+      : records;
+    const near =
+      inside.length || !point
+        ? inside
+        : records.filter((record) => boxHolds(record, point));
+    return near.length === 1 ? outlineOf(near[0]) : null;
+  }
+
   return {
     /**
      * @param {string} name The place as asked for.
@@ -98,41 +148,39 @@ export function createBundledOutlineService({
      *   in Google's type names. A country's or a state's outline answers
      *   only a place of that kind, or a country's a place typed as a state
      *   that lies inside it (England); a natural region's answers no town.
+     * @param {string} [options.found] The geocoder's own name for the place it
+     *   found ("Sweden" for "Sverige"), asked when `name` has no outline. A
+     *   country's or a state's outline then needs `types` to say so: without
+     *   them the place may be a business of that name.
+     * @param {string} [options.countryCode] The ISO code the geocoder gives a
+     *   place that is a country, asked last.
      * @param {AbortSignal} [options.signal]
      */
-    async resolve(name, { point = null, types = null, signal } = {}) {
+    async resolve(
+      name,
+      {
+        point = null,
+        types = null,
+        found = null,
+        countryCode = null,
+        signal,
+      } = {},
+    ) {
       const placed =
         Number.isFinite(point?.lat) && Number.isFinite(point?.lon)
           ? point
           : null;
-      const usable = (record) =>
-        !record.approximate && kindFits(record, types, placed);
       try {
-        const found = await ask({ query: name }, signal);
-        if (found.ok)
-          return usable(found.record) &&
-            (!placed || boxHolds(found.record, placed))
-            ? outlineOf(found.record)
-            : null;
-        if (!found.needsClarification) return null;
-        const records = (
-          await Promise.all(
-            found.candidates.map(({ candidateId }) =>
-              ask({ candidateId }, signal),
-            ),
-          )
-        )
-          .filter((candidate) => candidate.ok)
-          .map((candidate) => candidate.record)
-          .filter(usable);
-        const inside = placed
-          ? records.filter((record) => holds(record, placed))
-          : records;
-        const near =
-          inside.length || !placed
-            ? inside
-            : records.filter((record) => boxHolds(record, placed));
-        return near.length === 1 ? outlineOf(near[0]) : null;
+        const place = { point: placed, types, signal };
+        const asked = await outlineNamed(name, place);
+        if (asked || !placed) return asked;
+        const outline = found ? await outlineNamed(found, place) : null;
+        if (outline && (types?.length || outline.level === 'natural'))
+          return outline;
+        const country = types?.includes(LEVEL_TYPES.country)
+          ? await countryNameOf(countryCode, placed)
+          : null;
+        return country ? await outlineNamed(country, place) : null;
       } catch {
         // No outline is not a failure: the caller counts over the box.
         return null;
