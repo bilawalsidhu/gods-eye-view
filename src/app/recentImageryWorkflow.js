@@ -122,28 +122,23 @@ export function imageryArtifacts(view) {
   ];
 }
 
-/** How long a run asked for in chat or voice waits for the layer's days. */
-const DAYS_WAIT_MS = 30_000;
-
-/** The layer's snapshot once its search is over, or as it is after the wait. */
+/** The layer's snapshot once its search is over, or as it is when `signal` aborts. */
 function searchedSnapshot(layer, signal) {
   return new Promise((resolve) => {
     let off = null;
-    let timer = null;
+    let last = layer.getSnapshot();
     const end = () => {
-      clearTimeout(timer);
       off?.();
       signal?.removeEventListener('abort', end);
-      resolve(layer.getSnapshot());
+      resolve(last);
     };
-    const look = () => {
-      const { searching, siteWaiting } = layer.getSnapshot();
-      if (!searching && !siteWaiting) end();
+    const look = (snapshot) => {
+      last = snapshot;
+      if (!snapshot.searching && !snapshot.siteWaiting) end();
     };
-    timer = setTimeout(end, DAYS_WAIT_MS);
+    if (signal?.aborted || (!last.searching && !last.siteWaiting)) return end();
     signal?.addEventListener('abort', end, { once: true });
     off = layer.subscribe(look);
-    look();
   });
 }
 
@@ -158,8 +153,9 @@ function daysFound({
 }) {
   if (searching)
     return 'The image days are still loading; they show on the map as they arrive.';
-  if (error) return `The image days could not be read: ${error}`;
   const days = new Set(candidates.map(({ day }) => day)).size;
+  // Beside its days, the layer's "error" is only advice (zoom in to compare).
+  if (!days && error) return `No image days to show: ${error}`;
   if (!days && cloudHiddenDays)
     return `No image day is under the cloud limit asked for; ${cloudHiddenDays} cloudier ${cloudHiddenDays === 1 ? 'day is' : 'days are'} hidden.`;
   if (!days)
@@ -324,12 +320,7 @@ export function installRecentImageryWorkflow({
     } catch (error) {
       console.warn('[RecentImageryWorkflow] framing the area failed:', error);
     }
-    // Only an answer in words waits for the days: the card shows them arrive.
-    if (run.origin !== 'chat' && run.origin !== 'voice') return summary;
-    return {
-      ...summary,
-      toolSummary: daysFound(await searchedSnapshot(layer, signal)),
-    };
+    return summary;
   }
 
   /**
@@ -398,6 +389,12 @@ export function installRecentImageryWorkflow({
       stop: () => turnOff(),
       // The days and outline as the run lets go of the map, to show later.
       keep,
+      // The run is over once the layer is on: only the answer waits for its days.
+      async tell(run, { signal }) {
+        const snapshot = await searchedSnapshot(layer, signal);
+        // Another run took the layer meanwhile: these days are not this one's.
+        return owned?.runId === run.runId ? daysFound(snapshot) : null;
+      },
       artifacts: imageryArtifacts,
       panel: RecentImageryRunPanel,
     },
