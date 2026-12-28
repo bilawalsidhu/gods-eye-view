@@ -1,6 +1,6 @@
-/* Chips: small rounded labels in sentence case, in the mono face, written
-   as they read (no forced capitals, which make a chip a third wider). Two
-   kinds, one family:
+/* Chips: small squared labels in spaced capitals, in the mono face. The
+   capitals are drawn here; a chip's text is written, and translated, in
+   sentence case. Two kinds, one family:
    - a read-only chip says what something is and is never a control: the
      kit's UiChip (.ui-chip) and the news cards' chips;
    - a chip that presses is a button: UiButton's `chip` variant
@@ -8,12 +8,13 @@
      links and close buttons wear too.
    Both share the shape and type below. A pressable chip adds a fill, brighter
    text, a hover and the selected look, so it reads as a control.
-   Two sizes only: 20px (every read-only chip, the layer-row chip, and a
-   `size="compact"` button in a dense row) and 24px (the `chip` variant's
-   regular size). It is a min-height, so a chip that is let to wrap grows
-   instead of clipping. A feature class may place a chip (grid cell, width,
-   wrapping) or key it with a colour; it does not restyle its height, corners,
-   font or case (kit/chips.test.mjs). */
+   Three sizes only: 16px (every read-only chip, and a text chip among a layer
+   row's controls, where many stack up), 20px (the layer-row chip anywhere
+   else, an icon chip, and a `size="compact"` button) and 24px (the `chip`
+   variant's regular size). It is a min-height, so a chip that is let to wrap
+   grows instead of clipping. A feature class may place a chip (grid cell,
+   width, wrapping) or key it with a colour; it does not restyle its height,
+   corners, font or case (kit/chips.test.mjs). */
 .ui-chip,
 .news-chip,
 .ui-button--chip,
@@ -23,14 +24,14 @@
   justify-content: center;
   gap: 4px;
   box-sizing: border-box;
-  min-height: 20px;
-  padding: 2px 7px;
+  min-height: 16px;
+  padding: 1px 6px;
   border: 1px solid var(--glass-border-hover);
-  border-radius: 999px;
+  border-radius: 3px;
   color: var(--text-secondary);
-  font: 500 9px/1.2 var(--font-mono);
-  letter-spacing: 0.02em;
-  text-transform: none;
+  font: 400 8px/1.2 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .ui-button--chip,
@@ -44,6 +45,21 @@
     border-color var(--transition-fast),
     color var(--transition-fast),
     opacity var(--transition-fast);
+}
+
+/* The compact pressable size. */
+.ui-button--chip,
+.data-toggle-chip {
+  min-height: 20px;
+  padding: 2px 7px;
+  font-size: 9px;
+}
+
+/* The layer rows' size. An icon chip keeps 20px, to fit its glyph. */
+.data-toggle-controls .data-toggle-chip:where(:not(.chip-icon)) {
+  min-height: 16px;
+  padding: 1px 6px;
+  font-size: 8px;
 }
 
 /* The `chip` variant's regular size. */
