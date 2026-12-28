@@ -104,6 +104,85 @@ test('facts read rise, peak, set, length and whether it is to be seen', () => {
   assert.equal(shadow.at(-1).value, "No, in Earth's shadow");
 });
 
+test('Visible says when it can be seen, on one line: all, from, until, between, low', () => {
+  const visibleOf = (more) =>
+    passFacts(passItem(START, 6, more), WINDOW).find((f) => f.key === 'visible')
+      .value;
+  const at = (minutes) => iso(START + minutes * MIN);
+  const span = (from, to, more = {}) => ({
+    visibleFrom: at(from),
+    visibleTo: at(to),
+    visibleFromDir: 'SW',
+    visibleToDir: 'NE',
+    visibleMaxDeg: 40,
+    everDark: true,
+    ...more,
+  });
+  assert.equal(visibleOf(span(0, 6)), 'Yes', 'the whole pass');
+  assert.equal(visibleOf(span(0, 6, { visibleMaxDeg: 20 })), 'Yes, low');
+  // In shadow until 20 s before it sets: from then, where it is.
+  assert.match(
+    visibleOf(span(5 + 1 / 3, 6, { visibleFromDir: 'NE', visibleMaxDeg: 14 })),
+    /^From \d{1,2}:\d\d(?: [AP]M)? · NE, low$/,
+  );
+  assert.match(visibleOf(span(3, 6)), /^From \d{1,2}:\d\d(?: [AP]M)? · SW$/);
+  // Into the shadow before it sets: until then, where it goes.
+  assert.match(visibleOf(span(0, 2)), /^Until \d{1,2}:\d\d(?: [AP]M)? · NE$/);
+  // Dark only from mid-pass and in shadow before it sets: between two times.
+  assert.match(
+    visibleOf(span(1, 3, { visibleMaxDeg: 25 })),
+    /^\d{1,2}:\d\d(?: [AP]M)?–\d{1,2}:\d\d(?: [AP]M)?, low$/,
+  );
+  // A run kept from before the stretch was known still reads Yes.
+  assert.equal(visibleOf({}), 'Yes');
+  // Not visible: the reason covers the whole pass, not just its peak.
+  assert.equal(
+    visibleOf({ visible: false, observerDark: false, everDark: true }),
+    "No, in Earth's shadow",
+  );
+  assert.equal(
+    visibleOf({ visible: false, observerDark: true, everDark: false }),
+    'No, daylight',
+  );
+});
+
+test('the Visible line keeps to one line', () => {
+  const css = readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
+  const rule = css.match(
+    /\.run-passes__facts \.mission-card__row\[data-fact=['"]visible['"]\] dd \{([^}]*)\}/,
+  );
+  assert.ok(rule, 'a rule for the Visible value');
+  assert.match(rule[1], /white-space: nowrap;/);
+  // A long translated label wraps in its own column instead of taking the
+  // value's room.
+  const row = css.match(
+    /\.run-passes__facts \.mission-card__row\[data-fact=['"]visible['"]\] \{([^}]*)\}/,
+  );
+  assert.match(
+    row[1],
+    /grid-template-columns: fit-content\(3rem\) minmax\(0, 1fr\);/,
+  );
+});
+
+test('the Visible label is one short word where a long translation would wrap', () => {
+  const label = (lang) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../i18n/locales/${lang}.json`, import.meta.url),
+        'utf8',
+      ),
+    ).Visible;
+  assert.deepEqual(['es', 'fr', 'ru', 'uk'].map(label), [
+    'Visible',
+    'Visible',
+    'Видно',
+    'Видно',
+  ]);
+});
+
 test('a pass cut by the window reads before, after and over', () => {
   const item = passItem(START, 72 * 60, { before: true, after: true });
   const value = Object.fromEntries(
@@ -233,7 +312,12 @@ test('in Coming up, a group with a pass still to come leads one whose passes are
   const at = (hhmm) => `2026-12-12T${hhmm}:00Z`;
   const entry = (index, operator, from, to) => ({
     index,
-    item: { section: 'upcoming', groups: { operator }, window: { from: at(from), to: at(to) }, time: at(from) },
+    item: {
+      section: 'upcoming',
+      groups: { operator },
+      window: { from: at(from), to: at(to) },
+      time: at(from),
+    },
   });
   const list = [
     entry(0, 'A', '11:40', '11:50'), // over: the run is looked at again at 12:00
@@ -255,16 +339,39 @@ test('in Coming up, a group with a pass still to come leads one whose passes are
 test('the moving "now" label keeps clear of the end labels by its measured width', () => {
   // A 295 px bar, "10:30 PM" 46 px at each end, "maintenant 19:32" 90 px.
   const size = { width: 295, start: 46, end: 46, label: 90 };
-  assert.equal(nowLabelLeft(50, size), 147.5, 'in the middle it sits on the now line');
-  assert.equal(nowLabelLeft(10, size), 46 + 6 + 45, 'near the start it stops past the start label');
-  assert.equal(nowLabelLeft(95, size), 295 - 46 - 6 - 45, 'near the end it stops before the end label');
-  assert.equal(nowLabelLeft(10, { width: 120, start: 46, end: 46, label: 90 }), 60, 'with no room, centred');
-  assert.equal(nowLabelLeft(10, { width: 0, start: 0, end: 0, label: 0 }), null, 'unmeasured: the percent clamp');
+  assert.equal(
+    nowLabelLeft(50, size),
+    147.5,
+    'in the middle it sits on the now line',
+  );
+  assert.equal(
+    nowLabelLeft(10, size),
+    46 + 6 + 45,
+    'near the start it stops past the start label',
+  );
+  assert.equal(
+    nowLabelLeft(95, size),
+    295 - 46 - 6 - 45,
+    'near the end it stops before the end label',
+  );
+  assert.equal(
+    nowLabelLeft(10, { width: 120, start: 46, end: 46, label: 90 }),
+    60,
+    'with no room, centred',
+  );
+  assert.equal(
+    nowLabelLeft(10, { width: 0, start: 0, end: 0, label: 0 }),
+    null,
+    'unmeasured: the percent clamp',
+  );
   assert.equal(nowLabelLeft(10, null), null);
 });
 
 test('the scale labels never wrap', () => {
-  const css = readFileSync(new URL('./styles/entity-card.css', import.meta.url), 'utf8');
+  const css = readFileSync(
+    new URL('./styles/entity-card.css', import.meta.url),
+    'utf8',
+  );
   const rule = css.match(/\.run-passes__scale span \{[^}]*\}/)?.[0] ?? '';
   assert.match(rule, /white-space:\s*nowrap/);
 });

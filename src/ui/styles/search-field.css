@@ -84,15 +84,42 @@ body.mobile-shell .ui-search-field__input {
   box-shadow: none;
 }
 
+/* High contrast drops the ring and repaints the border: there the frame
+ * wears an outline of the system's. */
+@media (forced-colors: active) {
+  .ui-search-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 /* A UiCloseButton (close-button.css). */
 .ui-search-field__clear {
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  position: relative;
+  width: 24px;
+  height: 24px;
   border-radius: 4px;
   color: rgba(199, 214, 222, 0.7);
+}
+
+.ui-search-field--small .ui-search-field__clear {
+  width: 20px;
+  height: 20px;
+}
+
+/* A finger's 44px, around the drawn button. */
+@media (pointer: coarse) {
+  .ui-search-field__clear::after {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    content: '';
+  }
 }
 
 .ui-search-field__clear:hover,

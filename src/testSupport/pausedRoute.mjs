@@ -15,7 +15,10 @@ export class CesiumWidget {
     this.scene = {
       preRender,
       postRender: new Event(),
-      requestRender() {},
+      // As Cesium's: a request stands until the next frame starts drawing.
+      requestRender() {
+        this._renderRequested = true;
+      },
       globe: { tilesLoaded: true, tileLoadProgressEvent },
       imageryLayers: { addImageryProvider: () => ({}) },
       screenSpaceCameraController: {},
@@ -23,6 +26,12 @@ export class CesiumWidget {
       fog: {},
     };
     this.camera = { lookAt() {}, setView() {} };
+    // Entities settle as Cesium reports it: the clock may animate once their
+    // geometry is in, the cluster is ready once every billboard image is.
+    this.clock = { canAnimate: true };
+    this.dataSourceDisplay = {
+      defaultDataSource: { clustering: { ready: true } },
+    };
     this.entities = {
       values: [],
       add(entity) {
@@ -43,6 +52,7 @@ export class CesiumWidget {
   resize() {}
   render() {
     this.renders++;
+    this.scene._renderRequested = false;
     this.scene.preRender.raiseEvent(this.scene);
     // The first frame queues imagery for the camera view after preRender.
     if (this.renders === 1)

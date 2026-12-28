@@ -416,6 +416,15 @@ export function streetPorts(
         if (against === 'tiles' && scene.globe?.show !== false) return null;
         return finite(scene.sampleHeight?.(cartographic(point)));
       },
+      /** Finest heights: `viewer.groundHeight(point)` where a test sets it, else misses. */
+      async sampleHeight(points) {
+        return points.map((point) => {
+          const height = finite(viewer.groundHeight?.(point));
+          return height === null
+            ? { height: 0, source: 'ellipsoid' }
+            : { height, source: 'tiles' };
+        });
+      },
     },
     frame: {
       on(phase, cb) {

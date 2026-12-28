@@ -89,7 +89,7 @@ export const FIRST_RUN_MISSIONS = Object.freeze({
     // on both, and the subcopy in index.html says so.
     //
     // Keyless, FIRMS says so: its layer row reads
-    // "UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED", the global status chip
+    // "UNAVAILABLE · NASA FIRMS · KEY REQUIRED", the global status chip
     // ends KEY REQUIRED (src/loadingFeedback.js), and the quakes half of the
     // tile still delivers in full.
     layerIds: Object.freeze(['earthquakes', 'local-firms']),

@@ -79,8 +79,8 @@ const radioLabel = computed(() =>
       <div id="cockpit-radio-panel" class="cockpit-utility-popover" role="group" :aria-label="t('Radio')" :hidden="!open.radio">
         <div class="cockpit-radio-power">
           <strong class="cockpit-radio-station">{{ t('Radio') }}</strong>
-          <UiChip v-if="cockpit?.enable.status" id="cockpit-radio-status">{{ cockpit.enable.status }}</UiChip>
-          <UiToggle id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :label="cockpit ? cockpit.enable.label : t('Enable Radio')" :title="cockpit ? cockpit.enable.label : t('Enable Radio')" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined" />
+          <span class="cockpit-radio-live" role="status"><UiChip v-if="cockpit?.enable.status" id="cockpit-radio-status">{{ cockpit.enable.status }}</UiChip></span>
+          <UiToggle id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :label="t('Radio')" :title="cockpit ? cockpit.enable.label : t('Enable Radio')" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined" />
         </div>
         <div id="cockpit-radio-mini"></div>
         <div id="cockpit-radio-stations"></div>

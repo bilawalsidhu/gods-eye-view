@@ -1,10 +1,10 @@
 <script setup>
-import { computed, getCurrentInstance, ref } from 'vue';
+import { getCurrentInstance, ref } from 'vue';
 import UiCloseButton from './UiCloseButton.vue';
 
 // Core's search field, and its one look (search-field.css): a framed row of
-// the Material `search` glyph, an `<input type="search">` bound with v-model
-// in the app's sans face, and, when `clearLabel` is set, a UiCloseButton
+// the Material `search` glyph, an `<input type="search">` in the app's sans
+// face, and, when `clearLabel` is set (every field sets it), a UiCloseButton
 // (the `close` symbol, its label as its tip) shown while text is typed, which
 // empties the field and focuses the input again. The frame is the regular
 // button height (32px) or, with `size="small"`, the small one (24px).
@@ -18,9 +18,9 @@ import UiCloseButton from './UiCloseButton.vue';
 // `inputClass`, `autocomplete`, `spellcheck` and `inputAttrs` (what else it
 // needs: a combobox's role and aria state, a key handler), and the clear
 // button `clearClass`. Escape, pressed in the input, is emitted with its
-// event and, where the caller listens for it, stops there, so a caller that
-// also prevents the browser's own Escape does so. `focus()` focuses the
-// input.
+// event and, where the caller listens for it, stops there. Where none does,
+// it empties a field with text and stops, and goes on from an empty one to
+// whatever closes around it. `focus()` focuses the input.
 const props = defineProps({
   modelValue: { type: String, default: '' },
   /** The input's accessible name (aria-label). */
@@ -51,11 +51,11 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'escape']);
 const instance = getCurrentInstance();
 const input = ref(null);
-// The input keeps Vue's native v-model, as both fields had.
-const text = computed({
-  get: () => props.modelValue,
-  set: (value) => emit('update:modelValue', value),
-});
+// Every input event, not v-model, which waits for a composition to end: a
+// list filters as Japanese, or a word on a phone keyboard, is being typed.
+function onInput(event) {
+  emit('update:modelValue', event.target.value);
+}
 
 function focus(options) {
   input.value?.focus(options);
@@ -66,10 +66,16 @@ function clear() {
   focus();
 }
 
-// Escape stops at a field whose caller handles it; elsewhere it goes on to
-// whatever closes around the field.
 function onEscape(event) {
   if (instance?.vnode.props?.onEscape) event.stopPropagation();
+  // A composition's Escape drops what is being composed, no more.
+  else if (event.isComposing) event.stopPropagation();
+  // One a key handler in `inputAttrs` took (preventDefault) is left to it.
+  else if (event.target.value && !event.defaultPrevented) {
+    event.stopPropagation();
+    event.preventDefault();
+    emit('update:modelValue', '');
+  }
   emit('escape', event);
 }
 
@@ -86,7 +92,7 @@ defineExpose({ focus });
     <input
       :id="props.inputId"
       ref="input"
-      v-model="text"
+      :value="props.modelValue"
       type="search"
       class="ui-search-field__input"
       :class="props.inputClass"
@@ -95,6 +101,7 @@ defineExpose({ focus });
       :autocomplete="props.autocomplete"
       :spellcheck="props.spellcheck"
       v-bind="props.inputAttrs"
+      @input="onInput"
       @keydown.esc="onEscape"
     />
     <UiCloseButton

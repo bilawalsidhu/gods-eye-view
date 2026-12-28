@@ -278,13 +278,23 @@ export function createHybridAnnotationRenderer(
     screen.sync(annotations);
   }
 
+  /**
+   * Run many adds, removes and syncs, presenting the screen board once (see
+   * the screen renderer's batch). A mark whose screen part cannot be
+   * projected is reported to `onFailed` by its id; the caller removes it here
+   * as it removes any failed add, which releases its world part too.
+   */
+  function batch(fn, onFailed) {
+    return screen.batch(fn, onFailed);
+  }
+
   function destroy() {
     world.destroy();
     screen.destroy();
     routed.clear();
   }
 
-  return { add, update, remove, sync, destroy };
+  return { add, update, remove, sync, batch, destroy };
 }
 
 /**

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import UiIcon from '../../kit/UiIcon.vue';
-import UiToggle from '../../kit/UiToggle.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import { useSmartLayersStore } from '../../stores/smartLayers.js';
 
 const store = useSmartLayersStore();
@@ -19,9 +19,9 @@ const hint = computed(() =>
   <div v-if="available" id="smart-layers-row" :title="hint">
     <UiIcon name="auto_awesome" :size="null" />
     <label for="smart-layers-switch">{{ label }}</label>
-    <UiToggle
+    <UiSwitch
       id="smart-layers-switch"
-      :pressed="enabled"
+      :checked="enabled"
       :label="label"
       @change="store.setEnabled($event)"
     />

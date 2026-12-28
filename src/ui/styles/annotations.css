@@ -43,6 +43,22 @@
     monospace;
   letter-spacing: 0.03em;
 }
+/* The one thing GEV points at: a speech bubble (speechBubble.js). */
+.gev-anno-bubble {
+  fill: var(--gev-anno-plate-selected);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.gev-anno-callout.is-selected .gev-anno-bubble {
+  stroke-width: 2.25;
+}
+.gev-anno-bubble-text {
+  font-size: 12px;
+}
+.gev-anno-bubble-name {
+  font-size: 14px;
+  font-weight: 700;
+}
 /* draw-on: outlined shapes reveal their stroke */
 .gev-draw {
   stroke-dasharray: 1400;

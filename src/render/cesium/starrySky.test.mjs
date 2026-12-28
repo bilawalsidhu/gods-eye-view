@@ -245,3 +245,119 @@ test('the neutral rotation answers null with nothing provided', () => {
     neutral.provideIcrfToFixed(icrfToFixedAxes);
   }
 });
+
+/**
+ * A WebGL context that takes every call, recording the cube faces uploaded
+ * and the programs asked for (`programs`, their options).
+ */
+function recordingContext(uploads, programs = []) {
+  const gl = new Proxy(
+    {
+      ...Cesium.WebGLConstants,
+      texImage2D: (...args) => uploads.push(args),
+      getParameter: () => 0,
+    },
+    {
+      get: (target, key) => (key in target ? target[key] : () => ({})),
+    },
+  );
+  return {
+    _gl: gl,
+    vertexArrayObject: false,
+    elementIndexUint: true,
+    shaderCache: {
+      getShaderProgram: (options) => {
+        programs.push(options);
+        return { destroy() {} };
+      },
+    },
+  };
+}
+
+/** An `ImageBitmap` stand-in that counts its closes. */
+function bitmap(name) {
+  const face = { name, width: 4, height: 4, closed: 0 };
+  face.close = () => {
+    face.closed += 1;
+  };
+  return face;
+}
+
+const FACE_NAMES = [
+  'positiveX',
+  'negativeX',
+  'positiveY',
+  'negativeY',
+  'positiveZ',
+  'negativeZ',
+];
+
+test('faces handed over are uploaded as given, read through their matrix, and closed once on the GPU', () => {
+  const uploads = [];
+  const limits = Cesium.ContextLimits;
+  const previous = { ...limits };
+  limits._maximumCubeMapSize = 16;
+  limits._minimumAliasedLineWidth = 1;
+  limits._maximumAliasedLineWidth = 1;
+  const renders = [];
+  const sky = new StarrySky({ requestRender: () => renders.push('frame') });
+  sky._loading = true;
+  const faces = Object.fromEntries(
+    FACE_NAMES.map((name) => [name, bitmap(name)]),
+  );
+  try {
+    sky.useFaces(faces, { read: [0, 1, 0, 0, 0, 1, -1, 0, 0] });
+    assert.deepEqual(renders, ['frame']);
+    // Kept, undecoded on the GPU, until the first frame uploads them.
+    assert.ok(Object.values(faces).every((face) => face.closed === 0));
+    const programs = [];
+    sky.update({
+      context: recordingContext(uploads, programs),
+      time: Cesium.JulianDate.fromIso8601('2026-12-20T00:00:00Z'),
+      mode: Cesium.SceneMode.SCENE3D,
+      passes: { render: true },
+    });
+    // The environment's six black faces, then the six handed over, each as itself.
+    const given = uploads.slice(6).map((args) => args.at(-1));
+    assert.deepEqual(
+      given.map((face) => face.name),
+      FACE_NAMES,
+    );
+    assert.ok(Object.values(faces).every((face) => face.closed === 1));
+    assert.equal(sky._faceImages, undefined);
+    // Read at (y, z, −x): the matrix by rows.
+    const read = sky._milkyWayUniforms.u_faceRead();
+    const out = Cesium.Matrix3.multiplyByVector(
+      read,
+      new Cesium.Cartesian3(1, 2, 3),
+      new Cesium.Cartesian3(),
+    );
+    assert.deepEqual([out.x, out.y, out.z], [2, 3, -1]);
+    // Its program reads through the matrix; the stars' does not.
+    const defines = programs.map(
+      (options) => options.fragmentShaderSource.defines,
+    );
+    assert.ok(defines.some((list) => list.includes('FACE_READ')));
+  } finally {
+    sky.destroy();
+    Object.assign(limits, previous);
+  }
+});
+
+test("the sky's own faces are read at the direction itself", () => {
+  const sky = new StarrySky({ requestRender: () => {} });
+  assert.equal(sky._milkyWayUniforms.u_faceRead(), undefined);
+  sky.destroy();
+});
+
+test('faces handed to a destroyed sky, or still waiting when it is destroyed, are closed', () => {
+  const waiting = new StarrySky({ requestRender: () => {} });
+  const pending = { positiveX: bitmap('positiveX') };
+  waiting.useFaces(pending);
+  waiting.destroy();
+  assert.equal(pending.positiveX.closed, 1);
+  const late = { positiveX: bitmap('positiveX') };
+  waiting.useFaces(late);
+  assert.equal(late.positiveX.closed, 1);
+  assert.equal(waiting._faceImages, undefined);
+});

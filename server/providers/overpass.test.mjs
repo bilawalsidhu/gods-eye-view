@@ -668,3 +668,33 @@ test('a disk entry is not served after OVERPASS_UPSTREAMS is repointed', async (
     await unlink(file);
   }
 });
+
+test('a query the upstream refuses is answered as refused and rests nothing', async () => {
+  const asked = [];
+  const options = (answers) => ({
+    endpoints: Object.keys(answers),
+    fetchImpl: async (url) => {
+      asked.push(url);
+      const status = answers[url].shift();
+      return new Response(
+        status === 200 ? JSON.stringify({ elements: [] }) : 'parse error',
+        { status },
+      );
+    },
+  });
+  const one = 'http://refuses-one.test/api';
+  const only = options({ [one]: [400, 200] });
+  const refused = await fetchOverpassPayload('by id', 1024, only);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.retryAfterMs, undefined);
+  assert.equal(JSON.parse(refused.body).retryable, false);
+  assert.equal(overpassPayloadIsData(refused), false);
+  assert.equal((await fetchOverpassPayload('next', 1024, only)).status, 200);
+  assert.deepEqual(asked, [one, one]);
+
+  // Another server may take it, and one that is down may later.
+  const [a, b] = ['http://refuses-a.test/api', 'http://answers-b.test/api'];
+  const both = options({ [a]: [400, 400], [b]: [200, 500] });
+  assert.equal((await fetchOverpassPayload('by id', 1024, both)).status, 200);
+  assert.equal((await fetchOverpassPayload('by id', 1024, both)).status, 502);
+});

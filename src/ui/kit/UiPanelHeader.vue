@@ -20,6 +20,8 @@ import UiPanelEdge from './UiPanelEdge.vue';
 // Attributes and classes pass through to the header.
 const props = defineProps({
   title: { type: String, default: undefined },
+  /** The title's element: a heading where the panel is a document section. */
+  titleTag: { type: String, default: 'span' },
   hint: { type: String, default: undefined },
   /** The header element: `header` inside a card that is a landmark of its own. */
   tag: { type: String, default: 'div' },
@@ -34,9 +36,12 @@ const emit = defineEmits(['close']);
   <component :is="props.tag" class="ui-panel-header panel-header">
     <slot name="lead" />
     <slot name="title">
-      <span class="ui-panel__title panel-title" :title="props.hint">{{
-        props.title
-      }}</span>
+      <component
+        :is="props.titleTag"
+        class="ui-panel__title panel-title"
+        :title="props.hint"
+        >{{ props.title }}</component
+      >
     </slot>
     <slot name="badge" />
     <span class="ui-panel-header__rule panel-divider" aria-hidden="true"></span>

@@ -101,7 +101,7 @@ export function createControls({ state, parts }) {
         const label = categoryLabel(category);
         const chip = {
           id: `transit-${category}`,
-          label: label.toUpperCase(),
+          label,
           title: on
             ? t('Hide {category}', { category: label })
             : t('Show {category}', { category: label }),

@@ -3,7 +3,8 @@ import test from 'node:test';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRunArtifacts } from './artifacts.js';
-import { createRuns, RunError } from './runs.js';
+import { runStatusText } from './runText.js';
+import { createRuns, RUN_TIME_LIMIT_MS, RunError } from './runs.js';
 
 /** A tool whose calls the test answers by hand, one at a time. */
 function cameraTool() {
@@ -105,6 +106,90 @@ const entity = {
   id: 'incident-7',
   position: { lat: 30.27, lon: -97.74 },
 };
+
+test('a workflow that picks its tool per run calls the one its params name', async () => {
+  const tool = (name) =>
+    defineTool({
+      name,
+      title: name,
+      description: `Answers as ${name}.`,
+      inputSchema: { type: 'object', additionalProperties: true },
+      run: (args) => ({
+        summary: `${name}: ${args.satellite ?? 'all'}`,
+        data: {},
+      }),
+    });
+  const catalog = composeCatalog({ tools: [tool('every'), tool('named')] });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'passes',
+    tool: 'every',
+    toolFor: (params) => (params.satellite ? 'named' : undefined),
+    title: 'Passes',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity'] },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog,
+    now: () => 1_700_000_000_000,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const named = runs.start({
+    workflowId: 'passes',
+    params: { satellite: 'Sentinel-2' },
+    scope: entity,
+  });
+  const done = await runs.done(named.runId);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  assert.equal(done.summary, 'named: Sentinel-2');
+  const every = runs.start({ workflowId: 'passes', params: {}, scope: entity });
+  assert.equal((await runs.done(every.runId)).summary, 'every: all');
+});
+
+test('a toolFor that throws fails its run, and the next run still starts', async () => {
+  const catalog = composeCatalog({
+    tools: [
+      defineTool({
+        name: 'every',
+        title: 'every',
+        description: 'Answers as every.',
+        inputSchema: { type: 'object', additionalProperties: true },
+        run: () => ({ summary: 'every', data: {} }),
+      }),
+    ],
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'passes',
+    tool: 'every',
+    // Throws when a run comes without a satellite.
+    toolFor: (params) => (params.satellite.trim() ? 'every' : undefined),
+    title: 'Passes',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity'] },
+  });
+  let id = 0;
+  const runs = createRuns({
+    registry,
+    catalog,
+    now: () => 1_700_000_000_000,
+    newId: () => `run-${(id += 1)}`,
+  });
+  const first = runs.start({ workflowId: 'passes', params: {}, scope: entity });
+  const ended = await Promise.race([
+    runs.done(first.runId),
+    new Promise((resolve) => setTimeout(() => resolve(null), 300)),
+  ]);
+  assert.equal(ended?.status, 'failed');
+  const second = runs.start({
+    workflowId: 'passes',
+    params: { satellite: 'ISS' },
+    scope: entity,
+  });
+  assert.equal((await runs.done(second.runId)).status, 'succeeded');
+});
 
 test('a run calls its tool with the frozen scope and records what it found', async () => {
   const h = setup();
@@ -442,6 +527,20 @@ test('a path with its in-view points carries that stretch and its times for a ho
         { label: 'Pass A', track, trackView: [1, 2], window },
         { label: 'Pass B', track, window },
         { label: 'Pass C', track, trackView: [2, 9], window },
+        {
+          label: 'Pass D',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: true, after: false },
+        },
+        {
+          label: 'Pass E',
+          track,
+          trackView: [1, 2],
+          window,
+          pass: { before: false, after: true },
+        },
       ],
     },
   });
@@ -457,6 +556,15 @@ test('a path with its in-view points carries that stretch and its times for a ho
   assert.equal('inView' in shownTrack(), false, 'none without the points');
   h.runs.showPath(run.runId, 2);
   assert.equal('inView' in shownTrack(), false, 'none past the track’s end');
+  const stretch = {
+    positions: track.slice(1, 3),
+    from: window.from,
+    to: window.to,
+  };
+  h.runs.showPath(run.runId, 3);
+  assert.deepEqual(shownTrack().inView, { ...stretch, before: true });
+  h.runs.showPath(run.runId, 4);
+  assert.deepEqual(shownTrack().inView, { ...stretch, after: true });
 });
 
 test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {
@@ -604,6 +712,11 @@ test('a live run calls start with its place and succeeds live', async () => {
   const { runs, starts, begin, loads } = liveSetup();
   const queued = begin();
   assert.equal(queued.live, true);
+  assert.equal(
+    queued.liveBadge,
+    true,
+    'reads LIVE unless its workflow says not',
+  );
   await tick();
   assert.equal(starts.length, 1);
   assert.equal(starts[0].place.kind, 'shape');
@@ -644,6 +757,58 @@ test('a thrown live start fails as internal', async () => {
   assert.equal(done.status, 'failed');
   assert.equal(done.error.code, 'internal');
   assert.equal(runs.liveRun('recent_imagery'), null);
+});
+
+test('a live run past its time limit is stopped, off the map, and says so', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { runs, starts, stops, begin } = liveSetup();
+  const run = begin();
+  await tick();
+  t.mock.timers.tick(RUN_TIME_LIMIT_MS - 1);
+  assert.equal(runs.get(run.runId).status, 'running');
+  t.mock.timers.tick(1);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.equal(done.error.code, 'timeout');
+  assert.match(done.error.message, /longer than 10 minutes and was stopped/);
+  assert.equal(starts[0].signal.aborted, true);
+  assert.equal(stops.length, 1);
+  assert.equal(runs.liveRun('recent_imagery'), null);
+  // A late answer changes nothing, and the workflow can run again.
+  starts[0].resolve({ summary: 'late' });
+  await tick();
+  assert.equal(runs.get(run.runId).status, 'failed');
+  const again = begin();
+  await tick();
+  starts[1].resolve({ summary: 'in time' });
+  assert.equal((await runs.done(again.runId)).status, 'succeeded');
+  t.mock.timers.tick(RUN_TIME_LIMIT_MS);
+  assert.equal(runs.get(again.runId).status, 'succeeded', 'its timer is gone');
+});
+
+test('a tool run past its workflow’s own time limit is stopped', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { runs, registry, calls } = setup();
+  registry.replace({ ...registry.get('traffic_cctv'), timeLimitMs: 90_000 });
+  const run = runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  t.mock.timers.tick(90_000);
+  const done = await runs.done(run.runId);
+  assert.equal(done.error.code, 'timeout');
+  assert.match(done.error.message, /longer than 1\.5 minutes/);
+  assert.equal(calls[0].signal.aborted, true);
+});
+
+test('an item of a layer the workflow does not name is refused before it runs', () => {
+  const { runs } = setup();
+  assert.throws(
+    () =>
+      runs.start({
+        workflowId: 'traffic_cctv',
+        scope: { ...entity, layer: 'fires' },
+      }),
+    /does not start from an item of fires/,
+  );
 });
 
 test('a second live run takes over without stop', async () => {
@@ -965,6 +1130,47 @@ test('a buffer that leaves nothing fails the run', async () => {
     text: 'A {km} km buffer leaves nothing of this area',
     values: { km: -5 },
   });
+  assert.equal(h.seen.length, 0);
+});
+
+test('an outline too detailed for a buffer fails the run saying so', async () => {
+  const h = areaSetup();
+  const pairs = Array.from({ length: 30_000 }, (_, i) => [
+    i / 30_000,
+    i % 2 ? 1 : 0.1,
+  ]);
+  const run = h.begin(
+    {
+      kind: 'aoi',
+      geometry: 'polygon',
+      positions: pairs.map(([lon, lat]) => ({ lat, lon })),
+    },
+    { buffer_km: 1 },
+  );
+  const done = await h.runs.done(run.runId);
+  assert.equal(done.status, 'failed');
+  assert.equal(done.error.code, 'refused');
+  assert.equal(
+    done.error.message,
+    'This shape has too many points for a buffer. Simplify it, or run it without one.',
+  );
+  assert.equal(runStatusText(done), done.error.message);
+  // A line has no area to run on without its buffer.
+  const line = h.begin(
+    {
+      kind: 'aoi',
+      geometry: 'line',
+      positions: Array.from({ length: 70_000 }, (_, i) => ({
+        lat: i % 2 ? 1 : 0.1,
+        lon: i / 70_000,
+      })),
+    },
+    { buffer_km: 1 },
+  );
+  assert.equal(
+    (await h.runs.done(line.runId)).error.message,
+    'This shape has too many points for a buffer. Simplify it first.',
+  );
   assert.equal(h.seen.length, 0);
 });
 

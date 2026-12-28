@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
 import { t } from '../../i18n/index.js';
 import { vClassToggle } from '../rail/classToggle.js';
 import { vFieldValue } from '../rail/fieldValue.js';
@@ -13,6 +13,7 @@ import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 
 const { picker } = storeToRefs(useLocaleStore());
+const localePickerOpen = shallowRef(false);
 // The key setup owner (src/keySetup.js) presents the chip, the dialog and its
 // rows; until it does, the chip stays hidden and the dialog closed. When the
 // setup endpoint is not there, the owner reports it unavailable and both go.
@@ -40,12 +41,12 @@ const removeTitle = (title) =>
        src/keySetupCore.mjs alone. -->
   <!-- Bottom-right HUD row: the POWER UP chip (while keys are missing) and
        the language picker, once the shell publishes it. -->
-  <div id="corner-actions">
+  <div id="corner-actions" :data-locale-picker-open="localePickerOpen || undefined">
     <UiButton v-if="available" id="key-setup-chip" :hidden="!chip || chip.hidden" aria-haspopup="dialog" aria-controls="key-setup" :title="chip?.title" :aria-label="chip?.title" @click="controls?.open()">
       <UiIcon name="bolt" :size="null" />
       <span data-key-setup-chip-label>{{ chip ? chip.label : t('POWER UP') }}</span>
     </UiButton>
-    <LocalePicker v-if="picker" :key="picker.current" :current="picker.current" :on-select="picker.onSelect" :focus="picker.focus" />
+    <LocalePicker v-if="picker" :key="picker.current" :current="picker.current" :on-select="picker.onSelect" :focus="picker.focus" @open-change="localePickerOpen = $event" />
   </div>
   <aside v-if="available" id="key-setup" role="dialog" aria-labelledby="key-setup-title" aria-describedby="key-setup-description" :hidden="dialog.hidden" v-class-toggle="{ visible: dialog.visible }" :data-ready="view?.ready ? 'true' : undefined" @transitionend="controls?.transitionEnd()">
     <div class="key-setup-scanline" aria-hidden="true"></div>
@@ -63,7 +64,7 @@ const removeTitle = (title) =>
           <span class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
           <span v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</span>
           <span v-if="key.external" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</span>
-          <a class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+          <a v-if="key.getUrl" class="key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
         </div>
         <p class="key-setup-unlocks">{{ key.unlocks }}</p>
         <div v-if="!key.external" class="key-setup-fields">

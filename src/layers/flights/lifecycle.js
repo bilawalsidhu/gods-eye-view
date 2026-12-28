@@ -4,17 +4,26 @@ import {
   clearSpotlightLayerCount,
   subscribeSpotlight,
 } from '../../data/spotlight.js';
-import { forgetPlacedAircraft } from './placed.js';
+import * as ownPlaced from './placed.js';
 import { flightThinTuning } from './thinTuning.js';
 import { subscribeStaticLayerPresence } from '../../data/staticLayerPresence.js';
 
+/**
+ * The layer's lifecycle: init, enable, disable and destroy.
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
+ */
 export function createLifecycle({
   flightState,
   services,
   parts,
   layer,
   resolveAsset,
+  placed = ownPlaced,
 }) {
+  const { forgetPlacedAircraft } = placed;
   const { clearFocusTarget } = services.focus;
   const { onMilitaryLayerActiveChange } = services.militaryRegistry;
   const { ensureGeoidReady } = services.geoid;
@@ -64,12 +73,12 @@ export function createLifecycle({
       flightState._iconFocusActive = 0;
       flightState._detectionObjects = new Map();
       flightState._detectionResult.length = 0;
-      flightState.records.data = new Map();
+      flightState.records.data.clear();
       forgetPlacedAircraft(
         services.placement,
         flightState._positionHistory.keys(),
       );
-      flightState._positionHistory = new Map();
+      flightState._positionHistory.clear();
       flightState._displayCourse.clear();
       flightState._groundSnap.clear();
       flightState.feed._count = 0;
@@ -78,6 +87,7 @@ export function createLifecycle({
       flightState.feed._retryAt = 0;
       flightState.feed._lastError = null;
       flightState.feed._lastStatus = null;
+      flightState.feed._timedReads?.reset();
       flightState.feed._lastSource =
         flightState.feed._source.label || 'Aircraft';
       flightState.feed._lastCoverage = 'worldwide upstream snapshot';
@@ -203,6 +213,10 @@ export function createLifecycle({
      */
     disable(viewer) {
       flightState.timeline.stop();
+      // Off, detection never asks for the aircraft: the objects made for it
+      // (and the last list handed) go now, not with the layer.
+      flightState._detectionObjects?.clear();
+      if (flightState._detectionResult) flightState._detectionResult.length = 0;
       parts.ingestion.abortAll();
       parts.tracking._cancelPendingTrackingRestore();
       if (flightState._icons) flightState._icons.show = false;

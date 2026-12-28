@@ -415,7 +415,7 @@ export const getTrafficFlow = defineTool({
     if (area.west > area.east)
       throw new ToolError(
         'invalid_arguments',
-        'The area must not cross the antimeridian',
+        'The area must not cross the 180° line',
       );
     const status = await services.traffic.getStatus({ signal });
     if (!status.hasKey)

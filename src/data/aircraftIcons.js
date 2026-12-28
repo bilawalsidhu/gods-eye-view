@@ -72,8 +72,7 @@ function helicopterBody(frame) {
 
 const _iconCache = new Map();
 
-/** Raster size of the default fleet glyph. Billboards draw at about 40–58 device px.
- *  The atlas has no mipmaps, so ≤1.6× minification keeps the glyphs crisp. */
+/** Raster size of the default fleet glyph, also the fallback for a view. */
 export const FLEET_ICON_PX = 64;
 /** Raster size of the tracked glyph and every glyph's near image. The tracked
  *  billboard is the sustained large 2D glyph, so it keeps a 192 px texture. */
