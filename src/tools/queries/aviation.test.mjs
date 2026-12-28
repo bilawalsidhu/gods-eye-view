@@ -848,7 +848,32 @@ test('a country is found by its code when the geocoder answers in the language o
   );
 });
 
-test('a name the geocoder answers with a town, or with something it is unsure of, keeps the box', async () => {
+test('a country the geocoder marks as a partial match is counted inside its outline', async () => {
+  // A geocoder that answers in English marks "Sverige" so: Sweden's name is
+  // not the one asked. The box would be Sweden's too.
+  const { counted_over: over } = (
+    await composeCatalog({
+      tools: coreTools,
+      services: {
+        aircraft: feed([]),
+        places: {
+          resolve: async () => ({
+            name: 'Sweden',
+            bounds: { west: 7.9, south: 52.4, east: 26.9, north: 71.8 },
+            point: { lat: 59.67, lon: 14.52 },
+            types: ['country', 'political'],
+            partial_match: true,
+          }),
+        },
+        outlines: createBundledOutlineService(),
+      },
+    }).call('aircraft_in_area', { area: { place: 'Sverige' } })
+  ).data;
+  assert.equal(over.kind, 'place_outline');
+  assert.equal(over.area_id, 'ne:country:sweden-sweden');
+});
+
+test('a name the geocoder answers with a town, or with a place of no known kind, keeps the box', async () => {
   const box = { west: 0, south: 0, east: 1, north: 1 };
   const kindOf = async (asked, place) =>
     (
@@ -891,16 +916,6 @@ test('a name the geocoder answers with a town, or with something it is unsure of
     ],
     // Not said to be a country: a business can have the name.
     ['Sverige', { name: 'Sweden', point: { lat: 59.33, lon: 18.07 } }],
-    // Only part of what was asked matched.
-    [
-      'Sverige Blåkulla',
-      {
-        name: 'Sweden',
-        point: { lat: 62, lon: 15 },
-        types: ['country', 'political'],
-        partial_match: true,
-      },
-    ],
     // Far from the country of that name.
     [
       'Sverige',

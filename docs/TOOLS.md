@@ -242,10 +242,9 @@ inside it (the packs have England and Puerto Rico as countries), and a natural r
 town, so "Ibiza" the town keeps its box. The packs carry English names, so a name they lack
 ("Sverige") is looked up by the geocoder's own name for the place it found (`found`, "Sweden"), and
 a country then by its ISO code (`countryCode`, "SE"), since a geocoder may answer in the page's
-language; the same checks apply, and a geocoder that matched only part of the name, or that does
-not say the place is a country or a state, adds nothing. `aircraft_in_area` is the tool that counts
-by it; without the service, or without an outline for the name, a place name is counted over its
-box.
+language; the same checks apply, and a geocoder that does not say the place is a country or a
+state adds nothing. `aircraft_in_area` is the tool that counts by it; without the service, or
+without an outline for the name, a place name is counted over its box.
 
 ## Views
 

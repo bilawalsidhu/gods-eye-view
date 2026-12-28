@@ -85,11 +85,10 @@ export async function resolveArea(
       ? await services.outlines.resolve(area.place, {
           point: place.point,
           types: place.types,
-          // Only part of the name matched: the place is a guess, so its own
-          // name is no better than the one asked.
-          ...(place.partial_match
-            ? {}
-            : { found: place.name, countryCode: place.countryCode }),
+          // A partial match too: a geocoder that answers in English marks
+          // "Sverige" so, and the box is that place's either way.
+          found: place.name,
+          countryCode: place.countryCode,
           signal,
         })
       : null;
