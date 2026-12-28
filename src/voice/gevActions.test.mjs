@@ -8546,7 +8546,7 @@ test('show_street_level with autoOpen:false arms a billed source and leaves the 
     ],
     'map and source are ready, the lookup is armed at the point, nothing is loaded',
   );
-  assert.match(armed.say, /^Google Street View is ready at .*press OPEN/);
+  assert.match(armed.say, /^Google Street View is ready at .*press Open/);
   assert.deepEqual(
     { ...armed, say: undefined, display: undefined },
     {

@@ -17,6 +17,7 @@ import { runName, runStatusText, runText } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText } from '../../reachText.js';
@@ -389,7 +390,7 @@ function openRun(run) {
               <span class="area-page__run-name">{{ runName(run) }}</span>
               <span class="area-page__run-result">{{ runText(runStatusText(run)) }}</span>
             </span>
-            <span v-if="run.liveOn" class="workflow-runs__live" data-area-run-live>{{ t('Live') }}</span>
+            <UiChip v-if="run.liveOn" selected class="workflow-runs__live" data-area-run-live>{{ t('Live') }}</UiChip>
             <UiIcon class="area-page__run-arrow" name="chevron_right" :size="null" />
           </UiButton>
         </li>

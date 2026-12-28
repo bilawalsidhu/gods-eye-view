@@ -342,7 +342,7 @@ function hintText(snapshot) {
         ? t('No hours to show for this box')
         : t('No days to show for this box');
   const { mode, pins, shown } = snapshot;
-  if (shown.swipe !== 'none') return t('Drag the divider · SWAP trades sides');
+  if (shown.swipe !== 'none') return t('Drag the divider · Swap trades sides');
   if (mode === 'ab') {
     if (!pins.a.key && !pins.b.key)
       return t('← → preview · A or B pins the focused day');
@@ -526,7 +526,7 @@ export function createRecentImageryPanel({
         actions: [
           {
             id: 'select-box',
-            label: t('SELECT BOX'),
+            label: t('Select box'),
             title: t('Drag a box on the map (Esc cancels)'),
             pressed: Boolean(snapshot.toolActive),
             onClick: () => {
@@ -546,7 +546,7 @@ export function createRecentImageryPanel({
           },
           {
             id: 'clear',
-            label: t('CLEAR', { context: 'action' }),
+            label: t('Clear', { context: 'action' }),
             title: t('Forget the box and its images'),
             disabled: !snapshot.box && !snapshot.boxError,
             onClick: () => {
@@ -604,7 +604,7 @@ export function createRecentImageryPanel({
       const live = slotId === 'a' || ab;
       return {
         slot: slotId,
-        label: slotId === 'a' ? (ab ? 'A' : t('SHOW')) : 'B',
+        label: slotId === 'a' ? (ab ? 'A' : t('Show')) : 'B',
         disabled: empty || !live,
         active: candidate.pinned === slotId && live,
         reserved: !live,
@@ -953,8 +953,8 @@ export function createRecentImageryPanel({
         actions: ['a', 'b'].map((slotId) => ({
           id: `export-${slotId}`,
           label: ab
-            ? t('EXPORT {slot}', { slot: slotId.toUpperCase() })
-            : t('EXPORT'),
+            ? t('Export {slot}', { slot: slotId.toUpperCase() })
+            : t('Export'),
           title: crossing
             ? t('Select one side of the dateline')
             : ab
@@ -1134,8 +1134,8 @@ export function createRecentImageryPanel({
               {
                 id: 'toggle-empty',
                 label: showing
-                  ? t('HIDE EMPTY DAYS')
-                  : t('SHOW EMPTY DAYS · {count}', { count: hidden }),
+                  ? t('Hide empty days')
+                  : t('Show empty days · {count}', { count: hidden }),
                 title: t('Days the probe found empty in this box'),
                 disabled: !showing && !hidden,
                 onClick: () => layer.setShowUnavailable(!showing),

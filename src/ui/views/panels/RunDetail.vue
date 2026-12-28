@@ -30,6 +30,7 @@ import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RunPassList from './RunPassList.vue';
 
@@ -192,7 +193,7 @@ const nextPass = computed(() =>
     <div class="run-detail__label-line">
       <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><UiIcon name="chevron_left" :size="null" />{{ t('All runs') }}</UiButton>
       <span class="run-detail__ran" data-run-when>
-        <span v-if="fresh" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
+        <UiChip v-if="fresh" selected class="run-detail__live" data-run-live>{{ t('Live') }}</UiChip>
         <span v-if="fresh" aria-hidden="true">·</span>
         <span dir="ltr">{{ ranText }}</span>
       </span>
@@ -254,7 +255,10 @@ const nextPass = computed(() =>
           ><span class="run-detail__label">{{ runText(item.label) }}</span
           ><UiButton
             v-if="folds(cluster) && position === 0"
+            variant="chip"
+            size="compact"
             class="run-detail__cluster-toggle"
+            :class="{ 'ui-chip--selected': isOpen(group, cluster) }"
             data-run-action="group"
             :data-run-group="cluster.name"
             :aria-expanded="String(isOpen(group, cluster))"

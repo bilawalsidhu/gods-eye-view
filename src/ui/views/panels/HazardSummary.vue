@@ -1,4 +1,6 @@
 <script setup>
+import UiChip from '../../kit/UiChip.vue';
+
 defineProps({
   model: { type: Object, required: true },
   part: { type: String, default: 'head' },
@@ -11,7 +13,7 @@ const percent = (n) => n == null ? undefined : `${n}%`;
     <div class="quake-summary__lead">
       <strong class="quake-summary__mag">{{ model.lead.value }}<small v-if="model.lead.unit" class="fire-summary__unit"> {{ model.lead.unit }}</small></strong>
       <div class="quake-summary__meta">
-        <span v-if="model.lead.chip" class="quake-summary__class">{{ model.lead.chip }}</span>
+        <UiChip v-if="model.lead.chip" class="quake-summary__class">{{ model.lead.chip }}</UiChip>
         <span class="quake-summary__ago">{{ model.lead.meta.text }}<template v-if="model.lead.meta.text && model.lead.meta.link"> · </template><a v-if="model.lead.meta.link" :href="model.lead.meta.link.href" target="_blank" rel="noopener noreferrer">{{ model.lead.meta.link.text }}</a></span>
       </div>
     </div>

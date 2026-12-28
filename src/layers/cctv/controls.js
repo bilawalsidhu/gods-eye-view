@@ -818,7 +818,7 @@ export function createControls({
         const specs = [
           {
             kind: 'video',
-            label: t('VIDEO'),
+            label: t('Video'),
             title: t('Toggle live video camera feeds'),
             swatch: atlasAccent ?? CCTV_VIDEO_HEX,
             swatchHollow: false,
@@ -826,7 +826,7 @@ export function createControls({
           },
           {
             kind: 'still',
-            label: t('STILL'),
+            label: t('Still', { context: 'camera feed' }),
             title: t('Toggle periodic still-image camera feeds'),
             swatch: atlasAccent ? `${atlasAccent}8c` : CCTV_STILL_HEX,
             swatchHollow: false,
@@ -834,7 +834,7 @@ export function createControls({
           },
           {
             kind: 'unknown',
-            label: t('UNKNOWN'),
+            label: t('Unknown'),
             title: t('Toggle cameras with unverified feed type'),
             swatch: atlasAccent ?? CCTV_UNKNOWN_HEX,
             swatchHollow: true,
