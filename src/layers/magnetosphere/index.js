@@ -202,7 +202,7 @@ export function createMagnetosphereLayer({
   const layer = {
     id: 'magnetosphere',
     name: 'Magnetosphere',
-    icon: '*',
+    icon: 'public',
     source: `IGRF-14 · ${SOLAR_WIND_SOURCE}`,
     showInTogglePanel: true,
     updateInterval: REFRESH_MS,
