@@ -213,7 +213,7 @@ export function createControls({
 
     name: 'CCTV',
 
-    icon: '📹',
+    icon: 'videocam',
 
     /** The row's swatch: one presentation accent when set, else feed colours. */
     getMapSwatch: () =>

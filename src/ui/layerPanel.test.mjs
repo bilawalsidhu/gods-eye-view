@@ -147,7 +147,9 @@ test('readout rows contain only toggles and metadata; ordinary rows retain contr
     panel.mount(container);
     for (const id of ids.slice(0, -1)) {
       const row = find(id);
-      assert.equal(row.children.length, 2);
+      // Only the head: the icon beside the name line and the status line.
+      assert.equal(row.children.length, 1);
+      assert.ok(row.querySelector(':scope > .data-toggle-head'));
       assert.ok(row.querySelector('.data-name'));
       assert.ok(row.querySelector('.data-toggle-meta'));
       for (const cls of [
@@ -1761,8 +1763,9 @@ for (const locale of ['ar', 'he']) {
     const computed = getComputedStyle(count);
     assert.notEqual(computed.display, 'none');
     assert.equal(computed.textAlign, 'start');
-    assert.equal(computed.paddingLeft, '0px');
-    assert.equal(computed.paddingInlineStart, '26px');
+    // The row's text column is already inset past the icon.
+    assert.equal(computed.paddingLeft || '0px', '0px');
+    assert.equal(computed.paddingInlineStart || '0px', '0px');
   });
 }
 

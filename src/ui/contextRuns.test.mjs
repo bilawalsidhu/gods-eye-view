@@ -469,7 +469,11 @@ test('Open on a pass turns Context to the satellite’s card, which leads back t
   await settle();
   const back = f.$('[data-entity-action="back-to-run"]');
   assert.ok(back, 'the satellite’s card offers the way back');
-  assert.equal(back.textContent.trim(), '‹ Back to the run');
+  assert.equal(
+    back.textContent.trim(),
+    'chevron_leftBack to the run',
+    'the arrow glyph, then the words',
+  );
   back.click();
   await settle();
   assert.equal(f.selected(), 'context-tab-runs');

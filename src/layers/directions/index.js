@@ -49,17 +49,17 @@ export const DIRECTIONS_MODES = Object.freeze({
   car: Object.freeze({
     chip: () => t('Drive', { context: 'travel mode' }),
     word: msg('Drive'),
-    icon: '🚗',
+    icon: 'directions_car',
   }),
   foot: Object.freeze({
     chip: () => t('Walk', { context: 'travel mode' }),
     word: msg('Walk'),
-    icon: '🚶',
+    icon: 'directions_walk',
   }),
   bike: Object.freeze({
     chip: () => t('Bike', { context: 'travel mode' }),
     word: msg('Bike'),
-    icon: '🚲',
+    icon: 'pedal_bike',
   }),
 });
 export const DEFAULT_DIRECTIONS_MODE = 'car';
@@ -492,7 +492,8 @@ export function directionsRowControls(state) {
   });
   chips.push({
     id: 'swap',
-    label: '⇄',
+    icon: 'swap_horiz',
+    label: t('Swap A and B'),
     disabled: !(a && b) || routing,
     state: 'idle',
     title: t('Swap A and B'),
@@ -1621,7 +1622,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   const directionsLayer = {
     id: 'directions',
     name: 'Directions',
-    icon: '🧭',
+    icon: 'directions',
     source: 'OSM routing',
     updateInterval: 0,
 

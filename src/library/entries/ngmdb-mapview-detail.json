@@ -5,7 +5,7 @@
   "title": "US geologic maps, 1:24,000 detail (USGS NGMDB)",
   "provider": "USGS NGMDB",
   "description": "Scanned USGS geologic map sheets at 1:24,000 from the NGMDB MapView collection, shown once you zoom in past the state level. Coverage follows the published quadrangles.",
-  "icon": "▩",
+  "icon": "layers",
   "maintainer": "github:aishotthesheriff",
   "coverage": {
     "countries": ["US"],

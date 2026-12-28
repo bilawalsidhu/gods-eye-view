@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { STYLE_PRESET_BUTTONS } from '../../visualPresets.js';
@@ -36,7 +37,7 @@ function selectMapSource(chip) {
         :title="t(preset.title)"
         @click="display.act('setStyle', preset.name)"
       >
-        <span class="visual-presets__icon" aria-hidden="true">{{ preset.icon }}</span>
+        <UiIcon class="visual-presets__icon" :name="preset.icon" :size="null" />
         <span class="visual-presets__label">{{ t(preset.label) }}</span>
         <kbd class="visual-presets__key">{{ preset.key }}</kbd>
       </UiButton>
