@@ -14,8 +14,8 @@ import {
   appendSnappedHalfBracket,
   appendTransitBracket,
   mixColorTowardWhite,
-  paintDetectionBracket,
-  paintDetectionFrame,
+  strokeDetectionBracket,
+  strokeDetectionFrame,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -1885,7 +1885,53 @@ class SourceRecord {
     this._rev = -1;
     this._dict = -1;
     this._of = null;
+    // The paint frame it was last read in (`_dropUnreadRecords`).
+    this._readFrame = 0;
     declareDetectionFields(this);
+  }
+}
+
+/** Paint frames a source's record is kept for after it was last read. */
+const RECORD_KEPT_FRAMES = 120;
+/** The fewest records a source makes between two looks for unread ones. */
+const RECORD_ROOM_MIN = 256;
+
+/**
+ * Let go of a source's records not read in the last `RECORD_KEPT_FRAMES`
+ * paints: a view moved over the globe made one for every contact it ever
+ * showed, and kept them all. A record is a reading of its slot's columns,
+ * made again when the slot is next read. Called as records are made, once
+ * as many were made as the last call left (`recordRoom`), so a source holds
+ * about twice those in use while its view moves; and every
+ * `RECORD_KEPT_FRAMES` paints (`_dropAllUnreadRecords`), so a view that went
+ * from many contacts to few, and stays, keeps those few. Returns how many
+ * it keeps.
+ */
+function _dropUnreadRecords(cols) {
+  const records = cols.records;
+  const oldest = _paintFrameStamp - RECORD_KEPT_FRAMES;
+  let kept = 0;
+  for (let slot = 0; slot < records.length; slot++) {
+    const rec = records[slot];
+    if (rec === undefined) continue;
+    if (rec._readFrame < oldest) records[slot] = undefined;
+    else kept++;
+  }
+  cols.recordRoom = Math.max(RECORD_ROOM_MIN, kept);
+  return kept;
+}
+
+/** The sources with records (`recordsListed`), held weakly: a layer switched
+ *  off is not kept by it. */
+const _recordSources = new Set();
+
+/** `_dropUnreadRecords` for each source with records, collected or not. */
+function _dropAllUnreadRecords() {
+  for (const ref of _recordSources) {
+    const cols = ref.deref();
+    if (cols !== undefined && _dropUnreadRecords(cols) > 0) continue;
+    if (cols !== undefined) cols.recordsListed = false;
+    _recordSources.delete(ref);
   }
 }
 
@@ -1940,9 +1986,15 @@ function _rowRecord(cols, slot) {
   if (cols.packed) return cols.records[slot];
   let rec = cols.records[slot];
   if (rec === undefined) {
+    if (cols.recordRoom-- <= 0) _dropUnreadRecords(cols);
     rec = new SourceRecord();
     cols.records[slot] = rec;
+    if (!cols.recordsListed) {
+      cols.recordsListed = true;
+      _recordSources.add(new WeakRef(cols));
+    }
   }
+  rec._readFrame = _paintFrameStamp;
   if (
     rec._rev !== cols.rev[slot] ||
     rec._dict !== cols.dictionaryRevision ||
@@ -4566,13 +4618,16 @@ function _paintBracketMap(ctx, map, coreWidth) {
   _bracketMapKeyCount = 0;
   map.forEach(_collectBracketMapKey);
   const count = _bracketMapKeyCount;
+  if (count === 0) return;
+  // Once for the map, not once a path: Chrome makes an object for each save.
+  ctx.save?.();
   for (let k = 0; k < count; k++) {
     const bands = map.get(keys[k]);
     keys[k] = undefined;
     for (const entry of bands) {
       if (entry) {
         if (entry.isFrame) {
-          paintDetectionFrame(
+          strokeDetectionFrame(
             ctx,
             entry.path,
             entry.color,
@@ -4581,7 +4636,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             coreWidth,
           );
         } else if (entry.strongCasing) {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4591,7 +4646,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             2.6,
           );
         } else {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4602,6 +4657,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
       }
     }
   }
+  ctx.restore?.();
 }
 
 function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
@@ -5285,6 +5341,28 @@ function _fillOrbitalScreen(splitIdx) {
   }
 }
 
+/** The fly-over aperture's gradients about (0, 0), by radius. */
+const _apertureGradients = new Map();
+const APERTURE_GRADIENTS_MAX = 256;
+
+/**
+ * The feathered hole for a satellite of radius `r`, about (0, 0): kept, since
+ * a gradient made for each satellite of each frame is garbage in Chrome's own
+ * heap, some 700 a second over a busy globe.
+ */
+function _apertureGradient(ctx, r) {
+  let grad = _apertureGradients.get(r);
+  if (grad === undefined) {
+    grad = ctx.createRadialGradient(0, 0, r + 1.4, 0, 0, r + 4.5);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    if (_apertureGradients.size >= APERTURE_GRADIENTS_MAX)
+      _apertureGradients.clear();
+    _apertureGradients.set(r, grad);
+  }
+  return grad;
+}
+
 /**
  * Replay this frame's unified brackets and callouts onto the shared
  * normal-blend canvas in strict back-to-front 3D Altitude Strata:
@@ -5419,13 +5497,12 @@ function _paintCalloutLane(frame) {
         ctx.globalAlpha = 1;
         saved = true;
       }
-      const grad = ctx.createRadialGradient(ox, oy, r + 1.4, ox, oy, outerR);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
+      ctx.translate(ox, oy);
+      ctx.fillStyle = _apertureGradient(ctx, r);
       ctx.beginPath();
-      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.translate(-ox, -oy);
     }
     if (saved) ctx.restore?.();
   }
@@ -8218,6 +8295,7 @@ function _drawOverlay(frame) {
   for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
   _releasePaths.clear();
   _paintFrameStamp++;
+  if (_paintFrameStamp % RECORD_KEPT_FRAMES === 0) _dropAllUnreadRecords();
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
   const cameraHeadingRad = Number.isFinite(frame.cameraHeading)

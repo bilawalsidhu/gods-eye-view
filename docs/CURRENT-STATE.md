@@ -125,6 +125,13 @@ mutators call `governorRequestRender`. Any NEW per-frame visual animation MUST
 register a hold; any new discrete scene mutation MUST request a frame —
 `scripts/qa-perf.mjs` checks both. Hidden tabs stop the render loop.
 
+A Street Traffic road pass gives the page a turn about every 4 ms
+(`src/layers/traffic/slices.js`) while it parses road records, places them on
+the ground and chooses the ones in view, and ends at that turn when a newer
+view has replaced it. A record keeps its cut pieces and its label for as long
+as its tile is cached, and unchanged flow lines give the same records, so a
+pass over the same tiles reads only the ground heights again.
+
 Traffic holds continuous rendering only while enabled with shown animated dots, a pulsing jam heat-line, or road lines whose geometry is still building (replaced lines stay drawn until their successors are ready, so a rebuild never blinks; one set builds at a time, and of the rebuilds asked for meanwhile only the newest runs, when that build finishes; turning lines off removes them at once); hidden dots (`dots` off) and settled flow lines hold nothing. Empty and high-altitude views release the hold. A failed load leaves no hold only when no animated content is retained: if an earlier load succeeded, ingestion keeps its animated points and the hold stays. Population admission reacquires the hold and resets animation time. Clear, disable, and destroy also release it. Retained fading dots keep animation alive until they are removed. When the last point leaves mid height correction, the correction is settled at once, before the hold is released, so it cannot keep the layer reporting loading.
 
 AIS vessels do not hold the loop while enabled: the layer requests a frame for
@@ -8810,9 +8817,10 @@ second press cancels), placing clamped A/B markers; with both placed the layer r
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white
-point primitive per intermediate maneuver. Those dots are anchored on the
-shared ground floor (`cachedGroundFloor` — the rendered mesh cell on the
-photoreal stack, the Re:Earth DEM cell on the keyless terrain stacks) and stay
+point primitive per intermediate maneuver. Those dots are anchored on a
+ground floor of the layer's own over the application's terrain service
+(`createApplicationDirections`; the DEM cell on every map stack, never a height
+read off a 3D tile, which would leave a dot in the air after a map switch) and stay
 hidden until their cell answers, so a route through Denver is not marked a
 kilometre and a half below the city. Clicking a dot opens a protected
 shared-host card with the instruction, the leg after it, and the next
@@ -9493,7 +9501,8 @@ header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
 
 **Camera.** A click on a train, moving or not, selects it and centres it
-once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+once, keeping the camera's distance and angle, or from far out turning the
+globe to bring it to the middle, seen from above (`src/data/clickSelect.js`);
 in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
 A second click on the selected train, or its card's Follow (`trackById`),
 tracks it as a vessel is tracked: the camera follows the train's marker where
@@ -12208,7 +12217,10 @@ on it.
   waypoints at most 150 m apart, splitting paths at 80 vertices. A cancellable
   preparation pass paints decoded tiles independently. Explicit enable starts
   acquisition immediately; camera gestures retain the 160 ms settle debounce,
-  but moveEnd starts the final view immediately. Detail acquisition runs alongside
+  but moveEnd starts the final view immediately. Between the camera's
+  moveStart and moveEnd, once roads are drawn, a view that changes loads at most every 5 s
+  (`MOVING_LOAD_INTERVAL`): a slow stretch of a drag passes the debounce, and
+  each load it started would replace the last unfinished. Detail acquisition runs alongside
   the major preview, using the same bounded tile cache. Once dots exist they stay
   alive until the detail snapshot replaces them, avoiding repeated preview picks.
   Status/flow and roads start
