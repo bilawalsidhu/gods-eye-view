@@ -22,7 +22,7 @@ export default {
   createLayer: () => ({
     id: 'my-thing',
     name: 'My Thing',
-    icon: '*',
+    icon: 'layers',
     enable(viewer) {
       /* start drawing */
     },
@@ -65,7 +65,7 @@ is the same one built-in layers implement:
 | --- | --- | --- |
 | `id` | yes | Must equal the descriptor `id`. |
 | `name` | yes | Shown in the layer panel. |
-| `icon` | no | Single character or emoji shown beside the name. |
+| `icon` | no | A Material Symbols name the page loads (`icon_names` in `index.html`), shown beside the name. |
 | `init(viewer, { signal, panel })` | no | One-time setup. Create Cesium resources here, not in the factory. Keep `panel` if the layer's row can change on its own (see below). |
 | `enable(viewer)` | yes | Called when switched on. |
 | `disable(viewer)` | yes | Called when switched off. Must release what `enable` acquired. |

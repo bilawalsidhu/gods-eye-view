@@ -10,7 +10,7 @@ export default {
     return {
       id: 'example-points',
       name: 'Example Points',
-      icon: '*',
+      icon: 'layers',
       // Required. The manager calls this once before the first enable and does
       // not check that it exists — a layer without one can never switch on.
       async init() {

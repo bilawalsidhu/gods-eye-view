@@ -17,7 +17,7 @@ export default {
   createLayer: () => ({    // must return an object DataLayerManager accepts
     id: 'my-thing',
     name: 'My Thing',
-    icon: '*',
+    icon: 'layers',
     async init(viewer) { /* one-time setup; REQUIRED */ },
     enable(viewer) { /* ... */ },
     disable(viewer) { /* ... */ },
