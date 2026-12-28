@@ -387,7 +387,10 @@ function isCalledLocally(feature, localFeatures, target) {
       [
         name,
         ...name.split(/\/| - /),
-        ...name.split(/(?!\p{Script=Latin})\p{L}/u),
+        // The ʻ of "Lānaʻi" is a Common letter, not another script.
+        ...name.split(
+          /(?![\p{Script=Latin}\p{Script=Common}])\p{L}[\p{M}\p{Lm}]*/u,
+        ),
       ].some((part) => normalizeToponym(part) === target)
     );
   });

@@ -172,6 +172,17 @@ const LOCAL_NAME_ANSWERS = {
       known(6, 'Tanger', 'DE', 11.9, 52.5),
     ],
   },
+  // The Hawaiian ʻ is a letter inside a Latin name, not another script.
+  Lana: {
+    en: [
+      known(7, 'Lanai City', 'US', -156.92, 20.83),
+      known(8, 'Lana', 'IT', 11.15, 46.61),
+    ],
+    default: [
+      known(7, 'Lānaʻi City', 'US', -156.92, 20.83),
+      known(8, 'Lana', 'IT', 11.15, 46.61),
+    ],
+  },
 };
 
 /** The MCP place lookup over `LOCAL_NAME_ANSWERS`, and the languages it asked in. */
@@ -221,6 +232,7 @@ test('a first answer called something else locally too does not beat the name', 
     lat: 53.41,
     lon: 21.93,
   });
+  assert.equal((await places.resolve('Lana')).name, 'Lana');
 });
 
 test('local names are asked for only when the first answer has another name', async () => {
