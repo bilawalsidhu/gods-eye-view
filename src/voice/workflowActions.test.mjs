@@ -404,6 +404,37 @@ test('a run longer than the answer may wait is said to be running, not failed, a
   assert.notEqual(ended.status, 'running');
 });
 
+test('a place the search matched only in part, and that is something else, is not run on', async () => {
+  const church = {
+    lat: 53.548,
+    lng: 9.979,
+    name: 'Church of St. Michael',
+    label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+    partial_match: true,
+  };
+  const { workflows, calls } = setup({
+    answer: () => ({ summary: '2 cameras.', data: {} }),
+  });
+  const missed = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Port of Hamburg' },
+    { placeSearch: placeSearch(church) },
+  );
+  assert.equal(missed.code, 'PLACE_NOT_FOUND');
+  assert.equal(
+    missed.say,
+    "I couldn't find Port of Hamburg. The search found only Church of St. Michael, Neustadt, Hamburg, Germany.",
+  );
+  assert.equal(calls.length, 0);
+  // A misspelt name still finds its place.
+  const near = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Austen' },
+    { placeSearch: placeSearch({ ...austin, partial_match: true }) },
+  );
+  assert.equal(near.place, 'Austin, Texas');
+});
+
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
   const pending = setup();
   const unknown = await runWorkflowAction(

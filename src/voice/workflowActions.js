@@ -10,6 +10,7 @@
  * a satellite pass) reads their names itself (registry.js `fromWords`).
  */
 import { displayParts } from '../data/areaGeometry.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { bufferable, bufferProblem } from '../workflows/bufferRules.js';
 import {
   DRAWN_WORDS,
@@ -165,7 +166,10 @@ async function lookUpPlaces(places, params, { placeSearch, signal }) {
     named.map(async ({ param }) => {
       const said = params[param].trim();
       try {
-        const { place } = await placeSearch.geocode(said, { signal });
+        const { place } = exactPlace(
+          await placeSearch.geocode(said, { signal }),
+          said,
+        );
         return {
           label: place.label || place.name || said,
           lat: place.lat,
@@ -302,17 +306,23 @@ async function askedScope(
             ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
             : yours,
       };
-    let place = null;
+    let found = null;
     try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
+      ({ place: found } = await placeSearch.geocode(said, { signal }));
     } catch {
       // Not found, or superseded: told apart below.
     }
     if (signal?.aborted) return { refusal: superseded() };
+    const { place } = exactPlace({ place: found }, said);
     const scope = place ? placeScope(foundPlace(place, said)) : null;
-    return scope
-      ? { scope }
-      : refuse('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
+    if (scope) return { scope };
+    const other = found && !place ? found.label || found.name : '';
+    return refuse(
+      'PLACE_NOT_FOUND',
+      other
+        ? `I couldn't find ${said}. The search found only ${other}.`
+        : `I couldn't find ${said}.`,
+    );
   }
   const options = workflows.scopes();
   const where = saysDrawn
