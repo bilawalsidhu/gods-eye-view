@@ -72,7 +72,7 @@ const AIRCRAFT = {
 };
 const KINDS = Object.freeze({
   flights: AIRCRAFT,
-  military: AIRCRAFT,
+  military: { ...AIRCRAFT, icon: 'fighter_jet' },
   'local-adsb': AIRCRAFT,
   'ais-live-vessels': {
     kind: msg('vessel'),

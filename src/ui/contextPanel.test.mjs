@@ -9291,15 +9291,11 @@ test('globe view: each block lists a page of its items nearest the centre, on th
     false,
     'no Nearest badge',
   );
-  // The block's head wears its layer's map sprite, not a glyph.
+  // The block's head wears its layer's icon, as its Data Layers row does.
   const mark = $(
     '.view-context__block[data-layer="flights"] .view-context__block-head .entity-mark',
   );
-  assert.equal(
-    mark?.style.getPropertyValue('--mark'),
-    `url("${aircraftIcon('airliner')}")`,
-  );
-  assert.equal(mark.textContent, '');
+  assert.equal(mark?.textContent, 'flight');
   const block = () => $('.view-context__block[data-layer="flights"]');
   assert.equal(
     block().querySelector('strong').textContent,

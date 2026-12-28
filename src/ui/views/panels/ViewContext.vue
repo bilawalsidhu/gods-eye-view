@@ -31,7 +31,6 @@ import { displayDay, displayMetres } from '../../../layers/recentImagery/display
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
-import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
@@ -1379,7 +1378,7 @@ function openSuggested() {
           <div v-for="tile in group.tiles" :key="tile.id" class="view-context__block layer-card layer-card--empty" :data-layer="tile.id" :aria-label="[tile.name, tile.value, tile.detail].filter(Boolean).join(' · ')">
             <div class="view-context__block-head">
               <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
-              <EntityMark :layer="tile.id" :icon="tile.icon" />
+              <UiIcon class="entity-mark entity-mark--glyph" :name="tile.icon" :size="null" />
               <span class="view-context__block-name">{{ tile.name }}</span>
               <strong>{{ tile.value }}</strong>
             </div>
@@ -1406,7 +1405,7 @@ function openSuggested() {
       <template v-if="!globeView">
         <div v-for="layer in fieldSummaries" :key="layer.id" class="view-context__block view-context__summary" :data-layer="layer.id">
           <div class="view-context__block-head">
-            <EntityMark :layer="layer.id" :icon="layer.icon" />
+            <UiIcon class="entity-mark entity-mark--glyph" :name="layer.icon" :size="null" />
             <span class="view-context__block-name">{{ summaries[layer.id].itemsLabel || layer.name }}</span>
           </div>
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
