@@ -11,5 +11,6 @@ export const {
   placesNearViewRecovery,
   resolveRegionRingForQuery,
   pickWorldFromScreen,
+  pickWorldFromScreenAsync,
   sampleGroundHeight,
 } = resolver;

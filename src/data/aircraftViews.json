@@ -1,5 +1,6 @@
 {
  "image": "aircraft-views.webp",
+ "halfImage": "aircraft-views-half.webp",
  "cellPx": 64,
  "columns": 64,
  "rows": 62,

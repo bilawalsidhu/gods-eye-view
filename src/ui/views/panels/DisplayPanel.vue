@@ -120,6 +120,7 @@ const allocationOptions = computed(() => [
   <Teleport :to="cockpitPortal?.hud ?? 'body'" :disabled="!cockpitPortal?.hud">
   <div class="pp-toggle-group">
     <PanelToggleRow toggle-id="hud-toggle" icon="dashboard" name="HUD" :title="t('Intelligence HUD (H)')" :pressed="Boolean(hud?.visible)" @click="act('toggleHud')"><span translate="no">HUD</span></PanelToggleRow>
+    <output id="hud-short-window-note" class="pp-hud-short-note" v-if="hud?.visible">{{ t('Hidden in windows 640px tall or less') }}</output>
     <div class="pp-slider-row" :class="{ visible: hud?.visible }" id="hud-layout-row">
       <span class="pp-slider-mini-label">{{ t('Layout') }}</span>
       <UiSelect id="hud-layout-select" class="pp-select" size="small" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
@@ -292,7 +293,7 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-value" id="sharpen-intensity-value">{{ pct(view?.sharpen.intensity ?? 49) }}</span>
     </div>
   </div>
-  <UiButton size="regular" class="pp-reset-btn" :title="t('Reset Visual to its defaults: Normal look, HUD, scope, labels and effects')" @click="act('resetVisual')">
+  <UiButton size="regular" class="pp-reset-btn" :title="t('Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects')" @click="act('resetVisual')">
     <UiIcon name="restart_alt" :size="null" />{{ t('Reset to default') }}
   </UiButton>
 </div>

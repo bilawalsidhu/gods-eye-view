@@ -16,6 +16,7 @@ import {
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import { createGroundFloor } from '../../services/groundFloor.js';
+import { coldGroundTrailCells } from '../../data/trailFloor.js';
 import { createMeshFloorSampler } from '../../services/meshFloorSampler.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
@@ -1064,9 +1065,8 @@ test('a floor lookup that failed is asked again by a later poll, and taxi and ro
   // The cold cells of the waypoints with no height of their own.
   assert.deepEqual(
     new Set(batch.warm.map(cellOf)),
-    new Set(
-      DEPARTURE_ROWS.slice(0, 5).map(([, lat, lon]) => cellOf({ lat, lon })),
-    ),
+    // Taxi and roll, and the climb low over the field.
+    new Set(DEPARTURE_ROWS.map(([, lat, lon]) => cellOf({ lat, lon }))),
   );
   assert.equal(batch.mesh.length, 0, 'a cold cell is not sampled');
   await settle();
@@ -1902,5 +1902,102 @@ test('a simulated tracked contact’s live reports join each other, however fast
   assert.deepEqual(
     trail.last().map((segment) => segment.length >= 3),
     [true],
+  );
+});
+
+/** A ground floor that records each cell its lookups ask for. */
+function askingFloorFixture() {
+  const state = { floorM: null, asked: [] };
+  const groundFloor = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: () => state.floorM,
+      async resolveEllipsoidalGround(cells) {
+        state.asked.push(...cells.map(cellOf));
+        await null;
+        state.floorM = FIELD_M;
+      },
+    },
+    floorResolveDeadlineMs: DEADLINE_MS,
+  });
+  return { state, groundFloor };
+}
+
+/** The departure, with the camera at `camera.pose`. */
+function departureWithCamera(groundFloor, camera) {
+  const harness = departureHarness(groundFloor);
+  bindRenderer(harness.viewer, {
+    camera: { pose: () => camera.pose },
+    globe: { isGlobeVisible: () => true, isSettled: () => true },
+  });
+  return harness;
+}
+
+/** The departure's cells: taxi, the roll with no altitude, and the climb low over the field. */
+const DEPARTURE_CELLS = new Set(
+  DEPARTURE_ROWS.map(([, lat, lon]) => cellOf({ lat, lon })),
+);
+
+test('from a whole-globe view the history asks for no floor, and asks for its ground once the camera comes near', async () => {
+  const { state, groundFloor } = askingFloorFixture();
+  const camera = { pose: { lat: 0, lon: -30, height: 18_000_000 } };
+  const harness = departureWithCamera(groundFloor, camera);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  assert.deepEqual(state.asked, []);
+  // Polls from afar ask for none of it either.
+  const far = harness.tracking._floorBatch([], 0, -30);
+  assert.deepEqual(far.warm, []);
+  // Taxi and roll are left out until then; the climb is drawn.
+  assert.equal(harness.flightState._trailFixes.length, 2);
+
+  camera.pose = { ...VIEWER, height: 900 };
+  const { batch } = poll(harness, groundFloor);
+  assert.deepEqual(new Set(batch.warm.map(cellOf)), DEPARTURE_CELLS);
+  await settle();
+  assert.deepEqual(new Set(state.asked), DEPARTURE_CELLS);
+  assert.equal(harness.tracking._refloorTrail(), true);
+  assertOnFloor(harness, groundFloor);
+});
+
+test('near the camera the history asks for the floor under points on it or low over it, never under one at cruise', async () => {
+  const { state, groundFloor } = askingFloorFixture();
+  const rows = [
+    ...DEPARTURE_ROWS,
+    [T0_S + 400, 50.0314, 8.4, 10_000, 250, false],
+  ];
+  const harness = historyHarness(rows, groundFloor);
+  bindRenderer(harness.viewer, {
+    camera: { pose: () => ({ ...VIEWER, height: 900 }) },
+    globe: { isGlobeVisible: () => true, isSettled: () => true },
+  });
+  harness.tracking._startTrail('abc123');
+  await settle();
+  assert.deepEqual(
+    new Set(state.asked),
+    new Set(DEPARTURE_ROWS.map(([, lat, lon]) => cellOf({ lat, lon }))),
+  );
+});
+
+test('the cold cells under live reports on the ground are asked for only near the camera', () => {
+  const groundFloor = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: () => null,
+      async resolveEllipsoidalGround() {},
+    },
+  });
+  const fixes = [
+    { position: null, ground: { lat: 50.03, lon: 8.54, heightM: null } },
+  ];
+  assert.deepEqual(
+    coldGroundTrailCells(fixes, groundFloor, {
+      lat: 0,
+      lon: -30,
+      heightKm: 18_000,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    coldGroundTrailCells(fixes, groundFloor, { ...VIEWER, heightKm: 1 }),
+    [{ lat: 50.03, lon: 8.54 }],
   );
 });

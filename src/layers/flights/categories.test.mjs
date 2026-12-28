@@ -300,7 +300,7 @@ test('every chip reads as a plural category name in its own context, apart from 
     assert.deepEqual(labels(), [
       'Авиалайнеры',
       'Региональные',
-      'Бизнес',
+      'Бизнес-джеты',
       'Лёгкие',
       'Вертолёты',
       'Наземные',
@@ -328,7 +328,10 @@ test('every chip reads as a plural category name in its own context, apart from 
 test('the airline and type filter normalises codes and keeps what a request leaves out', () => {
   assert.deepEqual(normalizeFlightFilter({}), { airlines: [], types: [] });
   assert.deepEqual(
-    normalizeFlightFilter({ airlines: [' dal', 'DAL', 'ual'], types: ['a320'] }),
+    normalizeFlightFilter({
+      airlines: [' dal', 'DAL', 'ual'],
+      types: ['a320'],
+    }),
     { airlines: ['DAL', 'UAL'], types: ['A320'] },
   );
   const current = { airlines: ['DAL'], types: ['B738'] };

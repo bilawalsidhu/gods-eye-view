@@ -22,6 +22,6 @@ function toggle() {
 
 <template>
   <div class="pp-toggle-group" id="draw-group">
-    <PanelToggleRow icon="draw" :label="t('Draw')" :pressed="draw?.active ?? false" toggle-id="draw-toggle" @click="toggle" :title="t('Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels')" />
+    <PanelToggleRow as-switch icon="draw" :label="t('Draw')" :pressed="draw?.active ?? false" toggle-id="draw-toggle" @click="toggle" :title="t('Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels')" />
   </div>
 </template>

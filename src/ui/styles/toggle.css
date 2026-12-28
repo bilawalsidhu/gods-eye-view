@@ -12,6 +12,7 @@
    The rules load before the feature stylesheets, so a feature class still
    places the toggle in its row. */
 .ui-toggle {
+  position: relative;
   flex: none;
   min-width: 38px;
   padding-inline: 8px;
@@ -62,4 +63,18 @@
 /* An inset ring stays visible inside a scrolling list and a clipped card. */
 .ui-toggle:focus-visible {
   outline-offset: -3px;
+}
+
+/* A finger gets 44px each way around the button, whatever is beside it, and
+   on a desktop-sized touch screen the button itself is 24px high. */
+@media (pointer: coarse) {
+  .ui-toggle::before {
+    position: absolute;
+    inset: -13px -4px;
+    content: '';
+  }
+
+  body:not(.mobile-shell) .ui-toggle {
+    min-height: 24px;
+  }
 }

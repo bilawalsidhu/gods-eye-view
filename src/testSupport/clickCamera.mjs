@@ -7,7 +7,13 @@
  * command. Bind it to a viewer double before `fakeInput`, so the input port
  * the dispatcher builds is the double's own.
  */
-import { eastNorthUp, fromDegrees, scale, toLonLatH } from '../geo/index.js';
+import {
+  cross,
+  eastNorthUp,
+  fromDegrees,
+  scale,
+  toLonLatH,
+} from '../geo/index.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { _setSlideClockForTest } from '../data/selectionSlide.js';
 import {
@@ -136,6 +142,7 @@ export function bindClickCamera(
         position: { ...destination },
         direction: { ...options.orientation.direction },
         up: { ...options.orientation.up },
+        right: cross(options.orientation.direction, options.orientation.up),
       };
       emit('moveEnd');
     },

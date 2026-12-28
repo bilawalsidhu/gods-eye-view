@@ -220,7 +220,7 @@ async function main() {
       // (`selected-bracket`). Each row is a drawn point or billboard whose
       // pick id is the draw port's `{set, id, meta}`; `show` is whether it
       // draws, its set's host included.
-      // The Radio row's state word: the status chip beside its toggle
+      // The Radio row's state word: the status word under its name
       // (Enabling, Uncertain), else what the toggle reads (ON, OFF).
       window.__qaRadioRowState = () => {
         const row = document.querySelector('[data-layer-id="radio"]');

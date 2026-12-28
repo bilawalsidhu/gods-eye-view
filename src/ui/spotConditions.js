@@ -8,6 +8,7 @@ import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
+import { acresText } from '../layers/perimeters/cards.js';
 import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
 import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
@@ -205,9 +206,7 @@ export async function hazardReadNear(
       icon: 'local_fire_department',
       title: fire.name || t('Wildfire'),
       detail: [
-        Number.isFinite(acres)
-          ? t('{n} acres', { n: formatNumber(Math.round(acres)) })
-          : '',
+        Number.isFinite(acres) ? acresText(acres) : '',
         Number.isFinite(fire.containedPct)
           ? t('{n}% contained', { n: fire.containedPct })
           : '',

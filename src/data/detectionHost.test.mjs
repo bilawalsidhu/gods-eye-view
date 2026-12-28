@@ -79,12 +79,16 @@ class MockEvent {
 class MockPath2D {
   constructor() {
     this.points = [];
+    this.rects = [];
   }
   moveTo(x, y) {
     this.points.push([x, y]);
   }
   lineTo(x, y) {
     this.points.push([x, y]);
+  }
+  rect(x, y, w, h) {
+    this.rects.push([x, y, w, h]);
   }
   roundRect() {}
   arcTo() {}
@@ -609,7 +613,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     env.postRender.raise();
     assert.equal(bannerCount(), beforeSuspend);
     assert.equal(env.postRender.listeners.size, 1);
-    resumeDetection();
+    resumeDetection('intercity');
     env.postRender.raise();
     assert.equal(surface.style.opacity, '1');
     assert.ok(bannerCount() > beforeSuspend);
@@ -3313,9 +3317,18 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     );
     const lostAt = new Map();
     let panEvictions = 0;
+    const panEvictedKeys = [];
     let evictedBlinks = 0;
     let abrupt = 0;
     let biggestExitStep = 0;
+    let vesselYields = 0;
+    // A vessel plate under an aircraft as a solve finds it yields there at
+    // once: vessel labels yield to aircraft as each solve places them, not
+    // between solves.
+    const yieldsAtSolve = (next, id) =>
+      next.solve &&
+      id.startsWith('SHIP') &&
+      next.releases.findLast((r) => r.sourceId === id)?.reason === 'collision';
     for (const [phase, frames] of [
       ['pan', 480],
       ['zoom', 750],
@@ -3358,8 +3371,10 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
             !next.selected.has(key) &&
             next.visible.has(id) &&
             !next.behindPanel.has(id)
-          )
+          ) {
             insideEvictions++;
+            if (phase === 'pan') panEvictedKeys.push(key);
+          }
         }
         for (const key of next.selected)
           if (!last.selected.has(key)) admissions++;
@@ -3385,10 +3400,9 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
             previous.y >= 0 &&
             previous.y + previous.h <= height
           ) {
-            biggestExitStep = Math.max(
-              biggestExitStep,
-              previous.alpha - (next.plates.get(id)?.alpha ?? 0),
-            );
+            const step = previous.alpha - (next.plates.get(id)?.alpha ?? 0);
+            if (!(step > 1 / 6 + 1e-6 && yieldsAtSolve(next, id)))
+              biggestExitStep = Math.max(biggestExitStep, step);
           }
           if (last.boxes.has(id) !== next.boxes.has(id)) count.boxChanges++;
           if (last.labels.has(id) === next.labels.has(id)) continue;
@@ -3423,7 +3437,8 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
               evicted: !next.selected.has(key),
             });
             if (last.plates.get(id).alpha > 0.9 && !next.plates.has(id)) {
-              count.abrupt++;
+              if (yieldsAtSolve(next, id)) vesselYields++;
+              else count.abrupt++;
             }
           } else if (lostAt.has(id)) {
             if (now - lostAt.get(id).frame <= 120) {
@@ -3500,12 +3515,21 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     }
     // Under the 7-band Metro regime (120 km), two left-edge harbor ships in
     // seed 371 lose TOP to the left panel while RIGHT collides with a neighbor
-    // incumbent; every incumbent with a clear alternate stays retained (0 blinks).
-    assert.ok(panEvictions <= 2, 'retain an incumbent with a clear alternate');
+    // incumbent, and two additional harbor ships yield when Logan approach
+    // aircraft sprites overlap their label slots (zero non-vessel evictions,
+    // zero blinks).
+    assert.ok(
+      panEvictedKeys.every((k) => k.startsWith('ais-live-vessels:')),
+      `unexpected non-vessel pan evictions: ${panEvictedKeys.join(', ')}`,
+    );
+    assert.ok(panEvictions <= 4, 'retain an incumbent with a clear alternate');
     assert.ok(
       biggestExitStep <= 1 / 6 + 1e-6,
       'a 60 fps frame advances at most one step of the 100 ms fade: ' +
         biggestExitStep,
+    );
+    t.diagnostic(
+      `vessel plates yielding to aircraft at a solve: ${vesselYields}`,
     );
     assert.equal(abrupt, 0, 'a readable plate fades before disappearing');
     assert.equal(
@@ -4098,6 +4122,541 @@ test('3D monitor plane clip rejects fully near-clipped monitors, clips partially
       `subdivided top edge bows outward to follow lens distortion (topMid=${JSON.stringify(topMid)})`,
     );
     forget();
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('traffic frame shape paints thin hairline rect + strong additive corners using unified theme colors in free->slow->jam order with zero dark casing', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  // Set street altitude (200 m) so allGlyphs is active and groupBrackets is false.
+  env.viewer.camera.positionCartographic.height = 200;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 200);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    const items = [
+      // Emit jam before free/slow to prove draw order is free -> slow -> jam regardless of input order.
+      {
+        sourceId: 'v-jam',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_jam',
+        position: posAt(420, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4, // below legacy min 6 -> must stay 4 (min 3 for frames)
+        bracketAlpha: 1,
+        bracketCasing: false,
+      },
+      {
+        sourceId: 'v-slow',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_slow',
+        position: posAt(460, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4,
+        bracketAlpha: 1,
+        bracketCasing: false,
+      },
+      {
+        sourceId: 'v-free',
+        id: '',
+        type: 'VEH',
+        tier: 'veh_free',
+        position: posAt(500, 400),
+        bracketShape: 'frame',
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 4,
+        bracketAlpha: 0.75,
+        bracketCasing: false,
+      },
+      // Corridor JAM callout uses half-bracket and keeps default theme #e05252.
+      {
+        sourceId: 'jam:1',
+        id: 'JAM',
+        metric: '20%',
+        type: 'VEH',
+        tier: 'veh_jam',
+        salience: 2,
+        position: posAt(580, 400),
+        bracketShape: 'half',
+        bracketHalfWidth: 8,
+        bracketHalfHeight: 8,
+        bracketAlpha: 0.92,
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'traffic', getDetectableObjects: () => items }],
+      () => {},
+    );
+    setDetectionStyle('normal');
+    setMode('DENSE');
+
+    env.ctx.calls.length = 0;
+    env.advance(150);
+    env.postRender.raise();
+
+    const strokeCalls = env.ctx.calls.filter((c) => c[0] === 'stroke');
+    const rectStrokes = strokeCalls.filter(
+      ([, path]) => path?.rects?.length > 0,
+    );
+    assert.equal(
+      rectStrokes.length,
+      3,
+      `expected 3 thin-rect frame passes (free/slow/jam), got ${rectStrokes.length}`,
+    );
+
+    // Every frame color emits 3 consecutive strokes: thin rect (0.8) + corner bloom (2.4) + strong corners (1.2), zero #05080C.
+    const frameColorOrder = [];
+    for (const rectStroke of rectStrokes) {
+      const idx = strokeCalls.indexOf(rectStroke);
+      const [thin, bloom, strong] = [
+        strokeCalls[idx],
+        strokeCalls[idx + 1],
+        strokeCalls[idx + 2],
+      ];
+      assert.equal(thin[2], bloom[2]);
+      assert.equal(thin[2], strong[2]);
+      assert.notEqual(thin[2], '#05080C');
+      assert.equal(thin[3], 0.8, 'pass 1 thin hairline rect width is 0.8');
+      assert.equal(bloom[3], 2.4, 'pass 2 additive corner glow width is 2.4');
+      assert.equal(strong[3], 1.2, 'pass 3 strong corner core width is 1.2');
+      assert.equal(bloom[1], strong[1], 'passes 2 and 3 share the corner path');
+      assert.ok(bloom[1].points.length === 12, 'corner path holds 4 L-corners');
+      const [, , rw, rh] = thin[1].rects[0];
+      assert.equal(rw, 20, 'frame rect width matches 2 * halfW');
+      assert.equal(rh, 8, 'frame rect height respects min half-size 3 (not 6)');
+      frameColorOrder.push(thin[2]);
+    }
+    assert.deepEqual(frameColorOrder, [
+      DETECTION_THEME_MAP._default.tiers.veh_free,
+      DETECTION_THEME_MAP._default.tiers.veh_slow,
+      DETECTION_THEME_MAP._default.tiers.veh_jam,
+    ]);
+
+    // Under non-default presets (e.g. surveillance), frames use the preset palette.
+    setDetectionStyle('surveillance');
+    env.ctx.calls.length = 0;
+    env.advance(150);
+    env.postRender.raise();
+    const survFrameColors = [
+      ...new Set(
+        env.ctx.calls
+          .filter((c) => c[0] === 'stroke' && c[1]?.rects?.length > 0)
+          .map((c) => c[2]),
+      ),
+    ];
+    assert.deepEqual(survFrameColors, [
+      DETECTION_THEME_MAP.surveillance.tiers.veh_free,
+      DETECTION_THEME_MAP.surveillance.tiers.veh_slow,
+      DETECTION_THEME_MAP.surveillance.tiers.veh_jam,
+    ]);
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('unselected vessel labels are hard-blocked over aircraft sprites as each solve places them, unchanged between solves, while emphasized vessels stay preserved', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  // District/street altitude (500 m): groupBrackets is false and hasSurfaceMarkers is false,
+  // proving vessel-vs-aircraft protection works in ALL regimes.
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    const vesselNormal = {
+      sourceId: 'v-normal',
+      id: 'MV HARBOR',
+      metric: '12 kt',
+      type: 'SEA',
+      position: posAt(500, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    const vesselEmphasized = {
+      sourceId: 'v-em',
+      id: 'MV MAYDAY',
+      metric: '9 kt',
+      type: 'SEA',
+      tier: 'emergency',
+      position: posAt(260, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+
+    // Place aircraft initially far away so both vessel labels settle cleanly.
+    let planePos = posAt(900, 120);
+    let planeEmPos = posAt(900, 160);
+    const flights = [
+      {
+        sourceId: 'air-1',
+        id: 'UAL123',
+        metric: 'FL050',
+        type: 'AIR',
+        position: planePos,
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      },
+      {
+        sourceId: 'air-2',
+        id: 'DAL456',
+        metric: 'FL050',
+        type: 'AIR',
+        position: planeEmPos,
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        {
+          id: 'ais-live-vessels',
+          getDetectableObjects: () => [vesselNormal, vesselEmphasized],
+        },
+        { id: 'flights', getDetectableObjects: () => flights },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+
+    const paint = (dt = 16) => {
+      env.advance(dt);
+      env.postRender.raise();
+      return getDetectionDiagnostics();
+    };
+
+    const hasCallout = (d, sourceId) =>
+      d.calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === sourceId,
+      );
+
+    // Warm up on fresh solve frames until both vessel boxes and labels settle cleanly.
+    paint(16);
+    let diag = paint(200);
+    assert.equal(diag.didSolve, true);
+    assert.ok(
+      hasCallout(diag, 'v-normal'),
+      `unselected vessel label paints when clear of aircraft (got ${JSON.stringify(diag.calloutRects)})`,
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label paints when clear of aircraft',
+    );
+
+    // 1. Between solves: move aircraft directly onto BOTH vessels so all 4
+    // candidate label corners overlap the aircraft sprite. No aircraft is
+    // read for vessel labels between solves: both stay as the solve left
+    // them until the next solve.
+    flights[0].position.x = vesselNormal.position.x;
+    flights[0].position.y = vesselNormal.position.y;
+    flights[1].position.x = vesselEmphasized.position.x;
+    flights[1].position.y = vesselEmphasized.position.y;
+
+    diag = paint(16);
+    assert.equal(
+      diag.didSolve,
+      false,
+      'this frame must be a cached non-solve frame',
+    );
+    assert.ok(
+      hasCallout(diag, 'v-normal'),
+      'unselected vessel label stays as of the solve between solves',
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label stays preserved on cached frame',
+    );
+
+    // 2. The next solve decides again with aircraft covering both vessels:
+    // the unselected vessel is hard-rejected, the emphasized one stays.
+    diag = paint(200);
+    assert.equal(diag.didSolve, true, 'this frame must be a fresh solve frame');
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'unselected vessel label is hard-rejected at the solve when all sides overlap aircraft',
+    );
+    assert.ok(
+      hasCallout(diag, 'v-em'),
+      'emphasized vessel label stays preserved on fresh-solve frame',
+    );
+
+    // 3. Between solves it stays rejected, the aircraft still there or gone.
+    diag = paint(16);
+    assert.equal(diag.didSolve, false);
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'rejected as of the solve, unchanged between solves',
+    );
+    flights[0].position.x = posAt(900, 120).x;
+    flights[0].position.y = posAt(900, 120).y;
+    diag = paint(16);
+    assert.equal(diag.didSolve, false);
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'the aircraft gone, still rejected until the next solve',
+    );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('aircraft entering the viewport between solves suppress an overlapping unselected vessel label from the next solve, across street, continental, and globe altitudes with getDetectableObjectById', () => {
+  for (const altitudeM of [500, 3_000_000, 12_000_000]) {
+    const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+    env.viewer.camera.positionCartographic.height = altitudeM;
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6356752 + altitudeM,
+    );
+    try {
+      const posAt = (sx, sy) =>
+        new Cesium.Cartesian3(
+          (sx / 1000 - 0.5) * 2,
+          (0.5 - sy / 800) * 2,
+          6356752,
+        );
+      const vessel = {
+        sourceId: 'v-normal',
+        id: 'MV HARBOR',
+        metric: '12 kt',
+        type: 'SEA',
+        position: posAt(500, 400),
+        bracketHalfWidth: 10,
+        bracketHalfHeight: 10,
+      };
+      const aircraft = {
+        sourceId: 'air-entry',
+        id: 'UAL789',
+        metric: 'FL050',
+        type: 'AIR',
+        // Starts just outside the viewport on the initial solve so it has no
+        // prior box state or screen-space footprint.
+        position: posAt(-160, 400),
+        bracketHalfWidth: 90,
+        bracketHalfHeight: 45,
+      };
+
+      initWorldOverlay(env.viewer);
+      initDetection(
+        env.viewer,
+        [
+          {
+            id: 'ais-live-vessels',
+            getDetectableObjects: () => [vessel],
+            getDetectableObjectById: (id) =>
+              id === 'v-normal' ? vessel : null,
+          },
+          {
+            id: 'flights',
+            getDetectableObjects: () => [aircraft],
+            getDetectableObjectById: (id) =>
+              id === 'air-entry' ? aircraft : null,
+          },
+        ],
+        () => {},
+      );
+      setMode('DENSE');
+
+      const paint = (dt = 16) => {
+        env.advance(dt);
+        env.postRender.raise();
+        return getDetectionDiagnostics();
+      };
+      const hasCallout = (d) =>
+        d.calloutRects.some(
+          (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-normal',
+        );
+
+      // Solve while aircraft is offscreen: vessel callout paints cleanly.
+      paint(16);
+      let diag = paint(200);
+      assert.equal(diag.didSolve, true);
+      assert.equal(
+        hasCallout(diag),
+        true,
+        `vessel label paints while aircraft is offscreen (alt=${altitudeM})`,
+      );
+
+      // Fly aircraft directly from offscreen onto the vessel on non-solve
+      // frames: the label stays as the solve placed it.
+      aircraft.position.x = vessel.position.x;
+      aircraft.position.y = vessel.position.y;
+      for (const stepMs of [16, 32, 48]) {
+        diag = paint(stepMs);
+        assert.equal(
+          diag.didSolve,
+          false,
+          `expected cached non-solve frame (+${stepMs} ms, alt=${altitudeM})`,
+        );
+        assert.equal(
+          hasCallout(diag),
+          true,
+          `the vessel label stays until the next solve (+${stepMs} ms, alt=${altitudeM})`,
+        );
+      }
+      // The next solve places it against the aircraft: suppressed.
+      diag = paint(200);
+      assert.equal(diag.didSolve, true);
+      assert.equal(
+        hasCallout(diag),
+        false,
+        `viewport-entry aircraft suppresses the overlapping vessel label at the next solve (alt=${altitudeM})`,
+      );
+    } finally {
+      destroyDetection();
+      destroyWorldOverlay();
+      env.cleanup();
+    }
+  }
+});
+
+test('viewport-clipped aircraft edge sliver preserves narrow horizontal extent without squaring', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    // Aircraft halfW=90 centered at sx=-85 -> only 5 px visible at [0..5] on screen.
+    // A vessel at sx=60 (label left around ~74) must stay completely unblocked.
+    const aircraft = {
+      sourceId: 'air-edge',
+      id: 'EDGE1',
+      metric: 'FL050',
+      type: 'AIR',
+      position: posAt(-85, 400),
+      bracketHalfWidth: 90,
+      bracketHalfHeight: 90,
+    };
+    const vessel = {
+      sourceId: 'v-clear',
+      id: 'MV CLEAR',
+      metric: '10 kt',
+      type: 'SEA',
+      position: posAt(60, 400),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'ais-live-vessels', getDetectableObjects: () => [vessel] },
+        { id: 'flights', getDetectableObjects: () => [aircraft] },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+    env.advance(16);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    const diag = getDetectionDiagnostics();
+    assert.ok(
+      diag.calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-clear',
+      ),
+      'narrow 5 px aircraft sliver at left edge must not expand horizontally to block vessel at x=60',
+    );
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('non-square aircraft exclusion footprint preserves vertically clear vessel labels', () => {
+  const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
+  env.viewer.camera.positionCartographic.height = 500;
+  env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6356752 + 500);
+  try {
+    const posAt = (sx, sy) =>
+      new Cesium.Cartesian3(
+        (sx / 1000 - 0.5) * 2,
+        (0.5 - sy / 800) * 2,
+        6356752,
+      );
+    // Aircraft 162x92 centered at (500, 400): vertical footprint ends at y=492 (+6 pad = 498).
+    // Vessel at (500, 540) has its label safely below y=507 (>15 px vertical clearance).
+    const aircraft = {
+      sourceId: 'air-rect',
+      id: 'RECT1',
+      metric: 'FL050',
+      type: 'AIR',
+      position: posAt(500, 400),
+      bracketHalfWidth: 162,
+      bracketHalfHeight: 92,
+    };
+    const vessel = {
+      sourceId: 'v-below',
+      id: 'MV BELOW',
+      metric: '12 kt',
+      type: 'SEA',
+      position: posAt(500, 540),
+      bracketHalfWidth: 10,
+      bracketHalfHeight: 10,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'ais-live-vessels', getDetectableObjects: () => [vessel] },
+        { id: 'flights', getDetectableObjects: () => [aircraft] },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+    env.advance(16);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    assert.ok(
+      getDetectionDiagnostics().calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-below',
+      ),
+      'rectangular 162x92 aircraft must not square its vertical extent to suppress vessel label below it',
+    );
+    // Also verify cached non-solve frame preserves the rectangular exclusion bounds.
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.ok(
+      getDetectionDiagnostics().calloutRects.some(
+        (r) => r.layerId === 'ais-live-vessels' && r.sourceId === 'v-below',
+      ),
+      'non-solve cached frame must also preserve rectangular aircraft exclusion bounds',
+    );
   } finally {
     destroyDetection();
     destroyWorldOverlay();

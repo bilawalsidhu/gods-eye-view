@@ -279,7 +279,7 @@ try {
     await page.evaluate(() => {
       const toggle = document.getElementById('draw-toggle');
       return (
-        toggle?.getAttribute('aria-pressed') === 'false' &&
+        toggle?.getAttribute('aria-checked') === 'false' &&
         !document.getElementById('draw-mode-row')?.classList.contains('visible')
       );
     }),

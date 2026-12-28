@@ -115,8 +115,10 @@ export function createTesting({
     for (const [key, model] of models)
       flightState._models.set(key, _modelRecordForTest(model, meta));
     flightState._detectionObjects = new Map();
-    flightState.records.data = new Map([[icao24, meta]]);
-    flightState._positionHistory = new Map([[icao24, history]]);
+    flightState.records.data.clear();
+    flightState.records.data.set(icao24, meta);
+    flightState._positionHistory.clear();
+    flightState._positionHistory.set(icao24, history);
     flightState.records.missingPolls = new Map();
     flightState._displayCourse.clear();
     flightState.records.geoidNCache.clear();

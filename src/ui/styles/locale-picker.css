@@ -140,6 +140,9 @@
 
 /* A UiSearchField (search-field.css), across the popup. */
 .locale-picker-search-field {
+  /* The languages set the popup's width; the field fills it. */
+  width: 0;
+  min-width: 100%;
   margin: 0 0 0.4rem;
 }
 

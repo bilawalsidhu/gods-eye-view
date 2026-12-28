@@ -4,6 +4,7 @@ import {
   AWARENESS_RELATIONSHIP,
 } from '../../data/militaryAwarenessEngine.js';
 import { layerFeedState } from '../../data/feedState.js';
+import { layerDataTime } from '../../time/ageUnit.js';
 import { msg, t } from '../../i18n/index.js';
 import { clone, distance, fromDegrees } from '../../geo/index.js';
 import {
@@ -90,6 +91,12 @@ export function createSubject({ state: layerState, services, parts }) {
       label: t(label),
       source: sourceState.stats.source || SOURCE_LABEL[id],
       sourceStatus: sourceStatus(sourceState),
+      // When the snapshot's data is from and the time it is read at, so a
+      // snapshot that stopped updating shows its age by the shared rule.
+      sourceDataAt: layerDataTime(sourceState.stats),
+      sourceAtMs: Number.isFinite(sourceState.stats.atMs)
+        ? sourceState.stats.atMs
+        : null,
       provenance: retainedProvenance(id, label, sourceState, SOURCE_LABEL[id]),
       ...extra,
       summary,
