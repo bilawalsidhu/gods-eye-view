@@ -1727,15 +1727,15 @@ screen, or coordinates when there is no nearby bundled city. Pin this view
 saves the camera pose and place from the header. Its tile returns to that
 view. A new point shows UTC and “local time loading…” while its own time zone is pending. A
 confirmed zone shows local time and UTC. Globe view and failed zone reads
-show UTC. Local time, weather and readings at the centre also need the
-camera's last stop to be below globe height (weather with a layer on: at
-Regional scale or closer). Until such a stop, a camera that came down from
-globe height shows UTC, and layers with readings show their state or count.
-Local weather uses the same reading. It shows conditions,
+show UTC. Local weather uses the same reading. It shows conditions,
 temperature, feels-like, wind, cloud, visibility and precipitation, with an
 Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
+Local time, weather and readings at the centre also need the
+camera's last stop to be below globe height (weather with a layer on: at
+Regional scale or closer). Until such a stop, a camera that came down from
+globe height shows UTC, and layers with readings show their state or count.
 A place's card shows “…” in its Weather tile until its first reading comes, and
 “No weather reading here.” when that reading fails; selected place cards keep
 live time and weather without a `Live` mark.
