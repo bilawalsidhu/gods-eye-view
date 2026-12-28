@@ -345,9 +345,8 @@ defineExpose({ dragging });
           >
         </div>
         <p class="cx-p">
-          <b>{{ titleOf(story) }}</b><br />{{
-            t('by {creator}', { creator: story.creator })
-          }}
+          <b>{{ titleOf(story) }}</b
+          ><br />{{ t('by {creator}', { creator: story.creator }) }}
           ·
           {{ windowText(story) }}
         </p>
