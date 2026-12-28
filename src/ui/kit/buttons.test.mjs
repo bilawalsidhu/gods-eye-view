@@ -327,7 +327,10 @@ test('every button in the four side panels names a size', () => {
 test('no stylesheet gives a side panel button a height, corner or font of its own', () => {
   const names = [
     ...new Set([
-      ...panelButtons().flatMap((button) => button.classes),
+      // A chip's classes are chips.test.mjs's to check.
+      ...panelButtons()
+        .filter(({ tag }) => !/\bvariant="chip"/.test(tag))
+        .flatMap((button) => button.classes),
       'panel-collapse-btn',
       'pp-collapse-btn',
       'ui-panel-edge',

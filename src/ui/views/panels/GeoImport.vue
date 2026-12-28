@@ -109,9 +109,9 @@ function pick() {
     <section v-if="over" ref="card" class="geo-import-over" data-geo-import-over role="group" aria-labelledby="geo-import-over-title" aria-describedby="geo-import-hint">
       <h4 id="geo-import-over-title" class="geo-import-over__title" data-geo-import-over-title>{{ t('OVER THE LIMIT') }}</h4>
       <p class="geo-import-over__text" data-geo-import-over-text aria-hidden="true">{{ overText }}</p>
-      <UiButton v-if="over.simplify" variant="primary" class="geo-import-over__choice" data-geo-import-fit="simplify" @click="fit('simplify')">{{ simplifyText }}</UiButton>
-      <UiButton v-if="over.first" variant="action" class="geo-import-over__choice" data-geo-import-fit="first" @click="fit('first')">{{ firstText }}</UiButton>
-      <UiButton variant="action" class="geo-import-over__choice" data-geo-import-fit="cancel" @click="fit('cancel')">{{ t('Cancel') }}</UiButton>
+      <UiButton v-if="over.simplify" variant="primary" size="regular" class="geo-import-over__choice" data-geo-import-fit="simplify" @click="fit('simplify')">{{ simplifyText }}</UiButton>
+      <UiButton v-if="over.first" variant="action" size="regular" class="geo-import-over__choice" data-geo-import-fit="first" @click="fit('first')">{{ firstText }}</UiButton>
+      <UiButton variant="action" size="regular" class="geo-import-over__choice" data-geo-import-fit="cancel" @click="fit('cancel')">{{ t('Cancel') }}</UiButton>
     </section>
   </div>
 </template>
