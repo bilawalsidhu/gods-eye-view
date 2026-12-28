@@ -273,6 +273,7 @@ them.
    worth it. Fix a drop you can't explain before asking for review.
    [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has a baseline and the controls
    for a careful comparison.
+
 3. **The experience, checked by using it.** Go through the whole task as someone
    new to it would, and say what you tried:
    - It takes as few steps as it can, and each click or drag answers at once.
