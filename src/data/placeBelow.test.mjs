@@ -306,6 +306,11 @@ test('landPolygons honors per-feature decimal precision (Gibraltar/Vatican) and 
   assert.ok(texas, 'Texas present');
   assert.ok(texas.rank <= 4.0, 'Texas has macro prominence rank');
   assert.ok(Array.isArray(texas.label) && texas.label.length === 2);
+  // Made anew for each caller, not kept: the same divisions, not the same
+  // objects.
+  const again = await divisionPolygons();
+  assert.notEqual(again, divisions);
+  assert.deepEqual(again, divisions);
 
   const { water } = await placePolygons();
   const strait = water.find(

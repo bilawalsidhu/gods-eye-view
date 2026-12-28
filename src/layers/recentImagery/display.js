@@ -8,6 +8,7 @@ import {
   formatRelativeTime,
   getLocale,
   t,
+  tn,
 } from '../../i18n/index.js';
 import { formatQuantity } from '../../ui/unitLabels.js';
 import { dayTime } from './model.js';
@@ -24,6 +25,13 @@ export function displayDay(day, options = SHORT_DAY) {
   const time = dayTime(day);
   return time === null ? '' : formatDate(time, options);
 }
+
+/** "3 of 7 days shown": its plural follows the days shown. */
+export const daysShown = (shown, total) =>
+  tn(shown, '{shown} of {total} days shown', '{shown} of {total} days shown', {
+    shown,
+    total,
+  });
 
 /** `30 m` / `30 м`, number and unit kept together. */
 export const displayMetres = (value) => formatQuantity(value, 'm');

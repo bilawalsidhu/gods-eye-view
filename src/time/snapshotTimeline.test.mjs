@@ -65,10 +65,18 @@ function harness({
     id: 'flights',
     clock,
     source: () => source,
-    load: (atMs, { signal, replace, applying }) =>
+    load: (atMs, { signal, replace, quiet, applying }) =>
       new Promise((resolve, reject) => {
         calls.push({ type: 'load', atMs, replace });
-        pending.push({ atMs, replace, signal, applying, resolve, reject });
+        pending.push({
+          atMs,
+          replace,
+          quiet,
+          signal,
+          applying,
+          resolve,
+          reject,
+        });
       }),
     clear: () => calls.push({ type: 'clear' }),
     resumeLive: () => {
@@ -120,6 +128,41 @@ test('a source with no timeline never follows the clock nor asks for a time', as
   await flush();
   assert.equal(h.follower.active(), false);
   assert.deepEqual(h.calls, []);
+  h.follower.stop();
+});
+
+test('the layer tells the time its source covers while it follows the clock', () => {
+  const h = harness({ coverage: null });
+  assert.equal(h.follower.coverage(), null, 'not started');
+  h.follower.start();
+  assert.equal(h.follower.coverage(), null, 'coverage not known yet');
+  h.setCoverage({ start: WALL - 7_200_000, end: WALL });
+  assert.deepEqual(h.follower.coverage(), {
+    start: WALL - 7_200_000,
+    end: WALL,
+  });
+  h.setCoverage({ start: WALL, end: WALL - 1 });
+  assert.equal(h.follower.coverage(), null, 'an end before the start is none');
+  h.follower.stop();
+  assert.equal(h.follower.coverage(), null, 'stopped');
+});
+
+test('a read of the time shown that fails tells the clock; a load says whether it is quiet', async () => {
+  const h = harness();
+  h.follower.start();
+  await flush();
+  h.clock.seek(WALL - 600_000);
+  h.clock.pause();
+  await flush();
+  assert.equal(h.pending[0].replace, true);
+  assert.equal(h.pending[0].quiet, false, 'a jump is not quiet');
+  let heard = 0;
+  const off = h.clock.subscribe(() => {
+    heard += 1;
+  });
+  await h.answer(0, false);
+  assert.ok(heard > 0, 'the failure was told');
+  off();
   h.follower.stop();
 });
 
@@ -744,6 +787,22 @@ test('play holds short of where the applied snapshot’s fixes actually reach, w
   h.follower.stop();
 });
 
+test('the rows applied reach only as far as the snapshot’s fixes, when that is short of the span', async () => {
+  const SPAN = 600_000;
+  const h = harness({ spanMs: SPAN });
+  h.follower.start();
+  const at = WALL - 1_800_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer(0, { reachMs: at + 120_000 });
+  assert.equal(h.follower.knowsAt(at + 240_000), true, 'within the span');
+  assert.equal(h.follower.reachesAt(at + 120_000), true);
+  assert.equal(h.follower.reachesAt(at + 240_000), false, 'past its fixes');
+  assert.equal(h.follower.reachesAt(at - 60_000), true);
+  h.follower.stop();
+  assert.equal(h.follower.reachesAt(at), false, 'off');
+});
+
 test('a layer answers how far an applied snapshot’s fixes reach', () => {
   assert.equal(snapshotAnswer({ records: [{ id: 'a' }] }), true);
   assert.deepEqual(
@@ -792,4 +851,78 @@ test("knowsAt holds where the loaded snapshots' fixes reach, from as their rows 
   assert.equal(h.follower.knowsAt(far), true);
   h.follower.stop();
   assert.equal(h.follower.knowsAt(far), false, 'a stopped layer knows nothing');
+});
+
+test('a better answer told while paused does not hold the next play', async () => {
+  const h = harness();
+  h.follower.start();
+  const at = WALL - 600_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const reload = loads(h.calls).at(-1);
+  assert.equal(reload.atMs, at, 'the time shown is loaded again');
+  assert.equal(reload.replace, true);
+  h.clock.play();
+  await flush();
+  assert.equal(h.clock.getState().buffering, false, 'play goes on meanwhile');
+  h.t.mono += 1_000;
+  assert.ok(h.clock.now() > at, 'the time moves on');
+  // A failed reload clears nothing: the contacts shown stay.
+  const clears = h.calls.filter(({ type }) => type === 'clear').length;
+  await h.answer(
+    h.pending.findIndex((p) => p.atMs === at && !p.signal.aborted),
+    false,
+  );
+  assert.equal(h.calls.filter(({ type }) => type === 'clear').length, clears);
+  h.follower.stop();
+});
+
+test('a quiet reload that fails while paused is asked for again', async () => {
+  const h = harness();
+  h.follower.start();
+  const at = WALL - 600_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const before = loads(h.calls).length;
+  assert.equal(h.pending.at(-1).quiet, true, 'the reload is quiet');
+  await h.answer(h.pending.length - 1, false);
+  h.advance(SNAPSHOT_RETRY_MS);
+  await flush();
+  assert.equal(loads(h.calls).length, before + 1, 'asked again');
+  assert.equal(loads(h.calls).at(-1).atMs, at);
+  await h.answer(h.pending.length - 1);
+  h.advance(SNAPSHOT_RETRY_MS);
+  await flush();
+  assert.equal(loads(h.calls).length, before + 1, 'once answered, no more');
+  h.follower.stop();
+});
+
+test('play drops a quiet reload still loading and loads the steps it needs', async () => {
+  const h = harness();
+  h.follower.start();
+  const at = WALL - 600_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const reload = h.pending.at(-1);
+  assert.equal(reload.atMs, at);
+  h.clock.play();
+  await flush();
+  assert.equal(reload.signal.aborted, true, 'the reload is dropped');
+  const next = loads(h.calls).at(-1);
+  assert.equal(next.atMs, at + STEP, 'the next step loads');
+  h.advance(3 * STEP);
+  assert.ok(
+    h.clock.now() <= at + STEP,
+    'play holds at the step still loading, not past what is loaded',
+  );
+  h.follower.stop();
 });

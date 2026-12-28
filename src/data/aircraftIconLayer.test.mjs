@@ -87,6 +87,33 @@ test('following the world clock, contacts draw at the world’s time on the scen
   icons._disposeIcons();
 });
 
+test("the icons move on the live clock at the render governor's last update frame", () => {
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  const asked = [];
+  const updateFrameTime = (owner) => (asked.push(owner), WORLD_MS);
+  const icons = createAircraftIcons({
+    state: { _viewer: viewer, now: () => Date.now() },
+    services: {
+      focus: { focusPassIsNeeded: () => false },
+      render: { updateFrameTime },
+    },
+    parts: {},
+    layerId: 'flights',
+    displayDelay: fixedDelay(30_000),
+    followsClock: () => false,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  icons._createIcons(viewer);
+  const set = draw.find('flights-icons:');
+  const { at, ...clock } = set.spec.motionClock;
+  assert.deepEqual(clock, { kind: 'live', delayMs: 30_000, frames: 'owner' });
+  assert.equal(at(), WORLD_MS);
+  assert.deepEqual(asked, ['flights'], "the flights' own update frames");
+  icons._disposeIcons();
+});
+
 test('as the display delay moves, the renderer’s live clock and the layer’s display time move with it; the world clock ignores it', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
   const viewer = {};

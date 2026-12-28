@@ -13,7 +13,6 @@ import { followRootClass } from '../rail/rootClass.js';
 import SceneDialog from './panels/SceneDialog.vue';
 import SceneOptions from './SceneOptions.vue';
 import SceneShotList from './SceneShotList.vue';
-import DirectionsControls from './panels/DirectionsControls.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
 import WorkflowsSection from './panels/WorkflowsSection.vue';
@@ -98,20 +97,27 @@ onBeforeUnmount(() => stopOpenClass?.());
   </RailPanel>
 
   <!-- TOOLS (id kept from its old name, Utilities), in sections like Data
-       Layers: Vectors (Import, Draw and Directions; where no Directions
-       tool is installed, LayerPanel renders its layer row in the list below),
-       Imagery (Recent Imagery's workflow row), Workflows. -->
-  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
-    <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
-      <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
-      <div class="utilities-tools"><GeoImport /><DrawControls /><DirectionsControls /></div>
+       Layers, by what a tool looks at (WORKFLOW_SECTIONS): Map tools (Import,
+       Draw and Directions; where no Directions workflow is installed,
+       LayerPanel renders its layer row in the list below), Satellites &
+       imagery, then the sections only workflows fill, each shown once it has
+       a row. Workflows holds those that name no section. -->
+  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" title-tag="h2" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
+    <section class="tools-section" data-section="map" :aria-label="t('Map tools')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="map">{{ t('Map tools') }}</h3>
+      <div class="utilities-tools"><GeoImport /><DrawControls /></div>
+      <WorkflowsSection section="map" />
       <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
     </section>
-    <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">
-      <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Imagery') }}</h3>
+    <section class="tools-section" data-section="imagery" :aria-label="t('Satellites & imagery')">
+      <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Satellites & imagery') }}</h3>
       <WorkflowsSection section="imagery" />
       <div id="tools-imagery-toggles" class="data-toggle-list utilities-list"></div>
     </section>
+    <WorkflowsSection section="movement" :heading="t('Ships & aircraft')" />
+    <WorkflowsSection section="heat" :heading="t('Fire & heat')" />
+    <WorkflowsSection section="places" :heading="t('Places & news')" />
+    <WorkflowsSection section="cameras" :heading="t('Cameras')" />
     <WorkflowsSection />
   </RailPanel>
 
@@ -151,7 +157,7 @@ onBeforeUnmount(() => stopOpenClass?.());
         <UiButton id="scene-export-btn" type="button" :disabled="off('export')" @click="scenes.act('export')" class="gev-action-button scene-btn" :title="t('Download every scene as a JSON file you can import later')">{{ t('EXPORT') }}</UiButton>
         <UiButton id="scene-import-btn" type="button" :disabled="off('import')" @click="chooseImport($refs.sceneFile)" class="gev-action-button scene-btn" :title="t('Load scenes from an exported JSON file')">{{ t('IMPORT') }}</UiButton>
         <UiButton id="scene-download-btn" type="button" :disabled="off('download')" @click="scenes.act('download')" class="gev-action-button scene-btn" :title="t('Download the timing log of the last play')">{{ t('RUN LOG') }}</UiButton>
-        <input ref="sceneFile" type="file" id="scene-import-file" accept="application/json,.json" hidden @change="importChosen" />
+        <input ref="sceneFile" type="file" id="scene-import-file" :accept="scene?.importAccept ?? 'application/json,.json'" hidden @change="importChosen" />
       </div>
       <div v-if="toolbar" data-director-authoring class="scene-controls">
         <UiButton type="button" class="gev-action-button scene-btn" :disabled="off('details')" :title="t('Edit anchors, data packs and shot details')" @click="toolbar.edit()">{{ t('EDIT DETAILS') }}</UiButton>

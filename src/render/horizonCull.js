@@ -1,5 +1,5 @@
 import { offsetEllipsoid } from '../geo/ellipsoid.js';
-import { horizonFrom } from '../geo/horizon.js';
+import { Horizon, horizonInto } from '../geo/horizon.js';
 import { findCamera, findFrame } from './rendererOf.js';
 
 /**
@@ -21,12 +21,15 @@ export function createHorizonCull({ getViewer, items, onChange }) {
   let from = null;
   let stopListening = null;
 
+  // The pass's horizon test, made again from each pass's eye.
+  const passHorizon = new Horizon();
+
   /**
    * Show what is in front of the horizon, hide the rest; the count seen.
    * `quiet`: `onChange` is not told (the caller draws them next anyway).
    */
   function cull(list, position, quiet = false) {
-    const horizon = horizonFrom(position, HORIZON_CULL_ELLIPSOID);
+    const horizon = horizonInto(passHorizon, position, HORIZON_CULL_ELLIPSOID);
     let seen = 0;
     const changed = [];
     for (const item of list) {

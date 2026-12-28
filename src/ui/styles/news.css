@@ -19,13 +19,60 @@
 }
 /* What Local reads, in the primary colour so it reads before the list. */
 .news-readout__area {
+  margin-top: 4px;
   color: var(--text-primary);
 }
-.news-readout__sections,
-.news-readout__chips {
+/* Sources and Hotspot: a label over its control. */
+.news-readout__field {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.news-readout__label {
+  margin: 0;
+  color: rgba(232, 234, 237, 0.5);
+  font: 400 9px var(--font-mono);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+/* Sources wears Compare's tray (recent-imagery.css): a faint track, the
+   chosen option raised, bright cyan over a cyan underline. */
+.news-readout .news-readout__sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 2px;
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: rgba(255, 255, 255, 0.06);
+}
+.news-readout .news-readout__section {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: calc(var(--btn-radius) - 2px);
+  background: transparent;
+  color: rgba(232, 234, 237, 0.62);
+  font: 600 10px var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.news-readout .news-readout__section:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-primary);
+}
+.news-readout .news-readout__section[aria-checked='true'] {
+  background: rgba(255, 255, 255, 0.04);
+  color: #9defff;
+  box-shadow:
+    inset 0 0 0 1px var(--glass-border),
+    inset 0 -2px 0 var(--accent);
+}
+/* The services the listed reports came through, credited once. */
+.news-readout__via {
+  margin: 0;
+  color: var(--text-dim);
+  font: 9px var(--font-mono);
 }
 /* Filters: one row, folded, that reads what is chosen; open, one select per
    row (at the rail's width two side by side cut off "Significant and above"
@@ -219,6 +266,69 @@
 .news-card__marker.solid svg {
   fill: var(--news-color);
   stroke: none;
+}
+/* The list's rows stand apart. */
+.news-readout .nearby-lists__layer li + li {
+  margin-top: 6px;
+}
+/* A row in the list: the severity dot, the headline over severity, category
+   and place, its age at the end, and a chevron. */
+.news-card__main.news-card__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+.news-card__dot {
+  flex: 0 0 8px;
+  align-self: flex-start;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--news-color);
+}
+.news-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.news-card__row .news-card__title {
+  -webkit-line-clamp: 2;
+  color: rgba(232, 234, 237, 0.92);
+}
+.news-card.is-unmapped .news-card__row .news-card__title {
+  color: var(--text-secondary);
+}
+.news-card__meta--row {
+  align-items: flex-start;
+  gap: 6px;
+  color: rgba(232, 234, 237, 0.5);
+  font: 400 9px var(--font-mono);
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+/* The facts wrap rather than cut the place, the last of them. */
+.news-card__facts {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.news-card__age {
+  flex: none;
+}
+.news-card__row .news-card__severity {
+  font-weight: 400;
+  letter-spacing: inherit;
+}
+.news-card__chevron {
+  flex: none;
+  color: rgba(232, 234, 237, 0.55);
+  font-size: 16px;
+}
+html[dir='rtl'] .news-card__chevron {
+  transform: scaleX(-1);
 }
 /* The service a report came through: credited, and kept quiet. */
 .news-card__via {

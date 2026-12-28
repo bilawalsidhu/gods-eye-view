@@ -31,6 +31,7 @@ import {
   createView,
   followFromParams,
   groundedLookAt,
+  recentImageryOptions,
   streetLevelFromParams,
 } from '../view/index.js';
 
@@ -214,6 +215,18 @@ export async function applyView(
     if (layer.enabled && !wanted.has(layer.id))
       await act('set_layer_visibility', { layerId: layer.id, enabled: false });
   }
+  // Before the layer turns on, so it opens on the view's area and days. Like
+  // a link's, they are not saved as the visitor's own choice.
+  if (view.recent_imagery)
+    steps.push({
+      step: 'recent_imagery',
+      ok:
+        dataManager.setLayerParams?.(
+          'recent-imagery',
+          recentImageryOptions(view.recent_imagery),
+          { origin: 'programmatic' },
+        ) === true,
+    });
   for (const layerId of view.layers) {
     // The street-level action lights its source first, then the layer.
     if (view.street_level && layerId === STREET_LEVEL_LAYER_ID) continue;

@@ -193,10 +193,20 @@ const MAX_HORIZON_HOURS = 85;
  *   maxElevMs: number,
  *   riseAzDeg: number,
  *   visible: boolean,
+ *   visibleFromMs: number | null,
+ *   visibleToMs: number | null,
+ *   visibleFromAzDeg: number | null,
+ *   visibleToAzDeg: number | null,
+ *   visibleMaxElevDeg: number | null,
+ *   visibleAgain: boolean,
+ *   everDark: boolean,
  *   sunlit: boolean,
  *   observerDark: boolean
  * } | null} `visible` is true when any sampled part of the pass is sunlit under a
- *   dark sky; `sunlit` and `observerDark` describe the peak only.
+ *   dark sky; `visibleFromMs` to `visibleToMs` is its first unbroken visible
+ *   part (null when none is), and `visibleAgain` says it is seen again later;
+ *   `everDark` is whether the sky is dark at any point of the pass; `sunlit`
+ *   and `observerDark` describe the peak only.
  */
 export function findNextSatellitePass({
   satrec,
@@ -420,6 +430,24 @@ export function findNextSatellitePass({
       continue;
     }
 
+    // When and where it can first be seen, and how high it gets meanwhile.
+    const span = hasVisibleSegment
+      ? visibleSpan(riseMs, setMs, (time) => {
+          const look = lookAnglesAt(satrec, time, latDeg, lonDeg);
+          return [
+            Boolean(look && isSatelliteSunlit(look.satECI, time)),
+            isObserverDark(latDeg, lonDeg, time, maxSunElevDeg),
+          ];
+        })
+      : null;
+    const fromLook = span && lookAnglesAt(satrec, span.from, latDeg, lonDeg);
+    const toLook = span && lookAnglesAt(satrec, span.to, latDeg, lonDeg);
+    const spanMaxElevDeg = !span
+      ? null
+      : refinedPeakMs >= span.from && refinedPeakMs <= span.to
+        ? refinedPeakElevDeg
+        : Math.max(fromLook?.elevDeg ?? -90, toLook?.elevDeg ?? -90);
+
     const riseLook = lookAnglesAt(satrec, riseMs, latDeg, lonDeg);
     return {
       riseMs,
@@ -428,12 +456,83 @@ export function findNextSatellitePass({
       maxElevMs: refinedPeakMs,
       riseAzDeg: riseLook ? riseLook.azDeg : 0,
       visible: hasVisibleSegment,
+      visibleFromMs: span ? span.from : null,
+      visibleToMs: span ? span.to : null,
+      visibleFromAzDeg: fromLook ? fromLook.azDeg : null,
+      visibleToAzDeg: toLook ? toLook.azDeg : null,
+      visibleMaxElevDeg: spanMaxElevDeg,
+      visibleAgain: Boolean(span?.again),
+      everDark:
+        hasVisibleSegment ||
+        peakDark ||
+        darkSometime(latDeg, lonDeg, riseMs, setMs, maxSunElevDeg),
       sunlit: peakSunlit,
       observerDark: peakDark,
     };
   }
 
   return null;
+}
+
+/**
+ * Whether the sky is dark at rise, at set, or at any 10-minute step between:
+ * twilight can come and go inside a long (geostationary) pass.
+ */
+function darkSometime(latDeg, lonDeg, start, end, maxSunElevDeg) {
+  for (let time = start; ; time = Math.min(end, time + 600_000)) {
+    if (isObserverDark(latDeg, lonDeg, time, maxSunElevDeg)) return true;
+    if (time >= end) return false;
+  }
+}
+
+/**
+ * The first unbroken part of [start, end] that is sunlit under a dark sky,
+ * crossings resolved to 20 ms, and whether it is visible again after that
+ * part (Earth's shadow or twilight can come in between); null when no part is.
+ * Samples as hasVisibleInterval does, but looks at the whole pass.
+ */
+export function visibleSpan(start, end, conditionsAt) {
+  const visible = (states) => states[0] && states[1];
+  let a = conditionsAt(start);
+  if (!(end > start))
+    return visible(a) ? { from: start, to: start, again: false } : null;
+  const step = Math.max(5000, Math.ceil((end - start) / 720));
+  let from = null;
+  let to = null;
+  let again = false;
+  const mark = (low, high) => {
+    if (from == null) from = low;
+    else if (low > to) again = true;
+    if (!again) to = high;
+  };
+  for (let left = start; left < end && !again; left += step) {
+    const right = Math.min(end, left + step);
+    const b = conditionsAt(right);
+    const cuts = [left, right];
+    for (let condition = 0; condition < 2; condition++) {
+      if (a[condition] === b[condition]) continue;
+      let low = left;
+      let high = right;
+      while (high - low > 20) {
+        const mid = (low + high) / 2;
+        if (conditionsAt(mid)[condition] === a[condition]) low = mid;
+        else high = mid;
+      }
+      cuts.push((low + high) / 2);
+    }
+    if (cuts.length === 2) {
+      if (visible(a)) mark(left, right);
+    } else {
+      cuts.sort((x, y) => x - y);
+      for (let i = 1; i < cuts.length; i++)
+        if (visible(conditionsAt((cuts[i - 1] + cuts[i]) / 2)))
+          mark(cuts[i - 1], cuts[i]);
+    }
+    a = b;
+  }
+  return from == null
+    ? null
+    : { from: Math.round(from), to: Math.round(to), again };
 }
 
 /**

@@ -1,8 +1,9 @@
 # Owner flags
 
 `owner_flags.png` is one sheet of every owner country a satellite can be
-marked with (`OWNER_COUNTRY_CODES` in `src/layers/satellites/classes.js`),
-drawn at 40 × 30 px (twice the orbital readout's 20 × 15) in sorted code
+marked with (`OWNER_COUNTRY_CODES` in `src/layers/satellites/classes.js`) and
+every flag state a vessel's MMSI can name (`MMSI_COUNTRY_CODES` in
+`src/data/spotlight.js`), drawn at 40 × 30 px (twice the orbital readout's 20 × 15) in sorted code
 order, 16 to a row, each followed by 2 transparent pixels so a scaled flag
 never smooths into its neighbour. `src/ui/ownerFlag.js` loads it once at startup and draws
 each flag from its cell; the layout is `src/ui/ownerFlagSheet.js`.

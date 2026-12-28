@@ -26,6 +26,7 @@
  */
 import * as Cesium from 'cesium';
 import { listenerList, uncaught } from './common.js';
+import { buildWasSetAside } from './internals.js';
 import { createWindStreamlines } from './drawStreamlines.js';
 
 const MATERIAL_TYPE = 'DrawRasterShell';
@@ -103,15 +104,18 @@ export function orderShells(primitives, primitive, height) {
 
 /** One raised rectangle drawing one full-extent image and, inside a window of
  * it, an optional detail image. The owner calls destroy(). `onSettled` is
- * told each time what it was last given has drawn. With `onWake` its owner
- * runs its frames: it is told when the surface needs them, and calls
- * `tick()` after each render while `awake()`; without, it listens itself. */
+ * told each time what it was last given has drawn. `onFailed` is told when
+ * its build was set aside. The surface then sleeps and never settles. With
+ * `onWake` its owner runs its frames: it is told when the surface needs them,
+ * and calls `tick()` after each render while `awake()`; without, the surface
+ * listens itself. */
 export function createShellSurface({
   scene,
   cesium = Cesium,
   rectangle,
   height,
   onSettled = () => {},
+  onFailed = () => {},
   onWake = null,
 }) {
   registerMaterial(cesium);
@@ -205,8 +209,14 @@ export function createShellSurface({
     ask();
   }
   // The render governor may idle the scene; request frames only until the
-  // asynchronous geometry is ready and the latest images have been drawn.
+  // asynchronous geometry is ready and the latest images have been drawn, or its
+  // build was set aside.
   function tick() {
+    if (buildWasSetAside(primitive)) {
+      sleep();
+      onFailed();
+      return;
+    }
     // Cesium updates a material only while its primitive is shown, so hidden
     // frames upload nothing and count for nothing.
     if (primitive.ready && primitive.show) {
@@ -222,10 +232,13 @@ export function createShellSurface({
       ask();
       return;
     }
+    sleep();
+    if (drawn()) onSettled();
+  }
+  function sleep() {
     awake = false;
     offRender?.();
     offRender = null;
-    if (drawn()) onSettled();
   }
   function wake() {
     if (destroyed || !primitive.show || image === null || drawn()) return;
@@ -310,6 +323,7 @@ export function createShellSurface({
     isDrawn: () => !destroyed && drawn(),
     /** Whether it needs frames until what it was given has drawn. */
     awake: () => awake && !destroyed,
+    buildFailed: () => buildWasSetAside(primitive),
     tick,
     getDiagnostics() {
       return {
@@ -442,6 +456,8 @@ export function createCesiumFields({
     // The surface drawn, and one being built for a new rectangle or height.
     let drawing = null;
     let staged = null;
+    // 'failed' once a staged build was set aside, 'retrying' while new content rebuilds it.
+    let build = 'ok';
     // Each content change, so a late decode of an older one is dropped.
     let contentSeq = 0;
     let placedSeq = -1;
@@ -463,6 +479,9 @@ export function createCesiumFields({
         rectangle: cesium.Rectangle.fromDegrees(west, south, east, north),
         height: c.heightM,
         onSettled: () => settled(entry),
+        onFailed: () => {
+          if (entry === staged) failStage();
+        },
         onWake: () => watch(),
       });
       entry.surface.setLift(liftM);
@@ -475,10 +494,17 @@ export function createCesiumFields({
       entry?.surface.destroy();
       return null;
     }
+    // A stage whose build was set aside: what is drawn stays, owing nothing.
+    function failStage() {
+      staged = drop(staged);
+      build = 'failed';
+      owed = false;
+    }
     // A staged surface takes the drawn one's place once it has drawn.
     function settled(entry) {
       if (disposed) return;
       if (entry === staged) {
+        build = 'ok';
         drop(drawing);
         drawing = staged;
         staged = null;
@@ -532,6 +558,7 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
+      if (build === 'failed') build = 'retrying';
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -557,6 +584,7 @@ export function createCesiumFields({
         (error) => {
           // What it drew stays.
           if (disposed || seq !== contentSeq) return;
+          if (build === 'retrying') build = 'failed';
           report(error);
           if (!busy()) unwatch();
         },
@@ -576,6 +604,7 @@ export function createCesiumFields({
         return;
       }
       owed = false;
+      build = 'ok';
       drawnListeners.fire();
     }
     function tick() {
@@ -597,6 +626,8 @@ export function createCesiumFields({
 
     const handle = {
       id,
+      buildFailed: () => shown && build === 'failed',
+      building: () => shown && build === 'retrying',
       get show() {
         return shown;
       },
@@ -655,10 +686,15 @@ export function createCesiumFields({
           drawing?.surface.setCloudKey(cloudKey);
           staged?.surface.setCloudKey(cloudKey);
         }
-        owed = true;
+        if (staged?.surface.buildFailed()) failStage();
+        // Any content key, changed or not, retries a failed build.
+        const retry =
+          build === 'failed' &&
+          Object.keys(content).some((key) => key in patch);
+        owed = build !== 'failed' || retry;
         content = next;
-        if (reload) load(content);
-        else placed();
+        if (reload || retry) load(content);
+        else if (build !== 'failed') placed();
         requestRender();
       },
       on(event, cb) {
@@ -715,6 +751,14 @@ export function createCesiumFields({
       );
     },
     has: (id) => fields.has(id),
+    building() {
+      for (const field of fields.values()) if (field.building?.()) return true;
+      return false;
+    },
+    buildFailed() {
+      for (const field of fields.values()) if (field.buildFailed()) return true;
+      return false;
+    },
     dispose() {
       gone = true;
       for (const handle of [...fields.values()]) handle.dispose();

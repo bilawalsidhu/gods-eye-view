@@ -186,6 +186,20 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
+/* In the Layers sheet Tools and Authoring keep their own height and the sheet scrolls: shrunk
+   to fit it, an open panel's list ran on under the panel below it. Data Layers, whose list
+   scrolls inside it, still gives way to them, down to a few rows. */
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > :is(#utilities-panel, #scene-panel) {
+  flex-shrink: 0;
+}
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > #data-panel:not(.collapsed) {
+  min-height: 240px;
+}
+
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
    The desktop dock (omnibar-dock.css), spanning the width above the tab
    bar, with touch-sized targets. A keyboard on screen lifts it above the
@@ -385,6 +399,17 @@ body.mobile-shell.mobile-keyboard-open #corner-actions {
   visibility: hidden;
 }
 
+/* A browser's keyboard covers the tab bar, but an app's WebView shrinks the
+   window for it (mobile-keyboard-resized, mobileShell.js), which leaves the
+   bar on top of the keyboard: the bar and the space kept for it step aside. */
+body.mobile-shell.mobile-keyboard-resized {
+  --mobile-tab-space: 0px;
+}
+
+body.mobile-shell.mobile-keyboard-resized #mobile-tab-bar {
+  display: none;
+}
+
 /* Full-screen modes hide the phone chrome like the desktop chrome. Scene
    playback keeps it: the Scenes panel (Layers tab) holds its STOP control. */
 body.mobile-shell.ui-clean-view #mobile-tab-bar,
@@ -530,6 +555,33 @@ body.mobile-shell
   > .entity-hero:has(> .entity-card__preview-switch) {
   grid-column: 1 / -1;
   height: 6.5rem;
+}
+
+/* An aircraft's route or a vessel's destination shows above the buttons, so
+   its preview and the gaps around the buttons give up the room: with a route,
+   both rows of buttons read without scrolling at 390 x 844. Any lower, the
+   preview's buttons would cover its caption. */
+body.mobile-shell
+  #entity-card:is([data-kind='aircraft'], [data-kind='vessel'])
+  > .entity-hero:has(> .entity-card__preview-switch) {
+  height: 5rem;
+}
+
+body.mobile-shell
+  #entity-card:is([data-kind='aircraft'], [data-kind='vessel'])
+  .entity-card__actions {
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+body.mobile-shell :is(.entity-card__route, .entity-card__destination) {
+  margin-top: 0;
+}
+
+/* As tall as a route with its cities, so the buttons under it stay put when
+   the lookup finds one. */
+body.mobile-shell .entity-card__route--pending {
+  min-height: 1.9rem;
 }
 
 body.mobile-shell

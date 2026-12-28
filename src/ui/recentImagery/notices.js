@@ -2,7 +2,7 @@
  * Recent Imagery's notices and box refusals in the UI language, for its
  * list in Context and for the entity card's status line.
  */
-import { formatNumber, msg, t, translateKnown } from '../../i18n/index.js';
+import { formatNumber, msg, t, tn, translateKnown } from '../../i18n/index.js';
 import { formatQuantity } from '../unitLabels.js';
 
 export const ESRI_NOTE = msg(
@@ -110,17 +110,27 @@ export function clearDayNote(snapshot) {
       (candidate) => candidate.key === recommended.key,
     )?.older;
     return older
-      ? t('newest clear day · {days} days ago', {
-          days: formatNumber(recommended.ageDays),
-        })
+      ? tn(
+          recommended.ageDays,
+          'newest clear day · {days} day ago',
+          'newest clear day · {days} days ago',
+          { days: formatNumber(recommended.ageDays) },
+        )
       : '';
   }
   if (recommended.reason !== 'cloudy') return '';
   const days = formatNumber(lookback.days);
   return Number.isFinite(recommended.cloud)
-    ? t('no clear day in {days} days · newest shown, {percent}% cloud', {
-        days,
-        percent: formatNumber(Math.round(recommended.cloud)),
-      })
-    : t('no clear day in {days} days · newest shown', { days });
+    ? tn(
+        lookback.days,
+        'no clear day in {days} day · newest shown, {percent}% cloud',
+        'no clear day in {days} days · newest shown, {percent}% cloud',
+        { days, percent: formatNumber(Math.round(recommended.cloud)) },
+      )
+    : tn(
+        lookback.days,
+        'no clear day in {days} day · newest shown',
+        'no clear day in {days} days · newest shown',
+        { days },
+      );
 }

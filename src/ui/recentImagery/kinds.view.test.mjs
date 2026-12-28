@@ -138,6 +138,34 @@ test('the switch lists the kinds and reports a choice', async (t) => {
   );
 });
 
+test('bursts of one pass seconds apart across a minute show one time', () => {
+  const at = (id, timeStart) => ({ id, product: 'X1', timeStart, cloud: null });
+  const day = (granules) => ({ ...candidate('X1', '2026-09-20'), granules });
+  assert.equal(
+    passTimes(
+      day([
+        at('g3', '2026-09-20T17:24:10Z'),
+        at('g2', '2026-09-20T06:01:02Z'),
+        at('g1', '2026-09-20T06:00:59Z'),
+      ]),
+    ),
+    '06:00Z · 17:24Z',
+  );
+  // A long pass is one chain of bursts, each a few seconds after the last.
+  const start = Date.UTC(2026, 8, 20, 6, 0, 0);
+  const chain = Array.from({ length: 200 }, (_, i) =>
+    at(`c${i}`, new Date(start + i * 2800).toISOString()),
+  );
+  assert.equal(passTimes(day(chain)), '06:00Z');
+  // Passes more than a few minutes apart stay separate.
+  assert.equal(
+    passTimes(
+      day([at('a', '2026-09-20T06:00:00Z'), at('b', '2026-09-20T06:10:00Z')]),
+    ),
+    '06:00Z · 06:10Z',
+  );
+});
+
 test('two passes on one date show both times', async (t) => {
   assert.equal(passTimes(twoPasses()), '06:00Z · 17:24Z');
   assert.equal(passTimes({ granules: [] }), '');

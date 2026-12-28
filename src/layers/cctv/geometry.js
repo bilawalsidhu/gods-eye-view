@@ -6,7 +6,6 @@ import {
   FRUSTUM_GROUND_CLEARANCE_M,
   PROBE_MIN_RANGE_M,
   PROBE_CLEARANCE_M,
-  COVERAGE_NEIGHBOR_RADIUS_KM,
   COVERAGE_NEIGHBOR_LIMIT,
   PLANE_FOOTPRINT_LIFT_CAP_M,
 } from './policy.js';
@@ -413,45 +412,112 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
+   * A lower bound on `greatCircleKm` per degree of latitude (its radius gives
+   * 111.195 km): a camera further in latitude alone than the furthest kept
+   * neighbour is skipped without the trigonometry.
+   */
+  const MIN_KM_PER_LAT_DEG = 111.1;
+
+  /**
    * Determines which camera coverage overlays should be visible based on
    * proximity to the active camera. Limits visibility to
-   * COVERAGE_NEIGHBOR_LIMIT cameras within COVERAGE_NEIGHBOR_RADIUS_KM.
+   * COVERAGE_NEIGHBOR_LIMIT cameras: the active one, then the nearest, ties in
+   * catalog order (what sorting the whole catalog by distance gave).
+   *
+   * The nearest are kept in a bounded list in one pass, without sorting or
+   * allocating per camera, and the answer is kept until the active camera,
+   * the catalog or a camera's position (`_cameraPositionRevision`) changes.
    * @param {Object|null} activeRecord - The active camera record.
    * @returns {Set<string>} Set of visible camera IDs.
    */
 
   function buildCoverageVisibleSet(activeRecord) {
-    if (!layerState._records.length) return new Set();
+    const records = layerState._records;
+    if (!records?.length) return new Set();
     // Coverage emphasis is relative to a selected camera. Without one, do not
     // invent an arbitrary catalog-order cohort.
     if (!activeRecord) return new Set();
 
-    const ranked = layerState._records.map((record) => {
+    const activeCamera = activeRecord.camera;
+    const activeId = activeCamera.id;
+    const activeLat = activeCamera.lat;
+    const activeLon = activeCamera.lon;
+    const posRev = layerState._cameraPositionRevision || 0;
+    const cached = layerState._coverageVisibleCache;
+    if (
+      cached &&
+      cached.records === records &&
+      cached.length === records.length &&
+      cached.positionRevision === posRev &&
+      cached.activeRecord === activeRecord &&
+      cached.activeId === activeId &&
+      cached.lat === activeLat &&
+      cached.lon === activeLon
+    ) {
+      return new Set(cached.ids);
+    }
+
+    // LIMIT neighbours, as the active camera may not be in the catalog.
+    const maxNeighbors = Math.max(0, COVERAGE_NEIGHBOR_LIMIT);
+    const topIds = [];
+    const topDists = [];
+    let worstDist = Number.POSITIVE_INFINITY;
+    let sawActive = false;
+    const finiteActiveLat = Number.isFinite(activeLat);
+
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
       if (record === activeRecord) {
-        return { record, distKm: -1 };
+        sawActive = true;
+        continue;
       }
-      return {
-        record,
-        distKm: greatCircleKm(
-          { lat: activeRecord.camera.lat, lon: activeRecord.camera.lon },
-          { lat: record.camera.lat, lon: record.camera.lon },
-        ),
-      };
-    });
+      if (maxNeighbors === 0) continue;
+      const cam = record.camera;
+      if (
+        finiteActiveLat &&
+        topDists.length === maxNeighbors &&
+        Number.isFinite(cam.lat) &&
+        Math.abs(cam.lat - activeLat) * MIN_KM_PER_LAT_DEG > worstDist
+      ) {
+        continue;
+      }
+      const distKm = greatCircleKm(activeCamera, cam);
+      if (topDists.length === maxNeighbors && !(distKm < worstDist)) continue;
+      let insertAt = topDists.length;
+      if (insertAt < maxNeighbors) {
+        topIds.push(cam.id);
+        topDists.push(distKm);
+      } else {
+        insertAt = maxNeighbors - 1;
+        topIds[insertAt] = cam.id;
+        topDists[insertAt] = distKm;
+      }
+      while (insertAt > 0 && distKm < topDists[insertAt - 1]) {
+        topDists[insertAt] = topDists[insertAt - 1];
+        topIds[insertAt] = topIds[insertAt - 1];
+        insertAt -= 1;
+      }
+      topDists[insertAt] = distKm;
+      topIds[insertAt] = cam.id;
+      if (topDists.length === maxNeighbors) {
+        worstDist = topDists[maxNeighbors - 1];
+      }
+    }
 
-    ranked.sort((a, b) => a.distKm - b.distKm);
-
-    const primary = ranked.filter(
-      (entry) =>
-        entry.distKm <= COVERAGE_NEIGHBOR_RADIUS_KM || entry.distKm === -1,
-    );
-    const fallback = ranked;
-    const chosen = (
-      primary.length >= COVERAGE_NEIGHBOR_LIMIT ? primary : fallback
-    )
-      .slice(0, COVERAGE_NEIGHBOR_LIMIT)
-      .map((entry) => entry.record.camera.id);
-    return new Set(chosen);
+    const ids = sawActive
+      ? [activeId, ...topIds.slice(0, Math.max(0, maxNeighbors - 1))]
+      : topIds;
+    layerState._coverageVisibleCache = {
+      records,
+      length: records.length,
+      positionRevision: posRev,
+      activeRecord,
+      activeId,
+      lat: activeLat,
+      lon: activeLon,
+      ids,
+    };
+    return new Set(ids);
   }
 
   /**
@@ -472,14 +538,20 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     if (cached?.key === key && cached.records === layerState._records)
       return cached.count;
     let count = 0;
+    const targetCamera = targetRecord.camera;
+    const finiteTargetLat = Number.isFinite(lat);
     for (const record of layerState._records) {
       if (record === targetRecord) continue;
-      const dKm = greatCircleKm(
-        { lat: targetRecord.camera.lat, lon: targetRecord.camera.lon },
-        { lat: record.camera.lat, lon: record.camera.lon },
-      );
-      const overlapKm =
-        ((targetRecord.camera.rangeM + record.camera.rangeM) / 1000) * 0.92;
+      const cam = record.camera;
+      const overlapKm = ((rangeM + cam.rangeM) / 1000) * 0.92;
+      if (
+        finiteTargetLat &&
+        Number.isFinite(cam.lat) &&
+        Math.abs(cam.lat - lat) * MIN_KM_PER_LAT_DEG > overlapKm
+      ) {
+        continue;
+      }
+      const dKm = greatCircleKm(targetCamera, cam);
       if (dKm <= overlapKm) count++;
     }
     layerState._neighborCountCache = {

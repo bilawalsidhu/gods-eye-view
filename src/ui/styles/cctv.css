@@ -14,6 +14,12 @@
   width: 58px;
 }
 
+@media (pointer: coarse) {
+  .cctv-cal-input {
+    width: 8ch;
+  }
+}
+
 .cctv-cal-value {
   font-family: var(--font-mono);
   font-size: 9px;

@@ -46,6 +46,17 @@ const STOP_DOT_OUTLINE = Object.freeze(cssColor('rgba(10, 14, 20, 0.9)'));
 /** Two drawn vertices closer than this are one (m), as the line drops repeats. */
 const REPEAT_M = 1e-3;
 
+/**
+ * Whether a host's placement draws `entry` at a time other than now
+ * (`placement.atTime`): it then has no live trip, so no line, no stops and
+ * no timetable, and its card follows the time it is drawn at.
+ * @param {object|undefined} entry
+ * @returns {boolean}
+ */
+function drawnAtTime(entry) {
+  return entry?.placement?.atTime === true;
+}
+
 /** Layers built so far, so each one's draw sets have ids of their own. */
 let instances = 0;
 
@@ -308,7 +319,11 @@ export function createRouteDisplay({
    */
   function syncRoute() {
     const entry = state._trains.get(state._selectedKey);
-    const shape = entry && state._enabled ? routeShapeFor(entry) : null;
+    // A train drawn at a time has no line: no live trip says where it runs.
+    const shape =
+      entry && state._enabled && !drawnAtTime(entry)
+        ? routeShapeFor(entry)
+        : null;
     const port = shape ? draw() : null;
     if (!shape || !port) {
       if (state._route) {
@@ -526,7 +541,13 @@ export function createRouteDisplay({
   /** Ask the provider for the selected trip's stops and redraw what changed. */
   function refreshStops() {
     const entry = state._trains.get(state._selectedKey);
-    if (!entry || !state._enabled || typeof stops?.stopsFor !== 'function') {
+    // Nor stops: its live trip's, read for now, are not the time's.
+    if (
+      !entry ||
+      !state._enabled ||
+      drawnAtTime(entry) ||
+      typeof stops?.stopsFor !== 'function'
+    ) {
       if (state._trip || state._stopsSignature) clearStops();
       return;
     }
@@ -607,7 +628,10 @@ export function createRouteDisplay({
     if ((ticks * ROUTE_SPLIT_INTERVAL_MS) % STOP_REFRESH_MS === 0) {
       refreshStops();
       parts.selection.refreshSelectedCard(false);
-    }
+    } else if (drawnAtTime(state._trains.get(state._selectedKey)))
+      // Drawn at a time, its card follows that time each tick, not only
+      // with the stops.
+      parts.selection.refreshSelectedCard(false);
   }
 
   function startTicker() {
@@ -628,9 +652,9 @@ export function createRouteDisplay({
     state._stopLabelsSignature = '';
     const entry = state._enabled ? state._trains.get(state._selectedKey) : null;
     // The provider loads the feed's timetable and polls its delays while a
-    // train on it is selected.
+    // train on it is selected live (one drawn at a time has no live trip).
     stops?.onSelect?.(
-      entry
+      entry && !drawnAtTime(entry)
         ? {
             feedId: entry.feedId,
             tripId: entry.record?.tripId || null,

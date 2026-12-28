@@ -17,6 +17,7 @@ import {
   computeFlightInterestScore,
   countryCodeForMmsi,
   endSpotlightReconcile,
+  getSpotlightClock,
   getSpotlightLiveCount,
   getSpotlightMode,
   getSpotlightRevision,
@@ -550,6 +551,23 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   assert.equal(countryCodeForMmsi(273456789), 'RU');
   assert.equal(countryCodeForMmsi('211123456'), 'DE');
   assert.equal(countryCodeForMmsi('12345'), null);
+  // 234 is the United Kingdom's, not the Isle of Man's alone.
+  assert.equal(countryCodeForMmsi('234567890'), 'GB');
+  for (const [mmsi, iso] of [
+    ['353136000', 'PA'],
+    ['375123000', 'VC'],
+    ['533123000', 'MY'],
+    ['548123000', 'PH'],
+    ['620123000', 'KM'],
+    ['770123000', 'UY'],
+    ['501123000', 'TF'],
+    ['607123000', 'TF'],
+    ['618123000', 'TF'],
+    ['635123000', 'TF'],
+    ['306123000', null],
+    ['200123000', null],
+  ])
+    assert.equal(countryCodeForMmsi(mmsi), iso, mmsi);
 
   applySpotlight({
     mode: 'isolate',
@@ -1861,6 +1879,32 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
       );
     }
   }
+});
+
+test('getSpotlightClock names the clock an ageHours predicate reads, and null for one that reads none', (t) => {
+  const age = {
+    layers: ['firms'],
+    filters: [{ field: 'ageHours', op: 'lt', value: 1 }],
+  };
+  const clockNow = () => 100;
+  applySpotlight({ ...age, clockNow });
+  assert.equal(getSpotlightClock(), clockNow);
+
+  applySpotlight(age);
+  t.mock.method(Date, 'now', () => 42);
+  assert.equal(getSpotlightClock()(), 42);
+
+  applySpotlight({ ...age, referenceTimeMs: 100 });
+  assert.equal(getSpotlightClock(), null);
+  applySpotlight({
+    layers: ['firms'],
+    filters: [{ field: 'frp', op: 'gt', value: 1 }],
+  });
+  assert.equal(getSpotlightClock(), null);
+
+  applySpotlight(age);
+  clearSpotlight();
+  assert.equal(getSpotlightClock(), null);
 });
 
 test('ageHours earthquake spotlight predicate derives age from event time and shared clock', () => {

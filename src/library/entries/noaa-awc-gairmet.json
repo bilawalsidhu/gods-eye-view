@@ -1,0 +1,63 @@
+{
+  "id": "noaa-awc-gairmet",
+  "kind": "dataset",
+  "family": "weather",
+  "title": "US aviation G-AIRMET hazards (NOAA AWC)",
+  "provider": "NOAA AWC",
+  "description": "Active contiguous-US Graphical AIRMET aviation advisories from the NOAA Aviation Weather Center: turbulence, icing, IFR, freezing levels, low-level wind shear and mountain obscuration.",
+  "icon": "✈",
+  "maintainer": "github:jhairgallardo",
+  "coverage": {
+    "countries": ["US"],
+    "bbox": [-130.0, 22.0, -64.0, 52.0]
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://aviationweather.gov/api/data/gairmet",
+    "query": {
+      "format": "geojson"
+    },
+    "fetch": "proxied",
+    "cacheSeconds": 900,
+    "maxBytes": 4194304,
+    "maxFeatures": 1000
+  },
+  "display": {
+    "color": "#ed8936",
+    "label": "hazard",
+    "fields": ["product", "severity"],
+    "colorBy": {
+      "field": "hazard",
+      "colors": {
+        "TURB-HI": "#e53e3e",
+        "TURB-LO": "#f6ad55",
+        "LLWS": "#f56565",
+        "ICE": "#4299e1",
+        "FZLVL": "#63b3ed",
+        "M_FZLVL": "#63b3ed",
+        "IFR": "#9f7aea",
+        "MT_OBSC": "#a0aec0"
+      },
+      "labels": {
+        "TURB-HI": "Turbulence (high)",
+        "TURB-LO": "Turbulence (low)",
+        "LLWS": "Low-level wind shear",
+        "ICE": "Icing",
+        "FZLVL": "Freezing level",
+        "M_FZLVL": "Freezing level",
+        "IFR": "IFR conditions",
+        "MT_OBSC": "Mountain obscuration"
+      }
+    }
+  },
+  "licence": {
+    "name": "NOAA AWC data: U.S. public domain",
+    "url": "https://www.weather.gov/disclaimer"
+  },
+  "attribution": {
+    "text": "NOAA Aviation Weather Center (G-AIRMET, entry contributed by @jhairgallardo)",
+    "url": "https://aviationweather.gov/data/api/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

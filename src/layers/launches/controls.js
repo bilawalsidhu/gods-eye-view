@@ -291,6 +291,9 @@ export function createControls({ state: layerState, parts, source }) {
         lastUpdate: layerState._lastUpdate,
         error: layerState._lastError,
         stale: layerState._stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(layerState._stale && { dataAt: null }),
       };
     },
 

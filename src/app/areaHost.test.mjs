@@ -29,3 +29,14 @@ test('without a section the page has none, and the dot still works', () => {
   assert.equal(areas.attention, true);
   host.destroy();
 });
+
+test("an application's layer detail is set until the application goes; anything but a function is none", () => {
+  const areas = useAreasStore(createPinia());
+  const layerDetail = (layerId) => (layerId === 'flights' ? { fields: [] } : null);
+  const host = installAreaHost(areas, { layerDetail });
+  assert.equal(areas.layerDetail, layerDetail);
+  host.destroy();
+  assert.equal(areas.layerDetail, null);
+  installAreaHost(areas, { layerDetail: { fields: [] } });
+  assert.equal(areas.layerDetail, null);
+});

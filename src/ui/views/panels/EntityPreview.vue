@@ -185,11 +185,15 @@ const behind = ref(null);
 const waiting = ref(false);
 let revealTimer = 0;
 let behindTimer = 0;
+// The 3D and Route views are see-through round their model or globe: the
+// view they replace goes as they show, or it shows through them.
+const SEE_THROUGH = new Set(['model', 'route']);
 function reveal() {
   clearTimeout(revealTimer);
   waiting.value = false;
   clearTimeout(behindTimer);
-  behindTimer = setTimeout(() => (behind.value = null), 260);
+  if (SEE_THROUGH.has(activeFlightPreview.value)) behind.value = null;
+  else behindTimer = setTimeout(() => (behind.value = null), 260);
 }
 // Only a switch asked for within one item (a pick of a view, or the views'
 // own turns) holds the last view; a new pick starts clean.

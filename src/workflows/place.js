@@ -180,10 +180,8 @@ export function placePoints(place) {
     lon0 + ((((lon - lon0 + 180) % 360) + 360) % 360) - 180,
     lat,
   ]);
-  const lats = unwrapped.map(([, lat]) => lat);
-  const scale = Math.cos(
-    (((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI) / 180,
-  );
+  const [south, north] = rangeOf(unwrapped.map(([, lat]) => lat));
+  const scale = Math.cos((((south + north) / 2) * Math.PI) / 180);
   const hull = convexHull(unwrapped, scale);
   const step = Math.ceil(hull.length / MAX_PLACE_POINTS);
   return hull

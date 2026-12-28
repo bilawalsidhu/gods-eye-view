@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia';
 import { msg } from '../../i18n/index.js';
-import { computed, markRaw, reactive, ref, shallowRef } from 'vue';
+import { computed, markRaw, reactive, ref, shallowRef, toRaw } from 'vue';
 import {
   defaultParams,
   scopeFits,
   workflowApplies,
 } from '../../workflows/registry.js';
+import { outlineKey, runnableScope } from '../../workflows/placeScope.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -34,10 +35,6 @@ export const NEW_AREA_SHAPES = Object.freeze([
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';
 
-/** A drawn shape's outline as a key that changes when the shape does. */
-const outlineKey = (scope) =>
-  scope?.outline ? JSON.stringify(scope.outline) : null;
-
 export const useRunsStore = defineStore('gev-runs', () => {
   const display = useDisplayStore();
   /** Runs, newest first. */
@@ -46,6 +43,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const workflows = shallowRef([]);
   /** The Runs tab is Context's active tab while it has runs. */
   const shown = ref(false);
+  /**
+   * A line the host puts at the top of Runs (a kept session came back, or
+   * did not), `{text, action?: {label, run}}`, or null.
+   */
+  const hostNote = shallowRef(null);
   /** The run whose detail shows, or null for the list. */
   const selectedRunId = ref(null);
   /** Bumped when something asks Context to come forward on Runs. */
@@ -80,6 +82,36 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const setupScopeKey = ref('');
   /** Each workflow's settings as Setup last showed them, for the page's life. */
   const settings = reactive({});
+  /**
+   * What a workflow's own Setup panel picked, per place (a pass belongs to
+   * the place it was picked for), never in `settings`: runs started without
+   * Setup do not get it.
+   */
+  const panelPicks = reactive({});
+  // A pick as plain values all the way down (a panel's reactive rows too),
+  // so a run's frozen input can be copied.
+  const plainOf = (value, seen = new Map()) => {
+    const raw = toRaw(value);
+    if (!raw || typeof raw !== 'object') return raw;
+    if (seen.has(raw)) return seen.get(raw);
+    if (Array.isArray(raw)) {
+      const out = [];
+      seen.set(raw, out);
+      for (const each of raw) out.push(plainOf(each, seen));
+      return out;
+    }
+    const proto = Object.getPrototypeOf(raw);
+    if (proto !== Object.prototype && proto !== null) return raw;
+    const out = {};
+    seen.set(raw, out);
+    for (const [key, each] of Object.entries(raw))
+      out[key] = plainOf(each, seen);
+    return out;
+  };
+  const pickKey = (workflowId, place) =>
+    `${workflowId}
+${place?.key ?? ''}
+${place?.label ?? ''}`;
   /**
    * A place Setup was opened on that the app does not list (a shared area,
    * a site's outline, a run's own place): `{key, label, detail, scope}`,
@@ -145,6 +177,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
+    // The place's own name, untranslated, for a host matching typed names.
+    name: scope?.name ?? null,
     detail: detail || '',
     markId: markId ?? null,
     geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
@@ -195,9 +229,15 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
-          (field) => option[field] === scopeOptions.value[i][field],
-        ),
+        [
+          'key',
+          'label',
+          'name',
+          'detail',
+          'markId',
+          'geometry',
+          'bufferKm',
+        ].every((field) => option[field] === scopeOptions.value[i][field]),
       );
     if (!same) scopeOptions.value = next;
   }
@@ -212,6 +252,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /** A workflow's settings, its defaults until Setup changes them. */
   function settingsOf(def) {
     return (settings[def.workflowId] ??= defaultParams(def));
+  }
+
+  /** What `workflowId`'s Setup panel picked for `place` (`{key, label}`). */
+  function panelPicksOf(workflowId, place) {
+    return panelPicks[pickKey(workflowId, place)] ?? {};
+  }
+
+  /** Keep a Setup panel's pick for `place`, as a plain value. */
+  function setPanelPick(workflowId, place, name, value) {
+    (panelPicks[pickKey(workflowId, place)] ??= {})[name] = plainOf(value);
   }
 
   /**
@@ -239,7 +289,16 @@ export const useRunsStore = defineStore('gev-runs', () => {
           .map((control) => [control.param, params[control.param]]),
       );
       settings[workflowId] = { ...defaultParams(def), ...shown };
-    } else settingsOf(def);
+    } else {
+      const kept = settingsOf(def);
+      // A workflow placed by its fields (Directions) opens with its places
+      // empty, waiting for the first pick: the last run's places would make
+      // one new pick run at once with the other old one. Its other settings
+      // stay; opened again while it shows, it keeps what is typed.
+      if (def.placedByFields && workflowId !== setupWorkflowId.value)
+        for (const control of def.controls ?? [])
+          if (control.kind === 'place') kept[control.param] = null;
+    }
     const given =
       place?.scope && typeof place.label === 'string' && place.label
         ? {
@@ -264,7 +323,34 @@ export const useRunsStore = defineStore('gev-runs', () => {
           scopeOptions.value.find((option) => option.markId === markId)?.key ??
           scopeKey;
     }
+    // Opened with no place named: not on one this workflow cannot run on
+    // while another place would do.
+    if (!scopeKey) {
+      const places = host?.scopes?.() ?? [];
+      const now =
+        places.find((option) => option.key === setupScopeKey.value) ??
+        places[0];
+      const fit = places.find((option) => runnableScope(def, option.scope));
+      if (now && fit && !runnableScope(def, now.scope)) {
+        publishScopes(places);
+        scopeKey = fit.key;
+      }
+    }
     if (scopeKey) setupScopeKey.value = scopeKey;
+    // A run's panel picks come back with its place.
+    const picked = (params && def.setupPanel?.params) || [];
+    if (picked.length) {
+      const option =
+        scopeOptions.value.find((item) => item.key === setupScopeKey.value) ??
+        scopeOptions.value[0];
+      panelPicks[pickKey(workflowId, option)] = Object.fromEntries(
+        picked
+          .filter(
+            (name) => Object.hasOwn(params, name) && params[name] !== undefined,
+          )
+          .map((name) => [name, plainOf(params[name])]),
+      );
+    }
     setupBuffer.value = null;
     editingRunId.value =
       typeof editRunId === 'string' && editRunId ? editRunId : null;
@@ -476,11 +562,18 @@ export const useRunsStore = defineStore('gev-runs', () => {
     const record = runId ? host?.runs.get(runId) : null;
     // A refused run would be refused again, and take the map from the run
     // that holds it.
+    // A kept run shows the result it was left with; it never searches by itself.
+    // Opening a hidden one puts it back on the map, as Show does.
+    if (record?.kept && !record.artifactsShown && !going(record)) {
+      host.runs.showArtifacts(runId);
+    }
     if (
       record?.live &&
+      !record.kept &&
       !record.liveOn &&
       !going(record) &&
-      record.error?.code !== 'refused'
+      record.error?.code !== 'refused' &&
+      record.rerunError?.code !== 'refused'
     ) {
       try {
         host.runs.reopen?.(runId);
@@ -518,15 +611,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
         origin: 'ui',
         replaces: runId,
       });
-    if (record.live) {
-      try {
-        const run = host.runs.reopen?.(runId) ?? null;
-        reveal(runId);
-        return run ? { run } : { error: new Error('The run is starting') };
-      } catch (error) {
-        return { error };
-      }
-    }
+    if (record.live) return reopenLive(runId);
     const { workflowId, resolvedInput } = record;
     return start({
       workflowId,
@@ -536,16 +621,28 @@ export const useRunsStore = defineStore('gev-runs', () => {
     });
   }
 
+  /** A live run searches its own place anew and stays the same run. */
+  function reopenLive(runId) {
+    try {
+      const run = host.runs.reopen?.(runId) ?? null;
+      reveal(runId);
+      return run ? { run } : { error: new Error('The run is starting') };
+    } catch (error) {
+      return { error };
+    }
+  }
+
   /**
    * Hide on map / Show on map: a live run lets go of the map or takes it
-   * again; a tool run hides or draws its overlays.
+   * again, on the place it ran on; a tool run hides or draws its overlays.
    */
   function toggleOnMap(runId) {
     const record = host?.runs.get(runId);
     if (!record) return;
-    if (record.live) {
+    // A kept live run is not on the map by search; Show reads its kept result.
+    if (record.live && !record.kept) {
       if (record.liveOn) host.runs.stopLive?.(runId);
-      else if (!going(record)) runAgain(runId);
+      else if (!going(record)) reopenLive(runId);
       return;
     }
     if (record.artifactsShown) host.runs.hideArtifacts(runId);
@@ -589,6 +686,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     runs,
     workflows,
     shown,
+    hostNote,
     selectedRunId,
     revealRevision,
     scopeOptions,
@@ -626,6 +724,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     startOn,
     openSetupOn,
     settingsOf,
+    panelPicksOf,
+    setPanelPick,
     openSetup,
     closeSetup,
     workflowsForMark,
