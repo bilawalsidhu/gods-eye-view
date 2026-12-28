@@ -190,6 +190,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { readLiveSide } from './liveSide.js';
 import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 import { runWorkflowAction } from './workflowActions.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
@@ -3089,15 +3090,32 @@ export function createGevActionRunner({
               runOptions,
             ),
           search: searchOsmFeatures,
+          readLive: (layerId, request, options) =>
+            readLiveSide(
+              {
+                providers: analystProviders(viewer, dataManager, {
+                  isWarming: (key) => layerIsWarming(_layerEnabledAt, key),
+                }),
+                clock: worldClock,
+              },
+              layerId,
+              request,
+              options,
+            ),
           onCredit: () => registerDynamicCredit(viewer, OSM_PLACES_CREDIT),
           // The listed places become the analyst's "last answer", so
           // "which of those…" filters them and never an older set.
-          rememberResults: (rows, presentation, { truncated = false } = {}) => {
+          rememberResults: (
+            rows,
+            presentation,
+            { truncated = false, layerId = 'osm-places', recordsAt } = {},
+          ) => {
             if (!current()) return;
             if (rows)
-              ensureAnalystEngine().remember('osm-places', rows, {
+              ensureAnalystEngine().remember(layerId, rows, {
                 presentation,
                 truncated,
+                recordsAt,
               });
             else analystEngine?.reset();
           },
@@ -10422,6 +10440,12 @@ function analystProviders(
         total: Number.isFinite(loaded) && loaded > rows.length ? loaded : null,
         truncated: true,
       };
+    },
+    /** Loaded records the layer's own filter leaves off the map and out of its records. */
+    getHiddenCount(layerKey) {
+      const { count, total } =
+        dataManager.layers.get(layerKey)?.module?.getStats?.() || {};
+      return total > count ? total - count : 0;
     },
     /** The record fields a layer's source declares, or null for every manifest field. */
     getRecordFields(layerKey) {
