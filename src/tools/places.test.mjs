@@ -222,6 +222,24 @@ test('a keyless geocoder that did not answer is a failure, not a missing place',
   );
 });
 
+test('a provisional keyless place is answered with but not cached', async () => {
+  const answers = [
+    { place: { name: 'Kolno', lat: 53.41, lng: 21.93 }, provisional: true },
+    { place: { name: 'Cologne', lat: 50.94, lng: 6.96 } },
+  ];
+  let asked = 0;
+  const places = createGeocodePlaceService({
+    fetchImpl: searchOff,
+    keylessGeocoder: {
+      geocode: async () => ({ ...answers[asked++], answered: true }),
+    },
+  });
+  assert.equal((await places.resolve('Köln')).name, 'Kolno');
+  assert.equal((await places.resolve('Köln')).name, 'Cologne');
+  assert.equal((await places.resolve('Köln')).name, 'Cologne');
+  assert.equal(asked, 2, 'the final place is cached');
+});
+
 test('the keyless geocoder prefers the current view too', async () => {
   const view = '30.2000,-97.8500|30.3200,-97.7000';
   const asked = [];

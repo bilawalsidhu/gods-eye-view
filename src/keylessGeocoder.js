@@ -8,6 +8,16 @@ const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
 /** Photon is a courtesy service; fail fast rather than hold the search open. */
 const PHOTON_TIMEOUT_MS = 6000;
 
+/** The local-names request only checks a place already chosen, so it is cut short. */
+const LOCAL_NAMES_TIMEOUT_MS = 2000;
+
+/**
+ * When requests made with a place already in hand must be over, counted from
+ * the start of the lookup: `createPlaceSearch` gives up at 12 s, and the place
+ * would be lost.
+ */
+const FOUND_PLACE_DEADLINE_MS = 11_000;
+
 /** Bounded memo — a search box re-issues the same query on every keystroke. */
 const PHOTON_CACHE_MAX = 64;
 
@@ -212,17 +222,25 @@ export function normalizePhotonFeature(feature) {
  * Hoan Kiem Lake, while "Sixth Street" still resolves to Austin's over Austin
  * and to England's over London. Soft bias is the semantics Google gives, so
  * soft bias is what the adapter must produce.
+ *
+ * `lang` overrides the request's own language; "default" asks for local names.
  * @param {string} query - Free-text place name.
- * @param {{bias?: ?string, limit?: number}} [options]
+ * @param {{bias?: ?string, limit?: number, lang?: ?string}} [options]
  * @returns {string}
  */
 export function photonSearchUrl(
   query,
-  { bias = null, limit = PHOTON_RESULT_LIMIT, endpoint = PHOTON_ENDPOINT } = {},
+  {
+    bias = null,
+    limit = PHOTON_RESULT_LIMIT,
+    endpoint = PHOTON_ENDPOINT,
+    lang = null,
+  } = {},
 ) {
   const url = new URL(endpoint);
   url.searchParams.set('q', String(query ?? ''));
   url.searchParams.set('limit', String(limit));
+  if (lang) url.searchParams.set('lang', lang);
 
   const corners = String(bias ?? '').split('|');
   const tokens = corners.flatMap((corner) => corner.split(','));
@@ -358,6 +376,34 @@ export function selectQualifiedFeature(features, query) {
 }
 
 /**
+ * Whether `localFeatures` call the place `feature` stands for `target`. Where
+ * several languages are spoken one name holds them all, in full
+ * ("Schweiz / Suisse / Svizzera / Svizra", "Bolzano - Bozen"), or its Latin
+ * part next to other scripts ("Tanger طنجة").
+ */
+function isCalledLocally(feature, localFeatures, target) {
+  const { osm_type: type, osm_id: id } = feature.properties;
+  const place = osmIdentity(type, id);
+  if (!place) return false;
+  return localFeatures.some(({ properties }) => {
+    const osm = osmIdentity(properties?.osm_type, properties?.osm_id);
+    const name = String(properties?.name ?? '');
+    return (
+      osm?.type === place.type &&
+      osm.id === place.id &&
+      [
+        name,
+        ...name.split(/\/| - /),
+        // The ʻ of "Lānaʻi" is a Common letter, not another script.
+        ...name.split(
+          /(?![\p{Script=Latin}\p{Script=Common}])\p{L}[\p{M}\p{Lm}]*/u,
+        ),
+      ].some((part) => normalizeToponym(part) === target)
+    );
+  });
+}
+
+/**
  * The settlement or district a "<district> <city>" query without a comma
  * names, or null. Its county is not read as where it is: "Lincoln Park" is
  * no Lincoln in Park County.
@@ -414,10 +460,13 @@ function trimPhotonCache(cache) {
  *
  * Caller cancellation throws; provider failure, timeout and empty results yield a null
  * `place`, which the caller reads exactly as it reads a Google miss.
+ * `provisional` marks a place chosen without the local names it needed, which
+ * `createPlaceSearch` does not cache. `startedAt` is when the whole search
+ * began, if other geocoders were asked first.
  * @param {string} query - Free-text place name.
- * @param {{bias?: ?string, fetchImpl?: Function}} [options]
+ * @param {{bias?: ?string, fetchImpl?: Function, startedAt?: number}} [options]
  * @returns {Promise<{place: ?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object}, answered:boolean}>}
+ *   types:string[], viewport:?object}, answered:boolean, provisional?:boolean}>}
  */
 export async function geocodeKeylessWithOutcome(
   query,
@@ -427,6 +476,7 @@ export async function geocodeKeylessWithOutcome(
     signal,
     cache = photonCache,
     endpoint = PHOTON_ENDPOINT,
+    startedAt = Date.now(),
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -440,11 +490,14 @@ export async function geocodeKeylessWithOutcome(
     return { place: cached.place, answered: true };
   cache.delete(memoKey);
 
+  const timeLeft = () => FOUND_PLACE_DEADLINE_MS - (Date.now() - startedAt);
+
   /** One request: the feature array Photon returned, or null if it did not answer. */
-  const ask = async (url) => {
+  const ask = async (url, timeoutMs = PHOTON_TIMEOUT_MS) => {
     try {
       signal?.throwIfAborted();
-      const deadline = AbortSignal.timeout(PHOTON_TIMEOUT_MS);
+      if (timeoutMs <= 0) return null;
+      const deadline = AbortSignal.timeout(timeoutMs);
       const requestSignal = signal
         ? AbortSignal.any([signal, deadline])
         : deadline;
@@ -462,6 +515,25 @@ export async function geocodeKeylessWithOutcome(
     }
   };
 
+  /**
+   * `chosen`, picked from `features` by the names shown, or the first of them
+   * if that is what the place is called where it is. Photon finds a place by
+   * its names in every language but shows one: asked in English for "Köln", it
+   * puts Cologne first, and by the names shown Kolno in Poland would win.
+   */
+  const preferLocalName = async (features, chosen, target, near) => {
+    const [first] = features;
+    if (chosen === first || !SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key))
+      return chosen;
+    const local = await ask(
+      photonSearchUrl(trimmed, { bias: near, endpoint, lang: 'default' }),
+      Math.min(LOCAL_NAMES_TIMEOUT_MS, timeLeft()),
+    );
+    if (local === null) localNamesMissing = true;
+    else if (isCalledLocally(first, local, target)) return first;
+    return chosen;
+  };
+
   // Bias decides WHICH match wins, never WHAT counts as a match. Photon scores
   // proximity against the name, so from Austin "Huế" came back as Hutto, Texas
   // and "Hạ Long" as Long Branch — near misses beating the exact name by
@@ -476,6 +548,7 @@ export async function geocodeKeylessWithOutcome(
   let feature = null;
   let nearbyNameMatch = null;
   let everyAskAnswered = true;
+  let localNamesMissing = false;
   if (bias) {
     const biased = await ask(photonSearchUrl(trimmed, { bias, endpoint }));
     if (biased === null) everyAskAnswered = false;
@@ -489,16 +562,16 @@ export async function geocodeKeylessWithOutcome(
             normalizeToponym(candidate?.properties?.name) === whole,
         ) ?? null;
     } else {
-      feature = selectPhotonFeature(biased, normalizeToponym(trimmed));
+      const target = normalizeToponym(trimmed);
+      feature = selectPhotonFeature(biased, target);
       if (feature)
-        feature = selectDistrictFeature(biased, trimmed, feature) ?? feature;
+        feature =
+          selectDistrictFeature(biased, trimmed, feature) ??
+          (await preferLocalName(biased, feature, target, bias));
       // A business may be named for a district elsewhere ("Soho London", a
       // hairdresser in Melbourne): it answers only when no such district
       // turns up without the bias.
-      if (
-        normalizeToponym(trimmed).includes(' ') &&
-        isBusinessKey(feature?.properties?.osm_key)
-      ) {
+      if (target.includes(' ') && isBusinessKey(feature?.properties?.osm_key)) {
         nearbyNameMatch = feature;
         feature = null;
       }
@@ -509,6 +582,9 @@ export async function geocodeKeylessWithOutcome(
   if (!feature) {
     const anywhere = await ask(
       photonSearchUrl(trimmed, { bias: null, endpoint }),
+      nearbyNameMatch
+        ? Math.min(PHOTON_TIMEOUT_MS, timeLeft())
+        : PHOTON_TIMEOUT_MS,
     );
     if (anywhere === null) everyAskAnswered = false;
     else {
@@ -516,12 +592,17 @@ export async function geocodeKeylessWithOutcome(
       // convention every geocoder's free-text field follows. The head segment is
       // the thing being searched for; the tail only says where to look.
       const head = normalizeToponym(trimmed.split(',')[0]);
+      const placed =
+        selectQualifiedFeature(anywhere, trimmed) || nearbyNameMatch;
+      const [first] = anywhere;
       feature =
-        selectQualifiedFeature(anywhere, trimmed) ||
-        nearbyNameMatch ||
+        placed ||
         selectPhotonFeature(anywhere, head, { allowContains: true }) ||
-        anywhere[0];
-      feature = selectDistrictFeature(anywhere, trimmed, feature) ?? feature;
+        first;
+      const district = selectDistrictFeature(anywhere, trimmed, feature);
+      if (district) feature = district;
+      else if (!placed)
+        feature = await preferLocalName(anywhere, feature, head, null);
     }
     if (!feature) feature = nearbyNameMatch;
   }
@@ -534,15 +615,20 @@ export async function geocodeKeylessWithOutcome(
 
   // Answered misses are cached too: a typo re-issued on every keystroke should
   // cost one request, not one per stroke. Unanswered ones are not, so the next
-  // attempt retries instead of replaying a network blip.
-  if (answered) {
+  // attempt retries instead of replaying a network blip. Nor is a place chosen
+  // without the local names it needed.
+  if (answered && !localNamesMissing) {
     cache.set(memoKey, {
       place,
       expires: Date.now() + (place ? 300_000 : 30_000),
     });
     trimPhotonCache(cache);
   }
-  return { place, answered };
+  return {
+    place,
+    answered,
+    ...(localNamesMissing ? { provisional: true } : {}),
+  };
 }
 
 /**

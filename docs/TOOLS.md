@@ -225,9 +225,11 @@ is configured; `createRouteService` plans routes through `/api/route`. A resolve
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
 geocoder maps its own to them), `countryCode` when that is a country, and `englishName` when the
 geocoder answers in another language and gives its English name too (`english_name`: the Nominatim
-route does, and a host's own geocoder can). The local MCP server
-asks that keyless geocoder in English, as an English browser does: asked in no language, it ranks
-places by their local names.
+route does, and a host's own geocoder can). The local MCP server asks that keyless geocoder in
+English, as an English browser does: asked in no language, it ranks places by their local names.
+When the first answer is a settlement or country under another name ("Cologne" for "Köln") and a
+later one matches the name asked for, the keyless geocoder asks once more for local names, and
+takes the first answer if it is called that there.
 
 The `outlines` service gives a place name its boundary:
 `resolve(name, { point, types, found, countryCode, signal })` returns
