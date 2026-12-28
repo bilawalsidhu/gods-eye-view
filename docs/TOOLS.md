@@ -223,12 +223,14 @@ with the horizon in frame a box around the camera, so a name over Austin finds t
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
-geocoder maps its own to them). The local MCP server asks that keyless geocoder in English, as an
-English browser does: asked in no language, it ranks places by their local names.
+geocoder maps its own to them), and `countryCode` when that is a country. The local MCP server
+asks that keyless geocoder in English, as an English browser does: asked in no language, it ranks
+places by their local names.
 
-The `outlines` service gives a place name its boundary: `resolve(name, { point, types, signal })`
-returns `{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or
-province, or null. The default set's, `createBundledOutlineService` in `src/tools/outlines.js`,
+The `outlines` service gives a place name its boundary:
+`resolve(name, { point, types, found, countryCode, signal })` returns
+`{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or province, or
+null. The default set's, `createBundledOutlineService` in `src/tools/outlines.js`,
 reads the bundled Natural Earth packs: countries, states and provinces, and named seas and
 natural regions, matched by the same ladder as the app's area questions, so a name has the same
 area id in both. The packs load on the first lookup, fetched in a browser and read from disk under
@@ -237,8 +239,13 @@ its box must hold the geocoder's point, a name several units share ("Georgia") i
 holds it, and a country's or a state's outline needs a place the geocoder types as one, so "New
 York" the city keeps its box. A country's outline also answers a place typed as a state that lies
 inside it (the packs have England and Puerto Rico as countries), and a natural region's answers no
-town, so "Ibiza" the town keeps its box. `aircraft_in_area` is the tool that counts by it; without the
-service, or without an outline for the name, a place name is counted over its box.
+town, so "Ibiza" the town keeps its box. The packs carry English names, so a name they lack
+("Sverige") is looked up by the geocoder's own name for the place it found (`found`, "Sweden"), and
+a country then by its ISO code (`countryCode`, "SE"), since a geocoder may answer in the page's
+language; the same checks apply, and a geocoder that matched only part of the name, or that does
+not say the place is a country or a state, adds nothing. `aircraft_in_area` is the tool that counts
+by it; without the service, or without an outline for the name, a place name is counted over its
+box.
 
 ## Views
 
