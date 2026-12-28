@@ -1386,7 +1386,7 @@ function openSuggested() {
       </div>
       <template v-if="!globeView">
         <template v-for="group in sideGroups" :key="group.key">
-          <h4 v-if="group.key === 'values'" class="view-context__label">{{ t('At the centre of the view') }}</h4>
+          <h4 v-if="group.key === 'values' && pointReads" class="view-context__label">{{ t('At the centre of the view') }}</h4>
           <div v-if="group.key === 'overlays'" class="view-context__blocks">
           <div v-for="tile in group.tiles" :key="tile.id" class="view-context__block layer-card layer-card--empty" :data-layer="tile.id" :aria-label="[tile.name, tile.value, tile.detail].filter(Boolean).join(' · ')">
             <div class="view-context__block-head">

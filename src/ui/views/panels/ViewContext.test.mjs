@@ -584,9 +584,12 @@ test('a follow from globe height keeps every weather layer\'s row until the stop
   assert.match(rowOf('air-quality'), /None in view/);
   assert.doesNotMatch(rowOf('air-quality'), /…/);
   assert.match(scene.view.host.querySelector('[data-layer="ocean-currents"]')?.textContent ?? '', /Updated/);
+  const heading = () => [...scene.view.host.querySelectorAll('h4')].some((h) => /At the centre of the view/.test(h.textContent));
+  assert.equal(heading(), false);
   assert.equal(read.mock.callCount(), 0);
   scene.cards.setView(there);
   await settle();
+  assert.equal(heading(), true);
   for (const id of ['wind', 'air-quality']) assert.match(rowOf(id), /read here/);
 });
 
