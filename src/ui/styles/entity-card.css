@@ -1341,9 +1341,8 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   font-size: 0.66rem;
 }
 
-/* A layer's mark: its map sprite (EntityMark.vue) or its glyph. A glyph is
-   the layer's icon, at the size and accent every layer's icon wears in
-   Context (weather.css). */
+/* A block's mark: a layer's icon, at the size and accent every layer's icon
+   wears in Context (weather.css), or an item's map sprite (EntityMark.vue). */
 .view-context__block-head .entity-mark {
   flex: none;
   color: #36dcff;

@@ -345,6 +345,45 @@ test('"drawn" is the drawn shape whose card is open, else the newest; with none 
   assert.equal(said.say, 'Draw or select a shape first.');
 });
 
+test('a live workflow may tell chat more than its card, and has the last word when time runs out', async () => {
+  const { workflows } = setup();
+  let tell;
+  workflows.registry.register({
+    workflowId: 'heat_scan',
+    title: 'Heat scan',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    live: {
+      start: async () => ({ summary: '' }),
+      stop: () => {},
+      tell: (run, options) => tell(run, options),
+      panel: { name: 'Stub' },
+    },
+  });
+  const ask = () =>
+    runWorkflowAction(
+      workflows,
+      { workflow: 'heat scan' },
+      { placeSearch: placeSearch(null), waitMs: 20 },
+    );
+  tell = async (run) => `Found by ${run.workflowId}.`;
+  const found = await ask();
+  assert.equal(found.say, 'Found by heat_scan.');
+  assert.equal(workflows.runs.get(found.runId).summary, '');
+
+  tell = (run, { signal }) =>
+    new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve('Still loading.'));
+    });
+  assert.equal((await ask()).say, 'Still loading.');
+  tell = () => new Promise(() => {});
+  assert.equal((await ask()).say, 'Heat scan finished.');
+  tell = async () => {
+    throw new Error('no');
+  };
+  assert.equal((await ask()).say, 'Heat scan finished.');
+});
+
 test('a run longer than the answer may wait is said to be running, not failed, and goes on', async () => {
   let finish;
   const { workflows } = setup({
@@ -363,6 +402,37 @@ test('a run longer than the answer may wait is said to be running, not failed, a
   finish({ summary: '2 cameras.', data: {} });
   const ended = await workflows.runs.done(said.runId);
   assert.notEqual(ended.status, 'running');
+});
+
+test('a place the search matched only in part, and that is something else, is not run on', async () => {
+  const church = {
+    lat: 53.548,
+    lng: 9.979,
+    name: 'Church of St. Michael',
+    label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+    partial_match: true,
+  };
+  const { workflows, calls } = setup({
+    answer: () => ({ summary: '2 cameras.', data: {} }),
+  });
+  const missed = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Port of Hamburg' },
+    { placeSearch: placeSearch(church) },
+  );
+  assert.equal(missed.code, 'PLACE_NOT_FOUND');
+  assert.equal(
+    missed.say,
+    "I couldn't find Port of Hamburg. The search found only Church of St. Michael, Neustadt, Hamburg, Germany.",
+  );
+  assert.equal(calls.length, 0);
+  // A misspelt name still finds its place.
+  const near = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Austen' },
+    { placeSearch: placeSearch({ ...austin, partial_match: true }) },
+  );
+  assert.equal(near.place, 'Austin, Texas');
 });
 
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {

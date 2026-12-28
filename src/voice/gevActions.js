@@ -166,6 +166,7 @@ import {
 } from '../cameraVerbs.js';
 import * as defaultFloorServices from '../data/groundFloor.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
@@ -8661,69 +8662,6 @@ async function flyToRequestedLocation(
 /** What a fly-to says when the place search does not answer. */
 const PLACE_SEARCH_DOWN =
   "Place search isn't answering right now; try again in a moment.";
-
-/** Words too common to tie a place found to the name asked. */
-const PLACE_STOPWORDS = new Set(['the', 'of', 'in', 'at', 'on', 'and']);
-
-/** A name's words, lowercased and without accents. */
-function placeWords(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length >= 2 && !PLACE_STOPWORDS.has(word));
-}
-
-/** Levenshtein distance, given up past `limit`. */
-function editDistance(a, b, limit) {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(
-        row[j] + 1,
-        next[j - 1] + 1,
-        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    row = next;
-  }
-  return row[b.length];
-}
-
-/** Whether a word of the name asked is a word of the place found, or nearly. */
-function wordNamed(asked, found) {
-  if (asked === found) return true;
-  if (asked.length < 4 || found.length < 4) return false;
-  if (found.startsWith(asked) || asked.startsWith(found)) return true;
-  const limit = asked.length >= 8 ? 2 : 1;
-  return editDistance(asked, found, limit) <= limit;
-}
-
-/**
- * A geocode outcome whose place matches the name only in part
- * (`partial_match`, Google's mark) and plainly names something else is a
- * miss: no word of the name asked is in the place's name or label
- * (accents, case and a letter or two aside), or a short Latin-letter code
- * ("LHR") found something other than an airport carrying that code. Any other
- * partial match ("Tokio" for Tokyo) stands.
- */
-function exactPlace(outcome, query) {
-  const place = outcome?.place;
-  if (place?.partial_match !== true) return outcome;
-  const asked = placeWords(query);
-  const found = placeWords(`${place.name || ''} ${place.label || ''}`);
-  const said = String(query || '').trim();
-  const code =
-    asked.length === 1 &&
-    /^[A-Za-z]{2,4}$/.test(said) &&
-    (said === said.toUpperCase() || !/[aeiouy]/i.test(said));
-  const named = code
-    ? (place.types || []).includes('airport') && found.includes(asked[0])
-    : asked.some((word) => found.some((other) => wordNamed(word, other)));
-  return named ? outcome : { ...outcome, place: null, answered: true };
-}
 
 /** A city preset's bounds as a search bias ("south,west|north,east"). */
 function cityBias(city) {
