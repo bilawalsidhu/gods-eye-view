@@ -16,6 +16,10 @@
  * within {@link POINTER_FRESH_MS}. A cursor parked in a corner or left behind
  * on the mic button is not "this".
  *
+ * Typed chat is the exception: writing a message takes the cursor off the map,
+ * so {@link createPointerTracker}'s `beginChatTurn` also accepts the last place
+ * it rested on or pressed, for as long as the view has not moved.
+ *
  * Provider-neutral and Cesium-free: the pick is injected.
  */
 import { findCamera } from '../render/rendererOf.js';
@@ -265,6 +269,12 @@ export function createPointerTracker({
   let held = null;
   let active = null;
   let destroyed = false;
+  // For typed chat only: the current spot was pressed; the last spot the
+  // pointer left, `{x, y, view, pick}`; and the view a chat turn read the
+  // resting pointer under, undefined once the user points or zooms again.
+  let pressed = false;
+  let leftSpot = null;
+  let turnView;
   const listeners = new AbortController();
 
   function size() {
@@ -272,6 +282,35 @@ export function createPointerTracker({
       width: element?.clientWidth || element?.width || 0,
       height: element?.clientHeight || element?.height || 0,
     };
+  }
+
+  /** What a canvas pixel stands for depends on: camera pose and canvas size. */
+  function viewKey() {
+    const camera = cameraKey();
+    if (camera === null) return null;
+    const { width, height } = size();
+    return `${camera}|${width}x${height}`;
+  }
+
+  /** Has the view stayed since a chat turn read the resting pointer? */
+  function viewKept() {
+    return turnView === undefined || turnView === viewKey();
+  }
+
+  /** The pointer moves on: keep the spot it rested on or pressed. */
+  function keepSpot() {
+    const spot = dwell || (pressed ? anchor : null);
+    if (spot && viewKept()) {
+      const view = viewKey();
+      leftSpot = {
+        x: spot.x,
+        y: spot.y,
+        view,
+        pick: dwell?.view === view ? dwell.pick : null,
+      };
+    }
+    pressed = false;
+    turnView = undefined;
   }
 
   function safePick(px, py) {
@@ -293,15 +332,27 @@ export function createPointerTracker({
     x = px;
     y = py;
     lastMoveAt = now();
-    if (anchor && Math.hypot(px - anchor.x, py - anchor.y) < POINTER_DWELL_PX)
+    if (
+      anchor &&
+      Math.hypot(px - anchor.x, py - anchor.y) < POINTER_DWELL_PX &&
+      viewKept()
+    )
       return;
+    keepSpot();
     anchor = { x: px, y: py };
     dwell = null;
     cancelDwell();
     dwellTimer = setTimer(() => {
       dwellTimer = null;
       if (destroyed || !inside || !anchor) return;
-      dwell = { x, y, at: now(), camera: cameraKey(), pick: safePick(x, y) };
+      dwell = {
+        x,
+        y,
+        at: now(),
+        camera: cameraKey(),
+        view: viewKey(),
+        pick: safePick(x, y),
+      };
     }, POINTER_DWELL_MS);
   }
 
@@ -310,7 +361,18 @@ export function createPointerTracker({
     moveTo(event.clientX - rect.left, event.clientY - rect.top);
   }
 
+  function onPress(event) {
+    onMove(event);
+    pressed = true;
+  }
+
+  /** Zooming at a spot is pointing at it under the view the zoom ends on. */
+  function onWheel() {
+    turnView = undefined;
+  }
+
   function onLeave() {
+    keepSpot();
     inside = false;
     anchor = null;
     dwell = null;
@@ -320,14 +382,14 @@ export function createPointerTracker({
   if (element?.addEventListener) {
     const options = { passive: true, signal: listeners.signal };
     element.addEventListener('pointermove', onMove, options);
-    element.addEventListener('pointerdown', onMove, options);
+    element.addEventListener('pointerdown', onPress, options);
+    element.addEventListener('wheel', onWheel, options);
     element.addEventListener('pointerleave', onLeave, options);
   }
 
-  /** Is the pointer a referent right now? */
-  function isFresh(recentMs = POINTER_FRESH_MS) {
+  /** Is the pointer on the map, away from its edge? */
+  function isOnMap() {
     if (destroyed || !inside) return false;
-    if (now() - lastMoveAt > Math.min(recentMs, POINTER_FRESH_MS)) return false;
     const { width, height } = size();
     if (!width || !height) return false;
     return (
@@ -336,6 +398,26 @@ export function createPointerTracker({
       x <= width - POINTER_EDGE_PX &&
       y <= height - POINTER_EDGE_PX
     );
+  }
+
+  /** Is the pointer a referent right now? */
+  function isFresh(recentMs = POINTER_FRESH_MS) {
+    if (now() - lastMoveAt > Math.min(recentMs, POINTER_FRESH_MS)) return false;
+    return isOnMap();
+  }
+
+  /** The spot a chat message means, or null. */
+  function chatSpot() {
+    if (destroyed) return null;
+    const view = viewKey();
+    if (isOnMap()) {
+      if (turnView === undefined) turnView = view;
+      if (turnView !== view) return null;
+      return dwell?.view === view ? dwell : { x, y, pick: null };
+    }
+    return leftSpot && view !== null && leftSpot.view === view
+      ? leftSpot
+      : null;
   }
 
   function capture(at, { recentMs = POINTER_FRESH_MS } = {}) {
@@ -396,6 +478,31 @@ export function createPointerTracker({
       const snapshot = reuse ? held.snapshot : capture(at, { recentMs });
       if (!reuse && at !== 'text') held = null;
       active = snapshot?.fresh ? snapshot : null;
+      return snapshot;
+    },
+    /**
+     * Start a typed chat turn. The pointer counts where it is on the map, or
+     * where it last rested or pressed before it left, however long ago, until
+     * the view moves. What it pointed at then is kept: a contact may have
+     * flown on since, so the snapshot is `remembered`.
+     */
+    beginChatTurn() {
+      const spot = chatSpot();
+      const remembered = Boolean(spot?.pick);
+      if (spot) spot.pick ??= safePick(spot.x, spot.y);
+      const snapshot = spot
+        ? {
+            ...buildPointerSnapshot({
+              at: 'text',
+              x: spot.x,
+              y: spot.y,
+              ...size(),
+              pick: spot.pick,
+            }),
+            remembered,
+          }
+        : { fresh: false, at: 'text' };
+      active = snapshot.fresh ? snapshot : null;
       return snapshot;
     },
     /** The current turn's referent, or null. */

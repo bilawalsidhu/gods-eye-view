@@ -1,0 +1,199 @@
+// Typed chat reads the pointer too. Writing a message takes the cursor off the
+// map, so chat keeps the last place it rested on until the view moves.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { resolveDeicticArgs } from './deixis.js';
+import { POINTER_DWELL_MS, createPointerTracker } from './pointerContext.js';
+
+const PLANE = {
+  layerId: 'flights',
+  id: 'a1b2c3',
+  label: 'UPS793',
+  kind: 'aircraft',
+};
+
+/** A tracker over a 1000 x 500 canvas; the ground at a pixel is (y/10, x/10). */
+function map({ entity = () => null } = {}) {
+  let clock = 1000;
+  let camera = 'pose-A';
+  let nextTimer = 1;
+  const timers = new Map();
+  const listeners = new Map();
+  const picks = [];
+  const element = {
+    clientWidth: 1000,
+    clientHeight: 500,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    addEventListener: (type, handler) => listeners.set(type, handler),
+  };
+  const pointer = createPointerTracker({
+    element,
+    now: () => clock,
+    cameraKey: () => camera,
+    setTimer: (fn, ms) => {
+      timers.set(nextTimer, { fn, at: clock + ms });
+      return nextTimer++;
+    },
+    clearTimer: (id) => timers.delete(id),
+    pick: (x, y) => {
+      picks.push([x, y]);
+      return {
+        entity: entity(x, y),
+        ground: { lat: y / 10, lon: x / 10 },
+        radiusKm: 10,
+      };
+    },
+  });
+  const h = {
+    pointer,
+    picks,
+    element,
+    advance(ms) {
+      clock += ms;
+      for (const [id, timer] of [...timers])
+        if (timer.at <= clock) {
+          timers.delete(id);
+          timer.fn();
+        }
+    },
+    move: (clientX, clientY) =>
+      listeners.get('pointermove')({ clientX, clientY }),
+    press: (clientX, clientY) =>
+      listeners.get('pointerdown')({ clientX, clientY }),
+    wheel: () => listeners.get('wheel')?.({}),
+    leave: () => listeners.get('pointerleave')({}),
+    moveCamera: (pose) => {
+      camera = pose;
+    },
+    /** Rest on a spot, then cross the map to the chat field. */
+    pointThenLeave(x, y) {
+      h.move(x, y);
+      h.advance(POINTER_DWELL_MS);
+      h.goToChat();
+    },
+    goToChat() {
+      for (const x of [600, 750, 900]) h.move(x, 480);
+      h.leave();
+    },
+  };
+  return h;
+}
+
+const at = (snapshot) =>
+  snapshot.fresh ? [snapshot.lat, snapshot.lon] : 'none';
+
+test('the spot the cursor rested on survives the way to the chat field', () => {
+  const h = map();
+  h.pointThenLeave(300, 200);
+  h.advance(10 * 60_000); // a long message, or a long think
+  const snapshot = h.pointer.beginChatTurn();
+  assert.deepEqual(
+    at(snapshot),
+    [20, 30],
+    'where it rested, not where it left',
+  );
+  assert.deepEqual(snapshot.screenPx, { x: 300, y: 200 });
+  assert.equal(h.pointer.activeSnapshot(), snapshot);
+  assert.equal(h.picks.length, 1, 'the resting pick is reused');
+});
+
+test('a cursor still on the map is read where it is', () => {
+  const h = map();
+  h.move(300, 200);
+  h.advance(10 * 60_000);
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [20, 30]);
+  h.move(700, 100);
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [10, 70]);
+});
+
+test('no spot, or a view that moved since, is not a pointer', () => {
+  const never = map();
+  assert.equal(at(never.pointer.beginChatTurn()), 'none');
+
+  const passing = map();
+  passing.goToChat(); // crossed the map without stopping
+  assert.equal(at(passing.pointer.beginChatTurn()), 'none');
+
+  const moved = map();
+  moved.pointThenLeave(300, 200);
+  assert.deepEqual(at(moved.pointer.beginChatTurn()), [20, 30]);
+  moved.moveCamera('pose-B');
+  assert.equal(at(moved.pointer.beginChatTurn()), 'none');
+  assert.equal(moved.pointer.activeSnapshot(), null, 'the old spot is dropped');
+
+  const resized = map();
+  resized.pointThenLeave(300, 200);
+  resized.element.clientWidth = 700;
+  assert.equal(at(resized.pointer.beginChatTurn()), 'none');
+});
+
+test('a cursor left on the map while chat moved the view points at nothing until it moves', () => {
+  const h = map();
+  h.move(300, 200);
+  h.advance(POINTER_DWELL_MS);
+  h.pointer.beginChatTurn(); // "fly to Tokyo"
+  h.moveCamera('pose-B');
+  assert.equal(at(h.pointer.beginChatTurn()), 'none');
+  h.move(302, 200); // a nudge starts pointing again
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [20, 30.2]);
+  h.moveCamera('pose-C');
+  h.goToChat();
+  assert.equal(
+    at(h.pointer.beginChatTurn()),
+    'none',
+    'leaving does not revive the spot under the new view',
+  );
+});
+
+test('zooming or panning to a spot counts the view it ended on', () => {
+  const zoomed = map();
+  zoomed.move(300, 200);
+  zoomed.advance(POINTER_DWELL_MS);
+  zoomed.wheel();
+  zoomed.moveCamera('pose-closer');
+  zoomed.goToChat();
+  assert.deepEqual(at(zoomed.pointer.beginChatTurn()), [20, 30]);
+  assert.equal(zoomed.picks.length, 2, 'picked again under the new view');
+
+  const afterChat = map();
+  afterChat.move(300, 200);
+  afterChat.advance(POINTER_DWELL_MS);
+  afterChat.pointer.beginChatTurn();
+  afterChat.wheel();
+  afterChat.moveCamera('pose-closer');
+  assert.deepEqual(at(afterChat.pointer.beginChatTurn()), [20, 30]);
+});
+
+test('a tap or a quick click is pointing, without a rest', () => {
+  const h = map();
+  h.press(300, 200);
+  h.leave();
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [20, 30]);
+});
+
+test('a contact stays the one pointed at after it flies on', () => {
+  let over = PLANE;
+  const h = map({ entity: () => over && { ...over, lat: 20, lon: 30 } });
+  h.pointThenLeave(300, 200);
+  over = null;
+  const snapshot = h.pointer.beginChatTurn();
+  assert.equal(snapshot.entity.id, 'a1b2c3');
+  const resolve = (name, args) =>
+    resolveDeicticArgs(name, args, { pointer: snapshot });
+  assert.equal(
+    resolve('track_entity', { query: 'pointer' }).args.query,
+    'a1b2c3',
+  );
+  assert.equal(
+    resolve('get_entity_context', { scope: 'pointer' }).args.target.id,
+    'a1b2c3',
+  );
+});
+
+test('voice turns do not use the spot kept for chat', () => {
+  const h = map();
+  h.pointThenLeave(300, 200);
+  for (const turn of ['text', 'speech_start', 'keydown'])
+    assert.equal(h.pointer.beginTurn(turn).fresh, false, turn);
+  assert.equal(h.pointer.capture('keydown').fresh, false);
+});
