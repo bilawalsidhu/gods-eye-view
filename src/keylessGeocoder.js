@@ -363,8 +363,8 @@ function isCalledLocally(feature, localFeatures, target) {
   const { osm_type: type, osm_id: id } = feature.properties;
   const place = osmIdentity(type, id);
   if (!place) return false;
-  return localFeatures.some(({ properties = {} }) => {
-    const osm = osmIdentity(properties.osm_type, properties.osm_id);
+  return localFeatures.some(({ properties }) => {
+    const osm = osmIdentity(properties?.osm_type, properties?.osm_id);
     return (
       osm?.type === place.type &&
       osm.id === place.id &&
