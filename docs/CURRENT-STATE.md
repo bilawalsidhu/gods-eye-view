@@ -10683,7 +10683,12 @@ is the pointing gesture: its keydown snapshot (released with the key) is sent
 as an inert `pointer_context` item with the target, with reticle and chip.
 Open-mic speech and typed turns count only a pointer that moved on the map in
 the last 5 s and send only the kind (`pointing:"aircraft"`/`"ground"`); the chip appears when a tool
-resolves it. Losing the pointer sends one `target:"none"` item. `deixis.js` resolves `'pointer'` in
+resolves it. Losing the pointer sends one `target:"none"` item. Typed chat sends the
+same kind-only item with every message. Writing takes the cursor off the map, so
+chat counts the last place it rested on (250 ms) or pressed, with no time limit, until the
+camera or the canvas size changes (`beginChatTurn`); a contact pointed at there is
+followed or flown to where it is now. After that nothing is pointed at until the
+cursor moves on the map again. `deixis.js` resolves `'pointer'` in
 track_entity/fly_to_location queries, get_entity_context scope, analyst_query
 `scope.kind` and annotate_map targets, plus `referent:n` from the latest
 numbered result (`referents.js`, cleared at session end). `annotate_map` takes `"referent:n"`, or the
