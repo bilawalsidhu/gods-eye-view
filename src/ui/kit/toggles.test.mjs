@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const SRC_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
 const KIT_VUE = 'src/ui/kit/UiToggle.vue';
+const KIT_SWITCH = 'src/ui/kit/UiSwitch.vue';
 const KIT_CSS = 'src/ui/styles/toggle.css';
 const SWITCH_CSS = 'src/ui/styles/switch.css';
 const read = (relative) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
@@ -312,7 +313,10 @@ function oneOffs(css, { names, around }) {
   return found;
 }
 
-const views = () => sourceFiles(['.vue']).filter((file) => file !== KIT_VUE);
+const views = () =>
+  sourceFiles(['.vue']).filter(
+    (file) => file !== KIT_VUE && file !== KIT_SWITCH,
+  );
 const stylesheets = () => [
   ...sourceFiles(['.css'])
     .filter((file) => file !== KIT_CSS && file !== SWITCH_CSS)

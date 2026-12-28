@@ -253,8 +253,8 @@ test('Imaging passes asks for a lowest peak only when Show all is on', async (t)
   const form = setup('satellite_passes');
   const peak = () => Boolean(form.querySelector('[data-param="minElevationDeg"]'));
   assert.equal(form.querySelector('[data-param="show"]'), null, 'no Show dropdown');
-  const all = form.querySelector('[data-param="showAll"] .ui-toggle');
-  assert.equal(all.getAttribute('aria-pressed'), 'false');
+  const all = form.querySelector('[data-param="showAll"] .ui-switch');
+  assert.equal(all.getAttribute('aria-checked'), 'false');
   assert.equal(peak(), false, 'each sensor’s field decides what can image the place');
   all.click();
   await nextTick();
@@ -357,8 +357,8 @@ test('an emptied number field runs with the control’s default, and a toggle su
   const hours = field('satellite_pass', 'hours');
   hours.value = '';
   hours.dispatchEvent(new Event('input'));
-  const visible = $('#workflow-setup-satellite_pass [data-param="visibleOnly"] .ui-toggle');
-  assert.equal(visible.getAttribute('aria-pressed'), 'false');
+  const visible = $('#workflow-setup-satellite_pass [data-param="visibleOnly"] .ui-switch');
+  assert.equal(visible.getAttribute('aria-checked'), 'false');
   visible.click();
   await nextTick();
   await run('satellite_pass');

@@ -45,6 +45,7 @@ const emit = defineEmits(['click', 'change']);
       v-if="props.asSwitch"
       v-bind="props.toggleAttrs"
       :id="props.toggleId"
+      :class="props.pressed && props.pressedClass"
       :checked="props.pressed"
       :label="props.name ?? props.label"
       :title="props.title"
