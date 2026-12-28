@@ -34,7 +34,9 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
     const result = await catalog.call(name, args ?? {}, {
       signal: options.signal,
     });
-    return toFunctionOutput(name, result);
+    // Catalog tools only read: the answer says the map is as it was, so the
+    // assistant does not say it is showing the place it read about.
+    return { ...toFunctionOutput(name, result), mapChanged: false };
   };
   runGevTool.resetConversation = (...args) =>
     runner.resetConversation?.(...args);

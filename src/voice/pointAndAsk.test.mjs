@@ -357,6 +357,17 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   assert.ok(size <= 63_873, `prompt size ${size}`);
 });
 
+test('the read-only tools rule names the feed counts and forbids saying a place is shown', () => {
+  const rule = realtimeInstructions()
+    .split('\n')
+    .find((line) => line.startsWith('WORLD QUERIES:'));
+  assert.match(rule, /aircraft_in_area/);
+  assert.match(rule, /vessels_in_area/);
+  assert.match(rule, /mapChanged:false/);
+  assert.match(rule, /never say you are showing the place/);
+  assert.match(rule, /fly_to_location/);
+});
+
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {
   const rule = realtimeInstructions()
     .split('\n')
