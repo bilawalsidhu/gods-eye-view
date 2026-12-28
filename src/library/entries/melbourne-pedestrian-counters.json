@@ -22,7 +22,12 @@
   "display": {
     "color": "#2ec4b6",
     "label": "sensor_description",
-    "fields": ["direction_1", "direction_2", "location_type", "installation_date"]
+    "fields": [
+      "direction_1",
+      "direction_2",
+      "location_type",
+      "installation_date"
+    ]
   },
   "licence": {
     "name": "CC BY 4.0",

@@ -8,15 +8,8 @@
   "icon": "water_drop",
   "maintainer": "github:Byrd-IT",
   "coverage": {
-    "countries": [
-      "US"
-    ],
-    "bbox": [
-      -180,
-      13,
-      -64,
-      72
-    ]
+    "countries": ["US"],
+    "bbox": [-180, 13, -64, 72]
   },
   "source": {
     "format": "geojson",
@@ -35,12 +28,7 @@
   "display": {
     "color": "#8bd34a",
     "label": "monitoring_location_id",
-    "fields": [
-      "value",
-      "unit_of_measure",
-      "parameter_code",
-      "time"
-    ],
+    "fields": ["value", "unit_of_measure", "parameter_code", "time"],
     "rank": {
       "field": "time",
       "order": "desc"
