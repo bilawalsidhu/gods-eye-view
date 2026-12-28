@@ -69,7 +69,9 @@ export function outlineMarksOf(result) {
   return (Array.isArray(result?.items) ? result.items : [])
     .filter(
       (item) =>
-        item?.ok && item.id && (item.outlinePending || item.outlineUnavailable),
+        item?.ok &&
+        item.id &&
+        (item.outlinePending || (item.outlineUnavailable && !item.outline)),
     )
     .map((item) => ({
       id: String(item.id),

@@ -2,7 +2,7 @@
 // reaches the cards: the engine's event, or the board when no event comes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindOutlineOutcomes } from './outlineOutcomes.js';
+import { bindOutlineOutcomes, outlineMarksOf } from './outlineOutcomes.js';
 
 function fixture() {
   const marks = new Map();
@@ -107,4 +107,21 @@ test('a mark that keeps its drawn outline is not called outline-less when a new 
     assert.deepEqual(f.cards, [['a1', 'resolved']]);
     assert.deepEqual(f.events, [{ id: 'a1', status }], 'the model is told');
   }
+});
+
+test('a result that keeps a drawn outline does not list its mark as outline-less', () => {
+  const item = (id, fields) => ({ ok: true, id, label: id, ...fields });
+  assert.deepEqual(
+    outlineMarksOf({
+      items: [
+        item('kept', { outline: true, outlineUnavailable: true }),
+        item('missing', { outline: false, outlineUnavailable: true }),
+        item('retraced', { outline: true, outlinePending: true }),
+      ],
+    }),
+    [
+      { id: 'missing', label: 'missing', status: 'failed' },
+      { id: 'retraced', label: 'retraced', status: 'pending' },
+    ],
+  );
 });
