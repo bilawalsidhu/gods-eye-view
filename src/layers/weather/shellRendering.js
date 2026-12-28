@@ -6,6 +6,7 @@ import {
   findFrame,
   rendererOf,
 } from '../../render/rendererOf.js';
+import { isConstrainedMemoryClass } from '../../render/memoryClass.js';
 import { acquireWeatherImage } from './infraredImage.js';
 import { infraredAmount } from './infraredAlpha.js';
 import { imageryHostStatus } from '../../maps/imageryHost.js';
@@ -20,6 +21,9 @@ import { followShellLift, WEATHER_SHELL_HEIGHTS } from './shellPlacement.js';
 // canvases); nothing older survives them. The renderer holds the shown
 // canvases in any case.
 export const WEATHER_SHELL_CACHE_BYTES = 128 * 1024 * 1024;
+// On a device short of memory a canvas is emptied once the renderer has read it
+// (its texture draws the frame), so only the warmed next frame is held: two.
+export const WEATHER_SHELL_LEAN_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 // Detail windows, in degrees.
 const DETAIL_MIN_WIDTH = 6;
@@ -147,7 +151,9 @@ export function createPrefetchSlot(timeoutMs) {
  * full-extent image per frame. The previous image stays until the next is ready.
  * Inside a window around the view the same surface samples a sharper image of
  * that area, so the two images share one mesh and never blend. A `frameSource`
- * with `getImage` supplies both images, the detail window through its `bbox`. */
+ * with `getImage` supplies both images, the detail window through its `bbox`.
+ * `lean` empties each canvas once it is drawn; by default on a device short of
+ * memory, where going back to an earlier frame then loads it again. */
 export function createWeatherShell({
   viewer,
   product,
@@ -159,7 +165,8 @@ export function createWeatherShell({
   fetchImpl = (...args) => globalThis.fetch(...args),
   decodeImage,
   createCanvas = () => document.createElement('canvas'),
-  cacheBytes = WEATHER_SHELL_CACHE_BYTES,
+  lean,
+  cacheBytes,
   drawOf = findDraw,
   cameraOf = findCamera,
   frameOf = findFrame,
@@ -178,6 +185,12 @@ export function createWeatherShell({
       : maxTextureSize;
   const size = fitTexture(WEATHER_IMAGE_SIZES[product], textureLimit);
   const detailSize = fitTexture(WEATHER_DETAIL_SIZE, textureLimit);
+  const emptyRead =
+    lean ??
+    isConstrainedMemoryClass(rendererOf(viewer)?.quality?.probe?.().browser);
+  const cacheLimit =
+    cacheBytes ??
+    (emptyRead ? WEATHER_SHELL_LEAN_CACHE_BYTES : WEATHER_SHELL_CACHE_BYTES);
   const infrared = product === 'clouds' || product === 'clouds-regional';
   // Global infrared contrast depends on the requested extent, so a window would
   // not match the image around it; the globe host also shows one mosaic.
@@ -225,7 +238,35 @@ export function createWeatherShell({
   const wantedDetail = () =>
     current && view ? cacheKey(current.time, view) : null;
   const cloudKeyOf = (mode) => (infrared ? infraredAmount(mode) : 0);
-  const imageRef = (canvas, key) => ({ canvas, key });
+  // Canvases emptied since they were drawn: only their textures hold them.
+  const emptied = new WeakSet();
+  // Those the renderer has read, by canvas. They are emptied at the next
+  // 'drawn', when one surface draws all the field was given: until then a frame
+  // given up may have a surface built again from them.
+  const read = new Map();
+  function empty(canvas, key) {
+    emptied.add(canvas);
+    const entry = images.get(key);
+    if (entry?.image === canvas) {
+      images.delete(key);
+      imageBytes -= entry.bytes;
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  const imageRef = (canvas, key) => ({
+    canvas,
+    key,
+    ...(emptyRead && { onRead: () => read.set(canvas, key) }),
+  });
+  /** The shown full-extent image, when `time` over `bounds` is that frame and
+   * its canvas is empty: the field still draws it, and nothing is loaded. */
+  const drawnImage = (time, bounds) =>
+    current?.key === cacheKey(time) &&
+    current.bounds === bounds &&
+    emptied.has(fieldImage?.canvas)
+      ? fieldImage.canvas
+      : null;
 
   function update(patch) {
     owed = true;
@@ -236,6 +277,9 @@ export function createWeatherShell({
     everDrawn = true;
     imageDrawn = true;
     detailDrawn = fieldDetail !== null;
+    // Before a commit, which may give the field more to draw.
+    for (const [canvas, key] of read) empty(canvas, key);
+    read.clear();
     if (incoming?.staged) commit(incoming);
   }
   function makeField(rectangle, image, cloudKey) {
@@ -298,7 +342,7 @@ export function createWeatherShell({
   function evict(keep = []) {
     const kept = new Set([...keep, current?.key, detail?.key]);
     for (const [key, entry] of images) {
-      if (imageBytes <= cacheBytes) return;
+      if (imageBytes <= cacheLimit) return;
       if (kept.has(key)) continue;
       images.delete(key);
       imageBytes -= entry.bytes;
@@ -505,6 +549,8 @@ export function createWeatherShell({
       frame.staged = false;
       fieldBounds = frame.bounds;
       fieldRect = { west, south, east, north };
+      // The new surface has not drawn the detail; an empty one cannot be read.
+      if (emptied.has(detail?.image)) detail = null;
     }
     fieldImage = frame.image;
     current = {
@@ -602,7 +648,9 @@ export function createWeatherShell({
         return await prefetches.run(key, (signal) =>
           // Both images at once: one after the other would outlast playback's step.
           Promise.all([
-            acquire(time, signal, { keep: box ? [key] : [] }),
+            drawnImage(time, boundsKey(snapshot.bounds))
+              ? null
+              : acquire(time, signal, { keep: box ? [key] : [] }),
             box ? acquire(time, signal, { box, keep: [coarse] }) : null,
           ]),
         );
@@ -657,11 +705,20 @@ export function createWeatherShell({
         onResume: requestRender,
         documentRef,
       });
-      void acquire(time, frame.controller.signal, {
-        onFetched: () => {
-          frame.mosaic.fetched = true;
-        },
-      })
+      const drawnAlready = drawnImage(time, bounds);
+      void (
+        drawnAlready
+          ? Promise.resolve({
+              texture: drawnAlready,
+              decodeMs: 0,
+              cached: true,
+            })
+          : acquire(time, frame.controller.signal, {
+              onFetched: () => {
+                frame.mosaic.fetched = true;
+              },
+            })
+      )
         .then(({ texture, decodeMs, cached }) => {
           frame.mosaic.decodeMs = decodeMs;
           frame.mosaic.cached = cached;
@@ -705,6 +762,7 @@ export function createWeatherShell({
       hidden = false;
       lastError = null;
       images.clear();
+      read.clear();
       imageBytes = 0;
       requestRender();
     },
