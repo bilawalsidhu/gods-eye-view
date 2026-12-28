@@ -95,3 +95,16 @@ test('a mark removed before its outline came is settled without a session event'
   f.off();
   assert.deepEqual(f.listening(), []);
 });
+
+test('a mark that keeps its drawn outline is not called outline-less when a new trace fails', () => {
+  for (const status of ['failed', 'unavailable']) {
+    const f = fixture();
+    f.marks.set('a1', { id: 'a1', pendingOutline: true, ring: [[0, 0]] });
+    f.result('a1');
+    assert.deepEqual(f.cards, [], 'still traced');
+    f.marks.set('a1', { id: 'a1', pendingOutline: false, ring: [[0, 0]] });
+    f.outline({ id: 'a1', status });
+    assert.deepEqual(f.cards, [['a1', 'resolved']]);
+    assert.deepEqual(f.events, [{ id: 'a1', status }], 'the model is told');
+  }
+});

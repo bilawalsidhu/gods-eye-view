@@ -9,7 +9,8 @@
  * @param {object|null} options.annotations The annotation engine.
  * @param {{subscribe: Function}} options.session
  * @param {(outcome: {id: string, status: string}) => void} options.onOutcome
- *   Once per ended outline; `status` is the engine's, or 'removed'.
+ *   Once per ended outline; `status` is 'resolved' when the mark has an
+ *   outline, 'removed' when it left the map, else the engine's.
  * @param {(event: object) => void} options.onEvent The engine's own events.
  * @returns {() => void} Stops listening.
  */
@@ -36,7 +37,11 @@ export function bindOutlineOutcomes({
   const offs = [
     annotations?.onOutlineEvent?.((event) => {
       waiting.delete(event.id);
-      onOutcome({ id: event.id, status: event.status });
+      // A mark named again keeps its drawn outline when the new trace fails.
+      const drawn = annotations
+        .list?.()
+        .some((mark) => mark.id === event.id && mark.ring);
+      onOutcome({ id: event.id, status: drawn ? 'resolved' : event.status });
       onEvent(event);
     }),
   ];
