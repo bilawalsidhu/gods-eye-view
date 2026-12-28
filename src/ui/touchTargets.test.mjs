@@ -62,17 +62,13 @@ const TARGETS = [
   ['body:not(.mobile-shell) .layer-section-index__tick', ['width', 'height']],
   ['body:not(.mobile-shell) .layer-finder__btn', ['width', 'height']],
   ['body:not(.mobile-shell) .layer-finder__chip', ['width', 'height']],
-  // The drawer headers' icons: edge, collapse and any actions.
-  ['body:not(.mobile-shell) .ui-panel__head button', ['width', 'height']],
-  ['body:not(.mobile-shell) .pp-header-row button', ['width', 'height']],
   // Visual's sliders (detection and the rest).
   ['body:not(.mobile-shell) #pp-toggles .pp-slider', ['height']],
-  // Data attribution's link and modal Close button.
+  // Data attribution's link.
   [
     'body:not(.mobile-shell) #gev-credits .gev-credits-expand',
     ['width', 'height'],
   ],
-  ['body:not(.mobile-shell) .gev-credits-close', ['width', 'height']],
 ];
 
 test('every compact desktop control answers a 24px press on a touch screen', () => {
@@ -82,6 +78,27 @@ test('every compact desktop control answers a 24px press on a touch screen', () 
       if (declared(selector, axis) < 24)
         short.push(`${selector} ${axis} ${declared(selector, axis)}px`);
   assert.deepEqual(short, []);
+});
+
+test('the kit’s small square buttons are 24px with a target around them', () => {
+  assert.match(css, /--button-height-small:\s*24px;/);
+  const ring = rules.find(({ selectors }) =>
+    selectors.some((s) => s.includes('.ui-close-button')),
+  );
+  assert.ok(ring, 'a coarse pointer rule draws the ring');
+  const ringed = rules
+    .filter(({ declarations }) => /inset:\s*-10px -4px;/.test(declarations))
+    .flatMap(({ selectors }) => selectors)
+    .join(' ');
+  for (const name of [
+    '.ui-close-button',
+    '.ui-collapse-button',
+    '.ui-panel-edge',
+    '.ui-panel-header .ui-button--icon',
+    '.gev-panel-layout .ui-button--icon',
+    '.cockpit-card-actions .ui-button--icon',
+  ])
+    assert.ok(ringed.includes(name), name);
 });
 
 test('touch text fields use at least 16px and small dropdowns can grow', () => {

@@ -394,6 +394,7 @@ the close symbol, a required `label` and no tip unless the site passes a
 `title`. Attributes and classes pass through, so each site keeps its id and
 hooks, and a feature class places it (a corner, a margin), but it has one
 size and one look: no stylesheet outside the kit sizes, boxes or colours it,
+(a search field's clear alone is bare, since the field's frame is its box),
 and a rule for every `button` of a card leaves the kit's glyph buttons out
 (`src/ui/kit/headers.test.mjs`). Every close, dismiss, clear and unpin in the
 views is one (`src/ui/kit/viewControls.test.mjs` pins it, for a bare × or one

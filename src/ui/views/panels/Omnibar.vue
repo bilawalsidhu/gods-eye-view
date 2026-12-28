@@ -1795,7 +1795,7 @@ watch(
   color: rgba(199, 225, 231, 0.65);
   pointer-events: none;
 }
-button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
+button:where(:not(.ui-button--icon)) { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
 .omnibar-mic {

@@ -1398,10 +1398,7 @@
 }
 #command-dock
   #gev-voice-control
-  :is(
-    #gev-chat-header-actions,
-    #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
-  )
+  :is(#gev-voice-panel:not([data-minimized]) .gev-voice-panel-header)
   button:not(
     #gev-chat-back,
     #gev-voice-back,
@@ -1425,10 +1422,7 @@
 }
 #command-dock
   #gev-voice-control
-  :is(
-    #gev-chat-header-actions,
-    #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
-  )
+  :is(#gev-voice-panel:not([data-minimized]) .gev-voice-panel-header)
   button:not(
     #gev-chat-back,
     #gev-voice-back,
@@ -1440,10 +1434,7 @@
 }
 #command-dock
   #gev-voice-control
-  :is(
-    #gev-chat-header-actions,
-    #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
-  )
+  :is(#gev-voice-panel:not([data-minimized]) .gev-voice-panel-header)
   button:not(
     #gev-chat-back,
     #gev-voice-back,
@@ -1456,10 +1447,7 @@
 }
 #command-dock
   #gev-voice-control
-  :is(
-    #gev-chat-header-actions,
-    #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
-  )
+  :is(#gev-voice-panel:not([data-minimized]) .gev-voice-panel-header)
   button:not(
     #gev-chat-back,
     #gev-voice-back,
@@ -1745,7 +1733,7 @@
     align-items: center;
     padding: 0.25rem 0.75rem;
   }
-  #gev-chat-panel .gev-chat-header p,
+  #gev-chat-panel .gev-chat-tagline,
   #gev-chat-suggestions,
   #gev-chat-empty > svg {
     display: none;

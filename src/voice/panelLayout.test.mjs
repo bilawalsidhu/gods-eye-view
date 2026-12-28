@@ -905,7 +905,7 @@ for (const { width, height, short } of [
       assert.equal(css('#gev-chat-attach-menu').overflowY, 'auto');
     if (short) {
       assert.equal(css('#gev-chat-suggestions').display, 'none');
-      assert.equal(css('.gev-chat-header p').display, 'none');
+      assert.equal(css('.gev-chat-tagline').display, 'none');
       return;
     }
     // Upright, Recent and Quick commands take one row between them.

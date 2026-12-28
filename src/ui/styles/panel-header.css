@@ -28,9 +28,14 @@
   white-space: nowrap;
 }
 
-/* A title never pushes the buttons out of the bar: one that does not fit
-   ends in an ellipsis. */
+/* A header's title is the dock's label (controls.css sets the rails'). One
+   that does not fit ends in an ellipsis, so it never pushes the buttons out
+   of the bar. */
 .ui-panel-header > .panel-title {
+  color: var(--dock-label-color);
+  font-size: var(--dock-label-font-size);
+  font-weight: var(--dock-label-font-weight);
+  letter-spacing: var(--dock-label-letter-spacing);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

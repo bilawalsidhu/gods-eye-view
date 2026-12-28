@@ -43,6 +43,8 @@
   --text-dim: rgba(232, 234, 237, 0.3);
   /* The glyph of a small square button (close, collapse, search) at rest. */
   --text-icon: rgba(232, 234, 237, 0.72);
+  /* The ground a control needs over a photo. */
+  --control-on-photo: rgba(5, 8, 11, 0.72);
   /* Opaque surface for browser-painted menus, which cannot use --glass-bg. */
   --menu-bg: #12121c;
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
