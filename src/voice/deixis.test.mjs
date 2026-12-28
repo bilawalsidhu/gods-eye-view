@@ -102,6 +102,22 @@ test('fly_to_location: "take me there" flies to the pointed ground point', () =>
   assert.equal(out.used.source, 'pointer');
 });
 
+test('a contact typed chat remembers is flown to where it is now; a fixed thing to its place', () => {
+  for (const name of ['fly_to_location', 'show_street_level']) {
+    const resolve = (pointer) =>
+      resolveDeicticArgs(name, { query: 'pointer' }, { pointer }).args;
+    const moving = resolve({ ...aircraft, remembered: true });
+    assert.equal(moving.entity.id, 'a1b2c3');
+    assert.equal(moving.entity.layerId, 'flights');
+    assert.equal(moving.latitude, undefined);
+    for (const pointer of [aircraft, { ...datacenter, remembered: true }]) {
+      const placed = resolve(pointer);
+      assert.equal(placed.entity, undefined);
+      assert.equal(placed.latitude, pointer.lat);
+    }
+  }
+});
+
 test('get_entity_context: pointer scope targets the entity; no pointer falls back to auto', () => {
   const out = resolveDeicticArgs(
     'get_entity_context',

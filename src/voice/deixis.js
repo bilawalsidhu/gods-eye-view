@@ -143,8 +143,14 @@ function resolveFly(args, { pointer, referents }) {
   }
   const rest = withoutKeys(args, ['referent', 'query', 'locationId']);
   const used = { source, label: target.label || null };
-  if (target.layerId && target.id && source === 'referent') {
-    // Contacts move: locate them when the flight starts, not from a list.
+  if (
+    target.layerId &&
+    target.id &&
+    (source === 'referent' ||
+      (pointer.remembered && TRACKABLE_LAYERS.has(target.layerId)))
+  ) {
+    // Contacts move: locate them when the flight starts, not from a list or
+    // from where typed chat's pointer was on them.
     return {
       args: {
         ...rest,
