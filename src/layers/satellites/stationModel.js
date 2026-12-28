@@ -563,16 +563,22 @@ export function createStationModel(
     offReady = set.on('ready', (id) => {
       if (id !== itemId) return;
       ready = true;
+      drawnUrl = item.url;
       loading = false;
       failed = false;
+      failedAt = null;
     });
     offFailed = set.on('loadFailed', (id, message) => {
       if (id !== itemId) return;
       // The dots keep drawing at every distance (the model is never ready);
       // after `retryAfterMs` the model is released and asked for again.
-      failed = true;
-      failedAt = Date.now();
-      loading = false;
+      // A swap that failed leaves the model it was to replace drawn: that one
+      // is kept, and the renderer tries the swap again itself.
+      if (!ready) {
+        failed = true;
+        failedAt = Date.now();
+        loading = false;
+      }
       console.warn(
         `[Data:Satellites] ${spec.label} model failed to load:`,
         message,
@@ -598,6 +604,8 @@ export function createStationModel(
 
   /** Whether the full model is the one asked for. */
   let full = false;
+  /** The URL of the model the renderer has, once it has one. */
+  let drawnUrl = null;
   /** The two models' resolved URLs, worked out with the first load. */
   let fullUrl = null;
   let farUrl = null;
@@ -612,6 +620,19 @@ export function createStationModel(
       cameraDistance <
         (full ? STATION_FULL_MODEL_KEEP_M : STATION_FULL_MODEL_M);
     return full ? fullUrl : farUrl;
+  }
+
+  /**
+   * Ask for `url` in place of the model asked for now. A load of the other
+   * that failed counts no more.
+   */
+  function _ask(url) {
+    if (item.url === url) return;
+    item.url = url;
+    full = url === fullUrl;
+    failed = false;
+    failedAt = null;
+    _send();
   }
 
   /** Send the item as it stands. */
@@ -1164,6 +1185,7 @@ export function createStationModel(
     // under the station dot unless the station's own orbit cannot propagate.
     if (!ready || (inRange && !date)) {
       _hide();
+      if (!ready && inRange) _ask(_modelUrl(cameraDistance));
       _releaseDots();
       if (ready && inRange && !date && handedCompanions.size)
         _releaseCompanions();
@@ -1189,8 +1211,10 @@ export function createStationModel(
     _handOverDots(cameraDistance);
     _syncOrbitCloseUp(cameraDistance);
     if (!date) {
-      // Out of range: not drawn, and beyond its range the dots draw.
+      // Out of range: not drawn, and beyond its range the dots draw. A swap
+      // under way is given up for the model the renderer has.
       _hide();
+      _ask(drawnUrl);
       _undrawn();
       return;
     }
@@ -1300,6 +1324,7 @@ export function createStationModel(
     set = null;
     item = null;
     full = false;
+    drawnUrl = null;
     itemList[0] = null;
   }
 

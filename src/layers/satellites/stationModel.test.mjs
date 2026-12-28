@@ -269,6 +269,59 @@ test('a station with a far model draws it until the camera is close or tracks it
   assert.equal(from(MAX_M * 0.5), FULL, 'tracked, from any distance');
 });
 
+test('a far model that fails or stalls does not hold back the full one', async (t) => {
+  for (const fails of [true, false]) {
+    const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+    f.cameraAt(MAX_M * 0.5);
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+    if (fails) f.failModel();
+    f.track(STATION, f.stationPos);
+    const { writes } = f.modelSet();
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test.glb');
+    assert.equal(f.modelSet().writes, writes + 1, 'and is asked for');
+    f.readyModel();
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+  }
+});
+
+test('a swap that failed does not release the model still drawn', async (t) => {
+  const f = fixture(
+    t,
+    {},
+    { farModelUrl: '/models/test-far.glb', retryAfterMs: 0 },
+  );
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  f.failModel();
+  const set = f.modelSet();
+  // No orbit to pose it on for a frame: hidden, and kept.
+  const { satrec } = f.state._catalog.get(STATION);
+  f.state._catalog.get(STATION).satrec = null;
+  f.tick();
+  assert.equal(f.modelSet(), set, 'kept');
+  f.state._catalog.get(STATION).satrec = satrec;
+  f.tick();
+  assert.equal(f.modelItem().show, true, 'drawn again at once');
+});
+
+test('leaving the range during a swap goes back to the model drawn', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test.glb', 'asked for');
+  f.cameraAt(MAX_M * 5);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  const { writes } = f.modelSet();
+  f.tick();
+  assert.equal(f.modelSet().writes, writes, 'and nothing more is sent');
+});
+
 test('posed, the model sits on the station with its flight axes as heading, pitch and roll', async (t) => {
   const f = fixture(t);
   await f.load();
