@@ -117,7 +117,7 @@ function missingOutlines(marks) {
     .map((mark) => spokenLabel(mark.label, 40))
     .filter(Boolean)
     .join(', ');
-  return places && t('No outline: {places}', { places });
+  return places && spokenLabel(t('No outline: {places}', { places }), 96);
 }
 
 /** What a result card says about its marks' outlines; a traced one, nothing. */
