@@ -9,13 +9,11 @@
 
 .data-library-browse {
   width: 100%;
-  min-height: 30px;
-  padding: 6px 10px;
+  padding-inline: 10px;
   border: 1px dashed var(--glass-border-hover);
-  border-radius: var(--btn-radius);
   background: transparent;
   color: var(--text-secondary);
-  font: 600 10px/1.4 var(--font-mono);
+  font-weight: 600;
   letter-spacing: 1.2px;
   cursor: pointer;
   transition:

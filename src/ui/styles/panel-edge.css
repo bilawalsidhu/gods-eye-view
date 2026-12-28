@@ -1,17 +1,15 @@
 /* ── Panels over the rail ───────────────────────────────────────────────
    Each panel header's edge switch (UiPanelEdge) slides that side's open
-   panels over their rail to the screen edge; the rail stays underneath. */
+   panels over their rail to the screen edge; the rail stays underneath. It
+   is a small square glyph button (button-size.css). */
 .ui-panel-edge {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
   padding: 0;
   color: rgba(206, 232, 239, 0.6);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
   cursor: pointer;
 }
 
