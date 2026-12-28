@@ -80,6 +80,24 @@ function pointerTarget(pointer) {
   return null;
 }
 
+/** Has the contact typed chat remembers moved on since it was pointed at? */
+function mayHaveMoved(pointer) {
+  return Boolean(
+    pointer.remembered && TRACKABLE_LAYERS.has(pointer.entity?.layerId),
+  );
+}
+
+/** The pointer as `{target}` with the position it has now, or `{error}`. */
+function placedPointer({ pointer, locate }) {
+  const target = pointerTarget(pointer);
+  if (!target || !hasPosition(target)) return { error: NO_POINTER };
+  if (!locate || !mayHaveMoved(pointer)) return { target };
+  const now = locate(target);
+  return now
+    ? { target: { ...target, lat: now.lat, lon: now.lon } }
+    : { error: `${target.label || target.id} is no longer loaded.` };
+}
+
 function lookupReferent(referents, n) {
   if (Number.isNaN(n)) return { error: 'referent must be a whole number.' };
   const ref = referents?.get?.(n) || null;
@@ -146,8 +164,7 @@ function resolveFly(args, { pointer, referents }) {
   if (
     target.layerId &&
     target.id &&
-    (source === 'referent' ||
-      (pointer.remembered && TRACKABLE_LAYERS.has(target.layerId)))
+    (source === 'referent' || mayHaveMoved(pointer))
   ) {
     // Contacts move: locate them when the flight starts, not from a list or
     // from where typed chat's pointer was on them.
@@ -174,7 +191,7 @@ function resolveFly(args, { pointer, referents }) {
   return { error: 'That item has no position to fly to.' };
 }
 
-function resolveContext(args, { pointer, referents }) {
+function resolveContext(args, { pointer, referents, locate }) {
   const n = referentIndex(args);
   if (n !== null) {
     const { ref, error } = lookupReferent(referents, n);
@@ -189,7 +206,8 @@ function resolveContext(args, { pointer, referents }) {
     };
   }
   if (String(args.scope || '').toLowerCase() !== POINTER_SENTINEL) return null;
-  const target = pointerTarget(pointer);
+  const target =
+    placedPointer({ pointer, locate }).target || pointerTarget(pointer);
   if (!target) {
     // A read-only lookup falls back to the usual scope instead of failing.
     return {
@@ -206,12 +224,12 @@ function resolveContext(args, { pointer, referents }) {
   };
 }
 
-function resolveAnalyst(args, { pointer }) {
+function resolveAnalyst(args, { pointer, locate }) {
   const scope = args.scope;
   if (!scope || String(scope.kind || '').toLowerCase() !== POINTER_SENTINEL)
     return null;
-  const target = pointerTarget(pointer);
-  if (!target || !hasPosition(target)) return { error: NO_POINTER };
+  const { target, error } = placedPointer({ pointer, locate });
+  if (error) return { error };
   const asked = finiteOrNull(scope.km);
   const km =
     asked > 0
@@ -240,13 +258,9 @@ function resolveAnalyst(args, { pointer }) {
  * The positioned thing a mark's target stands for, `{target, source}`, or
  * `{error}`; null for a place name, which the annotation engine looks up.
  */
-function markTarget(value, { pointer, referents, place }) {
-  if (isPointer(value)) {
-    const target = pointerTarget(pointer);
-    return target && hasPosition(target)
-      ? { target, source: 'pointer' }
-      : { error: NO_POINTER };
-  }
+function markTarget(value, { pointer, referents, place, locate }) {
+  if (isPointer(value))
+    return { ...placedPointer({ pointer, locate }), source: 'pointer' };
   const word = typeof value === 'string' ? value.trim() : '';
   const numbered = REFERENT_WORD.exec(word);
   if (numbered) {
@@ -324,10 +338,10 @@ function resolveAnnotate(args, context) {
   return used ? { args: { ...args, annotations }, used } : null;
 }
 
-function resolveImagery(args, { pointer }) {
+function resolveImagery(args, { pointer, locate }) {
   if (!isPointer(args.area)) return null;
-  const target = pointerTarget(pointer);
-  if (!target || !hasPosition(target)) return { error: NO_POINTER };
+  const { target, error } = placedPointer({ pointer, locate });
+  if (error) return { error };
   return {
     args: {
       ...withoutKeys(args, ['area']),
@@ -417,6 +431,8 @@ const RESOLVERS = Object.freeze({
  * @param {{get: Function}|null} [context.referents] Referent registry.
  * @param {(id: string) => object|null} [context.place] An OpenStreetMap place
  *   now on the map, by id.
+ * @param {(target: {layerId: string, id: string}) => object|null} [context.locate]
+ *   Where a layer's contact is now, `{lat, lon}`; null when it is gone.
  * @param {object|null} [context.imageFrame] What the retained image shows.
  * @param {string|null} [context.cameraKey] Current camera pose identity.
  * @returns {{args: object, used: object|null, error: string|null}}
@@ -428,6 +444,7 @@ export function resolveDeicticArgs(
     pointer = null,
     referents = null,
     place = null,
+    locate = null,
     imageFrame = null,
     cameraKey = null,
   } = {},
@@ -440,7 +457,7 @@ export function resolveDeicticArgs(
   }
   const resolver = RESOLVERS[name];
   if (!resolver) return { args: input, used: null, error: null };
-  const resolved = resolver(input, { pointer, referents, place });
+  const resolved = resolver(input, { pointer, referents, place, locate });
   if (!resolved) return { args: input, used: null, error: null };
   if (resolved.error) return { args: input, used: null, error: resolved.error };
   return { args: resolved.args, used: resolved.used || null, error: null };

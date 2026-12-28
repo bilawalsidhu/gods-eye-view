@@ -4635,6 +4635,7 @@ export function createGevActionRunner({
           osmPlaces()
             ?.getAnalystRecords?.()
             .find((record) => record.id === id) || null,
+        locate: (target) => locateLayerEntity(dataManager, target),
         imageFrame: deixis?.imageFrame?.() || null,
         cameraKey: deixis?.cameraKey?.() || null,
       });

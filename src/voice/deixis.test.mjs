@@ -118,6 +118,53 @@ test('a contact typed chat remembers is flown to where it is now; a fixed thing 
   }
 });
 
+test('a contact typed chat remembers is marked and searched around where it is now', () => {
+  const calls = [
+    ['annotate_map', { annotations: [{ type: 'pin', target: 'pointer' }] }],
+    ['analyst_query', { scope: { kind: 'pointer' } }],
+    ['find_imagery', { area: 'pointer' }],
+    ['get_entity_context', { scope: 'pointer' }],
+  ];
+  const placeOf = (name, { args }) =>
+    ({
+      annotate_map: () => [
+        args.annotations[0].latitude,
+        args.annotations[0].longitude,
+      ],
+      analyst_query: () => [args.scope.center.lat, args.scope.center.lon],
+      find_imagery: () => [args.center.lat, args.center.lon],
+      get_entity_context: () => [args.target.lat, args.target.lon],
+    })[name]();
+  const remembered = { ...aircraft, remembered: true };
+  for (const [name, args] of calls) {
+    const place = (pointer) =>
+      placeOf(
+        name,
+        resolveDeicticArgs(name, args, {
+          pointer,
+          locate: ({ layerId, id }) =>
+            layerId === 'flights' && id === 'a1b2c3'
+              ? { lat: 31, lon: -96 }
+              : null,
+        }),
+      );
+    assert.deepEqual(place(remembered), [31, -96], name);
+    assert.deepEqual(place(aircraft), [30.2, -97.7], `${name}: voice`);
+    assert.deepEqual(
+      place({ ...datacenter, remembered: true }),
+      [30.2, -97.7],
+      `${name}: a fixed thing`,
+    );
+    const gone = resolveDeicticArgs(name, args, {
+      pointer: remembered,
+      locate: () => null,
+    });
+    if (name === 'get_entity_context')
+      assert.equal(gone.args.target.id, 'a1b2c3', 'the lookup says it is gone');
+    else assert.equal(gone.error, 'UPS793 is no longer loaded.', name);
+  }
+});
+
 test('get_entity_context: pointer scope targets the entity; no pointer falls back to auto', () => {
   const out = resolveDeicticArgs(
     'get_entity_context',

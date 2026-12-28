@@ -7507,6 +7507,18 @@ test('point-and-ask: the runner resolves pointer and referent targets', async ()
     layerId: 'flights',
   });
 
+  // Typed chat remembers a contact: it is looked up again before it is marked.
+  active = {
+    ...active,
+    remembered: true,
+    entity: { ...active.entity, id: 'gone99', label: 'GONE99' },
+  };
+  const gone = await runner('annotate_map', {
+    annotations: [{ type: 'pin', target: 'pointer' }],
+  });
+  assert.equal(gone.ok, false);
+  assert.equal(gone.error, 'GONE99 is no longer loaded.');
+
   referents.recordResult('frame_overhead', {
     ok: true,
     display: { title: '2 aircraft in frame' },
