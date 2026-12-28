@@ -22,8 +22,9 @@
   }
 
   :is(.ui-close-button, .ui-collapse-button, .ui-panel-edge)::after {
+    /* 44px up and down, 32px across: neighbours in a header do not overlap. */
     position: absolute;
-    inset: -10px;
+    inset: -10px -4px;
     content: '';
   }
 }
