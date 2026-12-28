@@ -295,14 +295,10 @@ function oneOffs(css, names) {
 
 // The few rules that may still size one of them, each for its reason.
 const ALLOWED = {
-  // The one rule that gives every control the app's font.
-  'src/ui/styles/button-size.css': [
-    ':where(button, input, select, textarea) { font-family: inherit }',
-  ],
   // The Arial net of buttons.test.mjs: zero specificity, under the kit's own
   // font, which every dropdown and search box now names.
   'src/ui/styles/button-size.css': [
-    ':where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel) :where(button, input, select, textarea) { font-family: inherit }',
+    ':where(button, input, select, textarea) { font-family: inherit }',
   ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [
