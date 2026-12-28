@@ -11203,8 +11203,14 @@ country or country code (or USA/UK) contains every word of the region, and a
 settlement or administrative area over a POI when both fit. Nearby results that
 fail that check are retried unbiased. After the region checks of both passes, a
 nearby place whose whole name is the query (one with a comma in it) comes next,
-then the unbiased name match. Invalid or wrapped bounds returned by providers
-are omitted rather than framing the wrong part of the globe.
+then the unbiased name match. When a match by name alone, nearby or not, passes
+over a first answer that is a settlement or country under another name
+("Cologne" for "Köln"), Photon is asked once more for local names, for at most
+two seconds and no later than 11 seconds into the search. The first answer is
+taken if it is called that there, in any one of the languages its name holds. If
+that request fails, the name match is returned but not cached. Invalid or
+wrapped bounds returned by providers are omitted rather than framing the wrong
+part of the globe.
 
 A location search that finds nothing, or fails, leaves the field open with the
 query still in it, focused and selected, so it can be corrected and resubmitted

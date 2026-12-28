@@ -496,6 +496,29 @@ export async function geocodeKeylessWithOutcome(
     }
   };
 
+  /**
+   * `chosen`, picked from `features` by the names shown, or the first of them
+   * if that is what the place is called where it is. Photon finds a place by
+   * its names in every language but shows one: asked in English for "Köln", it
+   * puts Cologne first, and by the names shown Kolno in Poland would win.
+   */
+  const preferLocalName = async (features, chosen, target, near) => {
+    const [first] = features;
+    if (chosen === first || !SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key))
+      return chosen;
+    const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - started);
+    const local =
+      left > 0
+        ? await ask(
+            photonSearchUrl(trimmed, { bias: near, endpoint, lang: 'default' }),
+            Math.min(LOCAL_NAMES_TIMEOUT_MS, left),
+          )
+        : null;
+    if (local === null) localNamesMissing = true;
+    else if (isCalledLocally(first, local, target)) return first;
+    return chosen;
+  };
+
   // Bias decides WHICH match wins, never WHAT counts as a match. Photon scores
   // proximity against the name, so from Austin "Huế" came back as Hutto, Texas
   // and "Hạ Long" as Long Branch — near misses beating the exact name by
@@ -524,16 +547,16 @@ export async function geocodeKeylessWithOutcome(
             normalizeToponym(candidate?.properties?.name) === whole,
         ) ?? null;
     } else {
-      feature = selectPhotonFeature(biased, normalizeToponym(trimmed));
+      const target = normalizeToponym(trimmed);
+      feature = selectPhotonFeature(biased, target);
       if (feature)
-        feature = selectDistrictFeature(biased, trimmed, feature) ?? feature;
+        feature =
+          selectDistrictFeature(biased, trimmed, feature) ??
+          (await preferLocalName(biased, feature, target, bias));
       // A business may be named for a district elsewhere ("Soho London", a
       // hairdresser in Melbourne): it answers only when no such district
       // turns up without the bias.
-      if (
-        normalizeToponym(trimmed).includes(' ') &&
-        isBusinessKey(feature?.properties?.osm_key)
-      ) {
+      if (target.includes(' ') && isBusinessKey(feature?.properties?.osm_key)) {
         nearbyNameMatch = feature;
         feature = null;
       }
@@ -560,26 +583,8 @@ export async function geocodeKeylessWithOutcome(
         first;
       const district = selectDistrictFeature(anywhere, trimmed, feature);
       if (district) feature = district;
-      // Photon finds a place by its names in every language but shows one:
-      // asked in English for "Köln", it puts Cologne first, and by the names
-      // shown Kolno in Poland would win. So ask whether the first answer is
-      // called that where it is.
-      else if (
-        !placed &&
-        feature !== first &&
-        SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key)
-      ) {
-        const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - started);
-        const local =
-          left > 0
-            ? await ask(
-                photonSearchUrl(trimmed, { endpoint, lang: 'default' }),
-                Math.min(LOCAL_NAMES_TIMEOUT_MS, left),
-              )
-            : null;
-        if (local === null) localNamesMissing = true;
-        else if (isCalledLocally(first, local, head)) feature = first;
-      }
+      else if (!placed)
+        feature = await preferLocalName(anywhere, feature, head, null);
     }
     if (!feature) feature = nearbyNameMatch;
   }
