@@ -74,7 +74,7 @@ reported to clients without details.
 ## Workflows and runs
 
 An analysis workflow is one catalog tool plus what the analyst UI needs to
-offer it. `src/workflows/` holds the registry and the runs; TOOLS ▸ Workflows
+offer it. `src/workflows/` holds the registry and the runs; TOOLS
 starts them and Context ▸ Runs shows them.
 
 - `defineWorkflow({ workflowId, tool, title, phrases, group, appliesTo,
@@ -86,10 +86,15 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   `appliesTo.geometry` narrow where it is suggested (`workflowApplies`);
   `appliesTo.moving: false` keeps a moving item (an aircraft, a ship, a
   satellite: an `entity` scope with `moving: true`) from being where it runs.
-  `scopeFits(def, scope)` says whether a scope will do. A workflow that takes
+  `scopeFits(def, scope)` says whether a scope will do; `needs`, one sentence,
+  says after a refusal how to get a place that will. A workflow that takes
   `aoi` takes a buffer (`buffers: true` on the definition) unless it says
   `buffer: false`, as Satellite overhead pass does: only the place's centre
   counts there.
+  `section` names its group in TOOLS (`WORKFLOW_SECTIONS`: `map`, `imagery`,
+  `movement`, `heat`, `places` or `cameras`); without it the row is under
+  Workflows. `inTools: false` gives it no row, for a workflow that only a
+  button elsewhere starts.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. A control with `when: { param, value }` shows only while
   another control holds that value. `toArgs(params, scope)` builds the tool's arguments
@@ -104,7 +109,11 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   them a control's; Run passes those on as they are. What it sets belongs
   to the place it was set for: another place starts without it, Edit brings
   a run's back, and runs started without Setup never get it. A workflow
-  placed by its own fields shows no panel. Text kept in a run
+  placed by its own fields shows no panel. `setupPanel.inputs` describes, as
+  controls, the params `run_workflow` may set by name. `fromWords` lets a
+  workflow read a `run_workflow` request itself: which cable or satellite
+  pass a name or a day means, what to choose from, or why there is none
+  (`src/workflows/registry.js` `defineWorkflow`). Text kept in a run
   is data shown as given, or English source text with values, `{ text,
 values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
@@ -168,7 +177,7 @@ on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,
 and never moving the camera on their own: Path frames the place with the
 track it draws (`pathFrame` in `src/workflows/coreWorkflows.js`). A run
-starts from TOOLS ▸ Workflows (a row opens its Setup in Context ▸ Runs, on
+starts from TOOLS (a row opens its Setup in Context ▸ Runs, on
 the selected item, a drawn shape or the view), from an area's page in
 Context ▸ Areas (a drawn shape or an imported file's feature, whose scope
 names it: `areaId`, `drawn:<markId>` or `import:<importId>:<index>`; the
@@ -460,8 +469,8 @@ and the development server's internal routes. See SECURITY.md.
 | `vessels_in_area`             | `vessels`        | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, as the summary and `counted_over` say                                                                                                                                                                                                              |
 | `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                                                                                                                                                                                                    |
 | `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                      |
-| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category` gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
-| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging) or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
+| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category`, or several `categories`, gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
+| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging), several `categories` or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
 | `satellites_overhead`         | `satellites`     | Satellites in a group (a CelesTrak group, or `classified`: amateur observers' classified satellites) above a place or point now, highest first                                                                                                                                                                                                                                                                                |
 | `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                                                                                                                                                                                      |
 | `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                                                                                                                                                                                            |

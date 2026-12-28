@@ -39,7 +39,11 @@ import {
   POLL_INTERVAL_MS,
   followsClock,
 } from './policy.js';
-import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
+import {
+  emergencyBroadcastPhrase,
+  mayCarryWarning,
+} from '../../data/aircraftEmergency.js';
+import { createLightPoints } from '../../data/lightPoints.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
@@ -516,6 +520,21 @@ export function createQueries({
       if (icons.has(id) && isSimulated(data.get(id))) drawn++;
       else ids.delete(id);
     return drawn;
+  }
+
+  /** What names each loaded aircraft; none while the layer draws nothing. */
+  const loadedIds = () =>
+    flightState._icons?.show ? flightState.records.data.keys() : [];
+
+  /** A loaded aircraft's record, as `getAnalystRecords` lists it. */
+  function loadedRecord(icao24) {
+    const info = flightState.records.data.get(icao24);
+    const routeOk =
+      !!info?.route && parts.tracking._routeIsPlausible(icao24, info.route);
+    return mapAnalystRecord(icao24, info, {
+      military: isMilitaryIcao(icao24),
+      routeOk,
+    });
   }
 
   const methods = {
@@ -1303,6 +1322,38 @@ export function createQueries({
           }),
         );
         if (result.length >= limit) break;
+      }
+      return result;
+    },
+
+    /**
+     * Where each aircraft `getAnalystRecords` lists by default is, its record
+     * built only when asked for (src/data/lightPoints.js).
+     */
+    getNearbyRecords: createLightPoints({
+      ids: loadedIds,
+      place(icao24, point) {
+        const info = flightState.records.data.get(icao24);
+        if (
+          isSimulated(info) ||
+          !Number.isFinite(info?.rawLat) ||
+          !Number.isFinite(info.rawLon)
+        )
+          return false;
+        point.lat = info.rawLat;
+        point.lon = info.rawLon;
+        return true;
+      },
+      record: loadedRecord,
+    }),
+
+    /** The records `getAnalystRecords` lists by default that may carry a warning. */
+    getWarningRecords() {
+      const result = [];
+      for (const icao24 of loadedIds()) {
+        const info = flightState.records.data.get(icao24);
+        if (isSimulated(info) || !mayCarryWarning(info)) continue;
+        result.push(loadedRecord(icao24));
       }
       return result;
     },

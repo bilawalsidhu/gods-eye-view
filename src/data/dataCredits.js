@@ -210,6 +210,13 @@ export const DATA_CREDITS = [
       ' (prohibited and restricted zones; informational only)',
   },
   {
+    key: 'faa-tfr',
+    html:
+      'Temporary flight restrictions (US): ' +
+      '<a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA</a>' +
+      ' (may be incomplete; informational only)',
+  },
+  {
     key: 'inaturalist',
     html: 'Wildlife sightings: <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a> contributors (licences per record; photos credited on each card)',
   },

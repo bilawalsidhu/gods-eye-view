@@ -1,3 +1,4 @@
+import { reachPolygons } from '../data/reachArea.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 // Voice-annotation resilience contract tests — pure logic, no network, no browser.
@@ -2920,4 +2921,49 @@ test('two listed places side by side without outlines are two marks', async (t) 
     engine.list().map(({ label }) => label),
     ['Cafe A', 'Cafe B · 20 m'],
   );
+});
+
+test('a flight-time area takes another aircraft, and keeps a name of its own', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: false,
+    assumed: true,
+  };
+  const spec = {
+    type: 'area',
+    manual: true,
+    origin: 'area',
+    areaId: 'a1',
+    ring: reachPolygons(reach)[0][0],
+    reach,
+    label: 'Nadi · 1 h · Jetliner',
+  };
+  await engine.annotate([spec], { persist: true });
+  const [mark] = engine.list();
+  assert.deepEqual(mark.reach, reach);
+  assert.equal(mark.synthesized, true, 'dashed');
+  assert.equal(
+    mark.polygons.length,
+    2,
+    'counted in two parts at the date line',
+  );
+  assert.equal(engine.restyle(mark.id, { reachBy: 'helicopter' }), true);
+  assert.equal(mark.reach.by, 'helicopter');
+  assert.equal(mark.reach.assumed, true, 'still open to a switch');
+  assert.equal(mark.label, 'Nadi · 1 h · Helicopter');
+  assert.equal(mark.polygons.length, 1);
+  engine.restyle(mark.id, { name: 'Search box' });
+  engine.restyle(mark.id, { reachBy: 'jetliner' });
+  assert.equal(mark.label, 'Search box');
+  assert.equal(engine.restyle(mark.id, { reachBy: 'balloon' }), false);
+  engine.clear();
 });

@@ -11,6 +11,8 @@ import {
 
 /** The FOSSGIS Valhalla server, the default routing service. */
 const VALHALLA_ENDPOINT = 'https://valhalla1.openstreetmap.de';
+/** Valhalla's "Path distance exceeds the max distance limit". */
+const VALHALLA_TOO_LONG = 154;
 
 /**
  * OSM routing (FOSSGIS Valhalla) cache: profile|avoid|coords ->
@@ -198,10 +200,21 @@ async function fetchRoute({
       );
     }
     // Valhalla answers 400 for a route it cannot find (no road near a point, no
-    // path between them); other failures are outages.
+    // path between them) and for one past a travel mode's longest route (250 km
+    // on foot, 500 km by bike); other failures are outages.
     if (upstreamRes.status === 400) {
-      await discardBody(upstreamRes);
-      return { payload: null, error: 'no route found' };
+      let code = null;
+      try {
+        code = JSON.parse(
+          await readResponseTextCapped(upstreamRes, ROUTE_MAX_RESPONSE_BYTES),
+        )?.error_code;
+      } catch {
+        // A refusal without its reason is still a refusal.
+      }
+      return {
+        payload: null,
+        error: code === VALHALLA_TOO_LONG ? 'route too long' : 'no route found',
+      };
     }
     if (!upstreamRes.ok) {
       await discardBody(upstreamRes);

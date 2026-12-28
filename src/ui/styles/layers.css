@@ -791,7 +791,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 
 /* TOOLS reads as Data Layers does: a heading per section. */
 .tools-section + .tools-section,
-.tools-section + .workflow-section {
+.tools-section + .workflow-section,
+.workflow-section + .workflow-section {
   margin-top: 4px;
 }
 #utilities-panel .tools-section .utilities-list .data-toggle-row {

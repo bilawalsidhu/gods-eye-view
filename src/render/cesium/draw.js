@@ -64,6 +64,8 @@ import {
   materialTexture,
   rewriteLoadedGeometry,
 } from './internals.js';
+import { createLineRuns } from './drawLineRuns.js';
+import { PositionsPrint } from './positionsPrint.js';
 import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
 import { createCesiumFields } from './drawFields.js';
@@ -90,6 +92,24 @@ export function flatPositions(positions) {
     if ('x' in p) flat.push(p.x, p.y, p.z);
     else flat.push(p.lon, p.lat, p.height ?? 0, NaN);
   return flat;
+}
+
+/** The numbers from which an overlay line's positions are kept as a print of
+ *  them (`PositionsPrint`), not whole. */
+const PRINTED_FROM = 512;
+
+/**
+ * What an overlay line keeps of its positions to tell whether it has moved
+ * (`flatEquals`): a print of a long typed one (a border tile's, kept for as
+ * long as it is drawn and moved never), else its flat positions, `own`
+ * written again where it can be (`flatPositionsInto`).
+ */
+function overlayPositions(own, positions) {
+  if (positions instanceof Float64Array && positions.length >= PRINTED_FROM)
+    return own instanceof PositionsPrint
+      ? own.take(positions)
+      : new PositionsPrint().take(positions);
+  return flatPositionsInto(own, positions);
 }
 
 /**
@@ -1046,7 +1066,9 @@ const animating = (record) => record.gpu?.animating();
  *   capabilities?: ReadonlySet<string>,
  *   requestRender?: (reason: string) => void,
  *   date?: () => number,
- *   now?: () => number, viewSheetScale?: number}} options `capabilities` gate
+ *   now?: () => number, viewSheetScale?: number,
+ *   createGpuIcons?: typeof createGpuIcons,
+ *   createPointSets?: typeof createPointSets}} options `capabilities` gate
  *   the GPU icon sets' members (by default they all are); `requestRender`,
  *   the frame port's, asks for the frames a GPU icon set needs on its own
  *   (its images packed), under the reason `icons:<set id>` (by default the
@@ -1055,7 +1077,10 @@ const animating = (record) => record.gpu?.animating();
  *   waits are timed by (`performance.now` by default); `viewSheetScale`, the
  *   scale view sheets are drawn at (`viewSheetScale` in `ports.js`; 1 by
  *   default): at 0.5, a sheet's half-size copy (`halfImage`) where it has
- *   one; at any other scale the sheet itself.
+ *   one; at any other scale the sheet itself; `createGpuIcons` and
+ *   `createPointSets`, optional factories overriding Core's default GPU icon
+ *   set and point set hosts (`gpuIcons.js`, `drawPoints.js`) with the same
+ *   dependency bags.
  */
 export function createCesiumDraw({
   scene,
@@ -1065,6 +1090,8 @@ export function createCesiumDraw({
   date = null,
   now = () => performance.now(),
   viewSheetScale = 1,
+  createGpuIcons: gpuIconsFactory = createGpuIcons,
+  createPointSets: pointSetsFactory = createPointSets,
 }) {
   const sets = new Map();
   // Active prefix-level layer opacity multipliers (`prefix -> alpha in [0, 1)`),
@@ -1609,7 +1636,7 @@ export function createCesiumDraw({
     return handle;
   }
 
-  const gpu = createGpuIcons({
+  const gpu = gpuIconsFactory({
     scene,
     capabilities,
     date,
@@ -3269,7 +3296,7 @@ export function createCesiumDraw({
     patchPoints,
     removePoints,
     setPointsAlpha,
-  } = createPointSets({
+  } = pointSetsFactory({
     scene,
     toColor,
     heightReferenceOf,
@@ -3768,12 +3795,48 @@ export function createCesiumDraw({
     return primitive;
   }
 
+  /** A line's positions as x, y, z a point: its own array when it is one. */
+  function packedPositions(positions) {
+    if (positions instanceof Float64Array) return positions;
+    const packed = new Float64Array(positions.length * 3);
+    for (let i = 0; i < positions.length; i++)
+      Cesium.Cartesian3.pack(
+        toCartesianInto(positions[i], packScratch),
+        packed,
+        i * 3,
+      );
+    return packed;
+  }
+  const packScratch = new Cesium.Cartesian3();
+
   /**
-   * Build one `Cesium.Primitive` holding every drawable run of a broken
-   * overlaid line item, with horizon-culled `overlayLineAppearance` and
-   * matching `depthFailAppearance` so the set draws in one command per bucket.
+   * Every drawable run of a broken overlaid line item in one primitive, its
+   * fragments past the horizon dropped: from one copy of each point
+   * (`createLineRuns`), or, in a background set and where the scene cannot
+   * draw that, one `Cesium.Primitive` with `overlayLineAppearance` and a matching
+   * `depthFailAppearance`. Null when no run makes a line.
    */
   function batchedOverlayLine(record, item, id) {
+    const material = lineMaterial(record, item.style);
+    const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
+    // A background set's lines are built off the frame, by Cesium's workers.
+    if (
+      !inBackground(record, item) &&
+      (item.depthFail == null || item.depthFail.kind === 'solid')
+    ) {
+      const own = createLineRuns({
+        scene,
+        positions: packedPositions(item.positions),
+        breaks: item.breaks,
+        widthPx: item.widthPx,
+        materials: { front: material, behind: depthMaterial },
+        horizon: OVERLAY_HORIZON,
+      });
+      if (own) {
+        own.show = item.show !== false;
+        return own;
+      }
+    }
     const points = linePositions({ ...item, mode: '3d' });
     if (points.length < 2) return null;
     const spans = pieceSpans(item, points.length, false);
@@ -3794,8 +3857,6 @@ export function createCesiumDraw({
       );
     }
     if (!instances.length) return null;
-    const material = lineMaterial(record, item.style);
-    const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
     const primitive = new UnpickablePrimitive({
       geometryInstances: instances,
       appearance: overlayLineAppearance(material),
@@ -4540,7 +4601,7 @@ export function createCesiumDraw({
   function overlayMoved(record, part, item) {
     // Written again in the array it kept: one moved every frame makes
     // nothing new.
-    part.overlayFrom = flatPositionsInto(part.overlayFrom, item.positions);
+    part.overlayFrom = overlayPositions(part.overlayFrom, item.positions);
     part.overlayShape = overlayShape(item);
     const lines = record.overlayLines;
     const at = lines.findIndex((line) => line.part === part);
@@ -4642,7 +4703,7 @@ export function createCesiumDraw({
           deep: primitive,
           overlaid: true,
           batchedRuns: true,
-          overlayFrom: flatPositions(item.positions),
+          overlayFrom: overlayPositions(null, item.positions),
           breaksFrom: item.breaks ? Array.from(item.breaks) : undefined,
           overlayShape: overlayShape(item),
         };
@@ -4722,7 +4783,7 @@ export function createCesiumDraw({
         const part = { look: lineLook(item), id, deep: primitive };
         if (item.overlaid) {
           part.overlaid = true;
-          part.overlayFrom = flatPositions(item.positions);
+          part.overlayFrom = overlayPositions(null, item.positions);
           part.overlayShape = overlayShape(item);
         }
         parts.set(item.id, part);
@@ -5041,6 +5102,7 @@ export function createCesiumDraw({
    * make nothing new.
    */
   function flatEquals(positions, flat) {
+    if (flat instanceof PositionsPrint) return flat.matches(positions);
     const same = (value, at) => at < flat.length && Object.is(value, flat[at]);
     if (positions instanceof Float64Array) {
       if (positions.length !== flat.length) return false;
@@ -5348,9 +5410,12 @@ export function createCesiumDraw({
         }
         if (old) deep.remove(old);
         if (batched) {
-          was.overlayFrom = flatPositionsInto(was.overlayFrom, item.positions);
-          was.overlayShape = overlayShape(item);
+          // Not among the lines culled at the horizon, as when first built;
+          // what tells whether it moved kept after (sent again, it is read).
+          const from = overlayPositions(was.overlayFrom, item.positions);
           overlayLeft(record, was);
+          was.overlayFrom = from;
+          was.overlayShape = overlayShape(item);
         } else if (item.overlaid) overlayMoved(record, was, item);
         else if (was.overlayFrom) overlayLeft(record, was);
         continue;

@@ -25,6 +25,15 @@ export const FAST_FETCH_ALTITUDE = 4500;
 
 export const FETCH_DEBOUNCE = 160;
 
+/**
+ * @const {number} Milliseconds — while the camera keeps moving over drawn
+ * roads, the least time between two loads. Each load replaces the one before
+ * it, so in a slow drag loads started any sooner are thrown away unfinished.
+ * A view that never rests (following an aircraft) still gets its roads.
+ */
+
+export const MOVING_LOAD_INTERVAL = 5000;
+
 /** @const {number} Meters — vertical offset to keep dots above clamped terrain surface */
 
 export const DOT_HEIGHT_OFFSET = 3.0;
@@ -469,7 +478,17 @@ export const STYLED_MIN_BASE_PX = 5;
 
 export const TILE_CACHE_MAX_ENTRIES = 64;
 
-/** Geometry identity excludes heights, flow and snapshot/collection ordering. */
-export function roadIdentity(road) {
-  return `${road.directFlow ? 'tomtom' : 'osm'}:${road.type}:${road.oneway}:${road.coords.map(([lon, lat]) => `${lon.toFixed(7)},${lat.toFixed(7)}`).join(';')}`;
+/** One line's coordinates as text: the part of a road's identity its direction does not change. */
+export function lineLabel(coords) {
+  return coords
+    .map(([lon, lat]) => `${lon.toFixed(7)},${lat.toFixed(7)}`)
+    .join(';');
+}
+
+/**
+ * Geometry identity excludes heights, flow and snapshot/collection ordering.
+ * `line` is the coordinates' `lineLabel`, for a caller that keeps it.
+ */
+export function roadIdentity(road, line = lineLabel(road.coords)) {
+  return `${road.directFlow ? 'tomtom' : 'osm'}:${road.type}:${road.oneway}:${line}`;
 }

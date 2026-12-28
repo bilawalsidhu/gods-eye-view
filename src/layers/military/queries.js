@@ -23,7 +23,11 @@ import {
   POLL_INTERVAL_MS,
   followsClock,
 } from './policy.js';
-import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
+import {
+  emergencyBroadcastPhrase,
+  mayCarryWarning,
+} from '../../data/aircraftEmergency.js';
+import { createLightPoints } from '../../data/lightPoints.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { FOOT_M } from '../../data/units.js';
@@ -295,6 +299,16 @@ export function createQueries({
       routeDestination: null,
     };
   }
+  /** What names each loaded aircraft; none while the layer draws nothing. */
+  const loadedIds = () =>
+    flightState._icons?.show ? flightState.records.data.keys() : [];
+
+  /** A loaded aircraft's record, as `getAnalystRecords` lists it. */
+  function loadedRecord(icao24) {
+    const info = flightState.records.data.get(icao24);
+    return mapAnalystRecord(icao24, info);
+  }
+
   const methods = {
     mapAnalystRecord,
 
@@ -826,6 +840,34 @@ export function createQueries({
       for (const [icao24, info] of flightState.records.data) {
         result.push(mapAnalystRecord(icao24, info));
         if (result.length >= limit) break;
+      }
+      return result;
+    },
+
+    /**
+     * Where each aircraft `getAnalystRecords` lists by default is, its record
+     * built only when asked for (src/data/lightPoints.js).
+     */
+    getNearbyRecords: createLightPoints({
+      ids: loadedIds,
+      place(icao24, point) {
+        const info = flightState.records.data.get(icao24);
+        if (!Number.isFinite(info?.rawLat) || !Number.isFinite(info.rawLon))
+          return false;
+        point.lat = info.rawLat;
+        point.lon = info.rawLon;
+        return true;
+      },
+      record: loadedRecord,
+    }),
+
+    /** The records `getAnalystRecords` lists by default that may carry a warning. */
+    getWarningRecords() {
+      const result = [];
+      for (const icao24 of loadedIds()) {
+        const info = flightState.records.data.get(icao24);
+        if (!mayCarryWarning(info)) continue;
+        result.push(loadedRecord(icao24));
       }
       return result;
     },

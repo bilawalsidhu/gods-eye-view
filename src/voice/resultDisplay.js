@@ -689,7 +689,9 @@ function areaCard(result, args = {}) {
   const km2 = Number(result.areaKm2);
   return {
     display: {
-      title: `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+      title:
+        display.title ||
+        `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
       lines: [
         Number.isFinite(km2) && km2 > 0 ? `${formatNumber(km2)} km²` : null,
         shownLine(display.basis),
@@ -727,15 +729,18 @@ function imageryCard(result) {
         result.area
           ? t('Over {area}', { area: spokenLabel(result.area, 48) })
           : null,
-        tn(
-          Number(result.total) || 0,
-          '{count} of {total} acquisitions match',
-          '{count} of {total} acquisitions match',
-          {
-            count: formatNumber(Number(result.count) || 0),
-            total: formatNumber(Number(result.total) || 0),
-          },
-        ),
+        // A switch of kind or preset searched nothing to count.
+        result.total === undefined
+          ? null
+          : tn(
+              Number(result.total) || 0,
+              '{count} of {total} acquisitions match',
+              '{count} of {total} acquisitions match',
+              {
+                count: formatNumber(Number(result.count) || 0),
+                total: formatNumber(Number(result.total) || 0),
+              },
+            ),
         capitalized(shownLine(display.window)),
       ]
     : [
@@ -768,7 +773,8 @@ function imageryCard(result) {
 function osmCard(result) {
   if (!result?.ok) return null;
   const display = result.display || {};
-  const count = Number(result.count);
+  // Null when the search was cut before it reached a place that counts.
+  const count = result.count === null ? NaN : Number(result.count);
   // The kind is the preset's English noun, the model's data; one place takes
   // its singular ("1 hospital").
   const kind = spokenLabel(
