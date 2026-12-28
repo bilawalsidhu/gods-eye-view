@@ -28,6 +28,21 @@ function siteKeys(record) {
   return keys;
 }
 
+/**
+ * The record of `matches` that is the selected site once the names pack has
+ * settled it: the one with its id, else the one named for its own element,
+ * else the only one there is. Null when several could be it.
+ */
+function settledRecord(kept, matches) {
+  const feature = /^ofm:installation:(.+)$/.exec(kept.id);
+  const own = feature ? militaryOsmKey(feature[1]) : rememberedKey(kept.id);
+  return (
+    matches.find((record) => record.id === kept.id) ??
+    matches.find((record) => rememberedKey(record.id) === own) ??
+    (matches.length === 1 ? matches[0] : null)
+  );
+}
+
 /** Whether a record's anchor or footprint is in a view box, across 180° too. */
 function inView(record, box) {
   if (box.east >= box.west) return installationWithinViewport(record, box);
@@ -78,6 +93,8 @@ export function createSelection({
    * geometry stands, unless the kept one came from the site's own read
    * (`siteFootprint`): a view's tiles hold only the part in view, and never
    * replace it.
+   * A site selected ahead of the names pack (`markerPending`) takes its name
+   * and point from the record the pack settled, on the kept geometry.
    * The list stands as it is once the site is out of `box`.
    * @param {Array<object>} records The refresh's records.
    * @param {object} [box] The view box the refresh covers; none checks no view.
@@ -85,7 +102,7 @@ export function createSelection({
    */
   function retainSelected(records, box = null) {
     layerState.retained = null;
-    const kept = layerState.selectedGeometry;
+    let kept = layerState.selectedGeometry;
     const selectedId = layerState.selectedId;
     // A read that failed, or lost a tile, is tried again with each refresh:
     // for a site still a bare point too, which has nothing kept.
@@ -111,6 +128,35 @@ export function createSelection({
       if (!kept.siteFootprint && installationHasGeometry(record))
         return records;
       replaced.add(record);
+    }
+    if (kept.markerPending) {
+      const settled = settledRecord(
+        kept,
+        [...replaced].filter((record) => !record.markerPending),
+      );
+      if (settled) {
+        // Members the name brought may lie outside what was read before.
+        const grown = [...siteKeys(settled)].some((key) => !keys.has(key));
+        kept = {
+          ...settled,
+          id: kept.id,
+          pointOnly: kept.pointOnly,
+          footprint: kept.footprint,
+          footprints: kept.footprints,
+          outlineLines: kept.outlineLines,
+          tileZoom: kept.tileZoom,
+          siteFootprint: kept.siteFootprint,
+          wholeFootprint: kept.wholeFootprint && !grown,
+        };
+        layerState.selectedGeometry = kept;
+        // Its extent is known only now: a footprint read before stopped at
+        // the view's part of it, or at the one element known then.
+        if (lacksFootprint(kept)) {
+          if (layerState.footprintLookup?.id === kept.id)
+            layerState.footprintLookup.state = 'failed';
+          resolveFootprint(kept.id, kept);
+        }
+      }
     }
     // What the kept record stands in for, put back when it is deselected
     // (rendering.js `releaseRetained`).

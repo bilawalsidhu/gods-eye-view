@@ -8,11 +8,16 @@ import {
 import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
+import { loadIllinoisSources } from './illinois.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadLuxembourgSources } from './luxembourg.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
+import { loadSingaporeSourcesFromOpenData } from './singapore.js';
+import { loadSpainSources } from './spain.js';
 import { loadTaiwanSources } from './taiwan.js';
 import { loadWorldCameraSources } from './worldCameras.js';
+import { loadUsgsHivisSources } from './usgsHivis.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -35,6 +40,7 @@ import {
   loadVegvesenSourcesFromOpenData,
   loadNycSourcesFromOpenData,
   loadTorontoSourcesFromOpenData,
+  loadAucklandSourcesFromOpenData,
   loadFloridaSourcesFromOpenData,
   loadHoustonSourcesFromOpenData,
   loadA22SourcesFromOpenDataHub,
@@ -119,6 +125,11 @@ const LIVE_PACKS = [
     load: loadCalgarySourcesFromOpenData,
   },
   {
+    name: 'singapore',
+    enabled: () => envEnabled('CCTV_SINGAPORE_ENABLED'),
+    load: loadSingaporeSourcesFromOpenData,
+  },
+  {
     name: 'catalonia',
     enabled: () => envEnabled('CCTV_CATALONIA_ENABLED'),
     load: loadCataloniaSourcesFromOpenData,
@@ -127,6 +138,11 @@ const LIVE_PACKS = [
     name: 'iceland',
     enabled: () => envEnabled('CCTV_ICELAND_ENABLED'),
     load: loadIcelandSourcesFromOpenData,
+  },
+  {
+    name: 'luxembourg',
+    enabled: () => envEnabled('CCTV_LUXEMBOURG_ENABLED'),
+    load: loadLuxembourgSources,
   },
   {
     name: 'hk',
@@ -149,9 +165,21 @@ const LIVE_PACKS = [
     load: loadWsdotSourcesFromOpenData,
   },
   {
+    name: 'illinois',
+    enabled: () => envEnabled('CCTV_ILLINOIS_ENABLED'),
+    load: loadIllinoisSources,
+  },
+  {
     name: 'vegvesen',
     enabled: () => envEnabled('CCTV_VEGVESEN_ENABLED'),
     load: loadVegvesenSourcesFromOpenData,
+  },
+  {
+    // NZTA API terms apply. Projection changes imagery presentation; operators
+    // need NZTA permission before enabling (see DATA_SOURCES.md).
+    name: 'auckland',
+    enabled: () => envOptIn('CCTV_AUCKLAND_ENABLED'),
+    load: loadAucklandSourcesFromOpenData,
   },
   {
     // NYC DOT requires a data-sharing agreement for this feed, so the pack is
@@ -186,6 +214,11 @@ const LIVE_PACKS = [
     load: loadTaiwanSources,
   },
   {
+    name: 'spain',
+    enabled: () => envEnabled('CCTV_SPAIN_ENABLED'),
+    load: loadSpainSources,
+  },
+  {
     name: 'houston',
     enabled: () => envOptIn('CCTV_HOUSTON_ENABLED'),
     load: loadHoustonSourcesFromOpenData,
@@ -206,6 +239,11 @@ const LIVE_PACKS = [
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
+  },
+  {
+    name: 'usgs-hivis',
+    enabled: () => envEnabled('CCTV_USGS_HIVIS_ENABLED'),
+    load: loadUsgsHivisSources,
   },
 ];
 /**

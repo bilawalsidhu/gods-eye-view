@@ -99,7 +99,7 @@ export function titleCase(name) {
 }
 
 /** A fire's size in the UI language: "512 ac". */
-function acresText(value) {
+export function acresText(value) {
   const acres = value < 1 ? Math.round(value * 100) / 100 : Math.round(value);
   return tn(acres, '{acres} ac', '{acres} ac', { acres: formatNumber(acres) });
 }

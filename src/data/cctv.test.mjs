@@ -96,6 +96,11 @@ import {
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { FAKE_EVENT_TYPES, fakeInput } from '../input/testDoubles.mjs';
 
+// A shown monitor plane asks for an animation frame to serve its still
+// (`serviceStillSoon` in cctv/projection.js); none is drawn here.
+globalThis.requestAnimationFrame ??= () => 1;
+globalThis.cancelAnimationFrame ??= () => {};
+
 const ASPECT = 16 / 9;
 const toRad = (deg) => (deg * Math.PI) / 180;
 const GESTURE_TYPES = FAKE_EVENT_TYPES;

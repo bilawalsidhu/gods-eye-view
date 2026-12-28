@@ -222,6 +222,11 @@ export function stripKeylessBasemapFromHash(hash) {
 }
 
 const TIER_DOTS = Object.freeze({ metered: '🔴', paid: '🔴', free: '🟡' });
+const TIER_TITLES = Object.freeze({
+  metered: msg('Metered — a billing-enabled account'),
+  paid: msg('Optional paid token — public access works without one'),
+  free: msg('Free key — register, paste, done'),
+});
 
 /** One key row as the view renders it, from the status payload's own text. */
 function presentRow(key) {
@@ -232,12 +237,9 @@ function presentRow(key) {
     managed: key.managed || null,
     external: key.managed === 'external',
     tierDot: TIER_DOTS[key.tier] || '',
-    tierTitle:
-      key.tier === 'metered'
-        ? t('Metered — a billing-enabled account')
-        : key.tier === 'paid'
-          ? t('Optional paid token — public access works without one')
-          : t('Free key — register, paste, done'),
+    tierTitle: Object.hasOwn(TIER_TITLES, key.tier)
+      ? t(TIER_TITLES[key.tier])
+      : '',
     clientExposed: Boolean(key.clientExposed),
     getUrl: key.getUrl,
     unlocks: t(key.unlocks),

@@ -119,7 +119,7 @@ export function viewportFromNominatim(hit) {
  * Convert one Nominatim hit into a geocoding result, or null.
  *
  * @param {object} hit
- * @returns {{geometry: object, formatted_address: string, types: string[], address_components: object[]}|null}
+ * @returns {{geometry: object, formatted_address: string, types: string[], address_components: object[], english_name?: string}|null}
  */
 export function nominatimToGeocodeResult(hit) {
   const lat = nominatimLatitude(hit?.lat);
@@ -130,15 +130,30 @@ export function nominatimToGeocodeResult(hit) {
   const types = typesFromNominatim(hit);
   const viewport = viewportFromNominatim(hit);
   const canonical = String(hit?.name || '').trim();
+  // A country's short name is its code, as Google gives it: the one part of
+  // the answer that does not change with the language it was asked in.
+  const code = types.includes('country')
+    ? String(hit?.address?.country_code || '').toUpperCase()
+    : '';
+  const english = String(hit?.namedetails?.['name:en'] || '').trim();
   return {
     geometry: {
       location: { lat, lng },
       ...(viewport ? { bounds: viewport, viewport } : {}),
     },
     formatted_address: label,
+    // Not part of Google's shape: the name in English of a place answered in
+    // another language, by which its bundled outline is found.
+    ...(english && english !== canonical ? { english_name: english } : {}),
     types,
     address_components: canonical
-      ? [{ long_name: canonical, short_name: canonical, types: [...types] }]
+      ? [
+          {
+            long_name: canonical,
+            short_name: code || canonical,
+            types: [...types],
+          },
+        ]
       : [],
   };
 }

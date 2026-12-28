@@ -1,5 +1,5 @@
 import { courseSlewCapDps } from '../../data/motionModel.js';
-import { createAircraftIcons } from '../../data/aircraftIconLayer.js';
+import { createAircraftIcons as ownCreateAircraftIcons } from '../../data/aircraftIconLayer.js';
 import { motionCourse } from '../../render/motion/iconMotion.js';
 import { distanceSquared, norm180 } from '../../geo/vector.js';
 import {
@@ -20,13 +20,26 @@ const PIN_TURN_DEG = 0.1;
  * The flights layer's contacts as one icon set (`createAircraftIcons`), plus
  * the grounded floor: a floor-pinned row holds a CPU position, so it is not
  * planned, and settling a grounded contact puts it straight onto the floor.
+ * @param {object} context The layer's parts context.
+ * @param {Function} [context.createAircraftIcons] Builds the layer's icon set
+ *   (data/aircraftIconLayer.js's, by default), for a caller that keeps its own.
+ * @param {object} [context.placed] Where the layer's aircraft are placed,
+ *   handed to the icon set (layers/flights/placed.js's, by default).
  */
-export function createIcons({ flightState, services, parts, resolveAsset }) {
+export function createIcons({
+  flightState,
+  services,
+  parts,
+  resolveAsset,
+  createAircraftIcons = ownCreateAircraftIcons,
+  placed,
+}) {
   const icons = createAircraftIcons({
     state: flightState,
     services,
     parts,
     resolveAsset,
+    placed,
     layerId: 'flights',
     displayDelay: flightState._displayDelay,
     followsClock: () => followsClock(flightState),

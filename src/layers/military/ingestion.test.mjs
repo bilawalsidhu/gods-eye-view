@@ -104,3 +104,40 @@ test("an older military poll's failure does not mark newer data as failed", asyn
   assert.equal(probe.feed._backoff, false);
   assert.equal(probe.feed._lastUpdate, 2000);
 });
+
+test('military takes the aircraft ingestion options: applyLive, countWorldwide and its own snapshotError', async () => {
+  const feed = createMilitaryFeed({
+    async getSnapshot() {
+      return {
+        records: [{ id: 'a' }],
+        source: 'Fixture',
+        observedAtMs: 1234,
+        loadedCountArea: null,
+        reason: 'Upstream refreshing',
+      };
+    },
+  });
+  const live = [];
+  const errorsAsked = [];
+  const { methods } = createIngestion({
+    feed,
+    applySnapshot: () => assert.fail('a live poll goes through applyLive'),
+    applyLive: async (snapshot, _viewer, wanted) => {
+      live.push([snapshot.source, wanted()]);
+      return { count: 1, ids: new Set(['a']) };
+    },
+    countWorldwide: () => 7,
+    snapshotError: (snapshot) => {
+      errorsAsked.push(snapshot.reason);
+      return null;
+    },
+    setSourceLabel: () => {},
+    applyPendingTrackingRestore: () => {},
+  });
+  await methods.update(null);
+  assert.deepEqual(live, [['Fixture', true]]);
+  assert.equal(feed._count, 1);
+  assert.equal(feed._worldwideCount, 7);
+  assert.deepEqual(errorsAsked, ['Upstream refreshing']);
+  assert.equal(feed._lastError, null);
+});

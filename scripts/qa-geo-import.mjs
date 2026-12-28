@@ -656,7 +656,9 @@ try {
   check(
     'a file that is not geodata is refused with a reason',
     refused.files.length === 5 &&
-      /notes\.txt: Only GeoJSON, KML, KMZ and GPX/.test(refused.hint),
+      /notes\.txt: Only GeoJSON, KML, KMZ, GPX and Shapefile/.test(
+        refused.hint,
+      ),
     refused.hint,
   );
 

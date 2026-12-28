@@ -71,13 +71,18 @@ export function horizonOccluder(camera) {
  * @returns {string}
  */
 export function cameraPoseSignature(camera) {
-  return poseSignature({
-    position: camera.positionWC,
-    heading: camera.heading,
-    pitch: camera.pitch,
-    roll: camera.roll,
-  });
+  const pose = _cameraPose;
+  pose.position = camera.positionWC;
+  pose.heading = camera.heading;
+  pose.pitch = camera.pitch;
+  pose.roll = camera.roll;
+  const key = poseSignature(pose);
+  pose.position = null;
+  return key;
 }
+
+/** The pose `cameraPoseSignature` reads a camera into. */
+const _cameraPose = { position: null, heading: 0, pitch: 0, roll: 0 };
 
 /**
  * Meters ahead used by the exact projection below. Short on purpose: the point

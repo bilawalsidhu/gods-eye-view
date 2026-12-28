@@ -344,9 +344,23 @@ test('the provider settings corner shows the picker only while the shell publish
   assert.equal(document.getElementById('locale-picker') === null, true);
   store.publishPicker({ current: 'de', onSelect() {} });
   await nextTick();
-  const code = document.querySelector('#corner-actions .locale-picker-code');
+  const corner = document.getElementById('corner-actions');
+  const button = corner.querySelector('.locale-picker-button');
+  const code = corner.querySelector('.locale-picker-code');
   assert.equal(code?.textContent, 'DE');
+  assert.equal(corner.hasAttribute('data-locale-picker-open'), false);
+
+  button.click();
+  await nextTick();
+  assert.equal(corner.hasAttribute('data-locale-picker-open'), true);
+  button.click();
+  await nextTick();
+  assert.equal(corner.hasAttribute('data-locale-picker-open'), false);
+
+  button.click();
+  await nextTick();
   store.publishPicker(null);
   await nextTick();
   assert.equal(document.getElementById('locale-picker') === null, true);
+  assert.equal(corner.hasAttribute('data-locale-picker-open'), false);
 });

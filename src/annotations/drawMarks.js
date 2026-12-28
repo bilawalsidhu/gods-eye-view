@@ -8,6 +8,8 @@ import { msg, t } from '../i18n/index.js';
 import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
+import { reachRadiusKm } from '../data/reachArea.js';
+import { reachView } from '../ui/reachText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import {
   ANNOTATION_COLORS,
@@ -258,7 +260,12 @@ export function drawMarkSummary(mark) {
       north = Math.max(north, lat);
     }
   }
-  const centre = { lat: (south + north) / 2, lon: (west + east) / 2 };
+  // A flight-time area over the date line or a pole is centred on its place,
+  // not on the middle of its box.
+  const centre = mark.reach
+    ? { lat: mark.reach.lat, lon: mark.reach.lon }
+    : { lat: (south + north) / 2, lon: (west + east) / 2 };
+  const across = mark.reach && reachRadiusKm(mark.reach) * 2000;
   const metres = (from, to) => greatCircleKm(from, to) * 1000;
   const size = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
   return {
@@ -266,14 +273,12 @@ export function drawMarkSummary(mark) {
     points,
     centre,
     extent: { west, south, east, north },
-    widthM: metres(
-      { lat: centre.lat, lon: west },
-      { lat: centre.lat, lon: east },
-    ),
-    heightM: metres(
-      { lat: south, lon: centre.lon },
-      { lat: north, lon: centre.lon },
-    ),
+    widthM:
+      across ||
+      metres({ lat: centre.lat, lon: west }, { lat: centre.lat, lon: east }),
+    heightM:
+      across ||
+      metres({ lat: south, lon: centre.lon }, { lat: north, lon: centre.lon }),
     areaM2: line ? null : size(mark.areaM2),
     perimeterM: line ? null : size(mark.perimeterM),
     lengthM: line ? size(mark.distanceM) : null,
@@ -451,6 +456,9 @@ function actionLabel(action, title) {
 /** A mark's type as a drawn shape's kind: `area`, `line` or `point`. */
 const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
 
+/** Whether the Areas list shows a mark: the person drew it. */
+export const isDrawnMark = (mark) => mark?.manual === true;
+
 /**
  * The rows for the hand-drawn marks on the board, in board order, each with
  * its kind (`area`, `line`, `point`). Text is worded here, in the current
@@ -460,46 +468,46 @@ const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
  * @param {Map<string, {busy: boolean, text: string}>} [notes] What an action said on a shape.
  */
 export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
-  return marks
-    .filter((mark) => mark?.manual === true)
-    .map((mark) => {
-      const fallback = drawMarkFallbackName(mark);
-      const title = mark.name || fallback;
-      const visible = !mark.hidden;
-      const offered = drawMarkActionsFor(mark, actions).actions;
-      const geometry = drawMarkGeoJson(mark);
-      return {
-        id: mark.id,
-        kind: DRAWN_KIND[mark.type] || 'point',
-        drawnAs: mark.drawnAs ?? null,
-        title,
-        name: mark.name || '',
-        placeholder: fallback,
-        color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
-        hidden: !visible,
-        measure: drawMarkMeasure(mark),
-        summary: drawMarkSummary(mark),
-        // The shape itself, for Copy; why it has none when it crosses ±180°.
-        geometry,
-        crossesDateLine: !geometry && crossesDateLine(mark),
-        busy: notes.get(mark.id)?.busy === true,
-        note: offered.length ? notes.get(mark.id)?.text || '' : '',
-        actions: offered.map((action) => ({
-          id: action.id,
-          icon: action.icon,
-          label: actionLabel(action, title),
-        })),
-        labels: {
-          name: t('Name of {name}', { name: title }),
-          swatch: t('Change the colour of {name}', { name: title }),
-          colors: t('Colour of {name}', { name: title }),
-          toggle: visible
-            ? t('Hide {name}', { name: title })
-            : t('Show {name}', { name: title }),
-          fly: t('Fly to {name}', { name: title }),
-          details: t('Details of {name}', { name: title }),
-          remove: t('Remove {name}', { name: title }),
-        },
-      };
-    });
+  return marks.filter(isDrawnMark).map((mark) => {
+    const fallback = drawMarkFallbackName(mark);
+    const title = mark.name || fallback;
+    const visible = !mark.hidden;
+    const offered = drawMarkActionsFor(mark, actions).actions;
+    const geometry = drawMarkGeoJson(mark);
+    return {
+      id: mark.id,
+      kind: DRAWN_KIND[mark.type] || 'point',
+      drawnAs: mark.drawnAs ?? null,
+      // A flight-time area's time, aircraft and radius, for its page.
+      reach: mark.reach ? reachView(mark.reach) : null,
+      title,
+      name: mark.name || '',
+      placeholder: fallback,
+      color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
+      hidden: !visible,
+      measure: drawMarkMeasure(mark),
+      summary: drawMarkSummary(mark),
+      // The shape itself, for Copy; why it has none when it crosses ±180°.
+      geometry,
+      crossesDateLine: !geometry && crossesDateLine(mark),
+      busy: notes.get(mark.id)?.busy === true,
+      note: offered.length ? notes.get(mark.id)?.text || '' : '',
+      actions: offered.map((action) => ({
+        id: action.id,
+        icon: action.icon,
+        label: actionLabel(action, title),
+      })),
+      labels: {
+        name: t('Name of {name}', { name: title }),
+        swatch: t('Change the colour of {name}', { name: title }),
+        colors: t('Colour of {name}', { name: title }),
+        toggle: visible
+          ? t('Hide {name}', { name: title })
+          : t('Show {name}', { name: title }),
+        fly: t('Fly to {name}', { name: title }),
+        details: t('Details of {name}', { name: title }),
+        remove: t('Remove {name}', { name: title }),
+      },
+    };
+  });
 }

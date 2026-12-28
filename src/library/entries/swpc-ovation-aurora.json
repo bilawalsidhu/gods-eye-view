@@ -1,0 +1,42 @@
+{
+  "id": "swpc-ovation-aurora",
+  "kind": "dataset",
+  "family": "weather",
+  "title": "Aurora forecast, next 30–90 minutes (NOAA SWPC OVATION)",
+  "provider": "NOAA SWPC",
+  "description": "The OVATION model's estimated chance of visible aurora overhead, in percent, on a 1° grid over both poles: a forecast 30 to 90 minutes ahead that SWPC renews about every five minutes, read here every ten. Chances under 5% stay clear.",
+  "icon": "✧",
+  "maintainer": "github:Kajjan7610",
+  "coverage": {
+    "global": true
+  },
+  "source": {
+    "format": "grid",
+    "url": "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json",
+    "fetch": "browser-direct",
+    "records": "coordinates",
+    "cellDegrees": 1,
+    "cacheSeconds": 600,
+    "maxBytes": 4194304,
+    "maxCells": 70000
+  },
+  "display": {
+    "threshold": 5,
+    "ramp": [
+      { "value": 5, "color": "#2bd94f", "opacity": 0.15, "label": "5%" },
+      { "value": 30, "color": "#9be84a", "opacity": 0.5 },
+      { "value": 60, "color": "#f2e94e", "opacity": 0.7 },
+      { "value": 90, "color": "#e8453c", "opacity": 0.8, "label": "90%+" }
+    ]
+  },
+  "licence": {
+    "name": "NOAA SWPC data: U.S. public domain",
+    "url": "https://www.weather.gov/disclaimer"
+  },
+  "attribution": {
+    "text": "NOAA Space Weather Prediction Center (SWPC)",
+    "url": "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast"
+  },
+  "status": "community",
+  "reviewed": "2026-12-15"
+}

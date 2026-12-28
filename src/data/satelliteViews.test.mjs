@@ -121,6 +121,10 @@ test('registerSatelliteViews registers once per draw port, only with viewSheets 
     calls[0][1].image,
     `/cdn/sprites/satellite-views.webp?v=${manifest.revision}`,
   );
+  assert.equal(
+    calls[0][1].halfImage,
+    `/cdn/sprites/satellite-views-half.webp?v=${manifest.revision}`,
+  );
 
   // Idempotent on the same draw port.
   assert.equal(registerSatelliteViews(drawPort, caps), true);

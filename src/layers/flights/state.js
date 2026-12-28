@@ -204,7 +204,7 @@ export function createFlightState({ source, services }) {
 
   flightState._trackedStaleCueText = undefined;
 
-  /** @type {{key: string, cue: {text: string, dimmed: boolean}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
+  /** @type {{key: string, cue: {text: string, dimmed: boolean, chip: string, detail: string}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
 
   flightState._trackedStaleCueCache = null;
 

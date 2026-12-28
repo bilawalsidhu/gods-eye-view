@@ -11,7 +11,7 @@ import {
   mergeCandidates,
   utcDay,
   validateBox,
-  viirsCandidates,
+  overviewCandidates,
 } from './model.js';
 
 const CMR_ENDPOINT = 'https://cmr.earthdata.nasa.gov/search';
@@ -193,11 +193,16 @@ export function searchHls(request = {}) {
   return searchCmr({ ...request, products: ['S30', 'L30'], overview: true });
 }
 
+/** The daily mosaics a search folds in: true is Core's VIIRS overview. */
+const overviewKeys = (overview) =>
+  overview === true ? ['VIIRS'] : Array.isArray(overview) ? overview : [];
+
 /**
- * Search the CMR collections of `products` concurrently; with `overview`,
- * fold in the VIIRS overview days. One product failing still yields the other's days plus
- * an `errors` entry; an invalid box or clock throws a TypeError.
- * @param {{ box: object, days?: number, now?: Date, fetchImpl?: typeof fetch, signal?: AbortSignal, maxRecords?: number }} request
+ * Search the CMR collections of `products` concurrently; fold in the days of
+ * the daily mosaics `overview` names (true: Core's VIIRS overview). One
+ * product failing still yields the other's days plus an `errors` entry; an
+ * invalid box or clock throws a TypeError.
+ * @param {{ products?: string[], overview?: boolean | string[], box: object, days?: number, now?: Date, fetchImpl?: typeof fetch, signal?: AbortSignal, maxRecords?: number }} request
  *   maxRecords: most records per collection; default 2,000.
  * @returns {Promise<{ candidates: Array<object>, truncated: boolean, truncatedProducts: string[], errors: Array<{ product: string, message: string }> }>}
  *   truncatedProducts names the collections whose read was capped.
@@ -250,9 +255,12 @@ export async function searchCmr({
     coverage: coverageFor(candidate, validated.box),
   }));
   return {
-    candidates: mergeCandidates(
-      overview ? [hls, viirsCandidates(endIso, days)] : [hls],
-    ),
+    candidates: mergeCandidates([
+      hls,
+      ...overviewKeys(overview).map((key) =>
+        overviewCandidates(key, endIso, days),
+      ),
+    ]),
     truncated: truncatedProducts.length > 0,
     truncatedProducts,
     errors,

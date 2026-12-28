@@ -1,10 +1,20 @@
-import { forgetPlacedAircraft } from './placed.js';
+import * as ownPlaced from './placed.js';
 
 /**
  * What the layer drops when the world clock moves it to another time (its
  * source declares a timeline; see src/time/snapshotTimeline.js).
+ * @param {object} context The layer's parts context.
+ * @param {object} [context.placed] Where the layer's aircraft are placed:
+ *   the module whose functions this part calls (./placed.js's, by default),
+ *   for a caller that keeps its own placement state.
  */
-export function createClockFollow({ flightState, services, parts }) {
+export function createClockFollow({
+  flightState,
+  services,
+  parts,
+  placed = ownPlaced,
+}) {
+  const { forgetPlacedAircraft } = placed;
   /**
    * Forget how every contact moved, before the snapshot at another time takes
    * the place of every contact: their fixes, courses, floors and the tracked

@@ -1,15 +1,103 @@
 import { AIS_FIRST_CONNECT_LABEL } from './recordPolicy.js';
+import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
-/** Longest a vessel request may take before it is given up. */
-const REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * Longest a vessel request may take before it is given up: time for a slow
+ * connection to download every vessel, and well inside the 60 s between polls.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 // A portable export (package.json): no i18n here. The text stays English data
 // and the layer panel shows it translated.
 const msg = (text) => text;
 
-/** Own source requests and classified feed state through explicit operations. */
+/** A snapshot's row limit cut (source contract `capped`, `totalCount`), or null. */
+function countCapOf(snapshot) {
+  if (snapshot.capped !== true) return null;
+  const { totalCount, totalCountAt, totalCountWorldwide } = snapshot;
+  return {
+    totalCount: Number.isFinite(totalCount) ? totalCount : null,
+    ...(Number.isFinite(totalCountAt) && { totalCountAt }),
+    ...(typeof totalCountWorldwide === 'boolean' && { totalCountWorldwide }),
+  };
+}
+
+// A failed refresh hides the cap even if the last records remain.
+const visibleCap = (feed) => (feed.error ? null : feed.countCap);
+
+/**
+ * `promise`, or a rejection with `signal`'s reason once it aborts first.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {AbortSignal|null|undefined} signal
+ * @returns {Promise<T>}
+ */
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** The layer's row for a source record: keyed by its id, MMSI shown when known. */
+function vesselDisplayRow(record) {
+  return {
+    id: record.id,
+    mmsi: String(record.mmsi ?? '').trim(),
+    imo: String(record.imo ?? '').trim(),
+    reference: record.reference,
+    lat: record.latitude,
+    lon: record.longitude,
+    fixes: record.fixes,
+    name: record.name,
+    type: record.type,
+    typeBroad: record.typeBroad ?? '',
+    destination: record.destination,
+    length: record.lengthM ?? null,
+    beam: record.beamM ?? null,
+    speed: record.speedMps == null ? null : record.speedMps / KNOT_MPS,
+    course: record.courseDeg,
+    heading: record.headingDeg,
+    virtual: record.virtual === true,
+    sarAircraft: record.sarAircraft === true,
+    altitudeM: record.altitudeM ?? null,
+    altitudeDatum: record.altitudeDatum ?? 'sea-surface',
+    last_position_epoch:
+      record.observedAtMs == null ? null : record.observedAtMs / 1000,
+  };
+}
+
+/** The layer's rows for a snapshot: one per source record. */
+function recordDisplayRows(snapshot) {
+  return snapshot.records.map(vesselDisplayRow);
+}
+
+/**
+ * Own source requests and classified feed state through explicit operations.
+ *
+ * `displayRows(snapshot)` turns a snapshot into the rows `classifySnapshot`
+ * takes; by default, one row per record (`vesselDisplayRow`).
+ * `prepareRows(rows, {complete, replace, handover}, {signal})`, when given,
+ * works out a snapshot's accepted rows before they are applied, and may take
+ * its time: what it resolves goes to `applyRows` as `prepared`. While it
+ * works the poll can be dropped (aborted, the layer turned off or on again,
+ * or the clock left the live edge), and a live poll the layer came back to
+ * live for meanwhile (`resumeLive`) takes over.
+ */
 export function createIngestion({
   feed,
   readSource,
@@ -25,9 +113,12 @@ export function createIngestion({
   settleFirstConnect,
   now,
   setSourceLabel,
+  invalidatePanel = () => {},
   followsClock = () => false,
   reloadAtClock = () => {},
   timedAnswer = () => true,
+  displayRows = recordDisplayRows,
+  prepareRows = null,
 }) {
   // The live load in flight: its result, and its request, whose `handover`
   // may still be set while it loads (see resumeLive).
@@ -106,21 +197,33 @@ export function createIngestion({
    * whether it was applied: `{ reachMs }`, the newest fix its records carry,
    * when they carry fixes; else true, or false when it was not.
    * @param {number} atMs
-   * @param {{signal?: AbortSignal|null, replace?: boolean,
+   * @param {{signal?: AbortSignal|null, replace?: boolean, quiet?: boolean,
    *   applying?: () => void}} [options] `applying` is called just before
    *   the snapshot's rows replace the drawn ones (snapshotTimeline).
+   *   Whether reads at the time failed is kept in the feed's `timedReads`
+   *   (timedReadFailures) for its stats.
    * @returns {Promise<boolean|{reachMs: number}>}
    */
   async function loadAt(
     atMs,
-    { signal = null, replace = false, applying = null } = {},
+    { signal = null, replace = false, quiet = false, applying = null } = {},
   ) {
     // Whatever polls or loads for another time no longer applies: the
     // timeline asks for one time at a time.
     pendingMoveRefresh = false;
     pendingMoveViewer = null;
     if (feed.loading) dropLoad();
-    return loadPositions(readViewer(), { atMs, replace, signal, applying });
+    const read = { signal, replace, quiet };
+    feed.timedReads ??= timedReadFailures();
+    feed.timedReads.starting(atMs, read);
+    const applied = await loadPositions(readViewer(), {
+      atMs,
+      replace,
+      signal,
+      applying,
+    });
+    feed.timedReads.settled(atMs, read, applied);
+    return applied;
   }
 
   async function loadPositions(
@@ -129,6 +232,9 @@ export function createIngestion({
   ) {
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
+    const previousCap = visibleCap(feed);
+    const wasReplay = Number.isFinite(feed.appliedAtMs);
+    const wasRegional = feed.loadedCountArea != null;
     feed.loading = true;
     feed.loadingAtTime = timed;
     feed.loadingLabel = feed.loaded ? 'refreshing...' : 'loading...';
@@ -179,12 +285,11 @@ export function createIngestion({
       if (signal?.aborted) return false;
       // The clock left the live edge while this poll was out.
       if (!timed && followsClock()) return false;
-      const takesOver = !timed && request?.handover === true;
+      let takesOver = !timed && request?.handover === true;
       setSourceLabel(snapshot.source);
-      if (timed) applying?.();
       // Map observations into the existing display store; source fields stop here.
-      const applied = applyAisFeedSnapshot(viewer, {
-        rows: snapshot.records.map(vesselDisplayRow),
+      const payload = {
+        rows: displayRows(snapshot),
         observedAtMs: snapshot.observedAtMs,
         freshness: snapshot.freshness,
         complete: snapshot.complete,
@@ -202,6 +307,41 @@ export function createIngestion({
         reconnectAttempt: snapshot.reconnectAttempt,
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
+      };
+      // Classified once, here: a snapshot that cannot be read or classified
+      // throws before `applying` tells the timeline it is applied.
+      const classified = classifySnapshot(payload);
+      let prepared = null;
+      if (prepareRows) {
+        if (classified.acceptedRowCount > 0) {
+          prepared = await untilAborted(
+            prepareRows(
+              classified.acceptedRows,
+              {
+                complete: payload.complete !== false,
+                replace,
+                handover: takesOver,
+              },
+              { signal: requestSignal },
+            ),
+            requestSignal,
+          );
+          // What it waited for is judged again.
+          if (!ownsAisRequest(requestController, requestSessionId))
+            return false;
+          if (signal?.aborted) return false;
+          if (!timed && followsClock()) return false;
+          // Back at live while it waited (resumeLive): this poll takes over.
+          if (!takesOver && !timed && request?.handover === true) {
+            takesOver = true;
+            payload.handover = true;
+          }
+        }
+      }
+      if (timed) applying?.();
+      const applied = applyAisFeedSnapshot(viewer, payload, {
+        classified,
+        prepared,
       });
       if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
         // Track the footprint and clock that actually landed in records, never
@@ -211,10 +351,14 @@ export function createIngestion({
         feed.appliedAtMs = timed ? atMs : null;
         feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
       }
-      if (applied.reconciled) feed.loadedCountArea = snapshot.loadedCountArea;
-      else if (replace && applied.acceptedRowCount === 0)
+      if (applied.reconciled) {
+        feed.loadedCountArea = snapshot.loadedCountArea;
+      } else if (replace && applied.acceptedRowCount === 0) {
         // An empty replay replacement cleared the previous snapshot's records.
         feed.loadedCountArea = undefined;
+      }
+      // Only a reconciled snapshot carries a current cap; any unapplied response clears it.
+      feed.countCap = applied.reconciled ? countCapOf(snapshot) : null;
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -230,6 +374,7 @@ export function createIngestion({
         // failure is an outage, not a key to add.
         feed.transportStatus =
           error?.code === 'key-required' ? 'missing-key' : null;
+        feed.countCap = null;
         markUnavailable(error?.message || msg('AIS live load failed'));
         console.warn('[Data:ais-live-vessels]', feed.error, error);
       }
@@ -246,6 +391,16 @@ export function createIngestion({
         feed.loadingLabel =
           feed.firstConnectPhase === 'loading' ? AIS_FIRST_CONNECT_LABEL : '';
         feed.abort = null;
+        const cap = visibleCap(feed);
+        if (
+          previousCap?.totalCount !== cap?.totalCount ||
+          previousCap?.totalCountAt !== cap?.totalCountAt ||
+          previousCap?.totalCountWorldwide !== cap?.totalCountWorldwide ||
+          (cap &&
+            (wasReplay !== Number.isFinite(feed.appliedAtMs) ||
+              wasRegional !== (feed.loadedCountArea != null)))
+        )
+          invalidatePanel();
         if (pendingMoveRefresh) {
           const matchesSession = pendingMoveSessionId === requestSessionId;
           pendingMoveRefresh = false;
@@ -283,10 +438,15 @@ export function createIngestion({
     );
   }
 
-  /** Apply a classified snapshot while preserving warm state on zero accepted rows. */
-
-  function applyAisFeedSnapshot(viewer, payload) {
-    const snapshot = classifySnapshot(payload);
+  /**
+   * Apply a classified snapshot while preserving warm state on zero accepted
+   * rows. `classified`: the payload already classified (`classifySnapshot`);
+   * `prepared`: its accepted rows worked out by `prepareRows`, passed on to
+   * `applyRows`.
+   */
+  function applyAisFeedSnapshot(viewer, payload, options) {
+    const snapshot = options?.classified ?? classifySnapshot(payload);
+    const prepared = options?.prepared ?? null;
     feed.loaded = true;
     feed.loadingLabel = '';
     feed.transportStatus = snapshot.transportStatus;
@@ -327,6 +487,7 @@ export function createIngestion({
       complete: payload?.complete !== false,
       ...(payload?.replace && { replace: true }),
       ...(payload?.handover && { handover: true }),
+      ...(prepared && { prepared }),
     });
     feed.count = readCount();
     feed.stale =
@@ -345,33 +506,6 @@ export function createIngestion({
     return { reconciled: true, ...snapshot };
   }
 
-  /** The layer's row for a source record: keyed by its id, MMSI shown when known. */
-  function vesselDisplayRow(record) {
-    return {
-      id: record.id,
-      mmsi: String(record.mmsi ?? '').trim(),
-      imo: String(record.imo ?? '').trim(),
-      reference: record.reference,
-      lat: record.latitude,
-      lon: record.longitude,
-      fixes: record.fixes,
-      name: record.name,
-      type: record.type,
-      typeBroad: record.typeBroad ?? '',
-      destination: record.destination,
-      length: record.lengthM ?? null,
-      beam: record.beamM ?? null,
-      speed: record.speedMps == null ? null : record.speedMps / KNOT_MPS,
-      course: record.courseDeg,
-      heading: record.headingDeg,
-      virtual: record.virtual === true,
-      sarAircraft: record.sarAircraft === true,
-      altitudeM: record.altitudeM ?? null,
-      altitudeDatum: record.altitudeDatum ?? 'sea-surface',
-      last_position_epoch:
-        record.observedAtMs == null ? null : record.observedAtMs / 1000,
-    };
-  }
   /** Ask again when the view moved away from the last area asked for. */
   function refreshIfMoved(viewer) {
     const following = followsClock();
@@ -439,6 +573,8 @@ export function createVesselFeed() {
     acceptedRowCount: 0,
     sessionId: 0,
     firstConnectPhase: 'idle',
+    /** Whether its reads at the world clock's time failed (timedReadFailures). */
+    timedReads: timedReadFailures(),
     firstConnectStartedAt: null,
     firstConnectDeadline: null,
     firstConnectTimer: null,
@@ -453,6 +589,8 @@ export function createVesselFeed() {
     appliedGeneration: 0,
     /** Count coverage of the applied snapshot: null for worldwide, undefined when unknown (Context counts then show Unavailable). */
     loadedCountArea: undefined,
+    /** The applied snapshot's row limit cut: `{totalCount}` (null when unknown), or null when nothing was cut. */
+    countCap: null,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };
