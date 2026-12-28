@@ -28,7 +28,8 @@ import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { drawnOption, namedAreaOption, placeScope, runnableScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { namedPlaceScope } from '../../../workflows/placeOutline.js';
+import { drawnOption, namedAreaOption, runnableScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -1103,7 +1104,13 @@ async function runWorkflowRow(item, signal, current) {
     }
     if (current !== generation || signal.aborted) return;
     if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
-    scope = placeScope({ ...place, name: place.name || item.place });
+    const findArea = async (ask) => {
+      let record = null;
+      await runner.value('resolve_area', { ...ask, draw: false }, { signal, onArea: (area) => (record = area) });
+      return record;
+    };
+    ({ scope } = await namedPlaceScope(def, { ...place, name: place.name || item.place }, runner.value && findArea));
+    if (current !== generation || signal.aborted) return;
   } else {
     const options = runsStore.scopes();
     const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => runnableScope(def, option.scope));
