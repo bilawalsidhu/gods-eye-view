@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <nav v-if="sections.length > 1" class="layer-section-index" :aria-label="t('Layer groups')">
+  <nav v-if="sections.length > 1" class="layer-section-index" :aria-label="t('Layer groups')" @scroll="hideTip">
     <UiButton
       v-for="section in sections"
       :key="section.i"

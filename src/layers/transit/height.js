@@ -16,10 +16,13 @@ import {
 import { heightsOf } from '../../queries/heights.js';
 import { readFix } from '../../data/contactPlayback.js';
 import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../../data/transitPolicy.js';
+import { realClock } from '../../data/layerClock.js';
 
 /** Surface preparation off the render path, shared by markers and history. */
 export function createHeight({ state, services, parts }) {
   const { governorRequestRender } = services.render;
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
   const {
     cachedGroundFloor,
     neighborFloorM,
@@ -94,10 +97,10 @@ export function createHeight({ state, services, parts }) {
     // Past the cycle's cap, a point left waiting outside a pass brings one more.
     if (
       !passing &&
-      !state._floorTimer &&
+      state._floorTimer == null &&
       state._floorAttempts <= FLOOR_REREAD_MAX_ATTEMPTS + 1
     )
-      state._floorTimer = setTimeout(rereadFloors, FLOOR_REREAD_MS);
+      state._floorTimer = clock().timeout(rereadFloors, FLOOR_REREAD_MS);
   }
 
   /**
@@ -399,17 +402,18 @@ export function createHeight({ state, services, parts }) {
       attempt < FLOOR_REREAD_ATTEMPTS ||
       (terrainWaiting > 0 && attempt < FLOOR_REREAD_MAX_ATTEMPTS)
     )
-      state._floorTimer = setTimeout(rereadFloors, FLOOR_REREAD_MS);
+      state._floorTimer = clock().timeout(rereadFloors, FLOOR_REREAD_MS);
   }
 
   /** Start a fresh re-read cycle. Called once per poll, never per frame. */
   function anchorFloors() {
-    if (state._floorTimer) {
-      clearTimeout(state._floorTimer);
+    if (state._floorTimer != null) {
+      clock().clear(state._floorTimer);
       state._floorTimer = null;
     }
     state._floorAttempts = 0;
-    const now = performance.now();
+    // The budget's poll interval on the layer's clock, as the polls ran.
+    const now = clock().mono();
     if (now - budgetAt >= TRANSIT_POLL_MS) {
       demUsed = new Set();
       meshUsed = 0;
@@ -423,8 +427,8 @@ export function createHeight({ state, services, parts }) {
     cellCursors = new WeakMap();
     demUsed.clear();
     meshUsed = 0;
-    if (state._floorTimer) {
-      clearTimeout(state._floorTimer);
+    if (state._floorTimer != null) {
+      clock().clear(state._floorTimer);
       state._floorTimer = null;
     }
     state._floorAttempts = 0;

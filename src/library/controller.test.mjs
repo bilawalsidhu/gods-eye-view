@@ -6,6 +6,7 @@ import { LIBRARY_ENTRIES, LIBRARY_LEDGER } from './catalog.js';
 import { validateLibraryCatalog } from './manifest.js';
 import { LIBRARY_STORAGE_KEY } from './selection.js';
 import { createLibrarySource } from './source.js';
+import { parseLibraryBody } from './formats.js';
 import { libraryLayerId } from '../data/libraryLayerIds.js';
 
 const base = {
@@ -671,6 +672,85 @@ test('the summary counts entries by kind, availability and what is added and on'
     features: 0,
     featureLayers: 0,
   });
+});
+
+test('a grid entry registers as a drape whose cells are not map features', async (t) => {
+  const manager = sealedManager(t);
+  let loads = 0;
+  const { entries: grids, errors } = validateLibraryCatalog([
+    {
+      ...base,
+      id: 'fixture-grid',
+      kind: 'dataset',
+      family: 'weather',
+      title: 'Grid',
+      source: {
+        format: 'grid',
+        url: 'https://data.example.org/grid.json',
+        fetch: 'browser-direct',
+        cellDegrees: 1,
+      },
+      display: {
+        threshold: 1,
+        ramp: [
+          { value: 1, color: '#2bd94f' },
+          { value: 9, color: '#e8453c' },
+        ],
+      },
+    },
+  ]);
+  assert.deepEqual(errors, []);
+  const library = createDataLibrary({
+    entries: grids,
+    ledger: [['fixture-grid', '00']],
+    dataManager: manager,
+    services: {},
+    storage: memoryStorage(),
+    initialHash: '',
+    source: {
+      async getAvailability() {
+        return {
+          server: true,
+          availability: new Map([
+            ['fixture-grid', { available: true, reason: null }],
+          ]),
+        };
+      },
+      async loadDataset(entry) {
+        loads += 1;
+        const records = [
+          [0, 0, 5],
+          [1, 1, 5],
+        ];
+        return parseLibraryBody(
+          'grid',
+          JSON.stringify(records),
+          entry.source,
+          entry.display,
+        );
+      },
+      tileTemplate: (entry) => entry.source.url,
+    },
+  });
+  await library.start();
+  assert.equal(await library.add('fixture-grid'), true);
+  const module = manager.layers.get('lib-fixture-grid').module;
+  // No renderer here: nowhere to drape, so nothing is downloaded or
+  // painted, and the row says why.
+  assert.equal(loads, 0);
+  assert.deepEqual(module.getDiagnostics(), {
+    draped: false,
+    cells: 0,
+    above: 0,
+  });
+  assert.equal(module.getStats().status, 'idle');
+  // Draped, its count is cells, which the stats strip never sums as features.
+  module.getStats = () => ({ count: 2, lastUpdate: 0 });
+  const summary = library.summary();
+  assert.deepEqual(summary.kinds, { dataset: 1, tiles: 0, pack: 0 });
+  assert.equal(summary.on, 1);
+  assert.equal(summary.features, 0);
+  assert.equal(summary.featureLayers, 0);
 });
 
 test('every shipped entry kind registers, view-bounded datasets included', async (t) => {

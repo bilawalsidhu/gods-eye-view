@@ -1,0 +1,59 @@
+{
+  "id": "usgs-lake-reservoir-levels",
+  "kind": "dataset",
+  "family": "environment",
+  "title": "Lake and reservoir levels (USGS)",
+  "provider": "USGS",
+  "description": "Newest readings at about 400 USGS lake and reservoir gauges: stage (00065, 00062) and elevation (62614 NGVD29, 62615 NAVD88). A gauge can show several points.",
+  "icon": "≈",
+  "maintainer": "github:Byrd-IT",
+  "coverage": {
+    "countries": [
+      "US"
+    ],
+    "bbox": [
+      -180,
+      13,
+      -64,
+      72
+    ]
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/latest-continuous/items",
+    "query": {
+      "f": "json",
+      "site_type_code": "LK",
+      "parameter_code": "00065,00062,62614,62615",
+      "limit": "2000"
+    },
+    "fetch": "browser-direct",
+    "cacheSeconds": 3600,
+    "maxBytes": 16777216,
+    "maxFeatures": 2000
+  },
+  "display": {
+    "color": "#4a6fe3",
+    "label": "monitoring_location_id",
+    "fields": [
+      "value",
+      "unit_of_measure",
+      "parameter_code",
+      "time"
+    ],
+    "rank": {
+      "field": "time",
+      "order": "desc"
+    }
+  },
+  "licence": {
+    "name": "USGS water data: U.S. public domain",
+    "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+  },
+  "attribution": {
+    "text": "U.S. Geological Survey — Water Data OGC API (latest continuous readings)",
+    "url": "https://api.waterdata.usgs.gov/"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

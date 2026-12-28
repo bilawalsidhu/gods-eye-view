@@ -64,8 +64,13 @@ export function fieldReading(
       failedTone: healthy ? 'unavailable' : layer.tone,
     };
   }
+  // An observed product, or a reading that stopped updating, says when it
+  // was last updated.
+  const stale = Boolean(
+    found?.value && found.stale && layer.tone === 'nominal',
+  );
   const age =
-    OBSERVED.has(layer.id) && Number.isFinite(found?.at)
+    (OBSERVED.has(layer.id) || stale) && Number.isFinite(found?.at)
       ? t('Updated {age}', { age: contextAgeText(Math.max(0, now - found.at)) })
       : '';
   const band =
@@ -87,10 +92,10 @@ export function fieldReading(
   return {
     value: found?.value || (found?.reason ? '—' : emptyValue),
     detail: found?.reason || found?.detail || (found?.value ? '' : emptyDetail),
-    age,
-    ...(found?.value && found.stale && layer.tone === 'nominal'
-      ? { tone: 'stale', toneText: inspectorFeedLabel('stale') }
-      : {}),
+    // A reading that stopped updating carries its age as its feed state,
+    // beside the state's dot, in the usual colour.
+    age: stale ? '' : age,
+    ...(stale ? { tone: 'stale', toneText: age || t('Cached') } : {}),
     ...words,
     ...(found?.value && found.offLegend === true && { offLegend: true }),
     ...(found?.value ? band : { empty: true }),
@@ -118,8 +123,13 @@ export function fieldReadingsAt(
       } catch {
         found = { readFailed: true };
       }
-      const { tone } = presentLayerRow(row);
-      const layer = { id: row.id, tone, toneText: inspectorFeedLabel(tone) };
+      const presented = presentLayerRow(row);
+      const { tone } = presented;
+      const layer = {
+        id: row.id,
+        tone,
+        toneText: inspectorFeedLabel(tone, presented),
+      };
       const reading = fieldReading(found, layer, {
         emptyValue: t('No reading here'),
         omitOutsideCoverage,

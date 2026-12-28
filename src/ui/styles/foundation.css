@@ -364,7 +364,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 /* The application's unified attribution line (src/ui/creditsView.js), shared
    by every renderer (Cesium and WorldFX). Quiet, predictable single-line width
    with unmodified provider marks, ellipsized supplier tail + hover popover,
-   and a bottom-left split "Map & Data Sources" drawer. */
+   and a bottom-left "Data attribution" modal dialog. */
 #gev-credits {
   position: fixed;
   bottom: 36px;
@@ -514,13 +514,18 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   line-height: 1.4;
   color: rgba(235, 238, 242, 0.88);
 }
-/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
-   so it never dims or blocks the globe, above every panel and player. */
+/* Keep the native modal above embedded players without dimming the globe. */
+.gev-credits-panel::backdrop {
+  background: transparent;
+}
 .gev-credits-panel {
   position: fixed;
+  /* For engines without showModal()'s top layer. */
+  z-index: 9000;
+  inset: auto;
   bottom: 44px;
   inset-inline-start: 1.5rem;
-  z-index: 9000;
+  height: auto;
   display: flex;
   flex-direction: column;
   width: 440px;

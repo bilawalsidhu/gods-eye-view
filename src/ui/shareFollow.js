@@ -147,6 +147,31 @@ function selectedVesselSubject(cameraPosition, vessel, nowMs) {
 }
 
 /**
+ * The camera's pose as the user holds it. While a phone's open sheet lifts a
+ * follow (`followLift`), the view on screen is turned down from the user's
+ * own, and looking steeply down the eye is moved too: a link, or a control
+ * that turns the camera about the target, starts from the user's own.
+ */
+export function ownCameraPose(camera) {
+  const pose = camera?.pose();
+  const offset = camera?.followLift > 0 ? camera.followOffset.get() : null;
+  const frame = offset && eyeFrame(camera);
+  if (!frame) return pose;
+  const eye = lookingAtOrigin(frame, offset);
+  const at = toLonLatH(eye.position);
+  if (!at) return pose;
+  return {
+    ...pose,
+    ...eye,
+    right: cross(eye.direction, eye.up),
+    lat: at.lat,
+    lon: at.lon,
+    height: at.height,
+    ...anglesAt(eye.position, eye.direction, eye.up),
+  };
+}
+
+/**
  * The entity a share link made now names, as
  * `{ kind, id, offset, lastKnown, followed? }` (`followed` for a vessel the
  * camera follows):
@@ -162,9 +187,10 @@ export function readShareFollowSubject({
   nowMs = Date.now(),
   readSelectedVessel = null,
 }) {
-  const cameraPosition = viewer ? findCamera(viewer)?.pose().position : null;
-  if (!cameraPosition) return null;
+  const camera = viewer ? findCamera(viewer) : null;
   const followed = followedOf(viewer);
+  const cameraPosition = ownCameraPose(camera)?.position;
+  if (!cameraPosition) return null;
   if (!followed) {
     const vessel = readSelectedVessel?.() ?? null;
     return vessel ? selectedVesselSubject(cameraPosition, vessel, nowMs) : null;

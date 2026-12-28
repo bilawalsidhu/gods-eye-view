@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../index.js';
+import { viewFromParams } from '../../view/index.js';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
 const imagery = (latest) => ({
@@ -180,4 +181,45 @@ test('the snapshot starts before the 10 m lookup settles', async () => {
   });
   const result = await catalog.call('get_recent_imagery', { area: austin });
   assert.equal(result.data.newest_10m.day, '2026-09-27');
+});
+
+test("the answer's view opens Recent Imagery on the same area and day", async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      app: { baseUrl: 'http://localhost:4173/' },
+      imagery: imagery({
+        candidate: { product: 'S30', day: '2026-09-28', cloud: null },
+        reason: 'clear',
+        errors: [],
+      }),
+    },
+  });
+  const { data } = await catalog.call('get_recent_imagery', { area: austin });
+  const shown = {
+    west: -97.9,
+    south: 30.1,
+    east: -97.5,
+    north: 30.5,
+    days: ['S30:2026-09-28'],
+  };
+  assert.deepEqual(data.view.recent_imagery, shown);
+  const linked = (url) =>
+    viewFromParams(new URLSearchParams(new URL(url).hash.slice(1)))
+      .recent_imagery;
+  assert.deepEqual(linked(data.view.url), shown);
+  const show = async (args) => {
+    const { data: answer } = await catalog.call('show_in_gods_eye_view', {
+      view: data.view,
+      ...args,
+    });
+    assert.deepEqual(linked(answer.url), answer.view.recent_imagery);
+    return answer.view.recent_imagery;
+  };
+  // Passed on, the view keeps them; another place or no layer leaves them.
+  assert.deepEqual(await show({ style: 'noir' }), shown);
+  assert.deepEqual(await show({ camera: { altitude_m: 90000 } }), shown);
+  assert.equal(await show({ area: { lat: 1, lon: 2, radius_km: 5 } }), null);
+  assert.equal(await show({ camera: { lat: 1, lon: 2 } }), null);
+  assert.equal(await show({ layers: ['flights'] }), null);
 });

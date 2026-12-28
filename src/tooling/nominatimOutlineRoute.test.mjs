@@ -1472,3 +1472,61 @@ test('a same-name outline answers the ask whose anchor it holds, cached or not',
   assert.equal(unanchored.outline.osm, 'relation/1', 'first without an anchor');
   assert.equal(calls.length, 1, 'one upstream request for every anchor');
 });
+
+test('a search asks Nominatim for the page language first, English otherwise', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () => json([]));
+  const gate = publicGate(t, { fetchImpl, ...time });
+  const search = createNominatimSearchProvider({ gate });
+  await search('Östersund', null, { language: 'sv' });
+  await search('Östersund', null);
+  await search('Östersund', null, { language: 'zh-Hant' });
+  await search('Östersund', null, { language: 'sv;q=1,xx' });
+  await search('Östersund', null, { language: 'zz' });
+  await search('Östersund', null, { language: 'zh-CN' });
+  const languages = calls.map((url) =>
+    new URL(url).searchParams.get('accept-language'),
+  );
+  // An unknown tag falls back to English; that answer is the cached one.
+  assert.deepEqual(languages, [
+    'sv,en',
+    'en',
+    'zh-Hant,en,zh',
+    'zh-Hans,zh-CN,en,zh',
+  ]);
+});
+
+test('a search in another language also answers with the English name', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () =>
+    json([
+      {
+        lat: '48.95',
+        lon: '11.4',
+        name: 'Bayern',
+        display_name: 'Bayern, Deutschland',
+        addresstype: 'state',
+        namedetails: { name: 'Bayern', 'name:en': 'Bavaria' },
+      },
+    ]),
+  );
+  const gate = publicGate(t, { fetchImpl, ...time });
+  const search = createNominatimSearchProvider({ gate });
+  const { results } = await search('Bayern', null, { language: 'de' });
+  assert.equal(results[0].english_name, 'Bavaria');
+  // In English the answer's own name is it.
+  await search('Bayern', null);
+  assert.deepEqual(
+    calls.map((url) => new URL(url).searchParams.get('namedetails')),
+    ['1', null],
+  );
+});
+
+test('the search route passes the page language to Nominatim', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () => json([]));
+  const request = mount({ gate: publicGate(t, { fetchImpl, ...time }) });
+  const answer = await request('/?q=%C3%96stersund&lang=sv');
+  assert.equal(answer.status, 200);
+  assert.equal(new URL(calls[0]).searchParams.get('accept-language'), 'sv,en');
+});

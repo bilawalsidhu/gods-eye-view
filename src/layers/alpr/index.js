@@ -838,6 +838,9 @@ export function createAlprCamerasLayer({
         noCoverage: Boolean(state.noCoverage),
         lastUpdate: state.lastUpdate,
         stale: state.stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(state.stale && { dataAt: null }),
         saturated: state.saturated || state.renderSaturated,
         partial: state.partial,
         renderRevision: state.renderRevision,

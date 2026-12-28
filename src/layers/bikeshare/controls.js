@@ -1,4 +1,4 @@
-import { msg, t } from '../../i18n/index.js';
+import { msg, t, tn } from '../../i18n/index.js';
 import { ACTIVATION_ENTER_ALTITUDE_M, STATUS_POLL_MS } from './policy.js';
 import { GBFS_CITY_REGISTRY } from './registry.js';
 
@@ -101,9 +101,11 @@ export function createControls({ state: layerState, parts }) {
       if (loading) {
         stats.loadingLabel =
           layerState._activeCityIds.size > 0
-            ? t('syncing {count} city feeds...', {
-                count: layerState._activeCityIds.size,
-              })
+            ? tn(
+                layerState._activeCityIds.size,
+                'syncing {count} city feed...',
+                'syncing {count} city feeds...',
+              )
             : t('scanning nearby systems...');
       }
       // A failed city is only the layer's failure when it left nothing on the

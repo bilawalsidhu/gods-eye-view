@@ -37,7 +37,6 @@ const PANEL_VIEWS = [
   'src/ui/views/panels/DisplayPanel.vue',
   'src/ui/views/panels/VisualPresets.vue',
   'src/ui/views/panels/DrawControls.vue',
-  'src/ui/views/panels/DirectionsControls.vue',
   'src/ui/views/panels/GeoImport.vue',
   'src/ui/views/panels/WorkflowsSection.vue',
   'src/ui/views/panels/LayerFinder.vue',

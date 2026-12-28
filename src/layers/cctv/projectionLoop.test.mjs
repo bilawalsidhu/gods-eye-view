@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import { createProjection } from './projection.js';
 import { createFrames } from './frames.js';
 
-/** Real projection loop and frames on a hand-cranked 60 Hz clock; records plane writes and render calls. */
-function harness(t, runtime) {
+/**
+ * Real projection loop and frames on a hand-cranked 60 Hz clock; records
+ * plane writes and render calls. With `loop: false` no focus fade runs the
+ * projection loop: the still is served by its own events and timer, on the
+ * same clock (`t.mock.timers`).
+ */
+function harness(t, runtime, { loop = true } = {}) {
   let clock = 1_000_000;
   const queue = [];
   const original = {
@@ -36,6 +41,9 @@ function harness(t, runtime) {
     hidden: false,
     createElement: () => ({ getContext: () => ctx }),
   };
+  // A frame request never answers: a refresh stays in flight.
+  t.mock.method(globalThis, 'fetch', () => new Promise(() => {}));
+  if (!loop) t.mock.timers.enable({ apis: ['setTimeout'] });
   t.after(() => {
     performance.now = original.now;
     Date.now = original.dateNow;
@@ -77,7 +85,8 @@ function harness(t, runtime) {
   const renders = [];
   const parts = {
     model: {
-      projectionLoopIsNeeded: () => true,
+      projectionLoopIsNeeded: () => loop,
+      projectionWorkIsNeeded: () => !loop,
       isVideoFeedCamera: () => false,
       safeNumber: (v, f) => (Number.isFinite(v) ? v : f),
     },
@@ -114,14 +123,20 @@ function harness(t, runtime) {
       record.projection.imageLoading = false;
       record.projection.imageReady = true;
       record.projection.imageStamp = Date.now();
+      parts.projection.stillSettled(record.projection);
     },
-    /** Run `seconds` of 60 Hz animation frames. */
+    /** Run `seconds` of 60 Hz animation frames (and timers due meanwhile). */
     run(seconds) {
       for (let i = 0; i < 60 * seconds; i++) {
         clock += 1000 / 60;
+        if (!loop) t.mock.timers.tick(1000 / 60);
         queue.shift()?.();
       }
     },
+    /** Frames asked of the animation loop and not yet run. */
+    pendingFrames: () => queue.length,
+    /** One animation frame, the clock where it is. */
+    frame: () => queue.shift()?.(),
   };
 }
 
@@ -184,4 +199,92 @@ test('a video feed is left to the renderer; failing over, the still reaches the 
   h.run(2);
   assert.deepEqual(h.written, [], 'and stays');
   assert.deepEqual(h.renders, []);
+});
+
+test('with no projection loop, stills reach the plane on their own timer as in the loop', (t) => {
+  const h = harness(t, {}, { loop: false });
+  h.projection.startProjectionLoop();
+  assert.equal(h.pendingFrames(), 1, 'its first service waits for a frame');
+  h.run(1 / 60);
+  assert.equal(h.pendingFrames(), 0, 'then no animation frame is asked for');
+  h.run(5);
+  assert.ok(h.written.length >= 3, 'the placeholder reaches the plane');
+  assert.ok(h.written.every((source) => source.canvas));
+  h.decode([10, 20, 30, 255]);
+  h.written.length = 0;
+  h.run(2);
+  assert.equal(h.written.length, 1, 'the decoded still replaces it once');
+  h.written.length = 0;
+  h.run(4);
+  assert.deepEqual(h.written, [], 'an unchanged still is not written again');
+  h.decode([10, 20, 30, 255]);
+  h.run(2);
+  assert.deepEqual(h.written, [], 'nor the same picture decoded anew');
+  h.decode([40, 50, 60, 255]);
+  h.run(2);
+  assert.equal(h.written.length, 1, 'a new picture is written once');
+  assert.ok(h.written[0].canvas);
+  assert.equal(h.pendingFrames(), 0);
+  assert.deepEqual(h.renders, []);
+  h.projection.stopProjectionLoop();
+});
+
+test('with no projection loop, the placeholder and swaps keep the loop timing', async (t) => {
+  // The loop repainted a pending camera's placeholder every 750 ms and
+  // swapped it on at most once a second: the timer asks for the frame its
+  // time falls in, and swaps on the very frames the loop did.
+  const writesAt = async (loop) => {
+    const h = harness(t, {}, { loop });
+    h.projection.startProjectionLoop();
+    await Promise.resolve();
+    const at = h.written.map(() => 0);
+    for (let i = 0; i < 60 * 6; i++) {
+      const before = h.written.length;
+      h.run(1 / 60);
+      if (h.written.length > before) at.push(i);
+    }
+    h.projection.stopProjectionLoop();
+    t.mock.timers.reset();
+    return at;
+  };
+  const byLoop = await writesAt(true);
+  const byTimer = await writesAt(false);
+  assert.ok(byLoop.length >= 6);
+  assert.deepEqual(byTimer, byLoop);
+});
+
+test('a swap that falls due while the service pass runs is timed, not dropped', async (t) => {
+  // The clock moves on 1 ms at every read, so each check in a pass would
+  // see a later time than the one before it. The drawn still's swap
+  // cooldown ends 2 ms after the pass starts: the pass declines it, and
+  // must time it, not wait for the next refresh 10 s on.
+  const T0 = 5_000_000;
+  const h = harness(
+    t,
+    {
+      image: {},
+      imageLoading: false,
+      imageReady: true,
+      imageStamp: 5,
+      drawnImageStamp: 5,
+      lastImageRefreshAt: T0,
+      canvasStamp: 2,
+      lastSwappedCanvasStamp: 1,
+      lastTextureSwapAt: T0 - 998,
+    },
+    { loop: false },
+  );
+  let clock = T0;
+  Date.now = () => clock++;
+  h.projection.serviceStill();
+  assert.deepEqual(h.written, [], 'the swap cooldown has not ended');
+  // Its timer asks for a frame, which swaps.
+  for (let ms = 0; ms < 10 && !h.written.length; ms++) {
+    t.mock.timers.tick(1);
+    h.frame();
+  }
+  assert.equal(h.written.length, 1, 'swapped once its cooldown ended');
+  assert.ok(h.written[0].canvas);
+  assert.ok(clock < T0 + 50, 'within milliseconds, not at the next refresh');
+  h.projection.stopProjectionLoop();
 });

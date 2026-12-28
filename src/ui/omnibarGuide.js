@@ -20,7 +20,7 @@ import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
 import {
   CAMERA_SETTINGS_EVENT,
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
 } from './contextEvents.js';
 import OmnibarGuide from './views/panels/OmnibarGuide.vue';
 
@@ -740,7 +740,7 @@ export function startGuide(steps, { title = '' } = {}) {
     if (event.key !== 'Escape' || event.isComposing) return;
     // A dialog that keeps its own Esc (a camera's enlarged view) takes it:
     // one Esc closes that, and the walk goes on.
-    if (doc.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();
     stop();

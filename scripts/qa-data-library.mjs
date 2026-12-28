@@ -7,12 +7,14 @@
  * Every upstream a library entry names is answered from fixtures in the
  * browser (EONET, the EIA ArcGIS pages, the GIBS tiles and the proxied
  * volcano route), so the gate is deterministic and offline apart from the
- * app itself. It drives the real panel and dialog: Browse opens a modal,
+ * app itself (the aurora grid is answered from the OVATION excerpt in
+ * src/data/fixtures). It drives the real panel and dialog: Browse opens a modal,
  * Add registers a layer under the Library heading and switches it on, the
  * share link carries `lib=`, a reload restores the selection, Escape and
  * clean view close the dialog, and Remove destroys the layer.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { default: puppeteer } = await import('puppeteer');
 const args = process.argv.slice(2);
@@ -32,8 +34,15 @@ const PNG = Buffer.from(
   'base64',
 );
 
+// A 420-row excerpt of a real OVATION file: both sides of 180°, 55–75° N.
+const OVATION = readFileSync(
+  new URL('../src/data/fixtures/swpc-ovation-excerpt.json', import.meta.url),
+  'utf8',
+);
+
 const seen = {
   eonet: 0,
+  ovation: 0,
   arcgisPages: [],
   tiles: 0,
   proxied: 0,
@@ -111,6 +120,15 @@ function fixtureFor(url) {
       body: collection(features, {
         properties: { exceededTransferLimit: offset === 0 },
       }),
+    };
+  }
+  if (url.hostname === 'services.swpc.noaa.gov') {
+    seen.ovation += 1;
+    return {
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: OVATION,
     };
   }
   if (url.hostname === 'gibs.earthdata.nasa.gov') {
@@ -612,6 +630,68 @@ try {
             .module.getDiagnostics().tooHigh,
         { timeout: 30_000, polling: 250 },
       );
+    },
+  );
+
+  await step(
+    'a grid drapes one image, counts its cells and stops loading when off',
+    async () => {
+      const id = 'lib-swpc-ovation-aurora';
+      const diagnostics = () =>
+        page.evaluate(
+          (layerId) =>
+            window.__godsEyeView.dataManager.layers
+              .get(layerId)
+              ?.module.getDiagnostics(),
+          id,
+        );
+      await page.evaluate(() =>
+        window.__gevDataLibrary.library.add('swpc-ovation-aurora'),
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            ?.module.getDiagnostics().draped,
+        { timeout: 60_000, polling: 250 },
+        id,
+      );
+      const loaded = await diagnostics();
+      assert.equal(loaded.cells, 420, 'every excerpt row is a cell');
+      assert.ok(loaded.above > 0 && loaded.above <= 420);
+      const row = (await libraryRows(page)).find(
+        (entry) => entry.id === 'swpc-ovation-aurora',
+      );
+      assert.equal(row.on, true);
+      assert.match(row.count, /\d+ cells?/);
+      assert.equal(seen.ovation, 1, 'one request per load');
+      await page.evaluate(
+        (layerId) =>
+          window.__godsEyeView.dataManager.setEnabled(layerId, false),
+        id,
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          !window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            .module.getDiagnostics().draped,
+        { timeout: 15_000, polling: 250 },
+        id,
+      );
+      // On again within cacheSeconds: drawn from the grid it has.
+      await page.evaluate(
+        (layerId) => window.__godsEyeView.dataManager.setEnabled(layerId, true),
+        id,
+      );
+      await page.waitForFunction(
+        (layerId) =>
+          window.__godsEyeView.dataManager.layers
+            .get(layerId)
+            .module.getDiagnostics().draped,
+        { timeout: 15_000, polling: 250 },
+        id,
+      );
+      assert.equal(seen.ovation, 1, 'no new request inside cacheSeconds');
     },
   );
 

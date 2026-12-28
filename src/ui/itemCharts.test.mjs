@@ -68,8 +68,8 @@ test('each language words the count with its own plural form', async (t) => {
     '2 спутниковых обнаружения пожаров в пределах 25 км за последние 24 часа',
   );
   setLocale('de');
-  assert.match(await chartLabel(t, 1), /^1 Satelliten-Feuermeldung im/);
-  assert.match(await chartLabel(t, 2), /^2 Satelliten-Feuermeldungen im/);
+  assert.match(await chartLabel(t, 1), /^1 Branderkennung per Satellit im/);
+  assert.match(await chartLabel(t, 2), /^2 Branderkennungen per Satellit im/);
 });
 
 test('historical fire hits are binned against the snapshot end', async (t) => {

@@ -1,0 +1,54 @@
+{
+  "id": "usgs-volcano-status",
+  "kind": "dataset",
+  "family": "events",
+  "title": "US volcano alert status (USGS)",
+  "provider": "USGS",
+  "description": "Current alert levels and aviation colour codes for monitored US volcanoes across Alaska, Hawaii, the Cascades, California and the Marianas from the USGS Volcano Hazards Program.",
+  "icon": "▲",
+  "maintainer": "github:GratefulDave",
+  "coverage": {
+    "countries": ["US"],
+    "bbox": [-180.0, 14.0, -104.0, 65.0]
+  },
+  "source": {
+    "format": "geojson",
+    "url": "https://volcanoes.usgs.gov/vsc/api/volcanoApi/geojson",
+    "fetch": "browser-direct",
+    "cacheSeconds": 900,
+    "maxBytes": 2097152,
+    "maxFeatures": 500
+  },
+  "display": {
+    "color": "#a0aec0",
+    "label": "volcanoName",
+    "fields": ["alertLevel", "region"],
+    "colorBy": {
+      "field": "alertLevel",
+      "colors": {
+        "WARNING": "#e53e3e",
+        "WATCH": "#ed8936",
+        "ADVISORY": "#ecc94b",
+        "NORMAL": "#38a169",
+        "UNASSIGNED": "#a0aec0"
+      },
+      "labels": {
+        "WARNING": "Warning",
+        "WATCH": "Watch",
+        "ADVISORY": "Advisory",
+        "NORMAL": "Normal",
+        "UNASSIGNED": "Unassigned"
+      }
+    }
+  },
+  "licence": {
+    "name": "USGS data: U.S. public domain",
+    "url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits"
+  },
+  "attribution": {
+    "text": "U.S. Geological Survey — Volcano Hazards Program (entry contributed by @GratefulDave)",
+    "url": "https://www.usgs.gov/programs/VHP"
+  },
+  "status": "community",
+  "reviewed": "2026-12-18"
+}

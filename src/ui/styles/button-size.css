@@ -15,7 +15,7 @@
 
    Corners: 6px for the two heights up to 24px, 8px for the two above. A
    button joined to others in one frame (a segment, a row of a card) has no
-   corners of its own; a chip is a pill (chip.css).
+   corners of its own; a chip has its own (chip.css).
 
    No other stylesheet gives a button in the four side panels a height, a
    corner or a font of its own (src/ui/kit/buttons.test.mjs). */

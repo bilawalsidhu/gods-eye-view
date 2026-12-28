@@ -4,6 +4,7 @@
  * see every tool, since a workflow may be built on one voice leaves out.
  */
 
+import { getLocale } from '../i18n/index.js';
 import { PHOTON_SETTING } from '../search/photonSetting.js';
 
 const fetchImpl = (...args) => globalThis.fetch(...args);
@@ -34,6 +35,7 @@ function loadComposed({ viewBounds } = {}) {
           fetchImpl,
           appUrl: new URL(globalThis.document.baseURI).origin,
           viewBounds,
+          language: getLocale,
           // The search box's own keyless lookup; null is the operator's
           // "no Photon".
           keylessGeocoder:

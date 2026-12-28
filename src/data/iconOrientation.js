@@ -102,7 +102,28 @@ export function skyBackdropFactor(
   position,
   featherRad = HORIZON_FEATHER_RAD,
 ) {
-  if (!cameraPosition || !position) return 0;
+  skyBackdropFactorInto(cameraPosition, position, _skyFactor, featherRad);
+  return _skyFactor[0];
+}
+
+/** `skyBackdropFactor`'s answer, for its own return. */
+const _skyFactor = new Float64Array(1);
+
+/**
+ * `skyBackdropFactorInto` written into `out[0]`: a per-contact caller reads
+ * it there, as a number returned is boxed.
+ * @param {Float64Array} out
+ */
+export function skyBackdropFactorInto(
+  cameraPosition,
+  position,
+  out,
+  featherRad = HORIZON_FEATHER_RAD,
+) {
+  if (!cameraPosition || !position) {
+    out[0] = 0;
+    return;
+  }
 
   const s = _wgs84OneOverRadii;
   const cx = cameraPosition.x * s.x;
@@ -115,7 +136,10 @@ export function skyBackdropFactor(
   // `> 0` already rejects NaN and negatives; the finite check also rejects an
   // infinite coordinate, which would otherwise normalize to NaN below and slip
   // a NaN plate alpha into the paint.
-  if (!(cameraMag > 0) || !Number.isFinite(cameraMag)) return 0;
+  if (!(cameraMag > 0) || !Number.isFinite(cameraMag)) {
+    out[0] = 0;
+    return;
+  }
 
   let dx = position.x * s.x - cx;
   let dy = position.y * s.y - cy;
@@ -123,7 +147,10 @@ export function skyBackdropFactor(
   const rayMag = Math.sqrt(dx * dx + dy * dy + dz * dz);
   // Same two rejections on the ray: a zero-length one has no direction, and an
   // infinite one normalizes to NaN.
-  if (!(rayMag > 0) || !Number.isFinite(rayMag)) return 0;
+  if (!(rayMag > 0) || !Number.isFinite(rayMag)) {
+    out[0] = 0;
+    return;
+  }
   dx /= rayMag;
   dy /= rayMag;
   dz /= rayMag;
@@ -139,9 +166,12 @@ export function skyBackdropFactor(
   const horizonHalfAngle = Math.asin(Math.min(1, 1 / cameraMag));
   const margin = rayAngle - horizonHalfAngle;
 
-  if (!(featherRad > 0)) return margin > 0 ? 1 : 0;
+  if (!(featherRad > 0)) {
+    out[0] = margin > 0 ? 1 : 0;
+    return;
+  }
   const t = Math.min(1, Math.max(0, margin / (2 * featherRad) + 0.5));
   // Smoothstep: C1-continuous, so a contact crossing the horizon fades rather
   // than steps, and the fade has no visible corner at either edge of the band.
-  return t * t * (3 - 2 * t);
+  out[0] = t * t * (3 - 2 * t);
 }
