@@ -216,8 +216,8 @@
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail::before {
-  background: rgba(0, 212, 255, 0.15);
-  border-color: rgba(0, 212, 255, 0.28);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* ── The open icon is its own island ──

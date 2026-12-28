@@ -842,7 +842,21 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   width: 6px;
   height: 6px;
   margin-inline-start: auto;
-  color: inherit;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  content: '';
+}
+
+.entity-card__more[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+/* In view, richer: region, the view's figures as tiles, places in view and
+   layer switches as chips. */
+.view-context__region {
+  margin: 0 0 0.15rem;
+  color: rgba(225, 236, 242, 0.7);
   font-size: 0.7rem;
 }
 
@@ -2427,8 +2441,8 @@ body.mobile-shell .areas-tick {
   background: rgba(255, 255, 255, 0.04);
 }
 .area-inside__bucket.is-picked {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 .area-inside__list-top {
   display: flex;
@@ -2606,19 +2620,25 @@ body.mobile-shell .areas-tick {
 
 /* Clear all, Setup's and Areas' buttons as a
    Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
-   row's own Fly to, Path, Image and Open keep the kit's compact size. */
+   row's own Fly to, Path, Image and Open keep the kit's compact size. The
+   main action (Run) has the same shape under the kit's fill. */
 :is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
-  .ui-button--action:not(.ui-button--compact) {
+  :is(.ui-button--action, .ui-button--primary):not(.ui-button--compact) {
   min-height: 1.9rem;
   padding: 0 0.6rem;
-  color: var(--gev-tool-text);
   font-family: var(--font-mono);
   font-size: var(--gev-tool-font-size);
   letter-spacing: var(--gev-tool-tracking);
   text-transform: uppercase;
+  border-radius: var(--gev-tool-radius);
+}
+/* At rest only: the kit's hover and its selected look (a pressed shape) are
+   the stronger rules. */
+:where(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
+  .ui-button--action:where(:not(.ui-button--compact)) {
+  color: var(--gev-tool-text);
   background: var(--gev-tool-fill);
   border-color: var(--gev-tool-border);
-  border-radius: var(--gev-tool-radius);
 }
 .run-detail .run-detail__rename-button {
   display: grid;
@@ -6387,8 +6407,8 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .radio-stations button[data-list-key]:has([aria-current='true']) {
-  background: rgba(54, 220, 255, 0.07);
-  border-inline-start-color: #36dcff;
+  background: var(--selected-fill);
+  border-inline-start-color: var(--selected-border);
 }
 
 .radio-stations__playing {

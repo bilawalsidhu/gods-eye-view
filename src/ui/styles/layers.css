@@ -388,9 +388,9 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel
   .mission-replay-transport.is-paused
   [data-mission-replay-toggle] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #space-mission-panel .entity-card__actions {
   margin: 0.6rem 0;
@@ -897,7 +897,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__new-area-shapes .material-symbols-outlined {
   font-size: 1.05rem;
 }
-/* The shape being drawn, pressed in the accent as Detail's pick is. */
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
 .run-setup .run-setup__color {
@@ -998,8 +997,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 4px;
   cursor: pointer;
 }
-.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
+.run-setup__place-list > li:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.run-setup__place-list > li[aria-selected='true'] {
   background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .run-setup__place-name {
   color: var(--text-primary);

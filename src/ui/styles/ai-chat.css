@@ -269,7 +269,7 @@
   cursor: pointer;
 }
 #gev-chat-send:disabled {
-  opacity: 0.3;
+  opacity: 0.45;
   cursor: default;
 }
 #gev-voice-settings-panel .gev-voice-provider-field {

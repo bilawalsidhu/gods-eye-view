@@ -174,7 +174,7 @@ const orange = (value) => colours(value).some(isOrange);
 // What says "this one" on the control a rule styles: ARIA's states, and the
 // state classes the views toggle.
 const STATE =
-  /\[aria-(?:pressed|selected|checked)=["']?true|\[aria-current(?!=["']?false)|\.(?:active|is-active|is-on|is-live|is-selected|selected|on|current)(?![\w-])|--(?:on|selected|active|current|pressed)(?![\w-])/;
+  /\[aria-(?:pressed|selected|checked)=["']?true|\[aria-current(?!=["']?false)|\.(?:active|is-active|is-on|is-live|is-selected|is-picked|selected|on|current)(?![\w-])|--(?:on|selected|active|current|pressed)(?![\w-])/;
 /** The state a selector's subject is in, if it is one a control shows. */
 function selectedState(selector) {
   const compound = subject(selector);
@@ -387,7 +387,6 @@ test('a view has one main action', () => {
   for (const file of [
     'src/ui/views/LayerPanelsView.vue',
     'src/ui/views/panels/ChatPanel.vue',
-    'src/ui/views/stories/StoriesHeader.vue',
   ])
     assert.equal(primaries(read(file)), 1, file);
 });
@@ -426,7 +425,7 @@ test('selected has one look: the kit’s tokens, never a fill or an orange', () 
   assert.deepEqual(tokens, {
     '--selected-text': 'var(--accent)',
     '--selected-border': 'var(--accent)',
-    '--selected-fill': 'rgba(0, 212, 255, 0.12)',
+    '--selected-fill': 'color-mix(in srgb, var(--accent) 12%, transparent)',
   });
   // Only the kit defines them; no other sheet points them elsewhere.
   for (const [file, css] of stylesheets())

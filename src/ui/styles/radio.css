@@ -718,8 +718,8 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
 /* The step the camera is on during FLY: the same accent, plus a rail on the
    leading edge so it reads as "here", not "chosen". */
 .data-row-list-item.current {
-  border-left-color: var(--selected-border);
-  border-left-width: 2px;
+  border-inline-start-color: var(--selected-border);
+  border-inline-start-width: 2px;
 }
 
 .data-row-list-lead {

@@ -53,7 +53,7 @@
   font-size: 18px;
 }
 
-#tilt-map-view[aria-pressed='true'] {
+#top-center-actions #tilt-map-view[aria-pressed='true'] {
   border-color: var(--selected-border);
   color: var(--selected-text);
   background: var(--selected-fill);
@@ -64,7 +64,7 @@
   position: relative;
 }
 
-#north-up-view[aria-pressed='true'] {
+#top-center-actions #north-up-view[aria-pressed='true'] {
   border-color: var(--selected-border);
   color: var(--selected-text);
   background: var(--selected-fill);

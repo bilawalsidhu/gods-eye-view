@@ -2677,7 +2677,8 @@
   scrollbar-width: none;
   -webkit-mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
   mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
-  padding-right: 14px;
+  /* As wide as the fade, so the last topic scrolls clear of it. */
+  padding-right: 48px;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
@@ -3217,7 +3218,7 @@
     align-items: center !important;
   }
 }
-#gev-stories #scrStory .s-head .h-right .tbtn[aria-label='Share'] {
+#gev-stories #scrStory .s-head .h-right .tbtn.gs-share {
   display: none !important;
 }
 /* GEV: the story's way back to Explore keeps its label at every width. */

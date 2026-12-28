@@ -77,8 +77,7 @@ Three meanings have three looks, each defined once in the kit
 - **The main action** of a view is filled with the accent: `UiButton`
   `variant="primary"`, at most one in a view (Capture shot in Authoring; the
   card's Cockpit, Bridge view or Orbital view, else Follow or Fly to; Stories
-  on the map's top bar and Browse stories in its first-visit popup; Share on
-  the Stories page and Play story on the picked story; Send in chat). Every
+  on the map's top bar and Browse stories in its first-visit popup; Play story on the picked story; Send in chat). Every
   other action is an ordinary one, and no feature class fills a control with
   the accent on its own.
 - **Selected**, the option chosen among several and a state a button holds,

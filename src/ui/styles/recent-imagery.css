@@ -410,7 +410,9 @@ html:not([lang='en'])
   letter-spacing: 0.04em;
   text-transform: none;
 }
-.recent-imagery-readout .ri-mode .ri-mode-btn:hover:not(:disabled) {
+.recent-imagery-readout
+  .ri-mode
+  .ri-mode-btn:hover:not(:disabled, [aria-checked='true']) {
   background: transparent;
   color: var(--text-primary);
 }

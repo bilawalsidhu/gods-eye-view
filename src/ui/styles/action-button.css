@@ -67,7 +67,7 @@
    are scoped by its id, are outweighed by name. */
 :root {
   --primary-fill: var(--accent);
-  --primary-fill-hover: #5ce4ff;
+  --primary-fill-hover: color-mix(in srgb, var(--accent) 64%, white);
   --primary-text: #001820;
 }
 

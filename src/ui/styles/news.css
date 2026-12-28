@@ -57,7 +57,8 @@
   letter-spacing: 0.04em;
   text-transform: none;
 }
-.news-readout .news-readout__section:hover:not(:disabled) {
+.news-readout
+  .news-readout__section:hover:not(:disabled, [aria-checked='true']) {
   background: transparent;
   color: var(--text-primary);
 }
