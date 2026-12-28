@@ -20,7 +20,7 @@
 #gev-stories {
   height: 100%;
 }
-#gev-stories button:where(:not(.ui-button--chip)) {
+#gev-stories button:where(:not(.ui-button--chip, .ui-search-field__clear)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -2762,12 +2762,18 @@
 /* A filter option: the kit checkbox (checkbox.css) and its words. */
 #gev-stories .fopt {
   gap: 6px;
+  min-height: 28px;
   font-size: 12px;
   color: var(--text-secondary);
   cursor: pointer;
 }
 #gev-stories .fopt:has(input:checked) {
   color: var(--accent);
+}
+@media (pointer: coarse) {
+  #gev-stories .fopt {
+    min-height: 44px;
+  }
 }
 #gev-stories .ex-filter .fact {
   display: flex;

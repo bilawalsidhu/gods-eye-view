@@ -85,7 +85,7 @@ test('every compact desktop control answers a 24px press on a touch screen', () 
   assert.deepEqual(short, []);
 });
 
-test('touch text fields use at least 16px and compact fields can grow', () => {
+test('touch text fields use at least 16px and small dropdowns can grow', () => {
   const fieldRule = rules.find(({ declarations }) =>
     /font-size:\s*max\(16px,\s*1em\)\s*!important;/.test(declarations),
   );
@@ -97,7 +97,7 @@ test('touch text fields use at least 16px and compact fields can grow', () => {
     'text inputs are covered',
   );
   const compact = rules.find(({ selectors }) =>
-    selectors.includes('.gev-field--compact'),
+    selectors.includes('body:not(.mobile-shell) .ui-select--small'),
   )?.declarations;
   assert.match(compact, /height:\s*auto;/);
   assert.match(compact, /min-height:\s*24px;/);

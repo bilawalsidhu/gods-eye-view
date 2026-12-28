@@ -267,6 +267,7 @@ defineExpose({ dragging });
         spellcheck="false"
         :label="t('Search this story')"
         :placeholder="t('Search this story')"
+        :clear-label="t('Clear search')"
         :input-attrs="searchAttrs"
       >
         <UiButton
@@ -339,8 +340,9 @@ defineExpose({ dragging });
           >
         </div>
         <p class="cx-p">
-          <b>{{ titleOf(story) }}</b
-          ><br />{{ t('by {creator}', { creator: story.creator }) }}
+          <b>{{ titleOf(story) }}</b><br />{{
+            t('by {creator}', { creator: story.creator })
+          }}
           ·
           {{ windowText(story) }}
         </p>

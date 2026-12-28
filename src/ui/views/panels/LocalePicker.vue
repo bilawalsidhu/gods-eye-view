@@ -137,6 +137,14 @@ function onWindowKeyDown(event) {
   if (!model.open || event.isComposing) return;
   const inside = root.value?.contains(event.target);
   if (!inside && event.key !== 'Escape') return;
+  // The search's clear button takes its own press; it chooses no language.
+  if (
+    (event.key === 'Enter' || event.key === ' ') &&
+    event.target.closest?.('.ui-search-field__clear')
+  ) {
+    event.stopImmediatePropagation();
+    return;
+  }
   const result = model.keydown(event);
   if (!result.handled) return;
   event.preventDefault();
@@ -214,7 +222,7 @@ defineExpose({ open, close, isOpen: () => model.open });
     </UiButton>
     <div :id="ids.popup" class="locale-picker-popup" :hidden="!view.open">
       <div :id="ids.heading" class="locale-picker-heading">{{ t('Interface language') }}</div>
-      <UiSearchField v-if="model.searchable" ref="search" class="locale-picker-search-field" input-class="locale-picker-search" autocomplete="off" spellcheck="false" :label="t('Search languages')" :placeholder="t('Search languages')" :model-value="query" :input-attrs="searchAttrs" @update:model-value="onSearchInput" />
+      <UiSearchField v-if="model.searchable" ref="search" class="locale-picker-search-field" input-class="locale-picker-search" autocomplete="off" spellcheck="false" :label="t('Search languages')" :placeholder="t('Search languages')" :clear-label="t('Clear search')" :model-value="query" :input-attrs="searchAttrs" @update:model-value="onSearchInput" />
       <ul ref="listbox" :id="ids.listbox" class="locale-picker-list ui-scroll" role="listbox" :aria-labelledby="ids.heading" tabindex="-1" :aria-activedescendant="model.searchable ? undefined : activeDescendant" @click="onListClick" @pointermove="onListPointerMove">
         <li v-for="option in view.visible" :key="option.code" :id="ids.option(option.code)" class="locale-picker-option" v-class-toggle="{ 'is-active': view.active === option.code }" role="option" :aria-selected="String(option.selected)" :lang="option.code" :data-locale="option.code">
           <span class="locale-picker-text"><span class="locale-picker-native">{{ option.nativeName }}</span><span class="locale-picker-meta"><span class="locale-picker-option-code" translate="no" :lang="localeOptionCode(option.code).lang">{{ localeOptionCode(option.code).text }}</span></span></span>

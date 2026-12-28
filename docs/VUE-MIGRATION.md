@@ -429,9 +429,9 @@ Controls share one skin, so every panel reads the same. Every scrolling
 surface carries the kit's `.ui-scroll`, which draws the thin
 themed scrollbar from `--scroll-thumb` and `--scroll-track`, and Cockpit's HUD windows keep their accent tint. A
 surface without it would draw the platform's light scrollbar, because the
-page declares no dark `color-scheme`. Selects and number fields are
-`.gev-field`, which draws its own chevron in place of the platform's arrow
-and keeps native spinners dark; ranges are `.gev-quantitative-slider`, with
+page declares no dark `color-scheme`. Dropdowns are the kit's `UiSelect`
+(`.ui-select`), which draws its own chevron in place of the platform's arrow;
+number fields are `.gev-field`, which keeps native spinners dark; ranges are `.gev-quantitative-slider`, with
 a feature supplying only its accent.
 
 `t()` is reactive only while the locale is bound to a ref (the app binds
