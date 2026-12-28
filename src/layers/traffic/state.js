@@ -143,9 +143,9 @@ export function createState({ source }) {
 
   layerState._movingLoadTimer = null;
 
-  /** @type {boolean} Whether a view asked to load while that timer ran */
+  /** @type {boolean} Whether a moving view changed since its last load */
 
-  layerState._movingLoadWaiting = false;
+  layerState._movingLoadWanted = false;
 
   /** @type {{south:number,west:number,north:number,east:number}|null} Last fetched clamped bounds */
 

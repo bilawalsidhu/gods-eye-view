@@ -21,6 +21,13 @@ export function createLifecycle({
 }) {
   const { resetFlowTileCache } = source;
 
+  function endCameraMove() {
+    layerState._cameraMoving = false;
+    clearTimeout(layerState._movingLoadTimer);
+    layerState._movingLoadTimer = null;
+    layerState._movingLoadWanted = false;
+  }
+
   const methods = {
     /**
      * One-time initialisation. Makes the dots' draw set (hidden; it is
@@ -171,7 +178,7 @@ export function createLifecycle({
       // Always inspect the final view, even when the last flight step is below
       // the changed threshold.
       layerState._arrivalRemover = camera.on('moveEnd', () => {
-        layerState._cameraMoving = false;
+        endCameraMove();
         parts.viewport.onCameraChanged({ immediate: true });
       });
 
@@ -211,10 +218,7 @@ export function createLifecycle({
       layerState._enabled = false;
       parts.animation.syncRenderDemand();
       clearTimeout(layerState._fetchTimeout);
-      layerState._cameraMoving = false;
-      clearTimeout(layerState._movingLoadTimer);
-      layerState._movingLoadTimer = null;
-      layerState._movingLoadWaiting = false;
+      endCameraMove();
       clearInterval(layerState._enableKickTimer);
       layerState._enableKickTimer = null;
       clearTimeout(layerState._retryTimer);

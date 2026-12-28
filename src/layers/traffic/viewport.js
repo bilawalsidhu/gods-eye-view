@@ -155,21 +155,29 @@ export function createViewport({ state: layerState, parts }) {
     return Number.isFinite(custom) && custom > 0 ? custom : ACTIVATION_ALTITUDE;
   }
 
-  /** From here a moving view waits this long before it may load. */
+  /** From here a view that keeps moving waits this long before it may load. */
   function holdMovingLoads() {
     clearTimeout(layerState._movingLoadTimer);
-    layerState._movingLoadWaiting = false;
+    layerState._movingLoadWanted = false;
     layerState._movingLoadTimer = setTimeout(() => {
       layerState._movingLoadTimer = null;
-      if (layerState._movingLoadWaiting) onCameraChanged({ immediate: true });
+      // A view that has not changed since its load has nothing to load.
+      if (layerState._movingLoadWanted) onCameraChanged();
     }, MOVING_LOAD_INTERVAL);
   }
+
+  /** Whether a view that is still moving over drawn roads must wait. */
+  const movingLoadHeld = () =>
+    layerState._movingLoadTimer !== null && layerState._roads.length > 0;
 
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
     clearTimeout(layerState._fetchTimeout);
-    layerState._movingLoadWaiting = false;
+    const immediate = options?.immediate === true;
+    // Kept until a load starts: the view may change again before it can.
+    if (layerState._cameraMoving && !immediate)
+      layerState._movingLoadWanted = true;
     const altNow = getCameraAltitude();
     const ceiling = detailCeiling();
     if (altNow > ceiling) {
@@ -245,22 +253,17 @@ export function createViewport({ state: layerState, parts }) {
           return;
         }
         if (layerState._cameraMoving) {
-          // A slow stretch of a drag passes the debounce, but its load would
-          // be replaced by the next one. With no roads drawn, or on the
-          // user's own request, load even so.
-          if (
-            layerState._movingLoadTimer !== null &&
-            layerState._roads.length &&
-            options?.immediate !== true
-          ) {
-            layerState._movingLoadWaiting = true;
-            return;
-          }
+          // A slow stretch of a drag passes the debounce, but the next one
+          // would replace its load.
+          if (!immediate && movingLoadHeld()) return;
           holdMovingLoads();
         }
         return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
       },
-      options?.immediate === true ? 0 : FETCH_DEBOUNCE,
+      // A moving view whose wait is over loads now: it may never settle.
+      immediate || (layerState._movingLoadWanted && !movingLoadHeld())
+        ? 0
+        : FETCH_DEBOUNCE,
     );
   }
   return {

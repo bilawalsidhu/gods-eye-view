@@ -436,6 +436,7 @@ async function movingLayer(t) {
   layer.enable(viewer);
   await tick(400);
   assert.ok(await until(() => layer.getStats().count > 0), 'roads are drawn');
+  await tick(2000);
   let lon = -97.744;
   // One slow step of a moving view: far enough for new roads, and longer than
   // the debounce before the next.
@@ -473,6 +474,29 @@ test('a view that never comes to rest still loads roads every few seconds', asyn
   assert.ok(places.size >= 3 && places.size <= 4, `${places.size} loads`);
 });
 
+test('a view that changes too often to settle still loads roads', async (t) => {
+  const { camera, centers, step } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  // 12 seconds with no gap as long as the debounce.
+  for (let i = 0; i < 120; i++) await step(100);
+  assert.equal(new Set(centers.map((center) => center.toFixed(2))).size, 2);
+});
+
+test('a followed view that stands still does not load again', async (t) => {
+  const { camera, centers, tick, step } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  await step();
+  await tick(5000);
+  assert.ok(centers.length > 0, 'the change loads once its wait is over');
+  centers.length = 0;
+  // It drifts by less than the changed event reports, and never rests.
+  for (let i = 0; i < 4; i++) {
+    camera.positionCartographic.longitude += 1e-6;
+    await tick(5000);
+  }
+  assert.deepEqual(centers, []);
+});
+
 test('a view moving with no roads drawn loads as soon as it slows', async (t) => {
   const { layer, viewer, camera, centers, step } = await movingLayer(t);
   layer.disable(viewer);
@@ -490,6 +514,15 @@ test('turning the layer off drops a load that waits for the view to rest', async
   await step();
   layer.disable(viewer);
   camera.moveStart.raiseEvent();
+  layer.enable(viewer);
+  await tick(400);
+  centers.length = 0;
+  // Nothing of the move before is left: a timer would load this view.
+  camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+    -97.5,
+    30.267,
+    3200,
+  );
   await tick(20000);
   assert.deepEqual(centers, []);
 });
