@@ -1016,7 +1016,7 @@ test("the file's own fields fold at the foot of the area's block: the first 12, 
   assert.deepEqual(rows()[5], ['POP_EST', '58,005,463'], 'numbers in local numerals');
   assert.deepEqual(rows()[6], ['POP_YEAR', '2019'], 'a year is not grouped');
   const all = $('[data-area-fields-all]');
-  assert.equal(all.textContent.replace('›', '').trim(), 'Show all 20');
+  assert.equal(all.textContent.replace('chevron_right', '').trim(), 'Show all 20');
   all.click();
   await settle();
   assert.equal(rows().length, 20);
@@ -1038,7 +1038,7 @@ test("a file over the field budget says how many of the area's fields it kept", 
   toggle.click();
   await settle();
   assert.equal(
-    $('[data-area-fields-all]').textContent.replace('›', '').trim(),
+    $('[data-area-fields-all]').textContent.replace('chevron_right', '').trim(),
     'Show all 50',
     'all the kept ones',
   );

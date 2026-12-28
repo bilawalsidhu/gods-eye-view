@@ -2483,7 +2483,7 @@ test('days from one satellite still show the dropdown, reading that satellite’
   const field = f.root.find((node) =>
     node.classList.contains('run-setup__picks'),
   );
-  assert.equal(field?.textContent.trim(), 'Sentinel-2B');
+  assert.equal(picksText(field), 'Sentinel-2B');
 });
 
 test('a press in the satellite list that moves focus to the panel around it keeps the list open', async (t) => {

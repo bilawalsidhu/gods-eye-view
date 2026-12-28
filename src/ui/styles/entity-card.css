@@ -1588,6 +1588,8 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 }
 
 .view-context__pointer-go {
+  display: inline-flex;
+  align-items: center;
   color: #36dcff;
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -2348,7 +2350,6 @@ body.mobile-shell .areas-tick {
   margin: 0;
 }
 .area-page__fields-toggle > .area-page__fields-chevron {
-  letter-spacing: 0;
   transition: transform 0.15s ease;
 }
 .area-page__fields-toggle[aria-expanded='true'] .area-page__fields-chevron {
