@@ -29,6 +29,11 @@ import {
 } from '../workflows/registry.js';
 
 const ACTION = 'run_workflow';
+/**
+ * How long an answer waits for its run, from the call. Below CALL_TURN_MS (35 s,
+ * realtimeProtocol.js): past that the call reads as failed while the run goes on.
+ */
+const ANSWER_WAIT_MS = 25_000;
 const refusal = (code, say, extra = {}) => ({
   ok: false,
   action: ACTION,
@@ -379,14 +384,21 @@ async function readWords(workflows, def, args, params, look, own) {
  *   `{label, lat, lon}`; `satellite` and `buffer_km` win over it. A name or
  *   value the workflow does not take is refused with what it takes.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
- *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
- *   the stored area resolve_area drew (src/data/areaStore.js).
+ *   areaOf?: (areaId: string) => ?{geometry: Array}, waitMs?: number}} options
+ *   `areaOf` gives the stored area resolve_area drew (src/data/areaStore.js).
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal, origin = 'voice', areaOf = null } = {},
+  {
+    placeSearch,
+    signal,
+    origin = 'voice',
+    areaOf = null,
+    waitMs = ANSWER_WAIT_MS,
+  } = {},
 ) {
+  const waitUntil = performance.now() + waitMs;
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
       unavailable: true,
@@ -492,17 +504,22 @@ export async function runWorkflowAction(
   if (error?.code === 'invalid_request' && 'buffer_km' in params)
     return refusal('INVALID_BUFFER', `${error.message}.`);
   if (error) return refusal('NOT_STARTED', `${def.title} could not start.`);
-  // A superseded turn stops waiting; the run carries on in Context.
+  // A superseded turn, or a long run, stops the waiting; the run carries on in Context.
   let stopWaiting = () => {};
-  const aborted = new Promise((resolve) => {
+  let timer;
+  const left = new Promise((resolve) => {
     stopWaiting = () => resolve(null);
     if (signal?.aborted) stopWaiting();
     signal?.addEventListener('abort', stopWaiting, { once: true });
+    timer = setTimeout(stopWaiting, Math.max(0, waitUntil - performance.now()));
   });
   const ended = await Promise.race([
     workflows.runs.done(run.runId),
-    aborted,
-  ]).finally(() => signal?.removeEventListener('abort', stopWaiting));
+    left,
+  ]).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stopWaiting);
+  });
   const record = ended ?? workflows.runs.get(run.runId) ?? run;
   const base = {
     action: ACTION,
@@ -519,8 +536,9 @@ export async function runWorkflowAction(
       ...base,
       ok: true,
       say: told(
-        `${def.title} is still running; it shows in Context, under Runs.`,
+        `${def.title} is still running; its result will show in Context, under Runs.`,
       ),
+      next: 'Not a failure: do not start it again.',
     };
   if (record.status !== 'succeeded')
     return {

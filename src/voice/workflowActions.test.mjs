@@ -345,6 +345,26 @@ test('"drawn" is the drawn shape whose card is open, else the newest; with none 
   assert.equal(said.say, 'Draw or select a shape first.');
 });
 
+test('a run longer than the answer may wait is said to be running, not failed, and goes on', async () => {
+  let finish;
+  const { workflows } = setup({
+    answer: () => new Promise((resolve) => (finish = resolve)),
+  });
+  const said = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', where: 'view' },
+    { placeSearch: placeSearch(null), waitMs: 20 },
+  );
+  assert.equal(said.ok, true);
+  assert.equal(said.status, 'running');
+  assert.match(said.say, /still running; its result will show in Context/);
+  assert.match(said.next, /do not start it again/);
+  assert.equal(workflows.runs.get(said.runId).status, 'running');
+  finish({ summary: '2 cameras.', data: {} });
+  const ended = await workflows.runs.done(said.runId);
+  assert.notEqual(ended.status, 'running');
+});
+
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
   const pending = setup();
   const unknown = await runWorkflowAction(
