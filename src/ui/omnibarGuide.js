@@ -71,6 +71,8 @@ function cameraAltitude() {
 
 const pressed = (selector) =>
   $(selector)?.getAttribute('aria-pressed') === 'true';
+const switchedOn = (selector) =>
+  $(selector)?.getAttribute('aria-checked') === 'true';
 
 /** Steps that open a side panel from its rail, unless it is already open. */
 function openPanelSteps(rail, item, label) {
@@ -540,8 +542,8 @@ export const FEATURE_GUIDES = Object.freeze({
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],
       text: () => t('Press Draw to start drawing on the map'),
-      skip: () => pressed('#draw-toggle'),
-      done: () => pressed('#draw-toggle'),
+      skip: () => switchedOn('#draw-toggle'),
+      done: () => switchedOn('#draw-toggle'),
     },
     {
       targets: () => [$('#draw-mode-row')],

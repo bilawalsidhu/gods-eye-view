@@ -110,7 +110,7 @@
 }
 
 #pp-toggles .pp-panel-body > .pp-toggle-group,
-#pp-toggles .pp-panel-body > .pp-toggle-btn {
+#pp-toggles .pp-panel-body > .pp-row {
   margin-bottom: 0.4rem !important;
 }
 
@@ -139,37 +139,34 @@
   border-radius: 10px;
 }
 
-/* The header row of a card, and the lone Clean UI button. */
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn,
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn {
-  position: relative;
-  box-sizing: border-box;
+/* The header row of a card, and the lone Clean UI row. The kit's toggle at
+   its end shows the state (toggle.css); the row adds nothing to it. */
+:root #pp-toggles .pp-toggle-group > .pp-row,
+:root #pp-toggles .pp-panel-body > .pp-row {
   width: 100%;
-  min-height: var(--button-height-large);
   padding: 0 12px;
   gap: 10px;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn {
-  background: rgba(255, 255, 255, 0.03) !important;
-  border: 1px solid rgba(255, 255, 255, 0.07) !important;
-  border-radius: var(--button-radius) !important;
+:root #pp-toggles .pp-panel-body > .pp-row {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--button-radius);
 }
 
-:root #pp-toggles .pp-toggle-btn .pp-icon {
+:root #pp-toggles .pp-row .pp-icon {
   width: 18px;
   font-size: 15px;
   text-align: center;
   color: rgba(199, 214, 222, 0.75);
 }
 
-:root #pp-toggles .pp-toggle-btn .pp-label {
+:root #pp-toggles .pp-row .pp-label {
   color: rgba(236, 244, 248, 0.9);
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -177,48 +174,13 @@
   text-transform: uppercase;
 }
 
-/* An on/off pill at the right of every button header (Scope keeps its
-   checkbox, which already says it). */
-:root #pp-toggles .pp-toggle-group > button.pp-toggle-btn::after,
-:root #pp-toggles .pp-panel-body > button.pp-toggle-btn::after {
-  /* The state is the button's own (aria-pressed); the pill only shows it. */
-  content: var(--pp-pill-off, 'OFF') / '';
-  margin-inline-start: auto;
-  padding: 2px 8px;
-  color: rgba(199, 214, 222, 0.5);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.12rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+:root #pp-toggles .pp-row:has(> .ui-toggle[aria-pressed='true']) .pp-icon {
+  color: var(--accent);
 }
 
-:root #pp-toggles .pp-toggle-group > button.pp-toggle-btn.active::after,
-:root
-  #pp-toggles
-  .pp-toggle-group
-  > button.pp-toggle-btn[aria-pressed='true']::after,
-:root #pp-toggles .pp-panel-body > button.pp-toggle-btn.active::after {
-  content: var(--pp-pill-on, 'ON') / '';
-  color: #7af0ff;
-  border-color: rgba(54, 220, 255, 0.5);
-  background: rgba(54, 220, 255, 0.1);
-}
-
-:root #pp-toggles .pp-toggle-btn.active .pp-icon,
-:root #pp-toggles .pp-toggle-btn[aria-pressed='true'] .pp-icon,
-:root #pp-toggles .pp-toggle-btn.active .pp-label,
-:root #pp-toggles .pp-toggle-btn[aria-pressed='true'] .pp-label {
-  color: #7af0ff;
-}
-
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn:hover,
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.04) !important;
-}
-
-:root #pp-toggles .pp-scope-toggle input[type='checkbox'] {
-  margin-inline-start: auto;
+:root #pp-toggles .pp-toggle-group > .pp-row:hover,
+:root #pp-toggles .pp-panel-body > .pp-row:hover {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 /* Settings inside a card: separated by hairlines, no boxes of their own. */
@@ -233,12 +195,6 @@
   border: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 0;
-}
-
-/* The Dense button lights green elsewhere; in a card it uses the shared pill. */
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn.panoptic,
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn.active {
-  color: inherit;
 }
 
 /* Reset to default, at the foot of the Visual panel. */
@@ -266,11 +222,6 @@
   color: #fff;
   border-color: rgba(54, 220, 255, 0.5);
   background: rgba(54, 220, 255, 0.06);
-}
-
-/* Clean UI is an action, not a setting, so it has no on/off pill. */
-#pp-toggles #clean-view-toggle::after {
-  content: none;
 }
 
 /* A map layer row under Map Source (`publishMapLayer`). */

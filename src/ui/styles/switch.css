@@ -47,7 +47,14 @@
 
 .ui-switch:disabled {
   opacity: 0.45;
-  cursor: default;
+  cursor: not-allowed;
+}
+
+/* A finger gets 44px up and down around the track. */
+@media (pointer: coarse) {
+  .ui-switch::before {
+    inset: -14px -4px;
+  }
 }
 
 /* Right to left, the knob starts on the right and moves left. */

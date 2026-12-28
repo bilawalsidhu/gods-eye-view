@@ -233,7 +233,7 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again, Edit, Hide on map and Remove as icons under its name; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, map visibility and Remove under its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
@@ -245,10 +245,10 @@ test('one run: Run again, Edit, Hide on map and Remove as icons under its name; 
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
     ['again', 'edit', 'overlays', 'clear'],
   );
-  // One word fits the narrow panel; its name says what it hides.
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
-  // All four actions share one cyan, Remove included.
+  // The toggle keeps its accessible name when the map changes.
+  assert.equal(text($('[data-run-action="overlays"]')), 'ON');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
+  // Remove keeps the regular action style.
   assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), false);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
@@ -256,7 +256,7 @@ test('one run: Run again, Edit, Hide on map and Remove as icons under its name; 
   assert.match(text(card), /in 1 h 1\d min|in 1:1\d:\d\d|in 1 h/);
   $('[data-run-action="overlays"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
@@ -273,7 +273,7 @@ test('a live run has the same buttons: Hide on map lets go of the map, Show on m
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(h.runs.get(run.runId).liveOn, false);
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
   $('[data-run-action="overlays"]').click();
   await h.runs.done(run.runId);
   await nextTick();

@@ -98,7 +98,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-display-toggle-btn"[^>]*aria-controls="cockpit-display-panel"/,
   );
-  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="display"[\s\S]*?id="cockpit-display-toggle-btn"/,
@@ -137,7 +140,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-radio-toggle-btn"[^>]*aria-controls="cockpit-radio-panel"/,
   );
-  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="radio"[\s\S]*?id="cockpit-radio-toggle-btn"/,
@@ -196,9 +202,11 @@ test('cockpit weather control is off before JavaScript restores an explicit opt-
     /<button[^>]*\sid="cockpit-weather-toggle"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit weather toggle markup is missing');
-  assert.match(match[0], /aria-label="Enable cockpit weather effects"/);
+  assert.match(match[0], /aria-label="Cockpit weather effects"/);
   assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], /id="cockpit-weather-state">OFF</);
+  // The kit toggle: it reads OFF and nothing else.
+  assert.match(match[0], /class="[^"]*\bui-toggle\b[^"]*"/);
+  assert.match(match[0], />OFF<\/button>$/);
 });
 
 test('cockpit summary presents the focused item as Contact', () => {
@@ -236,20 +244,20 @@ test('Global Context has no Contacts control, and Space Missions no panel of its
   assert.doesNotMatch(html, /id="space-missions-panel"/);
 });
 
-test('cockpit briefing cycle control keeps its state as the accessible name', () => {
+test('cockpit briefing cycle control names the setting separately from the state', () => {
   const match = html.match(
     /<button[^>]*\sid="cockpit-brief-auto"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit briefing cycle toggle is missing');
-  assert.match(match[0], /aria-label="CYCLE OFF"/);
-  assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], />CYCLE OFF<\/button>/);
+  assert.match(match[0], /aria-label="Automatic page cycling"/);
+  assert.match(match[0], /role="switch"/);
+  assert.match(match[0], /aria-checked="false"/);
   assert.match(
     match[0],
     /title="Cycle briefing pages automatically every 9 seconds \(Signals → News → Local\)\./,
   );
 
-  // The presented label is the state; the help is only the tooltip.
+  // The controller presents the state and its help, the tooltip.
   const views = [];
   const owner = {
     brief: createBriefState(),
@@ -259,11 +267,11 @@ test('cockpit briefing cycle control keeps its state as the accessible name', ()
     stopBriefRotation() {},
   };
   setBriefAutoRotate.call(owner, true);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE ON');
+  assert.equal(views.at(-1).autoRotate, true);
   assert.equal(views.at(-1).autoRotate, true);
   assert.match(views.at(-1).autoHelp, /^Stop automatic page cycling\./);
   setBriefAutoRotate.call(owner, false);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE OFF');
+  assert.equal(views.at(-1).autoRotate, false);
   assert.match(views.at(-1).autoHelp, /^Cycle briefing pages automatically/);
 });
 

@@ -15,6 +15,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf, pictureAreaId } from '../../areaList.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -452,7 +453,7 @@ function pick() {
               <span v-if="picture.warning" class="areas-row__warning" role="img" :aria-label="picture.warning" :title="picture.warning"><UiIcon name="warning" :size="null" /></span>
             </UiButton>
             <template v-if="!selecting">
-              <UiButton v-if="picture.hasPlace" class="areas-group__action" data-area-visibility :pressed="!picture.hidden" :label="picture.hidden ? t('Show {name}', { name: picture.name }) : t('Hide {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)"><UiIcon :name="picture.hidden ? 'visibility_off' : 'visibility'" :size="null" /></UiButton>
+              <UiToggle v-if="picture.hasPlace" data-area-visibility :pressed="!picture.hidden" :label="t('Show {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)" />
               <UiButton class="areas-group__action areas-row__more" data-area-more :aria-expanded="String(menuFor === picture.id)" :label="t('More for {name}', { name: picture.name })" @click="toggleMenu(picture)"><UiIcon name="more_vert" :size="null" /></UiButton>
             </template>
             <div v-if="menuFor === picture.id" class="areas-group__menu areas-row__menu">
@@ -472,7 +473,7 @@ function pick() {
               <span v-if="group.note" class="areas-group__note" data-area-group-note>{{ group.note }}</span>
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
-            <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+            <UiToggle data-area-visibility :pressed="groupVisible(group)" :label="t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)" />
             <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :aria-controls="linesFor === group.id ? `area-lines-${group.id}` : undefined" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
           <p v-if="group.converted" class="areas-group__converted" data-area-group-converted>{{ group.converted }}</p>

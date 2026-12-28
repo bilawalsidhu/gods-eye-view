@@ -40,9 +40,7 @@
     min-height: 24px;
   }
 
-  /* The layer and Sonar switches are already wider. Keep the sliders' thin track. */
-  body:not(.mobile-shell) .data-toggle-btn,
-  body:not(.mobile-shell) #cyber-sonar-toggle,
+  /* The on/off control grows in toggle.css. Keep the sliders' thin track. */
   body:not(.mobile-shell) #pp-toggles .pp-slider {
     min-height: 24px;
   }

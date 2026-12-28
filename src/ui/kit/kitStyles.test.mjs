@@ -260,7 +260,13 @@ test('UiSwitch owns the switch look: its track and knob, on and off', () => {
     /border-radius:\s*999px;/,
   ])
     assert.match(track.body, declaration);
-  assert.match(ruleWith('.ui-switch::before').body, /inset:\s*-6px -2px;/);
+  // Its hit area: 26px tall for a mouse, 44px for a finger.
+  assert.deepEqual(
+    all
+      .filter((rule) => rule.selectors.includes('.ui-switch::before'))
+      .map((rule) => rule.body.match(/inset:\s*([^;]+);/)?.[1]),
+    ['-6px -2px', '-14px -4px'],
+  );
   assert.match(ruleWith('.ui-switch__knob').body, /border-radius:\s*50%;/);
   assert.match(
     ruleWith(".ui-switch[aria-checked='true'] .ui-switch__knob").body,
@@ -278,6 +284,21 @@ test('UiSwitch owns the switch look: its track and knob, on and off', () => {
       rule.selectors.some((s) => s.includes('.rail-card-switch')),
     ),
   );
+});
+
+test('UiToggle owns the on/off button; no pill or drawn knob shows it another way', () => {
+  // One rule draws the toggle at rest (toggles.test.mjs pins its states).
+  assert.deepEqual(ruleWith('.ui-toggle').selectors, ['.ui-toggle']);
+  for (const gone of [
+    '.gev-tool-toggle__switch',
+    '.pp-toggle-btn',
+    '.pp-scope-toggle',
+  ])
+    assert.ok(
+      !all.some((rule) => rule.selectors.some((s) => s.includes(gone))),
+      gone,
+    );
+  assert.doesNotMatch(css, /--pp-pill-o(n|ff)/);
 });
 
 test('the kit’s skins load before the feature stylesheets that restyle them', () => {
@@ -299,11 +320,13 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
     ['.ui-select {', '.news-filter {'],
     ['.ui-select {', '.pp-select {'],
     ['.ui-select {', '.data-toggle-range-select {'],
-    ['.ui-checkbox {', '.pp-toggle-btn {'],
     ['.ui-checkbox {', '.gev-voice-preference {'],
     ['.ui-checkbox {', '.data-library-check {'],
     ['.ui-checkbox {', '.first-run-suppress {'],
-    ['.ui-switch {', '.rail-card-toggle {'],
+    ['.ui-toggle {', '.rail-card-toggle {'],
+    ['.ui-toggle {', '.pp-row {'],
+    ['.ui-switch {', '.pp-row {'],
+    ['.ui-switch {', '#smart-layers-row {'],
   ]) {
     assert.ok(
       at(kit) >= 0 && at(feature) > at(kit),

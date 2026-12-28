@@ -81,11 +81,10 @@ export function showBriefPage(index, { manual = false } = {}) {
   this.scheduleContextLayout();
 }
 
-// The state is the accessible name; the help is the tooltip.
+// The state, and what a press does, for the toggle's tooltip.
 function cycleWords(enabled) {
   return {
     autoRotate: enabled,
-    autoLabel: enabled ? t('CYCLE ON') : t('CYCLE OFF'),
     autoHelp: t(CYCLE_HELP_KEYS[enabled ? 'on' : 'off']),
   };
 }

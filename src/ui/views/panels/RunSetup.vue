@@ -31,7 +31,7 @@ import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -504,9 +504,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         <p v-if="!scopeOptions.length && !placed" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <p v-if="control.heading" class="run-setup__heading" :data-heading-for="control.param">{{ translateKnown(control.heading) }}</p>
-          <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
+          <label v-if="control.kind === 'toggle'" class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-          </UiCheckbox>
+            <UiSwitch :label="translateKnown(control.label ?? control.param)" :checked="Boolean(values[control.param])" @change="values[control.param] = $event" />
+          </label>
           <SetupPlace
             v-else-if="control.kind === 'place'"
             :id="`run-setup-place-${def.workflowId}-${control.param}`"
