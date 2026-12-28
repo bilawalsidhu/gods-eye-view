@@ -1,10 +1,18 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { escapeOwningDialogOpen } from './contextEvents.js';
+import { bindApplicationShortcuts } from './applicationShortcuts.js';
+import { createApp } from 'vue';
+import { createPinia } from 'pinia';
+import { useStoriesStore } from './stores/stories.js';
+import StoriesView from './views/StoriesView.vue';
+import ExploreScreen from './views/stories/ExploreScreen.vue';
 import { mountCreditsView } from './creditsView.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { createStubRenderer } from '../render/stub/index.js';
 import { setLocale } from '../i18n/index.js';
+import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 
 function scene() {
   document.body.replaceChildren();
@@ -303,7 +311,7 @@ test('Esri pins Powered by Esri inline and splits active view credits from catal
   off();
 });
 
-test('only a still intentional tap on Sources opens the drawer; supplier taps and drags are ignored', async () => {
+test('only a still intentional tap on Data attribution opens the dialog; supplier taps and drags are ignored', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(
     new URL('./styles/foundation.css', import.meta.url),
@@ -328,13 +336,13 @@ test('only a still intentional tap on Sources opens the drawer; supplier taps an
   );
   const expand = document.querySelector('.gev-credits-expand');
 
-  // Clicking supplier text never opens the drawer.
+  // Clicking supplier text never opens the dialog.
   suppliers.dispatchEvent(
     new MouseEvent('click', { bubbles: true, detail: 1 }),
   );
   assert.equal(panel.hidden, true);
 
-  // A pointer click on Sources whose pointerdown began elsewhere (e.g. a globe
+  // A pointer click on Data attribution whose pointerdown began elsewhere (e.g. a globe
   // pan ending over the button) is ignored.
   expand.dispatchEvent(
     new MouseEvent('click', {
@@ -370,7 +378,7 @@ test('only a still intentional tap on Sources opens the drawer; supplier taps an
   );
   assert.equal(panel.hidden, true);
 
-  // A still press + click on Sources opens the drawer.
+  // A still press + click on Data attribution opens the dialog.
   expand.dispatchEvent(
     Object.assign(new Event('pointerdown', { bubbles: true }), {
       clientX: 200,
@@ -387,4 +395,446 @@ test('only a still intentional tap on Sources opens the drawer; supplier taps an
   );
   assert.equal(panel.hidden, false);
   off();
+});
+
+function openCredits() {
+  const { viewer, renderer } = scene();
+  renderer.credits.addStatic({
+    text: 'Esri',
+    href: 'https://www.esri.com/',
+    inline: true,
+  });
+  renderer.credits.addStatic({
+    text: 'OSM',
+    href: 'https://www.openstreetmap.org/copyright',
+  });
+  renderer.credits.addStatic({
+    text: 'NOAA',
+    href: 'https://www.noaa.gov/',
+  });
+  const elsewhere = document.createElement('button');
+  elsewhere.id = 'elsewhere';
+  document.body.prepend(elsewhere);
+  const off = mountCreditsView(viewer);
+  const panel = document.getElementById('gev-credits-panel');
+  const expand = document.querySelector('.gev-credits-expand');
+  return { off, panel, expand, elsewhere };
+}
+
+const key = (target, init) => {
+  const event = new KeyboardEvent('keydown', {
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
+};
+
+const dispatch = (target, type) =>
+  target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+
+test('Data attribution blocks background gestures while the list is open', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  expand.click();
+  for (const type of ['wheel', 'pointermove', 'touchstart', 'touchmove']) {
+    const received = t.mock.fn();
+    elsewhere.addEventListener(type, received);
+    assert.equal(dispatch(elsewhere, type), false, type);
+    assert.equal(received.mock.callCount(), 0, type);
+    assert.equal(dispatch(panel, type), true, type);
+  }
+  const backgroundWheel = t.mock.fn();
+  elsewhere.addEventListener('wheel', backgroundWheel);
+  assert.equal(
+    elsewhere.dispatchEvent(
+      new MouseEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+    ),
+    true,
+  );
+  assert.equal(backgroundWheel.mock.callCount(), 0);
+  assert.equal(panel.hidden, false);
+  expand.click();
+  assert.equal(dispatch(elsewhere, 'wheel'), true);
+});
+
+test('Data attribution blocks presses on inline provider links', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  const provider = document.querySelector('#gev-credits a');
+  const clicked = t.mock.fn((event) => event.preventDefault());
+  for (const activation of ['click', 'auxclick']) {
+    expand.click();
+    assert.equal(panel.hidden, false);
+    provider.addEventListener(activation, clicked);
+    assert.equal(dispatch(provider, activation), false, activation);
+    for (const type of ['pointerdown', 'pointerup', activation])
+      assert.equal(dispatch(provider, type), false, type);
+    assert.equal(panel.hidden, true);
+  }
+  assert.equal(clicked.mock.callCount(), 0);
+});
+
+test('the press that dismisses Data attribution does not click the button underneath', (t) => {
+  // Older engines accept listener options but ignore the AbortSignal.
+  const addListener = window.addEventListener;
+  t.mock.method(window, 'addEventListener', function (type, listener, options) {
+    if (options && typeof options === 'object') {
+      const { capture, passive, once } = options;
+      options = { capture, passive, once };
+    }
+    return addListener.call(this, type, listener, options);
+  });
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  const clicked = t.mock.fn();
+  elsewhere.addEventListener('click', clicked);
+  expand.focus();
+  expand.click();
+  assert.equal(panel.hidden, false);
+  for (const type of ['pointerdown', 'pointerup', 'click'])
+    elsewhere.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1 }),
+    );
+  assert.equal(panel.hidden, true);
+  assert.equal(clicked.mock.callCount(), 0);
+  assert.ok(
+    document.activeElement === expand,
+    'outside dismissal restores focus',
+  );
+  elsewhere.click();
+  assert.equal(clicked.mock.callCount(), 1);
+});
+
+test('attribution hands hover back to the page when another frame received the release', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  const press = (type, buttons) =>
+    elsewhere.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        buttons,
+      }),
+    );
+
+  expand.click();
+  assert.equal(press('pointerdown', 1), false);
+  assert.equal(panel.hidden, true);
+  assert.equal(
+    press('pointermove', 1),
+    false,
+    'the dismissing drag is swallowed',
+  );
+  assert.equal(
+    press('pointermove', 0),
+    true,
+    'hover resumes without pointerup',
+  );
+  assert.equal(press('click', 0), true, 'dismissal listeners were removed');
+});
+
+test('the Data attribution list owns Escape only while open', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  assert.equal(panel.getAttribute('role'), 'dialog');
+  assert.equal(panel.hasAttribute('aria-modal'), false);
+  assert.equal(escapeOwningDialogOpen(document), false);
+  expand.click();
+  assert.equal(panel.getAttribute('aria-modal'), 'true');
+  assert.equal(escapeOwningDialogOpen(document), true);
+});
+
+for (const [width, height, minimum] of [
+  [768, 1024, 24],
+  [390, 844, 32],
+]) {
+  test(`Data attribution Close has a ${minimum}px touch target at ${width}px`, (t) => {
+    const { innerWidth, innerHeight } = window;
+    t.mock.getter(window.navigator, 'maxTouchPoints', () => 1);
+    window.happyDOM.setViewport({ width, height });
+    t.after(() =>
+      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
+    );
+    const style = document.createElement('style');
+    style.textContent = readStylesheet(
+      new URL('../../style.css', import.meta.url),
+    );
+    document.head.append(style);
+    t.after(() => style.remove());
+    const { off, panel, expand } = openCredits();
+    t.after(off);
+    expand.click();
+    assert.ok(panel.open);
+    const close = panel.querySelector('.gev-credits-close');
+    const { minWidth, minHeight } = getComputedStyle(close);
+    assert.ok(parseFloat(minWidth) >= minimum, `min-width: ${minWidth}`);
+    assert.ok(parseFloat(minHeight) >= minimum, `min-height: ${minHeight}`);
+    close.click();
+    assert.equal(panel.open, false);
+  });
+}
+
+test('Data attribution opens a native modal and dismisses on its backdrop', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  const show = t.mock.method(HTMLDialogElement.prototype, 'showModal');
+  expand.click();
+  assert.equal(show.mock.callCount(), 1);
+  assert.ok(show.mock.calls[0].this === panel);
+  assert.ok(panel.open);
+  panel.getBoundingClientRect = () => ({
+    left: 24,
+    top: 400,
+    right: 464,
+    bottom: 756,
+  });
+  // The browser targets the dialog itself for presses on its backdrop.
+  panel.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      clientX: 900,
+      clientY: 50,
+    }),
+  );
+  assert.equal(panel.open, false);
+  assert.ok(document.activeElement === expand);
+});
+
+test('the open Data attribution list holds focus and suppresses page shortcuts', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  const toggleOrbit = t.mock.fn();
+  const shortcuts = bindApplicationShortcuts({
+    documentRef: document,
+    actions: { toggleOrbit },
+  });
+  t.after(() => shortcuts.destroy());
+  expand.click();
+  const close = panel.querySelector('.gev-credits-close');
+  assert.equal(key(close, { key: 'o' }).defaultPrevented, false);
+  elsewhere.focus();
+  assert.ok(document.activeElement === close);
+  assert.equal(key(elsewhere, { key: 'o' }).defaultPrevented, true);
+  assert.equal(toggleOrbit.mock.callCount(), 0);
+  const behindDialog = t.mock.fn();
+  document.addEventListener('keydown', behindDialog, true);
+  t.after(() => document.removeEventListener('keydown', behindDialog, true));
+  // An underlying focus trap must leave Tab's default focus movement alone.
+  assert.equal(key(close, { key: 'Tab' }).defaultPrevented, false);
+  assert.equal(behindDialog.mock.callCount(), 0);
+  close.click();
+  key(expand, { key: 'o' });
+  assert.equal(toggleOrbit.mock.callCount(), 1);
+});
+
+test('Tab and Shift+Tab cycle inside the open Data attribution list', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  expand.focus();
+  expand.click();
+  const close = panel.querySelector('.gev-credits-close');
+  const links = [...panel.querySelectorAll('a[href]')];
+  const last = links.at(-1);
+  assert.ok(document.activeElement === close, 'it opens on its close button');
+  last.focus();
+  const forward = key(last, { key: 'Tab' });
+  assert.equal(forward.defaultPrevented, true);
+  assert.ok(document.activeElement === close, 'Tab from the last wraps');
+  const back = key(close, { key: 'Tab', shiftKey: true });
+  assert.equal(back.defaultPrevented, true);
+  assert.ok(document.activeElement === last, 'Shift+Tab from the first wraps');
+  // Between the ends Tab is the browser's own.
+  links[0].focus();
+  assert.equal(key(links[0], { key: 'Tab' }).defaultPrevented, false);
+});
+
+test('Escape anywhere on the page closes the open Data attribution list', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  expand.focus();
+  expand.click();
+  // Focus left the list without a press outside it (a script moved it).
+  elsewhere.focus();
+  const escape = key(document.body, { key: 'Escape' });
+  assert.equal(panel.hidden, true);
+  assert.equal(escape.defaultPrevented, true);
+  assert.ok(
+    document.activeElement === expand,
+    'focus goes to the Data attribution button',
+  );
+  // Closed, Escape is the page's again.
+  assert.equal(key(document.body, { key: 'Escape' }).defaultPrevented, false);
+});
+
+test('closing the Data attribution list returns focus to where it was before it opened', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  // A click that does not focus the button (Safari's), from a focused control.
+  elsewhere.focus();
+  expand.click();
+  assert.ok(panel.contains(document.activeElement));
+  panel.querySelector('.gev-credits-close').click();
+  assert.equal(panel.hidden, true);
+  assert.ok(
+    document.activeElement === elsewhere,
+    'focus goes back where it was',
+  );
+});
+
+test('slash leaves focus in the open Data attribution list above Stories', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  const stories = document.body.appendChild(document.createElement('div'));
+  stories.id = 'gev-stories';
+  const app = createApp(ExploreScreen).use(createPinia());
+  app.mount(stories);
+  t.after(() => {
+    app.unmount();
+    stories.remove();
+  });
+
+  expand.click();
+  const close = panel.querySelector('.gev-credits-close');
+  const search = stories.querySelector('#exQm');
+  const onSearchFocus = t.mock.fn();
+  search.addEventListener('focus', onSearchFocus);
+  assert.equal(key(close, { key: '/' }).defaultPrevented, false);
+  assert.equal(onSearchFocus.mock.callCount(), 0);
+  assert.ok(document.activeElement === close, 'focus stays on Close');
+  close.click();
+  key(expand, { key: '/' });
+  assert.ok(document.activeElement === search);
+});
+
+test('with Stories open underneath, the open Data attribution list keeps Tab and Escape', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const store = useStoriesStore(pinia);
+  const closeStories = t.mock.fn();
+  store.connect({ close: closeStories });
+  store.mode = 'explore';
+  const app = createApp(StoriesView).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+  });
+
+  expand.focus();
+  expand.click();
+  const close = panel.querySelector('.gev-credits-close');
+  const last = [...panel.querySelectorAll('a[href]')].at(-1);
+  assert.ok(document.activeElement === close);
+  last.focus();
+  assert.equal(key(last, { key: 'Tab' }).defaultPrevented, true);
+  assert.ok(document.activeElement === close, 'Tab stays in the list');
+  assert.equal(
+    key(close, { key: 'Tab', shiftKey: true }).defaultPrevented,
+    true,
+  );
+  assert.ok(document.activeElement === last, 'so does Shift+Tab');
+  key(last, { key: 'Escape' });
+  assert.equal(panel.hidden, true, 'Escape closes the list');
+  assert.equal(closeStories.mock.callCount(), 0);
+  assert.ok(document.activeElement === expand);
+  key(expand, { key: 'Escape' });
+  assert.equal(closeStories.mock.callCount(), 1);
+});
+
+test('with no control to go to, Tab keeps focus on the open list', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  expand.click();
+  for (const control of panel.querySelectorAll('a[href], button'))
+    control.remove();
+  assert.equal(panel.getAttribute('tabindex'), '-1');
+  const tab = key(document.body, { key: 'Tab' });
+  assert.equal(tab.defaultPrevented, true);
+  assert.ok(document.activeElement === panel);
+});
+
+test('closing the list skips unavailable openers and falls back to the credits line', (t) => {
+  const { off, panel, expand, elsewhere } = openCredits();
+  t.after(off);
+  elsewhere.focus();
+  expand.click();
+  elsewhere.disabled = true;
+  key(document.body, { key: 'Escape' });
+  assert.ok(document.activeElement === expand, 'skip a disabled control');
+
+  elsewhere.disabled = false;
+  elsewhere.focus();
+  expand.click();
+  t.mock.method(elsewhere, 'focus', () => {});
+  key(document.body, { key: 'Escape' });
+  assert.ok(
+    document.activeElement === expand,
+    'retry when focus does not move',
+  );
+
+  elsewhere.focus.mock.restore();
+  elsewhere.focus();
+  expand.click();
+  elsewhere.remove();
+  expand.hidden = true;
+  key(document.body, { key: 'Escape' });
+  assert.equal(panel.hidden, true);
+  assert.ok(document.activeElement === document.getElementById('gev-credits'));
+});
+
+test('keyboard input after an outside press without pointerup is not swallowed', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  const pointerDownOutside = () => {
+    expand.click();
+    window.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        pointerId: 1,
+        clientX: 900,
+        clientY: 50,
+      }),
+    );
+    assert.equal(panel.hidden, true);
+  };
+  pointerDownOutside();
+  const kbdClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    detail: 0,
+  });
+  expand.dispatchEvent(kbdClick);
+  assert.equal(kbdClick.defaultPrevented, false);
+
+  pointerDownOutside();
+  key(expand, { key: 'Enter' });
+  const followClick = new MouseEvent('click', {
+    bubbles: true,
+    cancelable: true,
+    detail: 1,
+  });
+  expand.dispatchEvent(followClick);
+  assert.equal(followClick.defaultPrevented, false);
+});
+
+test('Data attribution keeps z-index 9000 for engines without showModal top layer', (t) => {
+  const style = document.createElement('style');
+  style.textContent = readStylesheet(
+    new URL('./styles/foundation.css', import.meta.url),
+  );
+  document.head.append(style);
+  t.after(() => style.remove());
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  expand.click();
+  assert.equal(getComputedStyle(panel).zIndex, '9000');
 });

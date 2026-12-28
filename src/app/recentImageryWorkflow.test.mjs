@@ -268,6 +268,37 @@ test('Remove turns the layer off', async (t) => {
   assert.equal(runs.list().length, 0);
 });
 
+test('Remove while the imagery is still coming on leaves it off, with no new run', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const setEnabled = dataManager.setEnabled;
+  let cameOn;
+  dataManager.setEnabled = async (id, on, options) => {
+    if (on) await new Promise((resolve) => (cameOn = resolve));
+    return setEnabled(id, on, options);
+  };
+  const run = start(runs);
+  await tick();
+  runs.clear(run.runId);
+  cameOn();
+  await tick();
+  await tick();
+  assert.equal(dataManager.isEnabled(LAYER), false);
+  assert.deepEqual(runs.list(), []);
+  assert.equal(
+    layer.calls.some(([call]) => call === 'flyToBox'),
+    false,
+    'the camera stays',
+  );
+});
+
+test('a layer that refuses to turn on fails the run instead of showing it live', async (t) => {
+  const { dataManager, runs } = setup(t);
+  dataManager.setEnabled = async () => false;
+  const done = await runs.done(start(runs).runId);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error.message, /Recent imagery could not start/);
+});
+
 test('share restore adopts one run and keeps the pins', async (t) => {
   const { layer, dataManager, runs } = setup(t, { box: VIEW_BOX });
   layer.state.params.a = 'S2:2026-12-01';

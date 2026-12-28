@@ -1,5 +1,7 @@
 <script setup>
+import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
+import { answerSlots } from '../../answerSlots.js';
 import { ASSISTANT_NAME } from '../../../voice/control.js';
 import UiChip from '../../kit/UiChip.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
@@ -8,7 +10,14 @@ import VoiceResultRows from './VoiceResultRows.vue';
 // Captions, plan and result, as VoiceCardControls (src/voice/voiceCard.js)
 // presents them. Captions update silently; the polite live region carries
 // final replies and result titles only.
-defineProps({ card: { type: Object, required: true } });
+// An application's body for the result's `kind` (answerSlots) replaces the
+// title, chips, lines and notes; the rows stay. Its footer is drawn under
+// the result with the turn's tool results.
+const props = defineProps({ card: { type: Object, required: true } });
+const Body = computed(() => answerSlots.cardBodies[props.card.result.kind] ?? null);
+// A list, so that no footer leaves no node in the markup; it sits on the line
+// of the tag before it, as a line break there would add a whitespace node.
+const footers = computed(() => (answerSlots.replyFooter ? [answerSlots.replyFooter] : []));
 const emit = defineEmits(['dismiss']);
 </script>
 
@@ -24,15 +33,18 @@ const emit = defineEmits(['dismiss']);
         <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" :hidden="!card.assistant.visible"><span class="gev-voice-card-who">{{ ASSISTANT_NAME }}</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text">{{ card.assistant.text }}</span></p>
         <ol id="gev-voice-card-plan" class="gev-voice-card-plan" :aria-label="t('Plan')" :hidden="card.steps.length === 0"><li v-for="(step, index) in card.steps" :key="step.key ?? index" class="gev-voice-card-step" :data-status="step.status"><span class="gev-voice-card-step-label">{{ step.label }}</span><span class="gev-voice-card-sr">{{ step.statusText ? `, ${step.statusText}` : '' }}</span><span v-if="step.detail" class="gev-voice-card-step-detail">{{ step.detail }}</span></li></ol>
         <div id="gev-voice-card-result" class="gev-voice-card-result" :hidden="!card.result.visible">
+          <component :is="Body" v-if="Body" :card="card.result" surface="voice" />
+          <template v-else>
           <div id="gev-voice-card-result-title" class="gev-voice-card-result-title">{{ card.result.title }}</div>
           <div id="gev-voice-card-chips" class="gev-voice-card-chips" :hidden="card.result.chips.length === 0"><UiChip v-for="(chip, index) in card.result.chips" :key="index" class="gev-voice-card-chip" :data-tone="chip">{{ chip }}</UiChip></div>
           <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li v-for="(line, index) in card.result.lines" :key="index">{{ line }}</li></ul>
+          </template>
           <VoiceResultRows :result="card.result" list-id="gev-voice-card-referents" />
-          <details id="gev-voice-card-notes" class="gev-voice-card-notes" :hidden="card.result.notes.length === 0">
+          <details v-if="!Body" id="gev-voice-card-notes" class="gev-voice-card-notes" :hidden="card.result.notes.length === 0">
             <summary>{{ t('NOTES & SOURCES') }}</summary>
             <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index">{{ note }}</li></ul>
           </details>
-        </div>
+        </div><component :is="footer" v-for="footer in footers" :key="'footer'" :results="card.turnResults ?? []" surface="voice" />
         <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true">{{ card.announce }}</div>
       </section>
 </template>

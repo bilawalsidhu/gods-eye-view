@@ -219,6 +219,21 @@ function warnMissing(text) {
 
 const PLACEHOLDER_PATTERN = /\{([A-Za-z0-9_]+)\}/g;
 
+/** Drop unpaired U+2066–U+2069 so a value cannot end or extend the isolate around it; balanced pairs (nested translations) stay. */
+function pairedIsolates(value) {
+  if (!/[\u2066-\u2069]/.test(value)) return value;
+  const chars = [...value];
+  const open = [];
+  const paired = new Set();
+  chars.forEach((ch, i) => {
+    if (ch >= '\u2066' && ch <= '\u2068') open.push(i);
+    else if (ch === '\u2069' && open.length) paired.add(open.pop()).add(i);
+  });
+  return chars
+    .filter((ch, i) => paired.has(i) || ch < '\u2066' || ch > '\u2069')
+    .join('');
+}
+
 /** Named {placeholder} interpolation. Unknown names stay literal so a gap
  * stays visible instead of silently vanishing. */
 function interpolate(pattern, values) {
@@ -227,7 +242,7 @@ function interpolate(pattern, values) {
   // English name keeps its own order instead of mixing with the sentence.
   return pattern.replace(PLACEHOLDER_PATTERN, (literal, name) => {
     if (!Object.hasOwn(values, name)) return literal;
-    const value = String(values[name]);
+    const value = pairedIsolates(String(values[name]));
     return value === '' ? value : isolate(value);
   });
 }

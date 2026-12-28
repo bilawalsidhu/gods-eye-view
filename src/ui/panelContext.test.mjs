@@ -200,6 +200,32 @@ test('an enabled satellite subset tile uses the loaded count, as Inspect does', 
   );
 });
 
+test('the assistant receives the shown subset of a worldwide vessel count', async () => {
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 32000,
+    totalCountWorldwide: true,
+  };
+  const row = { id: 'ais-live-vessels', name: 'Vessels', enabled: true, stats };
+  const c = cards({
+    inspectorRows: [row],
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+  });
+  for (const shown of [11998, 0]) {
+    stats.cappedShownCount = shown;
+    const [tile] = (await readPanelContext(c, opts())).view.countTiles;
+    assert.equal(tile.scope, 'worldwide');
+    assert.equal(tile.count, 32000);
+    assert.equal(tile.shown, shown);
+  }
+  stats.totalCountWorldwide = false;
+  const [loaded] = (await readPanelContext(c, opts())).view.countTiles;
+  assert.equal(loaded.scope, 'loaded');
+  assert.equal(loaded.count, stats.count);
+  assert.equal(loaded.shown, undefined);
+});
+
 test('Inspect search hides unrelated worldwide count tiles', async () => {
   const now = Date.now();
   const flights = {
@@ -1986,6 +2012,21 @@ test('view field readings say the centre they were read at', async () => {
   const panel = await readPanelContext(c, opts());
   assert.deepEqual(panel.view.center, { lat: 10, lon: 20 });
   assert.deepEqual(panel.view.fieldsAt, { lat: 11, lon: 21 });
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
+});
+
+test('a failed spot hides weather but keeps field readings', async () => {
+  const c = cards({
+    view: { center: { lat: 10, lon: 20 } },
+    settledView: { center: { lat: 11, lon: 21 } },
+    scopeTier: { globe: false, band: 3 },
+    viewWeather: { reading: null, failed: true, pending: true },
+    liveLayers: () => [{ id: 'wind', name: 'Wind' }],
+    valueAt: () => ({ value: '12 km/h from NW' }),
+  });
+  const panel = await readPanelContext(c, opts());
+  assert.equal(panel.view.weather.status, 'hidden');
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
 });
 
 test('a weather refresh keeps the reading Inspect shows', async () => {
@@ -2012,6 +2053,10 @@ test('a weather refresh keeps the reading Inspect shows', async () => {
   assert.deepEqual(await read({ reading: null, pending: true }), {
     status: 'pending',
   });
+  const failed = { reading: null, failed: true, pending: false };
+  const missed = await read(failed);
+  const retry = await read({ ...failed, pending: true });
+  assert.deepEqual([missed.status, retry.status], ['hidden', 'hidden']);
 });
 
 test('Recent Imagery exports the day each slot shows', async (t) => {

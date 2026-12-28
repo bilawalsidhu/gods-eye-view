@@ -315,6 +315,21 @@ test('Valhalla routing preserves aliases, cache, span guards and upstream failur
   const noRoute = await request(route, query);
   assert.equal(noRoute.statusCode, 200);
   assert.deepEqual(noRoute.body, { ok: false, error: 'no route found' });
+  // Past a travel mode's longest route: the refusal says that.
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      {
+        error_code: 154,
+        error: 'Path distance exceeds the max distance limit',
+        status_code: 400,
+      },
+      { status: 400 },
+    ),
+  );
+  assert.deepEqual((await request(route, query)).body, {
+    ok: false,
+    error: 'route too long',
+  });
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ trip: { status: 0, legs: [] } }),
   );

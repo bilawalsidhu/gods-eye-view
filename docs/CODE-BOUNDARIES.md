@@ -490,8 +490,9 @@ these components; initial state and action results retain their existing shape.
 `ui/context/card` lets a custom layer open and close the Context panel's item
 card, and hear when the map selection changes
 (`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). An
-application can also add its own section under an item card's actions
-(`addContextCardSection(component)`, which returns its removal); the
+application can also add its own section to an item's card
+(`addContextCardSection(component)`, which returns its removal): under its
+actions, or with `{ place: 'head' }` under its name, above its figures. The
 component gets the card's `item` as `{layerId, id, label, lat, lon}`: `id` is
 null when the layer has none, and `lat`/`lon` are null while the card
 withholds or blurs the position. The section is not shown on a drawn shape's

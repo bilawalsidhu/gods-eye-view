@@ -125,5 +125,9 @@
   ["noaa-awc-isigmet", "3f"],
   ["nve-norway-dams", "3g"],
   ["traffic-sa-road-events", "3h"],
-  ["usgs-volcano-status", "3i"]
+  ["usgs-volcano-status", "3i"],
+  ["usgs-stream-gage-height", "3j"],
+  ["usgs-stream-discharge", "3k"],
+  ["usgs-lake-reservoir-levels", "3l"],
+  ["usgs-spring-gauges", "3m"]
 ]

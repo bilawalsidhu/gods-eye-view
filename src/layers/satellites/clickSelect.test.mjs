@@ -218,14 +218,20 @@ for (const height of [20_000, 20_000_000]) {
     const arrival = fromDegrees(p.longitude, p.latitude, p.altitude);
     const { destination, options } = app.camera.flights[0];
     const look = normalize(sub(arrival, destination));
-    assert.ok(distance(look, normalize(pose.direction)) < 1e-9, 'centred');
-    assert.deepEqual(options.orientation.direction, pose.direction);
-    assert.ok(
-      Math.abs(
-        distance(destination, arrival) - distance(pose.position, arrival),
-      ) < 1e-3,
-      'from the same distance',
-    );
+    const { direction } = options.orientation;
+    assert.ok(distance(look, normalize(direction)) < 1e-9, 'centred');
+    if (height === 20_000) {
+      assert.deepEqual(direction, pose.direction);
+      assert.ok(
+        Math.abs(
+          distance(destination, arrival) - distance(pose.position, arrival),
+        ) < 1e-3,
+        'from the same distance',
+      );
+    } else {
+      const eye = toLonLatH(destination);
+      assert.ok(Math.abs(eye.height - height) < 500, 'from the same height');
+    }
     assert.equal(currentSelection().layerId, 'satellites');
     assert.equal(currentSelection().subject, app.state._followTarget);
   });
@@ -366,44 +372,35 @@ test('a geostationary satellite seen from near the ground is framed from above, 
   );
 });
 
-test('a view a click centred on a satellite far out is not swung back to the planet', async (t) => {
-  // From 20,000 km over Austin, a geostationary satellite 80° east: centred,
-  // the planet leaves the frame.
+test('a satellite far out is centred with the planet behind it, and letting go moves nothing', async (t) => {
+  // From 20,000 km over Austin, a geostationary satellite 80° east.
   const app = satellitesLayer(t, { height: 20_000_000 });
   const recovery = installGlobeInViewRecovery(app.viewer);
   t.after(recovery);
   app.click(DOT(GEO));
   app.camera.land();
-  assert.ok(
-    globeOutOfFrame(app.camera.port.pose()),
-    'the planet is out of the frame',
-  );
-  assert.deepEqual(app.camera.views, [], 'the view stays on the satellite');
-  // Let go, the view is corrected at once, with no move to end.
+  assert.equal(globeOutOfFrame(app.camera.port.pose()), false);
   app.click(null);
   await Promise.resolve();
-  assert.equal(app.camera.views.length, 1, 'turned back to the planet');
+  assert.equal(app.state._trackedNorad, null);
+  assert.deepEqual(app.camera.views, [], 'no jump');
+  assert.equal(app.camera.flights.length, 1);
 });
 
-test('switching from one far satellite to another leaves the view to the next centring', async (t) => {
+test('switching from one far satellite to another keeps the planet behind each', async (t) => {
   const app = satellitesLayer(t, { height: 20_000_000 });
   const recovery = installGlobeInViewRecovery(app.viewer);
   t.after(recovery);
   app.click(DOT(GEO));
   app.camera.land();
-  const centred = app.camera.port.pose();
-  assert.ok(globeOutOfFrame(centred), 'the planet is out of the frame');
   // The layer lets the first go and selects the second in one turn.
   app.click(DOT(GEO2));
   await Promise.resolve();
   assert.equal(app.state._trackedNorad, GEO2);
-  assert.deepEqual(app.camera.views, [], 'not swung to the planet between');
   assert.equal(app.camera.flights.length, 2);
-  assert.deepEqual(
-    app.camera.flights[1].options.orientation.direction,
-    centred.direction,
-    'the next centring starts from the view the first left',
-  );
+  app.camera.land();
+  assert.equal(globeOutOfFrame(app.camera.port.pose()), false);
+  assert.deepEqual(app.camera.views, [], 'never swung to the planet');
 });
 
 test('with the world paused, a satellite is centred where it is; at 60x where it will be', (t) => {
@@ -415,15 +412,12 @@ test('with the world paused, a satellite is centred where it is; at 60x where it
   });
   const app = satellitesLayer(t, { height: 20_000_000 });
   const centred = () => {
-    const { destination } = app.camera.flights.at(-1);
-    const pose = app.camera.port.pose();
+    const { destination, options } = app.camera.flights.at(-1);
+    const { direction } = options.orientation;
     return (ms) => {
       const p = geoAt(25544, ms);
       const at = fromDegrees(p.longitude, p.latitude, p.altitude);
-      return distance(
-        normalize(sub(at, destination)),
-        normalize(pose.direction),
-      );
+      return distance(normalize(sub(at, destination)), normalize(direction));
     };
   };
   app.click(DOT(25544));

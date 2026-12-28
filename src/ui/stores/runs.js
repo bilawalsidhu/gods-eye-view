@@ -6,6 +6,7 @@ import {
   scopeFits,
   workflowApplies,
 } from '../../workflows/registry.js';
+import { outlineKey, runnableScope } from '../../workflows/placeScope.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -33,10 +34,6 @@ export const NEW_AREA_SHAPES = Object.freeze([
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';
-
-/** A drawn shape's outline as a key that changes when the shape does. */
-const outlineKey = (scope) =>
-  scope?.outline ? JSON.stringify(scope.outline) : null;
 
 export const useRunsStore = defineStore('gev-runs', () => {
   const display = useDisplayStore();
@@ -180,6 +177,8 @@ ${place?.label ?? ''}`;
   const optionOf = ({ key, label, detail, markId, scope, bufferKm }) => ({
     key,
     label,
+    // The place's own name, untranslated, for a host matching typed names.
+    name: scope?.name ?? null,
     detail: detail || '',
     markId: markId ?? null,
     geometry: scope?.kind === 'aoi' ? (scope.geometry ?? null) : null,
@@ -230,9 +229,15 @@ ${place?.label ?? ''}`;
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
-        ['key', 'label', 'detail', 'markId', 'geometry', 'bufferKm'].every(
-          (field) => option[field] === scopeOptions.value[i][field],
-        ),
+        [
+          'key',
+          'label',
+          'name',
+          'detail',
+          'markId',
+          'geometry',
+          'bufferKm',
+        ].every((field) => option[field] === scopeOptions.value[i][field]),
       );
     if (!same) scopeOptions.value = next;
   }
@@ -317,6 +322,19 @@ ${place?.label ?? ''}`;
         scopeKey =
           scopeOptions.value.find((option) => option.markId === markId)?.key ??
           scopeKey;
+    }
+    // Opened with no place named: not on one this workflow cannot run on
+    // while another place would do.
+    if (!scopeKey) {
+      const places = host?.scopes?.() ?? [];
+      const now =
+        places.find((option) => option.key === setupScopeKey.value) ??
+        places[0];
+      const fit = places.find((option) => runnableScope(def, option.scope));
+      if (now && fit && !runnableScope(def, now.scope)) {
+        publishScopes(places);
+        scopeKey = fit.key;
+      }
     }
     if (scopeKey) setupScopeKey.value = scopeKey;
     // A run's panel picks come back with its place.

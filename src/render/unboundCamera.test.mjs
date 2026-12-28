@@ -72,9 +72,11 @@ const FALLS_BACK = new Set(['src/data/followed.js']);
 const DRAW_FROM_CALLER = new Set([
   './layers/earthquakes',
   './layers/bikeshare',
+  './layers/bikeshare/selection',
   './layers/gnss',
   './layers/perimeters',
   './layers/drone-airspace',
+  './layers/us-tfr',
   './layers/awareness',
   './layers/submarine-cables',
   './layers/alpr',
@@ -88,6 +90,21 @@ const DRAW_FROM_CALLER = new Set([
   // Its icons, wireframes, volumes, plane and gizmo draw through `drawOf`;
   // it picks, projects and reads the eye and the globe through the ports.
   './layers/cctv',
+  // Its parts, which a host may build the layer from, and the application's
+  // constructor, which builds it: the same draws and ports.
+  './layers/cctv/calibration',
+  './layers/cctv/cards',
+  './layers/cctv/controls',
+  './layers/cctv/draw-sets',
+  './layers/cctv/frames',
+  './layers/cctv/geometry-queue',
+  './layers/cctv/ground',
+  './layers/cctv/lifecycle',
+  './layers/cctv/model',
+  './layers/cctv/navigation',
+  './layers/cctv/projection',
+  './layers/cctv/rendering',
+  './app/layers/cctv',
   // Its heat cells and fire glows draw through `drawOf`; its cards and LOD
   // watcher read the eye, projection and frames through the ports.
   './layers/firms',
@@ -147,10 +164,13 @@ const DRAW_FROM_CALLER = new Set([
   // weather shells and the wind flow and relief among them, draw, read the
   // eye and shade the globe through the ports alone.
   './application/layers',
+  './application/layers/compose',
+  './application/surface-services',
   './standalone/catalog',
   // The application's tools (scene director, annotations, embed views,
   // Import): they draw, fly and take clicks through the ports.
   './application/tools',
+  './application/tools/core',
   // It loads no factory: Cockpit moves the camera on the frame port's
   // preUpdate (`frameOf` throws, naming the export, until the caller has
   // loaded it), and its orbital view draws the sensor's swath and reach

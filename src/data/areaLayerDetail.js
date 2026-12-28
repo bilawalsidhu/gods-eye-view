@@ -36,6 +36,20 @@ const KEEP = 4;
  *   before words; by title when left out.
  */
 
+/**
+ * @typedef {object} AreaLayerAction
+ *   A button at the head of the listed items, drawn while any are listed.
+ * @property {string} label Already translated.
+ * @property {string} [icon] A glyph before the label.
+ * @property {(listed: {layerId: string, layerName: string,
+ *   area: {id: string, source: string, title: string}, geometry: object,
+ *   field: ?{key: string, title: string},
+ *   bucket: ?{key: string, label: string, count: number},
+ *   items: Array<{key: string, title: string, identity: object, record: object}>}) => void} run
+ *   Called with every item of the list, shown or behind Show more, in its
+ *   order; `field` and `bucket` are the split and the bar picked.
+ */
+
 /** Runs an application's callback; a throw is logged and reads as `fallback`. */
 function hostCall(call, fallback) {
   try {
@@ -71,7 +85,7 @@ function bySort(collator) {
  * @param {string} layerId
  * @param {{type: string, coordinates: Array}|null} geometry A GeoJSON Polygon or MultiPolygon.
  * @param {{field?: ?string, bucket?: ?string}} [pick] The field and bar picked.
- * @param {{fields?: AreaLayerField[], row?: (record: object) => AreaLayerRow, component?: object}|null} [detail]
+ * @param {{fields?: AreaLayerField[], row?: (record: object) => AreaLayerRow, action?: AreaLayerAction, component?: object}|null} [detail]
  *   What the application gives for this layer.
  * @param {Array<{record: object, at: object}>|null} [found] The layer's
  *   records inside (recordsInside), when the caller has them already.

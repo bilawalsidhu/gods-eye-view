@@ -278,6 +278,86 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
 });
 
+test('a label is measured again when its font has loaded', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 100, y: 100 });
+  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: new EventTarget(),
+  });
+  const { prototype } = globalThis.SVGGraphicsElement;
+  const { getBBox } = prototype;
+  t.after(() => {
+    prototype.getBBox = getBBox;
+    if (fonts) Object.defineProperty(document, 'fonts', fonts);
+    else delete document.fonts;
+  });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  renderer.add({
+    id: 'arabic',
+    type: 'label',
+    color: 'primary',
+    label: 'برج خليفة',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
+  await settle();
+  const width = () =>
+    groups()[0].querySelector('.gev-anno-card').getAttribute('width');
+  assert.equal(width(), '57');
+  prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 16 });
+  document.fonts.dispatchEvent(new Event('loadingdone'));
+  await settle();
+  assert.equal(width(), '107');
+});
+
+test('the thing GEV points at speaks: a bubble with its name and one fact', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const mark = (id, label) => ({
+    id,
+    type: 'label',
+    color: 'highlight',
+    label,
+    bubble: true,
+    alpha: 1,
+    anchor: { lon: 0, lat: 0, height: 0 },
+  });
+  renderer.add(mark('tower', 'Tokyo Skytree, 634 m'));
+  await settle();
+  const [group] = groups();
+  assert.deepEqual(
+    [...group.querySelectorAll('tspan')].map((line) => line.textContent),
+    ['Tokyo Skytree', '634 m'],
+  );
+  assert.equal(group.querySelector('.gev-anno-card'), null);
+  assert.equal(group.querySelector('.gev-anno-leader').style.display, 'none');
+  const bubble = group.querySelector('.gev-anno-bubble');
+  assert.equal(bubble.getAttribute('stroke'), '#3bff7a');
+  assert.match(bubble.getAttribute('d'), /^M 8 0 /);
+
+  // The next answer speaks; this one is an ordinary label again.
+  renderer.add(mark('station', 'Asakusa Station, opened 1927'));
+  await settle();
+  const [earlier, latest] = groups();
+  assert.equal(earlier.querySelector('.gev-anno-bubble'), null);
+  assert.equal(earlier.querySelector('text').textContent, 'Tokyo Skytree, 634 m');
+  assert.equal(earlier.querySelector('.gev-anno-leader').style.display, '');
+  assert.ok(latest.querySelector('.gev-anno-bubble'));
+});
+
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {
   const { store, groups } = board(t);
   projectTo(t, { x: 0, y: 0 });

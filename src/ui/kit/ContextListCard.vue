@@ -112,6 +112,11 @@ const props = defineProps({
   query: { type: String, default: '' },
   /** An item's group for the bar; no bar when not given. */
   groupBy: { type: Function, default: null },
+  /** How many groups the bar names before Other. */
+  groupsNamed: { type: Number, default: GROUPS_NAMED },
+  /** No block around the card, and its head a plain section label: no feed
+   * dot or icon, the count at its end. */
+  plain: Boolean,
   /** Which listed items belong to the headline count and breakdown. */
   summaryFilter: { type: Function, default: null },
   /** Let this roster fold away its filters, rows and pager. */
@@ -216,7 +221,8 @@ const summaryItems = computed(() =>
 const providerGroups = computed(() => {
   if (!props.groupBy && !props.pageWindow?.groups) return [];
   const parts =
-    props.pageWindow?.groups ?? groupSplit(summaryItems.value, props.groupBy);
+    props.pageWindow?.groups ??
+    groupSplit(summaryItems.value, props.groupBy, props.groupsNamed);
   const other = t('Other');
   const aggregate = parts.some((part) => !part.other && part.label === other)
     ? t('Remaining groups')
@@ -502,7 +508,10 @@ onBeforeUnmount(() => {
   <section
     ref="root"
     class="view-context__block nearby-lists context-list-card"
-    :class="{ 'context-list-card--detail': detailShown }"
+    :class="{
+      'context-list-card--detail': detailShown,
+      'context-list-card--plain': plain,
+    }"
     :data-list-card="id"
     :aria-labelledby="headId"
   >
@@ -513,6 +522,7 @@ onBeforeUnmount(() => {
       tabindex="-1"
     >
       <i
+        v-if="!plain"
         class="view-context__dot"
         :class="`view-context__dot--${tone}`"
         :role="toneText ? 'img' : undefined"
@@ -521,7 +531,7 @@ onBeforeUnmount(() => {
         :title="toneText || undefined"
       ></i>
       <UiIcon
-        v-if="icon"
+        v-if="icon && !plain"
         class="entity-mark entity-mark--glyph"
         :name="icon"
         :size="null"

@@ -129,6 +129,40 @@ function sunDeclination(now) {
   return lowPrecisionSun(now).declinationRad;
 }
 
+/** Solar date at a longitude, in days since 1970-01-01. */
+export function solarDay(now, lon) {
+  return Math.floor((now + (lon / 360) * DAY_MS) / DAY_MS);
+}
+
+/** Calendar day number at `now` for the spot's zone or longitude. */
+export function daylightDay(now = Date.now(), { lon = 0, zone = null } = {}) {
+  if (zone?.timeZone) {
+    try {
+      const { year, month, day } = zonedParts(now, zone.timeZone);
+      return Date.UTC(year, month - 1, day) / DAY_MS;
+    } catch {
+      // The runtime does not know the zone. Use its offset or solar time.
+    }
+  }
+  return Number.isFinite(zone?.utcOffsetSeconds)
+    ? Math.floor((now + zone.utcOffsetSeconds * 1000) / DAY_MS)
+    : solarDay(now, lon);
+}
+
+/**
+ * Approximate daylight on a UTC day number, using one declination sample
+ * for that date and the usual 0.833° sunrise/sunset threshold.
+ */
+export function dayLengthForDay(lat, day) {
+  const dec = sunDeclination((day + 0.5) * DAY_MS);
+  const cosH =
+    (SUNRISE_ALTITUDE_SINE - Math.sin(lat * RAD) * Math.sin(dec)) /
+    (Math.cos(lat * RAD) * Math.cos(dec));
+  if (cosH >= 1) return 0;
+  if (cosH <= -1) return 1440;
+  return Math.round(((2 * Math.acos(cosH)) / RAD / 15) * 60);
+}
+
 /**
  * Approximate daylight on the spot's date, using one declination sample
  * for that date and the usual 0.833° sunrise/sunset threshold.
@@ -138,23 +172,5 @@ export function dayLengthMinutes(
   now = Date.now(),
   { lon = 0, zone = null } = {},
 ) {
-  const offsetMs = Number.isFinite(zone?.utcOffsetSeconds)
-    ? zone.utcOffsetSeconds * 1000
-    : (lon / 360) * DAY_MS;
-  let day = Math.floor((now + offsetMs) / DAY_MS);
-  if (zone?.timeZone) {
-    try {
-      const { year, month, day: date } = zonedParts(now, zone.timeZone);
-      day = Date.UTC(year, month - 1, date) / DAY_MS;
-    } catch {
-      // The runtime does not know the zone. Use its offset or solar time.
-    }
-  }
-  const dec = sunDeclination((day + 0.5) * DAY_MS);
-  const cosH =
-    (SUNRISE_ALTITUDE_SINE - Math.sin(lat * RAD) * Math.sin(dec)) /
-    (Math.cos(lat * RAD) * Math.cos(dec));
-  if (cosH >= 1) return 0;
-  if (cosH <= -1) return 1440;
-  return Math.round(((2 * Math.acos(cosH)) / RAD / 15) * 60);
+  return dayLengthForDay(lat, daylightDay(now, { lon, zone }));
 }

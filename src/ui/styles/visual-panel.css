@@ -302,3 +302,14 @@
 .visual-presets__layer {
   width: 100%;
 }
+
+/* Shown via overlays.css while desktop windows are 640px tall or less. */
+.pp-hud-short-note {
+  display: none;
+  margin: 0;
+  padding: 0 12px 8px;
+  color: rgba(199, 214, 222, 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  line-height: 1.35;
+}

@@ -67,13 +67,19 @@ export class ReadonlySet extends Set {
  * The Cesium plugin over a viewer factory; tests pass a fake one. With
  * `cameraController` (the shared camera controller's factory), its camera
  * port is that controller's over Cesium's camera, which takes the user's
- * input in place of Cesium's own controls (`controlledCamera.js`).
+ * input in place of Cesium's own controls (`controlledCamera.js`). Optional
+ * `createGpuIcons` and `createPointSets` factories override the Cesium draw
+ * port's GPU icon set and point set hosts (`draw.js`).
  * @param {{createViewer?: typeof createApplicationViewer,
- *   cameraController?: Function}} [options]
+ *   cameraController?: Function,
+ *   createGpuIcons?: Function,
+ *   createPointSets?: Function}} [options]
  */
 export function createCesiumRendererPlugin({
   createViewer = createApplicationViewer,
   cameraController,
+  createGpuIcons,
+  createPointSets,
 } = {}) {
   return Object.freeze({
     id: 'cesium',
@@ -127,6 +133,8 @@ export function createCesiumRendererPlugin({
           capabilities: caps,
           credentials: { googleApiKey, googleTokens, worldDataToken },
           ...(cameraController ? { cameraController } : {}),
+          ...(createGpuIcons ? { createGpuIcons } : {}),
+          ...(createPointSets ? { createPointSets } : {}),
           ...(clock ? { now, date: () => clock.date() } : {}),
         });
         if (
@@ -139,6 +147,8 @@ export function createCesiumRendererPlugin({
           !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
         )
           caps.delete('zoomAnchor');
+        if (caps.has('followLift') && !('followLift' in ports.camera))
+          caps.delete('followLift');
         capabilities = new ReadonlySet(caps);
         input = createCesiumInput(viewer, {
           query: ports.query,

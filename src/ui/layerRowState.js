@@ -1,4 +1,4 @@
-import { getLocale, msg, t } from '../i18n/index.js';
+import { formatNumber, getLocale, msg, t } from '../i18n/index.js';
 import { layerFeedState } from '../data/feedState.js';
 import { updatedAgoText } from './dataAge.js';
 import { layerDataAgeMs, layerDataTime } from '../time/ageUnit.js';
@@ -160,3 +160,51 @@ export function layerKindOf(module) {
 /** A feed in trouble: neither live nor still loading. */
 export const feedTroubled = (tone) =>
   Boolean(tone) && !['nominal', 'loading'].includes(tone);
+
+/**
+ * A live cap whose own total is confirmed worldwide. A summary from another
+ * poll never stands in for that total.
+ */
+export const canPairWorldwide = (stats) =>
+  stats?.totalCountWorldwide === true &&
+  stats.totalCount > 0 &&
+  stats.loadedCountArea == null &&
+  !Number.isFinite(stats.atMs) &&
+  !Number.isFinite(stats.appliedAtMs);
+
+/**
+ * The count shown by a capped layer when the total is larger. Returns null
+ * for an initial load or an error. Only an explicit filtered count can
+ * report zero. A refresh keeps the last shown count.
+ * @param {{count?: number, acceptedRowCount?: number, cappedShownCount?: number, capped?: boolean,
+ *   loading?: boolean, error?: unknown}|null|undefined} stats
+ * @param {number|null|undefined} total
+ * @returns {number|null}
+ */
+export function cappedShown(stats, total) {
+  if (stats?.error) return null;
+  // Category filters can hide every contact in an already loaded snapshot.
+  if (stats?.loading && !(stats.count > 0 || stats.acceptedRowCount > 0))
+    return null;
+  const shown = stats?.cappedShownCount ?? stats?.count;
+  return stats?.capped === true &&
+    (shown > 0 || stats.cappedShownCount === 0) &&
+    Number.isFinite(total) &&
+    total > shown
+    ? shown
+    : null;
+}
+
+/** A capped count in the current locale's compact notation. */
+export function shortCount(n) {
+  return formatNumber(n, { notation: 'compact', maximumFractionDigits: 1 });
+}
+
+/** Keep both numbers exact when compact rounding hides their difference. */
+export function formatCappedCounts(shown, total) {
+  const compactShown = shortCount(shown);
+  const compactTotal = shortCount(total);
+  return compactShown === compactTotal
+    ? { shown: formatNumber(shown), total: formatNumber(total) }
+    : { shown: compactShown, total: compactTotal };
+}

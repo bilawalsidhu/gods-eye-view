@@ -18,6 +18,13 @@ import { filterFlights } from './flightFilterActions.js';
 import { GEV_ACTION_SCHEMAS } from './actionSchemas.js';
 import { validateArgs } from '../../scripts/voice-bench/grade.mjs';
 import { AIRCRAFT_CATEGORIES } from '../data/aircraftClass.js';
+import { setLocale } from '../i18n/index.js';
+import { attachVoiceResult } from './speech.js';
+import {
+  initialVoiceCardState,
+  reduceVoiceCard,
+  voiceCardView,
+} from './voiceCardPresentation.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -372,4 +379,56 @@ test('an aircraft count or what is in view, with a filter set, says the filter',
   assert.match(context.flightsFilterNote ?? '', /only helicopters/);
   assert.equal(Object.keys(context)[0], 'flightsFilterNote');
   runner.dispose();
+});
+
+test("with a filter set, the answer's other caveats stay notes of their own on the card", async (t) => {
+  const { createGevActionRunner } = await import('./gevActions.js');
+  const dataManager = await managerWith(flightsLayer());
+  const viewer = fakeVoiceViewer();
+  bindFakeCesiumCamera(viewer);
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager,
+    styleManager: { activeStyle: 'normal' },
+  });
+  t.after(() => runner.dispose());
+  // No flight of the fleet has a destination: each is left out as unknown.
+  const query = {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+  };
+  await runner('filter_flights', { action: 'set', categories: ['airliners'] });
+  const filtered = await runner('analyst_query', query);
+  assert.equal(filtered.ok, true, filtered.error);
+  assert.equal(
+    filtered.display.caveat,
+    'Flights shows only airliners, so other flights are not counted.; routeDestination is unknown for 3 records that match the rest of the query, so they are not counted',
+  );
+  const cardNotes = () =>
+    voiceCardView(
+      [
+        {
+          type: 'action-call',
+          callId: 'c1',
+          name: 'analyst_query',
+          arguments: {},
+        },
+        {
+          type: 'action-result',
+          callId: 'c1',
+          name: 'analyst_query',
+          result: attachVoiceResult('analyst_query', filtered, {}),
+        },
+      ].reduce(reduceVoiceCard, initialVoiceCardState()),
+    ).result.notes;
+  t.after(() => setLocale('en'));
+  await setLocale('de');
+  // The unknown-destination caveat in the card's language, no field name.
+  assert.deepEqual(cardNotes().slice(0, 2), [
+    'Flights shows only airliners, so other flights are not counted.',
+    'Ziel unbekannt bei 3 passenden Flügen, nicht gezählt',
+  ]);
+  await setLocale('ru');
+  assert.doesNotMatch(cardNotes().join(' '), /routeDestination/);
 });

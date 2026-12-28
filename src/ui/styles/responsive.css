@@ -21,7 +21,7 @@
     top: max(12px, env(safe-area-inset-top));
     right: 16px;
     left: auto;
-    transform: none;
+    transform: translateX(var(--top-actions-shift, 0px));
   }
 
   #style-indicator {

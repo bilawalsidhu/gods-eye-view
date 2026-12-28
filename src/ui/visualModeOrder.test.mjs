@@ -17,7 +17,7 @@ import {
   cockpitVisionModeForStyle,
   cockpitVisionTargetStyle,
 } from '../cockpitVisionPolicy.js';
-import { cycleVisionMode } from './cockpitInstruments.js';
+import { cycleVisionMode, setVisionMode } from './cockpitInstruments.js';
 import { createVisionState } from './cockpitInstrumentState.js';
 import { GEV_ACTION_SCHEMAS } from '../voice/actionSchemas.js';
 import {
@@ -213,6 +213,8 @@ async function visualSettings(t, { cockpit = null } = {}) {
     setVariant() {},
     getVariant: () => 'tactical',
   };
+  const claimedLanes = [];
+  const detectionStyles = [];
   const owner = new VisualSettings({
     viewer: { scene: { fog: { enabled: false } } },
     elements: {},
@@ -221,12 +223,18 @@ async function visualSettings(t, { cockpit = null } = {}) {
       governorRequestRender() {},
       holdContinuousRender() {},
       releaseContinuousRender() {},
-      setDetectionStyle() {},
+      setDetectionStyle(style) {
+        detectionStyles.push(style);
+      },
+      setKeyholeFadeTuning() {},
     },
     readHud: () => hud,
     readCockpit: () => cockpit,
     readDataManager: () => ({ setLayerParams() {} }),
-    readShareLinks: () => ({ onStyleChange() {}, claimRestoreLane() {} }),
+    readShareLinks: () => ({
+      onStyleChange() {},
+      claimRestoreLane: (lane) => claimedLanes.push(lane),
+    }),
     readCelestialRing: () => null,
     readContextMode: () => null,
     readContextChanging: () => false,
@@ -250,6 +258,8 @@ async function visualSettings(t, { cockpit = null } = {}) {
   owner._visualEffects.requestFrame = () => 0;
   owner._visualEffects.cancelFrame = () => {};
   owner._initStages();
+  owner._claimedLanes = claimedLanes;
+  owner._detectionStyles = detectionStyles;
   t.after(() => owner.destroy());
   return owner;
 }
@@ -261,6 +271,150 @@ const paramsOf = (owner, style) =>
       owner.stages[style].uniforms[key],
     ]),
   );
+
+async function cockpitSettings(t) {
+  const cockpit = {
+    active: true,
+    visionMode: 'optical',
+    published: [],
+    publishVision(state) {
+      this.published.push(state);
+    },
+    setVisionMode,
+  };
+  const owner = await visualSettings(t, { cockpit });
+  cockpit.onVisionChange = (mode, active, options) =>
+    owner._setCockpitVision(mode, active, options);
+  return { owner, cockpit };
+}
+
+test('Cockpit vision follows style keys 1–6', async (t) => {
+  const { owner, cockpit } = await cockpitSettings(t);
+  let displayOpen = false;
+  owner._cockpitDisclosureOpen = () => displayOpen;
+  owner._setCockpitDisclosure = (name, open) => {
+    if (name === 'display') displayOpen = open;
+  };
+
+  function press(key) {
+    displayOpen = false;
+    const style = ORDER[Number(key) - 1];
+    const before = owner._detectionStyles.length;
+    owner.setStyle(style);
+    assert.deepEqual(
+      owner._detectionStyles.slice(before),
+      [style],
+      `${style} detection`,
+    );
+    assert.deepEqual(
+      cockpit.published.at(-1),
+      createVisionState(cockpitVisionModeForStyle(style)),
+      style,
+    );
+    for (const name of Object.keys(STYLES))
+      assert.equal(
+        owner.stages[name].uniforms.intensity,
+        name === style ? 1 : 0,
+        name,
+      );
+  }
+
+  // Try FLIR both from Normal and while FLIR is already the map style.
+  for (let i = 0; i < 2; i++) {
+    press('2');
+    assert.equal(displayOpen, true, 'key 2 opens Cockpit Display');
+    assert.equal(owner.store.parameters.style, 'thermal');
+    assert.ok(
+      owner.store.parameters.rows.some((row) => row.name === 'sensitivity'),
+    );
+  }
+  for (const key of ['3', '4', '5', '6', '1']) press(key);
+  // NEXT changes Cockpit vision while the map stays on Normal.
+  cycleVisionMode.call(cockpit, 1);
+  assert.equal(cockpit.visionMode, 'thermal');
+  assert.equal(owner.activeStyle, 'normal');
+  press('1');
+});
+
+for (const mapStyle of ['thermal', 'normal']) {
+  test(`a FLIR share over ${mapStyle} leaves Cockpit on NVG until exit`, async (t) => {
+    const { owner, cockpit } = await cockpitSettings(t);
+    owner.setStyle(mapStyle);
+    if (mapStyle === 'normal') cycleVisionMode.call(cockpit, 1);
+    cycleVisionMode.call(cockpit, 1);
+    assert.equal(cockpit.visionMode, 'nvg');
+    const beforeShare = owner._detectionStyles.length;
+    await owner.restoreShareState({
+      style: 'thermal',
+      styleParams: { sensitivity: 0.43 },
+    });
+    assert.equal(owner._detectionStyles.length, beforeShare);
+    assert.equal(cockpit.visionMode, 'nvg');
+    assert.equal(owner.stages.surveillance.uniforms.intensity, 1);
+    assert.equal(owner.stages.thermal.uniforms.intensity, 0);
+    assert.equal(owner.store.parameters.style, 'surveillance');
+    assert.ok(owner.store.parameters.rows.some((row) => row.name === 'gain'));
+    assert.equal(owner.transitions.size, 0);
+    cockpit.active = false;
+    owner._setCockpitVision('optical', false);
+    assert.equal(owner._detectionStyles.at(-1), 'thermal');
+    assert.equal(owner.stages.surveillance.uniforms.intensity, 0);
+    assert.equal(owner.stages.thermal.uniforms.intensity, 1);
+    assert.equal(owner.store.parameters.style, 'thermal');
+    assert.equal(
+      owner.store.parameters.rows.find((row) => row.name === 'sensitivity')
+        .value,
+      0.43,
+    );
+  });
+}
+
+test('a scene shot changes the map style without replacing active Cockpit vision', async (t) => {
+  const { owner, cockpit } = await cockpitSettings(t);
+  cycleVisionMode.call(cockpit, 1);
+  cycleVisionMode.call(cockpit, 1);
+  assert.equal(cockpit.visionMode, 'nvg');
+  const beforeScene = owner._detectionStyles.length;
+
+  await owner.applyVisualState({
+    style: 'thermal',
+    styleParams: { thermal: { sensitivity: 0.43 } },
+  });
+
+  assert.equal(owner._detectionStyles.length, beforeScene);
+  assert.deepEqual(owner._claimedLanes, ['visual']);
+  assert.equal(owner.activeStyle, 'thermal');
+  assert.equal(cockpit.visionMode, 'nvg');
+  assert.equal(owner.stages.surveillance.uniforms.intensity, 1);
+  assert.equal(owner.stages.thermal.uniforms.intensity, 0);
+  assert.equal(owner.store.parameters.style, 'surveillance');
+
+  cockpit.active = false;
+  owner._setCockpitVision('optical', false);
+  assert.equal(owner._detectionStyles.at(-1), 'thermal');
+  assert.equal(owner.stages.surveillance.uniforms.intensity, 0);
+  assert.equal(owner.stages.thermal.uniforms.intensity, 1);
+  assert.equal(owner.store.parameters.style, 'thermal');
+  assert.equal(owner.stages.thermal.uniforms.sensitivity, 0.43);
+});
+
+test('pressing the matching key after a deferred scene shot updates Cockpit vision and detection style', async (t) => {
+  const { owner, cockpit } = await cockpitSettings(t);
+  cycleVisionMode.call(cockpit, 1);
+  cycleVisionMode.call(cockpit, 1);
+  assert.equal(cockpit.visionMode, 'nvg');
+
+  const beforeScene = owner._detectionStyles.length;
+  await owner.applyVisualState({ style: 'thermal' });
+  assert.equal(owner.activeStyle, 'thermal');
+  assert.equal(cockpit.visionMode, 'nvg');
+  assert.equal(owner._detectionStyles.length, beforeScene);
+
+  owner.setStyle('thermal');
+  assert.equal(cockpit.visionMode, 'thermal');
+  assert.equal(owner._detectionStyles.at(-1), 'thermal');
+  assert.deepEqual(owner._detectionStyles.slice(beforeScene), ['thermal']);
+});
 
 test('a panel click, a 1-6 key and Cockpit all enter a style on the same values', async (t) => {
   const cockpit = { active: true, visionMode: 'optical', setVisionMode() {} };
@@ -289,8 +443,7 @@ test('a panel click, a 1-6 key and Cockpit all enter a style on the same values'
 });
 
 test('a value the user set by hand survives every way back into the style', async (t) => {
-  const cockpit = { active: true, visionMode: 'optical', setVisionMode() {} };
-  const owner = await visualSettings(t, { cockpit });
+  const { owner } = await cockpitSettings(t);
   owner.setStyle('surveillance');
   owner.setStyleParameter('gain', 0.83);
   owner.setStyle('normal');
@@ -316,4 +469,22 @@ test('a value the user set by hand survives every way back into the style', asyn
     owner.stages.surveillance.uniforms.gain,
     canonicalStyleParams('surveillance').gain,
   );
+});
+
+test('setStyle skips revealing the standard Display panel while Cockpit is active on the same style', async (t) => {
+  const cockpit = {
+    active: true,
+    visionMode: 'optical',
+    setVisionMode(mode) {
+      this.visionMode = mode;
+    },
+  };
+  const owner = await visualSettings(t, { cockpit });
+  owner.setStyle('thermal');
+  const reveal = t.mock.method(owner, '_revealStyleParameters', () => {});
+  owner.setStyle('thermal');
+  assert.equal(reveal.mock.callCount(), 0);
+  cockpit.active = false;
+  owner.setStyle('thermal');
+  assert.equal(reveal.mock.callCount(), 1);
 });

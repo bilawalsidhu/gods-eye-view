@@ -37,6 +37,38 @@ export const DEFAULT_FOCUS_DEEMPHASIS_PARAMS = Object.freeze({
 let _params = { ...DEFAULT_FOCUS_DEEMPHASIS_PARAMS };
 let _focusTarget = null;
 const _spriteStates = new WeakMap();
+
+/**
+ * Where per-sprite focus state is kept. By default a module WeakMap keyed by
+ * the sprite object; a caller may pass its own store, keyed by any value it
+ * chooses (an integer, say), to `advanceSpriteFocus` (`input.focusStates`),
+ * `spriteFocusAtRest` and `forgetSpriteFocus`. The same key and store must be
+ * given to all three for one sprite.
+ *
+ * - `get(key)` returns the key's state, or `undefined` when it has none. The
+ *   state is an object whose five fields (`factor`, `desired`,
+ *   `transitionFrom`, `transitionStartMs`, `wasFarther`) the focus code reads and
+ *   writes in place. It may be one view reused across keys, valid until the
+ *   next `get` or `begin` (a store may write a view's fields back to its own
+ *   storage then).
+ * - `begin(key)`, optional, starts a state for a key that has none and
+ *   returns its writable object (it may be the same reused view). The focus code then
+ *   writes the five initial fields, in the order above, and does not call
+ *   `set`. A store whose states are views needs `begin`.
+ * - `set(key, state)` is called, only when the store has no `begin`, with a
+ *   new state object whose fields are already filled. The focus code goes on
+ *   writing that same object during the call, so such a store keeps the
+ *   object itself (as a `Map` does) and returns it from `get`.
+ * - `delete(key)` drops the key's state; it may be called after writing the
+ *   state in the same call.
+ *
+ * No state object is kept past the call that got it.
+ * @typedef {object} FocusStateStore
+ * @property {(key: any) => object|undefined} get
+ * @property {(key: any, state: object) => unknown} set
+ * @property {(key: any) => unknown} delete
+ * @property {(key: any) => object} [begin]
+ */
 const _advanceResult = {
   factor: 1,
   changed: false,
@@ -519,7 +551,8 @@ export function spotlightSpriteAlpha(
 /**
  * Advance one sprite's persistent focus state. The caller owns the eventual
  * color write so focus can compose with freshness/horizon alpha at one site.
- * @param {object} sprite Stable billboard/point primitive identity.
+ * @param {*} sprite Stable billboard/point primitive identity, or the key in
+ *   `input.focusStates` when one is given.
  * @param {object} input
  * @param {{x:number,y:number}|null} input.screenPosition
  * @param {number} input.cameraDistance
@@ -531,6 +564,9 @@ export function spotlightSpriteAlpha(
  * @param {string|null} [input.layerId=null] Optional layer id for multi-entity spotlight de-emphasis.
  * @param {string|number|null} [input.entityId=null] Optional entity id for multi-entity spotlight matching.
  * @param {object|null} [input.record=null] Optional live contact record for spotlight predicate fallback.
+ * @param {FocusStateStore|null} [input.focusStates=null] Where the state is
+ *   kept, keyed by `sprite`; by default the module's WeakMap keyed by the
+ *   sprite object.
  *
  * IMPORTANT: the returned object is a module-owned mutable singleton. Consume
  * every needed property before the next call; never retain it as a snapshot.
@@ -549,11 +585,13 @@ export function advanceSpriteFocus(
     layerId = null,
     entityId = null,
     record = null,
+    focusStates = null,
   },
 ) {
   const tuning = resolvedParams(params);
   const spotlightApplies = layerId !== null && hasLayerSpotlight(layerId);
-  let state = _spriteStates.get(sprite);
+  const states = focusStates ?? _spriteStates;
+  let state = states.get(sprite);
   if (!state) {
     if (!target && !spotlightApplies) {
       _advanceResult.factor = 1;
@@ -563,14 +601,23 @@ export function advanceSpriteFocus(
       _advanceResult.desired = 1;
       return _advanceResult;
     }
-    state = {
-      factor: 1,
-      desired: 1,
-      transitionFrom: 1,
-      transitionStartMs: nowMs,
-      wasFarther: false,
-    };
-    _spriteStates.set(sprite, state);
+    if (states !== _spriteStates && typeof states.begin === 'function') {
+      state = states.begin(sprite);
+      state.factor = 1;
+      state.desired = 1;
+      state.transitionFrom = 1;
+      state.transitionStartMs = nowMs;
+      state.wasFarther = false;
+    } else {
+      state = {
+        factor: 1,
+        desired: 1,
+        transitionFrom: 1,
+        transitionStartMs: nowMs,
+        wasFarther: false,
+      };
+      states.set(sprite, state);
+    }
   }
 
   // First sample the OLD transition at this timestamp. If the desired state
@@ -632,7 +679,7 @@ export function advanceSpriteFocus(
   const active = Math.abs(next - 1) > tuning.writeEpsilon;
 
   if (!target && !spotlightApplies && !transitioning && next === 1)
-    _spriteStates.delete(sprite);
+    states.delete(sprite);
   _advanceResult.factor = next;
   _advanceResult.changed = changed;
   _advanceResult.transitioning = transitioning;
@@ -701,19 +748,28 @@ export function advanceFocusEvidenceNowMs(deltaMs) {
  * with nothing pending. Advancing such a sprite without a screen position (a
  * hidden sprite) changes neither its state nor its alpha, so a layer pass may
  * skip it.
- * @param {object} sprite
+ * @param {*} sprite The sprite, or its key in `states` when one is given.
+ * @param {FocusStateStore|null} [states] The store `advanceSpriteFocus` was
+ *   given; by default the module's WeakMap.
  * @returns {boolean}
  */
-export function spriteFocusAtRest(sprite) {
-  const state = _spriteStates.get(sprite);
+export function spriteFocusAtRest(sprite, states) {
+  const state = (states ?? _spriteStates).get(sprite);
   return (
     !state || (state.factor === 1 && state.desired === 1 && !state.wasFarther)
   );
 }
 
-/** Forget state when a primitive is removed from its owning collection. */
-export function forgetSpriteFocus(sprite) {
-  if (sprite) _spriteStates.delete(sprite);
+/**
+ * Forget state when a primitive is removed from its owning collection.
+ * @param {*} sprite The sprite, or its key in `states` when one is given
+ *   (any key, 0 included).
+ * @param {FocusStateStore|null} [states] The store `advanceSpriteFocus` was
+ *   given; by default the module's WeakMap.
+ */
+export function forgetSpriteFocus(sprite, states) {
+  if (states) states.delete(sprite);
+  else if (sprite) _spriteStates.delete(sprite);
 }
 
 /**

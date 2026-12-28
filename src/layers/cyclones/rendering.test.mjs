@@ -561,17 +561,28 @@ test('a storm point waits for its floor, never at sea level, and stands on it on
   h.rendering.destroy();
 });
 
-test('a storm point whose floor read brings none is not asked again in a loop', async () => {
+test('a storm point whose floor read brings none is not asked again in a loop, and clamps to the drawn ground', async () => {
   const floor = fakeGroundFloor({ warm: false, fails: true });
   const h = harness({ groundFloor: floor });
   await h.rendering.setSnapshot({ storms: [storm()] });
   await settleFloors();
+  assert.equal(pointItems(h).length, 0, 'none before the first read');
   floor.release();
   await settleFloors();
   floor.release();
   await settleFloors();
-  assert.equal(floor.resolves.length, 1, 'one read');
-  assert.equal(pointItems(h).length, 0, 'no point at sea level');
+  assert.equal(
+    floor.resolves.length,
+    2,
+    'asked once more by the clamped redraw, then no more',
+  );
+  const points = pointItems(h);
+  assert.equal(points.length, 2);
+  for (const point of points) {
+    assert.equal(point.height, 'clampGround');
+    assert.equal(point.floor, undefined);
+    assert.equal(point.pos.height, 0);
+  }
   h.rendering.destroy();
 });
 

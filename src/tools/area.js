@@ -34,8 +34,13 @@ export const AREA_SCHEMA = Object.freeze({
 /**
  * Resolve an `area` argument to `{ label, west, south, east, north, center? }`.
  * A box whose west edge exceeds its east edge crosses the antimeridian.
+ * With `outline`, a place name the `outlines` service has a boundary for
+ * also gets it as `outline`, and `areaContains` then judges by it.
  */
-export async function resolveArea(area, { services, signal } = {}) {
+export async function resolveArea(
+  area,
+  { services, signal, outline = false } = {},
+) {
   const given = ['place', 'bbox', 'lat'].filter((key) => area?.[key] != null);
   if (given.length !== 1)
     throw new ToolError(
@@ -75,10 +80,19 @@ export async function resolveArea(area, { services, signal } = {}) {
       'invalid_arguments',
       `No place matched "${area.place}"; try a more specific name or a bbox`,
     );
+  const boundary =
+    outline && services.outlines
+      ? await services.outlines.resolve(area.place, {
+          point: place.point,
+          types: place.types,
+          signal,
+        })
+      : null;
   return {
     label: place.name || area.place,
     ...place.bounds,
     ...(place.point ? { point: place.point } : {}),
+    ...(boundary ? { outline: boundary } : {}),
   };
 }
 
@@ -103,6 +117,47 @@ function circleArea(lat, lon, radiusKm) {
     north: Math.min(90, lat + latSpan),
     center: { lat, lon, radiusKm },
   };
+}
+
+/** An outline by its own name; a state or province with its country. */
+const outlineName = (outline) =>
+  outline.country ? `${outline.name}, ${outline.country}` : outline.name;
+
+/**
+ * The area a count covers, in words: the outline or the box is named, so a
+ * count over a box isn't taken for a count inside the outline. `isPlace`: the
+ * area was asked for by name.
+ */
+export function countedWhere(area, isPlace) {
+  if (area.outline)
+    return `the ${area.outline.source} outline of ${outlineName(area.outline)}`;
+  return isPlace ? `a box around ${area.label}, not its outline` : area.label;
+}
+
+/** The same area as data, for a tool's `counted_over`. */
+export function countedOver(area, isPlace) {
+  if (area.outline)
+    return {
+      kind: 'place_outline',
+      // The outline's own name: the unit counted, whatever the geocoder
+      // called the place.
+      place: area.outline.name,
+      ...(area.outline.country ? { country: area.outline.country } : {}),
+      source: area.outline.source,
+      area_id: area.outline.id,
+      level: area.outline.level,
+      bbox: area.outline.bbox,
+    };
+  const bbox = [area.west, area.south, area.east, area.north];
+  if (isPlace) return { kind: 'place_box', place: area.label, bbox };
+  if (area.center)
+    return {
+      kind: 'radius',
+      lat: area.center.lat,
+      lon: area.center.lon,
+      radius_km: area.center.radiusKm,
+    };
+  return { kind: 'bbox', bbox };
 }
 
 /** JSON Schema for a single location: a place name, or lat and lon. */
@@ -205,10 +260,15 @@ export function areaCenter(area) {
   };
 }
 
-/** Whether a point lies inside a resolved area, including radius areas. */
+/**
+ * Whether a point lies inside a resolved area, including radius areas. A
+ * place with an outline is judged by the outline alone: it can reach beyond
+ * the geocoder's box (islands, exclaves).
+ */
 export function areaContains(area, point) {
   if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon))
     return false;
+  if (area.outline) return area.outline.contains(point);
   if (point.lat < area.south || point.lat > area.north) return false;
   const inLongitude =
     area.west <= area.east

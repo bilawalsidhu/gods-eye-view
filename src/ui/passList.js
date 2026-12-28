@@ -1,6 +1,6 @@
 /**
- * A passes run laid out as a list (`layout: 'passList'`): Next pass of a
- * satellite, a row per pass, or Imaging passes, a row per satellite. Which pass
+ * A passes run laid out as a list (`layout: 'passList'`): Satellite overhead
+ * pass, a row per pass, or Imaging passes, a row per satellite. Which pass
  * its card shows and the facts it lists, in the page language. Each pass is
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.

@@ -895,6 +895,12 @@ export function createLocalGeoJsonLayer(
   let _preRenderRemover = null;
   let _cameraMoveEndRemover = null;
   let _stemRecords = [];
+  /**
+   * The records `getSeenRecords` gives, built once for the `_stemRecords` and
+   * `_drawn` they came from; dropped when those are replaced or released.
+   * @type {{stems: Array, drawn: object, records: ReadonlyArray<object>}|null}
+   */
+  let _seen = null;
   let _stemGeometryDirty = true;
   /**
    * `atlasTiers` (badge mode): stems and markers follow the shared Atlas eye
@@ -1116,6 +1122,7 @@ export function createLocalGeoJsonLayer(
     const drawn = _drawn;
     _drawn = null;
     _stemRecords = [];
+    _seen = null;
     _stemGeometryDirty = true;
     _lastVisibilityUpdate = Number.NEGATIVE_INFINITY;
     _selectedFeatureId = null;
@@ -1300,6 +1307,7 @@ export function createLocalGeoJsonLayer(
 
   const disableLayer = (viewer) => {
     _enabled = false;
+    _seen = null;
     _activeViewer = null;
     _loadSeq += 1;
     _parseController?.abort();
@@ -2145,6 +2153,30 @@ export function createLocalGeoJsonLayer(
       return result;
     },
 
+    /**
+     * Every record it holds, as `getAnalystRecords` lists them, for the
+     * Inspector's nearest rows beyond the view. Built once per load or
+     * replacement of the data, not on each camera move; the list is frozen
+     * and its records shared between calls, so callers only read them.
+     * Returns [] (and keeps nothing) while the layer is disabled or empty.
+     * @returns {ReadonlyArray<Object>}
+     */
+    getSeenRecords() {
+      if (!_enabled || (!_stemRecords.length && !_drawn)) {
+        _seen = null;
+        return [];
+      }
+      if (_seen?.stems !== _stemRecords || _seen.drawn !== _drawn)
+        _seen = {
+          stems: _stemRecords,
+          drawn: _drawn,
+          records: Object.freeze(
+            layer.getAnalystRecords(Number.MAX_SAFE_INTEGER),
+          ),
+        };
+      return _seen.records;
+    },
+
     getContextRecord(key, { fromDrawnPart = false, drawnPartId = key } = {}) {
       if (!fromDrawnPart) return undefined;
       const part = _drawn?.parts.get(drawnPartId);
@@ -2275,6 +2307,7 @@ export function createLocalGeoJsonLayer(
               }
               _count = built.count;
               _stemRecords = built.records;
+              _seen = null;
               // New records take the current Atlas tier at the next walk, and
               // their stems grow out of the ground from nothing.
               atlasTier.fresh = true;
@@ -2303,6 +2336,7 @@ export function createLocalGeoJsonLayer(
               removeEntityContextsForLayer(id);
               _count = 0;
               _stemRecords = [];
+              _seen = null;
               console.error(`Failed to load ${id}:`, e);
             }
 
@@ -3053,6 +3087,7 @@ export function createLocalGeoJsonLayer(
       _drawn = built;
       anonymousGroups = built.anonymous.groups;
       _stemRecords = built.records;
+      _seen = null;
       // New records take the current Atlas tier, and the selection, at the
       // next walk.
       atlasTier.fresh = true;
@@ -3142,6 +3177,7 @@ export function createLocalGeoJsonLayer(
       anonymousGroups = undefined;
       pinMaker.clear();
       _stemRecords = [];
+      _seen = null;
       _count = 0;
       _lastUpdate = null;
       _error = null;
