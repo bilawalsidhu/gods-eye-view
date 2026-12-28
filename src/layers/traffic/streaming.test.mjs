@@ -159,10 +159,13 @@ for (const hasKey of [false, true])
       assert.equal(Boolean(detailRecord.simulatedOnly), hasKey);
       const parsedAt = misses.filter((miss) => miss.record === detailRecord);
       assert.equal(parsedAt.length, 1, 'the detail record is parsed once in the pass');
-      assert.ok(
-        parsedAt[0].parse < parses,
-        'not again in the snapshot that ends the pass',
-      );
+      // Hybrid with flow after tiles: the snapshot the flow brings and the one
+      // that ends the pass wait together, and only the last is parsed.
+      if (!hasKey || flowFirst)
+        assert.ok(
+          parsedAt[0].parse < parses,
+          'not again in the snapshot that ends the pass',
+        );
       // Hybrid with flow after tiles meets the copy first in the flow's replacing snapshot.
       assert.equal(parsedAt[0].replace, hasKey && !flowFirst);
       ingestion.cancelActiveFetch();

@@ -8,6 +8,8 @@ import { msg, t } from '../i18n/index.js';
 import { hypot2, wrapLongitude } from '../geo/vector.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
+import { reachRadiusKm } from '../data/reachArea.js';
+import { reachView } from '../ui/reachText.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import {
   ANNOTATION_COLORS,
@@ -258,7 +260,12 @@ export function drawMarkSummary(mark) {
       north = Math.max(north, lat);
     }
   }
-  const centre = { lat: (south + north) / 2, lon: (west + east) / 2 };
+  // A flight-time area over the date line or a pole is centred on its place,
+  // not on the middle of its box.
+  const centre = mark.reach
+    ? { lat: mark.reach.lat, lon: mark.reach.lon }
+    : { lat: (south + north) / 2, lon: (west + east) / 2 };
+  const across = mark.reach && reachRadiusKm(mark.reach) * 2000;
   const metres = (from, to) => greatCircleKm(from, to) * 1000;
   const size = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
   return {
@@ -266,14 +273,12 @@ export function drawMarkSummary(mark) {
     points,
     centre,
     extent: { west, south, east, north },
-    widthM: metres(
-      { lat: centre.lat, lon: west },
-      { lat: centre.lat, lon: east },
-    ),
-    heightM: metres(
-      { lat: south, lon: centre.lon },
-      { lat: north, lon: centre.lon },
-    ),
+    widthM:
+      across ||
+      metres({ lat: centre.lat, lon: west }, { lat: centre.lat, lon: east }),
+    heightM:
+      across ||
+      metres({ lat: south, lon: centre.lon }, { lat: north, lon: centre.lon }),
     areaM2: line ? null : size(mark.areaM2),
     perimeterM: line ? null : size(mark.perimeterM),
     lengthM: line ? size(mark.distanceM) : null,
@@ -473,6 +478,8 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       id: mark.id,
       kind: DRAWN_KIND[mark.type] || 'point',
       drawnAs: mark.drawnAs ?? null,
+      // A flight-time area's time, aircraft and radius, for its page.
+      reach: mark.reach ? reachView(mark.reach) : null,
       title,
       name: mark.name || '',
       placeholder: fallback,

@@ -554,6 +554,23 @@ test('frame and section are checked', () => {
   assert.equal('section' in plain, false);
 });
 
+test('a workflow is in TOOLS unless its definition says it is not', () => {
+  assert.throws(() => defineWorkflow(cctv({ inTools: 'no' })), /inTools/);
+  assert.equal('inTools' in defineWorkflow(cctv()), false);
+  assert.equal(defineWorkflow(cctv({ inTools: false })).inTools, false);
+});
+
+test('each of the app\u2019s own workflows names a TOOLS section', () => {
+  assert.deepEqual(
+    CORE_WORKFLOWS.map((def) => [def.workflowId, def.section]),
+    [
+      ['live_cameras', 'cameras'],
+      ['satellite_passes', 'imagery'],
+      ['satellite_pass', 'imagery'],
+    ],
+  );
+});
+
 test('buffers is on for area workflows and off when a definition says buffer: false', () => {
   assert.equal(defineWorkflow(cctv()).buffers, true);
   assert.equal(
@@ -773,5 +790,35 @@ test('controlProblem takes what a control takes and says why it refuses the rest
   assert.equal(
     controlProblem({ kind: 'select', options }, 'c'),
     'must be one of a, b',
+  );
+});
+
+test('a Setup panel describes the params that may also be set by name, and a spread definition keeps them', () => {
+  const inputs = [{ param: 'day', kind: 'number', min: 1, whole: true }];
+  const def = defineWorkflow(
+    cctv({ setupPanel: { component: {}, params: ['day', 'pick'], inputs } }),
+  );
+  assert.deepEqual(def.setupPanel.params, ['day', 'pick']);
+  assert.deepEqual(def.setupPanel.inputs, inputs);
+  assert.deepEqual(defineWorkflow({ ...def }).setupPanel.inputs, inputs);
+  assert.throws(
+    () =>
+      defineWorkflow(
+        cctv({ setupPanel: { component: {}, params: ['pick'], inputs } }),
+      ),
+    /setupPanel.inputs must describe its params/,
+  );
+  assert.equal(controlProblem(inputs[0], 2), null);
+  assert.equal(controlProblem(inputs[0], 2.5), 'must be a whole number');
+  assert.equal(controlProblem(inputs[0], 0), 'must be 1 or more');
+});
+
+test('fromWords is a function, kept on the definition', () => {
+  const fromWords = async () => null;
+  assert.equal(defineWorkflow(cctv({ fromWords })).fromWords, fromWords);
+  assert.equal('fromWords' in defineWorkflow(cctv()), false);
+  assert.throws(
+    () => defineWorkflow(cctv({ fromWords: 'cables' })),
+    /fromWords must be a function/,
   );
 });

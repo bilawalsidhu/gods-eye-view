@@ -268,7 +268,7 @@ const grouped = (failing = []) => ({
   async readGroup(group) {
     this.calls.push(group);
     if (failing.includes(group)) return { ok: false, status: 503, text: '' };
-    return { ok: true, status: 200, text: GROUPED[group] ?? '' };
+    return { ok: true, status: 200, text: GROUPED[group] ?? '[]' };
   },
 });
 const passOf = (services, args) =>
@@ -422,6 +422,61 @@ test('a pass that never comes is a normal answer, and catalog failures are unava
     down.call('next_satellite_pass', { location: { lat: 0, lon: 0 } }),
     (error) =>
       error.code === 'unavailable' && /could not be read/.test(error.message),
+  );
+});
+
+test('an answer that is no satellite list is unavailable, and an empty list is still empty', async () => {
+  const ask = (readGroup, tool = 'next_satellite_pass') =>
+    composeCatalog({
+      tools: coreTools,
+      services: { satellites: { readGroup }, clock: CLOCK },
+    }).call(tool, { location: { lat: 0, lon: 0 }, category: 'imaging' });
+  const unavailable = (error) =>
+    error.code === 'unavailable' &&
+    /satellite list \(resource\) could not be read/.test(error.message);
+  for (const text of [
+    '<!DOCTYPE html><html><body>Sign in</body></html>',
+    '{}',
+    '{"error":"Internal error"}',
+    '',
+    '[{"OBJECT_NAME":"SENTINEL-2A","NORAD_CAT',
+  ])
+    for (const tool of ['next_satellite_pass', 'satellite_passes'])
+      await assert.rejects(
+        ask(async () => ({ ok: true, status: 200, text }), tool),
+        unavailable,
+        `${tool}: ${text}`,
+      );
+  await assert.rejects(
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        satellites: {
+          readGroup: async () => ({ ok: true, status: 200, text: '{}' }),
+        },
+        clock: CLOCK,
+      },
+    }).call('satellites_overhead', { location: { lat: 0, lon: 0 } }),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
+    'not "0 satellites overhead"',
+  );
+  await assert.rejects(
+    ask(async () => {
+      throw new TypeError('Failed to fetch');
+    }),
+    unavailable,
+  );
+  // One group unread among others that answer is skipped, as before.
+  const one = await ask(async (group) => ({
+    ok: true,
+    status: 200,
+    text: group === 'resource' ? GROUPED.resource : '{}',
+  }));
+  assert.ok(one.data.searched > 0);
+  await assert.rejects(
+    ask(async () => ({ ok: true, status: 200, text: '[]' })),
+    /No satellite in the imaging category passes over a place/,
   );
 });
 

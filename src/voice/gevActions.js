@@ -37,6 +37,7 @@ import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
 import { useRunsStore } from '../ui/stores/runs.js';
 import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
@@ -165,6 +166,7 @@ import {
 } from '../cameraVerbs.js';
 import * as defaultFloorServices from '../data/groundFloor.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
 import { CALL_TURN_MS } from './realtimeProtocol.js';
@@ -189,6 +191,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { readLiveSide } from './liveSide.js';
 import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 import { runWorkflowAction } from './workflowActions.js';
 import { DRAWN_WORDS } from '../workflows/placeScope.js';
@@ -598,6 +601,9 @@ export function createGevActionRunner({
     placeSearch,
     annotationResolver,
     openCard: () => useEntityCardStore(applicationPinia()).card,
+    selectedAircraft: () => selectedAircraftNow(dataManager),
+    openAreaPage: (markId) =>
+      useAreasStore(applicationPinia()).openArea(`drawn:${markId}`),
     ...(areaOptions || {}),
   });
   const searchOsmFeatures = osmSearch || createOsmFeatureSource();
@@ -830,6 +836,51 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * set_layer_visibility for "all": the app's Clear all layers command, so both
+   * cover the same layers. `ok` is true only when every layer turned off.
+   */
+  async function clearAllLayers() {
+    const answer = {
+      action: 'set_layer_visibility',
+      all: true,
+      requestedEnabled: false,
+    };
+    const result = await styleManager.clearSelectedLayers();
+    if (result.error || result.cancelled)
+      return {
+        ...answer,
+        ok: false,
+        ...(result.cancelled ? { cancelled: true } : {}),
+        error: result.error?.message || 'The layers could not be turned off',
+      };
+    for (const layerId of result.clearedIds) _layerEnabledAt.delete(layerId);
+    const row = (layerId) => ({ layerId, label: layerName(layerId) });
+    const failed = result.items
+      .filter((item) => !item.cleared)
+      .map((item) => ({
+        ...row(item.id),
+        error:
+          item.error?.message ||
+          (item.superseded
+            ? 'A newer request changed it'
+            : 'Could not disable the requested layer'),
+      }));
+    return {
+      ...answer,
+      ok: failed.length === 0,
+      changed: result.clearedIds.map(row),
+      failed,
+      ...(failed.length
+        ? {
+            error: failed
+              .map(({ label, error }) => `${label}: ${error}`)
+              .join('; '),
+          }
+        : {}),
+    };
+  }
 
   /**
    * What layers whose coverage wait did not end ready report: those still
@@ -1271,6 +1322,24 @@ export function createGevActionRunner({
 
     if (name === 'set_layer_visibility') {
       const layerId = normalizeLayerId(args.layerId);
+      if (layerId === 'all') {
+        if (args.enabled !== false)
+          return {
+            ok: false,
+            action: name,
+            all: true,
+            requestedEnabled: true,
+            error: '"all" only turns layers off. Name each layer to turn on.',
+          };
+        if (!current())
+          return {
+            ok: false,
+            action: name,
+            cancelled: true,
+            error: 'Layer request was superseded by a newer voice turn',
+          };
+        return clearAllLayers();
+      }
       if (!layerId) {
         throw new Error(`Unknown data layer: ${args.layerId || 'missing'}`);
       }
@@ -3022,15 +3091,32 @@ export function createGevActionRunner({
               runOptions,
             ),
           search: searchOsmFeatures,
+          readLive: (layerId, request, options) =>
+            readLiveSide(
+              {
+                providers: analystProviders(viewer, dataManager, {
+                  isWarming: (key) => layerIsWarming(_layerEnabledAt, key),
+                }),
+                clock: worldClock,
+              },
+              layerId,
+              request,
+              options,
+            ),
           onCredit: () => registerDynamicCredit(viewer, OSM_PLACES_CREDIT),
           // The listed places become the analyst's "last answer", so
           // "which of those…" filters them and never an older set.
-          rememberResults: (rows, presentation, { truncated = false } = {}) => {
+          rememberResults: (
+            rows,
+            presentation,
+            { truncated = false, layerId = 'osm-places', recordsAt } = {},
+          ) => {
             if (!current()) return;
             if (rows)
-              ensureAnalystEngine().remember('osm-places', rows, {
+              ensureAnalystEngine().remember(layerId, rows, {
                 presentation,
                 truncated,
+                recordsAt,
               });
             else analystEngine?.reset();
           },
@@ -4732,6 +4818,26 @@ function riddenAircraft(dataManager, styleManager) {
   } catch {
     return null;
   }
+}
+
+/** The aircraft selected on the map as a flight-time area reads it, or null. */
+function selectedAircraftNow(dataManager) {
+  const target = selectedCockpitTarget(dataManager);
+  if (!target) return null;
+  const id = target.id.toLowerCase();
+  const record = (
+    dataManager.layers
+      .get(target.layerId)
+      .module.getAnalystRecords?.(ANALYST_RECORD_CAP) || []
+  ).find((row) => String(row?.icao24 || '').toLowerCase() === id);
+  return Number.isFinite(record?.lat) && Number.isFinite(record?.lon)
+    ? {
+        lat: record.lat,
+        lon: record.lon,
+        label: record.callsign || record.registration || target.id,
+        aircraftClass: record.aircraftClass,
+      }
+    : null;
 }
 
 function selectedCockpitTarget(dataManager) {
@@ -8557,69 +8663,6 @@ async function flyToRequestedLocation(
 const PLACE_SEARCH_DOWN =
   "Place search isn't answering right now; try again in a moment.";
 
-/** Words too common to tie a place found to the name asked. */
-const PLACE_STOPWORDS = new Set(['the', 'of', 'in', 'at', 'on', 'and']);
-
-/** A name's words, lowercased and without accents. */
-function placeWords(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length >= 2 && !PLACE_STOPWORDS.has(word));
-}
-
-/** Levenshtein distance, given up past `limit`. */
-function editDistance(a, b, limit) {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(
-        row[j] + 1,
-        next[j - 1] + 1,
-        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    row = next;
-  }
-  return row[b.length];
-}
-
-/** Whether a word of the name asked is a word of the place found, or nearly. */
-function wordNamed(asked, found) {
-  if (asked === found) return true;
-  if (asked.length < 4 || found.length < 4) return false;
-  if (found.startsWith(asked) || asked.startsWith(found)) return true;
-  const limit = asked.length >= 8 ? 2 : 1;
-  return editDistance(asked, found, limit) <= limit;
-}
-
-/**
- * A geocode outcome whose place matches the name only in part
- * (`partial_match`, Google's mark) and plainly names something else is a
- * miss: no word of the name asked is in the place's name or label
- * (accents, case and a letter or two aside), or a short Latin-letter code
- * ("LHR") found something other than an airport carrying that code. Any other
- * partial match ("Tokio" for Tokyo) stands.
- */
-function exactPlace(outcome, query) {
-  const place = outcome?.place;
-  if (place?.partial_match !== true) return outcome;
-  const asked = placeWords(query);
-  const found = placeWords(`${place.name || ''} ${place.label || ''}`);
-  const said = String(query || '').trim();
-  const code =
-    asked.length === 1 &&
-    /^[A-Za-z]{2,4}$/.test(said) &&
-    (said === said.toUpperCase() || !/[aeiouy]/i.test(said));
-  const named = code
-    ? (place.types || []).includes('airport') && found.includes(asked[0])
-    : asked.some((word) => found.some((other) => wordNamed(word, other)));
-  return named ? outcome : { ...outcome, place: null, answered: true };
-}
-
 /** A city preset's bounds as a search bias ("south,west|north,east"). */
 function cityBias(city) {
   const box = city?.viewBounds;
@@ -10275,6 +10318,12 @@ function analystProviders(
         total: Number.isFinite(loaded) && loaded > rows.length ? loaded : null,
         truncated: true,
       };
+    },
+    /** Loaded records the layer's own filter leaves off the map and out of its records. */
+    getHiddenCount(layerKey) {
+      const { count, total } =
+        dataManager.layers.get(layerKey)?.module?.getStats?.() || {};
+      return total > count ? total - count : 0;
     },
     /** The record fields a layer's source declares, or null for every manifest field. */
     getRecordFields(layerKey) {

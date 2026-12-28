@@ -654,6 +654,14 @@ body.mobile-shell:not(.ui-clean-view):not(.recording-mode):not(.cockpit-mode)
   padding-inline: 14px;
 }
 
+/* An open sheet keeps its content clear: the notice stands above it and its attribution line. */
+body.mobile-shell[data-mobile-sheet]:not(.ui-clean-view):not(
+    .recording-mode
+  ):not(.cockpit-mode)
+  #toast {
+  bottom: calc(var(--mobile-sheet-cover, 0px) + 36px);
+}
+
 body.mobile-shell #toast.visible.has-action {
   padding-inline-start: 14px;
   padding-inline-end: 10px;

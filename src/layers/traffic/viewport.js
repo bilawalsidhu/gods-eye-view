@@ -13,6 +13,7 @@ import {
   MIN_CENTER_SHIFT_KM,
   TRAFFIC_TIMING_ENABLED,
   FETCH_DEBOUNCE,
+  MOVING_LOAD_INTERVAL,
 } from './policy.js';
 
 export function createViewport({ state: layerState, parts }) {
@@ -154,10 +155,25 @@ export function createViewport({ state: layerState, parts }) {
     return Number.isFinite(custom) && custom > 0 ? custom : ACTIVATION_ALTITUDE;
   }
 
+  /** From here a view that keeps moving waits this long before it may load. */
+  function holdMovingLoads() {
+    clearTimeout(layerState._movingLoadTimer);
+    layerState._movingLoadWanted = false;
+    layerState._movingLoadTimer = setTimeout(() => {
+      layerState._movingLoadTimer = null;
+      // A view that has not changed since its load has nothing to load.
+      if (layerState._movingLoadWanted) onCameraChanged();
+    }, MOVING_LOAD_INTERVAL);
+  }
+
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
     clearTimeout(layerState._fetchTimeout);
+    const immediate = options?.immediate === true;
+    // Kept until a load starts: the view may change again before it can.
+    if (layerState._cameraMoving && !immediate)
+      layerState._movingLoadWanted = true;
     const altNow = getCameraAltitude();
     const ceiling = detailCeiling();
     if (altNow > ceiling) {
@@ -232,14 +248,33 @@ export function createViewport({ state: layerState, parts }) {
             );
           return;
         }
+        if (layerState._cameraMoving) {
+          // A slow stretch of a drag passes the debounce, but the next one
+          // would replace its load. With no roads drawn yet, load even so.
+          if (
+            !immediate &&
+            layerState._movingLoadTimer !== null &&
+            layerState._roads.length
+          ) {
+            // The change that began the move came before its moveStart.
+            layerState._movingLoadWanted = true;
+            return;
+          }
+          holdMovingLoads();
+        }
         return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
       },
-      options?.immediate === true ? 0 : FETCH_DEBOUNCE,
+      // A moving view whose wait is over loads now: it may never settle.
+      immediate ||
+        (layerState._movingLoadWanted && layerState._movingLoadTimer === null)
+        ? 0
+        : FETCH_DEBOUNCE,
     );
   }
   return {
     getBoundsCenter,
     clampBounds,
     onCameraChanged,
+    holdMovingLoads,
   };
 }

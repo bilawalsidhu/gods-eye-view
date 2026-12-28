@@ -23,7 +23,7 @@ function toggle() {
 
 <template>
   <div class="pp-toggle-group" id="draw-group">
-    <UiButton class="pp-toggle-btn" :pressed="draw?.active ?? false" pressed-class="active" id="draw-toggle" @click="toggle" :title="t('Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels')">
+    <UiButton size="regular" class="pp-toggle-btn" :pressed="draw?.active ?? false" pressed-class="active" id="draw-toggle" @click="toggle" :title="t('Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels')">
       <UiIcon class="pp-icon" name="draw" :size="null" />
       <span class="pp-label">{{ t('Draw') }}</span>
     </UiButton>

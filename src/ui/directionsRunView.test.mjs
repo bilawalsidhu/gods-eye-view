@@ -73,7 +73,7 @@ test('with a route: the summary, numbered turns and Fly', () => {
   );
   assert.deepEqual(view.steps.items[1].params, { step: 1 });
   assert.equal(view.fly.disabled, false);
-  assert.equal(view.fly.label, 'FLY');
+  assert.equal(view.fly.label, 'Fly');
   assert.deepEqual(view.fly.params, { fly: true });
 });
 

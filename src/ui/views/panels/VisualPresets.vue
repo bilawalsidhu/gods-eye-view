@@ -26,7 +26,7 @@ function selectMapSource(chip) {
   <section class="visual-presets" :aria-label="t('VISUAL PRESETS')">
     <p class="visual-presets__heading">{{ t('Look') }}</p>
     <div class="visual-presets__grid">
-      <UiButton
+      <UiButton size="large"
         v-for="preset in STYLES"
         :key="preset.name"
         class="visual-presets__style"
@@ -49,6 +49,7 @@ function selectMapSource(chip) {
       <UiButton
         v-for="chip in mapSource?.chips"
         :key="chip.id"
+        variant="chip"
         class="visual-presets__chip"
         :class="{ unavailable: !chip.available }"
         :pressed="Boolean(chip.active)"
