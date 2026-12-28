@@ -1,6 +1,7 @@
 import { bindChatAttachments } from './chatAttachments.js';
 import { bindChatPreferences } from './chatPreferences.js';
 import { readStoredCloudVoiceAuthMode } from './cloudVoiceAuth.js';
+import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 import { presentResult } from './resultDisplay.js';
 import { isStoppable } from './session.js';
 import { formatResultCardView } from './voiceCardPresentation.js';
@@ -209,6 +210,40 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     if (card) pendingTurnResults = [...pendingTurnResults, card];
     if (toolResult) pendingToolResults = bySeq(pendingToolResults, toolResult);
   }
+  // Cards whose marks' outlines can still change, with what each was made of.
+  let outlinedCards = [];
+  function resultCard(identity, shown) {
+    const card = { ...identity, ...formatResultCardView(shown) };
+    if (shown.outlines.length)
+      outlinedCards = [...outlinedCards, { card, identity, shown }].slice(-60);
+    return card;
+  }
+  /** An outline ended: word the cards that list its mark again. */
+  function outline(outcome) {
+    if (disposed) return;
+    const replaced = new Map();
+    const kept = [];
+    for (const record of outlinedCards) {
+      const outlines = settleOutline(record.shown.outlines, outcome);
+      if (outlines === record.shown.outlines) {
+        kept.push(record);
+        continue;
+      }
+      const shown = { ...record.shown, outlines };
+      const card = { ...record.identity, ...formatResultCardView(shown) };
+      replaced.set(record.card, card);
+      if (outlines.some((mark) => mark.status !== 'resolved'))
+        kept.push({ ...record, card, shown });
+    }
+    if (!replaced.size) return;
+    outlinedCards = kept;
+    const swap = (cards) => cards.map((card) => replaced.get(card) ?? card);
+    pendingTurnResults = swap(pendingTurnResults);
+    for (const entry of messages)
+      if (entry.results?.some((card) => replaced.has(card)))
+        entry.results = swap(entry.results);
+    publishMessages();
+  }
   const preview = (text) => ui.update('chat', { miniReply: text });
   // The reveal writes only the message list each frame. The minimized bar's
   // reply and the log's busy state change once, as the reveal starts and
@@ -339,15 +374,14 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
             });
         const shown = presentResult(event.name, event.result, callArgs);
         if (shown) {
-          const card = {
-            seq,
-            tool: event.name,
-            callId: event.callId || null,
-            ...formatResultCardView({
+          const card = resultCard(
+            { seq, tool: event.name, callId: event.callId || null },
+            {
               ...shown,
               wholeLines: event.result?.ok === false,
-            }),
-          };
+              outlines: outlineMarksOf(event.result),
+            },
+          );
           attachTurnResult(card, toolResult);
         } else attachTurnResult(null, toolResult);
       }
@@ -677,6 +711,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   return {
     close,
     minimize,
+    outline,
     restore: open,
     presentation,
     restorePresentation,

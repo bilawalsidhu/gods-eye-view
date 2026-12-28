@@ -287,6 +287,7 @@ export function createVoiceCommands({
     session,
     onOutcome: (outcome) => {
       card?.outline(outcome);
+      chat?.outline(outcome);
     },
     onEvent: (event) =>
       session.sendMapEvent({ type: 'map_annotation_outline', ...event }),

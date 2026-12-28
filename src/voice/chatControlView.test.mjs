@@ -1032,6 +1032,66 @@ test('typed chat attaches structured presentResult cards to assistant entries an
   assert.equal(assistantMessages[1].results[0].shownCount, 1);
 });
 
+test('a chat card follows its marks to their outline outcomes, whenever they come', async (t) => {
+  const { ui, session, control, send, reply } = chat(t);
+  const mark = (callId, places) => {
+    session.emit({
+      type: 'action-call',
+      callId,
+      name: 'annotate_map',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId,
+      name: 'annotate_map',
+      result: attachVoiceResult('annotate_map', {
+        ok: true,
+        outlinePending: true,
+        items: Object.entries(places).map(([id, label]) => ({
+          ok: true,
+          id,
+          label,
+          outlinePending: true,
+        })),
+      }),
+    });
+  };
+  const notes = () =>
+    ui.chatMessages.flatMap((entry) =>
+      (entry.results || []).map((card) => card.notes),
+    );
+
+  await send('Outline the Presidio, Barajas and Alcatraz');
+  mark('call-1', { a1: 'Presidio', a2: 'Barajas', a3: 'Alcatraz' });
+  // Before the reply starts, the card has no message to sit in yet.
+  control.outline({ id: 'a1', status: 'resolved' });
+  await reply('Marked them.', { itemId: 'reply-1', final: true });
+  assert.deepEqual(notes(), [['Tracing outlines']]);
+  control.outline({ id: 'a2', status: 'failed' });
+  assert.deepEqual(notes(), [['Tracing outlines', 'No outline: Barajas']]);
+  session.emit({ type: 'completion', status: 'completed' });
+
+  // The answer is over and another turn has its own card.
+  await send('And the Golden Gate Bridge');
+  mark('call-2', { b1: 'Golden Gate Bridge' });
+  await reply('Marked it.', { itemId: 'reply-2', final: true });
+  control.outline({ id: 'a3', status: 'resolved' });
+  assert.deepEqual(notes(), [['No outline: Barajas'], ['Tracing outlines']]);
+  session.emit({ type: 'completion', status: 'completed' });
+
+  // The conversation outlives its session.
+  session.stop();
+  const before = ui.chatMessages;
+  control.outline({ id: 'b1', status: 'resolved' });
+  assert.deepEqual(notes(), [['No outline: Barajas'], []]);
+  assert.notEqual(ui.chatMessages, before, 'the view is told');
+  const settled = ui.chatMessages;
+  control.outline({ id: 'b1', status: 'failed' });
+  control.outline({ id: 'elsewhere', status: 'failed' });
+  assert.equal(ui.chatMessages, settled, 'other outcomes publish nothing');
+});
+
 test('assistant chat text and minimized reply render **bold** spans cleanly and stack results beneath prose', async (t) => {
   const frames = manualFrames(t);
   const { pinia, settle } = mountVoiceView(t);
