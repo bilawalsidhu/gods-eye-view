@@ -75,7 +75,14 @@ test('UiButton variants wear Core’s action and icon skins', () => {
     '.ui-button--compact.ui-button--danger:where(.ui-button--action):hover:not(:disabled)',
     '.gev-action-button--compact.gev-action-button--danger:hover:not(:disabled)',
   );
-  shares('.ui-button--icon', '.panel-collapse-btn');
+  // The icon skin is in two places, its surface (controls.css) and its size
+  // (button-size.css); the collapse toggle shares every rule of both.
+  const icon = all.filter((rule) =>
+    rule.selectors.includes('.ui-button--icon'),
+  );
+  assert.equal(icon.length, 3);
+  for (const rule of icon)
+    assert.ok(rule.selectors.includes('.panel-collapse-btn'), rule.selectors);
   shares('.ui-button--icon:hover:not(:disabled)', '.panel-collapse-btn:hover');
   assert.match(ruleWith('.ui-button--icon:disabled').body, /opacity:\s*0\.45/);
 });
@@ -99,17 +106,26 @@ test('a pressed styled button looks as a hovered one does', () => {
   );
 });
 
-test('a ghost button, the tones and the size alone carry no style', () => {
+test('a ghost button and the tones alone carry no style; a size only its size', () => {
   const kitButton =
-    /\.ui-button(?:--(?:ghost|accent|danger|pressed|compact))?(?![\w-])/;
-  // size="compact" styles the action and chip variants only.
+    /\.ui-button(?:--(?:ghost|accent|danger|pressed))?(?![\w-])/;
   const look = /\.ui-button--(?:action|primary|icon|chip)(?![\w-])/;
+  const size = /\.ui-button--(?:compact|small|regular|large)(?![\w-])/;
   for (const rule of all)
-    for (const selector of rule.selectors)
+    for (const selector of rule.selectors) {
       assert.ok(
-        !kitButton.test(selector) || look.test(selector),
+        !kitButton.test(selector) || look.test(selector) || size.test(selector),
         `${selector} styles a kit button without a look`,
       );
+      // A size on its own sets a height, corners and label type, never a
+      // surface or a colour (button-size.css; buttons.test.mjs).
+      if (size.test(selector) && !look.test(selector))
+        assert.doesNotMatch(
+          rule.body,
+          /(^|[\s;])(background|color|border|border-color|box-shadow)\s*:/,
+          `${selector} draws a surface`,
+        );
+    }
 });
 
 test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {

@@ -121,9 +121,18 @@ test('the variant, tone and size render their kit classes', async () => {
   const button = wrapper.get('button');
   assert.ok(button.classes().includes('ui-button--action'));
   assert.ok(button.classes().includes('ui-button--danger'));
-  assert.equal(button.classes().includes('ui-button--compact'), false);
-  await wrapper.setProps({ size: 'compact' });
-  assert.ok(button.classes().includes('ui-button--compact'));
+  // With no size a button carries no size class; each named size its own.
+  for (const size of ['compact', 'small', 'regular', 'large'])
+    assert.equal(button.classes().includes(`ui-button--${size}`), false);
+  for (const size of ['small', 'regular', 'large', 'compact']) {
+    await wrapper.setProps({ size });
+    assert.deepEqual(
+      button
+        .classes()
+        .filter((name) => /--(compact|small|regular|large)$/.test(name)),
+      [`ui-button--${size}`],
+    );
+  }
   for (const variant of ['primary', 'icon', 'chip']) {
     await wrapper.setProps({ variant });
     assert.ok(button.classes().includes(`ui-button--${variant}`));

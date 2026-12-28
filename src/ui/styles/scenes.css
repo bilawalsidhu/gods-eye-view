@@ -182,8 +182,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 }
 
 #scene-panel .scene-btn {
-  font-size: 10px;
-  padding: 8px 10px;
+  padding-inline: 10px;
 }
 
 /* Authoring's steps: SCENE, SHOTS, PREVIEW, SAVE & SHARE. */
@@ -211,9 +210,8 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 
 /* The file row is housekeeping; it stays quieter than the steps above. */
 #scene-panel .scene-file-controls .scene-btn {
-  font-size: 9px;
   /* Room for one long translated word (IMPORTIEREN, ІМПОРТУВАТИ) per line. */
-  padding: 8px 4px;
+  padding-inline: 4px;
   letter-spacing: 0.6px;
   background: transparent;
 }
@@ -246,8 +244,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 /* Two buttons beside the preview: a label that does not fit (REMOVE FROM
    STORIES) wraps inside its button, in English too. */
 #scene-panel .scene-story-controls .scene-btn {
-  align-self: stretch;
-  padding: 8px 6px;
+  padding-inline: 6px;
   white-space: normal;
   overflow-wrap: break-word;
 }
@@ -401,7 +398,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 
 /* Up and down: the glyph as tall as DEL's word. */
 .scene-shot-move {
-  padding: 3px 4px;
+  padding-inline: 4px;
 }
 
 .scene-shot-move .ui-icon {

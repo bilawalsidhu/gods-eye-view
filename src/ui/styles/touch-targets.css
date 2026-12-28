@@ -29,7 +29,11 @@
   /* The drawer headers' icons and Data Layers' filter buttons and chips. */
   body:not(.mobile-shell) .ui-panel__head button,
   body:not(.mobile-shell) .pp-header-row button,
-  body:not(.mobile-shell) .layer-finder__btn,
+  body:not(.mobile-shell) .layer-finder__btn {
+    min-width: var(--button-height-small);
+    min-height: var(--button-height-small);
+  }
+
   body:not(.mobile-shell) .layer-finder__chip {
     min-width: 24px;
     min-height: 24px;
