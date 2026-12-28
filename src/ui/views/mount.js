@@ -39,16 +39,17 @@ const mounted = new WeakMap();
  * them; omit views before any control code is wired to them. Call before
  * anything reads or translates the page; repeated calls are harmless.
  * @param {Document} [doc] Page document.
- * @param {{omit?: string[], props?: Object<string, object>, views?: Object<string, object>}} [options]
+ * @param {{omit?: string[], props?: Object<string, object>, views?: Object<string, object>, provide?: Record<PropertyKey, unknown>|null}} [options]
  *   `omit`: views this page leaves out; their hosts are removed, unmounting a
  *   view an earlier call rendered. `props`: a view's props by its name, given
  *   when it first renders (`{'scene-chrome': {worldTimelineControls: false}}`).
  *   `views`: optional view-component overrides or additions merged onto
- *   `CORE_APPLICATION_VIEWS`.
+ *   `CORE_APPLICATION_VIEWS`. `provide`: optional key/value pairs (string or
+ *   Symbol keys) provided to every mounted view via Vue's `app.provide`.
  */
 export function mountApplicationViews(
   doc = globalThis.document,
-  { omit = [], props = {}, views = null } = {},
+  { omit = [], props = {}, views = null, provide = null } = {},
 ) {
   const registry = views
     ? Object.assign(Object.create(null), CORE_APPLICATION_VIEWS, views)
@@ -71,6 +72,10 @@ export function mountApplicationViews(
     const app = createApp(registry[name], props[name])
       .use(applicationPinia())
       .use(applicationI18n());
+    if (provide) {
+      for (const key of Reflect.ownKeys(provide))
+        app.provide(key, provide[key]);
+    }
     app.mount(host);
     mounted.set(host, app);
   }
