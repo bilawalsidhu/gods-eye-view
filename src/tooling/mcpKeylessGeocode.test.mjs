@@ -140,6 +140,27 @@ const LOCAL_NAME_ANSWERS = {
   Sweden: {
     en: [known(52822, 'Sweden', 'SE', 14.52, 59.67)],
   },
+  // Where several languages are spoken, one local name holds them all.
+  Suisse: {
+    en: [
+      known(51701, 'Switzerland', 'CH', 8.23, 46.8),
+      known(3, 'Suisse', 'FR', 6.6, 49),
+    ],
+    default: [
+      known(51701, 'Schweiz / Suisse / Svizzera / Svizra', 'CH', 8.23, 46.8),
+      known(3, 'Suisse', 'FR', 6.6, 49),
+    ],
+  },
+  Bozen: {
+    en: [
+      known(47207, 'Bolzano', 'IT', 11.35, 46.5),
+      known(4, 'Bozen', 'DE', 10, 50),
+    ],
+    default: [
+      known(47207, 'Bolzano - Bozen', 'IT', 11.35, 46.5),
+      known(4, 'Bozen', 'DE', 10, 50),
+    ],
+  },
 };
 
 /** The MCP place lookup over `LOCAL_NAME_ANSWERS`, and the languages it asked in. */
@@ -174,6 +195,12 @@ test('a local place name is the place, not a namesake or a similar name abroad',
     lat: 50.94,
     lon: 6.96,
   });
+});
+
+test('a place named in several languages is found by any one of them', async () => {
+  const { places } = localNameServices();
+  assert.equal((await places.resolve('Suisse')).name, 'Switzerland');
+  assert.equal((await places.resolve('Bozen')).name, 'Bolzano');
 });
 
 test('a first answer called something else locally too does not beat the name', async () => {

@@ -367,7 +367,11 @@ export function selectQualifiedFeature(features, query) {
   );
 }
 
-/** Whether `localFeatures` call the place `feature` stands for `target`. */
+/**
+ * Whether `localFeatures` call the place `feature` stands for `target`. Where
+ * several languages are spoken one name holds them all, in full
+ * ("Schweiz / Suisse / Svizzera / Svizra", "Bolzano - Bozen").
+ */
 function isCalledLocally(feature, localFeatures, target) {
   const { osm_type: type, osm_id: id } = feature.properties;
   const place = osmIdentity(type, id);
@@ -377,7 +381,9 @@ function isCalledLocally(feature, localFeatures, target) {
     return (
       osm?.type === place.type &&
       osm.id === place.id &&
-      normalizeToponym(properties.name) === target
+      [properties.name, ...String(properties.name ?? '').split(/\/| - /)].some(
+        (name) => normalizeToponym(name) === target,
+      )
     );
   });
 }
