@@ -53,8 +53,7 @@
 /* Forced colours drop the tint and the inset outline: the system's own
    selected colours say which segment is checked. */
 @media (forced-colors: active) {
-  .ui-segmented__item[aria-checked='true'],
-  .gev-segment[aria-checked='true'] {
+  :is(.ui-segmented__item, .gev-segment)[aria-checked='true'] {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
