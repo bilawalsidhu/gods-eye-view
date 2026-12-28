@@ -9,6 +9,8 @@ import ScreenAnnotations from '../ui/views/panels/ScreenAnnotations.vue';
 import { createScreenAnnotationRenderer as createRenderer } from './screenAnnotationRenderer.js';
 import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import { rendererOf } from '../render/rendererOf.js';
+import { setLocale } from '../i18n/index.js';
+import { applicationI18n } from '../ui/i18n.js';
 
 /**
  * The renderer over a viewer double with the camera, query and frame ports
@@ -356,6 +358,59 @@ test('the thing GEV points at speaks: a bubble with its name and one fact', asyn
   assert.equal(earlier.querySelector('text').textContent, 'Tokyo Skytree, 634 m');
   assert.equal(earlier.querySelector('.gev-anno-leader').style.display, '');
   assert.ok(latest.querySelector('.gev-anno-bubble'));
+});
+
+test('a label keeps its name and each part after it in order in right-to-left text', async (t) => {
+  t.after(() => setLocale('en'));
+  applicationI18n(); // the page's locale, which views follow
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const place = '37.78, -122.44';
+  const flight = `${place} · 45 min · Helicopter`;
+  const marks = [
+    { name: '30 St Mary Axe', label: '30 St Mary Axe — 1.07 km²' },
+    // The separators inside a name are the name's own.
+    { name: '7 East · 5 West', label: '7 East · 5 West — 840 m²' },
+    { name: flight, label: flight, reach: { place } },
+    { name: 'Rename', label: 'Rename', reach: { place: 'Re' } },
+    { name: null, label: '1.07 km²' },
+    { name: null, label: '30 Main St — 1.2 km · 15 min walk' },
+  ];
+  marks.forEach((mark, i) =>
+    renderer.add({ id: `m${i}`, type: 'label', color: 'primary', alpha: 1, anchor: { lon: 0, lat: 0 }, ...mark }),
+  );
+  renderer.add({ id: 'bubble', type: 'label', color: 'primary', alpha: 1, anchor: { lon: 0, lat: 0 }, name: null, label: '30 St Mary Axe, 180 m', bubble: true });
+  const drawn = () =>
+    groups().map((group) => {
+      const lines = [...group.querySelectorAll('tspan')];
+      return (lines.length ? lines : [group.querySelector('text')]).map((line) => line.textContent.trim()).join(' / ');
+    });
+  await settle();
+  assert.deepEqual(drawn(), [...marks.map(({ label }) => label), '30 St Mary Axe / 180 m']);
+  for (const locale of ['ar', 'he']) {
+    // The labels already on the map follow the switch.
+    setLocale(locale);
+    await settle();
+    assert.deepEqual(
+      drawn().map((text) => text.replaceAll('\u2068', '[').replaceAll('\u2069', ']')),
+      [
+        '[30 St Mary Axe] — [1.07 km²]',
+        '[7 East · 5 West] — [840 m²]',
+        '[37.78, -122.44] · [45 min] · [Helicopter]',
+        '[Rename]',
+        '[1.07 km²]',
+        '[30 Main St — 1.2 km · 15 min walk]',
+        '[30 St Mary Axe] / [180 m]',
+      ],
+      locale,
+    );
+  }
 });
 
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {

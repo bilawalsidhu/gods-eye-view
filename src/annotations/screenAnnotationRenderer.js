@@ -1339,6 +1339,7 @@ function partViews(parts) {
       key: 'callout',
       tag: 'callout',
       text: label.text,
+      name: label.name,
       fill: label.fill,
       transient: Boolean(label.transient),
       selected: Boolean(label.selected),
@@ -1372,11 +1373,20 @@ function bubbleView(label) {
   };
 }
 
+/** The name a hand-drawn mark's label starts with: a flight-time area's place, else its own. */
+function labelName(anno) {
+  const place = anno?.reach?.place;
+  return place && anno.label?.startsWith(`${place} · `)
+    ? place
+    : (anno?.name ?? null);
+}
+
 function makeCallout(text, c, anno = null) {
   if (!text) return null;
   return {
     annoId: anno?.id ?? null,
     text,
+    name: labelName(anno),
     fill: c,
     transient: Boolean(anno?.transient),
     selected: Boolean(anno?.selected),
