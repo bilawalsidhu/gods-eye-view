@@ -813,10 +813,10 @@ test('short chat keeps the conversation and complete controls reachable through 
   assert.equal(log.minHeight, '128px');
 });
 
-for (const [width, height] of [
-  [1440, 900],
-  [390, 844],
-  [844, 390],
+for (const [width, height, compact] of [
+  [1440, 900, false],
+  [390, 844, false],
+  [844, 390, true],
 ]) {
   test(`${width}×${height} empty chat offers each shortcut once`, async (t) => {
     const { innerWidth, innerHeight } = window;
@@ -826,7 +826,8 @@ for (const [width, height] of [
     );
     const { pinia, settle } = mountVoiceView(t);
     const ui = createTestVoiceUi({ panel: true, pinia });
-    const items = ['Fly to Tokyo', 'Show live flights'];
+    const shortcuts = ['Fly to Tokyo', 'Show live flights'];
+    const items = [...shortcuts, 'Reset to globe view'];
     ui.update('chat', {
       open: true,
       empty: true,
@@ -841,15 +842,12 @@ for (const [width, height] of [
           '#gev-chat-empty button, #gev-chat-suggestions button',
         ),
       ]
-        .filter(
-          (button) =>
-            getComputedStyle(button).display !== 'none' &&
-            getComputedStyle(
-              button.closest('#gev-chat-empty, #gev-chat-suggestions'),
-            ).display !== 'none',
-        )
+        .filter((button) => button.checkVisibility())
         .map((button) => button.textContent);
-    assert.deepEqual(visible(), items);
+    assert.deepEqual(visible(), compact ? shortcuts : items);
+    ui.update('chat', { quickChecked: true, suggestions: [] });
+    await settle();
+    assert.deepEqual(visible(), compact ? shortcuts : []);
     ui.update('chat', { quickChecked: false, suggestions: [] });
     await settle();
     assert.deepEqual(visible(), []);
