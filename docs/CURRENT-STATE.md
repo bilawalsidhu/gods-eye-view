@@ -13184,9 +13184,9 @@ changes the tiles.
 
 ## Shared native dropdowns and numeric fields
 
-- CCTV selects use the default `gev-field` surface. HUD layout
-  keeps compact density; Draw's colour is a row of swatches, not a select. Radio filter, tuner gain and FM frequency
-  use the same base while keeping their feature-specific skins and layout.
+- Every dropdown is the kit's `UiSelect`: one surface, font and arrow, 32px
+  high or 24px in a dense row (32px there too on a phone). Draw's colour is a
+  row of swatches, not a select. FM frequency uses the `gev-field` surface.
 - The CCTV inline number editor is rendered by its pose chip component with
   its precision and inline density. Enter/blur commit, Escape cancellation, frozen
   camera base, camera-switch guards and disposal stay with CCTV controls.
