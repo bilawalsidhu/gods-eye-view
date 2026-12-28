@@ -388,17 +388,17 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel
   .mission-replay-transport.is-paused
   [data-mission-replay-toggle] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #space-mission-panel .entity-card__actions {
   margin: 0.6rem 0;
 }
 #space-mission-panel .entity-card__action--on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 /* The name block as the item card sets it. */
 #space-mission-panel .entity-card__kind {
@@ -668,10 +668,9 @@ body.recording-mode .gev-panel-rail {
   outline: none;
 }
 .panel-layer-toggle.active {
-  border-color: rgba(0, 212, 255, 0.7);
-  color: #fff;
-  background: rgba(0, 212, 255, 0.14);
-  box-shadow: 0 0 12px rgba(0, 212, 255, 0.14);
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 .panel-layer-toggle:disabled {
   opacity: 0.45;
@@ -736,19 +735,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   background: rgba(255, 255, 255, 0.03);
 }
 
-/* The workflow whose setup is open. */
-#utilities-panel .utilities-tools .workflow-row[aria-pressed='true'] {
-  background: var(--accent-dim);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-[dir='rtl']
-  #utilities-panel
-  .utilities-tools
-  .workflow-row[aria-pressed='true'] {
-  box-shadow: inset -2px 0 0 var(--accent);
-}
-
 #utilities-panel .utilities-tools .pp-icon {
   flex: none;
   width: 16px;
@@ -806,6 +792,13 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* The workflow whose setup is open: the one selected look (selected.css). */
+#utilities-panel .utilities-tools .workflow-row[aria-pressed='true'] {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
+}
+
 .workflow-row__state {
   flex: none;
   font-size: 10px;
@@ -903,12 +896,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__new-area-shapes .material-symbols-outlined {
   font-size: 1.05rem;
-}
-/* The shape being drawn, pressed in the accent as Detail's pick is. */
-.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg-dark);
 }
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
@@ -1010,8 +997,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 4px;
   cursor: pointer;
 }
-.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
-  background: rgba(0, 212, 255, 0.12);
+.run-setup__place-list > li:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.run-setup__place-list > li[aria-selected='true'] {
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .run-setup__place-name {
   color: var(--text-primary);
@@ -1204,10 +1195,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: flex-end;
   gap: 8px;
 }
-.run-setup .run-setup__confirm .ui-button--action.run-setup__confirm-run {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .run-setup__foot {
   position: sticky;
   bottom: 0;
@@ -1231,17 +1218,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-height: 1.9rem;
-  padding: 0 0.6rem;
-  border-radius: var(--gev-tool-radius);
-  font-family: var(--font-mono);
-  font-size: var(--gev-tool-font-size);
-  font-weight: 600;
-  letter-spacing: var(--gev-tool-tracking);
-  text-transform: uppercase;
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.08);
 }
 #global-context-panel .run-setup__run .ui-icon,
 #global-context-panel .run-setup__run .material-symbols-outlined {
