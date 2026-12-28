@@ -12,7 +12,7 @@
 // with its file.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, isolate, msg, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
@@ -323,7 +323,7 @@ function openRun(run) {
     <div class="area-page__title-row" data-area-title-row>
       <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
       <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-model="draftName" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true, false)" />
-      <h3 v-else class="area-page__title" data-area-title>{{ title }}</h3>
+      <h3 v-else class="area-page__title" data-area-title>{{ isolate(title) }}</h3>
       <template v-if="drawn">
         <UiButton variant="action" class="area-page__icon-button" data-area-action="inspect" :label="t('Open on Inspect')" @click="openOnInspect"><UiIcon name="info" :size="null" /></UiButton>
         <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>

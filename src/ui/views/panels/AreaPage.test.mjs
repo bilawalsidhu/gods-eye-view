@@ -19,6 +19,7 @@ import { presentDrawMarks } from '../../../annotations/drawMarks.js';
 import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
 import { reachPolygons } from '../../../data/reachArea.js';
 import { reachTitle } from '../../reachText.js';
+import { setLocale } from '../../../i18n/index.js';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -1131,6 +1132,19 @@ test('Choose lines for this file picks up to three of the file’s fields', asyn
   await settle();
   assert.equal($('[data-lines-picker]'), null, 'Escape closes it');
 });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`an area's name keeps its own order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const name = '30 St Mary Axe';
+    mount(t, 'drawn:anno-2', { marks: [{ ...BOX, title: name, name }] });
+    await settle();
+    assert.equal($('[data-area-title]').textContent, locale === 'en' ? name : `\u2068${name}\u2069`);
+    $('[data-area-action="rename"]').click();
+    await settle();
+    assert.equal($('[data-area-rename]').value, name, 'the name to edit stays plain');
+  });
 
 test("a flight-time area's page says its time and aircraft, and offers a switch only when it was assumed", async (t) => {
   const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 60, by: 'jetliner', roundTrip: false, assumed: true };
