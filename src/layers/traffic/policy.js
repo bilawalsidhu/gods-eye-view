@@ -25,6 +25,15 @@ export const FAST_FETCH_ALTITUDE = 4500;
 
 export const FETCH_DEBOUNCE = 160;
 
+/**
+ * @const {number} Milliseconds — while the camera keeps moving over drawn
+ * roads, the least time between two loads. Each load replaces the one before
+ * it, so in a slow drag loads started any sooner are thrown away unfinished.
+ * A view that never rests (following an aircraft) still gets its roads.
+ */
+
+export const MOVING_LOAD_INTERVAL = 5000;
+
 /** @const {number} Meters — vertical offset to keep dots above clamped terrain surface */
 
 export const DOT_HEIGHT_OFFSET = 3.0;

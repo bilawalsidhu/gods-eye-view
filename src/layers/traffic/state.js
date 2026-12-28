@@ -125,14 +125,27 @@ export function createState({ source }) {
 
   layerState._preRenderRemover = null;
 
-  /** @type {Function|null} Disposers of the camera port's changed and moveEnd listeners */
+  /** @type {Function|null} Disposers of the camera port's changed, moveStart and moveEnd listeners */
 
   layerState._cameraRemover = null;
+  layerState._departureRemover = null;
   layerState._arrivalRemover = null;
 
   /** @type {ReturnType<typeof setTimeout>|null} Debounce timer for camera-change fetch */
 
   layerState._fetchTimeout = null;
+
+  /** @type {boolean} Whether the camera is between its moveStart and moveEnd */
+
+  layerState._cameraMoving = false;
+
+  /** @type {ReturnType<typeof setTimeout>|null} Runs while a moving view may not load */
+
+  layerState._movingLoadTimer = null;
+
+  /** @type {boolean} Whether a view asked to load while that timer ran */
+
+  layerState._movingLoadWaiting = false;
 
   /** @type {{south:number,west:number,north:number,east:number}|null} Last fetched clamped bounds */
 

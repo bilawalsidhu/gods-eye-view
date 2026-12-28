@@ -13,6 +13,7 @@ import {
   MIN_CENTER_SHIFT_KM,
   TRAFFIC_TIMING_ENABLED,
   FETCH_DEBOUNCE,
+  MOVING_LOAD_INTERVAL,
 } from './policy.js';
 
 export function createViewport({ state: layerState, parts }) {
@@ -154,10 +155,21 @@ export function createViewport({ state: layerState, parts }) {
     return Number.isFinite(custom) && custom > 0 ? custom : ACTIVATION_ALTITUDE;
   }
 
+  /** From here a moving view waits this long before it may load. */
+  function holdMovingLoads() {
+    clearTimeout(layerState._movingLoadTimer);
+    layerState._movingLoadWaiting = false;
+    layerState._movingLoadTimer = setTimeout(() => {
+      layerState._movingLoadTimer = null;
+      if (layerState._movingLoadWaiting) onCameraChanged({ immediate: true });
+    }, MOVING_LOAD_INTERVAL);
+  }
+
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
     clearTimeout(layerState._fetchTimeout);
+    layerState._movingLoadWaiting = false;
     const altNow = getCameraAltitude();
     const ceiling = detailCeiling();
     if (altNow > ceiling) {
@@ -232,6 +244,20 @@ export function createViewport({ state: layerState, parts }) {
             );
           return;
         }
+        if (layerState._cameraMoving) {
+          // A slow stretch of a drag passes the debounce, but its load would
+          // be replaced by the next one. With no roads drawn, or on the
+          // user's own request, load even so.
+          if (
+            layerState._movingLoadTimer !== null &&
+            layerState._roads.length &&
+            options?.immediate !== true
+          ) {
+            layerState._movingLoadWaiting = true;
+            return;
+          }
+          holdMovingLoads();
+        }
         return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
       },
       options?.immediate === true ? 0 : FETCH_DEBOUNCE,
@@ -241,5 +267,6 @@ export function createViewport({ state: layerState, parts }) {
     getBoundsCenter,
     clampBounds,
     onCameraChanged,
+    holdMovingLoads,
   };
 }

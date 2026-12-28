@@ -164,11 +164,16 @@ export function createLifecycle({
         () => parts.viewport.onCameraChanged(),
         { threshold: CAMERA_CHANGED_THRESHOLD },
       );
+      layerState._departureRemover = camera.on('moveStart', () => {
+        layerState._cameraMoving = true;
+        parts.viewport.holdMovingLoads();
+      });
       // Always inspect the final view, even when the last flight step is below
       // the changed threshold.
-      layerState._arrivalRemover = camera.on('moveEnd', () =>
-        parts.viewport.onCameraChanged({ immediate: true }),
-      );
+      layerState._arrivalRemover = camera.on('moveEnd', () => {
+        layerState._cameraMoving = false;
+        parts.viewport.onCameraChanged({ immediate: true });
+      });
 
       // Enabling is explicit intent, not a camera gesture that needs settling.
       parts.viewport.onCameraChanged({ immediate: true });
@@ -206,6 +211,10 @@ export function createLifecycle({
       layerState._enabled = false;
       parts.animation.syncRenderDemand();
       clearTimeout(layerState._fetchTimeout);
+      layerState._cameraMoving = false;
+      clearTimeout(layerState._movingLoadTimer);
+      layerState._movingLoadTimer = null;
+      layerState._movingLoadWaiting = false;
       clearInterval(layerState._enableKickTimer);
       layerState._enableKickTimer = null;
       clearTimeout(layerState._retryTimer);
@@ -243,6 +252,8 @@ export function createLifecycle({
 
       layerState._cameraRemover?.();
       layerState._cameraRemover = null;
+      layerState._departureRemover?.();
+      layerState._departureRemover = null;
       layerState._arrivalRemover?.();
       layerState._arrivalRemover = null;
       if (layerState._dotSet) layerState._dotSet.show = false;
