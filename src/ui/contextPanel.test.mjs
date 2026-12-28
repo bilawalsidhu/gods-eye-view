@@ -74,6 +74,7 @@ import { photonResultTypes } from '../keylessGeocoder.js';
 import { resetPlaceSuggestions } from '../search/placeSuggestions.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
+import { useSmartLayersStore } from './stores/smartLayers.js';
 import { createLayerCounts } from './layerCounts.js';
 import { getConfiguredLayerCounts } from '../services/application.js';
 import { useVoiceStore } from './stores/voice.js';
@@ -8534,7 +8535,7 @@ test('count tiles keep the On/Off badge on its own line and name the layer in th
   }
 });
 
-test('empty Context puts Flights, Satellites and Cameras first, then the newest cached counts, four tiles a page', async (t) => {
+test('empty Context puts Flights, Satellites and Cameras first, then cached counts in row order, four tiles a page', async (t) => {
   const now = Date.now();
   const cached = (id, name, count, age = 0) => ({
     id,
@@ -8609,10 +8610,10 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
     'flights',
     'satellites',
     'cctv',
+    'lib-older',
     'radio',
     'military',
     'lib-newer',
-    'lib-older',
   ]);
   assert.equal(
     document.querySelectorAll(selector).length,
@@ -8632,15 +8633,15 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
       .textContent,
     /1,303.*Worldwide/,
   );
+  document
+    .querySelectorAll('.view-context__tile-pages .view-context__tile-page')[1]
+    .click();
+  await nextTick();
   assert.match(
     $(selector.replace('[data-count-layer]', '') + '[data-count-layer="radio"]')
       .textContent,
     /750.*Loaded/,
   );
-  document
-    .querySelectorAll('.view-context__tile-pages .view-context__tile-page')[1]
-    .click();
-  await nextTick();
   assert.match(
     $(
       selector.replace('[data-count-layer]', '') +
@@ -8656,9 +8657,9 @@ test('empty Context puts Flights, Satellites and Cameras first, then the newest 
     'flights',
     'satellites',
     'cctv',
+    'lib-older',
     'military',
     'lib-newer',
-    'lib-older',
   ]);
 });
 
@@ -18517,12 +18518,14 @@ test('a layer loaded while a card is open keeps its last loaded count', async (t
   assert.equal(lastLoadedCounts.get(layers[0].id)?.count, 21);
 });
 
-test('a focused count tile keeps focus when a refresh moves it to another page', async (t) => {
-  const { $, layers, now, notifyLayers } = countLayerGrid(t);
+test('a focused count tile keeps focus when Smart Layers moves it to another page', async (t) => {
+  const { $, pinia } = countLayerGrid(t);
   await settleInspectorIndex();
   $('button[data-count-layer="lib-d"]').focus();
-  layers[3].stats = { ...layers[3].stats, lastUpdate: now - 60_000 };
-  notifyLayers();
+  useSmartLayersStore(pinia).publish({
+    enabled: true,
+    autoActiveIds: ['lib-d'],
+  });
   await settleInspectorIndex();
   assert.equal(
     $('.view-context__tile-page[aria-current="page"]').getAttribute(

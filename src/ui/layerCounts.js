@@ -146,15 +146,10 @@ export function countLayerRank(id, layers = []) {
 
 export const COUNT_TILE_PAGE = 4;
 
-const byPlace = (a, b) =>
-  Number(b.on) - Number(a.on) ||
-  countLayerRank(a.id) - countLayerRank(b.id) ||
-  (b.at ?? 0) - (a.at ?? 0);
-
 /** Choose the count tiles Inspect shows, including placeholders until counts arrive. */
 export function selectCountTiles(
   rows,
-  { worldwide, recent, now, toneOf, kindOf, settled = {} },
+  { worldwide, recent, now, toneOf, kindOf, settled = {}, autoRank = () => 0 },
 ) {
   const byId = new Map();
   for (const row of rows) {
@@ -185,7 +180,20 @@ export function selectCountTiles(
       pending: !settled[id],
     });
   }
-  return [...byId.values()].sort(byPlace).slice(0, COUNT_TILE_PAGE * 3);
+  return [...byId.values()]
+    .map((tile) => ({
+      tile,
+      auto: tile.on ? autoRank(tile.id) : 0,
+      rank: countLayerRank(tile.id, rows),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.tile.on) - Number(a.tile.on) ||
+        a.auto - b.auto ||
+        a.rank - b.rank,
+    )
+    .slice(0, COUNT_TILE_PAGE * 3)
+    .map(({ tile }) => tile);
 }
 
 /** Minimum time between asks each time Inspect is shown again. */

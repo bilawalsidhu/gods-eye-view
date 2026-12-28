@@ -171,6 +171,24 @@ test('count tiles that show the same across a tick stay: the grid is not measure
   assert.equal(scene.view.host.innerHTML, await scene.fresh());
 });
 
+test('count tiles keep their places when the other layer refreshes', async (t) => {
+  const scene = fixture(t, () => [
+    itemsLayer('earthquakes', 1, MINUTE),
+    itemsLayer('volcanoes', 2, 2 * MINUTE),
+  ]);
+  await settle();
+  const ids = () => tileText(scene.view.host).map(([id]) => id);
+  const before = ids();
+  assert.deepEqual(before, ['earthquakes', 'volcanoes']);
+  scene.publish([itemsLayer('earthquakes', 1, MINUTE), itemsLayer('volcanoes', 3, 0)]);
+  await scene.tick();
+  assert.deepEqual(ids(), before);
+  assert.equal(tileText(scene.view.host)[1][1], '3');
+  scene.smart.publish({ enabled: true, autoActiveIds: ['earthquakes'] });
+  await nextTick();
+  assert.deepEqual(ids(), ['volcanoes', 'earthquakes']);
+});
+
 test('a change on another page of tiles does not measure the page shown', async (t) => {
   const scene = fixture(t, () => layersOf(SIX));
   await settle();

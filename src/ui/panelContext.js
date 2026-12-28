@@ -1055,9 +1055,10 @@ async function conditionsAt(
 }
 
 /** The count tiles that selectCountTiles picks (provider, loaded, or kept), with their scope and age. */
-function countTiles(cards, counts, lastLoaded, now) {
+function countTiles(cards, counts, lastLoaded, smart, now) {
   if (cards.card) return [];
   return selectCountTiles(cards.inspectorRows || [], {
+    autoRank: smart?.autoRank,
     worldwide: counts?.state?.counts || {},
     recent: (id, at) => lastLoaded?.recent?.(id, at),
     now,
@@ -1804,7 +1805,7 @@ async function buildPanelContext(cards, options) {
         : null,
       countTiles: searchActive
         ? []
-        : countTiles(cards, counts, lastLoaded, now),
+        : countTiles(cards, counts, lastLoaded, smart, now),
       // A refresh keeps the reading Inspect still shows.
       weather: hideWeather
         ? { status: 'hidden' }

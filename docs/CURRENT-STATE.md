@@ -2311,9 +2311,13 @@ be read.
 With nothing selected, Context shows positive layer counts, and 0 for a layer
 that is on and has none unless its feed is in trouble, four to a page, with page
 dots for up to three pages.
-Enabled layers lead. Within each group, Flights, Satellites and Cameras have
-priority, followed by the most recent counts. A tile uses a provider-wide count
-when available. A layer that is on
+Layers switched on by hand lead, then those held on by Smart Layers in the
+order they arrived, then layers that are off. Among manual layers and again
+among those that are off, Flights, Satellites and Cameras come first, in that
+order. The rest follow the same layer order as the Context cards. A new count
+never moves a tile. Only the first twelve tiles in this order appear.
+
+A tile uses a provider-wide count when available. A layer that is on
 and whose snapshot says it covers the whole world (`loadedCountArea` null, the
 live source contract's worldwide coverage) shows that snapshot's count (every
 record, before category chips or another layer hide any) and time instead, so its

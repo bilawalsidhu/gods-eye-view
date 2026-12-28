@@ -802,7 +802,7 @@ function selectRow(item, event) {
     emit('keyboardSelection', item.key);
 }
 let heldFocus = null;
-// A refresh can move the focused count tile to another page.
+// Switching a layer can move the focused count tile to another page.
 let heldTile = null;
 let pagingTiles = false;
 let awaitingRow = null;
@@ -934,6 +934,7 @@ const countTiles = computed((previous) => {
   if (store.card) return keepItems(previous, [], sameCountTile);
   const now = inspectorNow.value;
   const tiles = selectCountTiles(store.inspectorRows, {
+    autoRank: smart.autoRank,
     worldwide: counts.state.counts,
     // A layer registered local-only shows no count kept from before.
     recent: (id, at) => (store.isLocalOnly?.(id) ? null : lastLoadedCounts.recent(id, at)),

@@ -1028,6 +1028,23 @@ test('the view export lists layers held by Smart Layers after the ones switched 
   );
 });
 
+test('the view exports count tiles in manual then Smart Layers arrival order', async () => {
+  const c = cards({
+    inspectorRows: ['flights', 'earthquakes', 'volcanoes'].map((id) => ({
+      id,
+      enabled: true,
+      stats: { count: 1 },
+    })),
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+  });
+  const smart = { autoRank: (id) => ({ earthquakes: 1, flights: 2 })[id] ?? 0 };
+  const { view } = await readPanelContext(c, opts({ smart }));
+  assert.deepEqual(
+    view.countTiles.map(({ layerId }) => layerId),
+    ['volcanoes', 'earthquakes', 'flights'],
+  );
+});
+
 test('a search exports the Cameras and Radio matches Inspect lists', async () => {
   const c = cards({
     scopeTier: { globe: false },
