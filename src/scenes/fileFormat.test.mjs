@@ -349,3 +349,29 @@ test('SceneDirector fileFormat preserves method binding, isolates onApplied erro
     'Stale share status',
   );
 });
+
+test('SceneDirector fileFormat preserves panel error status when exportShare reports status before closing dialog', async (t) => {
+  const { director } = makeDirector(t, {
+    fileFormat: {
+      async exportShare({ setStatus, closeDialog }) {
+        setStatus('Export failed: validation error');
+        closeDialog();
+      },
+    },
+  });
+  await nextTick();
+  director._sharing.share();
+  await nextTick();
+  assert.ok(document.querySelector('[data-director-dialog]'));
+  const downloadBtn = [
+    ...document.querySelectorAll('[data-director-dialog] button'),
+  ].find((node) => node.textContent === 'Download scene JSON');
+  downloadBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal(document.querySelector('[data-director-dialog]'), null);
+  assert.equal(
+    document.getElementById('scene-status')?.textContent,
+    'Export failed: validation error',
+  );
+});
