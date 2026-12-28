@@ -5,7 +5,7 @@
 // a pass judged by what it can image, Images it, Ground track, Sun, Highest,
 // Sensor), then Path, Image and Open. Below it the searched window: a bar
 // with a tick per pass, its scale, and the rows, whose click puts that pass
-// in the card and shows its path. Next pass of a satellite has a row per pass by
+// in the card and shows its path. Satellite overhead pass has a row per pass by
 // day; Imaging passes a row per satellite, its name first, coming up and
 // recent, 20 at a time, which Group by can gather by constellation, operator
 // or sensor type, each group a line that folds open. Text sizes and edges are Context's: labels as a

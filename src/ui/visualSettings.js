@@ -40,6 +40,7 @@ import {
 import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
+  cockpitVisionModeForStyle,
   cockpitVisionTargetStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
@@ -50,6 +51,7 @@ import {
 } from '../contactsDetectionPolicy.js';
 import {
   applyCyberSonarSettings,
+  CYBER_SONAR_DEFAULTS,
   isCyberSonarEnabled,
   readCyberSonarSettings,
   setCyberSonarEnabled,
@@ -122,7 +124,7 @@ export class VisualSettings {
         this.stages[style].uniforms[uniformName] = uniformValue;
         this._recordStyleParamOverride(style, uniformName, uniformValue);
       }
-      this._updateSliderPanel(style, { reveal: false });
+      this._refreshParameters();
     }
     if (typeof bloomIntensity === 'number') {
       const intensity = decodeBloomIntensity(bloomIntensity, bloomVersion);
@@ -231,6 +233,7 @@ export class VisualSettings {
       effects: findEffects(viewer),
       viewer,
       sky: () => findGlobe(viewer)?.sky,
+      getMilkyWay: () => (store.sky ? store.sky.milkyWay / 100 : 1),
       requestRender: services.governorRequestRender,
       holdRender: services.holdContinuousRender,
       releaseRender: services.releaseContinuousRender,
@@ -456,6 +459,7 @@ export class VisualSettings {
         ? 'normal'
         : cockpitMode
       : this.activeStyle;
+    if (!cockpitMode) this.services?.setDetectionStyle?.(effective);
     const irBoost =
       effective === 'surveillance' ||
       effective === 'thermal' ||
@@ -493,7 +497,7 @@ export class VisualSettings {
     }
   }
 
-  _syncCockpitInheritedStyle() {
+  _syncCockpitInheritedStyle({ preserveCockpitVision, revealParameters }) {
     if (!this.cockpitView?.active || !this.stages) return;
     this._cockpitVisionRestore = Object.fromEntries(
       Object.keys(this.stages).map((name) => [
@@ -502,7 +506,12 @@ export class VisualSettings {
       ]),
     );
     for (const name of Object.keys(this.stages)) this.transitions.delete(name);
-    this.cockpitView.setVisionMode(this.cockpitView.visionMode);
+    // A scene shot or shared map style takes effect on Cockpit exit.
+    if (!preserveCockpitVision) {
+      this.services?.setDetectionStyle?.(this.activeStyle);
+      const mode = cockpitVisionModeForStyle(this.activeStyle);
+      this.cockpitView.setVisionMode(mode, { revealParameters });
+    }
   }
 
   _revealCockpitStyleParameters({ openDisplay = false } = {}) {
@@ -838,6 +847,11 @@ export class VisualSettings {
     return next;
   }
 
+  _resetCyberSonar() {
+    applyCyberSonarSettings(CYBER_SONAR_DEFAULTS);
+    this._setCyberSonarEnabled(false);
+  }
+
   /**
    * Put a style's canonical parameters (`canonicalStyleParams`) on its stage,
    * keeping the values the user set by hand. Every way into a style runs it:
@@ -931,11 +945,7 @@ export class VisualSettings {
     if (det.mode) this._setDetectionMode(String(det.mode).toUpperCase());
   }
 
-  /**
-   * @param {{keepHudVariant?: boolean}} [options] `keepHudVariant` keeps the
-   *   current HUD layout (Visual's reset).
-   */
-  _applyGlobalPostDefaults({ keepHudVariant = false } = {}) {
+  _applyGlobalPostDefaults() {
     const defaults = GLOBAL_POST_DEFAULTS;
     if (typeof defaults.bloom?.intensity === 'number') {
       this._setBloomIntensity(clampBloomIntensity(defaults.bloom.intensity), {
@@ -954,7 +964,7 @@ export class VisualSettings {
       this._setSharpenEnabled(defaults.sharpen.enabled);
     }
 
-    if (defaults.hudVariant && !keepHudVariant) {
+    if (defaults.hudVariant) {
       this._setHudVariant(defaults.hudVariant);
     }
     if (typeof defaults.hudVisible === 'boolean') {
@@ -1380,7 +1390,10 @@ export class VisualSettings {
 
     const style = RETIRED_STYLES.includes(state.style) ? 'normal' : state.style;
     if (style && style !== this.activeStyle) {
-      this.setStyle(style, { applyPreset: false });
+      this.setStyle(style, {
+        applyPreset: false,
+        preserveCockpitVision: true,
+      });
     }
 
     const bloomState = state.bloom || {};
@@ -1486,7 +1499,8 @@ export class VisualSettings {
           this._recordStyleParamOverride(styleName, uniformName, uniformValue);
         }
       }
-      this._updateSliderPanel(this.activeStyle);
+      if (this.cockpitView?.active) this._refreshParameters();
+      else this._updateSliderPanel(this.activeStyle);
     }
 
     this._syncShareState();
@@ -1565,6 +1579,7 @@ export class VisualSettings {
       applyPreset = true,
       revealParameters = applyPreset,
       restore = false,
+      preserveCockpitVision = restore,
     } = {},
   ) {
     if (
@@ -1572,10 +1587,15 @@ export class VisualSettings {
       (styleName !== 'normal' && !Object.hasOwn(STYLES, styleName))
     )
       return;
-    const { setDetectionStyle } = this.services;
+    const inCockpit = Boolean(this.cockpitView?.active);
     if (!restore) this.shareLinkManager?.claimRestoreLane?.('visual');
     if (styleName === this.activeStyle) {
-      if (revealParameters && styleName !== 'normal')
+      // Cockpit's own controls can diverge from the current map style.
+      this._syncCockpitInheritedStyle({
+        preserveCockpitVision,
+        revealParameters,
+      });
+      if (!inCockpit && revealParameters && styleName !== 'normal')
         this._revealStyleParameters();
       return;
     }
@@ -1588,22 +1608,24 @@ export class VisualSettings {
     // Leaving Normal turns it off; returning merely re-enables the control.
     this.setCelestialRingEnabled(false, { syncShare: false, focus: false });
 
-    // Transition out the previous shader style
-    if (previousStyle !== 'normal' && this.stages[previousStyle]) {
-      this._startTransition(
-        previousStyle,
-        this.stages[previousStyle].uniforms.intensity,
-        0.0,
-      );
-    }
+    if (!inCockpit) {
+      // Transition out the previous shader style
+      if (previousStyle !== 'normal' && this.stages[previousStyle]) {
+        this._startTransition(
+          previousStyle,
+          this.stages[previousStyle].uniforms.intensity,
+          0.0,
+        );
+      }
 
-    // Transition in the new shader style
-    if (styleName !== 'normal' && this.stages[styleName]) {
-      this._startTransition(
-        styleName,
-        this.stages[styleName].uniforms.intensity,
-        1.0,
-      );
+      // Transition in the new shader style
+      if (styleName !== 'normal' && this.stages[styleName]) {
+        this._startTransition(
+          styleName,
+          this.stages[styleName].uniforms.intensity,
+          1.0,
+        );
+      }
     }
 
     if (applyPreset) {
@@ -1614,22 +1636,25 @@ export class VisualSettings {
     this._publishActiveStyle(styleName);
 
     // Update parameter sliders
-    this._updateSliderPanel(styleName, { reveal: revealParameters });
+    if (!inCockpit)
+      this._updateSliderPanel(styleName, { reveal: revealParameters });
 
     // Notify HUD (color adaptation + auto show/hide)
     this.hud.onStyleChange(styleName);
     this._updateHudButtonState();
 
-    // Sync detection overlay tone to active post-process style
-    setDetectionStyle(styleName);
-    this._syncIrBoost();
+    // Sync detection overlay tone and IR boost to active post-process style
+    if (!inCockpit) this._syncIrBoost();
     window.dispatchEvent(
       new CustomEvent('gev:style-change', {
         detail: { style: styleName },
       }),
     );
 
-    this._syncCockpitInheritedStyle();
+    this._syncCockpitInheritedStyle({
+      preserveCockpitVision,
+      revealParameters,
+    });
 
     // Notify share link manager
     this.shareLinkManager.onStyleChange(styleName);

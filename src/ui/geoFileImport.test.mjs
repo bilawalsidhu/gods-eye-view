@@ -352,7 +352,12 @@ test('destroy removes every file and listener and the window handle', async () =
     assert.equal(t.viewer.container.listeners.length, 0);
     assert.equal(t.document.listeners.length, 0);
     assert.equal(t.actions(), null, 'the view is disconnected');
-    assert.deepEqual(t.shown(), { files: [], rows: [], hint: '' });
+    assert.deepEqual(t.shown(), {
+      overLimit: null,
+      files: [],
+      rows: [],
+      hint: '',
+    });
     assert.equal(globalThis.window.__gevGeoImport, undefined);
     assert.equal(t.tool.diagnostics().destroyed, true);
   } finally {
@@ -811,4 +816,285 @@ test('Zoom on an area flies to that feature', async () => {
   assert.equal(t.act('flyToGeoImportFeature', first.id, 1), true);
   assert.equal(t.act('flyToGeoImportFeature', first.id, 9), false);
   assert.deepEqual(flights, ['file']);
+});
+
+/** A loader for a file over the limit: it asks until it is told how to fit. */
+function overLimitLoad(loads) {
+  const overLimit = {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  };
+  return async (f, opts) => {
+    loads.push(opts);
+    if (!opts.fit) {
+      const error = new GeoImportError('That file is over the limit.');
+      error.overLimit = overLimit;
+      throw error;
+    }
+    return {
+      drawing: { show: true },
+      name: f.name,
+      format: 'shp',
+      entityCount: opts.fit.first ?? 3235,
+      removed: 0,
+      fit: opts.fit,
+      ...(opts.fit.simplify ? { simplified: 270 } : {}),
+      revoke() {},
+    };
+  };
+}
+const turns = async (until) => {
+  for (let turn = 0; turn < 50 && !until(); turn += 1)
+    await new Promise((r) => setImmediate(r));
+};
+
+test('a file over the limit asks how to fit it, and Simplify loads it simplified', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  assert.deepEqual(t.shown().overLimit, {
+    name: 'counties.zip',
+    over: 'positions',
+    shapes: 3235,
+    points: 1_033_837,
+    limit: 250_000,
+    first: 522,
+    simplify: { tolerance: 263.4, distance: 270, positions: 249_990 },
+  });
+  assert.equal(t.added.length, 0, 'nothing loads while it asks');
+  t.act('fitGeoImport', 'simplify');
+  const [out] = await done;
+  assert.equal(out.ok, true);
+  assert.deepEqual(loads.at(-1).fit, { simplify: 263.4 });
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.added.length, 1);
+  const [shown] = t.shown().files;
+  assert.deepEqual(shown.fit, { simplify: 263.4 });
+  assert.equal(shown.simplified, 270);
+  assert.deepEqual(t.tool.list()[0].fit, { simplify: 263.4 });
+  assert.equal(t.shown().hint, 'Added 1 file.');
+});
+
+test('Load the first shapes loads them; Cancel loads nothing and says nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  let done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'first');
+  await done;
+  assert.deepEqual(loads.at(-1).fit, { first: 522 });
+  assert.equal(t.shown().files[0].simplified, undefined);
+
+  done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  const asked = loads.length;
+  t.act('fitGeoImport', 'cancel');
+  const [out] = await done;
+  assert.equal(out.ok, false);
+  assert.equal(out.cancelled, true);
+  assert.equal(loads.length, asked, 'not read again');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal(t.tool.list().length, 1);
+  assert.equal(t.shown().hint, '');
+});
+
+test('a choice the file does not offer is not taken', async () => {
+  const loads = [];
+  const load = overLimitLoad(loads);
+  const t = setup({
+    load: async (f, opts) => {
+      try {
+        return await load(f, opts);
+      } catch (error) {
+        error.overLimit = { ...error.overLimit, simplify: null };
+        throw error;
+      }
+    },
+  });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.act('fitGeoImport', 'simplify');
+  await new Promise((r) => setImmediate(r));
+  assert.ok(t.shown().overLimit, 'still asking');
+  t.act('fitGeoImport', 'cancel');
+  await done;
+});
+
+test('destroy while it asks loads nothing', async () => {
+  const loads = [];
+  const t = setup({ load: overLimitLoad(loads) });
+  const done = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.tool.destroy();
+  await done;
+  assert.equal(loads.length, 1);
+  assert.equal(t.added.length, 0);
+});
+
+/** The shell as navigation: it opens and reveals panels, and records it. */
+function panelShell() {
+  const calls = [];
+  return {
+    calls,
+    setPanelCollapsed: (...args) => calls.push(['collapse', ...args]),
+    revealPanel: (id) => calls.push(['reveal', id]),
+  };
+}
+const TOOLS_OPENED = [
+  ['collapse', 'utilities-panel', false, { explicit: true }],
+  ['reveal', 'utilities-panel'],
+];
+const small = (name) => ({
+  drawing: { show: true },
+  name,
+  format: 'geojson',
+  entityCount: 1,
+  removed: 0,
+  revoke() {},
+});
+
+test('a file over the limit opens TOOLS, so its card shows wherever the import started', async () => {
+  const shell = panelShell();
+  const t = setup({ load: overLimitLoad([]), navigation: shell });
+  // A drop on the globe, as Areas › Import and TOOLS › Import do, imports.
+  t.document.emit('drop', {
+    dataTransfer: { types: ['Files'], files: [file('counties.zip')] },
+  });
+  await turns(() => t.shown().overLimit);
+  assert.ok(t.shown().overLimit, 'the card is published');
+  assert.deepEqual(shell.calls, TOOLS_OPENED);
+  t.act('fitGeoImport', 'cancel');
+});
+
+test('a card that cannot show refuses its file with the reason, and the next import goes on', async () => {
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: panelShell(),
+  });
+  // TOOLS stays hidden (Cockpit, a clean view): the import control has no box.
+  t.els['geo-import-button'].getClientRects = () => [];
+  const [out] = await t.tool.importFiles([file('counties.zip')]);
+  assert.equal(out.ok, false);
+  assert.equal(out.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  const [next] = await t.tool.importFiles([file('small.geojson')]);
+  assert.equal(next.ok, true);
+});
+
+test('a later import shows the waiting card again; it goes on once the card is answered, or when the card can no longer show', async () => {
+  const shell = panelShell();
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) =>
+      f.name === 'counties.zip' ? load(f, opts) : small(f.name),
+    navigation: shell,
+  });
+  let big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  let smallDone = false;
+  let later = t.tool
+    .importFiles([file('a.geojson')])
+    .then(() => (smallDone = true));
+  assert.deepEqual(shell.calls, [...TOOLS_OPENED, ...TOOLS_OPENED]);
+  await turns(() => smallDone);
+  assert.equal(smallDone, false, 'it waits while the card shows');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+  await later;
+  assert.equal(smallDone, true);
+
+  big = t.tool.importFiles([file('counties.zip')]);
+  await turns(() => t.shown().overLimit);
+  t.els['geo-import-button'].getClientRects = () => [];
+  later = t.tool.importFiles([file('b.geojson')]);
+  const [refused] = await big;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'That file is over the limit.');
+  assert.equal(t.shown().overLimit, null);
+  assert.equal((await later)[0].ok, true);
+});
+
+test('ground heights refresh while a file waits for its choice', async () => {
+  let refreshed = 0;
+  let mapChanged;
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const load = overLimitLoad([]);
+  const t = setup({
+    load: async (f, opts) => {
+      if (f.name !== 'counties.zip')
+        return {
+          ...small(f.name),
+          refreshGround: async () => (refreshed += 1),
+        };
+      await gate;
+      return load(f, opts);
+    },
+    subscribeMapSource: (listener) => {
+      mapChanged = listener;
+      return () => {};
+    },
+  });
+  await t.tool.importFiles([file('a.geojson')]);
+  const big = t.tool.importFiles([file('counties.zip')]);
+  // The map changes while the big file is still being read: the refresh
+  // queues behind it, and runs once the file waits for the person.
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(refreshed, 0, 'not while the file is read');
+  release();
+  await turns(() => t.shown().overLimit && refreshed);
+  assert.equal(refreshed, 1);
+  mapChanged();
+  await new Promise((r) => setTimeout(r, 300));
+  await turns(() => refreshed > 1);
+  assert.equal(refreshed, 2, 'and again while it still waits');
+  t.act('fitGeoImport', 'cancel');
+  await big;
+});
+
+test('a file converted from a projected system says so in the hint and its published file', async () => {
+  assert.equal(
+    summarize([
+      {
+        name: 'british_grid_sample.zip',
+        ok: true,
+        removed: 0,
+        convertedFrom: 'British National Grid',
+      },
+    ]),
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(
+    summarize([
+      { name: 'a.geojson', ok: true, removed: 0 },
+      { name: 'b.zip', ok: true, removed: 0, convertedFrom: 'RD New' },
+    ]),
+    'Added 2 files · b.zip converted from RD New.',
+  );
+  const t = setup({
+    load: async (picked) => ({
+      drawing: { show: true },
+      name: picked.name,
+      format: 'shp',
+      convertedFrom: 'British National Grid',
+      entityCount: 1,
+      removed: 0,
+      revoke: () => {},
+    }),
+  });
+  await t.tool.importFiles([file('british_grid_sample.zip')]);
+  assert.equal(
+    t.shown().hint,
+    'Added 1 file · british_grid_sample.zip converted from British National Grid.',
+  );
+  assert.equal(t.shown().files[0].convertedFrom, 'British National Grid');
 });

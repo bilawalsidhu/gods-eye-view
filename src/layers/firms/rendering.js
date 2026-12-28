@@ -29,6 +29,7 @@ import {
   beginSpotlightReconcile,
   clearSpotlightLayerCount,
   endSpotlightReconcile,
+  getSpotlightClock,
   getSpotlightMode,
   getSpotlightRevision,
   hasReconciledSpotlight,
@@ -39,6 +40,8 @@ import {
   layerMatchesSpotlightTarget,
   spotlightVisit,
 } from '../../data/spotlight.js';
+import { MINUTE_MS } from '../../ui/ageTick.js';
+import { worldClock } from '../../time/worldClock.js';
 import {
   LOD_LEVELS,
   CONTEXT_TOP_N,
@@ -61,6 +64,9 @@ const SPOTLIGHT_FIRE_STOP = Object.freeze({
   name: 'spotlight-match',
   color: SPOTLIGHT_MATCH_RGBA,
 });
+
+/** What `getShownFires()` answers while nothing is shown. */
+const NONE_SHOWN = Object.freeze([]);
 
 /** Icon sets made so far, by every fire layer: set ids unique to each. */
 let iconSets = 0;
@@ -103,6 +109,16 @@ export function createRendering({
     if (!isFirmsSpotlightActive()) return false;
     const mode = getSpotlightMode();
     return mode === 'isolate' || mode === 'exclude';
+  }
+
+  /** Whether Spotlight hides `fire` (isolate, exclude). */
+  const spotlightHides = (fire) =>
+    isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire);
+
+  /** The minute of the clock a Spotlight reads ages against, or -1 when it reads none. */
+  function spotlightMinute() {
+    const clock = getSpotlightClock();
+    return clock ? Math.floor(clock() / MINUTE_MS) : -1;
   }
 
   function reconcileFirmsSpotlight() {
@@ -156,14 +172,151 @@ export function createRendering({
     notifiedAllFires = allFires;
     notifiedSpotlightRev = spotlightRev;
     const visibleFires = hiding
-      ? allFires.filter(
-          (fire) =>
-            !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
-        )
+      ? allFires.filter((fire) => !spotlightHides(fire))
       : allFires;
     // With the snapshot they were adapted from: a stand-in pairs them with
     // that, never with whatever its feed holds when this arrives.
     standIn.onFires(visibleFires, layerState._allFiresPayload ?? null);
+  }
+
+  const fireListeners = new Set();
+  /** What the listeners last heard of, to tell them only of a change. */
+  let announced = [];
+  /** While set, an ingestion is under way: listeners hear once it ends. */
+  let fireNewsHeld = false;
+  let spotlightClock = null;
+  let offWorldClock = null;
+  let worldJumps = 0;
+  /**
+   * The last `shownFires()` list, for the fires and Spotlight key (revision,
+   * and the minute of the clock it reads ages against) it was made for.
+   */
+  const shownMemo = { fires: null, spotlightKey: null, list: NONE_SHOWN };
+
+  const sameFires = (a, b) =>
+    a.length === b.length && a.every((fire, i) => fire === b[i]);
+
+  /**
+   * The fires the layer shows: those the filter leaves and those held past
+   * it (`_fires`), less those Spotlight hides (isolate, exclude). A frozen
+   * array, the same one until that set changes; empty while the layer is off.
+   * While a Spotlight hides fires by their age, the set follows the clock
+   * that Spotlight reads (`getSpotlightClock()`).
+   * The records are the layer's own: read them, never change them.
+   */
+  function shownFires() {
+    if (!layerState._enabled) return NONE_SHOWN;
+    const fires = layerState._fires;
+    const hiding = isFirmsSpotlightHiding();
+    const spotlightKey = hiding
+      ? `${getSpotlightRevision()}:${spotlightMinute()}`
+      : '';
+    if (shownMemo.fires === fires && shownMemo.spotlightKey === spotlightKey)
+      return shownMemo.list;
+    shownMemo.fires = fires;
+    shownMemo.spotlightKey = spotlightKey;
+    const list = hiding ? fires.filter((fire) => !spotlightHides(fire)) : fires;
+    if (!sameFires(list, shownMemo.list))
+      shownMemo.list = list.length
+        ? Object.freeze(list === fires ? [...fires] : list)
+        : NONE_SHOWN;
+    return shownMemo.list;
+  }
+
+  /** What listeners hear a change of (see `subscribeFires`). */
+  const fireNews = () => [
+    layerState._allFiresPayload,
+    shownFires(),
+    layerState._keyRequired,
+  ];
+
+  /** Start or stop the Spotlight clock, then tell listeners if `fireNews()` changed. */
+  function announceFires() {
+    syncSpotlightClock();
+    if (fireNewsHeld || !fireListeners.size) return;
+    const now = fireNews();
+    if (now.every((value, i) => value === announced[i])) return;
+    announced = now;
+    for (const listener of [...fireListeners])
+      try {
+        listener();
+      } catch (error) {
+        console.warn(
+          `[Data:${config.id}] a subscribeFires listener failed:`,
+          error,
+        );
+      }
+  }
+
+  /** Hold announcements while an ingestion changes the fires in several steps. */
+  function holdFireNews() {
+    fireNewsHeld = true;
+  }
+
+  /** Let announcements go again, and announce what changed meanwhile. */
+  function releaseFireNews() {
+    fireNewsHeld = false;
+    announceFires();
+  }
+
+  /** The Spotlight's clock moved: redraw if that changed the fires shown. */
+  function spotlightTimeMoved() {
+    // A getShownFires() read may have updated the cache before this tick.
+    const [, lastShown] = announced;
+    if (shownFires() !== lastShown) renderCurrentLod(true);
+  }
+
+  /**
+   * A playing world clock moves each frame: the minute interval checks
+   * then. A seek, pause or return to live is checked at once.
+   */
+  function worldClockMoved(state) {
+    if (state.playing && state.jumps === worldJumps) return;
+    worldJumps = state.jumps;
+    spotlightTimeMoved();
+  }
+
+  /**
+   * Run the Spotlight clock while someone listens and the shown fires
+   * follow a clock (see `shownFires`).
+   */
+  function syncSpotlightClock() {
+    const wanted =
+      fireListeners.size > 0 &&
+      layerState._enabled &&
+      isFirmsSpotlightHiding() &&
+      getSpotlightClock() !== null;
+    if (wanted === (spotlightClock !== null)) return;
+    if (wanted) {
+      spotlightClock = setInterval(spotlightTimeMoved, MINUTE_MS);
+      worldJumps = worldClock.getState().jumps;
+      offWorldClock = worldClock.subscribe(worldClockMoved);
+    } else {
+      clearInterval(spotlightClock);
+      spotlightClock = null;
+      offWorldClock();
+      offWorldClock = null;
+    }
+  }
+
+  /**
+   * Call `listener` after the snapshot the layer holds, the fires it shows
+   * (filter, held fires, Spotlight, and the clock a Spotlight on fire age
+   * reads) or its key-required state changed. A read that fails is not
+   * announced: `getStats().error` reports it.
+   * @param {() => void} listener
+   * @returns {() => void} Stop listening.
+   */
+  function subscribeFires(listener) {
+    if (!fireListeners.size) announced = fireNews();
+    fireListeners.add(listener);
+    syncSpotlightClock();
+    return () => {
+      fireListeners.delete(listener);
+      // Nobody listens: keep no snapshot alive for them (releaseMemory).
+      if (!fireListeners.size) announced = [];
+      syncSpotlightClock();
+    };
   }
 
   /**
@@ -177,6 +330,7 @@ export function createRendering({
   function renderCurrentLod(force = false) {
     reconcileFirmsSpotlight();
     notifyStandInFires();
+    announceFires();
     if (!layerState._initialized || !layerState._viewer) return false;
     if (!layerState._fires.length) {
       // A filter that leaves nothing shown must not leave the old heat behind.
@@ -441,11 +595,7 @@ export function createRendering({
       const cells = new Map();
       const hiding = isFirmsSpotlightHiding();
       for (const fire of layerState._fires) {
-        if (
-          hiding &&
-          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
-        )
-          continue;
+        if (hiding && spotlightHides(fire)) continue;
         const latCell = Math.floor(fire.lat / gridDegrees) * gridDegrees;
         const lonCell = Math.floor(fire.lon / gridDegrees) * gridDegrees;
         const key = `${latCell.toFixed(3)}:${lonCell.toFixed(3)}`;
@@ -701,19 +851,14 @@ export function createRendering({
       for (const fire of layerState._firesByFrp) {
         if (!components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
           continue;
-        if (
-          spotlightHiding &&
-          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
-        )
-          continue;
+        if (spotlightHiding && spotlightHides(fire)) continue;
         candidates.push(fire);
         if (candidates.length >= lod.maxDetections) break;
       }
     } else if (spotlightHiding) {
       candidates = [];
       for (const fire of layerState._firesByFrp) {
-        if (isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire))
-          continue;
+        if (spotlightHides(fire)) continue;
         candidates.push(fire);
         if (candidates.length >= lod.maxDetections) break;
       }
@@ -727,6 +872,7 @@ export function createRendering({
     for (const fire of layerState._heldFires)
       if (
         !candidates.includes(fire) &&
+        !(spotlightHiding && spotlightHides(fire)) &&
         (!bounds ||
           components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
       )
@@ -877,7 +1023,13 @@ export function createRendering({
     return { query: findQuery(viewer), frame: findFrame(viewer) };
   }
 
+  function resetShownMemo() {
+    shownMemo.fires = null;
+    shownMemo.list = NONE_SHOWN;
+  }
+
   function resetCaches() {
+    resetShownMemo();
     standInSkipped = false;
     notifiedStandIn = null;
     notifiedAllFires = null;
@@ -898,6 +1050,12 @@ export function createRendering({
         visit(fire, glow.pos, Math.ceil((glow.size[0] * glow.scale) / 2) + 2);
     },
     renderCurrentLod,
+    shownFires,
+    resetShownMemo,
+    announceFires,
+    holdFireNews,
+    releaseFireNews,
+    subscribeFires,
     renderBand,
     aggregateFires,
     renderHeat,

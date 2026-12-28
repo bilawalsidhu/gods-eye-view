@@ -56,6 +56,7 @@ export function normalizeVessel(row) {
     // Its own track around the time, from a snapshot at a time (see
     // src/time/timelineFixes.js); null when the row carries none.
     fixes: readTimelineFixes(row.fixes),
+    inSnapshot: true,
     missedRefreshes: 0,
   };
 }
@@ -221,6 +222,7 @@ export class VesselRecords {
         record.altitudeM = next.altitudeM;
         record.altitudeDatum = next.altitudeDatum;
         record.lastPositionEpoch = next.lastPositionEpoch;
+        record.inSnapshot = true;
         record.missedRefreshes = 0;
 
         effects.updated(record);
@@ -231,6 +233,8 @@ export class VesselRecords {
     }
     for (const [id, record] of this.byId) {
       if (seen.has(id)) continue;
+      // A pinned or partially retained contact can outlive the poll that counted it.
+      record.inSnapshot = false;
       if (handover) {
         record.motion = null;
         record.fixes = null;

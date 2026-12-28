@@ -1414,6 +1414,49 @@ test("a card says where its photo lookup stands: the selected aircraft's, the ve
   assert.equal(card('flights', 'aa0002').photoStatus, null);
 });
 
+test('an aircraft card says where its route lookup stands, none for a layer that looks up no routes', () => {
+  const aircraft = (icao24) => ({ id: icao24, icao24, lat: 34, lon: -118 });
+  const layers = manager({
+    flights: { name: 'Live Flights', records: [aircraft('aa0001')] },
+    'military-flights': { name: 'Military', records: [aircraft('ae0001')] },
+  });
+  const flights = layers.layers.get('flights').module;
+  flights.getAircraftRouteStatus = (id) => (id === 'aa0001' ? 'pending' : null);
+  const status = (layerId, id) =>
+    describeEntity(layers, { layerId, id }).routeStatus;
+  assert.equal(status('flights', 'aa0001'), 'pending');
+  assert.equal(status('military-flights', 'ae0001'), null);
+  flights.getAircraftRouteStatus = () => {
+    throw new Error('stopped');
+  };
+  assert.equal(status('flights', 'aa0001'), null);
+});
+
+test('an aid or a platform on the vessels layer flies no flag, whatever its MMSI names', () => {
+  const card = (shipType) =>
+    describeEntity(
+      manager({
+        'ais-live-vessels': {
+          name: 'Vessels',
+          records: [
+            {
+              id: 'MARK',
+              vesselId: 'v1',
+              mmsi: '235123456',
+              shipType,
+              lat: 54,
+              lon: 1,
+            },
+          ],
+        },
+      }),
+      { layerId: 'ais-live-vessels', id: 'MARK' },
+    );
+  assert.equal(card('70').countryCode, 'GB');
+  for (const shipType of ['Navigation Aid', 'Platform'])
+    assert.equal(card(shipType).countryCode, null, shipType);
+});
+
 test('a train naming no category or mode picks its model as plain rail', () => {
   const trains = manager({
     rail: {
@@ -2106,6 +2149,19 @@ test('a vessel card leads with Type, Speed and Course and lists Destination, MMS
   assert.equal(shown.mmsi, '240490800');
   assert.equal(shown.size, '144 × 23 m');
   assert.equal(shown.positionTime, '17:41:48Z');
+  assert.equal(shown.imo, undefined);
+  // The flag its MMSI names, and how old its position is.
+  assert.equal(card.countryCode, 'GR');
+  const fixAtMs = Date.UTC(2026, 0, 1, 17, 41, 48);
+  assert.equal(card.observedAtMs, fixAtMs);
+  assert.equal(
+    describeEntity(
+      ships,
+      { layerId: 'ais-live-vessels', id: 'ECODIAMOND' },
+      { nowMs: fixAtMs + 240_000 },
+    ).observedAgeMs,
+    240_000,
+  );
   assert.equal(shown.shipType, undefined);
 });
 

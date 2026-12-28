@@ -65,6 +65,25 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       var(--glass-bg);
     box-shadow: var(--glass-elevation);
   }
+  /* Raise only a dock that has a panel crossing the search field. Its
+     frame lets presses reach the part of the Omnibar outside the panel. */
+  #command-dock[data-assistant-overlaps-dock] {
+    z-index: 151;
+    pointer-events: none;
+  }
+  #command-dock[data-assistant-overlaps-dock] > #gev-voice-control {
+    pointer-events: none;
+    background: none;
+  }
+  #command-dock[data-assistant-overlaps-dock] > #gev-voice-control::before {
+    content: none;
+  }
+  #command-dock[data-assistant-overlaps-dock]
+    #gev-voice-control
+    :is(button, select, #gev-chat-panel, #gev-voice-panel, .gev-voice-card) {
+    pointer-events: auto;
+  }
+
   /* Suppress ai-chat.css's centre vertical divider behind the translucent search well;
      keep ::before intact as the dock's backdrop-filter layer. */
   #command-dock > #gev-voice-control[data-assistant-mode='idle']::after {
@@ -201,6 +220,12 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
   }
   #gev-omnibar .omnibar-search-icon {
     color: rgba(232, 234, 237, 0.78);
+  }
+  /* While the shared frame is above the Omnibar, the field draws its glass. */
+  #gev-omnibar[data-assistant-overlaps-dock] .omnibar-field {
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-backdrop);
+    -webkit-backdrop-filter: var(--glass-backdrop);
   }
   #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
     display: none;

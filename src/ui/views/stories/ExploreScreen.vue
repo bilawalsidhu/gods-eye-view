@@ -9,6 +9,7 @@ import {
 } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, tn } from '../../../i18n/index.js';
+import { modalOutsideStories } from '../../../stories/keyboard.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import {
   FILTERS,
@@ -160,6 +161,7 @@ function onSlash(e) {
     e.key === '/' &&
     !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')
   ) {
+    if (modalOutsideStories(document.getElementById('gev-stories'))) return;
     e.preventDefault();
     searchEl.value?.focus();
   }

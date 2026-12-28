@@ -126,6 +126,25 @@ const pointOrFail = (scope) => {
   return point;
 };
 
+/**
+ * A drawn polygon's rings for find_cctv_cameras's `outline`; null for any
+ * other scope, or a shape past the tool's limits, which its box stands for.
+ */
+function outlineRings(scope) {
+  const { type, coordinates } = scope?.outline ?? {};
+  const rings =
+    type === 'Polygon'
+      ? coordinates
+      : type === 'MultiPolygon'
+        ? coordinates.flat()
+        : null;
+  return rings?.length &&
+    rings.length <= 64 &&
+    rings.every((ring) => ring.length >= 3 && ring.length <= 2_000)
+    ? rings.map((ring) => ring.map(([lon, lat]) => [lon, lat]))
+    : null;
+}
+
 const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
@@ -144,6 +163,7 @@ export const liveCamerasWorkflow = defineWorkflow({
     'cctv cameras',
   ],
   group: 'verify',
+  section: 'cameras',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
   controls: [
     {
@@ -176,11 +196,14 @@ export const liveCamerasWorkflow = defineWorkflow({
       return { area: { lat, lon, radius_km: km }, limit };
     }
     const box = scopeBox(scope);
-    if (box)
+    if (box) {
+      const outline = outlineRings(scope);
       return {
         area: { bbox: [box.west, box.south, box.east, box.north] },
+        ...(outline && { outline }),
         limit,
       };
+    }
     const { lat, lon } = pointOrFail(scope);
     return {
       area: { lat, lon, radius_km: finite(params.radiusKm, 2) },
@@ -253,6 +276,19 @@ const SATELLITE_CATEGORIES = [
   { value: 'classified', label: msg('Classified') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
+
+/** The longest satellite name the pass searches take (tools/queries/space.js). */
+const SATELLITE_NAME_MAX = 80;
+/** The satellite typed in Setup, trimmed; one too long to search is refused. */
+function satelliteTyped(params) {
+  const typed = String(params.satellite ?? '').trim();
+  if ([...typed].length > SATELLITE_NAME_MAX)
+    throw new ToolError(
+      'invalid_arguments',
+      `That satellite name is too long: use ${SATELLITE_NAME_MAX} characters or fewer.`,
+    );
+  return typed;
+}
 
 /** What a Category asked for: a list, or one word from a run saved before. */
 const asked = (value) =>
@@ -327,7 +363,7 @@ export const satellitePassWorkflow = defineWorkflow({
   // Only the place's centre counts, so a buffer would change nothing.
   buffer: false,
   tool: 'next_satellite_pass',
-  title: msg('Next pass of a satellite'),
+  title: msg('Satellite overhead pass'),
   summary: msg(
     'Every pass of a satellite over the place in the time window: rise, peak and set.',
   ),
@@ -337,12 +373,16 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
+    // Its former title still finds it, and a run kept under it still reads
+    // in the person's language (the catalogs keep the key).
+    msg('Next pass of a satellite').toLowerCase(),
   ],
   phraseParams: {
     'iss pass': { satellite: 'ISS', category: ['stations'] },
     'next iss pass': { satellite: 'ISS', category: ['stations'] },
   },
   group: 'monitor',
+  section: 'imagery',
   // The observer stands still: a selected aircraft or satellite is not one.
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
@@ -387,6 +427,7 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
+    satelliteTyped(params);
     const { satellite, picked } = passSearch(params);
     return {
       location: { lat, lon },
@@ -593,7 +634,7 @@ export const satellitePassWorkflow = defineWorkflow({
 });
 
 // A passes list searches whole categories in low orbit; Starlink's
-// thousands are left to Next pass of a satellite, and Telecom (GPS, Galileo,
+// thousands are left to Satellite overhead pass, and Telecom (GPS, Galileo,
 // GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
   (option) => !['starlink', 'nav', 'telecom'].includes(option.value),
@@ -785,6 +826,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   // Its name before it was Imaging passes still finds it.
   phrases: ['satellite passes over', 'satellite passes', 'satellites passing'],
   group: 'monitor',
+  section: 'imagery',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
@@ -805,7 +847,7 @@ export const satellitePassesWorkflow = defineWorkflow({
     {
       param: 'satellite',
       kind: 'text',
-      label: msg('Only satellites named (optional)'),
+      label: msg('Satellite (optional)'),
       default: '',
     },
     {
@@ -839,7 +881,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    const satellite = String(params.satellite ?? '').trim();
+    const satellite = satelliteTyped(params);
     // A shape or a box is judged by its outline, not a circle round its centre.
     const area = placePoints(placeOf(scope));
     // Nothing ticked is all of them; one it cannot list is imaging, as before.

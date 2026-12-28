@@ -982,6 +982,11 @@ export function createLocalAdsbLayer({
       return {
         count: positioned,
         lastUpdate,
+        receiverListening:
+          current.connected === true &&
+          current.mode === 'adsb' &&
+          current.status === 'streaming' &&
+          heard === 0,
         source: LAYER_SOURCE,
         // Fixes refused by the speed check: the browser decoder's own count
         // plus the layer's check on every merged record.

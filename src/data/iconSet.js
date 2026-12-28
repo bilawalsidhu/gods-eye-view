@@ -22,6 +22,7 @@ import {
   segmentPosition,
   shiftSegmentTimes,
 } from './iconSegment.js';
+import { grownCapacity, grownColumn } from './grownColumn.js';
 
 /**
  * Floats per row of style: size, scale, alpha, atlas slots, flags, focus,
@@ -199,9 +200,7 @@ export class DirtyRows {
   }
 
   grow(capacity) {
-    const marked = new Uint8Array(capacity);
-    marked.set(this._marked);
-    this._marked = marked;
+    this._marked = grownColumn(this._marked, capacity);
     this.markAll();
   }
 }
@@ -331,6 +330,17 @@ export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
     },
 
     /**
+     * Room for `n` rows at once, where how many it will hold is known before
+     * they are added: one array a column, `n` long, not one a doubling; a
+     * few more than it has room for, a sixteenth more (`grownCapacity`).
+     * Never shrinks.
+     * @param {number} n
+     */
+    reserve(n) {
+      if (n > capacity) grow(grownCapacity(capacity, n));
+    },
+
+    /**
      * Add a row (hidden, no image) or return the existing row for `id`.
      * @param {string} id
      * @param {*} [meta]
@@ -342,7 +352,8 @@ export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
         metas[existing] = meta;
         return existing;
       }
-      if (count === capacity) grow(capacity * 2);
+      // A sixteenth more, not twice: little room held that no row uses.
+      if (count === capacity) grow(grownCapacity(capacity, count + 1));
       const row = count++;
       rowOfId.set(id, row);
       ids[row] = id;
@@ -861,22 +872,13 @@ export function createIconSet({ capacity = 1024, epoch, rebased } = {}) {
     set.dirty.style.mark(row);
   }
 
+  // Each column grown without keeping its old copy (`grownColumn`).
   function grow(next) {
-    const s = new Float32Array(next * SEGMENT_STRIDE);
-    s.set(segments);
-    const st = new Float32Array(next * STYLE_STRIDE);
-    st.set(style);
-    const c = new Uint8Array(next * 4);
-    c.set(colors);
-    const x = new Float32Array(next * EXTRA_STRIDE);
-    x.set(extras);
-    const e = new Float64Array(next);
-    e.set(expires);
-    segments = s;
-    style = st;
-    colors = c;
-    extras = x;
-    expires = e;
+    segments = grownColumn(segments, next * SEGMENT_STRIDE);
+    style = grownColumn(style, next * STYLE_STRIDE);
+    colors = grownColumn(colors, next * 4);
+    extras = grownColumn(extras, next * EXTRA_STRIDE);
+    expires = grownColumn(expires, next);
     capacity = next;
     set.generation++;
     for (const rows of Object.values(set.dirty)) rows.grow(next);

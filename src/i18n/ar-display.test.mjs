@@ -26,6 +26,24 @@ import {
 } from '../ui/unitLabels.js';
 import { stepLabel } from '../ui/omnibarRows.js';
 
+test('interpolation drops unpaired isolates and keeps nested translations', () => {
+  const previous = getLocale();
+  try {
+    for (const locale of ['ar', 'en']) {
+      setLocale(locale);
+      const inside = (area) => t('inside {area}', { area });
+      assert.equal(inside('Foo\u2069 bar'), inside('Foo bar'));
+      assert.equal(inside('Foo \u2067bar'), inside('Foo bar'));
+      const nested = inside('Foo');
+      assert.ok(inside(nested).includes(nested));
+      const marked = '\u200e\u200f\u061c\u2066A\u2067B\u2069\u2069';
+      assert.ok(inside(marked).includes(marked));
+    }
+  } finally {
+    setLocale(previous);
+  }
+});
+
 test('Arabic layer plan steps name the target state', () => {
   const previous = getLocale();
   try {

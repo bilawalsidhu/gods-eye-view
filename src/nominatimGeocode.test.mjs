@@ -108,6 +108,30 @@ test('a real hit carries its point, label, types and box', () => {
   assert.equal(result.address_components[0].long_name, 'Niagara Falls');
 });
 
+test('a country carries its code, whatever language its name is in', () => {
+  const hit = {
+    lat: '59.6749',
+    lon: '14.5208',
+    display_name: 'Sverige',
+    name: 'Sverige',
+    addresstype: 'country',
+    address: { country: 'Sverige', country_code: 'se' },
+  };
+  assert.deepEqual(nominatimToGeocodeResult(hit).address_components, [
+    {
+      long_name: 'Sverige',
+      short_name: 'SE',
+      types: ['country', 'political'],
+    },
+  ]);
+  // A town is not named by the code of its country.
+  const town = { ...hit, name: 'Göteborg', addresstype: 'city' };
+  assert.equal(
+    nominatimToGeocodeResult(town).address_components[0].short_name,
+    'Göteborg',
+  );
+});
+
 test('a box with an impossible or inverted edge is dropped, not framed', () => {
   for (const boundingbox of [
     undefined,

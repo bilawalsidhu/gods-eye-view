@@ -1550,3 +1550,44 @@ test('a slow voice selection never replaces a card clicked since it was asked', 
   });
   assert.equal(context.card.key, 'flights:a1b2c3');
 });
+
+test('a chat error read in the open chat never covers it, nor what is opened next', async (t) => {
+  // command-dock-trays.css shows the tray on [data-status='error']:not(.error-dismissed).
+  const trayShows = () => {
+    const root = $('#gev-voice-control');
+    return (
+      root.dataset.status === 'error' &&
+      !root.classList.contains('error-dismissed')
+    );
+  };
+  for (const [button, open] of [
+    ['[data-layout-minimize]', true],
+    ['#gev-voice-settings-button', true],
+    [null, false],
+  ])
+    await t.test(button ?? 'the chat is closed', async (t) => {
+      const f = await directActions(t, { typed: true, view: true });
+      await f.settle();
+      const toggleChat = () => $('#gev-chat-button').click();
+      toggleChat();
+      const fail = async () => {
+        f.ui.emit('chat-input', 'Fly to Tokyo');
+        f.ui.emit('chat-submit');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!open) toggleChat();
+        f.instances[0].hooks.emit({
+          type: 'state',
+          state: 'error',
+          detail: 'The provider account is out of credit.',
+        });
+        await f.settle();
+      };
+      await fail();
+      assert.equal(trayShows(), !open);
+      if (!open) return;
+      assert.match($('#gev-chat-status').textContent, /out of credit/);
+      $(button).click();
+      await f.settle();
+      assert.equal(trayShows(), false);
+    });
+});

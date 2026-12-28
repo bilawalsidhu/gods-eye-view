@@ -3,6 +3,7 @@ import * as Cesium from 'cesium';
 import test from 'node:test';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
+import { canvasSizeOf } from './canvasSize.js';
 import {
   cesiumCapabilities,
   createCesiumPorts,
@@ -12,7 +13,7 @@ import {
 import { dropFailedBuildError, updateCameraChanged } from './internals.js';
 import { createNativeClick } from './nativeClick.js';
 
-test('view sheets are halved on a device short of memory, whole elsewhere', () => {
+test('view sheets are drawn at half scale on a device short of memory, whole elsewhere', () => {
   assert.equal(viewSheetScale(), 1);
   assert.equal(viewSheetScale({ touchOnly: false, deviceMemory: 8 }), 1);
   assert.equal(viewSheetScale({ deviceMemory: NaN }), 1);
@@ -22,10 +23,10 @@ test('view sheets are halved on a device short of memory, whole elsewhere', () =
   assert.equal(viewSheetScale({ deviceMemory: 2 }), 0.5);
 });
 
-test('createCesiumPorts registers view sheets at the scale of the device', (t) => {
-  for (const [deviceMemory, scale] of [
-    [undefined, 1],
-    [4, 0.5],
+test('createCesiumPorts draws a sheet’s half-size copy on a device short of memory, else the sheet', (t) => {
+  for (const [deviceMemory, half] of [
+    [undefined, false],
+    [4, true],
   ]) {
     if (deviceMemory !== undefined) {
       Object.defineProperty(navigator, 'deviceMemory', {
@@ -62,7 +63,12 @@ test('createCesiumPorts registers view sheets at the scale of the device', (t) =
       },
     ]);
     const primitive = scene.added.find((p) => typeof p._views === 'function');
-    assert.equal(primitive._views(0).scale, scale);
+    const sheet = primitive._views(0);
+    assert.equal(sheet.half, half);
+    assert.equal(
+      sheet.image,
+      half ? AIRCRAFT_VIEWS.sheet.halfImage : AIRCRAFT_VIEWS.sheet.image,
+    );
     ports.dispose();
   }
 });
@@ -107,6 +113,7 @@ test('capabilities follow what the scene supports', () => {
     'fields',
     'lineBreaks',
     'setDrawn',
+    'backgroundLines',
     'flooredItems',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
@@ -520,6 +527,50 @@ function tickingWidget() {
   };
   return { widget, scene, raise, requests: () => requested };
 }
+
+test('the canvas size is read once a tick, drawn or not, and afresh between ticks', () => {
+  const { widget, scene, raise } = tickingWidget();
+  let reads = 0;
+  let width = 200;
+  scene.canvas = {
+    get clientWidth() {
+      reads += 1;
+      return width;
+    },
+    get clientHeight() {
+      reads += 1;
+      return 100;
+    },
+  };
+  const ports = createCesiumPorts(widget, { capabilities: all });
+  const seen = [];
+  const look = () => {
+    for (let i = 0; i < 50; i++) seen.push(canvasSizeOf(scene).clientWidth);
+  };
+  const stop = ports.frame.on('postRender', look);
+  const tick = (drawn) => {
+    raise('preUpdate');
+    look();
+    if (drawn) raise('preRender');
+    raise('end');
+    if (drawn) raise('postRender');
+  };
+  reads = 0;
+  tick(true);
+  assert.equal(reads, 2, 'one read of each, postRender listeners included');
+  assert.deepEqual([...new Set(seen)], [200]);
+  // Between ticks a resize shows at once, after a drawn tick and an undrawn.
+  width = 300;
+  assert.equal(canvasSizeOf(scene).clientWidth, 300);
+  tick(false);
+  width = 400;
+  assert.equal(canvasSizeOf(scene).clientWidth, 400);
+  seen.length = 0;
+  tick(true);
+  assert.deepEqual([...new Set(seen)], [400]);
+  stop();
+  ports.dispose?.();
+});
 
 test('preUpdate says whether the tick draws, as Cesium decides it', () => {
   const { widget, scene, raise } = tickingWidget();
@@ -1079,6 +1130,51 @@ test('setTime moves scene time and draws it, leaving the clock running or not', 
   assert.equal(widget.clock.shouldAnimate, true, 'still running');
   assert.equal(requested, 1, 'one frame asked for');
   assert.deepEqual(ports.frame.diagnostics().pendingReasons, ['time']);
+  ports.dispose();
+});
+
+test('a capture under request-render mode with nothing asked for draws the frame it reads', async (t) => {
+  const { widget, scene } = tickingWidget();
+  const log = [];
+  // A context that keeps no drawing buffer: the frame is drawn to be read.
+  scene.context = {
+    _gl: { getContextAttributes: () => ({ preserveDrawingBuffer: false }) },
+  };
+  scene.canvas = {
+    width: 200,
+    height: 100,
+    clientWidth: 200,
+    clientHeight: 100,
+  };
+  scene._renderRequested = false;
+  // As Cesium's Scene#render: under request-render mode, only an asked-for frame draws.
+  scene.render = () => {
+    if (scene.requestRenderMode && !scene._renderRequested) return;
+    scene._renderRequested = false;
+    log.push('drew');
+  };
+  const saved = globalThis.document;
+  globalThis.document = {
+    createElement: () => {
+      const canvas = {
+        width: 0,
+        height: 0,
+        toBlob: (done, type) => done(new Blob(['x'], { type })),
+      };
+      canvas.getContext = () => ({
+        canvas,
+        drawImage: () => log.push('read'),
+      });
+      return canvas;
+    },
+  };
+  t.after(() => {
+    globalThis.document = saved;
+  });
+  const ports = createCesiumPorts(widget, { capabilities: all });
+  const blob = await ports.capture({ type: 'jpeg' });
+  assert.equal(blob.type, 'image/jpeg');
+  assert.deepEqual(log, ['drew', 'read'], 'a frame drawn, then read');
   ports.dispose();
 });
 

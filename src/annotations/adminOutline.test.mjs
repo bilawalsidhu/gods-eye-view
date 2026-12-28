@@ -340,3 +340,54 @@ test('a bundled outline says which level of unit it is', async () => {
   assert.equal(cityOutline.adminArea, 'Denver');
   assert.equal(cityOutline.adminLevel, 'city');
 });
+
+test('a geocoded natural feature is marked so, with its extent', async () => {
+  const viewport = {
+    southwest: { lat: 40.85, lng: 20.6 },
+    northeast: { lat: 41.2, lng: 20.9 },
+  };
+  const lake = harness({
+    lat: 41.0,
+    lng: 20.75,
+    label: 'Lake Ohrid',
+    name: 'Lake Ohrid',
+    types: ['natural_feature', 'establishment'],
+    viewport,
+  });
+  const resolved = await lake.resolve('Lake Ohrid', {}, { allowDistant: true });
+  assert.equal(resolved?.source, 'geocode');
+  assert.equal(resolved.naturalFeature, true);
+  assert.deepEqual(resolved.viewport, {
+    low: { latitude: 40.85, longitude: 20.6 },
+    high: { latitude: 41.2, longitude: 20.9 },
+  });
+  const town = harness({
+    lat: 41.11,
+    lng: 20.8,
+    label: 'Ohrid',
+    name: 'Ohrid',
+    types: ['locality', 'political'],
+    viewport,
+  });
+  const city = await town.resolve('Ohrid', {}, { allowDistant: true });
+  assert.equal(city?.naturalFeature, undefined);
+});
+
+test('a geocoded waterway is not marked a natural feature', async () => {
+  // A river's extent spans whole regions; a circle round it would count
+  // seaports far from the water.
+  const river = harness({
+    lat: 51.5,
+    lng: -0.5,
+    label: 'Thames',
+    name: 'Thames',
+    types: ['natural_feature', 'waterway'],
+    viewport: {
+      southwest: { lat: 51.4, lng: -2.03 },
+      northeast: { lat: 51.75, lng: 0.9 },
+    },
+  });
+  const resolved = await river.resolve('Thames', {}, { allowDistant: true });
+  assert.equal(resolved?.source, 'geocode');
+  assert.equal(resolved.naturalFeature, undefined);
+});

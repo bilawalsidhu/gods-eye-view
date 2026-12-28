@@ -4,6 +4,15 @@
  * browser or i18n dependencies so the server-side query tools can use it.
  */
 
+// Regular expressions are kept here, not written where they are tested: a
+// literal makes a new RegExp each time it is reached.
+/** Text that is digits alone. */
+const DIGITS = /^\d+$/;
+/** An MMSI sent with its leading zeros dropped: seven or eight digits. */
+const SHORT_MMSI = /^\d{7,8}$/;
+/** An MMSI as seven to nine digits. */
+const MMSI_DIGITS = /^\d{7,9}$/;
+
 const NUMERIC_TYPE_SPECIALS = {
   30: 'FISHING',
   31: 'TOWING',
@@ -39,7 +48,7 @@ const NUMERIC_TYPE_FAMILIES = {
  */
 export function normalizeVesselType(type) {
   const text = String(type || '').trim();
-  if (!text || !/^\d+$/.test(text)) return text;
+  if (!text || !DIGITS.test(text)) return text;
   const code = Number(text);
   if (code <= 0 || code >= 100) return '';
   if (NUMERIC_TYPE_SPECIALS[code]) return NUMERIC_TYPE_SPECIALS[code];
@@ -217,7 +226,7 @@ const AID_TYPE_NAMES = Object.freeze([
  */
 export function aidToNavigationTypeName(code) {
   const text = String(code ?? '').trim();
-  const index = /^\d+$/.test(text) ? Number(text) : -1;
+  const index = DIGITS.test(text) ? Number(text) : -1;
   return AID_TYPE_NAMES[index] ?? AID_TYPE_NAMES[0];
 }
 
@@ -294,8 +303,23 @@ const PLATFORM_AID_NAMES = new Set(
  * @returns {boolean}
  */
 export function isPlatformAid(type) {
-  return PLATFORM_AID_NAMES.has(aidNameKey(typeText(type)));
+  const text = typeText(type);
+  let platform = PLATFORM_AID_MEMO.get(text);
+  if (platform === undefined) {
+    platform = PLATFORM_AID_NAMES.has(aidNameKey(text));
+    if (PLATFORM_AID_MEMO.size >= PLATFORM_AID_MEMO_MAX)
+      PLATFORM_AID_MEMO.clear();
+    PLATFORM_AID_MEMO.set(text, platform);
+  }
+  return platform;
 }
+
+/**
+ * Whether each type text seen is a platform's aid kind: vessel layers ask
+ * per aid on their draw passes, and a feed uses few distinct type texts.
+ */
+const PLATFORM_AID_MEMO = new Map();
+const PLATFORM_AID_MEMO_MAX = 1024;
 
 /**
  * MMSI prefixes of what is not a vessel (ITU-R M.585), read on the
@@ -304,6 +328,7 @@ export function isPlatformAid(type) {
  * 111MIDxxx a search-and-rescue aircraft, and 970xxyyyy, 972xxyyyy and
  * 974xxyyyy an AIS-SART, a man-overboard device and an EPIRB.
  */
+/** @type {ReadonlyArray<readonly ['station'|'aid'|'aircraft'|'beacon', RegExp]>} */
 const NON_VESSEL_MMSI = Object.freeze([
   ['station', /^00[2-7]\d{6}$/],
   ['aid', /^99\d{7}$/],
@@ -321,7 +346,7 @@ const NON_VESSEL_MMSI = Object.freeze([
  */
 export function normalizeMmsi(mmsi) {
   const text = mmsi === null || mmsi === undefined ? '' : String(mmsi).trim();
-  return /^\d{7,8}$/.test(text) ? text.padStart(9, '0') : text;
+  return SHORT_MMSI.test(text) ? text.padStart(9, '0') : text;
 }
 
 /**
@@ -363,21 +388,29 @@ const STEADY_OBJECT_DESTINATION = /^steady object$/i;
 
 /** The AIS ship-type code (1 to 99) in `type` or `typeBroad`, else null. */
 function shipTypeCode(type, typeBroad) {
-  for (const value of [type, typeBroad]) {
-    const text = typeText(value);
-    if (!/^\d+$/.test(text)) continue;
-    const code = Number(text);
-    if (code > 0 && code < 100) return code;
-  }
-  return null;
+  const code = typeCode(type);
+  return code === null ? typeCode(typeBroad) : code;
+}
+
+/** The AIS ship-type code (1 to 99) `value` is, as a number or its digits, else null. */
+function typeCode(value) {
+  if (wholeNumber(value)) return value > 0 && value < 100 ? value : null;
+  const text = typeText(value);
+  if (!DIGITS.test(text)) return null;
+  const code = Number(text);
+  return code > 0 && code < 100 ? code : null;
 }
 
 /** Whether `type` or `typeBroad` is text that names a type ("unknown" does not). */
 function namesTypeText(type, typeBroad) {
-  return [type, typeBroad].some((value) => {
-    const text = typeText(value);
-    return text !== '' && !/^\d+$/.test(text) && !UNKNOWN_TYPE_TEXT.test(text);
-  });
+  return namesText(type) || namesText(typeBroad);
+}
+
+/** Whether `value` is text that names a type: not a number, nor "unknown". */
+function namesText(value) {
+  if (wholeNumber(value)) return false;
+  const text = typeText(value);
+  return text !== '' && !DIGITS.test(text) && !UNKNOWN_TYPE_TEXT.test(text);
 }
 
 /**
@@ -394,6 +427,9 @@ function typeNamesVessel(text) {
     (AIRCRAFT_TYPE_TEXT.test(text) && AIRCRAFT_SHIP_TEXT.test(text))
   );
 }
+
+/** AIS Message 9 unavailable-altitude sentinel (ITU-R M.1371-5: 4095 m). */
+const AIS_ALTITUDE_UNAVAILABLE_M = 4095;
 
 /**
  * What a vessel record is when it is not a vessel, else null: `aid` (an aid
@@ -419,9 +455,6 @@ function typeNamesVessel(text) {
  *   virtual?: boolean, sarAircraft?: boolean, altitudeM?: number|null}} [vessel]
  * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
  */
-/** AIS Message 9 unavailable-altitude sentinel (ITU-R M.1371-5: 4095 m). */
-const AIS_ALTITUDE_UNAVAILABLE_M = 4095;
-
 export function nonVesselKind({
   type,
   typeBroad,
@@ -431,10 +464,7 @@ export function nonVesselKind({
   sarAircraft,
   altitudeM,
 } = {}) {
-  const number = normalizeMmsi(mmsi);
-  const prefix = number
-    ? (NON_VESSEL_MMSI.find(([, pattern]) => pattern.test(number))?.[0] ?? null)
-    : null;
+  const prefix = mmsiKind(mmsi);
   if (prefix === 'beacon') return prefix;
   const code = shipTypeCode(type, typeBroad);
   if (prefix && code === null)
@@ -449,22 +479,90 @@ export function nonVesselKind({
         altitudeM < AIS_ALTITUDE_UNAVAILABLE_M))
   )
     return 'aircraft';
-  for (const value of [type, typeBroad]) {
-    const text = typeText(value);
-    if (!text || /^\d+$/.test(text)) continue;
-    const kind = typeNamesMark(text);
-    if ((kind === 'platform' || kind === 'aircraft') && code !== null)
-      return null;
-    if (kind) return kind;
-    // A type that names a vessel is not overruled by a broader one.
-    if (typeNamesVessel(text)) return null;
-  }
+  // The detailed type, then the broad one.
+  const named = typeMark(type, code);
+  if (named !== undefined) return named;
+  const broad = typeMark(typeBroad, code);
+  if (broad !== undefined) return broad;
   if (
     code === null &&
     !namesTypeText(type, typeBroad) &&
-    STEADY_OBJECT_DESTINATION.test(String(destination ?? '').trim())
+    STEADY_OBJECT_DESTINATION.test(
+      typeof destination === 'string'
+        ? destination.trim()
+        : String(destination ?? '').trim(),
+    )
   )
     return 'platform';
+  return null;
+}
+
+/**
+ * What a type `value` names in `nonVesselKind`: a non-vessel kind; null when
+ * it ends the search (it names a vessel, or a platform or aircraft beside
+ * ship-type code `code`); undefined when the search goes on (no type text,
+ * or a number).
+ */
+function typeMark(value, code) {
+  if (wholeNumber(value)) return undefined;
+  const text = typeText(value);
+  if (!text || DIGITS.test(text)) return undefined;
+  const kind = typeNamesMark(text);
+  if ((kind === 'platform' || kind === 'aircraft') && code !== null)
+    return null;
+  if (kind) return kind;
+  // A type that names a vessel is not overruled by a broader one.
+  if (typeNamesVessel(text)) return null;
+  return undefined;
+}
+
+/**
+ * Whether `value` is a number written as digits alone (a whole number from
+ * 0, short of where numbers are written with an exponent): read as such
+ * without writing it as text.
+ */
+const wholeNumber = (value) =>
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= 0 &&
+  value < 1e21;
+
+/**
+ * The kind {@link NON_VESSEL_MMSI} gives MMSI `mmsi` ({@link normalizeMmsi}),
+ * else null, read as a number: each prefix there is a range of the nine-digit
+ * MMSIs, so no text is made for one sent as a number.
+ * @param {string|number|null|undefined} mmsi
+ * @returns {'station'|'aid'|'aircraft'|'beacon'|null}
+ */
+function mmsiKind(mmsi) {
+  if (typeof mmsi === 'number') {
+    // Its digits, padded to nine when seven or eight: below 10^9 only.
+    if (!Number.isInteger(mmsi) || mmsi < 0 || mmsi >= 1e9) return null;
+    return nineDigitKind(mmsi);
+  }
+  if (typeof mmsi !== 'string') {
+    const number = normalizeMmsi(mmsi);
+    if (!number) return null;
+    for (let i = 0; i < NON_VESSEL_MMSI.length; i++)
+      if (NON_VESSEL_MMSI[i][1].test(number)) return NON_VESSEL_MMSI[i][0];
+    return null;
+  }
+  const text = mmsi.trim();
+  // Seven or eight digits are padded to nine; any other text is none.
+  return MMSI_DIGITS.test(text) ? nineDigitKind(Number(text)) : null;
+}
+
+/** {@link NON_VESSEL_MMSI}'s kind of the nine-digit MMSI whose value is `n`. */
+function nineDigitKind(n) {
+  if (n >= 2_000_000 && n <= 7_999_999) return 'station';
+  if (n >= 990_000_000) return 'aid';
+  if (n >= 111_200_000 && n <= 111_799_999) return 'aircraft';
+  if (
+    (n >= 970_000_000 && n <= 970_999_999) ||
+    (n >= 972_000_000 && n <= 972_999_999) ||
+    (n >= 974_000_000 && n <= 974_999_999)
+  )
+    return 'beacon';
   return null;
 }
 
@@ -532,7 +630,7 @@ export function isStationaryMarkKind(mark) {
  */
 export function typeTextFitsMark(type, mark) {
   const text = typeText(type);
-  if (!text || /^\d+$/.test(text) || UNKNOWN_TYPE_TEXT.test(text)) return false;
+  if (!text || DIGITS.test(text) || UNKNOWN_TYPE_TEXT.test(text)) return false;
   const named = typeNamesMark(text);
   if (named) return named === mark;
   return textCategory(text) === null;
@@ -657,7 +755,7 @@ export function vesselCategory(vessel = {}) {
   for (const value of [vessel.type, vessel.typeBroad]) {
     const text = typeText(value);
     if (!text) continue;
-    if (/^\d+$/.test(text)) {
+    if (DIGITS.test(text)) {
       code ??= Number(text);
       continue;
     }

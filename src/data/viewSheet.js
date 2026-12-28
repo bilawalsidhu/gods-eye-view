@@ -34,9 +34,10 @@ export const VIEW_RINGS_MAX = 18;
 export const isViewRef = (image) => typeof image?.views === 'string';
 
 /**
- * Check a sheet's layout, and return it with each ring's first frame.
- * @param {{image: string, cellPx: number, columns: number, rows: number,
- *   ringStepDeg: number, rings: readonly number[]}} sheet
+ * Check a sheet's layout, and return it with each ring's first frame. A
+ * sheet with a half-size copy (`halfImage`) has cells of an even size.
+ * @param {{image: string, halfImage?: string, cellPx: number, columns: number,
+ *   rows: number, ringStepDeg: number, rings: readonly number[]}} sheet
  * @returns {{cellPx: number, columns: number, rows: number, ringStepRad: number,
  *   rings: number[], firsts: number[], frames: number}}
  */
@@ -48,6 +49,12 @@ export function viewLayout(sheet) {
     throw new TypeError(
       'a view sheet needs whole cellPx, columns and rows above 0',
     );
+  if (sheet.halfImage !== undefined) {
+    if (typeof sheet.halfImage !== 'string' || !sheet.halfImage)
+      throw new TypeError("a view sheet's halfImage is a URL");
+    if (sheet.cellPx % 2)
+      throw new TypeError('a view sheet with a halfImage needs even cellPx');
+  }
   const { rings, ringStepDeg } = sheet;
   if (
     !Array.isArray(rings) ||

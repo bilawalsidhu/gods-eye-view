@@ -20,7 +20,6 @@ import {
   add,
   dot,
   magnitude,
-  normalize,
   scale,
   sub,
   toDegrees,
@@ -100,21 +99,16 @@ export function geodeticSurfaceNormalInto(p, out, ellipsoid) {
   return out;
 }
 
-function geodeticSurfaceNormalCartographic(lon, lat) {
-  const cosLat = Math.cos(lat);
-  return normalize(
-    vec(cosLat * Math.cos(lon), cosLat * Math.sin(lon), Math.sin(lat)),
-  );
-}
+/** Where `fromRadians` works, copied out. */
+const fromRadiansScratch = { x: 0, y: 0, z: 0 };
 
 /** Geodetic radians and metres to ECEF. */
 export function fromRadians(lon, lat, height = 0) {
-  const n = geodeticSurfaceNormalCartographic(lon, lat);
-  const r = WGS84.radiiSquared;
-  let k = vec(r.x * n.x, r.y * n.y, r.z * n.z);
-  const gamma = Math.sqrt(dot(n, k));
-  k = vec(k.x / gamma, k.y / gamma, k.z / gamma);
-  return add(k, scale(n, height));
+  // `fromRadiansInto`'s steps are these, in this order (the normal, the
+  // radii, gamma, then up by the height): written there and copied out, the
+  // one object made is the answer.
+  const p = fromRadiansInto(lon, lat, height, fromRadiansScratch);
+  return vec(p.x, p.y, p.z);
 }
 
 /** Geodetic degrees and metres to ECEF. */

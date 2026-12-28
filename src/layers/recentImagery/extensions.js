@@ -54,9 +54,18 @@ import {
  *   it a box's centre may be. Of the frames products whose disc holds the
  *   box, only the nearest is listed.
  *
- * A display preset is `{ id, label, kinds, products, notes, unavailable?,
- * unavailableHint?, default?, recipe }`. `unavailable` is the full reason a
- * day cannot use it; `unavailableHint`, a few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
+ * A display preset is `{ id, label, kinds, products, key?, notes?,
+ * unavailable?, unavailableHint?, default?, recipe }`, with a `key`, `notes`
+ * or both for "What am I seeing"; the key is shown when there is one.
+ * - `key: { rows: [{ swatch, sees, means }], caveat? }`: one to three rows,
+ *   each a colour (`'#rrggbb'`), its name ("Bright") and what it is ("Rough:
+ *   ships, buildings"), then one line on what could be misread. A preset
+ *   whose recipe has a `ramp` leaves out `swatch`: its colour bar shows the
+ *   colours.
+ * - `notes`: one text in place of the key.
+ *
+ * `unavailable` is the full reason a day cannot use it; `unavailableHint`, a
+ * few words for the SHOW row. Recipes: `{ type: 'tile' }`, `{ type: 'layer',
  * gibsLayer, maxLevel? }` (`gibsLayer` one layer, or `{ [product]: layer }`
  * naming one for each of its products; `maxLevel`, one level or
  * `{ [product]: level }`, for a layer published to another tile grid than
@@ -341,6 +350,35 @@ function checkRecipe(display, products) {
   }
 }
 
+const COLOUR = /^#[0-9a-f]{6}$/i;
+
+/** The display's colour key, checked and frozen; undefined without one. */
+function checkKey({ id, key, recipe }) {
+  if (key == null) return undefined;
+  const where = `display ${id} key`;
+  const { rows, caveat } = key;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 3)
+    fail(`${where} needs 1-3 rows`);
+  if (caveat != null && !isText(caveat)) fail(`${where} caveat must be text`);
+  const checked = rows.map((row, index) => {
+    const at = `${where} row ${index + 1}`;
+    for (const field of ['sees', 'means'])
+      if (!isText(row?.[field])) fail(`${at} needs ${field}`);
+    const { swatch, sees, means } = row;
+    if (recipe?.ramp) {
+      if (swatch != null)
+        fail(`${at} swatch repeats the colour bar of the ramp`);
+      return Object.freeze({ sees, means });
+    }
+    if (!COLOUR.test(swatch ?? '')) fail(`${at} swatch must be '#rrggbb'`);
+    return Object.freeze({ swatch, sees, means });
+  });
+  return Object.freeze({
+    rows: Object.freeze(checked),
+    ...(caveat == null ? {} : { caveat }),
+  });
+}
+
 function checkDisplays(displays, kinds) {
   if (!Array.isArray(displays)) fail('displays must be an array');
   const ids = new Set();
@@ -351,12 +389,16 @@ function checkDisplays(displays, kinds) {
     if (ids.has(id)) fail(`display ${id} is listed twice`);
     ids.add(id);
     if (!isText(display.label)) fail(`display ${id} needs a label`);
-    if (!isText(display.notes)) fail(`display ${id} needs notes`);
+    if (display.notes == null && display.key == null)
+      fail(`display ${id} needs notes or a key`);
+    if (display.notes != null && !isText(display.notes))
+      fail(`display ${id} notes must be text`);
+    const key = checkKey(display);
     // The SHOW list's two-word hint, short reason, group heading and swatch.
     for (const field of ['hint', 'unavailableHint', 'group'])
       if (display[field] != null && !isText(display[field]))
         fail(`display ${id} ${field} must be text`);
-    if (display.swatch != null && !/^#[0-9a-f]{6}$/i.test(display.swatch))
+    if (display.swatch != null && !COLOUR.test(display.swatch))
       fail(`display ${id} swatch must be '#rrggbb'`);
     if (!Array.isArray(display.kinds) || !display.kinds.length)
       fail(`display ${id} needs kinds`);
@@ -375,6 +417,7 @@ function checkDisplays(displays, kinds) {
     checkRecipe(display, display.products);
     return Object.freeze({
       ...display,
+      ...(key && { key }),
       kinds: Object.freeze([...display.kinds]),
       products: Object.freeze([...display.products]),
       default: Boolean(display.default),

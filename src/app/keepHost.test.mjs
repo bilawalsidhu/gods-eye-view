@@ -1,5 +1,6 @@
 // src/app/keepHost.test.mjs — what a host keeps across a reload: shapes,
 // files, groups and ended runs, and how it hears of changes.
+import { reachPolygons } from '../data/reachArea.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -54,6 +55,7 @@ const fakeLoad = async (f, opts) => {
     name: f.name,
     format: 'geojson',
     entityCount: 2,
+    fields: [[['KIND', 'port']]],
     removed: 0,
     revoke() {},
     mount: () => drawing.mount(),
@@ -816,4 +818,111 @@ test("onChange hears of a live run's readout changing after it succeeded, not of
     days: ['d1', 'd2'],
     shownDayId: 'd2',
   });
+});
+
+test('the lines chosen for a file are kept with it and heard of', async (t) => {
+  const a = page(t);
+  const given = { name: 'sites.geojson', size: 10 };
+  const [out] = await a.geoImport.importFiles([given]);
+  await tick();
+  let calls = 0;
+  a.keep.onChange(() => (calls += 1));
+  a.geoImport.setLines(out.id, ['KIND']);
+  await tick();
+  assert.equal(calls, 1, 'choosing lines is a change to keep');
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  assert.deepEqual(snap.files[0].lines, ['KIND']);
+
+  const b = page(t);
+  await b.keep.restore(snap, { fileBytes: () => given });
+  assert.deepEqual(b.geoImport.list()[0].lines, ['KIND']);
+  assert.deepEqual(b.geoImport.features(out.id)[0].fields, [['KIND', 'port']]);
+});
+
+test('a file fitted to the limit is kept with its fit and comes back simplified', async (t) => {
+  const fitted = async (f, opts) => ({
+    ...(await fakeLoad(f, opts)),
+    fit: opts.fit ?? { simplify: 263.4 },
+    simplified: 270,
+  });
+  const loads = [];
+  const a = page(t, { load: fitted });
+  const given = { name: 'counties.zip', size: 10 };
+  const [out] = await a.geoImport.importFiles([given]);
+  const snap = JSON.parse(JSON.stringify(a.keep.snapshot()));
+  assert.deepEqual(snap.files[0].fit, { simplify: 263.4 });
+
+  const b = page(t, {
+    load: (f, opts) => {
+      loads.push(opts);
+      return fitted(f, opts);
+    },
+  });
+  const result = await b.keep.restore(snap, {
+    fileBytes: (id) => (id === out.id ? given : null),
+  });
+  assert.equal(result.files, 1);
+  assert.deepEqual(loads[0].fit, { simplify: 263.4 });
+  assert.equal(b.geoImport.list()[0].fit.simplify, 263.4);
+});
+
+test('a flight-time area round-trips with its time and aircraft', async (t) => {
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: true,
+    assumed: true,
+  };
+  const { b } = await roundTrip(t, [
+    {
+      type: 'area',
+      manual: true,
+      origin: 'area',
+      areaId: 'a1',
+      reach,
+      ring: reachPolygons(reach)[0][0],
+      label: 'Nadi',
+    },
+  ]);
+  const [mark] = b.annotations.list();
+  assert.deepEqual(mark.reach, reach);
+  assert.equal(mark.synthesized, true);
+});
+
+test('onChange hears the aircraft of a renamed flight-time area change', async (t) => {
+  const p = page(t);
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: true,
+    assumed: true,
+  };
+  await p.annotations.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        areaId: 'a1',
+        reach,
+        ring: reachPolygons(reach)[0][0],
+        label: 'My range',
+      },
+    ],
+    { persist: true },
+  );
+  await tick();
+  let calls = 0;
+  p.keep.onChange(() => (calls += 1));
+  const [mark] = p.annotations.list();
+  assert.equal(p.annotations.restyle(mark.id, { reachBy: 'helicopter' }), true);
+  await tick();
+  assert.equal(calls, 1);
+  assert.equal(p.keep.snapshot().shapes[0].spec.reach.by, 'helicopter');
 });

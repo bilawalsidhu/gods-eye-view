@@ -86,6 +86,51 @@ test('a view is applied through the app actions in order', async () => {
   assert.ok(steps.some((step) => step.step === 'camera'));
 });
 
+test('a posted view sets its Recent Imagery area and day before the layer turns on', async () => {
+  const { calls, run } = recorder();
+  const params = [];
+  const view = createView({
+    camera: { lat: 30.3, lon: -97.7 },
+    layers: ['recent-imagery'],
+    recent_imagery: {
+      west: -97.9,
+      south: 30.1,
+      east: -97.5,
+      north: 30.5,
+      days: ['S30:2026-09-28'],
+    },
+  });
+  const show = (shown, accepted = true) =>
+    applyView(shown, {
+      viewer: fakeViewer(),
+      dataManager: {
+        ...fakeLayers(new Set()),
+        setLayerParams(id, values, { origin }) {
+          params.push([id, values, origin, calls.length]);
+          return accepted;
+        },
+      },
+      run,
+    });
+  const steps = await show(view);
+  assert.equal(params.length, 1);
+  const [id, values, origin, callsBefore] = params[0];
+  assert.equal(id, 'recent-imagery');
+  // Replayed, not the visitor's own choice, and ahead of the layer's switch.
+  assert.equal(origin, 'programmatic');
+  assert.equal(callsBefore, 0);
+  assert.equal(calls[0][0], 'set_layer_visibility');
+  assert.deepEqual(
+    [values.west, values.south, values.east, values.north, values.a, values.b],
+    [-9790000, 3010000, -9750000, 3050000, 'S30:2026-09-28', null],
+  );
+  assert.deepEqual(steps[0], { step: 'recent_imagery', ok: true });
+  assert.equal((await show(view, false))[0].ok, false);
+  params.length = 0;
+  await show(createView({ camera: view.camera, layers: view.layers }));
+  assert.equal(params.length, 0, 'a view without an area leaves the layer be');
+});
+
 test("a view's street-level step replays the sender's view: nothing it switches is the visitor's choice", async () => {
   const { options, run } = recorder();
   await applyView(

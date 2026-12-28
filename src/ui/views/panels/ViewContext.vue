@@ -3,12 +3,14 @@ import { useAgeTick } from '../../useAgeTick.js';
 import { collectShownAges, scheduleAgeTick } from '../../ageTick.js';
 import { createWorldAgeWatch } from '../../worldAgeWatch.js';
 import { worldClock } from '../../../time/worldClock.js';
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { useWorldTimeStore } from '../../stores/worldTime.js';
+import { computed, defineComponent, h, inject, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
+import { isTimeZone, zonedParts } from '../../../data/railTimeZones.js';
 import { weatherPoint } from '../../viewWeather.js';
 import ViewWeather from './ViewWeather.vue';
 import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
@@ -22,7 +24,7 @@ import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '..
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
-import { clockLine, contextAgeShort, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
+import { clockLine, contextAgeShort, contextAgeText, dayLengthForDay, daylightDay, solarDay } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { displayDay, displayMetres } from '../../../layers/recentImagery/display.js';
@@ -42,12 +44,13 @@ import FieldPill from './FieldPill.vue';
 import NearbyMissions from './NearbyMissions.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import SuggestedLayers from './SuggestedLayers.vue';
-import { MISSIONS_LAYER, flightsFeedStatus, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
+import { MISSIONS_LAYER, flightsFeedStatus, formatCappedCounts, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
 import { inspectorScopeLabel, inspectorViewScale } from '../../inspectorSpatialIndex.js';
 import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS, COUNT_TILE_PAGE, countLayerRank, selectCountTiles, worldwideCountOf } from '../../layerCounts.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
+import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS, keepItems, keepRecord, sameFields, sameValue } from '../../keepShown.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 
 // The Inspector refreshes after the camera settles and while it is visible.
@@ -64,12 +67,18 @@ const { view, viewWeather } = storeToRefs(store);
 const counts = useLayerCountsStore();
 const missions = useSpaceMissionsStore();
 const props = defineProps({ listSearchMatches: Boolean, inlineCamera: Boolean, inlineSpatialCard: Boolean });
-const emit = defineEmits(['keyboardSelection']);
+const emit = defineEmits(['keyboardSelection', 'layerCardOpened']);
 const tick = ref(0);
-// Resample when Context becomes visible, before the next periodic tick.
+const replayAt = shallowRef(null);
+const replaying = computed(() => replayAt.value !== null);
+// Shares WorldTimeline's singleton store so silent coverage loss still reveals Back to live; WorldTimeline mounts it in the standard shell.
+const worldTime = useWorldTimeStore();
+const replayWithoutTimeline = computed(() => !worldTime.time.live && !worldTime.time.span);
+// Resample when Context becomes visible or returns to Live between ticks.
 const inspectorNow = computed(() => {
   void tick.value;
   void store.inspector.shown;
+  void replaying.value;
   return Date.now();
 });
 const doc = globalThis.document;
@@ -135,23 +144,93 @@ function toggleHeaderPin() {
 }
 
 const weather = computed(() => viewWeather.value?.reading ?? null);
-const weatherFailed = computed(() => Boolean(viewWeather.value?.failed && !viewWeather.value.pending));
+const weatherFailed = computed(() => Boolean(viewWeather.value?.failed));
 const viewZone = computed(() => {
   const point = weatherPoint(view.value?.center);
   const zone = viewWeather.value?.zone;
   return point && zone?.point === point ? zone : null;
 });
+const sceneZone = computed(() => {
+  const zone = viewZone.value;
+  if (!replaying.value) return zone;
+  // Replay drops the live UTC offset, which can belong to another season.
+  const name = zone?.timeZone;
+  return isTimeZone(name) ? { timeZone: name } : null;
+});
+// Historical offsets can include seconds. Cache the local minute boundary
+// so playback frames need no time zone lookup.
+const nextLocalMinute = computed(() => {
+  const at = replayAt.value;
+  const name = sceneZone.value?.timeZone;
+  if (at === null || !name) return Infinity;
+  const { second } = zonedParts(at, name);
+  return (Math.floor(at / 1000) + 60 - second) * 1000;
+});
+let sampledJump;
+function readScene({ live, timeMs: at, jumps }) {
+  if (!store.inspector.shown) return;
+  const previous = replayAt.value;
+  const lon = view.value?.center?.lon ?? 0;
+  if (
+    live || previous === null || jumps !== sampledJump ||
+    Math.floor(at / 60_000) !== Math.floor(previous / 60_000) ||
+    at >= nextLocalMinute.value ||
+    solarDay(at, lon) !== solarDay(previous, lon)
+  ) {
+    sampledJump = jumps;
+    replayAt.value = live ? null : at;
+  }
+}
+watch([() => store.inspector.shown, () => view.value?.center?.lon, () => viewZone.value?.timeZone], ([shown]) => {
+  if (shown && (!worldClock.isLive() || replaying.value)) readScene(worldClock.getState());
+}, { immediate: true });
+onBeforeUnmount(worldClock.subscribe(readScene));
+// Weather and worldwide counts stay current, so in replay they say Live.
+const liveMark = computed(() => (replaying.value ? t('Live') : ''));
+const sceneNow = computed(() => replayAt.value ?? inspectorNow.value);
+const daylightDayNumber = computed(() =>
+  daylightDay(sceneNow.value, {
+    lon: view.value?.center?.lon ?? 0,
+    zone: sceneZone.value,
+  }),
+);
 const clock = computed(() => {
-  const now = inspectorNow.value;
+  const now = sceneNow.value;
   const point = weatherPoint(view.value?.center);
   if (globeView.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
-  const loading = observation?.pending || (!observation?.reading && !observation?.failed);
-  return clockLine(viewZone.value, now, loading);
+  const loading = !observation?.failed && (observation?.pending || !observation?.reading);
+  return clockLine(sceneZone.value, now, loading);
 });
 const cameraText = computed(() => {
   const m = view.value?.heightM ?? 0;
   return m >= 10_000 ? t('{n} km', { n: formatNumber(Math.round(m / 1000)) }) : t('{n} m', { n: formatNumber(Math.round(m)) });
+});
+// Own render scope so fast replay updates only the header clock line.
+const HeaderClock = defineComponent({
+  name: 'ViewContextClock',
+  setup() {
+    return () => {
+      const time = clock.value;
+      if (globeView.value) {
+        const text = anyOn.value
+          ? `${time} · ${t('camera {height}', { height: cameraText.value })}`
+          : replaying.value
+            ? `${time} · ${t('No layers on')}`
+            : t('No layers on');
+        return h('p', { class: 'view-context__region' }, text);
+      }
+      const coords = centerCoordinates.value;
+      return h(
+        'p',
+        {
+          class: 'view-context__region view-context__region--clock',
+          title: [coords, time].filter(Boolean).join(' · '),
+        },
+        [coords ? h('span', coords) : null, h('span', time)],
+      );
+    };
+  },
 });
 
 // These scenes show state on their tiles. Evidence and places appear in Nearby.
@@ -338,31 +417,40 @@ const weatherRows = computed(() => {
   // the map.
   return [...withCounts, ...alone].map((row) => ({ ...row, scale: row.offLegend ? null : colorScale(row.id) }));
 });
-const weatherCard = computed(() => ({
-  pointWeather: pointWeather.value,
-  weatherRows: weatherRows.value,
-  weatherNow: weatherNow.value,
-  weatherFailed: weatherFailed.value,
-  weatherIcon: look.value.icon,
-}));
+// The same weather as before stays the object it was: the tick rebuilds the
+// rows and facts, and the weather card renders again only for a change.
+const weatherCard = computed((previous) => {
+  const next = {
+    pointWeather: pointWeather.value && !weatherFailed.value,
+    weatherRows: weatherRows.value,
+    weatherNow: weatherNow.value,
+    weatherIcon: look.value.icon,
+  };
+  return sameValue(previous, next, 6) ? previous : next;
+});
 
 
 function colorScale(id) {
   const scale = layerColorScale(id, store.layerModule(id));
   return scale && { gradient: `linear-gradient(90deg, ${scale.colors.join(', ')})`, label: scale.label, range: scale.range };
 }
-const sideGroups = computed(() => sideTiles.value
+// Groups that show the same as before stay as they were across the tick.
+const sameSideGroup = (a, b) => sameValue(a, b, 5);
+const sideGroups = computed((previous) => keepItems(previous, sideTiles.value
   .map((group) => ({ ...group, tiles: group.tiles.filter((tile) => !isFolded(tile)) }))
-  .filter((group) => group.tiles.length));
+  .filter((group) => group.tiles.length), sameSideGroup, (group) => group.key));
 const countLine = (tile) => Number.isFinite(tile.count) ? formatNumber(tile.count) : '';
 // What a layer says of itself in Context (getContextSummary): its items by
 // legend band, the ones worth a look, and its coverage.
-const summaries = computed(() => {
-  if (!store.inspector.shown || contextNeedle.value) return {};
+// A layer's summary that holds the same as before stays the object it was,
+// and the record stays while every summary does.
+const sameSummary = (a, b) => sameValue(a, b, 4);
+const summaries = computed((previous) => {
+  if (!store.inspector.shown || contextNeedle.value) return keepRecord(previous, {}, sameSummary);
   void tick.value;
   void view.value;
   void store.layerRevision;
-  return Object.fromEntries(
+  return keepRecord(previous, Object.fromEntries(
     liveLayers.value.flatMap((layer) => {
       let summary = null;
       try {
@@ -381,7 +469,7 @@ const summaries = computed(() => {
       }
       return summary && typeof summary === 'object' ? [[layer.id, summary]] : [];
     }),
-  );
+  ), sameSummary);
 });
 // A summary row opens where it is: an item's own card, or the spot itself,
 // flying there as Nearby's rows do.
@@ -441,11 +529,10 @@ function tileScopeLabel(tile) {
   if (tile.id === 'flights' && !tile.count && countStatus(tile)) return '';
   if (tile.id === 'flights' && !contextNeedle.value && tile.scope === 'none' && !tile.count && !tile.list?.overhead?.count && !flightsFeedStatus(tile)) return t('No nearby aircraft');
   const scope = scopeLabel(tile.scope);
-  if (tile.scope === 'total' && Number.isFinite(tile.totalAt)) {
-    const age = inspectorNow.value - tile.totalAt;
-    if (age >= LAYER_COUNTS_REFETCH_MS) return [scope, t('Last known {age}', { age: contextAgeText(age) })].join(' · ');
-  }
-  return scope;
+  if (tile.scope !== 'total') return scope;
+  const age = inspectorNow.value - tile.totalAt;
+  const known = Number.isFinite(tile.totalAt) && age >= LAYER_COUNTS_REFETCH_MS && t('Last known {age}', { age: contextAgeText(age) });
+  return [scope, liveMark.value, known].filter(Boolean).join(' · ');
 }
 // Items in range, then rows only past the range, then empty layers.
 const scopeRank = (tile) => cardScopeRank(tile.scope, tile.list?.beyond?.length);
@@ -543,19 +630,99 @@ const globeTiles = computed(() => {
 // carries on past the range ("Beyond the view") so it never dead-ends; a
 // count read only for the view's window says the list stops there. A
 // layer whose reading leads (Air Quality) keeps its compact tile.
-const readingTiles = computed(() => localTiles.value.filter((tile) => tile.reading));
+// Each reading tile carries its lines, so a kept tile shows what it showed
+// (the flights feed's words read the clock); one that shows the same as
+// before stays as it was.
+const sameReadingTile = (a, b) => sameValue(a, b, 4);
+const readingTiles = computed((previous) => keepItems(previous, localTiles.value.filter((tile) => tile.reading).map((tile) => ({
+  ...tile,
+  scopeLine: tileScopeLabel(tile),
+  countLine: countLine(tile),
+  countState: countStatus(tile),
+  countText: countText(tile),
+})), sameReadingTile));
 // What the view itself holds, as Cameras tests it: none at globe view or with only sky in view.
 const measure = computed(() => viewMeasure(view.value, globeView.value));
-const layerCardsInOrder = computed(() => {
+// A card that shows the same as before (its rows by value, down to each
+// row's identity) stays the card it was, and the list stays while every card
+// does: the Inspector's tick then re-renders no card and runs nothing that
+// reads the list.
+const sameCard = (a, b) => sameFields(a, b, LAYER_CARD_FIELDS, 4);
+// Each card's rows (composeViewRows). While the camera moves (the view is
+// read about once a second) they are worked out a few cards a frame: a card
+// seen before keeps the rows it showed until its turn comes, so no frame
+// works out every card's rows at once; a read while it moves that only takes
+// in rows worked out since (`rowsWorked`) queues none. Settled, and for a
+// card shown for the first time, at once.
+const CARD_ROWS_BUDGET_MS = 4;
+const cardRows = new Map();
+const rowsQueue = new Map();
+const rowsWorked = ref(0);
+let rowsTaken = 0;
+// Without frames to spread them over, rows are worked out at once.
+const nextFrame = globalThis.requestAnimationFrame?.bind(globalThis) ?? null;
+const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) ?? null;
+let rowsFrame = null;
+const workRows = ({ module, id, list, count, scope, center, globe, measure, remembers }) =>
+  composeViewRows(module, id, list, { count, scope, center, globe, measure, remembers });
+function workQueuedRows() {
+  rowsFrame = null;
+  if (!rowsQueue.size) return;
+  const start = performance.now();
+  for (const [id, input] of rowsQueue) {
+    rowsQueue.delete(id);
+    cardRows.set(id, workRows(input));
+    if (performance.now() - start >= CARD_ROWS_BUDGET_MS) break;
+  }
+  rowsWorked.value++;
+  if (rowsQueue.size) rowsFrame = nextFrame(workQueuedRows);
+}
+/**
+ * A card's rows: worked out now, or while the camera moves, the rows it
+ * showed, its new ones queued when the cards are read `again` (not only to
+ * take in rows worked out since).
+ */
+function rowsOf(input, again, moving) {
+  const kept = cardRows.get(input.id);
+  // Settled, every read works rows out at once, also one that takes in rows
+  // worked out since: no newer input waits behind them.
+  if (!kept || !moving || !nextFrame) {
+    rowsQueue.delete(input.id);
+    if (!rowsQueue.size && rowsFrame !== null) {
+      cancelFrame?.(rowsFrame);
+      rowsFrame = null;
+    }
+    const rows = workRows(input);
+    cardRows.set(input.id, rows);
+    return rows;
+  }
+  if (again) {
+    rowsQueue.set(input.id, input);
+    rowsFrame ??= nextFrame(workQueuedRows);
+  }
+  return kept;
+}
+onBeforeUnmount(() => {
+  if (rowsFrame !== null) cancelFrame?.(rowsFrame);
+  rowsFrame = null;
+  rowsQueue.clear();
+});
+const layerCardsInOrder = computed((previous) => {
+  const worked = rowsWorked.value;
+  const again = worked === rowsTaken;
+  rowsTaken = worked;
+  const moving = store.viewMoving;
   const shown = globeView.value ? globeTiles.value : localTiles.value.filter((tile) => !tile.reading);
-  return shown.map((tile) => {
+  // A card no longer shown keeps no rows and waits for none.
+  for (const id of cardRows.keys()) if (!shown.some((tile) => tile.id === id)) cardRows.delete(id);
+  for (const id of rowsQueue.keys()) if (!cardRows.has(id)) rowsQueue.delete(id);
+  return keepItems(previous, shown.map((tile) => {
     const list = globeView.value ? globeGroups.value[tile.id] : tile.list;
-    const { rows, beyond, count, fallback, listed, cities, recalled } = composeViewRows(
-      store.layerModule(tile.id), tile.id, list, {
-        count: tile.count, scope: tile.scope, center: view.value?.center,
-        globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
-      },
-    );
+    const { rows, beyond, count, fallback, listed, cities, recalled } = rowsOf({
+      module: store.layerModule(tile.id), id: tile.id, list,
+      count: tile.count, scope: tile.scope, center: view.value?.center,
+      globe: globeView.value, measure: measure.value, remembers: !contextNeedle.value,
+    }, again, moving);
     const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
     // A folded card counts its overhead aircraft too: alone under Overhead, or added to its own count under both labels.
     const fold = overheadFold({ count, overhead: list?.overhead, settled: !tile.loading && !tile.readFailed, additive: card.scope !== 'total' });
@@ -571,7 +738,6 @@ const layerCardsInOrder = computed(() => {
       ...tile,
       beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
-      stateWord: !sentence && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countStatus(card)),
       scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
       rows,
       beyond,
@@ -581,7 +747,7 @@ const layerCardsInOrder = computed(() => {
       end: !globeView.value && !cities && !recalled && store.isViewLoaded(tile.id) && rows.length + beyond.length ? t('Only what is loaded for this view is listed') : '',
       rowsLabel: globeView.value ? t('Nearest to the view centre') : '',
     };
-  });
+  }), sameCard);
 });
 // The layer last opened from its count tile leads the list.
 onBeforeUnmount(() => { store.leadLayer = ''; });
@@ -644,6 +810,8 @@ onBeforeUpdate(() => {
   }
   // The imagery row goes while the camera moves and when its layer turns on.
   if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
+  // Back to live goes when live returns or Timeline coverage comes back.
+  if (!heldFocus && active.matches('[data-return-live]')) heldFocus = { fallback: viewBox.value, preventScroll: true };
   if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
     heldFocus = { fallback: active };
   }
@@ -673,9 +841,11 @@ onUpdated(() => {
   heldFocus = null;
   const box = viewBox.value;
   const active = globalThis.document?.activeElement;
-  if (!was || !box || (active && active !== globalThis.document.body && active !== awaitingRow?.fallback)) return;
+  if (!was || !box || (active?.isConnected && active !== globalThis.document.body && active !== awaitingRow?.fallback)) return;
   if (was.fallback) {
-    (box.contains(was.fallback) ? was.fallback : rowFallback(box))?.focus?.();
+    const target = box.contains(was.fallback) ? was.fallback : rowFallback(box);
+    if (was.preventScroll) target?.focus?.({ preventScroll: true });
+    else target?.focus?.();
     return;
   }
   const next = replacementRow(box, was, '[data-via-key]');
@@ -721,11 +891,11 @@ const look = computed(() => weatherLook(weather.value?.weatherCode));
 // visibility and rain, as a selected item's card shows them. A reading older
 // than half an hour (the server keeps one through an outage) says its age.
 const WEATHER_STALE_MS = 30 * 60_000;
-const weatherAge = computed(() => {
+const weatherNote = computed(() => {
   const at = viewWeather.value?.freshnessAt;
-  if (!Number.isFinite(at)) return '';
   const age = inspectorNow.value - at;
-  return age > WEATHER_STALE_MS ? t('Updated {age}', { age: contextAgeText(age) }) : '';
+  const stale = Number.isFinite(at) && age > WEATHER_STALE_MS && t('Updated {age}', { age: contextAgeText(age) });
+  return [liveMark.value, stale].filter(Boolean).join(' · ');
 });
 const roundOf = (n) => (Number.isFinite(n) ? Math.round(n) : null);
 const weatherNow = computed(() => {
@@ -737,7 +907,7 @@ const weatherNow = computed(() => {
     // With the Wind layer's own reading in view, the card's wind says it
     // is the current reading, so the two sources read apart.
     facts: weatherFacts(now).map((fact) => (fact.field === 'wind' && valueTiles.value.some(({ id }) => id === 'wind') ? { ...fact, label: t('Wind now') } : fact)),
-    stale: weatherAge.value,
+    note: weatherNote.value,
     weatherCredit: now.source === 'open-meteo',
   };
 });
@@ -745,8 +915,11 @@ watch(() => props.inlineCamera ? weatherCard.value : null,
   (weather) => { store.inlineWeather = weather; }, { immediate: true, flush: 'post' });
 onBeforeUnmount(() => { store.inlineWeather = null; });
 // Shown in every no-selection state, at every zoom; never while a card is open.
-const countTiles = computed(() => {
-  if (store.card) return [];
+// Tiles that show the same as before stay as they were, so the Inspector's
+// tick re-renders nothing when no count or age changed.
+const sameCountTile = (a, b) => sameFields(a, b, COUNT_TILE_FIELDS);
+const countTiles = computed((previous) => {
+  if (store.card) return keepItems(previous, [], sameCountTile);
   const now = inspectorNow.value;
   const tiles = selectCountTiles(store.inspectorRows, {
     worldwide: counts.state.counts,
@@ -757,7 +930,7 @@ const countTiles = computed(() => {
     kindOf: layerKind,
     settled: counts.state.settled || {},
   });
-  return tiles.map(({ id, row, count, at, worldwide, on, pending }) => {
+  return keepItems(previous, tiles.map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
     return {
@@ -766,13 +939,16 @@ const countTiles = computed(() => {
       name: metadata ? t(metadata.label) : shownLayerName(row.name, id),
       hint: worldwide && metadata?.hint ? t(metadata.hint) : '',
       count: formatNumber(count),
+      live: worldwide && liveMark.value,
       countNoun: typeof row.stats?.countNoun === 'string' ? row.stats.countNoun : '',
+      // A capped layer says how much of the worldwide count it shows.
+      shownText: shown != null ? t('{n} shown', { n: formatCappedCounts(shown, count).shown }) : '',
       at,
       age: at === null ? '' : contextAgeShort(Math.max(0, now - at)),
       worldwide,
       on,
     };
-  });
+  }), sameCountTile);
 });
 // A tile whose layer is on opens that layer's card below, moves it to the
 // top of the Layers list and folds every other card (the Radio and Cameras
@@ -791,6 +967,7 @@ function tileOpens(tile) {
   return tile.id in LIST_CARDS || cardIds.value.has(tile.id);
 }
 function showLayerCard(id) {
+  emit('layerCardOpened');
   store.leadLayer = id;
   const ids = new Set([...layerCards.value.map((card) => card.id), ...Object.keys(LIST_CARDS), id]);
   if (missions.enabled) ids.add(MISSIONS_LAYER);
@@ -825,9 +1002,10 @@ function toggleCounts() {
 }
 const tilePages = computed(() => Math.ceil(countTiles.value.length / COUNT_TILE_PAGE));
 const currentTilePage = computed(() => Math.min(tilePage.value, Math.max(0, tilePages.value - 1)));
-const shownTiles = computed(() => {
+// The page's tiles as before while they are: the grid is not measured again.
+const shownTiles = computed((previous) => {
   const page = currentTilePage.value;
-  return countTiles.value.slice(page * COUNT_TILE_PAGE, (page + 1) * COUNT_TILE_PAGE);
+  return keepItems(previous, countTiles.value.slice(page * COUNT_TILE_PAGE, (page + 1) * COUNT_TILE_PAGE), Object.is);
 });
 // Turning pages keeps the grid at the tallest page seen, so the panel below
 // does not move; a change in how many pages there are or in the grid's width
@@ -837,11 +1015,15 @@ const tileGridHeight = ref(0);
 watch(tilePages, () => {
   tileGridHeight.value = 0;
 });
+// One page keeps no height: its grid's height is not read (a forced layout).
 function measureTileGrid() {
+  if (tilePages.value <= 1) return;
   const height = tileGrid.value?.offsetHeight ?? 0;
-  if (tilePages.value > 1 && height > tileGridHeight.value) tileGridHeight.value = height;
+  if (height > tileGridHeight.value) tileGridHeight.value = height;
 }
-watch(shownTiles, measureTileGrid, { flush: 'post' });
+// A new page count measures too: page one keeps its tiles (and shownTiles its
+// array) when tiles are added past it. Neither moves on an unchanged tick.
+watch([shownTiles, tilePages], measureTileGrid, { flush: 'post' });
 // Dropping the height removes the min-height in the next render, so the
 // measure after it sees the new layout bare.
 function remeasureTileGrid() {
@@ -878,6 +1060,10 @@ function openTile(tile) {
   if (tileOpens(tile)) showLayerCard(tile.id);
 }
 const hasLoadedCounts = computed(() => countTiles.value.some((tile) => !tile.worldwide && !tile.pending));
+function countCaptionLead(tile) {
+  const scope = (hasLoadedCounts.value || tile.shownText) && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded'));
+  return [tile.countNoun, scope, tile.shownText, tile.live].filter(Boolean).join(' · ');
+}
 const countsTitle = computed(() => hasLoadedCounts.value ? t('Layer counts') : t('Worldwide, last known'));
 const cameraTick = ref(0);
 watch([view, tick], () => cameraTick.value++);
@@ -889,31 +1075,28 @@ function dayLength(minutes, display) {
   const rest = minutes % 60;
   return hours ? `${unit(hours, 'hour')} ${unit(rest, 'minute')}` : unit(rest, 'minute');
 }
-const emptyFacts = computed(() => {
-  const time = inspectorNow.value;
-  // The globe view shows no place facts; the HUD already shows the time.
-  if (globeView.value) return [];
+const placeFacts = computed(() => {
+  // Globe view shows no place facts; with layers on, only replay adds Daylight.
+  if (globeView.value || (anyOn.value && !replaying.value)) return [];
   const facts = [];
-  const now = weather.value;
-  const failure = weatherFailed.value ? t('No weather reading here.') : '';
-  facts.push({
-    label: t('Weather'),
-    section: 'weather',
-    value: Number.isFinite(now?.temperatureC)
-      ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
-      : failure || '…',
-    title: failure || (now ? t(look.value.label) : ''),
-    failure,
-    weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
-    age: Number.isFinite(now?.temperatureC) ? weatherAge.value : '',
-    busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
-  });
+  if (!anyOn.value && !weatherFailed.value) {
+    const now = weatherNow.value;
+    facts.push({
+      label: t('Weather'),
+      section: 'weather',
+      value: now?.temperature ?? '…',
+      title: weather.value ? t(look.value.label) : '',
+      weatherCredit: Boolean(now?.weatherCredit),
+      note: now?.note ?? '',
+      busy: !now,
+    });
+  }
   const center = view.value?.center;
   if (center) {
-    const minutes = dayLengthMinutes(center.lat, time, { lon: center.lon, zone: viewZone.value });
+    const minutes = dayLengthForDay(center.lat, daylightDayNumber.value);
     facts.push({ label: t('Daylight'), value: dayLength(minutes, 'narrow'), title: dayLength(minutes, 'long') });
   }
-  if (Number.isFinite(view.value?.groundM))
+  if (!anyOn.value && Number.isFinite(view.value?.groundM))
     facts.push({ label: t('Elevation'), value: t('{n} m', { n: formatNumber(Math.round(view.value.groundM)) }) });
   return facts;
 });
@@ -938,6 +1121,7 @@ const imageryRow = computed(() => {
 // The Imagery readout shows in its run's panel (Context ▸ Runs) on its next
 // panel frame. After the timeout, focus stays where the row's removal put it.
 const IMAGERY_SHOW_WAIT_MS = 2_000;
+const supersedeWeatherReveal = inject('supersedeWeatherReveal', null);
 // The layer's own search lists the days. Focus waits on the day list until
 // then, and moves only if it is still there.
 const IMAGERY_DAY_WAIT_MS = 15_000;
@@ -945,6 +1129,7 @@ const IMAGERY_DAY_WAIT_MS = 15_000;
 // The row opens Recent imagery's Setup. Without the workflow the layer turns
 // on: when the row goes, hand its focus to the imagery days unless the user moved it.
 async function openImagery(event) {
+  supersedeWeatherReveal?.();
   const button = event.currentTarget;
   const doc = globalThis.document;
   const held = button?.contains(doc?.activeElement);
@@ -1018,7 +1203,7 @@ function openSuggested() {
     <!-- Where the view looks: the place and its local time, or the globe. -->
     <template v-if="globeView">
       <h3 class="view-context__title">{{ t('Globe view') }}</h3>
-      <p class="view-context__region">{{ anyOn ? `${clock} · ${t('camera {height}', { height: cameraText })}` : t('No layers on') }}</p>
+      <HeaderClock />
     </template>
     <template v-else>
       <p class="view-context__eyebrow">{{ t('In view') }}<template v-if="!store.card"> · {{ t('Nothing selected') }}</template></p>
@@ -1028,8 +1213,9 @@ function openSuggested() {
           <UiIcon name="keep" :size="null" />
         </UiButton>
       </h3>
-      <p class="view-context__region view-context__region--clock" :title="[centerCoordinates, clock].filter(Boolean).join(' · ')"><span v-if="centerCoordinates">{{ centerCoordinates }}</span><span>{{ clock }}</span></p>
+      <HeaderClock />
     </template>
+    <UiButton v-if="replayWithoutTimeline" class="view-context__return-live" data-return-live variant="action" @click="worldTime.goLive()">{{ t('Back to live') }}</UiButton>
     <!-- Worldwide counts lead every no-selection view, above the Radio and
          Missions rosters; layer cards follow. -->
     <template v-if="countTiles.length">
@@ -1048,7 +1234,7 @@ function openSuggested() {
           </span>
           <span class="view-context__tile-on" :data-on="String(Boolean(tile.on))">{{ tile.on ? t('On') : t('Off') }}</span>
           <strong>{{ tile.count }}</strong>
-          <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [tile.countNoun, hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
+          <small v-if="hasLoadedCounts || tile.age || tile.shownText || tile.live" class="view-context__tile-age">{{ countCaptionLead(tile) }}<template v-if="countCaptionLead(tile) && tile.age"> · </template><span v-if="tile.age" class="view-context__tile-age-value">{{ tile.age }}</span></small>
         </component>
         <!-- A short last page keeps the grid's height: blanks take the empty places. -->
         <div v-for="n in (tilePages > 1 ? COUNT_TILE_PAGE - shownTiles.length : 0)" :key="`blank-${n}`" class="view-context__tile view-context__tile--blank" aria-hidden="true"></div>
@@ -1067,16 +1253,16 @@ function openSuggested() {
       <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
     </UiButton>
 
-    <template v-if="!anyOn">
-      <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
-      <div class="view-context__tiles view-context__tiles--facts">
-        <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
-          <span class="view-context__tile-name">{{ fact.label }}</span>
-          <strong :class="{ 'view-context__tile-status': fact.failure }">{{ fact.value }}</strong>
-          <small v-if="fact.age" class="view-context__tile-age">{{ fact.age }}</small>
-          <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
-        </div>
+    <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
+    <div v-if="!anyOn || placeFacts.length" class="view-context__tiles view-context__tiles--facts">
+      <div v-for="fact in placeFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
+        <span class="view-context__tile-name">{{ fact.label }}</span>
+        <strong>{{ fact.value }}</strong>
+        <small v-if="fact.note" class="view-context__tile-age">{{ fact.note }}</small>
+        <a v-if="fact.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
       </div>
+    </div>
+    <template v-if="!anyOn">
       <AltitudeGraph v-if="Number.isFinite(view?.heightM)" class="view-context__camera" :altitude-m="view.heightM" :tick="cameraTick" :label="t('Camera height')" unit="metric" compact />
       <!-- Radio and Cameras count as no layer here, but their lists still show. -->
       <template v-if="!inlineCamera">
@@ -1120,7 +1306,6 @@ function openSuggested() {
           :tone="card.tone"
           :tone-text="card.toneText"
           :headline="card.headline"
-          :state-word="card.stateWord"
           :scope="card.scopeText"
           :bar="summaries[card.id] ? null : card.bar"
           :rows="card.rows"
@@ -1167,7 +1352,7 @@ function openSuggested() {
       </div>
       <!-- Readings run full width, one row a layer, as the weather card's do. -->
       <div v-if="readingTiles.length" class="view-context__tiles view-context__tiles--rows">
-        <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tileScopeLabel(tile), countText(tile)].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
+        <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tile.scopeLine, tile.countText].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
           <span class="view-context__tile-name">
             <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
             <UiIcon :name="tile.icon" :size="null" />
@@ -1176,10 +1361,10 @@ function openSuggested() {
           <FieldPill :text="tile.reading.short || tile.reading.value" :level="tile.reading.level || ''" :color="tile.reading.color || ''" />
           <small v-if="tile.reading.measure" class="view-context__tile-age">{{ tile.reading.measure }}</small>
           <small v-if="tile.reading.detail" class="view-context__tile-age">{{ tile.reading.detail }}</small>
-          <small v-if="countLine(tile)" class="view-context__tile-age view-context__tile-count">{{ countLine(tile) }}</small>
-          <small v-if="countStatus(tile)" class="view-context__tile-age" role="status">{{ countStatus(tile) }}</small>
+          <small v-if="tile.countLine" class="view-context__tile-age view-context__tile-count">{{ tile.countLine }}</small>
+          <small v-if="tile.countState" class="view-context__tile-age" role="status">{{ tile.countState }}</small>
           <small v-if="tile.reading.age" class="view-context__tile-age">{{ tile.reading.age }}</small>
-          <small v-if="tileScopeLabel(tile)" class="view-context__tile-age">{{ tileScopeLabel(tile) }}</small>
+          <small v-if="tile.scopeLine" class="view-context__tile-age">{{ tile.scopeLine }}</small>
           <div v-if="tile.group && (summaries[tile.id]?.items?.length || summaries[tile.id]?.caption)" class="view-context__summary" :data-layer="tile.id">
             <span v-if="summaries[tile.id].items?.length" class="view-context__block-name">{{ summaries[tile.id].itemsLabel || tile.name }}</span>
             <ContextSummary :center="view?.center || null" :layer-id="tile.id" :summary="summaries[tile.id]" :caption="summaries[tile.id].caption || ''" @pick="(item, event) => openSummaryItem(tile.id, item, event)" />

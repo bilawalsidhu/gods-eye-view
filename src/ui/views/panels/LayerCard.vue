@@ -26,8 +26,6 @@ const props = defineProps({
   toneText: { type: String, default: '' },
   /** The head's figure: a count, or the feed's state in its place. */
   headline: { type: String, default: '' },
-  /** The headline is the feed's state, not a count. */
-  stateWord: Boolean,
   /** What the count covers ("In view", "Within 250 km of …"). */
   scope: { type: String, default: '' },
   bar: { type: Object, default: null },
@@ -157,7 +155,7 @@ onBeforeUnmount(() => {
       <i class="view-context__dot" :class="`view-context__dot--${tone}`" role="img" :aria-label="toneText" :title="toneText"></i>
       <EntityMark :layer="layerId" :icon="icon" />
       <span class="view-context__block-name">{{ name }}</span>
-      <strong :class="{ 'view-context__tile-status': stateWord }">{{ headline }}</strong>
+      <strong>{{ headline }}</strong>
       <UiButton v-if="(entries.length || afterCount) && !expanded" class="layer-card__toggle" :aria-expanded="String(open)" :label="open ? t('Hide {layer} rows', { layer: name }) : t('Show {layer} rows', { layer: name })" @click="toggle">
         <UiIcon name="chevron_right" :size="null" />
       </UiButton>

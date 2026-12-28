@@ -18,12 +18,30 @@ import {
   releaseFrameCredits,
   restoreFrameCamera,
 } from './heights.js';
+import { canvasSizeOf } from './canvasSize.js';
 import { findDraw, provideUnboundQuery } from '../rendererOf.js';
 import { pickEllipsoidAt, pickRayAt, toCartesian } from './common.js';
 import { unboundDrawPart } from './draw.js';
 import { drawHitOf } from './drawHit.js';
 import { rememberPick } from './pickMemo.js';
 import { createSceneOcclusionTest } from './sceneOcclusionProbe.js';
+import {
+  createDepthReadback,
+  depthReadbackSupported,
+} from './depthReadback.js';
+
+/** Each query port's own teardown (`disposeCesiumQuery`). */
+const teardowns = new WeakMap();
+
+/**
+ * Stop a query port made by `createCesiumQuery`: its pending
+ * `pickPositionsAsync` reads resolve null and free what they hold on the GPU,
+ * and later calls answer null.
+ * @param {import('../contract/query').QueryPort} query
+ */
+export function disposeCesiumQuery(query) {
+  teardowns.get(query)?.();
+}
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
 const DRILL_DEPTH = 16;
@@ -245,6 +263,9 @@ export function createCesiumQuery({
 
   const heights = () => heightsFor(scene);
   const can = (capability) => capabilities.has(capability);
+  /** `pickPositionsAsync`'s reads, made on first use. */
+  let depthReadback = null;
+  let disposed = false;
   const globeShown = () => Boolean(scene.globe?.show);
 
   /**
@@ -436,6 +457,22 @@ export function createCesiumQuery({
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
+  /** The scene as `worldToWindowCoordinates` reads it, its canvas size read
+   *  once a tick (`canvasSize.js`), not up to three times a point. */
+  const projectedScene = {
+    get canvas() {
+      return canvasSizeOf(scene);
+    },
+    get camera() {
+      return scene.camera;
+    },
+    get frameState() {
+      return scene.frameState;
+    },
+    get mapProjection() {
+      return scene.mapProjection;
+    },
+  };
 
   /**
    * `worldToWindowCoordinates` for a batch in 3D: the same operations in
@@ -445,9 +482,9 @@ export function createCesiumQuery({
    * @param {Float64Array|number[]} out - x, y per point.
    */
   function projectMany3d(source, out) {
-    const canvas = scene.canvas;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const size = canvasSizeOf(scene);
+    const width = size.clientWidth;
+    const height = size.clientHeight;
     const v = scene.camera.viewMatrix;
     const frustum = scene.camera.frustum;
     const m = frustum.projectionMatrix;
@@ -551,7 +588,7 @@ export function createCesiumQuery({
       projectedPoint.y = position.y;
       projectedPoint.z = position.z;
       const s = Cesium.SceneTransforms.worldToWindowCoordinates(
-        scene,
+        projectedScene,
         projectedPoint,
         projectedWindow,
       );
@@ -576,7 +613,11 @@ export function createCesiumQuery({
         p.x = source[i];
         p.y = source[i + 1];
         p.z = source[i + 2];
-        const w = Cesium.SceneTransforms.worldToWindowCoordinates(scene, p, s);
+        const w = Cesium.SceneTransforms.worldToWindowCoordinates(
+          projectedScene,
+          p,
+          s,
+        );
         out[j] = w ? w.x : NaN;
         out[j + 1] = w ? w.y : NaN;
       }
@@ -719,9 +760,50 @@ export function createCesiumQuery({
         : null;
     },
   };
+  // Present exactly with the capability, as the contract types it.
+  if (can('pickPosition')) {
+    const pickPositionsAsync = (points) => {
+      if (disposed || !can('pickPosition') || !depthReadbackSupported(scene))
+        return null;
+      depthReadback ??= createDepthReadback(scene);
+      const attempt = (pick) => {
+        try {
+          return pick();
+        } catch {
+          return null;
+        }
+      };
+      // The ellipsoid and globe picks a caller falls back to, taken with the
+      // camera of the frame the depth comes from. A finite ellipsoid hit is
+      // on the surface, so the globe is asked only where the ellipsoid misses.
+      const surfaces = (x, y) => {
+        const ellipsoid = attempt(() => query.pickEllipsoid(x, y));
+        return {
+          ellipsoid,
+          globe: finite(ellipsoid)
+            ? null
+            : attempt(() => query.pickGlobe(query.pickRay(x, y))),
+        };
+      };
+      return depthReadback.read(points, surfaces).then(
+        (answers) =>
+          answers?.map(({ position, ellipsoid, globe }) => ({
+            position: ecef(position),
+            ellipsoid,
+            globe,
+          })) ?? null,
+      );
+    };
+    query.pickPositionsAsync = pickPositionsAsync;
+  }
   // Only where the scene keeps the depth it tests against.
   if (can('occlusionTest'))
     query.occlusionTest = () => createSceneOcclusionTest(scene);
+  teardowns.set(query, () => {
+    disposed = true;
+    depthReadback?.destroy();
+    depthReadback = null;
+  });
   return query;
 }
 
@@ -754,5 +836,5 @@ provideUnboundQuery((viewer) => {
     },
     capabilities: new Set(queryCapabilities(scene)),
   });
-  return { port, dispose() {} };
+  return { port, dispose: () => disposeCesiumQuery(port) };
 });

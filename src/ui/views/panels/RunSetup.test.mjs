@@ -47,18 +47,18 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [], geometry = ['polygon'], setupPanel } = {}) {
+function mount(t, { controls = [], scopes = ['aoi', 'scene'], geometry = ['polygon'], setupPanel } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
     tool: 'find_ships',
     title: 'Dark ships',
     group: 'detect',
-    appliesTo: { scopes: ['aoi', 'scene'], geometry },
+    appliesTo: { scopes, geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
     ...(setupPanel ? { setupPanel } : {}),
   });
-  // As Next pass of a satellite: only the place's centre counts.
+  // As Satellite overhead pass: only the place's centre counts.
   registry.register({
     workflowId: 'next_pass',
     tool: 'find_ships',
@@ -732,7 +732,7 @@ test('shows Buffer for a drawn area, a line and a point, not for the view', asyn
   assert.equal(bufferSlider(), null, 'the view has none');
 });
 
-test('Buffer is hidden for Next pass of a satellite', async (t) => {
+test('Buffer is hidden for Satellite overhead pass', async (t) => {
   const { store, setPlaces } = mount(t);
   setPlaces([VIEW, AREA_A]);
   store.publishScopes([VIEW, AREA_A]);
@@ -1151,4 +1151,17 @@ test('a heading names a group of ticks, and goes with them when they hide', asyn
   await nextTick();
   assert.equal($('.run-setup__heading'), null);
   assert.equal($('[data-param="avoid_tolls"]'), null);
+});
+
+test('a workflow that takes areas and no view runs on This view as its rectangle', async (t) => {
+  const { store } = mount(t, { scopes: ['aoi'] });
+  store.openSetup('dark_ships', { scopeKey: 'view' });
+  await nextTick();
+  submit();
+  await tick();
+  assert.equal(store.runs.length, 1, text($('.run-setup')));
+  const { scope } = store.runs[0].resolvedInput;
+  assert.equal(scope.geometry, 'polygon');
+  assert.equal(scope.name, 'This view');
+  assert.deepEqual(scope.outline.coordinates[0], [[4, 51], [4, 52], [5, 52], [5, 51], [4, 51]]);
 });

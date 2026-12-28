@@ -211,10 +211,12 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
 
     const preRender = eventChannel();
     const postRender = eventChannel();
+    const moveStart = eventChannel();
     const moveEnd = eventChannel();
     const changed = eventChannel();
     let longitude = -97.74;
     const camera = {
+      moveStart,
       moveEnd,
       changed,
       percentageChanged: 0.5,
@@ -250,7 +252,7 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
     // The layer reads the camera through the renderer's camera port.
     const { bindRenderer } = await server.ssrLoadModule('/src/render/rendererOf.js');
     const degrees = (radians) => radians * 180 / Math.PI;
-    const cameraEvents = { moveEnd, changed };
+    const cameraEvents = { moveStart, moveEnd, changed };
     const frameEvents = { preRender, postRender };
     bindRenderer(viewer, {
       // The scene's channels, raised by the test as Cesium would.
