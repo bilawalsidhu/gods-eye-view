@@ -5,6 +5,7 @@ import {
   layerFinderFor,
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
+import { saysWord } from './layerRowText.js';
 import { layerFeedState } from '../data/feedState.js';
 import {
   FEED_STATE_LABEL_KEYS,
@@ -441,7 +442,8 @@ export function presentLayerToggle(layer, now = Date.now()) {
  * @param {{text: string}|null} status presentLayerToggle's status.
  */
 export function metaWithStatus(meta, status) {
-  if (!status || meta.split(' · ').includes(status.text)) return meta;
+  if (!status || meta.split(' · ').some((part) => saysWord(part, status.text)))
+    return meta;
   return meta ? `${status.text} · ${meta}` : status.text;
 }
 

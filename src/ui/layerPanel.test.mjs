@@ -2178,4 +2178,9 @@ test('the line under the name always says the status, coloured in place', async 
     metaWithStatus('adsb · no feed', { text: 'DEGRADED' }),
     'DEGRADED · adsb · no feed',
   );
+  // A right-to-left page isolates each value with direction marks.
+  assert.equal(
+    metaWithStatus('\u2068WORD\u2069 · adsb', { text: 'WORD' }),
+    '\u2068WORD\u2069 · adsb',
+  );
 });

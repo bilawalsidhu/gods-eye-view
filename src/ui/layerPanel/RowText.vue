@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { rowTextRuns } from '../layerRowText.js';
+import { rowTextRuns, saysWord } from '../layerRowText.js';
 
 // Row text that wraps well in every language: hyphenated codes and the
 // space before a " · " separator never break (see rowTextRuns). `status`
@@ -17,7 +17,7 @@ const runs = computed(
 );
 function runAttrs(run) {
   if (run.keep) return { class: 'data-keep' };
-  return props.status && run.text.trim() === props.status.text
+  return props.status && saysWord(run.text, props.status.text)
     ? { class: 'data-toggle-status', 'data-status': props.status.state }
     : {};
 }

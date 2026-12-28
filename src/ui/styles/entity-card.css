@@ -1872,6 +1872,10 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   align-items: center;
   gap: 2px;
 }
+/* Clear of the count before it. */
+.ui-toggle[data-area-visibility] {
+  margin-inline-start: 6px;
+}
 .areas-group__fold {
   display: flex;
   flex: 1 1 auto;
