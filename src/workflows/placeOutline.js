@@ -4,7 +4,7 @@
  * than the place: Hamburg's reaches its island in the North Sea, 27 times the
  * city.
  */
-import { displayParts } from '../data/areaGeometry.js';
+import { displayParts, uncrossedRing } from '../data/areaGeometry.js';
 import { placeScope } from './placeScope.js';
 
 /** The most vertices a resolved area keeps for a run, as a buffered outline does (buffer.js). */
@@ -20,12 +20,15 @@ export function outlinedScope(scope, record) {
     maxParts: Infinity,
   });
   if (!parts.length) return scope;
-  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
+  // A count refuses a ring that crosses itself, and nobody drew this one.
+  const polygons = parts.map(({ outer, holes }) =>
+    [outer, ...holes].map(uncrossedRing).filter((ring) => ring.length >= 4),
+  );
   return {
     ...scope,
     geometry: 'polygon',
     // A ring repeats its first point at the end.
-    positions: parts.flatMap(({ outer }) =>
+    positions: polygons.flatMap(([outer]) =>
       outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
     ),
     outline:

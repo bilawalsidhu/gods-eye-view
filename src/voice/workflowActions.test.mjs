@@ -727,6 +727,11 @@ test('a place found by name runs on its boundary, not on the box around it', asy
   assert.equal(found.scope.name, 'Hamburg, Germany');
   assert.equal(found.scope.resolvedAreaId, undefined, 'nothing is on the map');
   assert.equal(found.result.note, undefined);
+  // A source's boundary may cross itself, which a count refuses.
+  const crossed = structuredClone(city);
+  crossed.geometry[0][0].splice(2, 1, [10.33, 53.76], [10.35, 53.74]);
+  const { outline } = (await run(crossed)).scope;
+  assert.deepEqual(outline.coordinates[0][0][2], [10.33, 53.74]);
   // No boundary, a rough circle, a larger unit of the name, one elsewhere: the box, and said so.
   for (const record of [
     null,
