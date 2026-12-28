@@ -55,6 +55,7 @@ import {
 import { REACH_NOTE, reachTitle, reachView } from '../ui/reachText.js';
 import { isUnavailableCapability } from '../sources/capability.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import {
   cardMarkId,
@@ -1196,9 +1197,12 @@ export function createVoiceAreas({
       const budget = AbortSignal.timeout(AROUND_BUDGET_MS);
       try {
         const { place } =
-          (await placeSearch.geocode(query, {
-            signal: signal ? AbortSignal.any([signal, budget]) : budget,
-          })) || {};
+          exactPlace(
+            await placeSearch.geocode(query, {
+              signal: signal ? AbortSignal.any([signal, budget]) : budget,
+            }),
+            query,
+          ) || {};
         if (place)
           origin = {
             lat: place.lat,
