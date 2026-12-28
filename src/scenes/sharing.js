@@ -62,6 +62,7 @@ const mimeFor = (file) =>
 export function createSceneSharing(director) {
   let dialog,
     controller,
+    prepController = null,
     disposed = false,
     staged = null,
     busy = false,
@@ -74,6 +75,8 @@ export function createSceneSharing(director) {
   };
   function close() {
     previewGeneration++;
+    prepController?.abort();
+    prepController = null;
     controller?.abort();
     controller = null;
     dialog?.dispose();
@@ -158,29 +161,44 @@ export function createSceneSharing(director) {
   }
   async function preview(file) {
     const gen = ++previewGeneration;
+    prepController?.abort();
+    const prep = new AbortController();
+    prepController = prep;
     let targetFile = file;
     let preparedSelection;
     let preparedOnApplied;
     let preparedDisplayName = file?.name ?? '';
-    const prepareImport = director._fileFormat?.prepareImport;
-    if (typeof prepareImport === 'function') {
+    const format = director._fileFormat;
+    if (typeof format?.prepareImport === 'function') {
+      const stillActive = () =>
+        !disposed && gen === previewGeneration && !prep.signal.aborted;
+      const guardedSetStatus = (text) => {
+        if (stillActive()) setStatus(text);
+      };
       let converted;
       try {
-        converted = await prepareImport(file, { setStatus });
+        converted = await format.prepareImport(file, {
+          signal: prep.signal,
+          setStatus: guardedSetStatus,
+        });
       } catch (error) {
-        if (!disposed && gen === previewGeneration)
+        if (stillActive())
           setStatus(() =>
             t('Import failed: {error}', {
               error: error?.message || String(error),
             }),
           );
         return;
+      } finally {
+        if (prepController === prep) prepController = null;
       }
-      if (disposed || gen !== previewGeneration || !converted) return;
+      if (!stillActive() || !converted) return;
       targetFile = converted.file ?? file;
       preparedSelection = converted.selection;
       preparedOnApplied = converted.onApplied;
       preparedDisplayName = converted.displayName ?? file?.name ?? '';
+    } else if (prepController === prep) {
+      prepController = null;
     }
     const owner = open(t('Review scene import'));
     if (!owner) return;
@@ -403,16 +421,21 @@ export function createSceneSharing(director) {
     dialog.button(t('Download scene JSON'), () => {
       if (!alive(owner)) return;
       const text = stringifySceneDocument(project);
-      const exportShare = director._fileFormat?.exportShare;
-      if (typeof exportShare === 'function') {
+      const format = director._fileFormat;
+      if (typeof format?.exportShare === 'function') {
         void run(owner, () =>
-          exportShare({
+          format.exportShare({
             kind: 'scene',
             project,
             text,
             fileName: 'scene.json',
-            closeDialog: close,
-            setStatus,
+            signal: owner.signal,
+            closeDialog: () => {
+              if (alive(owner)) close();
+            },
+            setStatus: (msg) => {
+              if (alive(owner)) setStatus(msg);
+            },
             setDialogStatus: (msg) => {
               if (alive(owner)) dialog.setStatus(msg);
             },
@@ -472,15 +495,20 @@ export function createSceneSharing(director) {
           { signal: owner.signal },
         );
         if (alive(owner)) {
-          const exportShare = director._fileFormat?.exportShare;
-          if (typeof exportShare === 'function') {
-            await exportShare({
+          const format = director._fileFormat;
+          if (typeof format?.exportShare === 'function') {
+            await format.exportShare({
               kind: 'bundle',
               project,
               text,
               fileName: 'scene.gevbundle.json',
-              closeDialog: close,
-              setStatus,
+              signal: owner.signal,
+              closeDialog: () => {
+                if (alive(owner)) close();
+              },
+              setStatus: (msg) => {
+                if (alive(owner)) setStatus(msg);
+              },
               setDialogStatus: (msg) => {
                 if (alive(owner)) dialog.setStatus(msg);
               },

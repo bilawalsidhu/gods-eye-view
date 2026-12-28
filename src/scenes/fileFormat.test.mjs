@@ -176,22 +176,20 @@ test('SceneDirector fileFormat prepareImport and onApplied work for direct impor
 
   // Direct import path
   const ok = await director.importProjectFile({
-    name: 'archive.geostory.zip',
+    name: 'archive.custom.zip',
     text: async () => 'not-json',
   });
   assert.equal(ok, true);
-  assert.deepEqual(applied, [
-    { saved: true, fileName: 'archive.geostory.zip' },
-  ]);
+  assert.deepEqual(applied, [{ saved: true, fileName: 'archive.custom.zip' }]);
   await nextTick();
   assert.equal(
     document.getElementById('scene-status')?.textContent,
-    'Custom imported archive.geostory.zip',
+    'Custom imported archive.custom.zip',
   );
 
   // Preview dialog path
   await director._sharing.preview({
-    name: 'previewed.geostory.zip',
+    name: 'previewed.custom.zip',
     text: async () => 'not-json',
   });
   await nextTick();
@@ -205,11 +203,11 @@ test('SceneDirector fileFormat prepareImport and onApplied work for direct impor
   await nextTick();
   assert.deepEqual(applied.at(-1), {
     saved: true,
-    fileName: 'previewed.geostory.zip',
+    fileName: 'previewed.custom.zip',
   });
   assert.equal(
     document.getElementById('scene-status')?.textContent,
-    'Custom imported previewed.geostory.zip',
+    'Custom imported previewed.custom.zip',
   );
 });
 
@@ -233,14 +231,121 @@ test('SceneDirector fileFormat reports saved=false to onApplied when storage sav
   director._saveProject = () => false;
   try {
     const ok = await director.importProjectFile({
-      name: 'unsaved.geostory.zip',
+      name: 'unsaved.custom.zip',
       text: async () => 'not-json',
     });
     assert.equal(ok, true);
     assert.deepEqual(applied, [
-      { saved: false, fileName: 'unsaved.geostory.zip' },
+      { saved: false, fileName: 'unsaved.custom.zip' },
     ]);
   } finally {
     director._saveProject = originalSave;
   }
+});
+
+test('SceneDirector fileFormat preserves method binding, isolates onApplied errors, and guards stale async hooks', async (t) => {
+  const sceneJson = stringifySceneDocument(VALID_PROJECT);
+  class StatefulFormat {
+    constructor() {
+      this.tag = 'stateful';
+      this.abortedSignals = 0;
+    }
+    async exportShare({ signal, closeDialog, setStatus }) {
+      assert.equal(this.tag, 'stateful');
+      await new Promise((resolve) => {
+        this.releaseShare = resolve;
+      });
+      if (signal?.aborted) this.abortedSignals++;
+      closeDialog();
+      setStatus('Stale share status');
+    }
+    async prepareImport(file, { signal, setStatus }) {
+      assert.equal(this.tag, 'stateful');
+      if (file.name === 'throw.custom.zip') throw new Error('corrupt archive');
+      if (file.name === 'slow.custom.zip') {
+        await new Promise((resolve) => {
+          this.releaseSlowPreview = resolve;
+        });
+        if (signal?.aborted) this.abortedSignals++;
+        setStatus('Stale preview status');
+        return {
+          file: { name: 'slow.json', text: async () => sceneJson },
+          displayName: file.name,
+        };
+      }
+      return {
+        file: { name: 'ok.json', text: async () => sceneJson },
+        displayName: file.name,
+        onApplied() {
+          throw new Error('post-apply hook error');
+        },
+      };
+    }
+  }
+  const format = new StatefulFormat();
+  const { director } = makeDirector(t, { fileFormat: format });
+  await nextTick();
+
+  // Direct prepareImport failure reports real error.message rather than JSON fallback.
+  const failed = await director.importProjectFile({
+    name: 'throw.custom.zip',
+    text: async () => '',
+  });
+  assert.equal(failed, false);
+  await nextTick();
+  assert.equal(
+    document.getElementById('scene-status')?.textContent,
+    'Import failed: corrupt archive',
+  );
+
+  // Throwing onApplied does not turn a committed import into a failure.
+  const succeeded = await director.importProjectFile({
+    name: 'ok.custom.zip',
+    text: async () => '',
+  });
+  assert.equal(succeeded, true);
+  await nextTick();
+  assert.equal(
+    document.getElementById('scene-status')?.textContent,
+    'Imported ok.custom.zip',
+  );
+
+  // Superseded preview aborts previous signal and ignores stale status updates.
+  const slowPreview = director._sharing.preview({
+    name: 'slow.custom.zip',
+    text: async () => '',
+  });
+  director._sharing.close();
+  format.releaseSlowPreview();
+  await slowPreview;
+  assert.equal(format.abortedSignals, 1);
+  await nextTick();
+  assert.notEqual(
+    document.getElementById('scene-status')?.textContent,
+    'Stale preview status',
+  );
+
+  // Stale exportShare settling after Share dialog closed cannot close a newer dialog or overwrite status.
+  director._sharing.share();
+  await nextTick();
+  const downloadBtn = [
+    ...document.querySelectorAll('[data-director-dialog] button'),
+  ].find((node) => node.textContent === 'Download scene JSON');
+  downloadBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  director._sharing.edit();
+  await nextTick();
+  assert.ok(document.querySelector('[data-director-apply-details]'));
+  format.releaseShare();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  assert.equal(format.abortedSignals, 2);
+  assert.ok(
+    document.querySelector('[data-director-apply-details]'),
+    'stale exportShare must not close the newer edit dialog',
+  );
+  assert.notEqual(
+    document.getElementById('scene-status')?.textContent,
+    'Stale share status',
+  );
 });

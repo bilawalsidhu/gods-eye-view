@@ -2575,7 +2575,13 @@ export class SceneDirector {
   ) {
     const generation = (this._importGeneration =
       (this._importGeneration || 0) + 1);
-    const setStatus = (text) => this._setFormatStatus(text);
+    const importActive = () =>
+      !this._destroyed &&
+      generation === this._importGeneration &&
+      !signal?.aborted;
+    const setStatus = (text) => {
+      if (importActive()) this._setFormatStatus(text);
+    };
     try {
       let targetFile = file;
       let effectiveSelection = selection;
@@ -2583,18 +2589,24 @@ export class SceneDirector {
       let effectiveDisplayName = displayName ?? file?.name ?? '';
       if (!prepared) {
         this._sharing?.close();
-        if (typeof this._fileFormat?.prepareImport === 'function') {
-          const converted = await this._fileFormat.prepareImport(file, {
-            signal,
-            setStatus,
-          });
-          if (
-            signal?.aborted ||
-            this._destroyed ||
-            generation !== this._importGeneration ||
-            !converted
-          )
+        const format = this._fileFormat;
+        if (typeof format?.prepareImport === 'function') {
+          let converted;
+          try {
+            converted = await format.prepareImport(file, {
+              signal,
+              setStatus,
+            });
+          } catch (error) {
+            if (importActive())
+              this._setFormatStatus(() =>
+                t('Import failed: {error}', {
+                  error: error?.message || String(error),
+                }),
+              );
             return false;
+          }
+          if (!importActive() || !converted) return false;
           targetFile = converted.file ?? file;
           effectiveSelection = selection ?? converted.selection;
           effectiveOnApplied = onApplied ?? converted.onApplied;
@@ -2656,12 +2668,20 @@ export class SceneDirector {
       const saved = this._saveProject();
       this._publish({ type: 'project-imported', project });
       this._publish({ type: 'stories-changed' });
-      const handledStatus = effectiveOnApplied?.({
-        saved,
-        fileName: effectiveDisplayName,
-        setStatus,
-      });
-      if (saved && handledStatus !== true)
+      let handledStatus = false;
+      if (typeof effectiveOnApplied === 'function') {
+        try {
+          handledStatus =
+            effectiveOnApplied({
+              saved,
+              fileName: effectiveDisplayName,
+              setStatus,
+            }) === true;
+        } catch (error) {
+          console.error('[Scenes] fileFormat.onApplied failed:', error);
+        }
+      }
+      if (saved && !handledStatus)
         this._updateStatus(() =>
           t('Imported {file}', { file: effectiveDisplayName }),
         );
