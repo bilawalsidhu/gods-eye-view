@@ -688,6 +688,9 @@
     "./render/cesium/common": "./src/render/cesium/common.js",
     "./render/cesium/draw-points": "./src/render/cesium/drawPoints.js",
     "./data/icon-set": "./src/data/iconSet.js",
-    "./data/grown-column": "./src/data/grownColumn.js"
+    "./data/grown-column": "./src/data/grownColumn.js",
+    "./ui/stores": "./src/ui/stores/index.js",
+    "./ui/setup-place": "./src/ui/setupPlace.js",
+    "./search/place-suggestions": "./src/search/placeSuggestions.js"
   }
 }

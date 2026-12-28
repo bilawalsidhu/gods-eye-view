@@ -6,7 +6,8 @@ import '../testSupport/registerDom.mjs';
 import '../testSupport/stubMgrs.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, inject } from 'vue';
+import { createPinia } from 'pinia';
 import { createCesiumDraw } from '../render/cesium/draw.js';
 import { createSurfaceServices } from './surfaceServices.js';
 import { createApplicationOperations } from './operations.js';
@@ -14,6 +15,21 @@ import { composeApplicationCatalog } from './composeCatalog.js';
 import { createApplicationToolsCore } from './toolsCore.js';
 import { createApplicationCore } from './applicationCore.js';
 import { mountApplicationViews } from '../ui/views/mount.js';
+import { PLACE_SUGGESTER } from '../ui/setupPlace.js';
+import {
+  useCockpitStore,
+  useDisplayStore,
+  useEntityCardStore,
+  useGlobeActionsStore,
+  useLocationStore,
+  useOmnibarStore,
+  usePinnedStore,
+  useRunsStore,
+  useSpaceMissionsStore,
+  useStatusStore,
+  useVoiceStore,
+} from '../ui/stores/index.js';
+import { ShellFacade } from '../ui/shellFacade.js';
 import {
   GNSS_H3_RESOLUTION,
   createGnssH3Records,
@@ -279,4 +295,61 @@ test('createGnssH3Records and getGnssIntegrity work with an injected H3 provider
     result.data.location_cell.id,
     `cell:50,20:${GNSS_H3_RESOLUTION}`,
   );
+});
+
+test('createApplicationCore forwards viewProvide (including Symbol keys) to mounted views', (t) => {
+  document.body.replaceChildren();
+  const host = document.createElement('div');
+  host.className = 'gev-view';
+  host.setAttribute('data-gev-view', 'scene-chrome');
+  document.body.append(host);
+  t.after(() => mountApplicationViews(document, { omit: ['scene-chrome'] }));
+
+  const customSuggester = { enabled: true, suggest: async () => [] };
+  let received = null;
+  const ProbeOmnibar = defineComponent({
+    name: 'ProbeOmnibar',
+    setup() {
+      received = inject(PLACE_SUGGESTER, null);
+      return () => h('div', { id: 'probe-provide-omnibar' }, 'ok');
+    },
+  });
+  const noop = () => ({});
+  createApplicationCore({
+    createScene: noop,
+    createControls: noop,
+    createData: noop,
+    createTools: noop,
+    viewProps: { 'scene-chrome': { omnibar: ProbeOmnibar } },
+    viewProvide: { [PLACE_SUGGESTER]: customSuggester },
+  });
+  assert.equal(received, customSuggester);
+});
+
+test('public UI store composables and ShellFacade.dataManager avoid private internals', () => {
+  const pinia = createPinia();
+  const stores = [
+    useCockpitStore(pinia),
+    useDisplayStore(pinia),
+    useEntityCardStore(pinia),
+    useGlobeActionsStore(pinia),
+    useLocationStore(pinia),
+    useOmnibarStore(pinia),
+    usePinnedStore(pinia),
+    useRunsStore(pinia),
+    useSpaceMissionsStore(pinia),
+    useStatusStore(pinia),
+    useVoiceStore(pinia),
+  ];
+  assert.equal(
+    stores.every((store) => store && typeof store === 'object'),
+    true,
+  );
+
+  const dm = { layers: new Map(), isEnabled: () => true };
+  const facade = Object.create(ShellFacade.prototype);
+  facade._layerBindings = { _dataManager: dm };
+  assert.equal(facade.dataManager, dm);
+  facade._layerBindings = null;
+  assert.equal(facade.dataManager, null);
 });
