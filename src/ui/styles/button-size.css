@@ -28,6 +28,7 @@
   --button-radius: 8px;
   --button-font-small: 9px;
   --button-font: 10px;
+  --button-font-words: 0.72rem;
 }
 
 /* Every size: the label face, and a little room above and below so two
@@ -73,6 +74,13 @@
 .ui-button--large {
   min-height: var(--button-height-large);
   border-radius: var(--button-radius);
+}
+
+/* A menu's options are words, not labels: the reading face, as the layer names
+   beside it wear. */
+.layer-finder__menu .ui-button--small {
+  font-family: var(--font-sans);
+  font-size: var(--button-font-words);
 }
 
 /* The square glyph buttons are the small size on both sides: UiButton
