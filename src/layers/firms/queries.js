@@ -869,7 +869,7 @@ export function createQueries({
   detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
   // A day's fires are worldwide, and near the ground nearly all are past the
   // horizon: detection leaves those out once a collection, not every paint.
-  detect.source.setHorizonCulls(true, FIRE_DETECTION_HORIZON_LIFT_M);
+  detect.source.setHorizonCulls(true, FIRE_DETECTION_HORIZON_LIFT_M, true);
 
   /** A listed fire's anchor point is pinned while it is listed. */
   function pinListed(fire) {

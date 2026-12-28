@@ -10,6 +10,8 @@ import {
   PARAM_HORIZON_CULLS,
   PARAM_HORIZON_LIFT_M,
 } from '../../data/detectionSource.js';
+import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import { Vec3 } from '../../geo/vector.js';
 import { runScene } from '../../testSupport/detectionGolden.mjs';
 import { createModel } from './model.js';
 import { createQueries } from './queries.js';
@@ -82,24 +84,26 @@ function firesLayer(heightM, alter) {
   };
 }
 
-/** A flight north at `height`, `degrees` of latitude a paint. */
-async function fly({ height, degrees, pitch }, alter) {
+/**
+ * `frames` paints from `camera(f)`, of the fires and `others` (layer
+ * modules).
+ */
+async function paint({ height, frames: count, camera, others = [] }, alter) {
   const { total, module } = firesLayer(height, alter);
   const { frames } = await runScene(`firesPastHorizon:${height}`, {
     scene: {
-      camera: { lon: 6, lat: 40, height, pitch },
+      camera: camera(0),
       posed: true,
       density: 100,
       mode: 'DENSE',
-      frames: 60,
+      frames: count,
       dtMs: 16,
       build: () => [],
-      step: (f, world) =>
-        world.aim({ lon: 6, lat: 40 + f * degrees, height, pitch }),
+      step: (f, world) => world.aim(camera(f)),
     },
     variant: {
       afterInit({ core, viewer }) {
-        core.detection.initDetection(viewer, [module], () => {});
+        core.detection.initDetection(viewer, [module, ...others], () => {});
         core.detection.setDetectionTuning({ densityPct: 100 });
         core.detection.setMode('DENSE');
       },
@@ -107,6 +111,17 @@ async function fly({ height, degrees, pitch }, alter) {
   });
   return { frames, total };
 }
+
+/** A flight north at `height`, `degrees` of latitude a paint. */
+const fly = ({ height, degrees, pitch }, alter) =>
+  paint(
+    {
+      height,
+      frames: 60,
+      camera: (f) => ({ lon: 6, lat: 40 + f * degrees, height, pitch }),
+    },
+    alter,
+  );
 
 const everyFire = (source) => {
   source.params[PARAM_HORIZON_CULLS] = 0;
@@ -165,4 +180,66 @@ test('a fire coming over the horizon between two collections is painted at once:
     source.params[PARAM_HORIZON_LIFT_M] = 0;
   });
   assert.notEqual(firstDifference(all.frames, late.frames), -1);
+});
+
+test('a climb of 250 km in one paint brings no fire over the horizon late', async () => {
+  // From where a climb that forces no collection moves the horizon most, at
+  // each paint of a still camera's eight between two collections.
+  let caught = 0;
+  for (let at = 20; at < 28; at++) {
+    const climb = {
+      height: 167_000,
+      frames: 32,
+      camera: (f) => ({
+        lon: 6,
+        lat: 30,
+        height: f < at ? 167_000 : 415_000,
+        pitch: -0.3,
+      }),
+    };
+    const all = await paint(climb, everyFire);
+    const near = await paint(climb);
+    assert.equal(firstDifference(all.frames, near.frames), -1, `at ${at}`);
+    const small = await paint(climb, (source) => {
+      source.params[PARAM_HORIZON_LIFT_M] = 10_000;
+    });
+    if (firstDifference(all.frames, small.frames) !== -1) caught++;
+  }
+  assert.ok(caught > 0, 'fires raised only 10 km are caught late');
+});
+
+test('with every fire past the horizon, the last other contact lost fades as with every fire collected', async () => {
+  // Over the South Pacific, some 3,000 km from the nearest fire.
+  const ocean = { lon: -140, lat: -88, height: 3_500, pitch: -0.9 };
+  const lost = () => {
+    let asked = 0;
+    const position = fromDegreesInto(-140, -87.99, 300, new Vec3());
+    const ship = {
+      sourceId: 's1',
+      id: 'SHIP',
+      type: 'SEA',
+      position,
+      metric: '12 KT',
+    };
+    return {
+      id: 'ships',
+      getDetectableObjects: () => (++asked < 8 ? [ship] : []),
+    };
+  };
+  const run = (alter) =>
+    paint(
+      { height: 3_500, frames: 70, camera: () => ocean, others: [lost()] },
+      alter,
+    );
+  const all = await run(everyFire);
+  const near = await run();
+  assert.ok(
+    near.frames.every((f) => (f.diagnostics?.observationCount ?? 0) <= 1),
+    'no fire is collected',
+  );
+  assert.ok(
+    all.frames.some((f) => f.labels.length > 0),
+    'the ship is labelled',
+  );
+  assert.equal(firstDifference(all.frames, near.frames), -1);
 });
