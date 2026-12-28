@@ -592,6 +592,12 @@ test('chatNormalizationDiff lists exactly the schema changes the local payload c
       from: '(untyped)',
       to: ['string', 'number', 'boolean'],
     },
+    {
+      tool: 'osm_query',
+      path: 'osm_query.liveFilters[].value',
+      from: '(untyped)',
+      to: ['string', 'number', 'boolean'],
+    },
   ]);
 });
 

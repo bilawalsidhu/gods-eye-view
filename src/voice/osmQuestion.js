@@ -1,7 +1,9 @@
 /**
  * The optional parts of an `osm_query`: conditions on what OpenStreetMap says
  * about each place, a relation to another kind (near, far from) and an order.
- * They combine freely. Pure: `osmActions.js` fetches, this decides.
+ * They combine freely, and either side of a relation may be a live layer
+ * (`liveSide.js`), whose conditions are `liveFilters`. Pure: `osmActions.js`
+ * fetches, this decides.
  *
  * A place whose tags do not say whether it meets a condition is unknown: it
  * is left out of the matches, and the answer says for how many places the
@@ -15,12 +17,19 @@ import {
   OSM_NUMERIC_FACT_IDS,
   osmConditionHolds,
   osmFactLabel,
-  osmFactOrder,
   osmFactText,
 } from '../data/osmFacts.js';
 import { matchOsmPreset, OSM_PRESETS } from '../data/osmPresets.js';
-import { nearestPlace, searchedKm } from '../data/osmRelation.js';
+import { nearestAmong, searchedKm } from '../data/osmRelation.js';
 import { approxDistanceKm } from '../data/approxDistance.js';
+import {
+  assignLiveFilters,
+  describeLiveFilters,
+  LIVE_KIND_LABELS,
+  liveNumericFields,
+  matchLiveKind,
+} from './liveSide.js';
+import { voiceLayer } from './layerManifest.js';
 
 const MAX_CONDITIONS = 6;
 const MAX_KM = 100;
@@ -35,21 +44,44 @@ const isBlankRelation = (input) =>
   isBlank(input) ||
   (typeof input === 'object' && !Array.isArray(input) && isBlank(input.what));
 
+/**
+ * What a phrase asks for: a live kind (`live: true`, `id` its layer) or an
+ * OpenStreetMap preset, else null.
+ */
+export const matchKind = (phrase) =>
+  matchLiveKind(phrase) || matchOsmPreset(phrase);
+
+/** How a question reads, orders and says the numbers of what it lists. */
+const factsOf = (kind) =>
+  kind?.live
+    ? {
+        numeric: liveNumericFields(kind.id),
+        label: (id) => id,
+        text: (id, value) => {
+          const unit = voiceLayer(kind.id).query.fields[id].unit;
+          return `${value}${unit && /^\p{L}+$/u.test(unit) ? ` ${unit}` : ''}`;
+        },
+      }
+    : {
+        numeric: OSM_NUMERIC_FACT_IDS,
+        label: osmFactLabel,
+        text: osmFactText,
+      };
+
 function parseRelation(key, input) {
   if (typeof input !== 'object' || Array.isArray(input))
     return refuse(
       'BAD_VALUE',
       `${key} needs {what, km}, such as {what: "fire station", km: 2}, not "${input}".`,
     );
-  const preset = matchOsmPreset(input.what);
+  const preset = matchKind(input.what);
   if (!preset)
     return refuse(
       'UNKNOWN_KIND',
-      `${key} has no kind "${input.what}". Possible: ${Object.values(
-        OSM_PRESETS,
-      )
-        .map(({ label }) => label)
-        .join(', ')}.`,
+      `${key} has no kind "${input.what}". Possible: ${[
+        ...LIVE_KIND_LABELS,
+        ...Object.values(OSM_PRESETS).map(({ label }) => label),
+      ].join(', ')}.`,
     );
   const km = isBlank(input.km) ? NaN : Number(input.km);
   if (!(km > 0 && km <= MAX_KM))
@@ -68,7 +100,7 @@ function parseCenter(center) {
   return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
 }
 
-function parseSort(args, relations) {
+function parseSort(args, relations, { numeric }) {
   const by = args.sortBy;
   const dir = args.sortDir;
   if (dir && !['asc', 'desc'].includes(dir))
@@ -87,10 +119,10 @@ function parseSort(args, relations) {
       sort: { by, dir: dir || (by === 'near' ? 'asc' : 'desc') },
     };
   }
-  if (!OSM_NUMERIC_FACT_IDS.includes(by))
+  if (!numeric.includes(by))
     return refuse(
       'UNKNOWN_FIELD',
-      `Cannot sort by "${by}". Possible: distance, near, farFrom, ${OSM_NUMERIC_FACT_IDS.join(', ')}.`,
+      `Cannot sort by "${by}". Possible: distance, near, farFrom, ${numeric.join(', ')}.`,
     );
   return { ok: true, sort: { by, dir: dir || 'desc' } };
 }
@@ -98,10 +130,12 @@ function parseSort(args, relations) {
 /**
  * Check an osm_query's optional parts.
  * @param {object} args Tool arguments.
+ * @param {object} [kind] What `what` asks for, from {@link matchKind}.
  * @returns {{ok: true, question: object|null}|{ok: false, code: string, error: string}}
- *   `question` is null when no optional part is given.
+ *   `question` is null when no optional part is given. Its `liveFilters` are
+ *   the conditions per live layer.
  */
-export function parseOsmQuestion(args) {
+export function parseOsmQuestion(args, kind = null) {
   const given = args.conditions ?? [];
   if (!Array.isArray(given) || given.length > MAX_CONDITIONS)
     return refuse(
@@ -121,17 +155,64 @@ export function parseOsmQuestion(args) {
     if (!parsed.ok) return parsed;
     relations.push(parsed.relation);
   }
+  const facts = factsOf(kind);
   let sort = null;
   if (!isBlank(args.sortBy)) {
-    const parsed = parseSort(args, relations);
+    const parsed = parseSort(args, relations, facts);
     if (!parsed.ok) return parsed;
     sort = parsed.sort;
+  }
+  const live = [kind, ...relations.map(({ preset }) => preset)].filter(
+    (one) => one?.live,
+  );
+  if (kind?.live) {
+    if (!relations.length)
+      return refuse(
+        'NO_RELATION',
+        `${kind.label} on their own are for analyst_query, layers ["${kind.id}"]. Here they need near or farFrom.`,
+      );
+    if (conditions.length)
+      return refuse(
+        'BAD_CONDITION',
+        `conditions are about mapped places. Use liveFilters for ${kind.label}.`,
+      );
+  }
+  const filters = args.liveFilters ?? [];
+  if (!Array.isArray(filters) || filters.length > MAX_CONDITIONS)
+    return refuse(
+      'BAD_VALUE',
+      `liveFilters is a list of up to ${MAX_CONDITIONS}.`,
+    );
+  if (filters.length && !live.length)
+    return refuse(
+      'BAD_CONDITION',
+      `liveFilters need a live kind in what, near or farFrom: ${LIVE_KIND_LABELS.join(', ')}.`,
+    );
+  const assigned = assignLiveFilters(
+    filters,
+    live.map(({ id }) => id),
+    kind?.live ? kind.id : null,
+  );
+  if (assigned.error) return refuse(assigned.code, assigned.error);
+  const liveFilters = assigned.byLayer;
+  for (const relation of relations) {
+    const own = liveFilters.get(relation.preset.id);
+    if (relation.preset.live && own.length)
+      relation.preset = {
+        ...relation.preset,
+        label: `${relation.preset.label} with ${describeLiveFilters(own, relation.preset.id)}`,
+      };
+  }
+  // Said nearest (or farthest) first: the distance is half of the answer.
+  if (live.length && !sort) {
+    const { key } = relations.find(({ preset }) => preset.live) || relations[0];
+    sort = { by: key, dir: key === 'near' ? 'asc' : 'desc' };
   }
   return {
     ok: true,
     question:
       conditions.length || relations.length || sort
-        ? { conditions, relations, sort }
+        ? { conditions, relations, sort, facts, kind, liveFilters }
         : null,
   };
 }
@@ -178,19 +259,23 @@ const nameField = (key) => `${key}Name`;
  * are null and `farFromAtLeastKm` says how far around it none is mapped.
  * @param {object[]} records
  * @param {{key: string, preset: object, km: number}} relation
- * @param {{records: object[], box: number[]}} others The other kind, from a
- *   box at least `km` larger on every side.
+ * @param {{records: object[], box: number[]|null}} others The other kind, from
+ *   a box at least `km` larger on every side, or null when only the ground
+ *   within `km` of each place was searched.
  * @param {string} kind The places' own preset id.
  */
 export function applyRelation(records, { key, preset, km }, others, kind) {
   const rows = [];
+  const nearestTo = nearestAmong(others.records);
   for (const record of records) {
-    const nearest = nearestPlace(record, others.records, {
-      sameKind: preset.id === kind,
+    const nearest = nearestTo(record, {
+      sameKind: preset.id === kind && !preset.live,
     });
     const isNear = nearest !== null && nearest.km <= km;
     if (isNear !== (key === 'near')) continue;
-    const searched = Math.max(km, searchedKm(record, others.box));
+    const searched = others.box
+      ? Math.max(km, searchedKm(record, others.box))
+      : km;
     const certain = nearest !== null && (isNear || nearest.km <= searched);
     rows.push({
       ...record,
@@ -206,14 +291,18 @@ export function applyRelation(records, { key, preset, km }, others, kind) {
 /**
  * Order the matches; places without the value go last, whichever way. A far
  * place with only a lower bound counts as farther than any known distance.
+ * @param {object[]} rows
+ * @param {{by: string, dir: string}} sort
+ * @param {(id: string, row: object) => number|null} factOf A row's own number.
+ * @param {{lat: number, lon: number}|null} center
  * @returns {{rows: object[], values: Map<string, number|null>}}
  */
-export function sortRows(rows, { by, dir }, tagsOf, center) {
+export function sortRows(rows, { by, dir }, factOf, center) {
   const valueOf = (row) => {
     if (by === 'distance')
       return approxDistanceKm(center.lat, center.lon, row.lat, row.lon);
     if (RELATIONS.includes(by)) return row[kmField(by)] ?? row[AT_LEAST];
-    return osmFactOrder(by, tagsOf(row));
+    return factOf(by, row);
   };
   const values = new Map(rows.map((row) => [row.id, valueOf(row)]));
   const sign = dir === 'asc' ? 1 : -1;
@@ -237,9 +326,15 @@ const boundText = (km) => kmText(km < 1 ? km : Math.floor(km * 10) / 10);
  * The question's conditions and relations in words, for "(…)". Far from a
  * kind nobody mapped here is not a finding, so it is left out.
  */
-function describeQuestion({ conditions, relations }, unmapped) {
+function describeQuestion(
+  { conditions, relations, kind, liveFilters },
+  unmapped,
+) {
   return [
     ...conditions.map(describeOsmCondition),
+    ...(kind?.live && liveFilters.get(kind.id).length
+      ? [describeLiveFilters(liveFilters.get(kind.id), kind.id)]
+      : []),
     ...relations
       .filter(
         (relation) => relation.key === 'near' || !unmapped.includes(relation),
@@ -261,7 +356,8 @@ function describeBounded(dir, rows, unnamed) {
   if (!bounds.length) return null;
   const word = dir === 'asc' ? 'closest' : 'farthest';
   const [first, second] = rows;
-  const least = Math.min(...bounds);
+  // Not Math.min(...bounds): a live layer can hold too many to spread.
+  const least = bounds.reduce((low, bound) => Math.min(low, bound));
   const settled =
     rows.length === 1 ||
     (dir === 'asc'
@@ -279,12 +375,12 @@ function describeBounded(dir, rows, unnamed) {
  * matches the value is known when not for all.
  * @returns {{first: string|null, fact: object|null}}
  */
-function describeSort({ by, dir }, rows, values, unnamed) {
+function describeSort({ by, dir }, facts, rows, values, unnamed) {
   const known = [...values.values()].filter((value) => value !== null).length;
-  const isFact = OSM_NUMERIC_FACT_IDS.includes(by);
+  const isFact = facts.numeric.includes(by);
   const fact =
     known < rows.length
-      ? { label: osmFactLabel(by), known, of: rows.length }
+      ? { label: facts.label(by), known, of: rows.length }
       : null;
   if (!known) return { first: null, fact };
   const [row] = rows;
@@ -292,12 +388,11 @@ function describeSort({ by, dir }, rows, values, unnamed) {
   const value = values.get(row.id);
   if (isFact) {
     // A century sorts by its middle year; the answer says what is mapped.
-    const told =
-      (by === 'startYear' && row.startDate) || osmFactText(by, value);
+    const told = (by === 'startYear' && row.startDate) || facts.text(by, value);
     const [low, high] =
       by === 'startYear' ? ['earliest', 'latest'] : ['lowest', 'highest'];
     const end = dir === 'asc' ? low : high;
-    return { first: `${end} by ${osmFactLabel(by)}: ${name}, ${told}`, fact };
+    return { first: `${end} by ${facts.label(by)}: ${name}, ${told}`, fact };
   }
   const bounded = by === 'farFrom' && describeBounded(dir, rows, unnamed);
   if (bounded) return { first: bounded, fact };
@@ -327,7 +422,7 @@ export function describeAnswer(
   const orderable = !unmapped.some(({ key }) => key === question.sort?.by);
   const order =
     question.sort && rows.length && orderable
-      ? describeSort(question.sort, rows, values, unnamed)
+      ? describeSort(question.sort, question.facts, rows, values, unnamed)
       : null;
   const told = [...facts, order?.fact].filter((fact) => fact?.of);
   return {
