@@ -161,6 +161,17 @@ const LOCAL_NAME_ANSWERS = {
       known(4, 'Bozen', 'DE', 10, 50),
     ],
   },
+  // In Morocco only a space stands between them.
+  Tanger: {
+    en: [
+      known(5, 'Tangier', 'MA', -5.8, 35.7),
+      known(6, 'Tanger', 'DE', 11.9, 52.5),
+    ],
+    default: [
+      known(5, 'Tanger طنجة', 'MA', -5.8, 35.7),
+      known(6, 'Tanger', 'DE', 11.9, 52.5),
+    ],
+  },
 };
 
 /** The MCP place lookup over `LOCAL_NAME_ANSWERS`, and the languages it asked in. */
@@ -201,6 +212,7 @@ test('a place named in several languages is found by any one of them', async () 
   const { places } = localNameServices();
   assert.equal((await places.resolve('Suisse')).name, 'Switzerland');
   assert.equal((await places.resolve('Bozen')).name, 'Bolzano');
+  assert.equal((await places.resolve('Tanger')).name, 'Tangier');
 });
 
 test('a first answer called something else locally too does not beat the name', async () => {

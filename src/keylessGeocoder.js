@@ -370,7 +370,8 @@ export function selectQualifiedFeature(features, query) {
 /**
  * Whether `localFeatures` call the place `feature` stands for `target`. Where
  * several languages are spoken one name holds them all, in full
- * ("Schweiz / Suisse / Svizzera / Svizra", "Bolzano - Bozen").
+ * ("Schweiz / Suisse / Svizzera / Svizra", "Bolzano - Bozen"), or its Latin
+ * part next to other scripts ("Tanger طنجة").
  */
 function isCalledLocally(feature, localFeatures, target) {
   const { osm_type: type, osm_id: id } = feature.properties;
@@ -378,12 +379,15 @@ function isCalledLocally(feature, localFeatures, target) {
   if (!place) return false;
   return localFeatures.some(({ properties }) => {
     const osm = osmIdentity(properties?.osm_type, properties?.osm_id);
+    const name = String(properties?.name ?? '');
     return (
       osm?.type === place.type &&
       osm.id === place.id &&
-      [properties.name, ...String(properties.name ?? '').split(/\/| - /)].some(
-        (name) => normalizeToponym(name) === target,
-      )
+      [
+        name,
+        ...name.split(/\/| - /),
+        ...name.split(/(?!\p{Script=Latin})\p{L}/u),
+      ].some((part) => normalizeToponym(part) === target)
     );
   });
 }
