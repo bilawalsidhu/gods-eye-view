@@ -12208,7 +12208,10 @@ on it.
   waypoints at most 150 m apart, splitting paths at 80 vertices. A cancellable
   preparation pass paints decoded tiles independently. Explicit enable starts
   acquisition immediately; camera gestures retain the 160 ms settle debounce,
-  but moveEnd starts the final view immediately. Detail acquisition runs alongside
+  but moveEnd starts the final view immediately. Between the camera's
+  moveStart and moveEnd, once roads are drawn, a view that changes loads at most every 5 s
+  (`MOVING_LOAD_INTERVAL`): a slow stretch of a drag passes the debounce, and
+  each load it started would replace the last unfinished. Detail acquisition runs alongside
   the major preview, using the same bounded tile cache. Once dots exist they stay
   alive until the detail snapshot replaces them, avoiding repeated preview picks.
   Status/flow and roads start
