@@ -96,12 +96,12 @@ function mayHaveMoved(pointer) {
 }
 
 /**
- * What a refusal calls a contact that is gone. Typed chat's pointer may carry
- * the layer's name as the label of a thing that cannot be followed, and that
- * layer is still on.
+ * What a refusal calls a contact that is gone. A train or a vehicle under
+ * typed chat's pointer is labelled with its layer's name, and that layer is
+ * still on.
  */
 export function goneName({ layerId, id, label, pointed }) {
-  return pointed && !TRACKABLE_LAYERS.has(layerId)
+  return pointed && (layerId === 'rail' || layerId === 'transit')
     ? 'What was pointed at'
     : label || id;
 }

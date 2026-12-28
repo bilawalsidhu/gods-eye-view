@@ -201,6 +201,28 @@ test('typed chat looks up every moving thing again, not only what can be followe
   }
 });
 
+test('a gone contact is refused by its own name, never by its layer’s', () => {
+  for (const [layerId, label, name] of [
+    ['local-adsb', 'N628TS', 'N628TS'],
+    ['rail', 'Rail', 'What was pointed at'],
+    ['transit', 'Transit', 'What was pointed at'],
+  ]) {
+    const { error } = resolveDeicticArgs(
+      'annotate_map',
+      { annotations: [{ type: 'pin', target: 'pointer' }] },
+      {
+        pointer: {
+          ...aircraft,
+          entity: { ...aircraft.entity, layerId, label },
+          remembered: true,
+        },
+        locate: () => null,
+      },
+    );
+    assert.equal(error, `${name} is no longer loaded.`);
+  }
+});
+
 test('get_entity_context: pointer scope targets the entity; no pointer falls back to auto', () => {
   const out = resolveDeicticArgs(
     'get_entity_context',
