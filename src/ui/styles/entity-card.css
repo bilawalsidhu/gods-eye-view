@@ -968,6 +968,17 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   column-gap: 0.35rem;
 }
 
+.view-context__title--place > span {
+  display: -webkit-box;
+  /* Reserve two lines so the panel stays still when the name changes. */
+  block-size: 2.6em;
+  overflow: hidden;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 /* The button has its own column so it stays alongside a wrapped place name. */
 .view-context__title .view-context__pin {
   display: inline-grid;

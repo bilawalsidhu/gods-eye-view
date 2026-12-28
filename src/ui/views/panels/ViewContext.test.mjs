@@ -701,6 +701,23 @@ test('the first render after remount already shows the last place name', async (
   assert.equal(title(), 'Near San Francisco, United States');
 });
 
+test('the full place name follows the view in both the text and the title', async (t) => {
+  const center = { lat: 37.77, lon: -122.42 };
+  await loadCities(async () => Response.json({
+    rows: [['San Francisco', center.lat, center.lon, 800000, 'US', 'Q62']],
+  }));
+  const { view, cards } = fixture(t, () => []);
+  const name = view.host.querySelector('.view-context__title--place > span');
+  cards.setView({ center, heightM: 40_000 });
+  await settle();
+  assert.equal(name.textContent, 'Near San Francisco, United States');
+  assert.equal(name.title, name.textContent);
+  cards.setView({ center: HERE, heightM: 40_000 });
+  await settle();
+  assert.equal(name.textContent, 'This view');
+  assert.equal(name.title, name.textContent);
+});
+
 test('an enabling item layer without a worldwide summary has an On tile', async (t) => {
   const { view } = fixture(t, () => [{
     ...itemsLayer('earthquakes', 0, 0),

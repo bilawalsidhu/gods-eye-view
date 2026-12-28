@@ -2194,7 +2194,7 @@ settled, with the ladder's 12 % hysteresis.
 
 | | Globe | Below globe |
 | --- | --- | --- |
-| Heading | **Globe view** | **In view · Nothing selected** (only **In view** while a selection is kept), then **Near {city, country}** or **This view**, with Pin this view |
+| Heading | **Globe view** | **In view · Nothing selected** (only **In view** while a selection is kept), then **Near {city, country}** or **This view**, with Pin this view. The name always takes two lines. Longer names end in an ellipsis and show in full on hover. |
 | Line under it | `HH:MM UTC · camera N km`; with no layers on, **No layers on** | the centre's coordinates, then local time and UTC |
 | What a layer card counts | the worldwide total where one is known, else what is loaded | what is in view; Satellites within the Overhead range; from Regional band down (camera under 800 km), aircraft overhead as well |
 | Rows | a sample nearest the view centre | in view nearest first, then **Beyond the view**; with none in view, the head says **None in view** and the closest items are listed under **Beyond the view** |

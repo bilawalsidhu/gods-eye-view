@@ -634,6 +634,20 @@ test('a layer card reserves the folded height while loading or empty', (t) => {
   assert.equal(card.boxSizing, 'border-box');
 });
 
+test('the place name reserves two lines and clamps longer names there', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card', 'context-dock', 'mobile-shell'],
+    '<h3 class="view-context__title view-context__title--place"><span>This view</span></h3>',
+  );
+  const name = css('.view-context__title--place > span');
+  const lineHeight = Number(name.lineHeight);
+  assert.ok(lineHeight > 0, name.lineHeight);
+  assert.equal(name.getPropertyValue('block-size'), `${2 * lineHeight}em`);
+  assert.equal(name.getPropertyValue('line-clamp'), '2');
+  assert.equal(name.overflow, 'hidden');
+});
+
 test('the idle Overhead range is dimmed and point weather reserves its loaded height', (t) => {
   const css = styleFixture(
     t,

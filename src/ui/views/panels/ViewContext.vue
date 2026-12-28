@@ -1222,7 +1222,7 @@ function openSuggested() {
     <template v-else>
       <p class="view-context__eyebrow">{{ t('In view') }}<template v-if="!store.card && !missionSetAside"> · {{ t('Nothing selected') }}</template></p>
       <h3 class="view-context__title view-context__title--place">
-        <span>{{ placeName }}</span>
+        <span :title="placeName">{{ placeName }}</span>
         <UiButton v-if="headerPin" class="view-context__pin" :pressed="headerPinned" pressed-class="is-on" :label="headerPinLabel" @click="toggleHeaderPin">
           <UiIcon name="keep" :size="null" />
         </UiButton>
