@@ -31,6 +31,7 @@ import {
   formatList,
   formatNumber,
   getLocale,
+  isolate,
   msg,
   t,
   tn,
@@ -94,7 +95,7 @@ function candidateLines(candidates) {
     const detail = [level, candidate?.region, candidate?.country]
       .filter(Boolean)
       .join(', ');
-    return `${i + 1} · ${spokenLabel(candidate?.name || 'Unnamed', 40)}${detail ? ` — ${detail}` : ''}`;
+    return `${i + 1} · ${isolate(spokenLabel(candidate?.name || 'Unnamed', 40))}${detail ? ` — ${detail}` : ''}`;
   });
 }
 
@@ -691,7 +692,9 @@ function areaCard(result, args = {}) {
     display: {
       title:
         display.title ||
-        `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        isolate(
+          `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        ),
       lines: [
         Number.isFinite(km2) && km2 > 0 ? `${formatNumber(km2)} km²` : null,
         shownLine(display.basis),

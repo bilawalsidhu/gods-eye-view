@@ -13,6 +13,7 @@ import {
   reduceVoiceCard,
   voiceCardView,
 } from './voiceCardPresentation.js';
+import { presentResult } from './resultDisplay.js';
 
 for (const locale of ['ru', 'es']) {
   test(`voice card is in ${locale} for a layer switch`, (t) => {
@@ -177,3 +178,56 @@ for (const locale of ['ar', 'he']) {
     }
   });
 }
+
+// A title or a line that is only a name has no t() around it to isolate it.
+const NAME = '30 St Mary Axe';
+const NAMED_RESULTS = {
+  'fly-to title': ['fly_to_location', { label: NAME }],
+  'selected item title': [
+    'get_entity_context',
+    { selected: { id: 'p1', name: NAME, layerId: 'osm-places' } },
+  ],
+  'marks from the last list': [
+    'annotate_map',
+    {
+      items: [{ ok: true, id: 'a1', label: NAME }],
+      resolvedFrom: { source: 'referent' },
+    },
+  ],
+  'street-level place': ['show_street_level', { label: NAME }],
+  'street-level photo title': [
+    'show_street_level',
+    { label: 'London', title: NAME },
+  ],
+  'street level ready to open': [
+    'show_street_level',
+    { label: NAME, armed: true },
+  ],
+  'street level waiting for permission': [
+    'show_street_level',
+    { label: NAME, armed: true, consentRequired: true },
+  ],
+  'area title': ['resolve_area', { name: NAME, country: 'United Kingdom' }],
+  'which-place line': [
+    'resolve_area',
+    { ok: false, needsClarification: true, candidates: [{ name: NAME }] },
+  ],
+};
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`a card title or line that is only a name keeps its order in ${locale}`, (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    for (const [where, [tool, fields]] of Object.entries(NAMED_RESULTS)) {
+      const out = attachVoiceResult(tool, { ok: true, ...fields });
+      const { title, lines } = voiceCardView({
+        ...initialVoiceCardState(),
+        result: presentResult(tool, out),
+      }).result;
+      const text = [title, ...lines].find((part) => part.includes(NAME));
+      assert.ok(text, where);
+      if (locale === 'en') assert.doesNotMatch(text, /[\u2066-\u2069]/, where);
+      else assert.match(text, /\u206830 St Mary Axe[^\u2068]*\u2069/, where);
+      assert.doesNotMatch(out.say ?? '', /[\u2066-\u2069]/, where);
+    }
+  });
