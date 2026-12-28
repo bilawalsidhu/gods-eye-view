@@ -58,6 +58,14 @@
   height: auto;
 }
 
+/* A shape the icon font lacks (drawnIcons.js) fills the same box. */
+.ui-icon > svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
 /* A back or forward arrow follows the reading direction. */
 html[dir='rtl'] .ui-icon--directional {
   transform: scaleX(-1);

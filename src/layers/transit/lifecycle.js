@@ -83,7 +83,7 @@ export function createLifecycle({ state, services, parts }) {
   const methods = {
     id: 'transit',
     name: 'Transit',
-    icon: 'directions_bus',
+    icon: 'airport_shuttle',
     source: 'GTFS-RT',
 
     /**

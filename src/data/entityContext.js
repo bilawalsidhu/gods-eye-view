@@ -127,7 +127,7 @@ const KINDS = Object.freeze({
   'osm-places': { kind: msg('place'), icon: 'location_on' },
   transit: {
     kind: msg('vehicle'),
-    icon: 'directions_bus',
+    icon: 'airport_shuttle',
     moving: true,
     headline: ['speedMps', 'courseDeg'],
   },
