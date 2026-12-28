@@ -163,10 +163,15 @@ export function createShellSurface({
   // What it was given, and what the material draws (`widened`).
   let imageSource = null;
   let image = null;
+  // Its size as given: an image that was read may be emptied (`onRead`).
+  let imageSize = null;
+  let onImageRead = null;
   let frames = 0;
   // The detail image, its own upload count and a window waiting for it to draw.
   let detailSource = null;
   let detail = null;
+  let detailSize = null;
+  let onDetailRead = null;
   let detailFrames = 0;
   let pendingWindow = null;
   let offRender = null;
@@ -176,16 +181,34 @@ export function createShellSurface({
   const fits = (size, value) =>
     !size || (size.x === value.width && size.y === value.height);
   const uploaded = () =>
-    image !== null && fits(material.uniforms.imageDimensions, image);
+    image !== null && fits(material.uniforms.imageDimensions, imageSize);
   const detailDrawn = () =>
     detail !== null &&
     detailFrames === 0 &&
-    fits(material.uniforms.detailDimensions, detail);
+    fits(material.uniforms.detailDimensions, detailSize);
   const drawn = () =>
     primitive.ready &&
     uploaded() &&
     frames === 0 &&
     (detail === null || (detailDrawn() && pendingWindow === null));
+  // Cesium reads an image once, into its texture: queued by one update of the
+  // material, uploaded by the next.
+  const wasRead = (id) =>
+    material._texturePaths?.[id] === material.uniforms[id] &&
+    material._loadedImages?.length === 0;
+  /** Tell the owners of the images drawn that they are done with. */
+  function tellRead() {
+    if (onImageRead && wasRead('image')) {
+      const tell = onImageRead;
+      onImageRead = null;
+      tell();
+    }
+    if (onDetailRead && wasRead('detail')) {
+      const tell = onDetailRead;
+      onDetailRead = null;
+      tell();
+    }
+  }
   function appliedWindow() {
     const { x, y, z, w } = material.uniforms.window;
     return z < x ? null : { west: x, south: y, east: z, north: w };
@@ -233,7 +256,9 @@ export function createShellSurface({
       return;
     }
     sleep();
-    if (drawn()) onSettled();
+    if (!drawn()) return;
+    tellRead();
+    onSettled();
   }
   function sleep() {
     awake = false;
@@ -249,10 +274,13 @@ export function createShellSurface({
   }
 
   return {
-    setImage(next) {
+    /** Draw `next`; `onRead` is told once it will not be read again. */
+    setImage(next, onRead = null) {
       if (destroyed || next === imageSource) return;
       imageSource = next;
       image = widened(next);
+      imageSize = { width: image.width, height: image.height };
+      onImageRead = onRead;
       material.uniforms.image = image;
       frames = UPLOAD_FRAMES;
       wake();
@@ -281,13 +309,15 @@ export function createShellSurface({
      * image's texture coordinates, 0–1); null clears it. In the same window only
      * the image changes, and Cesium keeps drawing the previous texture until
      * this one is uploaded. A different window applies once its image has
-     * drawn; until then the full-extent image covers it. */
-    setDetail(next, rect) {
+     * drawn; until then the full-extent image covers it. `onRead` is told once
+     * `next` will not be read again. */
+    setDetail(next, rect, onRead = null) {
       if (destroyed) return;
       if (!next) {
         if (detail === null) return;
         detailSource = null;
         detail = null;
+        onDetailRead = null;
         detailFrames = 0;
         pendingWindow = null;
         material.uniforms.detail = cesium.Material.DefaultImageId;
@@ -298,6 +328,8 @@ export function createShellSurface({
       if (next !== detailSource) {
         detailSource = next;
         detail = widened(next);
+        detailSize = { width: detail.width, height: detail.height };
+        onDetailRead = onRead;
         material.uniforms.detail = detail;
         detailFrames = UPLOAD_FRAMES;
       }
@@ -319,6 +351,10 @@ export function createShellSurface({
       ask();
       return true;
     },
+    /** Whether it has yet to read `source`, given with an `onRead`. */
+    awaits: (source) =>
+      (onImageRead !== null && imageSource === source) ||
+      (onDetailRead !== null && detailSource === source),
     /** Whether what it was last given has drawn. */
     isDrawn: () => !destroyed && drawn(),
     /** Whether it needs frames until what it was given has drawn. */
@@ -353,6 +389,8 @@ export function createShellSurface({
       image = null;
       detailSource = null;
       detail = null;
+      onImageRead = null;
+      onDetailRead = null;
       pendingWindow = null;
       ask();
     },
@@ -529,12 +567,25 @@ export function createCesiumFields({
       placedAt = frameNumber();
       watch();
     }
+    // A new rectangle's surface may be given an image the drawn one has yet to
+    // read: its owner is told once neither will read it again.
+    const readBy = (ref) =>
+      ref?.onRead
+        ? () => {
+            if (
+              !drawing?.surface.awaits(ref.canvas) &&
+              !staged?.surface.awaits(ref.canvas)
+            )
+              ref.onRead();
+          }
+        : null;
     function put(entry, c, image, detailImage) {
-      entry.surface.setImage(image);
+      entry.surface.setImage(image, readBy(c.image));
       if (c.detail && detailImage)
         entry.surface.setDetail(
           detailImage,
           placeIn(entry.rectangle, c.detail.rectangle),
+          readBy(c.detail.image),
         );
       else entry.surface.setDetail(null);
     }

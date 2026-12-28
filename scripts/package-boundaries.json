@@ -12858,6 +12858,7 @@
       "src/reducedMotion.js",
       "src/render/applicationHooks.js",
       "src/render/baseTilesets.js",
+      "src/render/cesium/memoryClass.js",
       "src/render/color.js",
       "src/render/creditMarkup.js",
       "src/render/horizonCull.js",
