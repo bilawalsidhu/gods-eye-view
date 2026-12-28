@@ -9,15 +9,14 @@
  * controls by name. A workflow that starts from things of its own (a cable,
  * a satellite pass) reads their names itself (registry.js `fromWords`).
  */
-import { displayParts } from '../data/areaGeometry.js';
 import { exactPlace } from '../search/partialMatch.js';
 import { bufferable, bufferProblem } from '../workflows/bufferRules.js';
+import { namedPlaceScope, outlinedScope } from '../workflows/placeOutline.js';
 import {
   DRAWN_WORDS,
   drawnOption,
   namedAreaOption,
   outlineKey,
-  placeScope,
   viewArea,
 } from '../workflows/placeScope.js';
 import {
@@ -88,6 +87,7 @@ function foundPlace(place, said) {
     name: place.label || place.name || said,
     latitude: place.lat,
     longitude: place.lng,
+    types: place.types,
     extent: !spot && sw && ne ? [sw.lng, ne.lat, ne.lng, sw.lat] : null,
   };
 }
@@ -197,36 +197,17 @@ async function lookUpPlaces(places, params, { placeSearch, signal }) {
 const superseded = () =>
   refusal('CANCELLED', 'This request was superseded.', { cancelled: true });
 
-/** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
-const AREA_VERTICES = 4000;
-
 /**
  * An area resolve_area drew, as a run's scope over every part it resolved,
- * not over its drawing (at most 24 parts), simplified to AREA_VERTICES; the
- * drawn scope when the area is no longer stored (the page reloaded since).
+ * not over its drawing (at most 24 parts); the drawn scope when the area is
+ * no longer stored (the page reloaded since).
  */
 function resolvedArea(scope, record) {
-  if (!scope.resolvedAreaId || !record?.geometry) return scope;
-  const { parts } = displayParts(record.geometry, {
-    maxVertices: AREA_VERTICES,
-    maxParts: Infinity,
-  });
-  if (!parts.length) return scope;
-  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
-  return {
-    ...scope,
-    geometry: 'polygon',
-    // Changed since only when the drawing is, not for its simpler outline.
-    drawnKey: outlineKey(scope),
-    // A ring repeats its first point at the end.
-    positions: parts.flatMap(({ outer }) =>
-      outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
-    ),
-    outline:
-      polygons.length === 1
-        ? { type: 'Polygon', coordinates: polygons[0] }
-        : { type: 'MultiPolygon', coordinates: polygons },
-  };
+  const outlined = scope.resolvedAreaId ? outlinedScope(scope, record) : scope;
+  return outlined === scope
+    ? scope
+    : // Changed since only when the drawing is, not for its simpler outline.
+      { ...outlined, drawnKey: outlineKey(scope) };
 }
 
 /** Whether a workflow starts from an area. */
@@ -269,7 +250,7 @@ async function askedScope(
   workflows,
   def,
   args,
-  { placeSearch, signal, areaOf },
+  { placeSearch, signal, areaOf, findArea },
 ) {
   const refuse = (...reason) => ({ refusal: refusal(...reason) });
   const areaId = String(args.areaId ?? '').trim();
@@ -314,8 +295,21 @@ async function askedScope(
     }
     if (signal?.aborted) return { refusal: superseded() };
     const { place } = exactPlace({ place: found }, said);
-    const scope = place ? placeScope(foundPlace(place, said)) : null;
-    if (scope) return { scope };
+    const { scope = null, boxed = false } = place
+      ? await namedPlaceScope(
+          def,
+          foundPlace(place, said),
+          findArea && ((ask) => findArea(ask, { signal })),
+        )
+      : {};
+    if (signal?.aborted) return { refusal: superseded() };
+    if (scope)
+      return {
+        scope,
+        ...(boxed && {
+          note: `The boundary of ${said} was not found, so this is for the box around it.`,
+        }),
+      };
     const other = found && !place ? found.label || found.name : '';
     return refuse(
       'PLACE_NOT_FOUND',
@@ -418,8 +412,10 @@ async function readWords(workflows, def, args, params, look, own) {
  *   `{label, lat, lon}`; `satellite` and `buffer_km` win over it. A name or
  *   value the workflow does not take is refused with what it takes.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
- *   areaOf?: (areaId: string) => ?{geometry: Array}, waitMs?: number}} options
- *   `areaOf` gives the stored area resolve_area drew (src/data/areaStore.js).
+ *   areaOf?: (areaId: string) => ?{geometry: Array},
+ *   findArea?: (ask: {query: string, level?: string}, options: {signal?: AbortSignal}) => Promise<?object>, waitMs?: number}} options
+ *   `areaOf` gives the stored area resolve_area drew (src/data/areaStore.js),
+ *   `findArea` the boundary of a place by its name, stored there too, or null.
  */
 export async function runWorkflowAction(
   workflows,
@@ -429,6 +425,7 @@ export async function runWorkflowAction(
     signal,
     origin = 'voice',
     areaOf = null,
+    findArea = null,
     waitMs = ANSWER_WAIT_MS,
   } = {},
 ) {
@@ -487,7 +484,7 @@ export async function runWorkflowAction(
     // Its own places are where it runs, so no other is looked for.
     scope = { kind: 'global' };
   } else {
-    const look = { placeSearch, signal, areaOf };
+    const look = { placeSearch, signal, areaOf, findArea };
     // The request's own place, looked up once.
     let place = null;
     const own = () => (place ??= askedScope(workflows, def, args, look));
@@ -498,6 +495,7 @@ export async function runWorkflowAction(
     Object.assign(params, words?.params);
     const asked = words?.scope ? { scope: words.scope } : await own();
     if (asked.refusal) return asked.refusal;
+    if (asked.note) note = [note, asked.note].filter(Boolean).join(' ');
     const area = await asArea(def, asked.scope, args.buffer_km);
     if (area.refusal) return area.refusal;
     scope = area.scope;

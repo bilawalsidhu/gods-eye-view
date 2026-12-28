@@ -1419,7 +1419,12 @@ Enter stay first and Setup comes second. A title that ends in "here" runs
 there. A workflow that takes areas and no view
 runs on the view as its rectangle. Coordinates are read in any form search reads; a
 named place is looked up with the place suggester, then the bundled cities;
-its extent becomes the area searched, and the camera flies there. A row that
+its extent becomes the area searched, and the camera flies there. A workflow
+that needs an area runs on the place's boundary instead, when `resolve_area`'s
+lookup finds one that holds the place and is not much larger than that extent
+(`src/workflows/placeOutline.js`; the extent of Hamburg is 27 times the city);
+without one, voice and chat say it is the box around the place, and a workflow
+with `appliesTo.placeBox` always takes the box. A row that
 cannot start says why in the page language. Voice and
 typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
 id or name on a named place (a city or region as its area, a landmark or
