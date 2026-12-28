@@ -166,10 +166,6 @@ export function createViewport({ state: layerState, parts }) {
     }, MOVING_LOAD_INTERVAL);
   }
 
-  /** Whether a view that is still moving over drawn roads must wait. */
-  const movingLoadHeld = () =>
-    layerState._movingLoadTimer !== null && layerState._roads.length > 0;
-
   /** Debounce camera events and sample the actual settled view, including final flight steps. */
   function onCameraChanged(options) {
     if (!layerState._enabled) return;
@@ -254,14 +250,23 @@ export function createViewport({ state: layerState, parts }) {
         }
         if (layerState._cameraMoving) {
           // A slow stretch of a drag passes the debounce, but the next one
-          // would replace its load.
-          if (!immediate && movingLoadHeld()) return;
+          // would replace its load. With no roads drawn yet, load even so.
+          if (
+            !immediate &&
+            layerState._movingLoadTimer !== null &&
+            layerState._roads.length
+          ) {
+            // The change that began the move came before its moveStart.
+            layerState._movingLoadWanted = true;
+            return;
+          }
           holdMovingLoads();
         }
         return layerState._loadRoadsForBounds(clamped, alt, interactionAnchor);
       },
       // A moving view whose wait is over loads now: it may never settle.
-      immediate || (layerState._movingLoadWanted && !movingLoadHeld())
+      immediate ||
+        (layerState._movingLoadWanted && layerState._movingLoadTimer === null)
         ? 0
         : FETCH_DEBOUNCE,
     );
