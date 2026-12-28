@@ -9,12 +9,12 @@ like the source code. The exceptions are the two space stations: NASA's model
 of the ISS, described in [its own section](#the-iss-model-issglb) below, and
 the project's own Tiangong model, [after it](#the-tiangong-model-tiangongglb).
 
-| Path                                                                                                      | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fleet/catalog.json`                                                                                      | Every model by name: its file, category, built length, beam and bounds (metres, in Cesium's Z-up model frame: x along the length with the nose toward −X, y across the beam, z up), the clearance below its origin, and its 2D icon class.                                                                                                                                                                                                                                                                                                                                                                                |
-| `fleet/types.json`                                                                                        | Which model draws which vehicle, and at what length: ICAO aircraft and helicopter type codes, ADS-B emitter categories, AIS ship-type and length ranges, GTFS route types, transit modes and rail categories, with the defaults.                                                                                                                                                                                                                                                                                                                                                                                          |
-| `fleet/aircraft/`, `fleet/helicopters/`, `fleet/ships/`, `fleet/buoys/`, `fleet/transit/`, `fleet/other/` | The models, one GLB each (EXT_meshopt_compression and KHR_mesh_quantization, vertex colours, no textures).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `fleet/rockets/`                                                                                          | SpaceX's Starship V3 at life size, built from its published dimensions: `starship` (the full stack, 124.4 m), `super_heavy` (the booster, 72.3 m) and `starship_ship` (the upper stage, 52.1 m), 9 m across. In the fleet frame like the rest, so a rocket on its pad is a pitch of 90° (nose up); one body each, no moving parts, material colours, no textures, not yet meshopt-packed (290 KB together). Built in Blender 5.3 by [`scripts/build-starship-models.py`](../../scripts/build-starship-models.py), which marks each dimension as published (English Wikipedia) or estimated. No Core layer draws them yet. |
+| Path | What it holds |
+|---|---|
+| `fleet/catalog.json` | Every model by name: its file, category, built length, beam and bounds (metres, in Cesium's Z-up model frame: x along the length with the nose toward −X, y across the beam, z up), the clearance below its origin, and its 2D icon class. |
+| `fleet/types.json` | Which model draws which vehicle, and at what length: ICAO aircraft and helicopter type codes, ADS-B emitter categories, AIS ship-type and length ranges, GTFS route types, transit modes and rail categories, with the defaults. |
+| `fleet/aircraft/`, `fleet/helicopters/`, `fleet/ships/`, `fleet/buoys/`, `fleet/transit/`, `fleet/other/` | The models, one GLB each (EXT_meshopt_compression and KHR_mesh_quantization, vertex colours, no textures). |
+| `fleet/rockets/` | SpaceX's Starship V3 at life size, built from its published dimensions: `starship` (the full stack, 124.4 m), `super_heavy` (the booster, 72.3 m) and `starship_ship` (the upper stage, 52.1 m), 9 m across. In the fleet frame like the rest, so a rocket on its pad is a pitch of 90° (nose up); one body each, no moving parts, material colours, no textures, not yet meshopt-packed (290 KB together). Built in Blender 5.3 by [`scripts/build-starship-models.py`](../../scripts/build-starship-models.py), which marks each dimension as published (English Wikipedia) or estimated. No Core layer draws them yet. |
 
 How the layers use them:
 
@@ -79,7 +79,6 @@ nears the station.
   Canadarm2's seven joints, two joints on each Dextre arm, three on the
   Japanese arm). The two Ku-band dishes and three of the four power-module
   radiators, welded into the truss in NASA's file, are cut out by position.
-
 - **Far copy (`iss-far.glb`):** the same file with its textures at 128 px,
   made by [`scripts/build-far-station-model.py`](../../scripts/build-far-station-model.py).
   It draws while the station is far away and not tracked, for about 6 MB of
@@ -103,8 +102,8 @@ nears the station.
   26,460 triangles, 12 materials, 15 WebP textures (`EXT_texture_webp`),
   Draco-compressed, 382 KB.
 - **Dimensions, as published:** Wang, Zhang & Wang 2023, "Design and
-  Application Prospect of China's Tiangong Space Station", _Space: Science &
-  Technology_, [doi:10.34133/space.0035](https://doi.org/10.34133/space.0035)
+  Application Prospect of China's Tiangong Space Station", *Space: Science &
+  Technology*, [doi:10.34133/space.0035](https://doi.org/10.34133/space.0035)
   (CC BY 4.0), and [eoPortal's Tiangong page](https://www.eoportal.org/satellite-missions/tiangong):
   Tianhe 16.6 m × 4.2 m with its port layout; Wentian and Mengtian 17.9 m ×
   4.2 m, one each side of the node; lab wings 27 × ~4 m, two per lab,
