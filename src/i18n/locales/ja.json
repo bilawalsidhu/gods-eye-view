@@ -2868,6 +2868,7 @@
   "no observed or mapped objects in current feeds": "現在のフィードに観測またはマップ済みの対象なし",
   "No other camera": "他のカメラなし",
   "No other layers are on": "他にオンになっているレイヤーはありません",
+  "No outline: {places}": "輪郭なし：{places}",
   "no Panoramax photos here match the filters": "この場所にフィルターに一致するPanoramaxの写真はありません",
   "no Panoramax photos in view": "表示範囲内にPanoramaxの写真はありません",
   "No photo available": "写真はありません",

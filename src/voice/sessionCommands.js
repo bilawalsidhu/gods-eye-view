@@ -6,6 +6,7 @@ import {
   createAssistantPanelPlacement,
 } from './panelLayout.js';
 import { bindChatControl } from './chatControl.js';
+import { bindOutlineOutcomes } from './outlineOutcomes.js';
 import { bindVoiceMiniPreview } from './voiceMiniPreview.js';
 import { createVoiceControl, voiceStatusLabel } from './control.js';
 import { createVoiceSession, isStoppable } from './session.js';
@@ -272,10 +273,6 @@ export function createVoiceCommands({
   const forwardEvents = onSessionEvent
     ? session.subscribe(onSessionEvent)
     : null;
-  const annotationUnsubscribe = annotations?.onOutlineEvent?.((event) => {
-    card?.outline(event);
-    session.sendMapEvent({ type: 'map_annotation_outline', ...event });
-  });
   const chat = panelMount
     ? bindChatControl({
         ui,
@@ -284,6 +281,16 @@ export function createVoiceCommands({
         onOpen: () => panelMount?.panel.close(),
       })
     : null;
+  // After the card and chat, which hold a result before its outlines settle.
+  const offOutlines = bindOutlineOutcomes({
+    annotations,
+    session,
+    onOutcome: (outcome) => {
+      card?.outline(outcome);
+    },
+    onEvent: (event) =>
+      session.sendMapEvent({ type: 'map_annotation_outline', ...event }),
+  });
   chat?.restorePresentation(presentation);
   controls.chatPresentation = () => chat?.presentation() ?? null;
   function minimizeVoicePanel() {
@@ -392,7 +399,7 @@ export function createVoiceCommands({
     for (const off of layouts) off();
     unbindMiniPreview?.();
     chat?.destroy();
-    annotationUnsubscribe?.();
+    offOutlines();
     updateStatus();
     updateCard?.();
     updatePanel?.();

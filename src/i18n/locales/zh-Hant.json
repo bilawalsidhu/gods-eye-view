@@ -2868,6 +2868,7 @@
   "no observed or mapped objects in current feeds": "當前數據源中沒有觀測或地圖標註的對象",
   "No other camera": "無其他攝像頭",
   "No other layers are on": "沒有其他已啟用的圖層",
+  "No outline: {places}": "無輪廓：{places}",
   "no Panoramax photos here match the filters": "此處沒有符合篩選條件的 Panoramax 照片",
   "no Panoramax photos in view": "視野內沒有 Panoramax 照片",
   "No photo available": "沒有可用的照片",

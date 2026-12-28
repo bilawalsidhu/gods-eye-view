@@ -1119,7 +1119,6 @@ function annotateMap(result) {
         ...(failed.length
           ? [t('Not found: {places}', { places: failed.join(', ') })]
           : []),
-        ...(result?.outlinePending ? [t('Tracing outlines')] : []),
       ],
     },
     referents: fromList ? [] : marks,
