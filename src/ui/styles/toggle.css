@@ -63,3 +63,10 @@
 .ui-toggle:focus-visible {
   outline-offset: -3px;
 }
+
+/* A finger gets 24px on a desktop-sized touch screen (touch-targets.css). */
+@media (pointer: coarse) {
+  body:not(.mobile-shell) .ui-toggle {
+    min-height: 24px;
+  }
+}

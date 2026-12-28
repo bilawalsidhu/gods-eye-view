@@ -305,10 +305,10 @@ test('playing the world clock re-words a row whose age counts to it, only when i
     getRowControls: () => null,
     worldClock: clock,
   });
-  const chip = () => panel._rowViews.get('traffic').toggle.text;
+  const chip = () => panel._rowViews.get('traffic').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3M AGO');
+    assert.equal(chip(), '3m ago');
     assert.equal(listeners.size, 1);
     // Within the same minute: nothing is re-worded.
     tick(30_000);
@@ -317,7 +317,7 @@ test('playing the world clock re-words a row whose age counts to it, only when i
     tick(90_000);
     tick(30_000);
     panel.paintPending();
-    assert.equal(chip(), '5M AGO');
+    assert.equal(chip(), '5m ago');
     // Live again: the clock is no longer followed.
     layers[0].stats = { count: 4, lastUpdate: Date.now() };
     panel._paint();
@@ -368,10 +368,10 @@ test('a row shown again after the scene moved while it was filtered out reads it
     getRowControls: () => null,
     worldClock: clock,
   });
-  const chip = () => panel._rowViews.get('flights').toggle.text;
+  const chip = () => panel._rowViews.get('flights').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3M AGO');
+    assert.equal(chip(), '3m ago');
     // Filter to Wind, move the scene two minutes with playback paused (no
     // clock notification), then clear the filter.
     panel.finder.pick(['wind']);
@@ -381,7 +381,7 @@ test('a row shown again after the scene moved while it was filtered out reads it
     panel._onFinderInputs();
     await Promise.resolve();
     panel.paintPending();
-    assert.equal(chip(), '5M AGO');
+    assert.equal(chip(), '5m ago');
   } finally {
     panel.destroy();
     document.body.replaceChildren();

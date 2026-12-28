@@ -56,18 +56,17 @@ function declared(selector, axis) {
 }
 
 const TARGETS = [
-  // Data Layers' category jump ticks, its filter buttons and chips, the
-  // row ON/OFF switches.
+  // Every on/off control.
+  ['body:not(.mobile-shell) .ui-toggle', ['height']],
+  // Data Layers' category jump ticks, its filter buttons and chips.
   ['body:not(.mobile-shell) .layer-section-index__tick', ['width', 'height']],
   ['body:not(.mobile-shell) .layer-finder__btn', ['width', 'height']],
   ['body:not(.mobile-shell) .layer-finder__chip', ['width', 'height']],
-  ['body:not(.mobile-shell) .data-toggle-btn', ['height']],
   // The drawer headers' icons: edge, collapse and any actions.
   ['body:not(.mobile-shell) .ui-panel__head button', ['width', 'height']],
   ['body:not(.mobile-shell) .pp-header-row button', ['width', 'height']],
-  // Visual's sliders (detection and the rest) and its Sonar switch.
+  // Visual's sliders (detection and the rest).
   ['body:not(.mobile-shell) #pp-toggles .pp-slider', ['height']],
-  ['body:not(.mobile-shell) #cyber-sonar-toggle', ['height']],
   // Data attribution's link and modal Close button.
   [
     'body:not(.mobile-shell) #gev-credits .gev-credits-expand',
@@ -103,20 +102,14 @@ test('touch text fields use at least 16px and small dropdowns can grow', () => {
   assert.match(compact, /min-height:\s*24px;/);
 });
 
-test('touch targets keep the wider layer and Sonar switches', () => {
-  const switches = [
-    'body:not(.mobile-shell) .data-toggle-btn',
-    'body:not(.mobile-shell) #cyber-sonar-toggle',
-  ];
-  const overrides = rules
-    .filter(({ declarations }) => /min-width\s*:/.test(declarations))
-    .flatMap(({ selectors }) => selectors.filter((s) => switches.includes(s)));
-  assert.deepEqual(overrides, []);
-  assert.match(css, /^\.data-toggle-btn\s*\{[^}]*min-width:\s*38px;/m);
-  assert.match(
-    css,
-    /\.cyber-sonar-toggle-row \.pp-mode-btn:not\(\.gev-segment\)\s*\{[^}]*min-width:\s*48px;/,
+test('touch targets keep the wider on/off control', () => {
+  const overrides = rules.filter(
+    ({ selectors, declarations }) =>
+      /min-width\s*:/.test(declarations) &&
+      selectors.some((s) => s.includes('.ui-toggle')),
   );
+  assert.deepEqual(overrides, []);
+  assert.match(css, /^\.ui-toggle\s*\{[^}]*min-width:\s*38px;/m);
 });
 
 test('the phone timeline gives the track and speed their own row at any speed width', () => {

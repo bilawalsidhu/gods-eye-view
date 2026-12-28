@@ -108,16 +108,27 @@ function otherOnOffs(source) {
 // setting that is on or off is a UiToggle. Each checkbox left is named here
 // with its reason, and the last test drops an entry that goes.
 const CHECKBOXES = {
-  'src/ui/views/WelcomeView.vue':
-    '"Don\'t show this again": a choice recorded on the way out of a dialog (#2076 owns the file)',
-  'src/ui/views/panels/AreasPanel.vue':
-    'files, shapes and moved files in a batch',
-  'src/ui/views/panels/DataLibraryDialog.vue':
+  'src/ui/views/WelcomeView.vue': [
+    1,
+    '"Don\'t show this again": a choice recorded on the way out of a dialog',
+  ],
+  'src/ui/views/panels/AreasPanel.vue': [
+    4,
+    'files, pictures, shapes and moved files in a batch',
+  ],
+  'src/ui/views/panels/DataLibraryDialog.vue': [
+    1,
     '"Only what this instance serves": filters the list under it',
-  'src/ui/views/panels/RunsPanel.vue': 'batch removal',
-  'src/ui/views/panels/SetupPicks.vue': 'workflow set membership',
-  'src/ui/views/stories/ExploreScreen.vue':
-    'the filter options: each narrows the feed',
+  ],
+  'src/ui/views/panels/FileLinesPicker.vue': [
+    1,
+    "the fields a file's shapes show",
+  ],
+  'src/ui/views/panels/RunsPanel.vue': [1, 'batch removal'],
+  'src/ui/views/panels/SetupPicks.vue': [
+    2,
+    'workflow set membership: a group, and each of its options',
+  ],
 };
 
 /** Each style rule of `css`, inside at-rules and nested rules too. */
@@ -347,14 +358,13 @@ test('a checkbox does not stand in for an on/off setting', () => {
   const counts = {};
   for (const file of views()) {
     const uses = (template(read(file)).match(/<UiCheckbox\b/g) ?? []).length;
-    if (uses) {
-      counts[file] = true;
-      assert.equal(uses, file.endsWith('/AreasPanel.vue') ? 3 : 1, file);
-    }
+    if (uses) counts[file] = uses;
   }
   assert.deepEqual(
-    Object.keys(counts),
-    Object.keys(CHECKBOXES),
+    counts,
+    Object.fromEntries(
+      Object.entries(CHECKBOXES).map(([file, [uses]]) => [file, uses]),
+    ),
     'a setting that is on or off is a UiToggle; a checkbox that filters a list or records a choice is named in CHECKBOXES',
   );
 });
@@ -386,7 +396,10 @@ test('the toggle takes its size from the compact button and draws three states',
   const body = (selector) =>
     kit.find((rule) => rule.selectors.includes(selector))?.declarations ?? [];
   // Its height, corners and type size are the compact button's.
-  for (const rule of kit)
+  // On touch alone it grows to a 24px press (touchTargets.test.mjs).
+  const touch = 'body:not(.mobile-shell) .ui-toggle';
+  assert.deepEqual(body(touch), [['min-height', '24px']]);
+  for (const rule of kit.filter((r) => !r.selectors.includes(touch)))
     for (const [property] of rule.declarations)
       assert.ok(
         !HEIGHT.includes(property) &&

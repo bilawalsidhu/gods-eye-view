@@ -1145,9 +1145,7 @@ test('a heading names a group of ticks, and goes with them when they hide', asyn
   // Above the first of its ticks, the ticks after it under it.
   assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
   assert.equal($$('.run-setup__heading').length, 1);
-  const drive = $('[data-param="drive"] input');
-  drive.checked = false;
-  drive.dispatchEvent(new Event('change'));
+  $('[data-param="drive"] .ui-toggle').click();
   await nextTick();
   assert.equal($('.run-setup__heading'), null);
   assert.equal($('[data-param="avoid_tolls"]'), null);
