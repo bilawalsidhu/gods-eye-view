@@ -95,15 +95,27 @@ function mayHaveMoved(pointer) {
   );
 }
 
+/**
+ * What a refusal calls a contact that is gone. Typed chat's pointer may carry
+ * the layer's name as the label of a thing that cannot be followed, and that
+ * layer is still on.
+ */
+export function goneName({ layerId, id, label, pointed }) {
+  return pointed && !TRACKABLE_LAYERS.has(layerId)
+    ? 'What was pointed at'
+    : label || id;
+}
+
 /** The pointer as `{target}` with the position it has now, or `{error}`. */
 function placedPointer({ pointer, locate }) {
   const target = pointerTarget(pointer);
   if (!target || !hasPosition(target)) return { error: NO_POINTER };
   if (!locate || !mayHaveMoved(pointer)) return { target };
-  const now = locate({ ...target, pointed: true });
+  const pointed = { ...target, pointed: true };
+  const now = locate(pointed);
   return now
     ? { target: { ...target, lat: now.lat, lon: now.lon } }
-    : { error: `${target.label || target.id} is no longer loaded.` };
+    : { error: `${goneName(pointed)} is no longer loaded.` };
 }
 
 function lookupReferent(referents, n) {
