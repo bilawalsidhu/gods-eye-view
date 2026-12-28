@@ -182,6 +182,8 @@
   font-size: 0.7rem;
 }
 #gev-chat-empty button {
+  /* These shortcuts stand in for the command row in short windows. */
+  display: none;
   border: 1px solid var(--glass-border);
   border-radius: 1rem;
   background: #ffffff05;
@@ -1798,6 +1800,9 @@
   }
   #gev-chat-empty {
     padding-block: 0;
+  }
+  #gev-chat-empty button {
+    display: inline-flex;
   }
   #gev-chat-status {
     padding-block: 0.1rem;
