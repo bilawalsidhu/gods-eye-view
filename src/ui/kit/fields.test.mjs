@@ -119,11 +119,11 @@ function rules(css) {
       } else if (char === '"' || char === "'") {
         quote = char;
         text += char;
-      } else if (depth && char !== ')') text += char;
-      else if (char === '(' || char === ')') {
+      } else if (char === '(' || char === ')') {
         depth += char === '(' ? 1 : -1;
         text += char;
-      } else if (char === ';') declare();
+      } else if (depth) text += char;
+      else if (char === ';') declare();
       else if (char === '}') break;
       else if (char === '{') {
         const prelude = text.trim();
@@ -386,6 +386,7 @@ test('the scan finds a control with a look of its own', () => {
     '.x .ui-search-field__input { font-size: 11px }',
     '.fh-sort { height: 28px; &:hover { color: red } }',
     '.fopt { input { width: 18px } }',
+    '.a:is(.b:not(.c), .d) p { color: red } .fh-sort { height: 28px }',
     '.fh-sort { @media (width < 600px) { height: 40px } }',
   ])
     assert.equal(flagged(css), 1, css);

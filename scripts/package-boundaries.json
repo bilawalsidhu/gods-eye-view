@@ -13417,6 +13417,7 @@
       "src/ui/kit/UiChip.vue",
       "src/ui/kit/UiCloseButton.vue",
       "src/ui/kit/UiIcon.vue",
+      "src/ui/kit/UiSearchField.vue",
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
       "src/ui/kit/UiSlider.js",
