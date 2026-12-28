@@ -117,7 +117,7 @@ converted buttons draw Material symbols (the tilt-map button, the Context
 header's search and expand, the imported files' row actions and the rail
 chips' icons), the glyphs are `UiIcon`s with `:size="null"`, so the site
 rules still size them. Core's pressable chips and pills (the rail cards'
-chips and action chips, Recent Imagery's day chips, SWAP and ZOOM IN, map
+chips and action chips, Recent Imagery's day chips, Swap and Zoom in, map
 sources, cities and places, the view context's place and layer chips and
 the key setup chip) are `UiButton`s too. `UiChip` is a non-interactive
 label chip, used by the voice card.
@@ -125,7 +125,7 @@ header's search and expand, Draw, Import, the imported files' and drawn
 shapes' row actions and the rail chips' icons), the glyphs are `UiIcon`s
 with `:size="null"`, so the site rules still size them. Core's pressable
 chips and pills (the rail cards' chips and action chips, Recent Imagery's
-day chips, SWAP and ZOOM IN, map sources, cities and places, and the view
+day chips, Swap and Zoom in, map sources, cities and places, and the view
 context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.

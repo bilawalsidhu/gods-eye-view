@@ -1244,7 +1244,7 @@ export function createBhoteKoshiLocatorLayer({
           {
             id: 'nepal-context',
             // i18n-ignore: country name
-            label: 'NEPAL',
+            label: 'Nepal',
             active: _presentation === NEPAL_CONTEXT_PRESENTATION,
             title: t(
               'Show the Nepal context callout without a border or country fill',
@@ -1281,7 +1281,7 @@ export function createBhoteKoshiLocatorLayer({
           },
           {
             id: 'bhote-koshi-flood-path',
-            label: t('Path'),
+            label: t('Path', { context: 'flood route' }),
             active: _presentation === BHOTE_KOSHI_FLOOD_PATH_PRESENTATION,
             title: t(
               'Animate the sourced cyan river-centerline route to Trishuli Bazaar',

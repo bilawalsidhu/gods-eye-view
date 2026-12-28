@@ -2723,18 +2723,12 @@ body.mobile-shell .areas-tick {
   white-space: nowrap;
 }
 
-/* A live run's tag while it holds the map. */
+/* A live run's tag while it holds the map: a selected read-only chip
+   (UiChip, chip.css). */
 .run-detail__live,
 .workflow-runs__live {
+  flex: none;
   margin-inline-end: 6px;
-  padding: 0 4px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  color: #36dcff;
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .run-detail__status[data-status='failed'],

@@ -312,6 +312,27 @@ const GROUPS = [
     READ_ONLY,
   ],
   [
+    'live run',
+    'src/ui/views/panels/RunDetail.vue',
+    'run-detail__live',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'live run',
+    'src/ui/views/panels/RunsPanel.vue',
+    'workflow-runs__live',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'live run',
+    'src/ui/views/panels/AreaPage.vue',
+    'workflow-runs__live',
+    1,
+    READ_ONLY,
+  ],
+  [
     'story kind',
     'src/ui/views/stories/ExploreScreen.vue',
     'story-kind',

@@ -13,7 +13,7 @@
    regular size). It is a min-height, so a chip that is let to wrap grows
    instead of clipping. A feature class may place a chip (grid cell, width,
    wrapping) or key it with a colour; it does not restyle its height, corners,
-   font or case (kitStyles.test.mjs). */
+   font or case (kit/chips.test.mjs). */
 .ui-chip,
 .news-chip,
 .ui-button--chip,
