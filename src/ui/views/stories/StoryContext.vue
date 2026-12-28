@@ -56,7 +56,11 @@ const related = computed(() =>
 const thumbOf = (s) => store.thumbs?.[s.id] || '';
 
 // ── Search this story: its chapters, key moments and sources ──
-const GLYPH = { ch: 'tag', ev: 'fiber_manual_record', src: 'arrow_outward' };
+const RESULT_ICONS = {
+  ch: 'tag',
+  ev: 'fiber_manual_record',
+  src: 'arrow_outward',
+};
 const query = ref('');
 const active = ref(-1);
 const results = computed(() => {
@@ -302,7 +306,7 @@ defineExpose({ dragging });
             :aria-selected="i === active"
             @click="choose(x)"
           >
-            <UiIcon class="ic" :name="GLYPH[x.type]" :size="14" />
+            <UiIcon class="ic" :name="RESULT_ICONS[x.type]" :size="14" />
             <span
               ><b>{{ x.title }}</b
               ><span class="sub">{{ x.sub }}</span></span
@@ -341,8 +345,10 @@ defineExpose({ dragging });
           >
         </div>
         <p class="cx-p">
-          <b>{{ titleOf(story) }}</b
-          ><br />{{ t('by {creator}', { creator: story.creator }) }} ·
+          <b>{{ titleOf(story) }}</b><br />{{
+            t('by {creator}', { creator: story.creator })
+          }}
+          ·
           {{ windowText(story) }}
         </p>
         <p v-if="story.description" class="cx-p">{{

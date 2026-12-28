@@ -1485,15 +1485,6 @@ body.mobile-shell #smart-layers-row {
 .data-toggle-right .data-count-cap {
   order: 1;
   flex: 1 0 100%;
-  padding-inline-start: 26px;
   font-size: 10px;
-  text-align: start;
-}
-
-/* radio.css gives translated count lines a physical left indent; in RTL a cap
-   hint clears that left padding so it aligns under the layer name. */
-html[dir='rtl'] .data-toggle-row--count-line .data-count.data-count-cap {
-  padding-left: 0;
-  padding-inline-start: 26px;
   text-align: start;
 }

@@ -58,6 +58,11 @@
   height: auto;
 }
 
+/* A back or forward arrow follows the reading direction. */
+html[dir='rtl'] .ui-icon--directional {
+  transform: scaleX(-1);
+}
+
 .ui-tooltip {
   position: relative;
   display: inline-flex;

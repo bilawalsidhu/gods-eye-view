@@ -4105,6 +4105,8 @@
   "Seed": "Из каталога",
   "SEED": "КАТАЛОГ",
   "Seek broadcast FM stations": "Поиск FM-радиостанций",
+  "Seek to a higher frequency": "Поиск к более высокой частоте",
+  "Seek to a lower frequency": "Поиск к более низкой частоте",
   "Seek Nepal scene clock": "Перемотка времени сцены в Непале",
   "Seek stopped": "Поиск остановлен",
   "Seeked: {scene} / {shot}": "Перемотано: {scene} / {shot}",

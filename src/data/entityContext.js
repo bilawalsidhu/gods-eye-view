@@ -138,7 +138,7 @@ const KINDS = Object.freeze({
   },
   'alpr-cameras': {
     kind: msg('plate reader'),
-    icon: 'speed_camera',
+    icon: 'photo_camera',
     // Who runs it or, unmapped, who made it, as the map label names it.
     headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
   },

@@ -3790,6 +3790,8 @@
   "Seed": "初期データ",
   "SEED": "初期データ",
   "Seek broadcast FM stations": "FM放送局をシーク",
+  "Seek to a higher frequency": "高い周波数へシーク",
+  "Seek to a lower frequency": "低い周波数へシーク",
   "Seek Nepal scene clock": "ネパールのシーンクロックをシーク",
   "Seek stopped": "シークを停止しました",
   "Seeked: {scene} / {shot}": "シークしました：{scene} / {shot}",

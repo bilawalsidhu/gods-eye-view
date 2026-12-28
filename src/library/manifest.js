@@ -800,7 +800,10 @@ export function validateLibraryManifest(raw) {
     errors.push('provider is required: a short source name (≤ 32 chars)');
   if (!isText(raw.description, 240))
     errors.push('description is required (≤ 240 chars)');
-  if (raw.icon !== undefined && !LIBRARY_ICON.test(raw.icon))
+  if (
+    raw.icon !== undefined &&
+    !(typeof raw.icon === 'string' && LIBRARY_ICON.test(raw.icon))
+  )
     errors.push(
       'icon must be a Material Symbols name the app loads (index.html icon_names)',
     );

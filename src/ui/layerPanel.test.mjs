@@ -1763,8 +1763,9 @@ for (const locale of ['ar', 'he']) {
     const computed = getComputedStyle(count);
     assert.notEqual(computed.display, 'none');
     assert.equal(computed.textAlign, 'start');
-    assert.equal(computed.paddingLeft, '0px');
-    assert.equal(computed.paddingInlineStart, '26px');
+    // The row's text column is already inset past the icon.
+    assert.equal(computed.paddingLeft || '0px', '0px');
+    assert.equal(computed.paddingInlineStart || '0px', '0px');
   });
 }
 

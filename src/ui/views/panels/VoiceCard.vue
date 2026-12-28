@@ -21,14 +21,14 @@ const Body = computed(() => answerSlots.cardBodies[props.card.result.kind] ?? nu
 const footers = computed(() => (answerSlots.replyFooter ? [answerSlots.replyFooter] : []));
 const emit = defineEmits(['dismiss']);
 // A plan step's mark, by its state.
-const STEP_MARKS = {
+const STEP_ICONS = {
   pending: 'check_box_outline_blank',
   running: 'pending',
   done: 'check',
   failed: 'close',
   cancelled: 'close',
 };
-const stepMark = (status) => STEP_MARKS[status] ?? STEP_MARKS.pending;
+const stepMark = (status) => STEP_ICONS[status] ?? STEP_ICONS.pending;
 </script>
 
 <template>

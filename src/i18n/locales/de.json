@@ -3895,6 +3895,8 @@
   "Seed": "Katalog",
   "SEED": "KATALOG",
   "Seek broadcast FM stations": "UKW-Rundfunksender suchen",
+  "Seek to a higher frequency": "Sendersuchlauf zu einer höheren Frequenz",
+  "Seek to a lower frequency": "Sendersuchlauf zu einer niedrigeren Frequenz",
   "Seek Nepal scene clock": "Szenenuhr Nepal spulen",
   "Seek stopped": "Suchlauf gestoppt",
   "Seeked: {scene} / {shot}": "Gesprungen: {scene} / {shot}",

@@ -125,8 +125,11 @@ export function layerSettingsGuide(layer) {
   const chipNames = () =>
     [...(globalThis.document?.querySelectorAll(`${controls} button`) || [])]
       .map((chip) => {
-        const name = chip.textContent.trim();
         const what = chip.getAttribute('title');
+        // An icon chip's text is its glyph's name; its label says what it is.
+        if (chip.hasAttribute('data-chip-icon'))
+          return what || chip.getAttribute('aria-label') || '';
+        const name = chip.textContent.trim();
         // The title as translated: lowering its first letter is wrong in
         // German and other languages.
         return what ? `${name}: ${what}` : name;

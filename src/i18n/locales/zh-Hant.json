@@ -3790,6 +3790,8 @@
   "Seed": "預置",
   "SEED": "預置",
   "Seek broadcast FM stations": "搜索廣播 FM 電臺",
+  "Seek to a higher frequency": "向更高頻率搜尋",
+  "Seek to a lower frequency": "向更低頻率搜尋",
   "Seek Nepal scene clock": "定位尼泊爾場景時鐘",
   "Seek stopped": "搜臺已停止",
   "Seeked: {scene} / {shot}": "已定位：{scene} / {shot}",

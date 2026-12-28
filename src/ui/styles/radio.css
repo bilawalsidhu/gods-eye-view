@@ -405,7 +405,8 @@ html:not([lang='en']) .radio-transport button {
 
 /* A layer's icon says whether the layer is on: muted while it is off, the
    colour of its ON button while it is on (the accent, or the button's amber,
-   orange or red while the feed is stale, degraded or unavailable). Context's
+   orange or red while the feed is partial, degraded or unavailable; data that
+   is only old keeps the accent on both). Context's
    layer cards use the same rule (weather.css). */
 /* The doubled class outranks the icon font's own 24px (Google's stylesheet). */
 .data-icon.ui-icon {
@@ -419,9 +420,7 @@ html:not([lang='en']) .radio-transport button {
   color: var(--accent);
 }
 
-.data-toggle-row:has(
-    .data-toggle-btn.active:is(.feed-stale, .feed-partial, .feed-fallback)
-  )
+.data-toggle-row:has(.data-toggle-btn.active:is(.feed-partial, .feed-fallback))
   .data-icon {
   color: #ffd27a;
 }
@@ -524,9 +523,8 @@ html:not([lang='en']) .data-toggle-row--count-line .data-toggle-left {
 html:not([lang='en']) .data-toggle-row--count-line .data-count {
   order: 1;
   flex: 1 0 100%;
-  padding-left: 26px;
   font-size: 10px;
-  text-align: left;
+  text-align: start;
 }
 
 /* The "—" placeholder gives way to a wide status chip, so the name keeps the
