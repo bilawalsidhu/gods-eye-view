@@ -1251,7 +1251,7 @@ function openSuggested() {
     <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
       <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
       <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
-      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+      <span class="view-context__pointer-go">{{ t('Open') }}<UiIcon name="chevron_right" :size="12" /></span>
     </UiButton>
 
     <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>

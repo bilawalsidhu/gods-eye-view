@@ -2374,7 +2374,7 @@ test('the satellites are one dropdown above the days, reading Any', async (t) =>
   const field = filter.find((node) =>
     node.classList.contains('run-setup__picks'),
   );
-  assert.equal(field.textContent.trim(), 'Any');
+  assert.equal(picksText(field), 'Any');
   assert.equal(field.getAttribute('aria-expanded'), 'false');
   assert.equal(
     f.root.findAll((node) => node.classList.contains('city-filter__chip'))
@@ -2447,7 +2447,7 @@ test('each day names its satellites, and ticks in the satellite dropdown, groupe
   pick('Landsat 9').click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'L9');
-  assert.equal(field().textContent.trim(), 'Landsat 9');
+  assert.equal(picksText(field()), 'Landsat 9');
   assert.deepEqual(
     f.cards().map((card) => card.dataset.key),
     ['L30:2026-09-19'],
@@ -2456,7 +2456,7 @@ test('each day names its satellites, and ticks in the satellite dropdown, groupe
   pick('Sentinel-2C').click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'S2C,L9');
-  assert.equal(field().textContent.trim(), 'Selected: 2');
+  assert.equal(picksText(field()), 'Selected: 2');
   assert.deepEqual(
     f.cards().map((card) => card.dataset.key),
     ['L30:2026-09-19', 'S30:2026-09-18'],
@@ -2464,7 +2464,7 @@ test('each day names its satellites, and ticks in the satellite dropdown, groupe
   f.root.findAll(has('run-setup__picks-clear'))[0].click();
   await settle();
   assert.equal(f.layer.getParams().satellite, 'any');
-  assert.equal(field().textContent.trim(), 'Any');
+  assert.equal(picksText(field()), 'Any');
   assert.equal(f.cards().length, 3);
   f.root.find(has('run-setup__picks-done')).click();
   await settle();
@@ -2885,3 +2885,10 @@ test('a mission head keeps its resolution in plain case, and Done reads as an ac
     'Fertig',
   );
 });
+
+/** The words a closed list shows, without its caret glyph. */
+function picksText(field) {
+  return field
+    .find((node) => node.classList.contains('run-setup__picks-text'))
+    .textContent.trim();
+}

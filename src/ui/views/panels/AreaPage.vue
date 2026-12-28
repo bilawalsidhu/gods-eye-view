@@ -368,13 +368,13 @@ function openRun(run) {
     <section v-if="fields.length" class="area-page__fields" data-area-fields :aria-label="t('Details from the file')">
       <UiButton class="area-page__fields-toggle" data-area-fields-toggle :aria-expanded="String(fieldsOpen)" @click="fieldsOpen = !fieldsOpen">
         <span class="drawn-shape-workflows__head">{{ fieldsHead }}</span>
-        <span class="drawn-shape-workflows__head area-page__fields-chevron" aria-hidden="true">›</span>
+        <UiIcon class="area-page__fields-chevron" name="chevron_right" :size="14" />
       </UiButton>
       <template v-if="fieldsOpen">
         <dl class="mission-card__rows area-page__field-rows">
           <div v-for="field in shownFields" :key="field.name" class="mission-card__row" data-area-field><dt class="area-page__field-name" :title="field.name">{{ field.name }}</dt><dd>{{ field.text }}</dd></div>
         </dl>
-        <UiButton v-if="!allFields && fields.length > FIELDS_SHOWN" class="area-inside__more" data-area-fields-all @click="allFields = true">{{ t('Show all {count}', { count: formatNumber(fields.length) }) }} ›</UiButton>
+        <UiButton v-if="!allFields && fields.length > FIELDS_SHOWN" class="area-inside__more" data-area-fields-all @click="allFields = true">{{ t('Show all {count}', { count: formatNumber(fields.length) }) }}<UiIcon name="chevron_right" :size="12" /></UiButton>
       </template>
     </section>
     <div v-if="pageSection" ref="sectionHost" class="area-page__host-section" data-area-page-section></div>
