@@ -446,9 +446,10 @@ function trimPhotonCache(cache) {
  * Caller cancellation throws; provider failure, timeout and empty results yield a null
  * `place`, which the caller reads exactly as it reads a Google miss.
  * `provisional` marks a place chosen without the local names it needed, which
- * `createPlaceSearch` does not cache.
+ * `createPlaceSearch` does not cache. `startedAt` is when the whole search
+ * began, if other geocoders were asked first.
  * @param {string} query - Free-text place name.
- * @param {{bias?: ?string, fetchImpl?: Function}} [options]
+ * @param {{bias?: ?string, fetchImpl?: Function, startedAt?: number}} [options]
  * @returns {Promise<{place: ?{lat:number, lng:number, name:string, label:string,
  *   types:string[], viewport:?object}, answered:boolean, provisional?:boolean}>}
  */
@@ -460,6 +461,7 @@ export async function geocodeKeylessWithOutcome(
     signal,
     cache = photonCache,
     endpoint = PHOTON_ENDPOINT,
+    startedAt = Date.now(),
   } = {},
 ) {
   signal?.throwIfAborted();
@@ -472,7 +474,6 @@ export async function geocodeKeylessWithOutcome(
   if (cached && cached.expires > Date.now())
     return { place: cached.place, answered: true };
   cache.delete(memoKey);
-  const started = Date.now();
 
   /** One request: the feature array Photon returned, or null if it did not answer. */
   const ask = async (url, timeoutMs = PHOTON_TIMEOUT_MS) => {
@@ -506,7 +507,7 @@ export async function geocodeKeylessWithOutcome(
     const [first] = features;
     if (chosen === first || !SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key))
       return chosen;
-    const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - started);
+    const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - startedAt);
     const local =
       left > 0
         ? await ask(
