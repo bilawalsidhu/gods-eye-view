@@ -45,6 +45,8 @@ import { pointInto } from './pointInto.js';
  * @property {string} label The station's name, for log lines.
  * @property {number} norad The catalog entry the model stands at.
  * @property {string} modelUrl Asset path, resolved with `resolveAsset`.
+ * @property {string} [farModelUrl] The same model with small textures, drawn
+ *   while the station is not tracked and `STATION_FULL_MODEL_M` or more away.
  * @property {number} scale The file's units to meters.
  * @property {number} minPx The model is never drawn smaller than this.
  * @property {number} maxDistanceM Within this camera distance the model
@@ -88,6 +90,15 @@ import { pointInto } from './pointInto.js';
  * @property {number} [retryAfterMs] How long after a failed load the model
  *   is released and asked for again. Default 30 s.
  */
+
+/**
+ * Within this camera distance (or tracked) a station draws its full model,
+ * where it has a far one: far outside what makes the station larger than its
+ * least size on screen, so the full textures are in before they can be seen.
+ */
+export const STATION_FULL_MODEL_M = 50_000;
+/** The full model is kept until this far, so a camera at the edge swaps once. */
+const STATION_FULL_MODEL_KEEP_M = 75_000;
 
 /** Default `unloadAfterMs`: a minute undrawn releases the model. */
 const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
@@ -537,14 +548,17 @@ export function createStationModel(
    * station as its one item, hidden until posed. On a renderer that draws
    * no models the dot keeps drawing at every distance.
    * @param {{x:number,y:number,z:number}} at Where the station is now.
+   * @param {number} cameraDistance
    */
-  function _load(at) {
+  function _load(at, cameraDistance) {
     const draw = drawOf(layerState._viewer);
     if (typeof draw?.models !== 'function') {
       failed = true;
       return;
     }
     loading = true;
+    fullUrl ??= resolveAsset(spec.modelUrl);
+    farUrl ??= spec.farModelUrl ? resolveAsset(spec.farModelUrl) : fullUrl;
     set = draw.models({ id: `satellites:${itemId}`, show: true });
     offReady = set.on('ready', (id) => {
       if (id !== itemId) return;
@@ -567,7 +581,7 @@ export function createStationModel(
     item = {
       id: itemId,
       pos: { x: at.x, y: at.y, z: at.z },
-      url: resolveAsset(spec.modelUrl),
+      url: _modelUrl(cameraDistance),
       orientation: { heading: 0, pitch: 0, roll: 0 },
       scale: spec.scale,
       minPixelSize: spec.minPx,
@@ -580,6 +594,24 @@ export function createStationModel(
     };
     itemList[0] = item;
     set.upsert(itemList);
+  }
+
+  /** Whether the full model is the one asked for. */
+  let full = false;
+  /** The two models' resolved URLs, worked out with the first load. */
+  let fullUrl = null;
+  let farUrl = null;
+
+  /**
+   * The model to draw from `cameraDistance`. The renderer keeps the one it
+   * has until the other is loaded.
+   */
+  function _modelUrl(cameraDistance) {
+    full =
+      _trackedOnStation() ||
+      cameraDistance <
+        (full ? STATION_FULL_MODEL_KEEP_M : STATION_FULL_MODEL_M);
+    return full ? fullUrl : farUrl;
   }
 
   /** Send the item as it stands. */
@@ -1119,7 +1151,7 @@ export function createStationModel(
         dotPosition &&
         cameraDistance <= spec.maxDistanceM * 1.5
       )
-        _load(dotPosition);
+        _load(dotPosition, cameraDistance);
       return;
     }
     // Out of range the model would not draw anyway: no SGP4 sample is taken.
@@ -1164,6 +1196,7 @@ export function createStationModel(
     }
     undrawnSince = null;
     const axes = frameAxes;
+    item.url = _modelUrl(cameraDistance);
     copyInto(scratchPosition, visualPosition);
     copyInto(scratchPosition, item.pos);
     const handoff = parts.stationHandoff?.(norad) ?? null;
@@ -1266,6 +1299,7 @@ export function createStationModel(
     set?.dispose();
     set = null;
     item = null;
+    full = false;
     itemList[0] = null;
   }
 

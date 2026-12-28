@@ -11,6 +11,7 @@ import { eciToGeodetic, gstime, propagate, twoline2satrec } from 'satellite.js';
 import { createOrbits } from './orbits.js';
 import { createRendering } from './rendering.js';
 import {
+  STATION_FULL_MODEL_M,
   createStationModel,
   STATION_DOT_FADE_NEAR_RATIO,
   STATION_DOT_MATCH_PX,
@@ -64,7 +65,7 @@ const MODEL_ITEM = 'station:test';
  * station and a companion share an orbit (docked); a stranger's dot sits
  * 500 km off. `showOrbits` is the layer's orbit toggle.
  */
-function fixture(t, { showOrbits = true } = {}) {
+function fixture(t, { showOrbits = true } = {}, overrides = {}) {
   const stationPos = ecef(ISS, AT_MS);
   const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
   const camera = fakeCameraPort({
@@ -149,6 +150,7 @@ function fixture(t, { showOrbits = true } = {}) {
     createTelemetry: null,
     cockpitMount: null,
     syncOrbit: null,
+    ...overrides,
   };
   const model = createStationModel(spec, {
     state,
@@ -241,6 +243,30 @@ test('the model loads once the camera nears its range, measured from the dot as 
     null,
     'the card keeps the dot until the renderer has the model',
   );
+});
+
+test('a station with a far model draws it until the camera is close or tracks it', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  const FAR = '/assets/models/test-far.glb';
+  const FULL = '/assets/models/test.glb';
+  await f.load();
+  assert.equal(f.modelItem().url, FAR, 'asked for from afar');
+  const from = (metres) => {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true, 'drawn throughout');
+    return f.modelItem().url;
+  };
+  assert.equal(from(STATION_FULL_MODEL_M + 1_000), FAR);
+  assert.equal(from(STATION_FULL_MODEL_M - 1_000), FULL);
+  assert.equal(
+    from(STATION_FULL_MODEL_M + 1_000),
+    FULL,
+    'one swap at the edge',
+  );
+  assert.equal(from(MAX_M * 0.5), FAR, 'far again');
+  f.track(STATION, f.stationPos);
+  assert.equal(from(MAX_M * 0.5), FULL, 'tracked, from any distance');
 });
 
 test('posed, the model sits on the station with its flight axes as heading, pitch and roll', async (t) => {
