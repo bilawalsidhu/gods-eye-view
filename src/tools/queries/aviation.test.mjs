@@ -745,6 +745,133 @@ test('a country is found by another name the pack gives it', async () => {
   }
 });
 
+test('a place named in another language is counted inside the outline of the place the geocoder found', async () => {
+  const outlines = createBundledOutlineService();
+  const country = ['country', 'political'];
+  const state = ['administrative_area_level_1', 'political'];
+  const count = async (asked, places) =>
+    (
+      await composeCatalog({
+        tools: coreTools,
+        services: { aircraft: feed(overSwedenAndCopenhagen), places, outlines },
+      }).call('aircraft_in_area', { area: { place: asked } })
+    ).data;
+  const box = { west: 10.6, south: 55.1, east: 24.2, north: 69.1 };
+  const sverige = await count(
+    'Sverige',
+    placedAt('Sweden', { lat: 62, lon: 15 }, box, country),
+  );
+  assert.equal(sverige.counted_over.area_id, 'ne:country:sweden-sweden');
+  assert.equal(sverige.counted_over.place, 'Sweden');
+  assert.deepEqual(
+    sverige.rows.map((row) => row.id),
+    ['swe001'],
+  );
+  for (const [asked, name, lat, lon, types, id] of [
+    [
+      'Deutschland',
+      'Germany',
+      51.16,
+      10.45,
+      country,
+      'country:germany-germany',
+    ],
+    ['España', 'Spain', 40.46, -3.75, country, 'country:spain-spain'],
+    ['Suomi', 'Finland', 61.92, 25.75, country, 'country:finland-finland'],
+    // A country and a state share the geocoder's name; its type decides.
+    ['Georgien', 'Georgia', 42.32, 43.36, country, 'country:georgia-georgia'],
+    [
+      'Kalifornien',
+      'California, USA',
+      36.78,
+      -119.42,
+      state,
+      'state:united-states-of-america-california-ca',
+    ],
+    [
+      'Inglaterra',
+      'England, UK',
+      52.36,
+      -1.17,
+      state,
+      'country:united-kingdom-england',
+    ],
+    ['Östersjön', 'Baltic Sea', 56, 18, null, 'baltic-sea'],
+  ]) {
+    const { counted_over } = await count(
+      asked,
+      placedAt(name, { lat, lon }, box, types),
+    );
+    assert.equal(counted_over.area_id, `ne:${id}`, asked);
+  }
+});
+
+test('a name the geocoder answers with a town, or with something it is unsure of, keeps the box', async () => {
+  const box = { west: 0, south: 0, east: 1, north: 1 };
+  const kindOf = async (asked, place) =>
+    (
+      await composeCatalog({
+        tools: coreTools,
+        services: {
+          aircraft: feed([]),
+          places: { resolve: async () => ({ bounds: box, ...place }) },
+          outlines: createBundledOutlineService(),
+        },
+      }).call('aircraft_in_area', { area: { place: asked } })
+    ).data.counted_over.kind;
+  for (const [asked, place] of [
+    // The town, not the island.
+    [
+      'Eivissa',
+      {
+        name: 'Ibiza',
+        point: { lat: 38.91, lon: 1.43 },
+        types: ['locality', 'political'],
+      },
+    ],
+    // A town in Ontario.
+    [
+      'Suomi',
+      {
+        name: 'Suomi, Ontario, Canada',
+        point: { lat: 48.24, lon: -89.98 },
+        types: ['locality'],
+      },
+    ],
+    // The city, not the state.
+    [
+      'Nueva York',
+      {
+        name: 'New York, NY, USA',
+        point: { lat: 40.71, lon: -74.01 },
+        types: ['locality', 'political'],
+      },
+    ],
+    // Not said to be a country: a business can have the name.
+    ['Sverige', { name: 'Sweden', point: { lat: 59.33, lon: 18.07 } }],
+    // Only part of what was asked matched.
+    [
+      'Sverige Blåkulla',
+      {
+        name: 'Sweden',
+        point: { lat: 62, lon: 15 },
+        types: ['country', 'political'],
+        partial_match: true,
+      },
+    ],
+    // Far from the country of that name.
+    [
+      'Sverige',
+      {
+        name: 'Sweden',
+        point: { lat: 44.13, lon: -70.82 },
+        types: ['country', 'political'],
+      },
+    ],
+  ])
+    assert.equal(await kindOf(asked, place), 'place_box', asked);
+});
+
 test('a count for a box or a radius names that area as given', async () => {
   const catalog = composeCatalog({
     tools: coreTools,

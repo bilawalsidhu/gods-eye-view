@@ -85,6 +85,9 @@ export async function resolveArea(
       ? await services.outlines.resolve(area.place, {
           point: place.point,
           types: place.types,
+          // Only part of the name matched: the place is a guess, so its own
+          // name is no better than the one asked.
+          found: place.partial_match ? null : place.name,
           signal,
         })
       : null;
