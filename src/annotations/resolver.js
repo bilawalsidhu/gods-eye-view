@@ -1227,6 +1227,8 @@ export function createAnnotationResolver({
       adminArea: admin.name,
       ...(adminLevel ? { adminLevel } : {}),
       outlineSource: admin.source,
+      // The unit itself, for a caller that keeps areas by their identity.
+      bundledUnit: admin,
       lat,
       lon,
       height: sampleGroundHeight(viewer, lon, lat),
@@ -1278,6 +1280,7 @@ export function createAnnotationResolver({
       label: admin.name,
       source: 'bundled',
       outlineSource: admin.source,
+      bundledUnit: admin,
       synthesized: false,
       outlineUnavailable: false,
       viewport: {
