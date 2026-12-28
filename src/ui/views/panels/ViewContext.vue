@@ -535,9 +535,12 @@ function tileScopeLabel(tile) {
   const known = Number.isFinite(tile.totalAt) && age >= LAYER_COUNTS_REFETCH_MS && t('Last known {age}', { age: contextAgeText(age) });
   return [scope, liveMark.value, known].filter(Boolean).join(' · ');
 }
-// Items in range, then rows only past the range, then empty layers.
-const scopeRank = (tile) => cardScopeRank(tile.scope, tile.list?.beyond?.length);
-// Rows keep their place while counts change (see countLayerRank).
+// Composing a card can add rows beyond the view that the tile's list lacks.
+const scopeRank = (tile) => cardScopeRank(
+  tile.scope, tile.beyond?.length ?? tile.list?.beyond?.length,
+  tile.loading ? null : tile.count, tile.readFailed || tile.tone === 'unavailable',
+);
+// Within each group, keep the priority layers first and the rest in panel order.
 const layerRank = (id) => countLayerRank(id, liveLayers.value);
 const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || layerRank(a.id) - layerRank(b.id);
 const tiles = computed(() => {
@@ -572,7 +575,7 @@ const tiles = computed(() => {
           bar: splitBar(group?.breakdown, 1),
         };
       }),
-    ].sort(tileOrder);
+    ];
   // Every layer with items gets a tile, also with none of them within the
   // radius (0, or why it holds none), so a layer that is on never goes
   // missing.
@@ -597,7 +600,7 @@ const tiles = computed(() => {
     // Still loading with nothing in: … rather than 0.
     count: list.count === 0 && layerById.value[list.layerId]?.tone === 'loading' ? null : list.count,
     bar: splitBar(list.breakdown, 1),
-  })), ...quiet].sort(tileOrder);
+  })), ...quiet];
 });
 // Why a count is missing: a feed state word, or the layer's own status line
 // (`sentence`, e.g. "Zoom in to load mapped cameras").
@@ -635,7 +638,7 @@ const globeTiles = computed(() => {
 // (the flights feed's words read the clock); one that shows the same as
 // before stays as it was.
 const sameReadingTile = (a, b) => sameValue(a, b, 4);
-const readingTiles = computed((previous) => keepItems(previous, localTiles.value.filter((tile) => tile.reading).map((tile) => ({
+const readingTiles = computed((previous) => keepItems(previous, localTiles.value.filter((tile) => tile.reading).sort(tileOrder).map((tile) => ({
   ...tile,
   scopeLine: tileScopeLabel(tile),
   countLine: countLine(tile),
@@ -736,7 +739,7 @@ const layerCardsInOrder = computed((previous) => {
     // rows (not 0), says none is in view, and the card opens on them.
     const beyondOnly = beyondOnlyHead({ globe: globeView.value, settled: !tile.loading && !tile.readFailed, count, rows: rows.length, beyond: beyond.length, fold, headline: summaries.value[tile.id]?.headline });
     return {
-      ...tile,
+      ...card,
       beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
       scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
@@ -748,7 +751,7 @@ const layerCardsInOrder = computed((previous) => {
       end: !globeView.value && !cities && !recalled && store.isViewLoaded(tile.id) && rows.length + beyond.length ? t('Only what is loaded for this view is listed') : '',
       rowsLabel: globeView.value ? t('Nearest to the view centre') : '',
     };
-  }), sameCard);
+  }).sort(tileOrder), sameCard);
 });
 // The layer last opened from its count tile leads the list.
 onBeforeUnmount(() => { store.leadLayer = ''; });
@@ -875,7 +878,7 @@ const searchStatus = computed(() => {
   const unavailable = tiles.value.filter((tile) =>
     (!globe || layerKind(tile.id) === 'items') &&
     (tile.tone === 'unavailable' || (globe ? globeGroups.value[tile.id]?.readFailed : tile.readFailed)),
-  );
+  ).sort(tileOrder);
   if (unavailable.length)
     return t('Unavailable layers: {layers}', { layers: listOf(unavailable.map((tile) => tile.name)) });
   if (props.listSearchMatches) return '';

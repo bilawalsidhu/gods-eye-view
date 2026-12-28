@@ -905,6 +905,36 @@ test('the view export keeps Inspect’s card order before its layer cap', async 
   );
 });
 
+test('the view export puts unavailable Satellites after items in view', async () => {
+  const c = cards({
+    liveLayers: () => [
+      {
+        id: 'satellites',
+        name: 'Satellites',
+        stats: { status: 'unavailable' },
+      },
+      { id: 'dams', name: 'Dams', stats: { count: 1 } },
+    ],
+    inView: () => [
+      { layerId: 'satellites', scope: 'overhead', count: 0, items: [] },
+      {
+        layerId: 'dams',
+        scope: 'view',
+        count: 1,
+        items: [{ title: 'Dam', identity: { layerId: 'dams', id: 'd1' } }],
+      },
+    ],
+  });
+  const { view } = await readPanelContext(c, opts({ query: '' }));
+  const sat = view.layers.find((list) => list.layerId === 'satellites');
+  assert.equal(sat.status, 'unavailable');
+  assert.equal(sat.count, null);
+  assert.deepEqual(
+    view.layers.map(({ layerId }) => layerId),
+    ['dams', 'satellites'],
+  );
+});
+
 test('failed layer reads fill only the remaining search result slots', async () => {
   const failures = ['failed1', 'failed2'].map((layerId) => ({
     layerId,
