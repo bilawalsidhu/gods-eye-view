@@ -64,10 +64,16 @@ export function createSceneSharing(director) {
     controller,
     disposed = false,
     staged = null,
-    busy = false;
+    busy = false,
+    previewGeneration = 0;
   const alive = (owner) =>
     !disposed && controller === owner && !owner.signal.aborted;
+  const setStatus = (text) => {
+    if (disposed) return;
+    director._updateStatus(typeof text === 'function' ? text : () => text);
+  };
   function close() {
+    previewGeneration++;
     controller?.abort();
     controller = null;
     dialog?.dispose();
@@ -151,12 +157,37 @@ export function createSceneSharing(director) {
     return report;
   }
   async function preview(file) {
+    const gen = ++previewGeneration;
+    let targetFile = file;
+    let preparedSelection;
+    let preparedOnApplied;
+    let preparedDisplayName = file?.name ?? '';
+    const prepareImport = director._fileFormat?.prepareImport;
+    if (typeof prepareImport === 'function') {
+      let converted;
+      try {
+        converted = await prepareImport(file, { setStatus });
+      } catch (error) {
+        if (!disposed && gen === previewGeneration)
+          setStatus(() =>
+            t('Import failed: {error}', {
+              error: error?.message || String(error),
+            }),
+          );
+        return;
+      }
+      if (disposed || gen !== previewGeneration || !converted) return;
+      targetFile = converted.file ?? file;
+      preparedSelection = converted.selection;
+      preparedOnApplied = converted.onApplied;
+      preparedDisplayName = converted.displayName ?? file?.name ?? '';
+    }
     const owner = open(t('Review scene import'));
     if (!owner) return;
     const expected = currentProject();
     dialog.text(t('Nothing is loaded or changed until you apply this file.'));
     await run(owner, async () => {
-      const input = await readSceneShare(file, { signal: owner.signal });
+      const input = await readSceneShare(targetFile, { signal: owner.signal });
       if (!alive(owner)) return;
       staged = input;
       inventory(input);
@@ -173,10 +204,13 @@ export function createSceneSharing(director) {
             if (expected !== currentProject())
               throw new Error('Project changed');
             apply.disabled = true;
-            const ok = await director.importProjectFile(file, {
+            const ok = await director.importProjectFile(targetFile, {
               prepared: input,
               expectedProject: expected,
               signal: owner.signal,
+              ...(preparedSelection ? { selection: preparedSelection } : {}),
+              ...(preparedOnApplied ? { onApplied: preparedOnApplied } : {}),
+              displayName: preparedDisplayName,
             });
             if (alive(owner)) {
               if (ok) close();
@@ -367,7 +401,26 @@ export function createSceneSharing(director) {
       ),
     );
     dialog.button(t('Download scene JSON'), () => {
-      if (alive(owner)) download(stringifySceneDocument(project), 'scene.json');
+      if (!alive(owner)) return;
+      const text = stringifySceneDocument(project);
+      const exportShare = director._fileFormat?.exportShare;
+      if (typeof exportShare === 'function') {
+        void run(owner, () =>
+          exportShare({
+            kind: 'scene',
+            project,
+            text,
+            fileName: 'scene.json',
+            closeDialog: close,
+            setStatus,
+            setDialogStatus: (msg) => {
+              if (alive(owner)) dialog.setStatus(msg);
+            },
+          }),
+        );
+        return;
+      }
+      download(text, 'scene.json');
     });
     const files = dialog.input(t('Choose data-pack files'), '', {
       type: 'file',
@@ -419,8 +472,23 @@ export function createSceneSharing(director) {
           { signal: owner.signal },
         );
         if (alive(owner)) {
-          download(text, 'scene.gevbundle.json');
-          dialog.setStatus(t('Asset bundle downloaded'));
+          const exportShare = director._fileFormat?.exportShare;
+          if (typeof exportShare === 'function') {
+            await exportShare({
+              kind: 'bundle',
+              project,
+              text,
+              fileName: 'scene.gevbundle.json',
+              closeDialog: close,
+              setStatus,
+              setDialogStatus: (msg) => {
+                if (alive(owner)) dialog.setStatus(msg);
+              },
+            });
+          } else {
+            download(text, 'scene.gevbundle.json');
+            dialog.setStatus(t('Asset bundle downloaded'));
+          }
         }
       }),
     );
