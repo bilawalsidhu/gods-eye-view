@@ -309,7 +309,7 @@ export function createGravityLayer({
   const layer = {
     id: GRAVITY_LAYER_ID,
     name: 'Mass change (GRACE)',
-    icon: '◍',
+    icon: 'water',
     source: SOURCE,
     // CSR publishes about monthly; the server checks daily.
     updateInterval: 6 * 3600_000,
