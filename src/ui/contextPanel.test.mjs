@@ -12384,6 +12384,8 @@ test('paid Street Level loads in a visible Inspector and is retired if the phone
     exitContextSelectionView: StyleManager.prototype.exitContextSelectionView,
     contextSelectionCover: StyleManager.prototype.contextSelectionCover,
     _scheduleLeftPanelLayout() {},
+    // toggleCleanView holds the rail layout; this shell has no rails.
+    _panelChrome: { holdPanelLayout() {} },
   };
   StyleManager.prototype._initStreetLevelControls.call(shell);
   t.after(() => {
