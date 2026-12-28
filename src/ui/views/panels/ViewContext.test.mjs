@@ -13,6 +13,7 @@ import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
 import ViewContext from './ViewContext.vue';
+import { poseAt, viewOf } from '../../../testSupport/cameraPoses.mjs';
 
 const HERE = { lat: 30.27, lon: -97.74 };
 const MINUTE = 60_000;
@@ -562,6 +563,45 @@ test('point readings go with the globe view a rising camera enters', async (t) =
   scene.cards.setView({ center: HERE, heightM: 40_000 }, { settled: false });
   await settle();
   assert.match(scene.view.host.textContent, /reading @30\.27/);
+});
+
+const spread = (id) => {
+  const row = itemsLayer(id, 1, MINUTE);
+  const records = [
+    { id: `${id}-here`, name: 'here', lat: HERE.lat, lon: HERE.lon },
+    ...Array.from({ length: 500 }, (_, k) => ({ id: `${id}-${k}`, name: `${k}`, lat: -40 + k * 0.01, lon: 20 })),
+  ];
+  row.stats.count = records.length;
+  row.module.getAnalystRecords = () => records;
+  return row;
+};
+
+test('a mode change while the camera moves shows each card its new count at once', async (t) => {
+  heldFrames(t);
+  const scene = fixture(t, () => TWO.map(spread), { heightM: 20_000_000 });
+  scene.cards.setView(viewOf(poseAt(HERE.lat, HERE.lon, 20_000_000)));
+  await settle();
+  scene.cards.setView(viewOf(poseAt(HERE.lat, HERE.lon, 20_000)), { settled: false });
+  await settle();
+  for (const id of TWO) assert.match(cardText(scene.view.host).find((card) => card[0] === id)[1], /In view · 1$/);
+});
+
+test('a list left on page two at globe view starts at page one below it', async (t) => {
+  const scene = fixture(t, () => [itemsLayer('earthquakes', 40, MINUTE)], { heightM: 20_000_000 });
+  await settle();
+  const range = () => scene.view.host.querySelector('.view-context__blocks [data-layer="earthquakes"]').textContent.match(/\d+–\d+ of \d+/)?.[0];
+  const next = () => [...scene.view.host.querySelectorAll('.view-context__blocks [data-layer="earthquakes"] button')].find((b) => /Next/.test(b.getAttribute('aria-label') ?? b.textContent));
+  next().click();
+  await settle();
+  assert.match(range(), /^6–10/);
+  scene.cards.setView({ center: HERE, heightM: 100_000 }, { settled: false });
+  await settle();
+  assert.match(range(), /^1–5/);
+  next().click();
+  await settle();
+  scene.cards.setView({ center: { lat: 30.3, lon: -97.7 }, heightM: 100_000 }, { settled: false });
+  await settle();
+  assert.match(range(), /^6–10/, 'kept while following');
 });
 
 for (const [from, waits] of [[9_000_000, false], [1_500_000, false], [40_000, true]])

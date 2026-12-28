@@ -705,6 +705,11 @@ function rowsOf(input, again, moving) {
   }
   return kept;
 }
+// Rows of the other mode count something else: every card's are worked out at once.
+watch(globeView, () => {
+  cardRows.clear();
+  rowsQueue.clear();
+}, { flush: 'sync' });
 onBeforeUnmount(() => {
   if (rowsFrame !== null) cancelFrame?.(rowsFrame);
   rowsFrame = null;
@@ -782,7 +787,7 @@ const fieldSummaries = computed(() => {
 const listPageKey = computed(() => {
   const where = store.settledView;
   const at = where?.center;
-  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(where.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
+  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(where.heightM ?? 0)},${overheadRangeKm.value},${globeView.value},${contextNeedle.value}` : contextNeedle.value;
 });
 // With three or more layers on, the cards start folded to their head and bar.
 const collapseCards = computed(() => layerCards.value.length >= 3);
