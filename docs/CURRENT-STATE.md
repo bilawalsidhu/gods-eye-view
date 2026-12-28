@@ -125,6 +125,13 @@ mutators call `governorRequestRender`. Any NEW per-frame visual animation MUST
 register a hold; any new discrete scene mutation MUST request a frame —
 `scripts/qa-perf.mjs` checks both. Hidden tabs stop the render loop.
 
+A Street Traffic road pass gives the page a turn about every 4 ms
+(`src/layers/traffic/slices.js`) while it parses road records, places them on
+the ground and chooses the ones in view, and ends at that turn when a newer
+view has replaced it. A record keeps its cut pieces and its label for as long
+as its tile is cached, and unchanged flow lines give the same records, so a
+pass over the same tiles reads only the ground heights again.
+
 Traffic holds continuous rendering only while enabled with shown animated dots, a pulsing jam heat-line, or road lines whose geometry is still building (replaced lines stay drawn until their successors are ready, so a rebuild never blinks; one set builds at a time, and of the rebuilds asked for meanwhile only the newest runs, when that build finishes; turning lines off removes them at once); hidden dots (`dots` off) and settled flow lines hold nothing. Empty and high-altitude views release the hold. A failed load leaves no hold only when no animated content is retained: if an earlier load succeeded, ingestion keeps its animated points and the hold stays. Population admission reacquires the hold and resets animation time. Clear, disable, and destroy also release it. Retained fading dots keep animation alive until they are removed. When the last point leaves mid height correction, the correction is settled at once, before the hold is released, so it cannot keep the layer reporting loading.
 
 AIS vessels do not hold the loop while enabled: the layer requests a frame for
@@ -1194,7 +1201,7 @@ under Context ▸ Areas' summary with the application's thumbnail, note and
 warning, and its page is the application's component. Show/hide, Fly to and
 Remove work as for a file once it has a place, and `keep` stores the
 application's `state` with it. The contract is on `createApplicationTools`
-(`src/app/tools.js`). The standalone shell passes none, so pictures are refused
+(`src/app/tools.js` / `src/app/toolsCore.js`). The standalone shell passes none, so pictures are refused
 as before.
 `areaLayerDetail(layerId)` shapes an opened row of What's inside now:
 `{ fields?, row? }` splits the layer's items into bars (starting on a field marked
@@ -5836,7 +5843,7 @@ Pitfalls:
   `frameEvents()`), so a layer turned off or on meanwhile behaves.
 - A render error marks the loop stopped while its next frame is still queued.
   The wrapper keeps the loop marked running, so a Retry or a shown tab
-  (`src/app/tools.js`) before that frame starts no second loop.
+  (`src/app/toolsCore.js`) before that frame starts no second loop.
 - After a lost context, later render errors are only logged, so the notice
   keeps saying why. The listener neither prevents nor restores the loss.
 - A Cesium worker build that fails leaves its Primitive throwing every frame
@@ -7356,7 +7363,7 @@ which embeds the MAP_KEY.
 `src/firstRunExperience.js`, `#first-run-launcher` (`src/ui/views/WelcomeView.vue`),
 styles in `src/ui/styles/first-run.css`. Open-source Core presents a single-screen
 Keyhole welcome after startup settles, paired with the unified brand tagline
-`YOUR WINDOW TO THE WORLD` in `SceneChromeView.vue` (raised to `rgba(232, 234, 237, 0.58)`
+`YOUR WINDOW TO THE WORLD` in `SceneChromeBase.vue` (wrapped by `SceneChromeView.vue`, raised to `rgba(232, 234, 237, 0.58)`
 for legibility over space and imagery). The card frames the zero-asset animated
 Keyhole SVG hero (`KEYHOLE` / `CINEMATIC`), three quick-orientation tips
 (**Fly anywhere**, **Smart layers**, **Inspect & looks**), the custom-styled
@@ -7515,7 +7522,7 @@ Cesium 1.138 keeps the draw commands past each frame's count in the opaque and
 other per-pass arrays (`View.frustumCommandsList`) and in the offscreen pick
 view, so without a release a turned-off layer's entities stay reachable (Data
 Centers keep 116 MiB). `src/sceneCommandRelease.js`, installed in
-`src/app/tools.js`, requests one frame through `governorRequestRender` after
+`src/app/toolsCore.js`, requests one frame through `governorRequestRender` after
 every layer disable and then has `src/render/cesium/sceneCommandRelease.js`
 (handed over by the Cesium plugin through `src/app/scene.js`) trim those
 arrays. It reads private Cesium
@@ -8810,9 +8817,10 @@ second press cancels), placing clamped A/B markers; with both placed the layer r
 `/api/route?…&steps=1`, drapes the geometry as a `ClassificationType.BOTH`
 ground polyline with the annotation renderer's flowing-dash material (so it
 reads on the keyless terrain globe and on 3D tiles alike), and drops one white
-point primitive per intermediate maneuver. Those dots are anchored on the
-shared ground floor (`cachedGroundFloor` — the rendered mesh cell on the
-photoreal stack, the Re:Earth DEM cell on the keyless terrain stacks) and stay
+point primitive per intermediate maneuver. Those dots are anchored on a
+ground floor of the layer's own over the application's terrain service
+(`createApplicationDirections`; the DEM cell on every map stack, never a height
+read off a 3D tile, which would leave a dot in the air after a map switch) and stay
 hidden until their cell answers, so a route through Denver is not marked a
 kilometre and a half below the city. Clicking a dot opens a protected
 shared-host card with the instruction, the leg after it, and the next
@@ -9493,7 +9501,8 @@ header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
 
 **Camera.** A click on a train, moving or not, selects it and centres it
-once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+once, keeping the camera's distance and angle, or from far out turning the
+globe to bring it to the middle, seen from above (`src/data/clickSelect.js`);
 in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
 A second click on the selected train, or its card's Follow (`trackById`),
 tracks it as a vessel is tracked: the camera follows the train's marker where
@@ -11194,8 +11203,17 @@ country or country code (or USA/UK) contains every word of the region, and a
 settlement or administrative area over a POI when both fit. Nearby results that
 fail that check are retried unbiased. After the region checks of both passes, a
 nearby place whose whole name is the query (one with a comma in it) comes next,
-then the unbiased name match. Invalid or wrapped bounds returned by providers
-are omitted rather than framing the wrong part of the globe.
+then the unbiased name match. When a match by name alone, nearby or not, passes
+over a first answer that is a settlement or country under another name
+("Cologne" for "Köln"), Photon is asked once more for local names, for at most
+two seconds and no later than 11 seconds into the search. The first answer is
+taken if it is called that there: by its whole name, by any part of it set off
+by "/" or " - ", or by its Latin part when other scripts stand beside it
+("Tanger طنجة"). If that request fails, the name match is returned but not
+cached. An unbiased retry made with a nearby match already in hand also ends 11
+seconds into the search, and that match is then returned. Invalid or wrapped
+bounds returned by providers are omitted rather than framing the wrong part of
+the globe.
 
 A location search that finds nothing, or fails, leaves the field open with the
 query still in it, focused and selected, so it can be corrected and resubmitted
@@ -11292,7 +11310,7 @@ request viewbox and continues searching without that geographic preference.
 
 - TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Box, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
 - **Drawn shapes are listed in Context ▸ Areas** (`src/ui/views/panels/AreasPanel.vue`, each shape's controls on its page in `DrawnShapeControls.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
-- Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
+- Runtime entry: `createApplicationTools` (`src/app/tools.js` / `src/app/toolsCore.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.
 - **Row actions are an application's own.** `createApplicationTools({ drawMarkActions })` hands `initDrawTool` buttons for drawn areas' and lines' rows; the standalone shell passes none, so the open-source build shows no new button and makes no new request. Each action (`drawMarkActions` in `src/annotations/drawMarks.js`) is `{ id, icon, label(name), shapes: ['area', 'line'], accepts?(geometry, shape), run({ id, shape, name, title, geometry }) }`: the icon a Material Symbols name, the label worded by the application, `name` the person's own and `title` the row's (the name, else its kind: `Area`, `Line`), the geometry `drawMarkGeometry`'s `[lon, lat]` `Polygon` (closed; a `MultiPolygon` for an area handle with several parts) or `LineString`, longitudes wrapped into [-180, 180]. A pin, and a shape that crosses the antimeridian or has a part that cannot be given whole, has no geometry and is offered nothing. Malformed actions and repeated ids are dropped once, at construction. What `run` returns or resolves to is a note under the row (`role=status`; past 200 characters it is cut at a word with an ellipsis); the row is busy (`aria-disabled`, no second press) until it settles, a rejection or a throw clears the note and is logged (so an action words its own refusals and resolves with them), and a shape's note goes with the shape, so a late answer never lands on a removed one.
 - Contract: a finished shape is submitted through the SAME `annotationEngine.annotate()` the voice agent uses, with geometry supplied and `manual: true` (`type: area` + `ring`, `type: route` + `path`, `type: pin` + coordinates). `resolveSpec` short-circuits manual specs (`resolveManualSpec`) so no geocoder, Places or Overpass call is made. A drawn area is a real (not synthesized) outline and drapes solid; a drawn line is a `route` with `mode: 'manual'`, labelled with its length and never a travel time; a hand-drawn area (`origin` not `'area'`) carries `areaM2` and `perimeterM` and is labelled with its size (`formatAreaText` in `src/data/distanceFormat.js`, which the draw tool's hint shares), while a voice area handle gets no size; a pin is a point. Drawn marks therefore render with the whiteboard look, persist, appear in `.list()`, and clear with `clear_annotations` / `.clear()`. A drawn shape is never merged with another as a duplicate: every one is drawn on purpose, and every one is unnamed until its row names it, so two pins dropped close together are two pins.
@@ -11314,7 +11332,7 @@ request viewbox and continues searching without that geographic preference.
 ### News
 
 - **What it shows.** Events ▸ **News**: the last 24 hours only, or the fewer hours a server names. Zoomed out, one beacon per hotspot with its count for the window and its trend, and a breathing beacon per developing situation (still under reduced motion). Below 2,500 km (7,500 km with a hotspot chosen), the hotspot outlines with disputed areas dotted and named, and every placed report as a marker: fill is severity (0 grey no physical event, 1 yellow minor, 2 orange significant, 3 red major), the icon is the category, the rim is attestation (solid confirmed, dashed claim, thin single), size grows with sources and the marker fades over the day. A marker stands at the ground floor's height for its place, read from the ground-floor cache (the layer reads nothing from the drawn scene itself), while the camera is more than 2 km or so from it, and draws over everything, 3D buildings included. The floor is the terrain's, or with the photorealistic tiles a surface height the app sampled near it, which may be a low roof (up to 80 m over the terrain), so closer in the marker clamps to the drawn ground (`Placed.floor`); its picture card stays at the floor's height. A marker whose floor is not read yet stays off the map, with its picture card, until its first read lands, never at sea level; where that read brings no floor (the terrain heights unreachable), the marker clamps to the drawn ground at any distance, its card at height 0, until a later read brings one. A host that builds the layer without a ground floor (`createNewsLayer({ groundFloor })`) gets markers clamped to the drawn ground. Colour never marks a side. Up to ten picture cards (physical events with two or more sources, major or pressing) stand over their markers without overlapping. An app built on Core may draw the picture cards itself: `createApplicationCatalog({ newsOptions: { pictureCards } })` calls `pictureCards(cards, { selectedId })` on each redraw with one card per event on the map that has a picture, single source or not, at every height (zoomed out, where a hotspot stands as one beacon, its reports' pictures still come), most severe then newest first (`{ id, title, lat, lon, height, publishedAt, severity, color, image, video, credit }`, at the marker: `height` is its floor in metres above the ellipsoid, or 0 where the layer has no ground floor or a read brought none; zoomed out it is 0 until the floor is read, and close up the card waits for the first read), and the selected report's id or null (its own card still stands at its marker); with no cards when the layer turns off; the layer then paints none of its own, and a click on one is `setParams({ reportId, focus: true })`. A selected report's card reads "Source: host ↗" and opens the article.
-- **Time.** The layer reads its time from the world clock (`worldClock.timeFor('news')`, passed as `now` in `src/app/constructCatalog.js`): report ages, the 24-hour window, "today", fading and the pressing and card rules all count from it. Core does not follow the clock for the layer, so this is the wall clock. A host whose news source can answer a past time may follow it for `news`; the layer then shows that time's news as it was then, with ages counted from the timeline.
+- **Time.** The layer reads its time from the world clock (`worldClock.timeFor('news')`, passed as `now` in `src/app/composeCatalog.js`): report ages, the 24-hour window, "today", fading and the pressing and card rules all count from it. Core does not follow the clock for the layer, so this is the wall clock. A host whose news source can answer a past time may follow it for `news`; the layer then shows that time's news as it was then, with ages counted from the timeline.
 - **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, when it was published (UTC), attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
 - **Notices.** A section whose key the server lacks says "{provider} key required" and names the variable; a refused key says "{provider} refused its key"; a spent daily allowance says "{provider} limit reached for today". The other section keeps working.
 - **Areas.** With News on, an area's What's inside now counts the reports the map shows, as the filters and a time range keep them (`getAreaRecords`, read only by `areaRecords` in `src/data/entityContext.js`, for the counts and an opened row); a report picked there opens through `openAreaRecord`, as the News list opens it. A report pinned at several places counts once when any of them is inside. News gives no analyst records, so headlines stay out of Nearby, `analyst_query` and the other record readers.
@@ -11981,7 +11999,8 @@ the contract's required members (`dev/stub-app/main.js`, served in place of
 `src/main.js` on the application's own page), headless. It fails if
 the credits line is hidden, its list is empty or its modal fails to shield
 an embedded frame, if the 800×320 short-window hit test fails on Reset or
-Chat controls, if Cesium's code is
+Chat controls, if the right rail keeps laying itself out while the page is
+left alone (Context closed, then open), if Cesium's code is
 requested (the one stylesheet `vite-plugin-cesium` links
 into every page is reported), on any page or console error, or if a data
 layer (flights, military aircraft, transit, traffic, CCTV, AIS vessels,
@@ -12025,7 +12044,9 @@ on it.
   results are EXEMPT by decision (several have the same pathology from overseas
   territories; reframing a country is a product decision, not a bug fix), and an
   explicit `viewMode: 'overview'` ask bypasses the gate entirely so "show me an
-  overview of Hawaii" still frames the whole administrative area.
+  overview of Hawaii" still frames the whole administrative area. A searched city
+  or region that comes without a viewport is seen from 12 km or 400 km, as a
+  picked one is; an explicit `viewMode: 'close'` keeps 250 m.
 - **Viewport framing is antimeridian-safe.** `flyToViewportBounds` pads from the
   short-way-round longitude span and wraps the padded edges, so a dateline-
   crossing box stays its true width. Raw subtraction would inflate a 0.41° metro
@@ -12198,7 +12219,10 @@ on it.
   waypoints at most 150 m apart, splitting paths at 80 vertices. A cancellable
   preparation pass paints decoded tiles independently. Explicit enable starts
   acquisition immediately; camera gestures retain the 160 ms settle debounce,
-  but moveEnd starts the final view immediately. Detail acquisition runs alongside
+  but moveEnd starts the final view immediately. Between the camera's
+  moveStart and moveEnd, once roads are drawn, a view that changes loads at most every 5 s
+  (`MOVING_LOAD_INTERVAL`): a slow stretch of a drag passes the debounce, and
+  each load it started would replace the last unfinished. Detail acquisition runs alongside
   the major preview, using the same bounded tile cache. Once dots exist they stay
   alive until the detail snapshot replaces them, avoiding repeated preview picks.
   Status/flow and roads start

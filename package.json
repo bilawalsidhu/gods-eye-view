@@ -499,6 +499,7 @@
     "./data/aircraft-nearby-policy": "./src/data/aircraftNearbyPolicy.js",
     "./data/locate": "./src/data/locate.js",
     "./data/analyst-record-limit": "./src/data/analystRecordLimit.js",
+    "./data/light-points": "./src/data/lightPoints.js",
     "./data/aircraft-meta": "./src/data/aircraftMeta.js",
     "./data/course-from-fixes": "./src/data/courseFromFixes.js",
     "./data/render-altitude": "./src/data/renderAltitude.js",
@@ -663,6 +664,30 @@
     "./sources/request-deadline": "./src/sources/requestDeadline.js",
     "./smart-layers/policy": "./src/smartLayers/policy.js",
     "./smart-layers/coverage": "./src/smartLayers/coverage.js",
-    "./app/layers/cctv": "./src/app/layers/cctv.js"
+    "./app/layers/cctv": "./src/app/layers/cctv.js",
+    "./application/core": "./src/app/applicationCore.js",
+    "./application/surface-services": "./src/app/surfaceServices.js",
+    "./application/layers/compose": "./src/app/composeCatalog.js",
+    "./application/tools/core": "./src/app/toolsCore.js",
+    "./build/panel": {
+      "node": "./build/panel.js"
+    },
+    "./ui/views": "./src/ui/views/index.js",
+    "./ui/views/mount": "./src/ui/views/mount.js",
+    "./ui/views/scene-chrome": "./src/ui/views/SceneChromeBase.vue",
+    "./ui/rail/root-class": "./src/ui/rail/rootClass.js",
+    "./services/fixed-index": "./src/services/fixedIndex.js",
+    "./layers/satellites/orbit-shell": "./src/layers/satellites/orbitShell.js",
+    "./render/camera/follow-lift": "./src/render/camera/followLift.js",
+    "./data/osm-presets": "./src/data/osmPresets.js",
+    "./layers/drone-airspace/records": "./src/layers/droneAirspace/records.js",
+    "./layers/us-tfr/records": "./src/layers/usTfr/records.js",
+    "./layers/gnss/model": "./src/layers/gnss/model.js",
+    "./render/cesium/gpu-icons": "./src/render/cesium/gpuIcons.js",
+    "./render/cesium/icon-set-primitive": "./src/render/cesium/iconSetPrimitive.js",
+    "./render/cesium/common": "./src/render/cesium/common.js",
+    "./render/cesium/draw-points": "./src/render/cesium/drawPoints.js",
+    "./data/icon-set": "./src/data/iconSet.js",
+    "./data/grown-column": "./src/data/grownColumn.js"
   }
 }

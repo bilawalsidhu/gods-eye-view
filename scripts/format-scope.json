@@ -1030,6 +1030,7 @@
   "src/layers/weather/index.js",
   "src/layers/weather/clock.js",
   "src/layers/weather/clock.test.mjs",
+  "src/layers/weather/frameDeadline.js",
   "src/layers/weather/rendering.js",
   "src/layers/weather/shellRendering.js",
   "src/layers/weather/shellRendering.test.mjs",
@@ -1991,5 +1992,6 @@
   "src/viewportZoom.test.mjs",
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
-  "src/ui/reachText.js"
+  "src/ui/reachText.js",
+  "src/app/hostExtensionPoints.test.mjs"
 ]
