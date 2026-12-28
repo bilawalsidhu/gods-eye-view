@@ -165,3 +165,14 @@ test("the back arrows of 'All runs' and 'All areas' point back in right-to-left"
     /:root\[dir='rtl'\]\s+:is\(\.run-detail__back, \.area-page__back\)\s+\.material-symbols-outlined\s*\{\s*transform: scaleX\(-1\);/,
   );
 });
+
+test('a long result row name is cut at its own end, whichever way the page reads', () => {
+  // The ellipsis goes to the end side of the box that is cut: the <bdi> takes
+  // the name's direction, the label around it takes the page's.
+  const name = ruleBody(sheet('voice-card.css'), '.gev-result-row-label > bdi');
+  assert.match(name, /display: block;/);
+  assert.match(name, /width: fit-content;/);
+  assert.match(name, /max-width: 100%;/);
+  assert.match(name, /overflow: hidden;/);
+  assert.match(name, /text-overflow: ellipsis;/);
+});
