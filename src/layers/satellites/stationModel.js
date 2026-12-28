@@ -46,7 +46,8 @@ import { pointInto } from './pointInto.js';
  * @property {number} norad The catalog entry the model stands at.
  * @property {string} modelUrl Asset path, resolved with `resolveAsset`.
  * @property {string} [farModelUrl] The same model with small textures, drawn
- *   while the station is not tracked and `STATION_FULL_MODEL_M` or more away.
+ *   while the station is not tracked and `STATION_FULL_MODEL_M` or more away,
+ *   and always on a phone.
  * @property {number} scale The file's units to meters.
  * @property {number} minPx The model is never drawn smaller than this.
  * @property {number} maxDistanceM Within this camera distance the model
@@ -99,6 +100,14 @@ import { pointInto } from './pointInto.js';
 export const STATION_FULL_MODEL_M = 50_000;
 /** The full model is kept until this far, so a camera at the edge swaps once. */
 const STATION_FULL_MODEL_KEEP_M = 75_000;
+
+/** Whether this is a phone or another touch-only screen. */
+function onPhone() {
+  return Boolean(
+    globalThis.document?.body?.classList?.contains('mobile-shell') ||
+    globalThis.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches,
+  );
+}
 
 /** Default `unloadAfterMs`: a minute undrawn releases the model. */
 const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
@@ -387,11 +396,12 @@ export function createNodePoses() {
 /**
  * One station's model part.
  * @param {StationModelSpec} spec
- * @param {{state: object, parts: object, resolveAsset?: (url: string) => string}} context
+ * @param {{state: object, parts: object, resolveAsset?: (url: string) => string,
+ *   isPhone?: () => boolean}} context
  */
 export function createStationModel(
   spec,
-  { state: layerState, parts, resolveAsset },
+  { state: layerState, parts, resolveAsset, isPhone = onPhone },
 ) {
   const { norad } = spec;
   /** The `models` draw set the station is an item of, once asked for. */
@@ -558,6 +568,7 @@ export function createStationModel(
     }
     loading = true;
     fullUrl ??= resolveAsset(spec.modelUrl);
+    phone = isPhone();
     farUrl ??= spec.farModelUrl ? resolveAsset(spec.farModelUrl) : fullUrl;
     set = draw.models({ id: `satellites:${itemId}`, show: true });
     offReady = set.on('ready', (id) => {
@@ -609,6 +620,8 @@ export function createStationModel(
   /** The two models' resolved URLs, worked out with the first load. */
   let fullUrl = null;
   let farUrl = null;
+  /** Whether this is a phone, as of the last load: it draws the far model only. */
+  let phone = false;
 
   /**
    * The model to draw from `cameraDistance`. The renderer keeps the one it
@@ -616,9 +629,10 @@ export function createStationModel(
    */
   function _modelUrl(cameraDistance) {
     full =
-      _trackedOnStation() ||
-      cameraDistance <
-        (full ? STATION_FULL_MODEL_KEEP_M : STATION_FULL_MODEL_M);
+      !phone &&
+      (_trackedOnStation() ||
+        cameraDistance <
+          (full ? STATION_FULL_MODEL_KEEP_M : STATION_FULL_MODEL_M));
     return full ? fullUrl : farUrl;
   }
 

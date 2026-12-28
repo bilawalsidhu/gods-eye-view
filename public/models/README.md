@@ -45,6 +45,12 @@ How the layers use them:
 `src/data/fleetModels.test.mjs` checks that every model `types.json` names is
 in the catalog and on disk, and that no GLB exceeds 3 MB.
 
+No model's textures may take more than 25 MB of GPU memory, which holds them
+unpacked however small the file is: `src/data/modelTextureMemory.test.mjs`
+checks every GLB here, and
+[`scripts/shrink-model-textures.py`](../../scripts/shrink-model-textures.py)
+makes one's textures smaller.
+
 ## The ISS model (`iss.glb`)
 
 Two models sit outside the fleet set. The first is `iss.glb`, the International
@@ -59,10 +65,10 @@ nears the station.
   Johnson Space Center, Integrated Graphics, Operations and Analysis
   Laboratory, on
   [NASA 3D Resources](https://science.nasa.gov/3d-resources/international-space-station-iss-d-igoal/).
-- **Reduction:** from the 96 MB original (2.7 M triangles) to 3 MB (314 k
+- **Reduction:** from the 96 MB original (2.7 M triangles) to 2.5 MB (314 k
   triangles): handrails left out; geometry simplified within 15 cm
   (structure) or 40 cm (small details) of the original surface, normals
-  rebuilt; normal maps dropped; textures resized to 512 px WebP;
+  rebuilt; normal maps dropped; textures resized to 256 px WebP;
   Draco-compressed.
 - **Frame:** every part is baked into one frame in meters (glTF +Y zenith,
   +X port, +Z forward), and the scene root moves the bounding-box centre to
@@ -79,11 +85,12 @@ nears the station.
   Canadarm2's seven joints, two joints on each Dextre arm, three on the
   Japanese arm). The two Ku-band dishes and three of the four power-module
   radiators, welded into the truss in NASA's file, are cut out by position.
-- **Far copy (`iss-far.glb`):** the same file with its textures at 128 px,
-  made by [`scripts/build-far-station-model.py`](../../scripts/build-far-station-model.py).
-  It draws while the station is far away and not tracked, for about 6 MB of
-  GPU memory where the full textures take 100. Make it again when `iss.glb`
-  changes.
+- **Far copy (`iss-far.glb`):** the same model, moving parts included, with
+  its textures at 128 px, about 6 MB of GPU memory where `iss.glb` takes 25.
+  It draws while the station is far away and not tracked, and always on a
+  phone. Make it again with
+  [`scripts/shrink-model-textures.py`](../../scripts/shrink-model-textures.py)
+  when `iss.glb` changes.
 
 ## The Tiangong model (`tiangong.glb`)
 

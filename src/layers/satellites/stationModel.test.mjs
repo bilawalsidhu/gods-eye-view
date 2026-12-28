@@ -65,7 +65,7 @@ const MODEL_ITEM = 'station:test';
  * station and a companion share an orbit (docked); a stranger's dot sits
  * 500 km off. `showOrbits` is the layer's orbit toggle.
  */
-function fixture(t, { showOrbits = true } = {}, overrides = {}) {
+function fixture(t, { showOrbits = true, phone = false } = {}, overrides = {}) {
   const stationPos = ecef(ISS, AT_MS);
   const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
   const camera = fakeCameraPort({
@@ -156,6 +156,7 @@ function fixture(t, { showOrbits = true } = {}, overrides = {}) {
     state,
     parts,
     resolveAsset: (url) => `/assets${url}`,
+    isPhone: () => phone,
   });
   parts.stationModels = [model];
   parts.rendering._attach(viewer);
@@ -267,6 +268,22 @@ test('a station with a far model draws it until the camera is close or tracks it
   assert.equal(from(MAX_M * 0.5), FAR, 'far again');
   f.track(STATION, f.stationPos);
   assert.equal(from(MAX_M * 0.5), FULL, 'tracked, from any distance');
+});
+
+test('a phone draws the far model at every distance, tracked too', async (t) => {
+  const f = fixture(
+    t,
+    { phone: true },
+    { farModelUrl: '/models/test-far.glb' },
+  );
+  await f.load();
+  f.track(STATION, f.stationPos);
+  for (const metres of [MAX_M * 0.5, STATION_FULL_MODEL_M - 1_000, 100]) {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  }
 });
 
 test('a far model that fails or stalls does not hold back the full one', async (t) => {
