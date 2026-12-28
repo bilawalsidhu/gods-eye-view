@@ -52,7 +52,13 @@ export function createOverpassFeatureSource({
   async function query(
     text,
     timeoutMs,
-    { signal, focus = false, relationsOnly = false, tellRefused = false } = {},
+    {
+      signal,
+      focus = false,
+      near = null,
+      relationsOnly = false,
+      tellRefused = false,
+    } = {},
   ) {
     if (unavailable) return unavailable;
     const controller = new AbortController();
@@ -76,7 +82,7 @@ export function createOverpassFeatureSource({
             relationsOnly
               ? elements.filter((element) => element.type === 'relation')
               : elements,
-            { focus },
+            { focus, near },
           )
         : elements;
     } catch (error) {
@@ -121,6 +127,7 @@ export function createOverpassFeatureSource({
         options,
       );
     },
+    /** `options.near` ({lat, lon}) picks the part that holds it, of a boundary in several parts. */
     getAreaGeometry(id, options = {}) {
       if (!Number.isSafeInteger(id) || id <= 0)
         throw new TypeError('Invalid feature geometry reference');

@@ -13,6 +13,8 @@ import {
   normalizeMultiPolygon,
   pointInPreparedArea,
   prepareArea,
+  ringAreaKm2,
+  uncrossedRing,
 } from './areaGeometry.js';
 
 const square = (w, s, e, n) => [
@@ -175,4 +177,41 @@ test('a circle ring is closed and about the requested radius', () => {
   assert.deepEqual(ring[0], ring[ring.length - 1]);
   const km2 = multiPolygonAreaKm2([[ring]]);
   assert.ok(Math.abs(km2 - Math.PI * 0.25) < 0.02, `${km2}`);
+});
+
+test('a ring that crosses or touches itself loses the small loop, and no other ring changes', () => {
+  const plain = square(0, 0, 10, 10);
+  assert.equal(uncrossedRing(plain), plain);
+  // The top edge runs back over the right one, making a small loop at the corner.
+  const crossed = [
+    [0, 0],
+    [10, 0],
+    [10, 10.2],
+    [10.2, 10],
+    [0, 10],
+    [0, 0],
+  ];
+  assert.deepEqual(uncrossedRing(crossed), [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+    [0, 0],
+  ]);
+  // A loop hanging on one corner, wherever the ring starts.
+  const hung = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [11, 10],
+    [11, 11],
+    [10, 10],
+    [0, 10],
+  ];
+  for (let start = 0; start < hung.length; start += 1) {
+    const ring = [...hung.slice(start), ...hung.slice(0, start)];
+    const cut = uncrossedRing([...ring, ring[0]]);
+    assert.ok(Math.abs(ringAreaKm2(cut) - ringAreaKm2(plain)) < 1, `${start}`);
+    assert.deepEqual(cut[0], cut.at(-1), 'still closed');
+  }
 });

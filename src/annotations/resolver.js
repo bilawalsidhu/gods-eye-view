@@ -1589,9 +1589,12 @@ export function createAnnotationResolver({
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
 
+    // A district's far-off part may be its largest; a country's point may lie
+    // on a small island of it.
+    const near = scope === 'neighborhood' ? { lat, lon } : null;
     let named = null;
     if (namedArea) {
-      const fp = await adminAreaOutline(namedArea, scope, signal);
+      const fp = await adminAreaOutline(namedArea, scope, signal, near);
       named = fp;
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       // A blip on the named relation is retried, never answered (and cached)
@@ -1709,7 +1712,7 @@ export function createAnnotationResolver({
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
       if (cand.el.id === namedArea) continue; // already tried above
-      const fp = await adminAreaOutline(cand.el.id, scope, signal);
+      const fp = await adminAreaOutline(cand.el.id, scope, signal, near);
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       if (fp === undefined) {
         transient = true;
@@ -1764,11 +1767,14 @@ export function createAnnotationResolver({
    * no relation backs the area or its geometry is incomplete, undefined on a
    * transient failure, or the source's unavailable/rate-limited outcome.
    */
-  async function adminAreaOutline(areaId, scope, signal) {
+  async function adminAreaOutline(areaId, scope, signal, near = null) {
     // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
     // dense regions abort on every retry. Outlines are progressive and
     // disk-cached, so a long budget blocks nothing.
-    const relEls = await featureSource.getAreaGeometry(areaId, { signal });
+    const relEls = await featureSource.getAreaGeometry(areaId, {
+      signal,
+      near,
+    });
     if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
       return relEls;
     if (relEls === null) return undefined;
