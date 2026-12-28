@@ -234,6 +234,50 @@ test('a wildlife sighting is read again: its source may have moved or withdrawn 
   assert.equal(h.pointer.beginChatTurn().entity, null);
 });
 
+test('a small move after a rest counts where it ended', () => {
+  // The plane is 8 px from where the cursor first rested: the same dwell.
+  const nudged = () => {
+    const h = map({ entity: (x) => (x >= 305 && x < 400 ? PLANE : null) });
+    h.move(300, 200);
+    h.advance(POINTER_DWELL_MS);
+    return h;
+  };
+  const still = nudged();
+  still.move(308, 200);
+  assert.equal(still.pointer.beginChatTurn().entity?.id, 'a1b2c3');
+
+  const left = nudged();
+  left.move(308, 200);
+  left.advance(POINTER_DWELL_MS);
+  left.goToChat();
+  const snapshot = left.pointer.beginChatTurn();
+  assert.equal(snapshot.entity?.id, 'a1b2c3');
+  assert.deepEqual(snapshot.screenPx, { x: 308, y: 200 });
+
+  const pressed = nudged();
+  pressed.press(308, 200);
+  pressed.leave();
+  assert.equal(pressed.pointer.beginChatTurn().entity?.id, 'a1b2c3');
+
+  const passing = nudged();
+  passing.move(308, 200); // on its way off the map
+  passing.goToChat();
+  assert.deepEqual(passing.pointer.beginChatTurn().screenPx, {
+    x: 300,
+    y: 200,
+  });
+});
+
+test('a cursor parked at the edge does not replace the spot pointed at', () => {
+  const h = map();
+  h.move(300, 200);
+  h.advance(POINTER_DWELL_MS);
+  h.move(998, 498);
+  h.advance(POINTER_DWELL_MS);
+  h.goToChat();
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [20, 30]);
+});
+
 test('voice turns do not use the spot kept for chat', () => {
   const h = map();
   h.pointThenLeave(300, 200);

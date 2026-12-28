@@ -272,10 +272,11 @@ export function createPointerTracker({
   let held = null;
   let active = null;
   let destroyed = false;
-  // For typed chat only: the current spot was pressed; the last spot the
-  // pointer left, `{x, y, view, pick}`; and the view a chat turn read the
-  // resting pointer under, undefined once the user points or zooms again.
-  let pressed = false;
+  // For typed chat only: the spot within the current dwell where the pointer
+  // last rested or pressed, `{x, y, view, pick}`; such a spot it has left; and
+  // the view a chat turn read the resting pointer under, undefined once the
+  // user points or zooms again.
+  let rest = null;
   let leftSpot = null;
   let turnView;
   const listeners = new AbortController();
@@ -302,17 +303,16 @@ export function createPointerTracker({
 
   /** The pointer moves on: keep the spot it rested on or pressed. */
   function keepSpot() {
-    const spot = dwell || (pressed ? anchor : null);
-    if (spot && viewKept()) {
+    if (rest && awayFromEdge(rest.x, rest.y) && viewKept()) {
       const view = viewKey();
       leftSpot = {
-        x: spot.x,
-        y: spot.y,
+        x: rest.x,
+        y: rest.y,
         view,
-        pick: dwell?.view === view ? dwell.pick : null,
+        pick: rest.view === view ? rest.pick : null,
       };
     }
-    pressed = false;
+    rest = null;
     turnView = undefined;
   }
 
@@ -330,7 +330,26 @@ export function createPointerTracker({
     dwellTimer = null;
   }
 
+  /** Once the pointer has been still long enough, pick what it rests on. */
+  function settle() {
+    cancelDwell();
+    dwellTimer = setTimer(() => {
+      dwellTimer = null;
+      if (destroyed || !inside || !anchor) return;
+      rest = {
+        x,
+        y,
+        at: now(),
+        camera: cameraKey(),
+        view: viewKey(),
+        pick: safePick(x, y),
+      };
+      dwell ??= rest;
+    }, POINTER_DWELL_MS);
+  }
+
   function moveTo(px, py) {
+    const moved = px !== x || py !== y;
     inside = true;
     x = px;
     y = py;
@@ -339,24 +358,15 @@ export function createPointerTracker({
       anchor &&
       Math.hypot(px - anchor.x, py - anchor.y) < POINTER_DWELL_PX &&
       viewKept()
-    )
+    ) {
+      // Voice keeps the dwell; typed chat follows the pointer within it.
+      if (dwell && moved) settle();
       return;
+    }
     keepSpot();
     anchor = { x: px, y: py };
     dwell = null;
-    cancelDwell();
-    dwellTimer = setTimer(() => {
-      dwellTimer = null;
-      if (destroyed || !inside || !anchor) return;
-      dwell = {
-        x,
-        y,
-        at: now(),
-        camera: cameraKey(),
-        view: viewKey(),
-        pick: safePick(x, y),
-      };
-    }, POINTER_DWELL_MS);
+    settle();
   }
 
   function onMove(event) {
@@ -366,7 +376,7 @@ export function createPointerTracker({
 
   function onPress(event) {
     onMove(event);
-    pressed = true;
+    if (rest?.x !== x || rest.y !== y) rest = { x, y, view: null, pick: null };
   }
 
   /** Zooming at a spot is pointing at it under the view the zoom ends on. */
@@ -390,17 +400,21 @@ export function createPointerTracker({
     element.addEventListener('pointerleave', onLeave, options);
   }
 
-  /** Is the pointer on the map, away from its edge? */
-  function isOnMap() {
-    if (destroyed || !inside) return false;
+  /** A cursor parked at the canvas edge points at nothing. */
+  function awayFromEdge(px, py) {
     const { width, height } = size();
     if (!width || !height) return false;
     return (
-      x >= POINTER_EDGE_PX &&
-      y >= POINTER_EDGE_PX &&
-      x <= width - POINTER_EDGE_PX &&
-      y <= height - POINTER_EDGE_PX
+      px >= POINTER_EDGE_PX &&
+      py >= POINTER_EDGE_PX &&
+      px <= width - POINTER_EDGE_PX &&
+      py <= height - POINTER_EDGE_PX
     );
+  }
+
+  /** Is the pointer on the map, away from its edge? */
+  function isOnMap() {
+    return !destroyed && inside && awayFromEdge(x, y);
   }
 
   /** Is the pointer a referent right now? */
@@ -416,7 +430,9 @@ export function createPointerTracker({
     if (isOnMap()) {
       if (turnView === undefined) turnView = view;
       if (turnView !== view) return null;
-      return dwell?.view === view ? dwell : { x, y, pick: null };
+      return rest?.view === view && rest.x === x && rest.y === y
+        ? rest
+        : { x, y, pick: null };
     }
     return leftSpot && view !== null && leftSpot.view === view
       ? leftSpot
