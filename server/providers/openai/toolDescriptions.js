@@ -680,7 +680,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   osm_query: {
     description:
-      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows numbered pins (referents), the last answer. "Which one…?": answer, then annotate_map type area, target "referent:n", label "name · fact". countScope bounding-box: approximate count. OSM_TIMEOUT: retry once. Combine freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Say how many have a fact known; unknown is not "no". Tallest: sortBy heightM, limit 1; oldest: startYear, sortDir asc.',
+      'OpenStreetMap places of one kind ("hospitals in Kathmandu"). areaId from resolve_area; omit for the view. Shows numbered pins (referents), the last answer. "Which one…?": answer, then annotate_map type area, target "referent:n", label "name · fact". countScope bounding-box: approximate count. OSM_TIMEOUT: retry once. Combine freely: conditions (all must hold), near/farFrom another kind, sortBy distance (from center, else the view), near, farFrom or a number field. Either side may be live fires or earthquakes ("fires near a power plant"); liveFilters: their analyst_query filters. Say how many have a fact known; unknown is not "no". Tallest: sortBy heightM, limit 1; oldest: startYear, sortDir asc.',
     $position: 1,
     parameters: {
       properties: {

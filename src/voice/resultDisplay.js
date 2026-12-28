@@ -450,6 +450,40 @@ const NOTE_PATTERNS = [
       t('no {kind} mapped around here', { kind: spokenLabel(kind, 32) }),
   ],
   [
+    /^no (.+) in (.+) or within ([\d.]+) km of it$/,
+    ([, kind, area, km]) =>
+      t('no {kind} in {area} or within {distance} of it', {
+        kind: spokenLabel(kind, 32),
+        area: spokenLabel(area, 48),
+        distance: shownRadius(km),
+      }),
+  ],
+  [
+    // When a live layer's side of the answer is from.
+    /^(.+): (.+) as of (\d{4}-\S+Z)$/,
+    ([, kind, window, time]) =>
+      t('{kind}: {window} as of {time}', {
+        kind: spokenLabel(kind, 32),
+        window: shownWindow(window),
+        time: shownSnapshotTime(time),
+      }),
+  ],
+  [
+    /^(.+) are as they are now, not at the map's time$/,
+    ([, kind]) =>
+      t('{kind} are as they are now, not at the map’s time', {
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
+    /^the layer's own filter hides ([\d,]+) (.+)$/,
+    ([, n, kind]) =>
+      t('the layer’s own filter hides {count} {kind}', {
+        count: formatNumber(countOf(n)),
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
     /^checked the first ([\d,]+)$/,
     ([, limit]) =>
       t('checked the first {limit}', { limit: formatNumber(countOf(limit)) }),
@@ -812,7 +846,9 @@ function osmCard(result) {
         shownLine(display.merged),
       ].filter(Boolean),
       notes: notesOf(display.caveat).map(shownNote),
-      sources: display.source ? [{ label: display.source }] : [],
+      sources: (display.sources || [display.source])
+        .filter(Boolean)
+        .map((label) => ({ label })),
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
     totalCount: Number.isFinite(count) ? count : null,

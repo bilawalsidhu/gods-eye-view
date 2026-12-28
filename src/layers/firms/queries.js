@@ -799,6 +799,11 @@ export function createQueries({
       return result;
     },
 
+    /** The end of the 24 hours the records show when it is not now, else null. */
+    getAnalystRecordsAt() {
+      return Number.isFinite(layerState._at) ? layerState._at : null;
+    },
+
     /** Test seam: render one named LOD band against a near-global view. */
     _renderLodForTest(lodId) {
       components.rendering.renderBand(

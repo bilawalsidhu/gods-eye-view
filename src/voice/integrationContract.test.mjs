@@ -739,11 +739,12 @@ test('the Realtime prompt stays within its size budget', () => {
   // satellite (89 chars), to 61,665 for its params (65 chars), to 63,300 for
   // osm_query's conditions, relations and order (1,417 chars) and their
   // analyst fields (189 chars), to 63,450 for find_imagery's kind and
-  // show (156 chars), to 63,960 for resolve_area's flight times, and to
-  // 64,033 for set_layer_visibility's "all" (73 chars).
+  // show (156 chars), to 63,960 for resolve_area's flight times, to
+  // 64,033 for set_layer_visibility's "all" (73 chars), and to 64,347 for
+  // osm_query's live sides (314 chars).
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 64_033, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 64_033, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 64_347, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 64_347, `with Overpass ${size(true)} chars`);
 });
