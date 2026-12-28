@@ -103,7 +103,10 @@ const globeView = computed(() => store.scopeTier?.globe ?? false);
 // 6 District. The overhead range describes a place, so it shows from Regional down.
 const viewBand = computed(() => store.scopeTier?.band ?? 0);
 const placeScale = computed(() => viewBand.value >= 3);
-const pointWeather = computed(() => showsPointWeather(store.scopeTier, props.inlineCamera));
+// The view's centre is read when the camera stops, so what is read there shows
+// only while the last stop's tier has it too.
+const pointReads = computed(() => !globeView.value && !store.settledTier?.globe);
+const pointWeather = computed(() => [store.scopeTier, store.settledTier].every((tier) => showsPointWeather(tier, props.inlineCamera)));
 
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
@@ -197,7 +200,7 @@ const daylightDayNumber = computed(() =>
 const clock = computed(() => {
   const now = sceneNow.value;
   const point = weatherPoint(view.value?.center);
-  if (globeView.value || !point) return clockLine(null, now);
+  if (!pointReads.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
   const loading = !observation?.failed && (observation?.pending || !observation?.reading);
   return clockLine(sceneZone.value, now, loading);
@@ -328,7 +331,7 @@ const valueTiles = computed(() => {
   if (!store.inspector.shown) return [];
   void tick.value;
   const center = store.settledView?.center;
-  if (store.settledTier?.globe || !center) return [];
+  if (!pointReads.value || !center) return [];
   return liveLayers.value.flatMap((layer) => {
     const reading = fieldReading(store.valueAt(layer.id, center.lat, center.lon), layer, {
       emptyDetail: t('No value at the centre of the view'),
@@ -1080,7 +1083,7 @@ const placeFacts = computed(() => {
   // Globe view shows no place facts; with layers on, only replay adds Daylight.
   if (globeView.value || (anyOn.value && !replaying.value)) return [];
   const facts = [];
-  if (!anyOn.value && !weatherFailed.value) {
+  if (!anyOn.value && !weatherFailed.value && pointReads.value) {
     const now = weatherNow.value;
     facts.push({
       label: t('Weather'),
