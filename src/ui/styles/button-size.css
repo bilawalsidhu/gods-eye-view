@@ -52,6 +52,14 @@
   font-size: var(--button-font-small);
 }
 
+/* A compact action outside Authoring's shot rows (Context's results and "Back
+   to" buttons) stands alone, so it keeps the small height to press. */
+.ui-button--compact:where(.ui-button--action):where(:not(#scene-panel *)) {
+  min-height: var(--button-height-small);
+  padding-block: 4px;
+  font-size: 8px;
+}
+
 .ui-button--small {
   min-height: var(--button-height-small);
   border-radius: var(--button-radius-small);

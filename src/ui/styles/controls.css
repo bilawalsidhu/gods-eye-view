@@ -814,11 +814,10 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 .geo-import-over .geo-import-over__choice {
   width: 100%;
-  padding: 8px 10px;
+  padding-inline: 10px;
   text-align: start;
   text-transform: uppercase;
   white-space: normal;
-  line-height: 1.5;
 }
 .geo-import-over .geo-import-over__choice.ui-button--action:not(:hover) {
   color: var(--gev-tool-text);
