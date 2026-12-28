@@ -17,8 +17,8 @@ const SRC_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
 const PRIMARY_CSS = 'src/ui/styles/action-button.css';
 const SELECTED_CSS = 'src/ui/styles/selected.css';
-// The "on" look, settled with the toggle; toggles.test.mjs keeps it there.
-const TOGGLE_CSS = 'src/ui/styles/toggle.css';
+// The "on" looks, the toggle's and the switch's; toggles.test.mjs keeps them.
+const ON_CSS = ['src/ui/styles/toggle.css', 'src/ui/styles/switch.css'];
 const read = (relative) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
 
 /** Every file under src with one of `extensions`, as repo-relative paths. */
@@ -450,7 +450,7 @@ test('selected has one look: the kit’s tokens, never a fill or an orange', () 
   const found = [];
   let states = 0;
   for (const [file, css] of stylesheets()) {
-    if (file === TOGGLE_CSS) continue;
+    if (ON_CSS.includes(file)) continue;
     states += rules(css).filter((rule) =>
       rule.selectors.some(selectedState),
     ).length;

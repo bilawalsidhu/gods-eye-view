@@ -735,19 +735,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   background: rgba(255, 255, 255, 0.03);
 }
 
-/* The workflow whose setup is open. */
-#utilities-panel .utilities-tools .workflow-row[aria-pressed='true'] {
-  background: var(--accent-dim);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-[dir='rtl']
-  #utilities-panel
-  .utilities-tools
-  .workflow-row[aria-pressed='true'] {
-  box-shadow: inset -2px 0 0 var(--accent);
-}
-
 #utilities-panel .utilities-tools .pp-icon {
   flex: none;
   width: 16px;
@@ -805,6 +792,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* The workflow whose setup is open: the one selected look (selected.css). */
 #utilities-panel .utilities-tools .workflow-row[aria-pressed='true'] {
   color: var(--selected-text);
   background: var(--selected-fill);
@@ -1011,7 +999,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   cursor: pointer;
 }
 .run-setup__place-list > li:is(:hover, [aria-selected='true']) {
-  background: rgba(0, 212, 255, 0.12);
+  background: var(--selected-fill);
 }
 .run-setup__place-name {
   color: var(--text-primary);

@@ -62,11 +62,9 @@
   color: var(--text-primary);
 }
 .news-readout .news-readout__section[aria-checked='true'] {
-  background: rgba(255, 255, 255, 0.04);
-  color: #9defff;
-  box-shadow:
-    inset 0 0 0 1px var(--glass-border),
-    inset 0 -2px 0 var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 /* The services the listed reports came through, credited once. */
 .news-readout__via {
