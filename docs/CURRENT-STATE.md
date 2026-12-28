@@ -1758,16 +1758,16 @@ count and scope, then a breakdown and rows where available. Vessels split by
 category, with the vessels row's chip names, then by ship type; a hidden
 category's vessels are left out. Globe rows are a sample of loaded items. With three
 or more layer cards, their rows start folded. The existing count
-request also runs when the open Inspector enters globe view with a
+request also runs when the open Inspector settles into globe view with a
 covered layer on, subject to its cooldown. Globe and city-scale changes
-settle with hysteresis.
+follow the camera during motion, with 12% hysteresis.
 
 Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
 zoom, Flights included. Point records use the same camera frame and Earth
 limb test as voice and highlights (`recordFrameTest`), including while following.
-While the camera moves, following included, the view is read at most once a
-second; the Cameras list keeps the last settled view.
+During a pan or follow, camera change events trigger at most one view read
+per second. The Cameras list keeps the last settled view.
 Aircraft, vessels, transit vehicles and trains count where the layer draws
 them, even when their last report lies outside the view. Row positions,
 distances and order still use the report. When a layer supplies no drawn
