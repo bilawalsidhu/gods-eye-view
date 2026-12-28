@@ -11210,8 +11210,10 @@ two seconds and no later than 11 seconds into the search. The first answer is
 taken if it is called that there: by its whole name, by any part of it set off
 by "/" or " - ", or by its Latin part when other scripts stand beside it
 ("Tanger طنجة"). If that request fails, the name match is returned but not
-cached. Invalid or wrapped bounds returned by providers are omitted rather than
-framing the wrong part of the globe.
+cached. An unbiased retry made with a nearby match already in hand also ends 11
+seconds into the search, and that match is then returned. Invalid or wrapped
+bounds returned by providers are omitted rather than framing the wrong part of
+the globe.
 
 A location search that finds nothing, or fails, leaves the field open with the
 query still in it, focused and selected, so it can be corrected and resubmitted

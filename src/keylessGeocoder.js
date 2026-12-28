@@ -12,10 +12,11 @@ const PHOTON_TIMEOUT_MS = 6000;
 const LOCAL_NAMES_TIMEOUT_MS = 2000;
 
 /**
- * When the local-names request must be over, counted from the start of the
- * lookup: `createPlaceSearch` gives up at 12 s, and the place would be lost.
+ * When requests made with a place already in hand must be over, counted from
+ * the start of the lookup: `createPlaceSearch` gives up at 12 s, and the place
+ * would be lost.
  */
-const LOCAL_NAMES_DEADLINE_MS = 11_000;
+const FOUND_PLACE_DEADLINE_MS = 11_000;
 
 /** Bounded memo — a search box re-issues the same query on every keystroke. */
 const PHOTON_CACHE_MAX = 64;
@@ -479,10 +480,13 @@ export async function geocodeKeylessWithOutcome(
     return { place: cached.place, answered: true };
   cache.delete(memoKey);
 
+  const timeLeft = () => FOUND_PLACE_DEADLINE_MS - (Date.now() - startedAt);
+
   /** One request: the feature array Photon returned, or null if it did not answer. */
   const ask = async (url, timeoutMs = PHOTON_TIMEOUT_MS) => {
     try {
       signal?.throwIfAborted();
+      if (timeoutMs <= 0) return null;
       const deadline = AbortSignal.timeout(timeoutMs);
       const requestSignal = signal
         ? AbortSignal.any([signal, deadline])
@@ -511,14 +515,10 @@ export async function geocodeKeylessWithOutcome(
     const [first] = features;
     if (chosen === first || !SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key))
       return chosen;
-    const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - startedAt);
-    const local =
-      left > 0
-        ? await ask(
-            photonSearchUrl(trimmed, { bias: near, endpoint, lang: 'default' }),
-            Math.min(LOCAL_NAMES_TIMEOUT_MS, left),
-          )
-        : null;
+    const local = await ask(
+      photonSearchUrl(trimmed, { bias: near, endpoint, lang: 'default' }),
+      Math.min(LOCAL_NAMES_TIMEOUT_MS, timeLeft()),
+    );
     if (local === null) localNamesMissing = true;
     else if (isCalledLocally(first, local, target)) return first;
     return chosen;
@@ -572,6 +572,9 @@ export async function geocodeKeylessWithOutcome(
   if (!feature) {
     const anywhere = await ask(
       photonSearchUrl(trimmed, { bias: null, endpoint }),
+      nearbyNameMatch
+        ? Math.min(PHOTON_TIMEOUT_MS, timeLeft())
+        : PHOTON_TIMEOUT_MS,
     );
     if (anywhere === null) everyAskAnswered = false;
     else {
