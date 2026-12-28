@@ -96,7 +96,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 .panel-collapse-btn {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.03);
-  color: var(--text-dim);
+  color: var(--text-icon);
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
   cursor: pointer;
