@@ -12335,7 +12335,9 @@
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runHead.js",
-      "src/workflows/runText.js"
+      "src/workflows/runText.js",
+      "src/ui/kit/UiToggle.vue",
+      "src/ui/views/panels/PanelToggleRow.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
