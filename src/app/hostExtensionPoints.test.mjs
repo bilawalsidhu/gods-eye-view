@@ -30,6 +30,11 @@ import {
   useVoiceStore,
 } from '../ui/stores/index.js';
 import { ShellFacade } from '../ui/shellFacade.js';
+import { createReferenceSourcesCore } from '../sources/referenceCore.js';
+import { createToolServicesCore } from '../tools/servicesCore.js';
+import { createWindSource } from '../layers/wind/source.js';
+import { createCycloneSource } from '../layers/cyclones/source.js';
+import { createWeatherSource } from '../layers/weather/source.js';
 import {
   GNSS_H3_RESOLUTION,
   createGnssH3Records,
@@ -352,4 +357,33 @@ test('public UI store composables and ShellFacade.dataManager avoid private inte
   assert.equal(facade.dataManager, dm);
   facade._layerBindings = null;
   assert.equal(facade.dataManager, null);
+});
+
+test('createReferenceSourcesCore and createToolServicesCore accept injected cables without bundled cable source', () => {
+  const customCables = { getSnapshot: async () => [] };
+  const ref = createReferenceSourcesCore({ cables: customCables });
+  assert.equal(ref.cables, customCables);
+  assert.equal('cables' in createReferenceSourcesCore(), false);
+
+  const fetchImpl = async () => Response.json({});
+  const services = createToolServicesCore({
+    fetchImpl,
+    appUrl: 'https://host.example',
+    cables: customCables,
+  });
+  assert.equal(services.cables, customCables);
+  assert.equal(
+    'cables' in
+      createToolServicesCore({ fetchImpl, appUrl: 'https://host.example' }),
+    false,
+  );
+  assert.equal(typeof createWindSource({ fetchImpl }).getSnapshot, 'function');
+  assert.equal(
+    typeof createCycloneSource({ fetchImpl }).getSnapshot,
+    'function',
+  );
+  assert.equal(
+    typeof createWeatherSource({ fetchImpl }).getSnapshot,
+    'function',
+  );
 });
