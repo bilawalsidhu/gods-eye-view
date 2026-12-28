@@ -784,7 +784,8 @@ function defaultRangeForNavigationMode(mode, forceClose) {
  * Ranges for a place picked from the search box's suggestions that has no
  * extent to frame, or is better seen close than whole (an airport's extent,
  * padded as a city's is, would be seen from over 10 km up). A picked house or
- * shop keeps the 250 m a typed coordinate gets.
+ * shop keeps the 250 m a typed coordinate gets. A searched city or region
+ * without bounds takes its range from here too.
  */
 const PICKED_PLACE_RANGE_M = Object.freeze({
   'region-overview': 400000,
