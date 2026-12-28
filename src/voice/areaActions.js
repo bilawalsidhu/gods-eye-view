@@ -17,7 +17,7 @@
  * @module voice/areaActions
  */
 
-import { msg, t } from '../i18n/index.js';
+import { isolate, msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
@@ -1394,7 +1394,7 @@ export function createVoiceAreas({
           result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(reach
           ? {
-              title: reachTitle(reach),
+              title: reachTitle({ ...reach, place: isolate(reach.place) }),
               basis: `${reachView(reach).radius} · ${reachView(reach).speed}`,
               caveat: t(REACH_NOTE),
             }
