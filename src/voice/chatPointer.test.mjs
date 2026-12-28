@@ -234,6 +234,34 @@ test('a wildlife sighting is read again: its source may have moved or withdrawn 
   assert.equal(h.pointer.beginChatTurn().entity, null);
 });
 
+test('"around here" over bare ground counts in the view, unless a radius is asked', () => {
+  const count = (h, scope) => {
+    h.pointThenLeave(300, 200);
+    return resolveDeicticArgs(
+      'analyst_query',
+      { layers: ['flights'], scope: { kind: 'pointer', ...scope } },
+      { pointer: h.pointer.beginChatTurn() },
+    );
+  };
+  const plain = count(map());
+  assert.equal(plain.error, null);
+  assert.deepEqual(plain.args, {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(plain.used, null, 'no pointer to show');
+
+  const asked = count(map(), { km: 20 }).args.scope;
+  assert.equal(asked.km, 20);
+  assert.deepEqual(asked.center, { lat: 20, lon: 30 });
+
+  const contact = count(
+    map({ entity: () => ({ ...PLANE, lat: 21, lon: 31 }) }),
+  );
+  assert.deepEqual(contact.args.scope.center, { lat: 21, lon: 31 });
+  assert.equal(contact.args.scope.km, 10);
+});
+
 test('a small move after a rest counts where it ended', () => {
   // The plane is 8 px from where the cursor first rested: the same dwell.
   const nudged = () => {

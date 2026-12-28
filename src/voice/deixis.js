@@ -231,6 +231,10 @@ function resolveAnalyst(args, { pointer, locate }) {
   const { target, error } = placedPointer({ pointer, locate });
   if (error) return { error };
   const asked = finiteOrNull(scope.km);
+  // Only typed chat's pointer has `remembered`. It has no time limit, so bare
+  // ground is no reason to count around it instead of in the view.
+  if (pointer.remembered !== undefined && !pointer.entity && !(asked > 0))
+    return { args: { ...args, scope: { kind: 'view' } } };
   const km =
     asked > 0
       ? asked
