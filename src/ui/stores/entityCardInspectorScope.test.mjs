@@ -288,6 +288,24 @@ test('a follow from globe height counts aircraft in the frame before settling', 
   );
 });
 
+test('the settled view and tier are those of the last stop, also when nothing read them', () => {
+  const { store } = harness([]);
+  store.setView(viewOf(poseAt(0, 0, 23_000_000)));
+  assert.equal(store.settledTier.globe, true);
+  assert.equal(store.settledView, store.view);
+  store.setView(viewOf(poseAt(50, 10, 20_000)));
+  const stop = store.view;
+  store.setView(viewOf(poseAt(30, 20, 23_000_000)), { settled: false });
+  assert.equal(store.settledView, stop);
+  assert.deepEqual(store.settledTier, { band: 5, globe: false, city: true });
+  store.setView(null);
+  assert.equal(store.settledView, null);
+  assert.equal(store.settledTier, null);
+  store.setView(viewOf(poseAt(50, 10, 20_000)), { settled: false });
+  assert.equal(store.settledView, store.view, 'the first view is all there is');
+  assert.equal(store.settledTier, store.scopeTier);
+});
+
 test('moving around the globe threshold keeps the same tier and loaded total', (t) => {
   const store = flightsFromGlobe(t);
   const tier = store.scopeTier;

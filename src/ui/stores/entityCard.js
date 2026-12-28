@@ -792,12 +792,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   function setInspectorList(id, list) {
     inspectorLists.value = { ...inspectorLists.value, [id]: list };
   }
-  const settledView = computed((previous) =>
-    viewMoving.value && previous ? previous : view.value,
-  );
-  const settledTier = computed((previous) =>
-    viewMoving.value && previous ? previous : scopeTier.value,
-  );
+  /** The view and tier of the last stop (the first ones known until then). */
+  const settledView = shallowRef(null);
+  const settledTier = shallowRef(null);
   /**
    * A clear Recent Imagery day for the view while that layer is off
    * (ui/viewImagery.js): `{day, resolutionM}`, or null.
@@ -1206,6 +1203,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         scopeTier.value = tier;
     }
     view.value = next ? markRaw(next) : null;
+    const moving = viewMoving.value;
+    if (!moving || !settledView.value) settledView.value = view.value;
+    if (!moving || !settledTier.value) settledTier.value = scopeTier.value;
   }
   /** Ask a flight's layer for its route, type and photo, so the card can show
    * them. The first asked goes out at once from an idle queue, and the last
