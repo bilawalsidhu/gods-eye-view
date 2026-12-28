@@ -248,6 +248,8 @@ export function pointerAnnouncement(snapshot, announced) {
  * @param {() => number} [options.now] Monotonic clock (ms).
  * @param {() => string|null} [options.cameraKey] Camera identity; a dwell
  *   pick taken under another camera pose is never reused.
+ * @param {(entity: object) => boolean} [options.keepsEntity] May typed chat
+ *   still use this entity from an earlier pick? If not, it picks again.
  * @param {Function} [options.setTimer]
  * @param {Function} [options.clearTimer]
  */
@@ -256,6 +258,7 @@ export function createPointerTracker({
   pick,
   now = () => performance.now(),
   cameraKey = () => null,
+  keepsEntity = () => true,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
 }) {
@@ -483,13 +486,17 @@ export function createPointerTracker({
     /**
      * Start a typed chat turn. The pointer counts where it is on the map, or
      * where it last rested or pressed before it left, however long ago, until
-     * the view moves. What it pointed at then is kept: a contact may have
-     * flown on since, so the snapshot is `remembered`.
+     * the view moves. What it pointed at then is kept while `keepsEntity`
+     * allows: a contact may have flown on since, so the snapshot is
+     * `remembered`. Otherwise the same pixel is picked again.
      */
     beginChatTurn() {
       const spot = chatSpot();
-      const remembered = Boolean(spot?.pick);
-      if (spot) spot.pick ??= safePick(spot.x, spot.y);
+      const entity = spot?.pick?.entity;
+      const remembered = Boolean(
+        spot?.pick && (!entity || keepsEntity(entity)),
+      );
+      if (spot && !remembered) spot.pick = safePick(spot.x, spot.y);
       const snapshot = spot
         ? {
             ...buildPointerSnapshot({

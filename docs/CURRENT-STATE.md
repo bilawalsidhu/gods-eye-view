@@ -10687,8 +10687,9 @@ resolves it. Losing the pointer sends one `target:"none"` item. Typed chat sends
 same kind-only item with every message. Writing takes the cursor off the map, so
 chat counts the last place it rested on (250 ms) or pressed, with no time limit, until the
 camera or the canvas size changes (`beginChatTurn`); a contact pointed at there is
-followed or flown to where it is now. After that nothing is pointed at until the
-cursor moves on the map again. `deixis.js` resolves `'pointer'` in
+followed or flown to where it is now, while its layer is on; if the layer is off, and
+always for a wildlife sighting, the same pixel is picked again. After that nothing is
+pointed at until the cursor moves on the map again. `deixis.js` resolves `'pointer'` in
 track_entity/fly_to_location queries, get_entity_context scope, analyst_query
 `scope.kind` and annotate_map targets, plus `referent:n` from the latest
 numbered result (`referents.js`, cleared at session end). `annotate_map` takes `"referent:n"`, or the

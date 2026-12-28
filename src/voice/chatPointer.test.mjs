@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveDeicticArgs } from './deixis.js';
 import { POINTER_DWELL_MS, createPointerTracker } from './pointerContext.js';
+import { createPickKeeper } from './pointerPick.js';
 import { createTextChat } from './textChat.js';
 
 const PLANE = {
@@ -14,7 +15,7 @@ const PLANE = {
 };
 
 /** A tracker over a 1000 x 500 canvas; the ground at a pixel is (y/10, x/10). */
-function map({ entity = () => null } = {}) {
+function map({ entity = () => null, keepsEntity } = {}) {
   let clock = 1000;
   let camera = 'pose-A';
   let nextTimer = 1;
@@ -31,6 +32,7 @@ function map({ entity = () => null } = {}) {
     element,
     now: () => clock,
     cameraKey: () => camera,
+    keepsEntity,
     setTimer: (fn, ms) => {
       timers.set(nextTimer, { fn, at: clock + ms });
       return nextTimer++;
@@ -189,6 +191,47 @@ test('a contact stays the one pointed at after it flies on', () => {
     resolve('get_entity_context', { scope: 'pointer' }).args.target.id,
     'a1b2c3',
   );
+});
+
+for (const layerId of ['flights', 'local-adsb', 'wildlife-sightings'])
+  test(`${layerId}: an object whose layer was turned off is no longer pointed at`, () => {
+    let on = true;
+    const h = map({
+      entity: () => (on ? { ...PLANE, layerId, lat: 21, lon: 31 } : null),
+      keepsEntity: createPickKeeper({ isEnabled: () => on }),
+    });
+    h.pointThenLeave(300, 200);
+    assert.equal(h.pointer.beginChatTurn().entity.label, 'UPS793');
+    on = false;
+    const snapshot = h.pointer.beginChatTurn();
+    assert.equal(snapshot.entity, null);
+    assert.deepEqual(at(snapshot), [20, 30], 'the ground is still there');
+    for (const [name, args] of [
+      ['fly_to_location', { query: 'pointer' }],
+      ['track_entity', { query: 'pointer' }],
+      ['annotate_map', PIN.args],
+      ['get_entity_context', { scope: 'pointer' }],
+      ['find_imagery', { area: 'pointer' }],
+    ])
+      assert.doesNotMatch(
+        JSON.stringify(resolveDeicticArgs(name, args, { pointer: snapshot })),
+        /UPS793|a1b2c3|21|31/,
+        name,
+      );
+  });
+
+test('a wildlife sighting is read again: its source may have moved or withdrawn it', () => {
+  const sighting = { ...PLANE, layerId: 'wildlife-sightings' };
+  let source = { ...sighting, lat: 20.12345, lon: 30.12345 };
+  const h = map({
+    entity: () => source,
+    keepsEntity: createPickKeeper({ isEnabled: () => true }),
+  });
+  h.pointThenLeave(300, 200);
+  source = { ...sighting, lat: 20.1, lon: 30.1 };
+  assert.deepEqual(at(h.pointer.beginChatTurn()), [20.1, 30.1]);
+  source = null;
+  assert.equal(h.pointer.beginChatTurn().entity, null);
 });
 
 test('voice turns do not use the spot kept for chat', () => {
