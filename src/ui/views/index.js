@@ -23,11 +23,12 @@ export const APPLICATION_VIEWS = Object.freeze({
  */
 export function mountApplicationViews(
   doc = globalThis.document,
-  { omit = [], props = {}, views = null } = {},
+  { omit = [], props = {}, views = null, provide = null } = {},
 ) {
   return mountCoreViews(doc, {
     omit,
     props,
     views: views ? { ...APPLICATION_VIEWS, ...views } : APPLICATION_VIEWS,
+    provide,
   });
 }

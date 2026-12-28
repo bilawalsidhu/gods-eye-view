@@ -280,3 +280,45 @@ test('a line longer than a place name is never sent for suggestions', async () =
   await service.suggest('1 2 3 4 5 6 7 8 9 10 11');
   assert.equal(sent, 1);
 });
+
+test('createPlaceSuggester supports custom supportedLanguages and relative endpoints', async (t) => {
+  resetPlaceSuggestions();
+  const prevDoc = globalThis.document;
+  const prevLoc = globalThis.location;
+  globalThis.document = { documentElement: { lang: 'es-MX' } };
+  globalThis.location = { origin: 'https://host.example' };
+  t.after(() => {
+    resetPlaceSuggestions();
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    if (prevLoc === undefined) delete globalThis.location;
+    else globalThis.location = prevLoc;
+  });
+
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(String(url));
+    return Response.json({ features: [] });
+  };
+
+  // Default public-Photon list omits Spanish.
+  const restricted = createPlaceSuggester({
+    endpoint: 'https://fixture.test/api/',
+    fetchImpl,
+  });
+  await restricted.suggest('Madrid');
+  assert.equal(new URL(requested[0]).searchParams.has('lang'), false);
+
+  resetPlaceSuggestions();
+  // `supportedLanguages: null` forwards the page language and resolves relative endpoints.
+  const open = createPlaceSuggester({
+    endpoint: '/api/places/suggest',
+    supportedLanguages: null,
+    fetchImpl,
+  });
+  await open.suggest('Madrid');
+  const url = new URL(requested[1]);
+  assert.equal(url.origin, 'https://host.example');
+  assert.equal(url.pathname, '/api/places/suggest');
+  assert.equal(url.searchParams.get('lang'), 'es');
+});
