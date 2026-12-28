@@ -3508,6 +3508,7 @@
   "radio|TALK": "TALK",
   "radio|TRANSIT": "ÖPNV",
   "radio|WEATHER": "WETTER",
+  "Radius": "Radius",
   "Radius around a point (km)": "Radius um einen Punkt (km)",
   "Rail": "Bahn",
   "Rain": "Regen",
@@ -5585,6 +5586,5 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-Meldung nicht vollständig auf der Karte",
     "other": "{count} FAA-Meldungen nicht vollständig auf der Karte"
-  },
-  "how far around a place Context looks|Range": "Radius"
+  }
 }

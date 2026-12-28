@@ -3612,6 +3612,7 @@
   "radio|TALK": "שיחות",
   "radio|TRANSIT": "תחבורה",
   "radio|WEATHER": "מזג אוויר",
+  "Radius": "רדיוס",
   "Radius around a point (km)": "רדיוס סביב נקודה (ק\"מ)",
   "Rail": "רכבות",
   "Rain": "גשם",
@@ -5773,6 +5774,5 @@
     "one": "הודעת FAA אחת ({count}) לא מוצגת במלואה במפה",
     "two": "{count} הודעות FAA לא מוצגות במלואן במפה",
     "other": "{count} הודעות FAA לא מוצגות במלואן במפה"
-  },
-  "how far around a place Context looks|Range": "טווח"
+  }
 }

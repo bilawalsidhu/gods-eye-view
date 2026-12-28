@@ -3612,6 +3612,7 @@
   "radio|TALK": "TALK",
   "radio|TRANSIT": "TRASPORTI",
   "radio|WEATHER": "METEO",
+  "Radius": "Raggio",
   "Radius around a point (km)": "Raggio attorno a un punto (km)",
   "Rail": "Ferrovie",
   "Rain": "Pioggia",
@@ -5773,6 +5774,5 @@
     "one": "{count} avviso FAA non mostrato per intero sulla mappa",
     "many": "{count} di avvisi FAA non mostrati per intero sulla mappa",
     "other": "{count} avvisi FAA non mostrati per intero sulla mappa"
-  },
-  "how far around a place Context looks|Range": "Raggio"
+  }
 }

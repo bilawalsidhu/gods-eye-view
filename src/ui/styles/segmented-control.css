@@ -36,8 +36,8 @@
 .gev-segment + .gev-segment {
   border-left: 1px solid var(--glass-border);
 }
-.ui-segmented__item:hover:not(:disabled, [aria-checked='true']),
-.gev-segment:hover:not(:disabled, [aria-checked='true']) {
+.ui-segmented__item:hover:not(:disabled):not([aria-checked='true']),
+.gev-segment:hover:not(:disabled):not([aria-checked='true']) {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
 }

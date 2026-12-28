@@ -3508,6 +3508,7 @@
   "radio|TALK": "PRAT",
   "radio|TRANSIT": "TRAFIK",
   "radio|WEATHER": "VÄDER",
+  "Radius": "Radie",
   "Radius around a point (km)": "Radie runt en punkt (km)",
   "Rail": "Järnväg",
   "Rain": "Regn",
@@ -5585,6 +5586,5 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-meddelande visas inte helt på kartan",
     "other": "{count} FAA-meddelanden visas inte helt på kartan"
-  },
-  "how far around a place Context looks|Range": "Radie"
+  }
 }

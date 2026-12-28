@@ -3612,6 +3612,7 @@
   "radio|TALK": "RADIO HABLADA",
   "radio|TRANSIT": "TRANSPORTE",
   "radio|WEATHER": "CLIMA",
+  "Radius": "Radio de búsqueda",
   "Radius around a point (km)": "Radio alrededor de un punto (km)",
   "Rail": "Ferrocarril",
   "Rain": "Lluvia",
@@ -5773,6 +5774,5 @@
     "one": "{count} aviso de la FAA no se muestra completo en el mapa",
     "many": "{count} de avisos de la FAA no se muestran completos en el mapa",
     "other": "{count} avisos de la FAA no se muestran completos en el mapa"
-  },
-  "how far around a place Context looks|Range": "Radio de búsqueda"
+  }
 }

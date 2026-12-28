@@ -3716,6 +3716,7 @@
   "radio|TALK": "РОЗМОВНІ",
   "radio|TRANSIT": "ТРАНСПОРТ",
   "radio|WEATHER": "ПОГОДА",
+  "Radius": "Радіус",
   "Radius around a point (km)": "Радіус навколо точки (км)",
   "Rail": "Залізниця",
   "Rain": "Дощ",
@@ -5961,6 +5962,5 @@
     "few": "{count} повідомлення FAA показано на карті не повністю",
     "many": "{count} повідомлень FAA показано на карті не повністю",
     "other": "{count} повідомлення FAA показано на карті не повністю"
-  },
-  "how far around a place Context looks|Range": "Радіус"
+  }
 }

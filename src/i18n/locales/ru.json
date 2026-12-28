@@ -3716,6 +3716,7 @@
   "radio|TALK": "ТОК-РАДИО",
   "radio|TRANSIT": "ТРАНСПОРТ",
   "radio|WEATHER": "ПОГОДА",
+  "Radius": "Радиус",
   "Radius around a point (km)": "Радиус вокруг точки (км)",
   "Rail": "Железная дорога",
   "Rain": "Дождь",
@@ -5961,6 +5962,5 @@
     "few": "{count} уведомления FAA показаны на карте не полностью",
     "many": "{count} уведомлений FAA показаны на карте не полностью",
     "other": "{count} уведомления FAA показаны на карте не полностью"
-  },
-  "how far around a place Context looks|Range": "Радиус"
+  }
 }

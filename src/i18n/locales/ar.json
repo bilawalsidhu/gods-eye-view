@@ -3924,6 +3924,7 @@
   "radio|TALK": "حوارية",
   "radio|TRANSIT": "نقل",
   "radio|WEATHER": "طقس",
+  "Radius": "نصف القطر",
   "Radius around a point (km)": "نصف القطر حول نقطة (كم)",
   "Rail": "السكك الحديدية",
   "Rain": "مطر",
@@ -6337,6 +6338,5 @@
     "few": "{count} إشعارات من FAA لا تظهر كاملة على الخريطة",
     "many": "{count} إشعارًا من FAA لا يظهر كاملًا على الخريطة",
     "other": "{count} إشعار من FAA لا يظهر كاملًا على الخريطة"
-  },
-  "how far around a place Context looks|Range": "النطاق"
+  }
 }
