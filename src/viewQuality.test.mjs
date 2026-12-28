@@ -106,6 +106,67 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
     [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
     // Exactly 4 Mpx keeps High.
     [{ ...desktop, devicePixelRatio: 1, screen: [2000, 2000] }, 'high', 1],
+    // A large monitor of ordinary density keeps High however many pixels it
+    // has: 3440 x 1440 at the system's 120 % (4.95 Mpx), in a window with a
+    // sidebar; 4K at 100, 125 and 150 % (8.29 Mpx); 5120 x 1440.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.2,
+        screen: [2867, 1200],
+        window: { innerWidth: 2017, outerWidth: 2085 },
+      },
+      'high',
+      1.2,
+    ],
+    [{ ...desktop, devicePixelRatio: 1, screen: [3840, 2160] }, 'high', 1],
+    [
+      { ...desktop, devicePixelRatio: 1.25, screen: [3072, 1728] },
+      'high',
+      1.25,
+    ],
+    [{ ...desktop, devicePixelRatio: 1.5, screen: [2560, 1440] }, 'high', 1.5],
+    [{ ...desktop, devicePixelRatio: 1, screen: [5120, 1440] }, 'high', 1],
+    // Turned upright.
+    [
+      { ...desktop, devicePixelRatio: 1.25, screen: [1728, 3072] },
+      'high',
+      1.25,
+    ],
+    // Zoomed in on the page, its density is still the screen's.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [3840, 2160],
+        window: { innerWidth: 1920, outerWidth: 3840 },
+      },
+      'high',
+      2,
+    ],
+    // A dense one (a 5K or 4K screen at 200 %) and a laptop's 2560 x 1600 at
+    // 150 % take Balanced.
+    [
+      { ...desktop, devicePixelRatio: 2, screen: [2560, 1440] },
+      'balanced',
+      1.5,
+    ],
+    [
+      { ...desktop, devicePixelRatio: 1.5, screen: [1707, 1067] },
+      'balanced',
+      1.5,
+    ],
+    // A modest machine stays Balanced on a large monitor.
+    [
+      {
+        ...desktop,
+        hardwareConcurrency: 8,
+        devicePixelRatio: 1,
+        screen: [3840, 2160],
+      },
+      'balanced',
+      1,
+    ],
     // An unknown screen keeps High.
     [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
     // The limit only lowers High: a Low machine stays Low on a large screen.
