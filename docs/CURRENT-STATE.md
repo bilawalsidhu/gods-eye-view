@@ -2225,14 +2225,16 @@ Quality with stations to list has a card there too; at globe it has only that
 card.
 
 Layer cards are ordered by what they hold: cards with items in scope, then
-cards with only closest rows, then empty cards. Within each group Flights,
-Satellites and Cameras lead, then Data Layers order. A Flights card whose
-aircraft are all overhead sorts with the empty cards. The order therefore
-changes as the view or the data changes. A layer opened from its count tile
-leads until the view leaves the panel: an item's card or a mission opens,
-another tab is picked, or Context is folded. A camera opened in the list keeps
-the view, so the layer still leads. With three or more cards, they start folded,
-except a card with only closest rows.
+cards with only closest rows, then empty cards, a layer that cannot be read
+among them. A card still loading stands with the first. Within each group
+Flights, Satellites and Cameras lead, then Data Layers order. Overhead aircraft
+do not count here: a Flights card with only those stands with the closest rows
+if it lists any, else with the empty cards. The order therefore changes as the
+view or the data changes. A layer opened from its count tile leads until the
+view leaves the panel: an item's card or a mission opens, another tab is
+picked, or Context is folded. A camera opened in the list keeps the view, so
+the layer still leads. With three or more cards, they start folded, except a
+card with only closest rows.
 
 **A selected item.**
 
@@ -2288,7 +2290,8 @@ be read.
 | Pick an item (map, row, search, voice) | Inspect comes forward with the card and the panel scrolls to its top. The view's count tiles and lists go. |
 | Close the card (×) | The layer lets go of the item and any follow ends (a followed satellite returns the camera to the globe). The ring goes. Back history is dropped. The view shows for the camera where it is. An open Context search stays, with its text, and now searches the view. |
 | Esc in Context, on Inspect | One step a press: back from an overview, back to the mission a mission was opened from, close a mission, clear the pick, close the search (text kept), fold the panel. |
-| Esc in Context, on another tab or folded | The pick stays. |
+| Esc in Context, on another tab | The pick stays and the panel folds; on Camera settings, an open search closes first. |
+| Esc on a folded Context | The pick stays. |
 | Esc on a phone | Closes the sheet first. |
 | Esc on the map | Goes back from or closes a mission, else clears the pick. Not in Cockpit, during scene playback or with a phone sheet open. |
 | Click open ground, sea or sky | Clears the pick. A click on a drawn shape opens the shape's card. A click on a label or a trail leaves the card. |
