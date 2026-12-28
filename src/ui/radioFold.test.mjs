@@ -225,8 +225,8 @@ test('the Local SDR card renders what LocalSdrControls presents', async (t) => {
   assert.equal($('sdr-connection-state').getAttribute('class'), null);
   assert.equal($('sdr-connect-btn').textContent, 'CONNECT');
   assert.equal($('sdr-connect-btn').disabled, false);
-  assert.equal($('sdr-mode-fm-btn').getAttribute('aria-pressed'), 'true');
-  assert.equal($('sdr-mode-adsb-btn').getAttribute('aria-pressed'), 'false');
+  assert.equal($('sdr-mode-fm-btn').getAttribute('aria-checked'), 'true');
+  assert.equal($('sdr-mode-adsb-btn').getAttribute('aria-checked'), 'false');
   assert.equal($('sdr-adsb-stats').hidden, true);
   assert.equal($('sdr-frequency-input').value, '98.5');
   assert.equal($('sdr-feed-status').hidden, true);
@@ -244,8 +244,8 @@ test('the Local SDR card renders what LocalSdrControls presents', async (t) => {
   assert.equal($('sdr-connection-state').className, 'active');
   assert.equal($('sdr-connect-btn').textContent, 'DISCONNECT');
   assert.equal(coreClasses($('sdr-connect-btn')), 'active');
-  assert.equal($('sdr-mode-fm-btn').getAttribute('aria-pressed'), 'false');
-  assert.equal($('sdr-mode-adsb-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal($('sdr-mode-fm-btn').getAttribute('aria-checked'), 'false');
+  assert.equal($('sdr-mode-adsb-btn').getAttribute('aria-checked'), 'true');
   assert.equal($('sdr-adsb-stats').hidden, false);
   assert.equal($('sdr-stat-heard').textContent, '3');
   assert.equal($('sdr-stat-positioned').textContent, '2');

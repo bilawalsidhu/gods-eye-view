@@ -956,6 +956,7 @@ html:not([lang='en']) .data-row-list-text {
 /* ── Local SDR card (FM + Local ADS-B receiver) ── */
 .sdr-radio-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   margin-top: 3px;
   padding: 9px;
@@ -998,9 +999,17 @@ html:not([lang='en']) .data-row-list-text {
   min-height: 24px;
   font: 10px/1 var(--font-mono);
 }
+.sdr-radio-actions {
+  flex-wrap: wrap;
+}
 .sdr-radio-actions > *,
 .sdr-seek-row > * {
-  flex: 1;
+  flex: 1 1 auto;
+}
+.sdr-seek-row > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .sdr-gain-row label,
 .sdr-frequency-row label {
