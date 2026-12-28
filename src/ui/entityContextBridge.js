@@ -1911,7 +1911,7 @@ export function installEntityContext({
       void store.managerVersion;
       return getDataManager?.() ?? null;
     };
-    const globe = () => store.scopeTier?.globe ?? isGlobeView(store.view);
+    const globe = () => store.settledTier?.globe ?? isGlobeView(store.view);
     const countInputs = [
       shown,
       () => store.layerRevision,
@@ -2023,7 +2023,7 @@ export function installEntityContext({
         [
           shown,
           () => store.view,
-          () => store.scopeTier,
+          () => store.settledTier,
           motionPending,
           () => store.inspectorRows,
           () => store.card,
@@ -2044,7 +2044,7 @@ export function installEntityContext({
             layerOn: Boolean(row?.enabled),
             moving: motionPending.value,
             view: hasCameraSnapshot ? store.view : null,
-            tier: store.scopeTier,
+            tier: store.settledTier,
             clearWindow,
           });
         },

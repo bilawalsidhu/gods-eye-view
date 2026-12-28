@@ -88,7 +88,7 @@ const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', l
 const CLOSEST_CITY_SAMPLE = 3;
 const localView = computed(() => {
   const where = store.settledView;
-  return where?.center && store.scopeTier && !store.scopeTier.globe ? where : null;
+  return where?.center && store.settledTier && !store.settledTier.globe ? where : null;
 });
 const ranked = (cameras, distanceKm) =>
   cameras

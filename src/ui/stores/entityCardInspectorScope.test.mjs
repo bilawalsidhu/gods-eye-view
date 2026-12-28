@@ -256,6 +256,54 @@ test('a sky-only view lists no ground Street Level photo In view', (t) => {
   assert.equal(c.count, 1, 'the ground view lists the photo again');
 });
 
+function flightsFromGlobe(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    {
+      id: 'flights',
+      enabled: true,
+      stats: { recordsRevision: 1, count: 2 },
+      records: [
+        point('near', 0, 0, { altitudeM: 10_000 }),
+        point('far', 0, 10, { altitudeM: 10_000 }),
+      ],
+    },
+  ]);
+  store.setViewContextShown(true, 1);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setView(viewOf(poseAt(0, 0, 23_000_000)));
+  store.inspectorGroup('flights');
+  t.mock.timers.tick(0);
+  return store;
+}
+
+test('a follow from globe height counts aircraft in the frame before settling', (t) => {
+  const store = flightsFromGlobe(t);
+  for (const height of [600_000, 20_000])
+    store.setView(viewOf(poseAt(0, 0, height)), { settled: false });
+  const { scope, count } = store.inspectorGroup('flights');
+  assert.deepEqual(
+    { tier: store.scopeTier, scope, count },
+    { tier: { band: 5, globe: false, city: true }, scope: 'view', count: 1 },
+  );
+});
+
+test('moving around the globe threshold keeps the same tier and loaded total', (t) => {
+  const store = flightsFromGlobe(t);
+  const tier = store.scopeTier;
+  const check = () => {
+    assert.equal(store.scopeTier, tier);
+    const group = store.inspectorGroup('flights');
+    assert.equal(group.scope, 'loaded');
+    assert.equal(group.count, 2);
+  };
+  check();
+  for (const height of [12_000_000, 6_200_000, 7_800_000, 6_500_000]) {
+    store.setView(viewOf(poseAt(0, 0, height)), { settled: false });
+    check();
+  }
+});
+
 test('a sky-only view counts an airborne aircraft inside the frame', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { store } = harness([

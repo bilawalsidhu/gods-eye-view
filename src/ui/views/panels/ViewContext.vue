@@ -328,7 +328,7 @@ const valueTiles = computed(() => {
   if (!store.inspector.shown) return [];
   void tick.value;
   const center = store.settledView?.center;
-  if (globeView.value || !center) return [];
+  if (store.settledTier?.globe || !center) return [];
   return liveLayers.value.flatMap((layer) => {
     const reading = fieldReading(store.valueAt(layer.id, center.lat, center.lon), layer, {
       emptyDetail: t('No value at the centre of the view'),

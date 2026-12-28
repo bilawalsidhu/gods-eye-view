@@ -4032,6 +4032,28 @@ test('Radio and the Missions roster still get the worldwide counts; a pulse find
   );
 });
 
+test('a moving globe crossing waits for settlement to resample counts and start weather', async (t) => {
+  const f = inspectorFixture(t);
+  f.pose.height = 23_000_000;
+  await f.openAndRead();
+  const samples = f.samples;
+  const updates = f.countUpdates.length;
+  f.pose.height = 20_000;
+  f.cameraEvents.get('moveStart')();
+  await f.advance(400);
+  assert.equal(f.store.scopeTier.globe, false);
+  assert.equal(f.samples, samples);
+  assert.equal(f.countUpdates.length, updates);
+  assert.equal(f.weatherRequests.length, 0);
+
+  f.cameraEvents.get('moveEnd')();
+  await nextTick();
+  await f.advance(400);
+  assert.equal(f.samples, samples + 1);
+  assert.equal(f.countUpdates.length, updates + 1);
+  assert.equal(f.weatherRequests.length, 1);
+});
+
 test('a same-center globe crossing refreshes metadata and pauses weather and admits the globe count', async (t) => {
   const f = inspectorFixture(t);
   f.setRows([enabled('flights')]);

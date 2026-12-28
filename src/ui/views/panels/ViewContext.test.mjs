@@ -334,6 +334,24 @@ test('layer cards that show the same across a tick stay: no card re-renders', as
 });
 
 
+test('a camera leaving the globe reads satellites at once and point fields when it settles', async (t) => {
+  const field = t.mock.fn(() => null);
+  const nearby = t.mock.fn(() => ({ pending: true }));
+  const scene = fixture(t, () => [
+    itemsLayer('air-quality', 1, MINUTE, { getValueAt: field }),
+    itemsLayer('satellites', 1, MINUTE, { getNearbyRecords: nearby }),
+  ], { heightM: 23_000_000 });
+  await settle();
+  const local = { center: HERE, heightM: 20_000 };
+  scene.cards.setView(local, { settled: false });
+  await settle();
+  assert.equal(field.mock.callCount(), 0);
+  assert.ok(nearby.mock.callCount());
+  scene.cards.setView(local);
+  await settle();
+  assert.ok(field.mock.callCount());
+});
+
 test('at globe view, cards that show the same across a tick stay', async (t) => {
   const scene = fixture(t, () => worldwide(SIX, 40 * MINUTE), {
     heightM: 20_000_000,

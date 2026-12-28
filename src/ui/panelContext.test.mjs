@@ -1259,7 +1259,11 @@ test('globe and moving view field reads use the same centre as Inspect', async (
   });
   assert.deepEqual((await readPanelContext(c, opts())).view.fields, []);
   assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
   c.scopeTier = { globe: false, band: 3 };
+  await readPanelContext(c, opts());
+  assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
   await readPanelContext(c, opts());
   assert.deepEqual(reads, [[12, 34]]);
 });

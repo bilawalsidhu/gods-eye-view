@@ -276,6 +276,11 @@ test('at globe height the Cameras list pages the loaded catalog in source order'
   assert.match(card().querySelector('li').textContent, /Austin · TxDOT/);
   assert.doesNotMatch(card().querySelector('li').textContent, /km/);
 
+  store.setView(cameraView(HERE), { settled: false });
+  await nextTick();
+  assert.equal(store.inspectorLists.cameras.scope, 'loaded');
+  assert.deepEqual(names(), firstPage);
+
   const reads = t.mock.method(layer.module, 'getInspectorContextPoints');
   setContextRadiusKm(25);
   store.setView({ ...cameraView({ lat: 0, lon: 0 }), heightM: 25_000_000 });

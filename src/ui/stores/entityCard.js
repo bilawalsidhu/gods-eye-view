@@ -795,6 +795,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const settledView = computed((previous) =>
     viewMoving.value && previous ? previous : view.value,
   );
+  const settledTier = computed((previous) =>
+    viewMoving.value && previous ? previous : scopeTier.value,
+  );
   /**
    * A clear Recent Imagery day for the view while that layer is off
    * (ui/viewImagery.js): `{day, resolutionM}`, or null.
@@ -1193,7 +1196,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   function setView(next, { settled = true } = {}) {
     viewMoving.value = Boolean(next) && !settled;
     if (!next?.center) scopeTier.value = null;
-    else if (settled || !scopeTier.value) {
+    else {
       const tier = inspectorViewTier(next, scopeTier.value);
       if (
         scopeTier.value?.band !== tier.band ||
@@ -3337,6 +3340,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inspectorLists,
     setInspectorList,
     settledView,
+    settledTier,
     panelSurface,
     leadLayer,
     setViewContextShown,

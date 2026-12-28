@@ -1768,7 +1768,7 @@ async function buildPanelContext(cards, options) {
   // Fields are read at the settled centre, as Inspect reads them; a point
   // outside a layer's coverage says why, as Inspect's tile does.
   const allFields =
-    fieldCenter && !query && !cards.scopeTier?.globe
+    fieldCenter && !query && !(cards.settledTier ?? cards.scopeTier)?.globe
       ? fieldValues(cards, fieldCenter.lat, fieldCenter.lon, {
           omitOutsideCoverage: false,
         })
