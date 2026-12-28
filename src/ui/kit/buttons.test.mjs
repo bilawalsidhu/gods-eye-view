@@ -378,16 +378,11 @@ test('no stylesheet gives a side panel button a height, corner or font of its ow
   assert.deepEqual(found, [], 'use UiButton size, or a --button-* token');
 });
 
-test('a control in the four side panels inherits the app font, never the browser’s', () => {
+test('every control inherits the app font, never the browser’s', () => {
+  // Zero specificity: any rule that names a font still wins.
   const rule = rules(read(SIZES_CSS)).find((entry) =>
-    entry.selectors.some((selector) =>
-      selector.includes(':where(button, input, select, textarea)'),
-    ),
+    entry.selectors.includes(':where(button, input, select, textarea)'),
   );
   assert.ok(rule, 'the rule is there');
-  for (const root of PANEL_ROOTS)
-    assert.ok(rule.selectors[0].includes(root), root);
   assert.deepEqual(rule.declarations, [['font-family', 'inherit']]);
-  // Zero specificity: any rule that names a font still wins.
-  assert.match(rule.selectors[0], /^:where\([^)]*\) :where\([^)]*\)$/);
 });

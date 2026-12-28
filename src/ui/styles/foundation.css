@@ -370,12 +370,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: 90vw;
   white-space: nowrap;
   pointer-events: none;
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 400;
   line-height: 1.35;
@@ -533,12 +528,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   backdrop-filter: blur(16px);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
   color: rgba(235, 238, 242, 0.88);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 12px;
 }
 .gev-credits-panel[hidden] {

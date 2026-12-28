@@ -102,11 +102,9 @@
   line-height: 1;
 }
 
-/* A control in the four side panels takes the app's type from its panel,
-   never the browser's own (Arial): the Data Layers finder's field and menu,
-   the section markers, the glyph buttons. :where keeps this under every rule
-   that names a font. */
-:where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel)
-  :where(button, input, select, textarea) {
+/* A control takes the app's type from what it sits in, never the browser's
+   own (Arial), so a theme that names other faces reaches every one. :where
+   keeps this under every rule that names a font. */
+:where(button, input, select, textarea) {
   font-family: inherit;
 }
