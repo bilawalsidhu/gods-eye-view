@@ -660,7 +660,7 @@ html:not([lang='en'])
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 5px;
   padding-left: 28px;
   margin-top: 5px;
 }

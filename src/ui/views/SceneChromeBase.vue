@@ -250,7 +250,8 @@ function onToastLeave(kind, event) {
       v-if="location?.orbit"
       id="orbit-indicator"
       v-class-toggle="{ active: location.orbit.active }"
-      ><UiIcon class="orbit-icon" name="refresh" :size="14" /> {{ t('ORBIT') }}</div
+      ><UiIcon class="orbit-icon" name="refresh" :size="14" />
+      {{ t('ORBIT') }}</div
     >
   </Teleport>
 

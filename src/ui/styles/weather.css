@@ -37,12 +37,12 @@
   min-width: 0;
 }
 /* In Context every layer icon stands for a layer that is on (a card's
-   heading, a row of the weather or nearby lists): it wears the accent at the
-   Data Layers size, as the layer's row does there while it is on
-   (radio.css). */
+   heading, a row of the weather or nearby lists): it wears the accent, as
+   the layer's row in Data Layers does while it is on (radio.css), at the size
+   of the lists' icons. */
 #global-context-panel .data-icon.ui-icon {
   color: var(--accent);
-  font-size: 20px;
+  font-size: 16px;
 }
 .rail-card-disclosure {
   color: var(--text-dim);
