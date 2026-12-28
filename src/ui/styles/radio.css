@@ -401,6 +401,7 @@ html:not([lang='en']) .radio-transport button {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 /* A layer's icon says whether the layer is on: white, as its name, while it

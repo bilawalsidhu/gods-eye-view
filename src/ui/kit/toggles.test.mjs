@@ -92,12 +92,16 @@ function toggleSites(source) {
 const SWITCH =
   /<UiSwitch\b|(?:^|\s)(?:(?::|v-bind:)role="\s*'switch'\s*"|role=["']switch["'])/;
 const STATE_WORDS = /\bt\(\s*['"](?:ON|OFF)['"]\s*\)/;
+/** A pressed button whose name says to show or hide something. */
+const SHOW_HIDE =
+  /^<UiButton\b(?=[\s\S]*:pressed=)[\s\S]*\bt\(\s*'(?:Show|Hide)\b/;
 /** Each way, other than the kit toggle, a template shows on/off. */
 function otherOnOffs(source) {
   const found = [];
   const markup = template(source);
   for (const [tag] of markup.matchAll(TAG))
     if (SWITCH.test(tag)) found.push(`a switch: ${tidy(tag)}`);
+    else if (SHOW_HIDE.test(tag)) found.push(`a show/hide: ${tidy(tag)}`);
   for (const line of markup.split('\n'))
     if (STATE_WORDS.test(line))
       found.push(`its own ON/OFF words: ${tidy(line.trim())}`);
@@ -285,6 +289,7 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
     `<template><div :role="'switch'" tabindex="0" /></template>`,
     `<template><UiButton :pressed="on">{{ on ? t('ON') : t('OFF') }}</UiButton></template>`,
     `<template><strong>{{ t("OFF") }}</strong></template>`,
+    `<template><UiButton :pressed="on" :label="on ? t('Hide {name}', { name }) : t('Show {name}', { name })"><UiIcon name="visibility" /></UiButton></template>`,
   ])
     assert.equal(otherOnOffs(markup).length, 1, markup);
   for (const markup of [
@@ -396,7 +401,7 @@ test('the toggle takes its size from the compact button and draws three states',
   const body = (selector) =>
     kit.find((rule) => rule.selectors.includes(selector))?.declarations ?? [];
   // Its height, corners and type size are the compact button's.
-  // On touch alone it grows to a 24px press (touchTargets.test.mjs).
+  // On a desktop-sized touch screen it grows to 24px (touchTargets.test.mjs).
   const touch = 'body:not(.mobile-shell) .ui-toggle';
   assert.deepEqual(body(touch), [['min-height', '24px']]);
   for (const rule of kit.filter((r) => !r.selectors.includes(touch)))

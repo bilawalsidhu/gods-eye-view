@@ -1458,8 +1458,8 @@ Map source, the map source chips (`VisualPresets.vue`); Overlay, the HUD,
 detection, style parameters, 3D aircraft, Scope and Clean UI; Effects,
 Celestial, Bloom and Sharpen; and Reset to default at the foot. Each control
 is a card (`src/ui/styles/visual-panel.css`) whose header row ends in an
-on/off pill worded in the current language (Clean UI, an action, has none;
-the buttons carry their state as `aria-pressed`). The presets and chips call
+ON/OFF toggle (`UiToggle`), worded in the current language, with the state in
+`aria-pressed`. The presets and chips call
 the Display store's actions, and voice `Visual Presets` opens Visual
 (`pp-toggles`). On a phone the More sheet shows Visual, presets and chips
 included. In Cockpit,

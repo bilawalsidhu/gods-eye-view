@@ -214,7 +214,7 @@ const nextPass = computed(() =>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
         <UiButton class="run-detail__action" data-run-action="edit" @click="store.editRun(run.runId, placeText)"><UiIcon name="tune" :size="18" /><span class="run-detail__caption">{{ t('Edit') }}</span></UiButton>
         <label v-if="mapToggle" class="run-detail__visibility">
-          <UiToggle data-run-action="overlays" :disabled="run.live && active" :pressed="onMap" :label="t('Show {name}', { name })" @click="store.toggleOnMap(run.runId)" />
+          <UiToggle data-run-action="overlays" :disabled="run.live && active" :pressed="onMap" :label="t('Show on map')" @click="store.toggleOnMap(run.runId)" />
           <span class="run-detail__caption">{{ t('Show on map') }}</span>
         </label>
         <UiButton class="run-detail__action" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>

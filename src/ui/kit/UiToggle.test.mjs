@@ -57,6 +57,12 @@ test('a click asks for the other state and shows it once the owner passes it', a
   wrapper.unmount();
 });
 
+test('a toggle keeps its one size', () => {
+  const wrapper = mount(UiToggle, { attrs: { size: 'large' } });
+  assert.ok(wrapper.classes().includes('ui-button--compact'));
+  wrapper.unmount();
+});
+
 test('a disabled toggle is a disabled button and asks for nothing', async () => {
   const wrapper = mount(UiToggle, { props: { disabled: true } });
   const button = wrapper.get('button');

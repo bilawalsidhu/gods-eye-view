@@ -64,8 +64,19 @@
   outline-offset: -3px;
 }
 
-/* A finger gets 24px on a desktop-sized touch screen (touch-targets.css). */
+/* A finger gets 44px each way around the button, whatever is beside it, and
+   on a desktop-sized touch screen the button itself is 24px high. */
 @media (pointer: coarse) {
+  .ui-toggle {
+    position: relative;
+  }
+
+  .ui-toggle::before {
+    position: absolute;
+    inset: -13px -4px;
+    content: '';
+  }
+
   body:not(.mobile-shell) .ui-toggle {
     min-height: 24px;
   }

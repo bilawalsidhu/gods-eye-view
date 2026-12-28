@@ -31,7 +31,7 @@ const directionStyle = computed(() =>
     : { transform: `rotate(${c.value.direction.angle}deg)` },
 );
 const collapsed = computed(() => !!presence.value?.contextCollapsed);
-const weatherLabel = computed(() =>
+const weatherHelp = computed(() =>
   c.value.weather
     ? t('Disable cockpit weather effects')
     : t('Enable cockpit weather effects'),
@@ -100,7 +100,7 @@ function rideFlight(id) {
       <span v-if="showContactDetails" id="cockpit-context-uncertainty">{{ c.uncertainty }}</span>
       <label class="cockpit-context-weather">
         <span>{{ t('WX') }}</span>
-        <UiToggle id="cockpit-weather-toggle" :pressed="Boolean(c.weather)" :label="weatherLabel" :title="weatherLabel" />
+        <UiToggle id="cockpit-weather-toggle" :pressed="Boolean(c.weather)" :label="t('Cockpit weather effects')" :title="weatherHelp" />
       </label>
       <time v-if="showContactDetails" id="cockpit-context-updated">{{ c.updated }}</time>
     </footer>

@@ -453,7 +453,7 @@ function pick() {
               <span v-if="picture.warning" class="areas-row__warning" role="img" :aria-label="picture.warning" :title="picture.warning"><UiIcon name="warning" :size="null" /></span>
             </UiButton>
             <template v-if="!selecting">
-              <UiButton v-if="picture.hasPlace" class="areas-group__action" data-area-visibility :pressed="!picture.hidden" :label="picture.hidden ? t('Show {name}', { name: picture.name }) : t('Hide {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)"><UiIcon :name="picture.hidden ? 'visibility_off' : 'visibility'" :size="null" /></UiButton>
+              <UiToggle v-if="picture.hasPlace" data-area-visibility :pressed="!picture.hidden" :label="t('Show {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)" />
               <UiButton class="areas-group__action areas-row__more" data-area-more :aria-expanded="String(menuFor === picture.id)" :label="t('More for {name}', { name: picture.name })" @click="toggleMenu(picture)"><UiIcon name="more_vert" :size="null" /></UiButton>
             </template>
             <div v-if="menuFor === picture.id" class="areas-group__menu areas-row__menu">

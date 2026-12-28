@@ -2221,8 +2221,10 @@ async function runBrowserGroup(record) {
         panel.querySelector('[data-collapse-target="data-panel"]')?.click();
       const row = document.querySelector('[data-layer-id="ais-live-vessels"]');
       const btn = row?.querySelector('.data-toggle-btn');
+      // What the feed is doing is the chip beside the ON/OFF button.
+      const status = row?.querySelector('.data-toggle-status');
       return {
-        text: (btn?.textContent || '').trim(),
+        text: ((status ?? btn)?.textContent || '').trim(),
         feedState: btn?.dataset?.feedState || null,
         meta: (row?.textContent || '')
           .replace(/\s+/g, ' ')

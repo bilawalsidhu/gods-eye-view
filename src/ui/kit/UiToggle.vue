@@ -39,13 +39,13 @@ function press(event) {
 <template>
   <UiButton
     class="ui-toggle"
-    size="compact"
     :pressed="props.pressed"
     :pressed-class="props.pressedClass"
     :label="props.label"
     :native-title="false"
     :disabled="props.disabled"
     v-bind="$attrs"
+    size="compact"
     @click="press"
     >{{ props.pressed ? t('ON') : t('OFF') }}</UiButton
   >

@@ -33,8 +33,6 @@ watch(
   { immediate: true },
 );
 
-// The Voice Preview box's note, as one object, so the panel's other renders
-// do not render the box again.
 // "5 minutes" in the UI language, with the count's plural form ("15 دقيقة").
 const minutesLabel = (count) =>
   formatNumber(count, { style: 'unit', unit: 'minute', unitDisplay: 'long' });

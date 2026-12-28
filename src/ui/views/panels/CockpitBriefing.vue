@@ -61,7 +61,7 @@ function leaveSignals() {
         <UiButton id="cockpit-brief-next" :aria-label="t('Next briefing page')" :title="t('Next briefing page')">
           <UiIcon name="chevron_right" :size="null" />
         </UiButton>
-        <label class="cockpit-brief-cycle"><UiIcon name="refresh" :size="14" /><UiToggle id="cockpit-brief-auto" :label="initial.autoHelp" :pressed="Boolean(b.autoRotate)" :title="b.autoHelp" /></label>
+        <label class="cockpit-brief-cycle"><UiIcon name="refresh" :size="14" /><UiToggle id="cockpit-brief-auto" :label="t('Automatic page cycling')" :pressed="Boolean(b.autoRotate)" :title="b.autoHelp" /></label>
         <UiButton id="cockpit-signal-toggle" :aria-label="collapsed ? t('Expand cockpit briefing panel') : t('Collapse cockpit briefing panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand briefing panel') : t('Collapse briefing panel')">
           <UiIcon :name="collapsed ? 'right_panel_open' : 'right_panel_close'" :size="null" />
         </UiButton>

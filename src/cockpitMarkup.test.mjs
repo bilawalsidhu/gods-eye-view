@@ -98,7 +98,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-display-toggle-btn"[^>]*aria-controls="cockpit-display-panel"/,
   );
-  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="display"[\s\S]*?id="cockpit-display-toggle-btn"/,
@@ -137,7 +140,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-radio-toggle-btn"[^>]*aria-controls="cockpit-radio-panel"/,
   );
-  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="radio"[\s\S]*?id="cockpit-radio-toggle-btn"/,
@@ -196,7 +202,7 @@ test('cockpit weather control is off before JavaScript restores an explicit opt-
     /<button[^>]*\sid="cockpit-weather-toggle"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit weather toggle markup is missing');
-  assert.match(match[0], /aria-label="Enable cockpit weather effects"/);
+  assert.match(match[0], /aria-label="Cockpit weather effects"/);
   assert.match(match[0], /aria-pressed="false"/);
   // The kit toggle: it reads OFF and nothing else.
   assert.match(match[0], /class="[^"]*\bui-toggle\b[^"]*"/);
@@ -261,11 +267,11 @@ test('cockpit briefing cycle control names the setting separately from the state
     stopBriefRotation() {},
   };
   setBriefAutoRotate.call(owner, true);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE ON');
+  assert.equal(views.at(-1).autoRotate, true);
   assert.equal(views.at(-1).autoRotate, true);
   assert.match(views.at(-1).autoHelp, /^Stop automatic page cycling\./);
   setBriefAutoRotate.call(owner, false);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE OFF');
+  assert.equal(views.at(-1).autoRotate, false);
   assert.match(views.at(-1).autoHelp, /^Cycle briefing pages automatically/);
 });
 

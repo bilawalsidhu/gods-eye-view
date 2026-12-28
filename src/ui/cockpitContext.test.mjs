@@ -127,10 +127,7 @@ test('before the controller presents, the card shows the state it starts in', (t
   assert.equal(text('#cockpit-context-updated'), '--:--:--Z');
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'false');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Enable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Enable cockpit weather effects');
   assert.equal(text('#cockpit-weather-toggle'), 'OFF');
 });
@@ -558,10 +555,7 @@ test('the weather toggle renders its state and the action it offers', async (t) 
   await nextTick();
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'true');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Disable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Disable cockpit weather effects');
   assert.equal(text('#cockpit-weather-toggle'), 'ON');
   assert.equal(owner.contextView.weather, true);
@@ -600,7 +594,7 @@ test('the card is labelled in the UI language', async (t) => {
   assert.equal(text('#cockpit-weather-toggle'), translate('ON'));
   assert.equal(
     $('#cockpit-weather-toggle').getAttribute('aria-label'),
-    translate('Disable cockpit weather effects'),
+    translate('Cockpit weather effects'),
   );
 });
 
