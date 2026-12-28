@@ -335,7 +335,7 @@ the same name contain that anchor, the lookup stays unresolved rather than
 selecting the largest entry. Natural outlines try exact names before aliases and
 broader suffix variants, and strait names in other spellings ("Strait of Taiwan",
 "Bab al-Mandab") find the same polygon. Straits with no polygon and outline-less
-natural features resolve to approximate circles (see the voice areas section). Follow-ups retain boundary provenance, and cancelled
+natural features resolve to approximate circles (see the voice areas section); typed coordinates resolve to a 10 km circle around the point. Follow-ups retain boundary provenance, and cancelled
 lookups preserve the previous analyst cohort and boundary source. Navigation
 search keeps a successful geocode, with no search or view-based region recovery.
 
@@ -11203,8 +11203,17 @@ country or country code (or USA/UK) contains every word of the region, and a
 settlement or administrative area over a POI when both fit. Nearby results that
 fail that check are retried unbiased. After the region checks of both passes, a
 nearby place whose whole name is the query (one with a comma in it) comes next,
-then the unbiased name match. Invalid or wrapped bounds returned by providers
-are omitted rather than framing the wrong part of the globe.
+then the unbiased name match. When a match by name alone, nearby or not, passes
+over a first answer that is a settlement or country under another name
+("Cologne" for "Köln"), Photon is asked once more for local names, for at most
+two seconds and no later than 11 seconds into the search. The first answer is
+taken if it is called that there: by its whole name, by any part of it set off
+by "/" or " - ", or by its Latin part when other scripts stand beside it
+("Tanger طنجة"). If that request fails, the name match is returned but not
+cached. An unbiased retry made with a nearby match already in hand also ends 11
+seconds into the search, and that match is then returned. Invalid or wrapped
+bounds returned by providers are omitted rather than framing the wrong part of
+the globe.
 
 A location search that finds nothing, or fails, leaves the field open with the
 query still in it, focused and selected, so it can be corrected and resubmitted
@@ -12035,7 +12044,9 @@ on it.
   results are EXEMPT by decision (several have the same pathology from overseas
   territories; reframing a country is a product decision, not a bug fix), and an
   explicit `viewMode: 'overview'` ask bypasses the gate entirely so "show me an
-  overview of Hawaii" still frames the whole administrative area.
+  overview of Hawaii" still frames the whole administrative area. A searched city
+  or region that comes without a viewport is seen from 12 km or 400 km, as a
+  picked one is; an explicit `viewMode: 'close'` keeps 250 m.
 - **Viewport framing is antimeridian-safe.** `flyToViewportBounds` pads from the
   short-way-round longitude span and wraps the padded edges, so a dateline-
   crossing box stays its true width. Raw subtraction would inflate a 0.41° metro
@@ -12733,7 +12744,10 @@ its paint loop. Camera deactivation destroys the decoder, and fatal playback
 errors revert to the labeled frame fallback. Camera changes clear the old panel
 frame. hls.js is imported only when an HLS camera starts. Two live sessions may
 coexist with at most eight independent consumer leases each; no-access lease
-expiry is 15 seconds. A viewer refused because every lease or session slot is
+expiry is 15 seconds. Opening a playlist needs the `hlsGrant` that
+`/api/cctv/sources` returns (one random value per server start); the camera
+source adds it to media URLs from the latest catalog read, and a playlist
+request without it gets 403 before any upstream pull. When a playlist answers 403 (a server restart issued a new grant), the player re-reads the catalog once and retries with the new grant; if that also fails the viewer shows the frame fallback. `/api/cctv/sources` stream payload `mediaUrl` for HLS cameras carries no grant; only the app's own `getMediaUrl` adds it. A viewer refused because every lease or session slot is
 taken gets 503 with `Retry-After: 2` and leaves the camera's health unchanged;
 so does its frame fallback, since an HLS camera without a snapshot has no frame
 of its own. That viewer's panel badge reads FALLBACK · DEGRADED and its meta

@@ -23,6 +23,7 @@ export function createPlaceSearch({
   const cache = new Map();
   return {
     async geocode(query, { bias = null, signal } = {}) {
+      const startedAt = Date.now();
       const combined = AbortSignal.any(
         [lifetime, signal, AbortSignal.timeout(timeoutMs)].filter(Boolean),
       );
@@ -37,7 +38,11 @@ export function createPlaceSearch({
       try {
         for (const [index, provider] of providers.entries()) {
           combined.throwIfAborted();
-          const next = await provider.geocode(text, { bias, signal: combined });
+          const next = await provider.geocode(text, {
+            bias,
+            signal: combined,
+            startedAt,
+          });
           combined.throwIfAborted();
           result = {
             place: next.place,
