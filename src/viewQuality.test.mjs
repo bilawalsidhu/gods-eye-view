@@ -119,40 +119,148 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
       'high',
       1.2,
     ],
-    [{ ...desktop, devicePixelRatio: 1, screen: [3840, 2160] }, 'high', 1],
     [
-      { ...desktop, devicePixelRatio: 1.25, screen: [3072, 1728] },
+      {
+        ...desktop,
+        devicePixelRatio: 1,
+        screen: [3840, 2160],
+        window: { innerWidth: 3840, outerWidth: 3840 },
+      },
+      'high',
+      1,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [3072, 1728],
+        window: { innerWidth: 3072, outerWidth: 3072 },
+      },
       'high',
       1.25,
     ],
-    [{ ...desktop, devicePixelRatio: 1.5, screen: [2560, 1440] }, 'high', 1.5],
-    [{ ...desktop, devicePixelRatio: 1, screen: [5120, 1440] }, 'high', 1],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [2560, 1440],
+        window: { innerWidth: 2544, outerWidth: 2560 },
+      },
+      'high',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1,
+        screen: [5120, 1440],
+        window: { innerWidth: 5120, outerWidth: 5120 },
+      },
+      'high',
+      1,
+    ],
     // Turned upright.
     [
-      { ...desktop, devicePixelRatio: 1.25, screen: [1728, 3072] },
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [1728, 3072],
+        window: { innerWidth: 1728, outerWidth: 1728 },
+      },
       'high',
       1.25,
     ],
-    // Zoomed in on the page, its density is still the screen's.
+    // The page zoomed in a little, to 125 %.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [3840, 2160],
+        window: { innerWidth: 3072, outerWidth: 3840 },
+      },
+      'high',
+      1.25,
+    ],
+    // A dense monitor takes Balanced: 5K at 200 %, also with a panel beside
+    // the page (as zooming in, it narrows the page in its window) and zoomed
+    // out to 80 %; 4K at 175 %. So does a laptop's 2560 x 1600 at 150 %.
     [
       {
         ...desktop,
         devicePixelRatio: 2,
-        screen: [3840, 2160],
-        window: { innerWidth: 1920, outerWidth: 3840 },
+        screen: [2560, 1440],
+        window: { innerWidth: 2560, outerWidth: 2560 },
       },
-      'high',
-      2,
-    ],
-    // A dense one (a 5K or 4K screen at 200 %) and a laptop's 2560 x 1600 at
-    // 150 % take Balanced.
-    [
-      { ...desktop, devicePixelRatio: 2, screen: [2560, 1440] },
       'balanced',
       1.5,
     ],
     [
-      { ...desktop, devicePixelRatio: 1.5, screen: [1707, 1067] },
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [2560, 1440],
+        window: { innerWidth: 2000, outerWidth: 2560 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.6,
+        screen: [2560, 1440],
+        window: { innerWidth: 3200, outerWidth: 2560 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.75,
+        screen: [2194, 1234],
+        window: { innerWidth: 2000, outerWidth: 2194 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [1707, 1067],
+        window: { innerWidth: 1707, outerWidth: 1707 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // Nor is a laptop's 3200 x 2000 at 150 % a large monitor.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [2133, 1333],
+        window: { innerWidth: 2133, outerWidth: 2133 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // Firefox scales the screen and both window widths with the zoom: a 1920 x
+    // 1080 screen of density 2 at 80 %.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.6,
+        screen: [2400, 1350],
+        window: { innerWidth: 2400, outerWidth: 2400 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // With the window's widths unknown (a page in a frame), so is the zoom:
+    // this could be a 5K screen at 200 %, zoomed out.
+    [
+      { ...desktop, devicePixelRatio: 1.6, screen: [2560, 1440] },
       'balanced',
       1.5,
     ],
@@ -163,6 +271,7 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
         hardwareConcurrency: 8,
         devicePixelRatio: 1,
         screen: [3840, 2160],
+        window: { innerWidth: 3840, outerWidth: 3840 },
       },
       'balanced',
       1,
