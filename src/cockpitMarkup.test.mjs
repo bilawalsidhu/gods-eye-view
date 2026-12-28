@@ -249,7 +249,7 @@ test('cockpit briefing cycle control names the setting separately from the state
     /<button[^>]*\sid="cockpit-brief-auto"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit briefing cycle toggle is missing');
-  assert.match(match[0], /aria-label="Cycle briefing pages automatically/);
+  assert.match(match[0], /aria-label="Automatic page cycling"/);
   assert.match(match[0], /aria-pressed="false"/);
   assert.match(match[0], />OFF<\/button>/);
   assert.match(
@@ -257,7 +257,7 @@ test('cockpit briefing cycle control names the setting separately from the state
     /title="Cycle briefing pages automatically every 9 seconds \(Signals → News → Local\)\./,
   );
 
-  // The presented label is the state; the help is only the tooltip.
+  // The controller presents the state and its help, the tooltip.
   const views = [];
   const owner = {
     brief: createBriefState(),

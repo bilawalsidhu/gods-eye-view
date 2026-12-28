@@ -92,6 +92,8 @@ function toggleSites(source) {
 const SWITCH =
   /<UiSwitch\b|(?:^|\s)(?:(?::|v-bind:)role="\s*'switch'\s*"|role=["']switch["'])/;
 const STATE_WORDS = /\bt\(\s*['"](?:ON|OFF)['"]\s*\)/;
+// Picks which one of a run's paths the map shows, rather than on or off.
+const PICKS_A_PATH = /\bdata-run-action="path"/;
 /** A pressed button whose name says to show or hide something. */
 const SHOW_HIDE =
   /^<UiButton\b(?=[\s\S]*:pressed=)[\s\S]*\bt\(\s*'(?:Show|Hide)\b/;
@@ -101,7 +103,8 @@ function otherOnOffs(source) {
   const markup = template(source);
   for (const [tag] of markup.matchAll(TAG))
     if (SWITCH.test(tag)) found.push(`a switch: ${tidy(tag)}`);
-    else if (SHOW_HIDE.test(tag)) found.push(`a show/hide: ${tidy(tag)}`);
+    else if (SHOW_HIDE.test(tag) && !PICKS_A_PATH.test(tag))
+      found.push(`a show/hide: ${tidy(tag)}`);
   for (const line of markup.split('\n'))
     if (STATE_WORDS.test(line))
       found.push(`its own ON/OFF words: ${tidy(line.trim())}`);

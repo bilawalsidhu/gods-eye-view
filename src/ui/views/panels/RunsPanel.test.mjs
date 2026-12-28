@@ -247,7 +247,7 @@ test('one run: Run again, Edit, map visibility and Remove under its name; its se
   );
   // The toggle keeps its accessible name when the map changes.
   assert.equal(text($('[data-run-action="overlays"]')), 'ON');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), `Show ${text($('.run-detail__title'))}`);
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
   // Remove keeps the regular action style.
   assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), false);
   const card = $('[data-run-next-pass]');
@@ -257,7 +257,7 @@ test('one run: Run again, Edit, map visibility and Remove under its name; its se
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), `Show ${text($('.run-detail__title'))}`);
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
 test('a live run has the same buttons: Hide on map lets go of the map, Show on map takes it again', async (t) => {
