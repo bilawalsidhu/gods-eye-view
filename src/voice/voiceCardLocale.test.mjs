@@ -142,37 +142,38 @@ test('only the registered entity labels are translated', () => {
 });
 
 for (const locale of ['ar', 'he']) {
-  test(`a plan step keeps place names isolated and bounded in ${locale}`, (t) => {
+  test(`a plan step and a result note keep place names isolated and bounded in ${locale}`, (t) => {
     t.after(() => setLocale('en'));
     setLocale(locale);
-    const detail = (...missing) =>
-      voiceCardView({
-        steps: [
-          {
-            id: 1,
-            outlines: [
-              { id: 'a0', label: 'Presidio', status: 'resolved' },
-              ...missing.map((label, index) => ({
-                id: `a${index + 1}`,
-                label,
-                status: 'failed',
-              })),
-            ],
-          },
-        ],
-        result: null,
-      }).steps[0].detail;
+    const shown = (...missing) => {
+      const outlines = [
+        { id: 'a0', label: 'Presidio', status: 'resolved' },
+        ...missing.map((label, index) => ({
+          id: `a${index + 1}`,
+          label,
+          status: 'failed',
+        })),
+      ];
+      const view = voiceCardView({
+        steps: [{ id: 1, outlines }],
+        result: { display: { title: 'Marks' }, outlines },
+      });
+      return [view.steps[0].detail, ...view.result.notes];
+    };
     // Without the isolates "30" moves to the other end of the name.
-    assert.match(
-      detail('30 Rockefeller Plaza'),
-      /: \u206830 Rockefeller Plaza\u2069$/u,
-    );
-    const long = detail(
+    const short = shown('30 Rockefeller Plaza');
+    const long = shown(
       '30 Rockefeller Plaza, Midtown Manhattan',
       'Adolfo Suárez Madrid–Barajas Airport',
       'Golden Gate National Recreation Area',
     );
-    assert.match(long, /\u206830 Rockefeller Plaza.*…\u2069$/u);
-    assert.ok(long.replace(/[\u2068\u2069]/gu, '').length <= 96);
+    assert.equal(short.length, 2);
+    assert.equal(long.length, 2);
+    for (const text of short)
+      assert.match(text, /: \u206830 Rockefeller Plaza\u2069$/u);
+    for (const text of long) {
+      assert.match(text, /\u206830 Rockefeller Plaza.*…\u2069$/u);
+      assert.ok(text.replace(/[\u2068\u2069]/gu, '').length <= 96);
+    }
   });
 }
