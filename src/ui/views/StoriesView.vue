@@ -364,7 +364,6 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        variant="primary"
         class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"

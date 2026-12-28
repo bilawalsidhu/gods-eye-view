@@ -54,10 +54,6 @@ const SEVERAL_PRIMARIES = {
     2,
     'Run anyway takes over from Run while the confirmation is open',
   ],
-  'src/ui/views/StoriesView.vue': [
-    2,
-    'two views: Stories is the map top bar’s main action; Browse stories is the first-visit popup’s',
-  ],
   'src/ui/views/panels/EntityCard.vue': [
     3,
     'one renders: the card leads with Cockpit (Bridge view, Orbital view), else Follow, else Fly to',
