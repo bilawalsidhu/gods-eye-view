@@ -377,9 +377,9 @@ a refused change. Attributes and classes go to the label; `inputId` and
 `inputAttrs` (such as `aria-describedby` or a data hook) to the box. The
 Visual panel's Scope, sky and application toggles, the voice and chat
 preferences, the Data Library's filter and the welcome card's box are
-`UiCheckbox`es, and so are Story Explore's filter options, whose label
-keeps its `fopt` class. Its kit rules hold the centred row and the one
-drawn box.
+`UiCheckbox`es. Story Explore's filter options are pressable chips, as its
+topics are. The checkbox's kit rules hold the centred row and the one drawn
+box.
 `UiSwitch` is a `role="switch"` button whose `aria-checked` shows
 `modelValue` (`v-model`) or `checked`, and `label` is its accessible name.
 A click emits `update:modelValue` and `change` with the state asked for,

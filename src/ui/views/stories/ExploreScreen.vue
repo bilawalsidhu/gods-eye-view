@@ -23,7 +23,6 @@ import {
 } from '../../../stories/storyMeta.js';
 import StoriesHeader from './StoriesHeader.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiChip from '../../kit/UiChip.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -118,11 +117,13 @@ const filterCount = computed(() =>
     0,
   ),
 );
-function toggleFilter(key, value, on) {
+function toggleFilter(key, value) {
   const list = filters.value[key] ?? [];
   filters.value = {
     ...filters.value,
-    [key]: on ? [...list, value] : list.filter((v) => v !== value),
+    [key]: list.includes(value)
+      ? list.filter((v) => v !== value)
+      : [...list, value],
   };
 }
 function clearFilters() {
@@ -532,15 +533,15 @@ defineExpose({
             >
               <fieldset v-for="[key, label, opts] in filterGroups" :key="key">
                 <legend>{{ t(label) }}</legend>
-                <UiCheckbox
+                <UiButton
                   v-for="[value, text] in opts"
                   :key="value"
+                  variant="chip"
                   class="fopt"
-                  :model-value="Boolean(filters[key]?.includes(value))"
-                  @change="toggleFilter(key, value, $event.target.checked)"
+                  :pressed="Boolean(filters[key]?.includes(value))"
+                  @click="toggleFilter(key, value)"
+                  >{{ t(text) }}</UiButton
                 >
-                  <span>{{ t(text) }}</span>
-                </UiCheckbox>
               </fieldset>
               <div class="fact">
                 <UiButton class="tbtn" @click="clearFilters">{{
