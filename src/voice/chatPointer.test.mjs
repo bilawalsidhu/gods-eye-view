@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveDeicticArgs } from './deixis.js';
 import { POINTER_DWELL_MS, createPointerTracker } from './pointerContext.js';
+import { createTextChat } from './textChat.js';
 
 const PLANE = {
   layerId: 'flights',
@@ -197,3 +198,104 @@ test('voice turns do not use the spot kept for chat', () => {
     assert.equal(h.pointer.beginTurn(turn).fresh, false, turn);
   assert.equal(h.pointer.capture('keydown').fresh, false);
 });
+
+const wire = {
+  openai: {
+    reply: (call) => ({
+      content: call
+        ? {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'c1',
+                type: 'function',
+                function: {
+                  name: call.name,
+                  arguments: JSON.stringify(call.args),
+                },
+              },
+            ],
+          }
+        : { role: 'assistant', content: 'Done' },
+      finishReason: call ? 'tool_calls' : 'stop',
+    }),
+    userText: (body) =>
+      body.messages.findLast((item) => item.role === 'user').content,
+  },
+  gemini: {
+    reply: (call) => ({
+      content: {
+        role: 'model',
+        parts: [call ? { functionCall: { ...call, id: 'c1' } } : { text: 'Done' }],
+      },
+      finishReason: 'STOP',
+    }),
+    userText: (body) =>
+      body.contents.findLast(
+        (item) => item.role === 'user' && item.parts[0].text,
+      ).parts[0].text,
+  },
+};
+
+const PIN = {
+  name: 'annotate_map',
+  args: { annotations: [{ type: 'pin', target: 'pointer' }] },
+};
+
+for (const provider of ['openai', 'gemini'])
+  test(`${provider} chat: "mark this spot" tells the model and marks the spot`, async () => {
+    const h = map();
+    const sent = [];
+    const marks = [];
+    let call = PIN;
+    let done;
+    const chat = createTextChat({
+      provider,
+      pointer: h.pointer,
+      emit: (event) => {
+        if (event.type === 'completion' || event.state === 'error') done(event);
+      },
+      runAction: async (name, args) => {
+        const out = resolveDeicticArgs(name, args, {
+          pointer: h.pointer.activeSnapshot(),
+        });
+        marks.push(out.error || out.args.annotations[0]);
+        return out.error ? { ok: false, error: out.error } : { ok: true };
+      },
+      fetchImpl: async (_url, { body }) => {
+        sent.push(wire[provider].userText(JSON.parse(body)));
+        const next = call;
+        call = null;
+        return Response.json(wire[provider].reply(next));
+      },
+    });
+    const say = async (text, next) => {
+      call = next;
+      sent.length = 0;
+      const ended = new Promise((resolve) => {
+        done = resolve;
+      });
+      assert.equal(chat.sendText(text), true);
+      assert.equal((await ended).status, 'completed');
+      return sent[0];
+    };
+    chat.start();
+
+    assert.equal(await say('hello', null), 'hello', 'nothing to say about it');
+
+    h.pointThenLeave(300, 200);
+    for (const turn of ['first', 'second']) {
+      const text = await say('mark this spot', PIN);
+      assert.match(text, /"type":"pointer_context"/, turn);
+      assert.match(text, /"pointing":"ground"/, turn);
+      assert.doesNotMatch(text, /"lat"|"lon"/, 'only the kind is sent');
+      assert.deepEqual(marks.pop(), { type: 'pin', latitude: 20, longitude: 30 });
+    }
+
+    h.moveCamera('pose-B');
+    assert.match(await say('mark this spot', PIN), /"target":"none"/);
+    assert.match(marks.pop(), /Nothing is under the pointer/);
+    assert.equal(await say('thanks', null), 'thanks', 'said once');
+    chat.stop();
+  });
