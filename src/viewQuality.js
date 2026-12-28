@@ -51,10 +51,10 @@ const AUTO_HIGH_MAX_PIXELS = 4e6;
 const LARGE_MONITOR_MIN_SIDE = 2200;
 /**
  * Pixels per CSS px, zooming out undone, below which density is ordinary: a
- * Retina screen's 2 at 80 % zoom is 1.6 in Firefox, whose screen and window
+ * Retina screen's 2 at 80 % zoom is 1.579 in Firefox, whose screen and window
  * sizes hide the zoom.
  */
-const LARGE_MONITOR_MAX_DENSITY = 1.6;
+const LARGE_MONITOR_MAX_DENSITY = 1.55;
 
 const isPreset = (value) =>
   typeof value === 'string' &&

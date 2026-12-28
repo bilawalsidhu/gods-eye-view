@@ -250,9 +250,9 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
     [
       {
         ...desktop,
-        devicePixelRatio: 1.6,
-        screen: [2400, 1350],
-        window: { innerWidth: 2400, outerWidth: 2400 },
+        devicePixelRatio: 1.579,
+        screen: [2432, 1368],
+        window: { innerWidth: 2432, outerWidth: 2432 },
       },
       'balanced',
       1.5,
