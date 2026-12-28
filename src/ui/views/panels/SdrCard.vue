@@ -32,7 +32,9 @@ watch([receiverCard, () => Boolean(sdr.value?.connectionActive)], ([element, con
 const frequency = ref(null);
 const GAINS = R820T_GAIN_STEPS_DB.map((gain) => gain.toFixed(1));
 const MODES = [
+  // i18n-ignore: the names of the two radio bands' formats
   { value: 'fm', label: 'FM', attrs: { id: 'sdr-mode-fm-btn', translate: 'no' } },
+  // i18n-ignore
   { value: 'adsb', label: 'ADS-B · 1090', attrs: { id: 'sdr-mode-adsb-btn', translate: 'no' } },
 ];
 const tune = () => act('tuneSdr', frequency.value.value);
