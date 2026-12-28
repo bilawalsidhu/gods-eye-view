@@ -331,7 +331,11 @@ const valueTiles = computed(() => {
   if (!store.inspector.shown) return [];
   void tick.value;
   const center = store.settledView?.center;
-  if (!pointReads.value || !center) return [];
+  if (globeView.value || !center) return [];
+  // Nothing is read here before the camera stops: a field shows its state.
+  if (!pointReads.value)
+    return liveLayers.value.filter((layer) => layerKind(layer.id) === 'field')
+      .map((layer) => ({ ...layer, value: stateText(layer), empty: true }));
   return liveLayers.value.flatMap((layer) => {
     const reading = fieldReading(store.valueAt(layer.id, center.lat, center.lon), layer, {
       emptyDetail: t('No value at the centre of the view'),
@@ -413,7 +417,7 @@ const weatherRows = computed(() => {
     // A layer that reads a value at the spot (Air quality) has none yet:
     // "…", not its count of loaded items.
         .map(({ id, name, icon, tone, toneText, headline, scopeText }) => {
-      const reading = !globeView.value && typeof store.layerModule(id)?.getValueAt === 'function';
+      const reading = pointReads.value && typeof store.layerModule(id)?.getValueAt === 'function';
       return { id, name, icon, tone, toneText, value: reading ? '…' : headline, detail: reading ? '' : scopeText };
     });
   // A layer drawn in colors (radar, lightning) reads by its scale, as on

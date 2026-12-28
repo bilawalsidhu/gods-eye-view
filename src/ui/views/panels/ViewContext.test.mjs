@@ -565,6 +565,31 @@ test('point readings go with the globe view a rising camera enters', async (t) =
   assert.match(scene.view.host.textContent, /reading @30\.27/);
 });
 
+test('a follow from globe height keeps every weather layer\'s row until the stop reads it', async (t) => {
+  const read = t.mock.fn(() => ({ value: 'read here' }));
+  const field = (id) => ({ id, name: id, enabled: true, stats: { lastUpdate: Date.now() }, module: { getValueAt: read } });
+  const scene = fixture(t, () => [
+    itemsLayer('air-quality', 1, MINUTE, { getValueAt: read }),
+    itemsLayer('earthquakes', 1, MINUTE),
+    field('wind'),
+    field('ocean-currents'),
+  ], { heightM: 9_000_000 });
+  await settle();
+  const rowOf = (id) => scene.view.host.querySelector(`.view-context__weather-layers [data-layer="${id}"]`)?.textContent ?? '';
+  // Far from the one station, so Air Quality has no card of its own.
+  const there = { center: { lat: 50, lon: 10 }, heightM: 21_000 };
+  scene.cards.setView(there, { settled: false });
+  await scene.tick();
+  assert.match(rowOf('wind'), /Updated/);
+  assert.match(rowOf('air-quality'), /None in view/);
+  assert.doesNotMatch(rowOf('air-quality'), /…/);
+  assert.match(scene.view.host.querySelector('[data-layer="ocean-currents"]')?.textContent ?? '', /Updated/);
+  assert.equal(read.mock.callCount(), 0);
+  scene.cards.setView(there);
+  await settle();
+  for (const id of ['wind', 'air-quality']) assert.match(rowOf(id), /read here/);
+});
+
 const spread = (id) => {
   const row = itemsLayer(id, 1, MINUTE);
   const records = [
