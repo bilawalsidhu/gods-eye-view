@@ -15,6 +15,7 @@ import {
   validateAnalystSpec,
 } from '../data/analystEngine.js';
 import { coverageTime } from '../data/timeCoverage.js';
+import { snapshotAgeLabel } from '../data/layerSnapshot.js';
 import { VOICE_LAYER_MANIFEST, voiceLayer } from './layerManifest.js';
 import { formatFallbackReferentLabel } from './referents.js';
 
@@ -46,12 +47,22 @@ const spoken = (text) =>
     .replace(/^((all|any|the|a|an|active|live|current|recent) )+/, '')
     .replace(/s$/, '');
 
+/**
+ * More ways to say a kind. "Large fires" or "strong earthquakes" are no names:
+ * taken as the plain kind, the condition in them would be lost unsaid.
+ */
+const ALSO = Object.freeze({
+  'local-firms': ['forest fires', 'wild fires', 'bushfires', 'bush fires'],
+});
+
 const BY_NAME = new Map(
   LIVE_KINDS.flatMap((kind) =>
-    [kind.id, ...voiceLayer(kind.id).aliases].map((name) => [
-      spoken(name),
-      kind,
-    ]),
+    [
+      kind.id,
+      kind.label,
+      ...voiceLayer(kind.id).aliases,
+      ...(ALSO[kind.id] || []),
+    ].map((name) => [spoken(name), kind]),
   ),
 );
 
@@ -63,12 +74,15 @@ const BY_NAME = new Map(
 export const matchLiveKind = (phrase) => BY_NAME.get(spoken(phrase)) || null;
 
 /**
- * Give each condition to every live side whose layer has its field.
+ * Give each condition to every live side whose layer has its field. One that
+ * the listed kind has too (`ageHours`, `lat`) is about what is listed only.
  * @param {object[]} filters As `analyst_query` takes them.
  * @param {string[]} layerIds
+ * @param {string|null} [listed] The layer of `what`, when that is live. It
+ *   comes first in `layerIds`.
  * @returns {{byLayer: Map<string, object[]>}|{code: string, error: string}}
  */
-export function assignLiveFilters(filters, layerIds) {
+export function assignLiveFilters(filters, layerIds, listed = null) {
   const byLayer = new Map(layerIds.map((id) => [id, []]));
   for (const filter of filters) {
     let refused = null;
@@ -78,6 +92,7 @@ export function assignLiveFilters(filters, layerIds) {
       if (!refusal) {
         own.push(filter);
         taken = true;
+        if (id === listed) break;
       } else if (!refused || refusal.code !== 'UNKNOWN_FIELD')
         refused = refusal;
     }
@@ -119,11 +134,11 @@ export const liveNumericFields = (layerId) =>
  * @param {{box: number[], filters?: object[]}} request
  * @param {{signal?: AbortSignal, isCurrent?: () => boolean}} [options]
  * @returns {Promise<{ok: true, rows: object[], limits: string[], source: string|null,
- *   asOf: number|null, recordsAt: number|null, window: string|null, current: boolean,
+ *   asOf: number|null, agesFrom: number|null, window: string|null, current: boolean,
  *   feedState: string|null}|{ok: false, code: string, error: string}>}
- *   Rows keep their analyst fields and gain a `name`. `recordsAt` is set when
- *   they are a past snapshot, `current` when they are of now while the map
- *   shows another time.
+ *   Rows keep their analyst fields and gain a `name`. `agesFrom` is the
+ *   moment their ages count from when that is not the map's time, `current`
+ *   is set when they are of now while the map shows another time.
  */
 export async function readLiveSide(
   { providers, clock },
@@ -134,11 +149,12 @@ export async function readLiveSide(
   const { label } = LIVE_KINDS.find(({ id }) => id === layerId);
   const recordsAt = providers.getRecordsAt?.(layerId) ?? null;
   const current = !clock.isLive() && recordsAt === null;
+  // Records of now are as old as they are now, whatever the map shows.
+  const agesFrom = recordsAt ?? (current ? clock.wallNow() : null);
   let rows = [];
   const engine = createAnalystEngine({
     ...providers,
-    // Records of now are as old as they are now, whatever the map shows.
-    getRecordsAt: () => recordsAt ?? (current ? clock.wallNow() : null),
+    getRecordsAt: () => agesFrom,
     resolveAreaScope: async () => ({
       ok: true,
       area: { name: 'the area searched', prepared: prepareBboxArea(box) },
@@ -170,7 +186,8 @@ export async function readLiveSide(
       ...(result.layerStatus ? { layerStatus: result.layerStatus } : {}),
     };
   const [layer] = result.coverage.layersQueried;
-  const asOf = recordsAt ?? layer.lastUpdate ?? null;
+  // A layer never read has 0 here.
+  const asOf = recordsAt ?? (layer.lastUpdate || null);
   // Switched on but never read: its zero is not one.
   if (layer.status === 'empty' && asOf === null)
     return {
@@ -207,6 +224,12 @@ export async function readLiveSide(
       ...(feedState === 'partial'
         ? [`only part of the ${label} feed loaded`]
         : []),
+      // Records from before the feed stopped: a newer one may be right there.
+      ...(['stale', 'degraded'].includes(feedState)
+        ? [
+            `the ${label} feed was last updated ${snapshotAgeLabel(layer.lastUpdate, clock.wallNow()) ?? 'an unknown time ago'}, so newer ones are missing`,
+          ]
+        : []),
       ...(result.unknownValues || []).map(
         ({ field, records }) =>
           `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record that matches' : 'records that match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
@@ -214,7 +237,7 @@ export async function readLiveSide(
     ],
     source: layer.source || null,
     asOf,
-    recordsAt,
+    agesFrom,
     window: layer.window || null,
     current,
     feedState,
@@ -232,9 +255,6 @@ export function describeLiveTime(label, side) {
     `${label}: ${side.window || 'loaded data'} as of ${side.asOf === null ? 'an unknown time' : coverageTime(side.asOf)}`,
     ...(side.current
       ? [`${label} are as they are now, not at the map's time`]
-      : []),
-    ...(side.feedState && side.feedState !== 'partial'
-      ? [`${label} feed ${side.feedState}`]
       : []),
   ];
 }

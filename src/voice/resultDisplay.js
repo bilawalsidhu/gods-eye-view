@@ -451,12 +451,39 @@ const NOTE_PATTERNS = [
   ],
   [
     /^no (.+) in (.+) or within ([\d.]+) km of it$/,
-    ([, kind, area, km]) =>
-      t('no {kind} in {area} or within {distance} of it', {
+    ([, kind, area, km]) => {
+      const values = { kind: spokenLabel(kind, 32), distance: shownRadius(km) };
+      return area === 'the view'
+        ? t('no {kind} in the view or within {distance} of it', values)
+        : t('no {kind} in {area} or within {distance} of it', {
+            ...values,
+            area: spokenLabel(area, 48),
+          });
+    },
+  ],
+  [
+    /^only part of the (.+) feed loaded$/,
+    ([, kind]) =>
+      t('only part of the {kind} feed loaded', {
         kind: spokenLabel(kind, 32),
-        area: spokenLabel(area, 48),
-        distance: shownRadius(km),
       }),
+  ],
+  [
+    /^the (.+) feed was last updated (?:(\d+)([smh]) ago|just now|an unknown time ago), so newer ones are missing$/,
+    ([, name, n, unit]) => {
+      const kind = spokenLabel(name, 32);
+      return n
+        ? t(
+            'the {kind} feed was last updated {age}, so newer ones are missing',
+            {
+              kind,
+              age: dataAgeText(Number(n) * { s: 1e3, m: 6e4, h: 36e5 }[unit]),
+            },
+          )
+        : t('the {kind} feed is not updating, so newer ones are missing', {
+            kind,
+          });
+    },
   ],
   [
     // When a live layer's side of the answer is from.

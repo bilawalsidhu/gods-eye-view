@@ -58,8 +58,9 @@ export const OSM_QUERY_LIMITS = Object.freeze({
   maxFetchDeg2: 4,
   maxCountDeg2: 36,
   /**
-   * Boxes searched for one kind when the other side is a live layer. The
-   * server answers twelve searches a minute, so a retry has to fit as well.
+   * Boxes searched in one question with a live layer, all mapped kinds
+   * together. The server answers twelve searches a minute, so a retry has to
+   * fit as well.
    */
   maxBoxes: 6,
   defaultLimit: 500,
@@ -100,18 +101,13 @@ const boxesAround = (points, km, options) =>
     points.map(({ lat, lon }) => growBox([lon, lat, lon, lat], km)),
     {
       maxDeg2: OSM_QUERY_LIMITS.maxFetchDeg2,
-      maxBoxes: OSM_QUERY_LIMITS.maxBoxes,
       ...options,
     },
   );
 
 /** The boxes that hold every part of an area. */
-const boxesOver = (parts, within) =>
-  coverBoxes(parts, {
-    within,
-    maxDeg2: OSM_QUERY_LIMITS.maxFetchDeg2,
-    maxBoxes: OSM_QUERY_LIMITS.maxBoxes,
-  });
+const boxesOver = (parts, options) =>
+  coverBoxes(parts, { maxDeg2: OSM_QUERY_LIMITS.maxFetchDeg2, ...options });
 
 /** An outline's parts as boxes, or its whole box when it has none. */
 const partBoxes = (area, bbox) =>
@@ -154,7 +150,8 @@ function relationBox(bbox, { key, km }) {
  * @param {(rows: object[]|null, presentation?: object, options?: {truncated: boolean, layerId?: string, recordsAt?: number|null}) => void} [deps.rememberResults]
  *   Hands the listed places, the scope they were found in and whether the
  *   list was capped to analyst follow-ups; null forgets the previous set.
- *   `layerId` and `recordsAt` are set for a live layer's records.
+ *   `layerId` and `recordsAt`, the time their ages count from, are set for a
+ *   live layer's records.
  * @param {(step: string, label?: string) => void} [deps.progress]
  * @param {object} args
  * @param {{isCurrent?: () => boolean, budgetMs?: number, signal?: AbortSignal}} [options]
@@ -308,17 +305,21 @@ export async function osmQuery(
     );
 
   // 2) Where to search OpenStreetMap for the listed kind.
+  const mappedSides = relations.filter((one) => !one.preset.live).length;
   let boxes = [bbox];
   if (preset.live || nothingNear) boxes = [];
   else if (usesLive && !listable) {
     const near = relations.find(({ key, side }) => side && key === 'near');
     const parts = partBoxes(area, bbox);
+    // Each mapped kind it is related to takes one more.
+    const maxBoxes = OSM_QUERY_LIMITS.maxBoxes - mappedSides;
     boxes = near
       ? boxesAround(near.side.rows, near.km, {
           within: bbox,
           touching: parts,
+          maxBoxes,
         })
-      : boxesOver(parts, bbox);
+      : boxesOver(parts, { within: bbox, maxBoxes });
     if (!boxes)
       return fail(
         'AREA_TOO_LARGE',
@@ -509,6 +510,7 @@ export async function osmQuery(
           ? [relation.box]
           : boxesAround(records, relation.km, {
               within: growBox(bbox, relation.km),
+              maxBoxes: Math.floor(OSM_QUERY_LIMITS.maxBoxes / mappedSides),
             });
         if (!around) return tooWide(relation);
         const other = await ask(
@@ -670,7 +672,7 @@ export async function osmQuery(
       {
         truncated: !allListed,
         ...(preset.live
-          ? { layerId: preset.id, recordsAt: live[0].side.recordsAt }
+          ? { layerId: preset.id, recordsAt: live[0].side.agesFrom }
           : {}),
       },
     );

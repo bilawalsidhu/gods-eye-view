@@ -7,11 +7,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createGevActionRunner } from './gevActions.js';
-import { readLiveSide } from './liveSide.js';
+import { matchLiveKind, readLiveSide } from './liveSide.js';
 import { boxDeg2, osmQuery } from './osmActions.js';
 import { presentResult } from './resultDisplay.js';
 import { createReferentRegistry } from './referents.js';
+import { createAnalystEngine } from '../data/analystEngine.js';
 import { createAreaStore } from '../data/areaStore.js';
+import { layerSnapshot } from '../data/layerSnapshot.js';
+import { setLocale } from '../i18n/index.js';
 import { worldClock } from '../time/worldClock.js';
 import {
   fakeVoiceManager,
@@ -82,15 +85,17 @@ function world(layers, { replay = null } = {}) {
       }),
       getHiddenCount: (id) => of(id).hidden ?? 0,
       getTimeOutsideCoverage: (id) => of(id).outside ?? null,
-      getLayerSnapshot: (id) => ({
-        id,
-        enabled: true,
-        feedState: 'nominal',
-        source: id === 'earthquakes' ? 'USGS' : 'NASA FIRMS',
-        lastUpdate: NOW,
-        error: null,
-        ...of(id),
-      }),
+      getLayerSnapshot: (id) =>
+        layerSnapshot({
+          id,
+          enabled: of(id).enabled !== false,
+          source: id === 'earthquakes' ? 'USGS' : 'NASA FIRMS',
+          stats: {
+            count: of(id).rows?.length ?? 0,
+            lastUpdate: NOW,
+            ...of(id).stats,
+          },
+        }),
     },
     clock: { isLive: () => replay === null, wallNow: () => NOW },
   };
@@ -422,13 +427,13 @@ test('nothing live around: none, said with the distance and time, and no search'
 test('a layer that is off, loading, failed or never read is refused, never "none near"', async () => {
   const states = [
     [{ enabled: false }, 'LAYER_OFF', /layer is off.*set_layer_visibility/],
-    [{ feedState: 'loading' }, 'NOT_READY', /loading.*cannot tell/],
+    [{ stats: { loading: true } }, 'NOT_READY', /loading.*cannot tell/],
     [
-      { feedState: 'unavailable', error: 'HTTP 503' },
+      { stats: { lastUpdate: null, error: 'HTTP 503' } },
       'FEED_UNAVAILABLE',
       /unavailable.*cannot tell/,
     ],
-    [{ lastUpdate: null }, 'NOT_READY', /has not loaded yet/],
+    [{ stats: { lastUpdate: null } }, 'NOT_READY', /has not loaded yet/],
     [
       { rows: FIRES, outside: { start: NOW - HOUR, end: null } },
       'OUTSIDE_COVERAGE',
@@ -458,7 +463,19 @@ test('a live side that is not whole gives a floor, or no answer at all', async (
   const cases = [
     [{ rows: by, total: 9 }, /counted the first 1 loaded records/],
     [{ rows: by, hidden: 7 }, /the layer's own filter hides 7 active fires/],
-    [{ rows: by, feedState: 'partial' }, /only part of the active fires feed/],
+    [
+      { rows: by, stats: { partial: true } },
+      /only part of the active fires feed/,
+    ],
+    [
+      { rows: by, stats: { stale: true, lastUpdate: NOW - 5 * HOUR } },
+      /the active fires feed was last updated 5h ago, so newer ones are missing/,
+    ],
+    // A refresh failed; the fires from before it are still there.
+    [
+      { rows: by, stats: { error: 'offline', lastUpdate: NOW - HOUR } },
+      /the active fires feed was last updated 1h ago, so newer ones are missing/,
+    ],
   ];
   for (const [state, says] of cases) {
     const layers = { 'local-firms': state };
@@ -549,6 +566,129 @@ test('in replay the answer gives the time of the data, or says it is of now', as
     /as of 2026-08-12T14:30Z; active fires are as they are now, not at the map's time$/,
   );
   assert.equal(now.result.live[0].notAtMapTime, true);
+});
+
+test('a follow-up in replay counts ages from the same time as the answer', async () => {
+  const replay = NOW - 72 * HOUR;
+  const { remembered } = await ask(
+    {
+      what: 'fires',
+      near: { what: 'hospitals', km: 5 },
+      liveFilters: [{ field: 'ageHours', op: 'lt', value: 3 }],
+    },
+    {
+      replay,
+      layers: { 'local-firms': { rows: [fire('x', 38.75, -9.16)] } },
+    },
+  );
+  const { layerId, rows, ...options } = remembered.at(-1);
+  assert.equal(rows.length, 1);
+  const engine = createAnalystEngine({ now: () => replay });
+  engine.remember(layerId, rows, options);
+  const older = await engine.query({
+    followUp: true,
+    filters: [{ field: 'ageHours', op: 'gt', value: 1 }],
+  });
+  assert.equal(older.count, 1, 'two hours old, as the answer had it');
+});
+
+test('a live kind goes by the name the tool lists it under and by common ones', () => {
+  for (const name of [
+    'active fires',
+    'forest fires',
+    'wild fires',
+    'wildfires',
+    'bushfires',
+  ])
+    assert.equal(matchLiveKind(name)?.id, 'local-firms', name);
+  for (const name of ['M2.5+ earthquakes', 'recent earthquakes'])
+    assert.equal(matchLiveKind(name)?.id, 'earthquakes', name);
+  // Taken as plain fires, "large" would be lost without a word.
+  for (const name of ['large fires', 'strong earthquakes'])
+    assert.equal(matchLiveKind(name), null, name);
+});
+
+test('a condition both live kinds could take is about the listed one', async () => {
+  const old = quake('q', 40.28, -8.3, 5, 'Hills');
+  old.timeMs = NOW - 20 * HOUR;
+  const { result } = await ask(
+    {
+      what: 'fires',
+      near: { what: 'earthquakes', km: 20 },
+      liveFilters: [{ field: 'ageHours', op: 'lt', value: 3 }],
+    },
+    {
+      area: portugal(),
+      layers: { 'local-firms': { rows: FIRES }, earthquakes: { rows: [old] } },
+    },
+  );
+  assert.equal(result.count, 1, result.error);
+  assert.match(
+    result.say,
+    /\(ageHours < 3, within 20 km of M2\.5\+ earthquakes\)/,
+  );
+});
+
+test('more far fires than can be spread into one call', async () => {
+  const rows = Array.from({ length: 200_000 }, (_, i) =>
+    fire(i, 38.7 + (i % 300) / 10_000, -9.24 + Math.floor(i / 300) / 30_000),
+  );
+  // One with a known distance, so the others' bounds are compared with it.
+  rows.push(fire('near', 38.77, -9.155));
+  const { result } = await ask(
+    { what: 'fires', farFrom: { what: 'airports', km: 1 } },
+    { places: COUNTRY, layers: { 'local-firms': { rows } } },
+  );
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 200_001);
+  assert.match(result.say, /farthest not certain: 200000 of them/);
+});
+
+test('two mapped kinds around live records share the searches', async () => {
+  // Six fires, each more than a box away from the next.
+  const spread = Array.from({ length: 6 }, (_, i) => 
+    fire(i, 40 + (i % 2) * 5, i * 5),
+  );
+  const near = { what: 'hospitals', km: 5 };
+  const options = {
+    box: [-1, 39, 26, 46],
+    places: spread.map(({ lat, lon }, i) =>
+      mapped(i, lat, lon, 'hospital', `H${i}`),
+    ),
+    layers: { 'local-firms': { rows: spread } },
+  };
+  const one = await ask({ what: 'fires', near }, options);
+  assert.equal(one.result.count, 6, one.result.error);
+  assert.equal(one.searches.length, 6);
+  const both = await ask(
+    { what: 'fires', near, farFrom: { what: 'airports', km: 5 } },
+    options,
+  );
+  assert.equal(both.result.code, 'AREA_TOO_LARGE');
+  assert.ok(both.searches.length <= 6);
+});
+
+test('the notes about a live side are in the language of the page', async (t) => {
+  t.after(() => setLocale('en'));
+  const notesOf = async (state) => {
+    const { result } = await ask(
+      { what: 'hospitals', near: { what: 'fires', km: 5 } },
+      { layers: { 'local-firms': state } },
+    );
+    return presentResult('osm_query', result).display.notes.join(' | ');
+  };
+  const rows = [fire('x', 38.75, -9.16)];
+  const stale = { stale: true, lastUpdate: NOW - 5 * HOUR };
+  setLocale('de');
+  assert.match(await notesOf({}), /nicht im Bild oder im Umkreis von 5\skm/);
+  assert.match(
+    await notesOf({ rows, stats: { partial: true } }),
+    /Feed nur teilweise geladen: active fires/,
+  );
+  assert.match(
+    await notesOf({ rows, stats: stale }),
+    /Feed zuletzt aktualisiert vor 5\sh, neuere fehlen/,
+  );
 });
 
 test('through the action runner: the layers’ own records, and a follow-up on the fires', async () => {

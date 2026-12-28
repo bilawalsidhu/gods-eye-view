@@ -525,6 +525,11 @@ export function createQueries({
         lastUpdate: layerState._lastUpdate,
         loading: layerState._loading,
         stale: layerState._stale,
+        // One of the satellites' feeds did not answer: its fires are missing.
+        partial:
+          layerState._allFiresPayload?.sources?.some?.(
+            (source) => source?.ok === false,
+          ) === true,
         // The end of the 24 hours shown when the snapshot ends at a set time;
         // null for the trailing 24 hours to now.
         at: Number.isFinite(layerState._at) ? layerState._at : null,

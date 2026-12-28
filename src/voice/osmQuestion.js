@@ -191,6 +191,7 @@ export function parseOsmQuestion(args, kind = null) {
   const assigned = assignLiveFilters(
     filters,
     live.map(({ id }) => id),
+    kind?.live ? kind.id : null,
   );
   if (assigned.error) return refuse(assigned.code, assigned.error);
   const liveFilters = assigned.byLayer;
@@ -355,7 +356,8 @@ function describeBounded(dir, rows, unnamed) {
   if (!bounds.length) return null;
   const word = dir === 'asc' ? 'closest' : 'farthest';
   const [first, second] = rows;
-  const least = Math.min(...bounds);
+  // Not Math.min(...bounds): a live layer can hold too many to spread.
+  const least = bounds.reduce((low, bound) => Math.min(low, bound));
   const settled =
     rows.length === 1 ||
     (dir === 'asc'
