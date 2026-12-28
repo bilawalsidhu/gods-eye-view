@@ -203,7 +203,11 @@ function defineControl(id, control) {
  *   never read LIVE; `keep(run)` (optional) returns plain data, the
  *   readout the run keeps once it lets go of the map and across a reload
  *   (runs.js `keptView`), or null; `artifacts(keptView)` (optional) returns
- *   the map overlays Show draws for a kept run (src/workflows/artifacts.js).
+ *   the map overlays Show draws for a kept run (src/workflows/artifacts.js);
+ *   `tell(run, {signal})` (optional) resolves the English line chat and voice
+ *   are told of a finished run, when its card needs none, or null. It may wait
+ *   for what the run turned on (the run itself is over); `signal` aborts when
+ *   the answer cannot wait longer, and `tell` then says what it knows.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
@@ -321,6 +325,8 @@ export function defineWorkflow({
       fail(id, 'live.badge must be true or false');
     if (live.keep !== undefined && typeof live.keep !== 'function')
       fail(id, 'live.keep must be a function');
+    if (live.tell !== undefined && typeof live.tell !== 'function')
+      fail(id, 'live.tell must be a function');
     if (live.artifacts !== undefined && typeof live.artifacts !== 'function')
       fail(id, 'live.artifacts must be a function');
     if (toArgs !== undefined || collect !== undefined)
@@ -437,6 +443,7 @@ export function defineWorkflow({
             mapToggle: live.mapToggle ?? true,
             badge: live.badge ?? true,
             ...(live.keep ? { keep: live.keep } : {}),
+            ...(live.tell ? { tell: live.tell } : {}),
             ...(live.artifacts ? { artifacts: live.artifacts } : {}),
           }),
         }

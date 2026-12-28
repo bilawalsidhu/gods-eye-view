@@ -732,6 +732,18 @@ test('a partial match that still names the place asked flies as approximate; one
       },
       false,
     ],
+    // Only the address has a word of the query.
+    [
+      'Port of Hamburg',
+      {
+        lat: 53.55,
+        lng: 9.98,
+        name: 'Church of St. Michael',
+        label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+        types: ['place_of_worship'],
+      },
+      false,
+    ],
     // Nothing of the query in the place found.
     [
       'Springfield Gorge',

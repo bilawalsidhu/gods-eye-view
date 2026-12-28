@@ -10,6 +10,7 @@
  * a satellite pass) reads their names itself (registry.js `fromWords`).
  */
 import { displayParts } from '../data/areaGeometry.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { bufferable, bufferProblem } from '../workflows/bufferRules.js';
 import {
   DRAWN_WORDS,
@@ -34,6 +35,30 @@ const ACTION = 'run_workflow';
  * realtimeProtocol.js): past that the call reads as failed while the run goes on.
  */
 const ANSWER_WAIT_MS = 25_000;
+/** How long a workflow's `tell` has to say what it knows, once the answer can wait no longer. */
+const LAST_WORD_MS = 100;
+
+/** What a live run's `tell` says of it, or null: its line is never worth failing the answer. */
+async function toldOf(def, run, signal, left) {
+  let timer;
+  const tooLate = left.then(
+    () =>
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), LAST_WORD_MS);
+      }),
+  );
+  try {
+    return (
+      (await Promise.race([def.live.tell(run, { signal }), tooLate])) || null
+    );
+  } catch (error) {
+    console.warn(`[RunWorkflow] ${def.workflowId} could not say more:`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const refusal = (code, say, extra = {}) => ({
   ok: false,
   action: ACTION,
@@ -141,7 +166,10 @@ async function lookUpPlaces(places, params, { placeSearch, signal }) {
     named.map(async ({ param }) => {
       const said = params[param].trim();
       try {
-        const { place } = await placeSearch.geocode(said, { signal });
+        const { place } = exactPlace(
+          await placeSearch.geocode(said, { signal }),
+          said,
+        );
         return {
           label: place.label || place.name || said,
           lat: place.lat,
@@ -278,17 +306,23 @@ async function askedScope(
             ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
             : yours,
       };
-    let place = null;
+    let found = null;
     try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
+      ({ place: found } = await placeSearch.geocode(said, { signal }));
     } catch {
       // Not found, or superseded: told apart below.
     }
     if (signal?.aborted) return { refusal: superseded() };
+    const { place } = exactPlace({ place: found }, said);
     const scope = place ? placeScope(foundPlace(place, said)) : null;
-    return scope
-      ? { scope }
-      : refuse('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
+    if (scope) return { scope };
+    const other = found && !place ? found.label || found.name : '';
+    return refuse(
+      'PLACE_NOT_FOUND',
+      other
+        ? `I couldn't find ${said}. The search found only ${other}.`
+        : `I couldn't find ${said}.`,
+    );
   }
   const options = workflows.scopes();
   const where = saysDrawn
@@ -507,19 +541,26 @@ export async function runWorkflowAction(
   // A superseded turn, or a long run, stops the waiting; the run carries on in Context.
   let stopWaiting = () => {};
   let timer;
+  const over = new AbortController();
   const left = new Promise((resolve) => {
-    stopWaiting = () => resolve(null);
+    stopWaiting = () => {
+      over.abort();
+      resolve(null);
+    };
     if (signal?.aborted) stopWaiting();
     signal?.addEventListener('abort', stopWaiting, { once: true });
     timer = setTimeout(stopWaiting, Math.max(0, waitUntil - performance.now()));
   });
-  const ended = await Promise.race([
-    workflows.runs.done(run.runId),
-    left,
-  ]).finally(() => {
+  let ended;
+  let line = null;
+  try {
+    ended = await Promise.race([workflows.runs.done(run.runId), left]);
+    if (ended?.status === 'succeeded' && def.live?.tell)
+      line = await toldOf(def, ended, over.signal, left);
+  } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', stopWaiting);
-  });
+  }
   const record = ended ?? workflows.runs.get(run.runId) ?? run;
   const base = {
     action: ACTION,
@@ -548,12 +589,13 @@ export async function runWorkflowAction(
       error: record.error?.message ?? `${def.title} stopped.`,
       say: told(record.error?.message ?? `${def.title} stopped.`),
     };
+  const summary = line || record.toolSummary || record.summary;
   return {
     ...base,
     ok: true,
-    summary: record.toolSummary || record.summary,
+    summary,
     // A live run keeps no evidence: its summary says what it found.
     ...(record.live ? {} : { found: record.evidence.length }),
-    say: told(record.toolSummary || record.summary || `${def.title} finished.`),
+    say: told(summary || `${def.title} finished.`),
   };
 }
