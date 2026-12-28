@@ -5,7 +5,12 @@ import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const css = readStylesheet(new URL('../../style.css', import.meta.url));
+const source = readStylesheet(new URL('../../style.css', import.meta.url));
+// A named button height (button-size.css) reads as the px it stands for.
+const css = source.replace(
+  /var\((--button-height-[a-z]+)\)/g,
+  (use, name) => new RegExp(`${name}:\\s*([^;]+);`).exec(source)?.[1] ?? use,
+);
 
 /** The rules inside every `@media (pointer: coarse)` block, flattened. */
 function coarseRules(source) {
