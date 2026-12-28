@@ -218,7 +218,10 @@ test('Satellite overhead pass ticks the Satellites layer’s categories, Imaging
   await choose('satellite_pass');
   const form = setup('satellite_pass');
   const field = form.querySelector('[data-param="category"] .run-setup__picks');
-  assert.equal(field.textContent.trim(), 'Imaging');
+  assert.equal(
+    field.querySelector('.run-setup__picks-text').textContent.trim(),
+    'Imaging',
+  );
   field.click();
   await nextTick();
   assert.deepEqual(

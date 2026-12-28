@@ -5,7 +5,7 @@
   "title": "Ocean depths and land relief (GEBCO 2026)",
   "provider": "GEBCO",
   "description": "Shaded relief of the GEBCO_2026 global grid: sea-floor depth and land height at 15 arc-seconds (about 450 m), produced with the Nippon Foundation-GEBCO Seabed 2030 project. Not for navigation.",
-  "icon": "≋",
+  "icon": "water",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "global": true

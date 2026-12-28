@@ -98,7 +98,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-display-toggle-btn"[^>]*aria-controls="cockpit-display-panel"/,
   );
-  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
   assert.match(
     html,
     /data-cockpit-launcher="display"[\s\S]*?id="cockpit-display-toggle-btn"/,
@@ -137,7 +137,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-radio-toggle-btn"[^>]*aria-controls="cockpit-radio-panel"/,
   );
-  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/);
   assert.match(
     html,
     /data-cockpit-launcher="radio"[\s\S]*?id="cockpit-radio-toggle-btn"/,

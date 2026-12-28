@@ -17,6 +17,7 @@ import CelestialRing from './panels/CelestialRing.vue';
 import ScreenAnnotations from './panels/ScreenAnnotations.vue';
 import AwarenessDirection from './panels/AwarenessDirection.vue';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 import GlobeActions from './panels/GlobeActions.vue';
 import { useGlobeActionsStore } from '../stores/globeActions.js';
 import RenderFailure from './panels/RenderFailure.vue';
@@ -249,7 +250,8 @@ function onToastLeave(kind, event) {
       v-if="location?.orbit"
       id="orbit-indicator"
       v-class-toggle="{ active: location.orbit.active }"
-      ><span class="orbit-icon">↻</span> {{ t('ORBIT') }}</div
+      ><UiIcon class="orbit-icon" name="refresh" :size="14" />
+      {{ t('ORBIT') }}</div
     >
   </Teleport>
 

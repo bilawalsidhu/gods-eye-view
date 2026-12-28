@@ -258,7 +258,7 @@ export function createCyclonesLayer({
   const layer = {
     id: 'weather-cyclones',
     name: 'Cyclone advisories',
-    icon: '◉',
+    icon: 'cyclone',
     source: SOURCE,
     updateInterval: 300_000,
     /** `disable` drops the advisories and their drawing: nothing is held while off. */

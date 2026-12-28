@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { msg, t } from '../../i18n/index.js';
 import UiButton from './UiButton.vue';
+import UiIcon from './UiIcon.vue';
 
 // A panel's collapse button, internal to the kit: UiPanel draws it, and so
 // does PanelCollapseButton for the panels not built on UiPanel. Its glyph and
@@ -12,7 +13,7 @@ const props = defineProps({
   /** The panel's name in "Expand {name}", already translated; "panel" when unset. */
   name: { type: String, default: null },
   collapsed: { type: Boolean, required: true },
-  /** A right-rail panel opens and closes sideways: ◀ / ▶, not + / −. */
+  /** A right-rail panel opens and closes sideways: arrows, not plus / minus. */
   sideways: { type: Boolean, default: false },
   /** Words that replace "Expand/Collapse {name}" (Radio's own wording). */
   words: { type: Object, default: null },
@@ -20,8 +21,8 @@ const props = defineProps({
 const emit = defineEmits(['update:collapsed']);
 
 const glyph = computed(() => {
-  if (props.sideways) return props.collapsed ? '◀' : '▶';
-  return props.collapsed ? '+' : '−';
+  if (props.sideways) return props.collapsed ? 'arrow_left' : 'arrow_right';
+  return props.collapsed ? 'add' : 'remove';
 });
 const label = computed(() => {
   if (props.words)
@@ -49,6 +50,6 @@ const title = computed(() => {
     :title="title"
     :aria-expanded="String(!collapsed)"
     @click="emit('update:collapsed', !collapsed)"
-    >{{ glyph }}</UiButton
-  >
+    ><UiIcon :name="glyph" :size="16"
+  /></UiButton>
 </template>

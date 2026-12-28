@@ -906,8 +906,9 @@ body.gev-imagery-box .cesium-widget canvas {
 }
 .recent-imagery-readout
   .ri-satellites
-  .run-setup__picks[aria-expanded='true']::after {
-  content: '▴';
+  .run-setup__picks[aria-expanded='true']
+  .run-setup__picks-caret {
+  transform: rotate(180deg);
 }
 .recent-imagery-readout .ri-satellites .run-setup__pick {
   padding: 2px 8px;
