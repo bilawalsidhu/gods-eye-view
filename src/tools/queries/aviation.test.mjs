@@ -848,6 +848,45 @@ test('a country is found by its code when the geocoder answers in the language o
   );
 });
 
+test('a state or a sea the geocoder names in another language is found by its English name', async () => {
+  const outlines = createBundledOutlineService();
+  const box = { west: 0, south: 0, east: 1, north: 1 };
+  for (const [asked, place, id] of [
+    [
+      'Bayern',
+      {
+        name: 'Bayern, Deutschland',
+        englishName: 'Bavaria, Germany',
+        point: { lat: 48.95, lon: 11.4 },
+        types: ['administrative_area_level_1', 'political'],
+      },
+      'ne:state:germany-bavaria-by',
+    ],
+    [
+      'Östersjön',
+      {
+        name: 'Östersjön',
+        englishName: 'Baltic Sea',
+        point: { lat: 56, lon: 18 },
+        types: ['natural_feature'],
+      },
+      'ne:baltic-sea',
+    ],
+  ]) {
+    const { counted_over: over } = (
+      await composeCatalog({
+        tools: coreTools,
+        services: {
+          aircraft: feed([]),
+          places: { resolve: async () => ({ bounds: box, ...place }) },
+          outlines,
+        },
+      }).call('aircraft_in_area', { area: { place: asked } })
+    ).data;
+    assert.equal(over.area_id, id, asked);
+  }
+});
+
 test('a country the geocoder marks as a partial match is counted inside its outline', async () => {
   // A geocoder that answers in English marks "Sverige" so: Sweden's name is
   // not the one asked. The box would be Sweden's too.

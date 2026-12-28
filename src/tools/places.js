@@ -221,6 +221,11 @@ export function placeFromGeocodeResult(result) {
     ...(Array.isArray(result.types) && result.types.length
       ? { types: [...result.types] }
       : {}),
+    // Its name in English, when the geocoder answers in another language and
+    // gives both: the bundled boundary packs carry English names.
+    ...(typeof result.english_name === 'string' && result.english_name.trim()
+      ? { englishName: result.english_name.trim() }
+      : {}),
     // A country's code, the same whatever language the answer is in.
     ...(countryCodeOf(result) ? { countryCode: countryCodeOf(result) } : {}),
     // Only a partial match for the name asked (Google's mark): a caller

@@ -87,7 +87,7 @@ export async function resolveArea(
           types: place.types,
           // A partial match too: a geocoder that answers in English marks
           // "Sverige" so, and the box is that place's either way.
-          found: place.name,
+          found: place.englishName || place.name,
           countryCode: place.countryCode,
           signal,
         })

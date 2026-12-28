@@ -223,7 +223,9 @@ with the horizon in frame a box around the camera, so a name over Austin finds t
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
-geocoder maps its own to them), and `countryCode` when that is a country. The local MCP server
+geocoder maps its own to them), `countryCode` when that is a country, and `englishName` when the
+geocoder answers in another language and gives its English name too (`english_name`: the Nominatim
+route does, and a host's own geocoder can). The local MCP server
 asks that keyless geocoder in English, as an English browser does: asked in no language, it ranks
 places by their local names.
 
@@ -240,9 +242,9 @@ holds it, and a country's or a state's outline needs a place the geocoder types 
 York" the city keeps its box. A country's outline also answers a place typed as a state that lies
 inside it (the packs have England and Puerto Rico as countries), and a natural region's answers no
 town, so "Ibiza" the town keeps its box. The packs carry English names, so a name they lack
-("Sverige") is looked up by the geocoder's own name for the place it found (`found`, "Sweden"), and
-a country then by its ISO code (`countryCode`, "SE"), since a geocoder may answer in the page's
-language; the same checks apply, and a geocoder that does not say the place is a country or a
+("Sverige") is looked up by the geocoder's name for the place it found (`found`: its `englishName`,
+else its `name`, "Sweden"), and a country then by its ISO code (`countryCode`, "SE"), since a
+geocoder may answer in the page's language alone; the same checks apply, and a geocoder that does not say the place is a country or a
 state adds nothing. `aircraft_in_area` is the tool that counts by it; without the service, or
 without an outline for the name, a place name is counted over its box.
 

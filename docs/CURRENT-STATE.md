@@ -2487,8 +2487,8 @@ geocoder's point, and for a country or a state one the geocoder types as such
 (England, a country in the packs, may be typed as a state), so a city that
 shares a name with its state ("New York") or its island ("Ibiza") keeps its box. A
 name in another language is the place the geocoder found for it: "Sverige" is
-counted inside the outline of Sweden, by the geocoder's own name for it or the
-country's code. Any other place name, and one the packs do not carry under
+counted inside the outline of Sweden, by the geocoder's English name for it or
+the country's code. Any other place name, and one the packs do not carry under
 either name, is counted over a box around it, and the summary says so ("in a box
 around Copenhagen, not its outline") with `counted_over` `place_box`.
 `vessels_in_area` counts every place name over its box, and its summary and
