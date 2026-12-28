@@ -6,7 +6,7 @@ import {
   findFrame,
   rendererOf,
 } from '../../render/rendererOf.js';
-import { isConstrainedMemoryClass } from '../../render/cesium/memoryClass.js';
+import { isConstrainedMemoryClass } from '../../render/memoryClass.js';
 import { acquireWeatherImage } from './infraredImage.js';
 import { infraredAmount } from './infraredAlpha.js';
 import { imageryHostStatus } from '../../maps/imageryHost.js';

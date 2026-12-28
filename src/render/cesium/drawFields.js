@@ -26,7 +26,7 @@
  */
 import * as Cesium from 'cesium';
 import { listenerList, uncaught } from './common.js';
-import { buildWasSetAside } from './internals.js';
+import { buildWasSetAside, materialReadImage } from './internals.js';
 import { createWindStreamlines } from './drawStreamlines.js';
 
 const MATERIAL_TYPE = 'DrawRasterShell';
@@ -191,19 +191,14 @@ export function createShellSurface({
     uploaded() &&
     frames === 0 &&
     (detail === null || (detailDrawn() && pendingWindow === null));
-  // Cesium reads an image once, into its texture: queued by one update of the
-  // material, uploaded by the next.
-  const wasRead = (id) =>
-    material._texturePaths?.[id] === material.uniforms[id] &&
-    material._loadedImages?.length === 0;
   /** Tell the owners of the images drawn that they are done with. */
   function tellRead() {
-    if (onImageRead && wasRead('image')) {
+    if (onImageRead && materialReadImage(material, 'image')) {
       const tell = onImageRead;
       onImageRead = null;
       tell();
     }
-    if (onDetailRead && wasRead('detail')) {
+    if (onDetailRead && materialReadImage(material, 'detail')) {
       const tell = onDetailRead;
       onDetailRead = null;
       tell();
