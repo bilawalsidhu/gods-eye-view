@@ -113,6 +113,7 @@ export class SceneDirector {
       isMapStackAvailable = () => false,
       scenePacks = createDefaultScenePacks(),
       dataPacks = {},
+      fileFormat = null,
     } = {},
   ) {
     this._destroyed = false;
@@ -122,6 +123,7 @@ export class SceneDirector {
     this.dataManager = dataManager;
     this._isMapStackAvailable = isMapStackAvailable;
     this._scenePacks = scenePacks;
+    this._fileFormat = fileFormat;
     this._bundleAssets = createBundleAssets();
     this._dataPacks = createSceneDataPacks(viewer, {
       ...dataPacks,
@@ -447,6 +449,7 @@ export class SceneDirector {
     this._sharing?.mount();
     this._controls = new SceneControls({
       subscribe: (listener) => this.subscribe(listener),
+      importAccept: this._fileFormat?.accept,
       read: () => ({
         // The panel shows display titles; shots keep the stored title for
         // editing and matching.
@@ -2500,8 +2503,35 @@ export class SceneDirector {
     };
   }
 
+  /**
+   * Replace or clear the pluggable file-format adapter used by project export,
+   * share download, and import preparation.
+   * @param {object|null} [fileFormat]
+   */
+  setFileFormat(fileFormat = null) {
+    this._fileFormat = fileFormat;
+    this._controls?.setImportAccept(fileFormat?.accept);
+  }
+
+  /** Report a status line from a file-format hook while this director lives. */
+  _setFormatStatus(text) {
+    if (this._destroyed) return;
+    this._updateStatus(typeof text === 'function' ? text : () => text);
+  }
+
   /** Export the entire project as a timestamped JSON file download. */
   exportProject() {
+    if (typeof this._fileFormat?.exportProject === 'function') {
+      return this._fileFormat.exportProject({
+        project: this._project,
+        selectedSceneId: this._selectedSceneId,
+        setStatus: (text) => this._setFormatStatus(text),
+        publishExported: () => {
+          if (this._destroyed) return;
+          this._publish({ type: 'project-exported', project: this._project });
+        },
+      });
+    }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const fileName = `scene-presets-${stamp}.json`;
     let payload;
@@ -2534,13 +2564,57 @@ export class SceneDirector {
    */
   async importProjectFile(
     file,
-    { prepared, expectedProject, selection, signal } = {},
+    {
+      prepared,
+      expectedProject,
+      selection,
+      signal,
+      onApplied,
+      displayName,
+    } = {},
   ) {
     const generation = (this._importGeneration =
       (this._importGeneration || 0) + 1);
+    const importActive = () =>
+      !this._destroyed &&
+      generation === this._importGeneration &&
+      !signal?.aborted;
+    const setStatus = (text) => {
+      if (importActive()) this._setFormatStatus(text);
+    };
     try {
-      if (!prepared) this._sharing?.close();
-      const input = prepared || (await readSceneShare(file, { signal }));
+      let targetFile = file;
+      let effectiveSelection = selection;
+      let effectiveOnApplied = onApplied;
+      let effectiveDisplayName = displayName ?? file?.name ?? '';
+      if (!prepared) {
+        this._sharing?.close();
+        const format = this._fileFormat;
+        if (typeof format?.prepareImport === 'function') {
+          let converted;
+          try {
+            converted = await format.prepareImport(file, {
+              signal,
+              setStatus,
+            });
+          } catch (error) {
+            if (importActive())
+              this._setFormatStatus(() =>
+                t('Import failed: {error}', {
+                  error: error?.message || String(error),
+                }),
+              );
+            return false;
+          }
+          if (!importActive() || !converted) return false;
+          targetFile = converted.file ?? file;
+          effectiveSelection = selection ?? converted.selection;
+          effectiveOnApplied = onApplied ?? converted.onApplied;
+          effectiveDisplayName =
+            displayName ?? converted.displayName ?? file?.name ?? '';
+        }
+      }
+      const input = prepared || (await readSceneShare(targetFile, { signal }));
       if (signal?.aborted) return false;
       if (this._destroyed || generation !== this._importGeneration)
         return false;
@@ -2579,22 +2653,38 @@ export class SceneDirector {
       // Keep authoring on the named or current scene, else the first scene
       // that is not a built-in one, else the first scene.
       const selected =
-        project.scenes.find(({ id }) => id === selection?.sceneId) ||
+        project.scenes.find(({ id }) => id === effectiveSelection?.sceneId) ||
         project.scenes.find(({ id }) => id === this._selectedSceneId) ||
         project.scenes.find(({ id }) => !BUILT_IN_SCENE_IDS.has(id)) ||
         project.scenes[0] ||
         null;
       this._selectedSceneId = selected?.id ?? null;
       this._selectedShotId =
-        selected?.shots.find(({ id }) => id === selection?.shotId)?.id ||
+        selected?.shots.find(({ id }) => id === effectiveSelection?.shotId)
+          ?.id ||
         selected?.shots[0]?.id ||
         null;
       this._loadedSceneId = null;
       const saved = this._saveProject();
       this._publish({ type: 'project-imported', project });
       this._publish({ type: 'stories-changed' });
-      if (saved)
-        this._updateStatus(() => t('Imported {file}', { file: file.name }));
+      let handledStatus = false;
+      if (typeof effectiveOnApplied === 'function') {
+        try {
+          handledStatus =
+            effectiveOnApplied({
+              saved,
+              fileName: effectiveDisplayName,
+              setStatus,
+            }) === true;
+        } catch (error) {
+          console.error('[Scenes] fileFormat.onApplied failed:', error);
+        }
+      }
+      if (saved && !handledStatus)
+        this._updateStatus(() =>
+          t('Imported {file}', { file: effectiveDisplayName }),
+        );
       return true;
     } catch (error) {
       if (

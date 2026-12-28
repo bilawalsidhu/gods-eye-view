@@ -252,6 +252,33 @@ for (const [name, provider] of Object.entries(providers)) {
       assert.ok(cancelled > 0);
     },
   );
+  test(`${name} a final request turns tools off and nothing else extra passes`, async (t) => {
+    const f = await fixture(t, provider);
+    assert.equal(
+      (await f.send({ ...provider.input, final: true })).status,
+      200,
+    );
+    const final = f.calls[0];
+    assert.equal(f.calls.length, 1);
+    if (name === 'openai') {
+      assert.equal(final.body.tool_choice, 'none');
+      assert.ok(final.body.tools.length);
+    } else {
+      assert.deepEqual(final.body.toolConfig, {
+        functionCallingConfig: { mode: 'NONE' },
+      });
+    }
+    assert.equal((await f.send()).status, 200);
+    assert.equal(f.calls[1].body.tool_choice, undefined);
+    assert.equal(f.calls[1].body.toolConfig, undefined);
+    for (const extra of [
+      { final: false },
+      { final: 'yes' },
+      { tool_choice: 'none' },
+    ])
+      assert.equal((await f.send({ ...provider.input, ...extra })).status, 400);
+    assert.equal(f.calls.length, 2);
+  });
   test(`${name} invalid upstream content still returns reported usage`, async (t) => {
     const f = await fixture(t, provider, async () =>
       Response.json({

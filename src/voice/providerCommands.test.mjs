@@ -12,6 +12,7 @@ import { createGevActionRunner } from './gevActions.js';
 import { createPointerTracker } from './pointerContext.js';
 import { createReferentRegistry } from './referents.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
+import { localizeAreaName } from '../ui/placeNames.js';
 import { setLocale, t } from '../i18n/index.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
@@ -945,4 +946,22 @@ test('a provider message with placeholders is worded again with them', async (t2
     ui.state.error.text,
     'Gemini token request failed (HTTP 502)',
   );
+});
+
+test('voice commands load place names for the UI language at start and on a change, until destroyed', async (t2) => {
+  t2.after(() => setLocale('en'));
+  setLocale('sv');
+  const f = compositionFixture(t2, {});
+  await settle();
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Östersjön');
+
+  setLocale('de');
+  await settle();
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Ostsee');
+
+  f.facade.destroy();
+  f.lifetime.abort();
+  setLocale('fr');
+  await settle();
+  assert.equal(localizeAreaName('Baltic Sea', 'natural'), 'Baltic Sea');
 });

@@ -84,7 +84,6 @@ export class MilitaryFlightRecords {
       viewerLatDeg = null,
       viewerLonDeg = null,
       viewerHeightKm = 0,
-      trackedId = null,
     },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
@@ -225,19 +224,18 @@ export class MilitaryFlightRecords {
     // NOT touched: their model rides groundSnap's tileset sample and
     // their icon is depth-test-free (see the surfaceM:null block
     // above — same one-shot-invariant reasoning).
-    // Floors asked for: the selected contact's; a flying one's near the
-    // camera, its height counted (floorNearEye: from a whole-globe view none,
-    // as each poll would ask for a new cell); a parked one's within the
-    // radius along the ground from any height, read once and kept warm.
-    const floorWanted =
-      icao24 === trackedId ||
-      floorNearEye(
-        viewerLatDeg,
-        viewerLonDeg,
-        onGround ? 0 : viewerHeightKm,
-        lat,
-        lon,
-      );
+    // Floors asked for, the selected contact's as any other's: a flying
+    // one's near the camera, its height counted (floorNearEye: from a
+    // whole-globe view none, as each poll would ask for a new cell); a parked
+    // one's within the radius along the ground from any height, read once
+    // and kept warm.
+    const floorWanted = floorNearEye(
+      viewerLatDeg,
+      viewerLonDeg,
+      onGround ? 0 : viewerHeightKm,
+      lat,
+      lon,
+    );
     if (!onGround && renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M) {
       // One with its own fixes around the time is placed on them, and they
       // are raised one by one (timelineRecord.js): lifted here, it would lift

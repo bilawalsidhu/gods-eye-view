@@ -305,7 +305,9 @@ export function createVoiceControl({
      * `chat-prompt`, `chat-suggestion`, `chat-quick-change`,
      * `chat-attach-toggle`, `chat-layer`, `chat-file-button`, `chat-files`,
      * `chat-attachment-remove`, `chat-item`; and `locale` after a locale change, for an
-     * owner's own words.
+     * owner's own words. `chat-ask` takes a question, or `{text, reference,
+     * resolveReference}` for one with the data it is about, and a callback
+     * given whether chat accepted it (false, or a promise).
      * @returns {() => void} Removes the listener.
      */
     on(name, listener) {

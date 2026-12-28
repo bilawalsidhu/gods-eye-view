@@ -1,5 +1,5 @@
 import { stepChips } from '../../data/layerSteps.js';
-import { t } from '../../i18n/index.js';
+import { msg, t } from '../../i18n/index.js';
 import { RADIO_DIRECTORY_REFRESH_MS } from './policy.js';
 
 export function createControls({ state: layerState, services, parts, source }) {
@@ -17,6 +17,16 @@ export function createControls({ state: layerState, services, parts, source }) {
       origin: 'user',
     });
   }
+  function localReceiverStats() {
+    if (layerState._source !== 'local') return null;
+    const enabled =
+      layerState._managerLifecyclePresentation?.enabled ?? layerState._enabled;
+    return {
+      source: msg('Local receiver'),
+      loadingLabel: enabled ? msg('Selected') : msg('Radio off'),
+    };
+  }
+
   const methods = {
     id: 'radio',
 
@@ -52,11 +62,14 @@ export function createControls({ state: layerState, services, parts, source }) {
       parts.presentation.emitState();
     },
 
+    getInitialStats: localReceiverStats,
+
     /** Layer statistics for HUD/debug surfaces. */
     getStats() {
       // With the local receiver chosen no stations are shown, so none count.
-      const local = layerState._source === 'local';
+      const local = localReceiverStats();
       return {
+        ...local,
         count: local ? 0 : layerState._stations.length,
         filtered: local ? 0 : parts.queries.visibleStations().length,
         selected: layerState._selectedId,

@@ -222,6 +222,9 @@ test('each count names the provider its snapshot reports, with its feed state', 
       label: 'AIS vessels',
       source: 'Datalastic',
       sourceStatus: 'stale',
+      // Its last snapshot, 6 min before the time it is shown at.
+      sourceDataAt: Date.UTC(2026, 9, 31, 12, 28, 56),
+      sourceAtMs: Date.UTC(2026, 9, 31, 12, 34, 56),
       count: 3,
       relationship: 'OBSERVED',
       nearest: [],
@@ -242,7 +245,10 @@ test('each count names the provider its snapshot reports, with its feed state', 
   const source = (id) => $(`[data-context-cohort="${id}"] small`);
   assert.equal(source('flights').textContent, 'adsb.lol · FALLBACK');
   assert.equal(source('military').textContent, 'Plane Finder');
-  assert.equal(source('ais-live-vessels').textContent, 'Datalastic · STALE');
+  assert.equal(
+    source('ais-live-vessels').textContent,
+    '6 min ago · Datalastic',
+  );
   assert.equal(source('military-installations').textContent, 'OpenStreetMap');
   // The tile ellipsizes; the full name stays readable on hover.
   assert.equal(source('flights').title, 'adsb.lol · FALLBACK');
@@ -859,7 +865,11 @@ test('the airline list measures from the height an aircraft with no reported alt
   owner.services.isLayerEnabled = (id) => id === 'flights';
   // A: 1 km east at the same height. B: parked directly underneath.
   const drawn = {
-    a: fromDegrees(lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)), lat, 10000),
+    a: fromDegrees(
+      lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)),
+      lat,
+      10000,
+    ),
     b: fromDegrees(lon, lat, 0),
   };
   const getNearby = (centre, range, max) => {

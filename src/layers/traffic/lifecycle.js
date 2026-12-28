@@ -13,8 +13,20 @@ import {
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
 
-export function createLifecycle({ state: layerState, parts, source }) {
+export function createLifecycle({
+  state: layerState,
+  services = {},
+  parts,
+  source,
+}) {
   const { resetFlowTileCache } = source;
+
+  function endCameraMove() {
+    layerState._cameraMoving = false;
+    clearTimeout(layerState._movingLoadTimer);
+    layerState._movingLoadTimer = null;
+    layerState._movingLoadWanted = false;
+  }
 
   const methods = {
     /**
@@ -46,7 +58,15 @@ export function createLifecycle({ state: layerState, parts, source }) {
             blend: 'translucent',
             pickable: false,
             drawOrder: spriteDrawOrder('traffic'),
-            motionClock: { kind: 'live', delayMs: 0, frames: 'owner' },
+            motionClock: {
+              kind: 'live',
+              delayMs: 0,
+              frames: 'owner',
+              // Moved on update frames only, as the pace holds them.
+              ...(services.render?.updateFrameTime
+                ? { at: () => services.render.updateFrameTime('traffic') }
+                : {}),
+            },
             show: false,
           })
         : draw.points({
@@ -125,7 +145,9 @@ export function createLifecycle({ state: layerState, parts, source }) {
         source.prefetch?.();
       parts.animation.syncRenderDemand();
       layerState._lastAnimTime = 0;
-      if (layerState._dotSet) layerState._dotSet.show = layerState._showDots;
+      if (layerState._dotSet)
+        layerState._dotSet.show =
+          layerState._showDots && (layerState._detailOpacity ?? 1) > 0.02;
 
       const camera = cameraOf(viewer);
       layerState._preRenderRemover = frameOf(viewer).on(
@@ -149,11 +171,16 @@ export function createLifecycle({ state: layerState, parts, source }) {
         () => parts.viewport.onCameraChanged(),
         { threshold: CAMERA_CHANGED_THRESHOLD },
       );
+      layerState._departureRemover = camera.on('moveStart', () => {
+        layerState._cameraMoving = true;
+        parts.viewport.holdMovingLoads();
+      });
       // Always inspect the final view, even when the last flight step is below
       // the changed threshold.
-      layerState._arrivalRemover = camera.on('moveEnd', () =>
-        parts.viewport.onCameraChanged({ immediate: true }),
-      );
+      layerState._arrivalRemover = camera.on('moveEnd', () => {
+        endCameraMove();
+        parts.viewport.onCameraChanged({ immediate: true });
+      });
 
       // Enabling is explicit intent, not a camera gesture that needs settling.
       parts.viewport.onCameraChanged({ immediate: true });
@@ -191,6 +218,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._enabled = false;
       parts.animation.syncRenderDemand();
       clearTimeout(layerState._fetchTimeout);
+      endCameraMove();
       clearInterval(layerState._enableKickTimer);
       layerState._enableKickTimer = null;
       clearTimeout(layerState._retryTimer);
@@ -228,6 +256,8 @@ export function createLifecycle({ state: layerState, parts, source }) {
 
       layerState._cameraRemover?.();
       layerState._cameraRemover = null;
+      layerState._departureRemover?.();
+      layerState._departureRemover = null;
       layerState._arrivalRemover?.();
       layerState._arrivalRemover = null;
       if (layerState._dotSet) layerState._dotSet.show = false;
@@ -287,15 +317,18 @@ export function createLifecycle({ state: layerState, parts, source }) {
     },
 
     /**
-     * Reclaim cached road tile snapshots, flow tile caches, and draped heat
-     * lines while the layer is disabled so constrained retirement frees memory
-     * while keeping draw-set handles alive for clean re-enable.
+     * Reclaim cached road tile snapshots, flow tile caches, the source's
+     * decoded road tiles (the shared copy too), and draped heat lines while
+     * the layer is disabled so constrained retirement frees memory while
+     * keeping draw-set handles alive for clean re-enable.
      */
     releaseMemory() {
       if (layerState._enabled) return false;
       parts.rendering.removeHeatLines();
       layerState._tileCache.clear();
+      layerState._roadPieces = null;
       resetFlowTileCache();
+      source.releaseSharedRoadTiles?.();
       layerState._count = 0;
       layerState._lastUpdate = null;
       return true;
@@ -317,6 +350,7 @@ export function createLifecycle({ state: layerState, parts, source }) {
       layerState._heatOverSet?.dispose();
       layerState._heatOverSet = null;
       layerState._tileCache.clear();
+      layerState._roadPieces = null;
       resetFlowTileCache();
       layerState._count = 0;
       layerState._lastUpdate = null;

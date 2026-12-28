@@ -229,16 +229,53 @@ test("the tracked aircraft's ground is asked for one request at a time", async (
   };
   const state = {};
   const low = { rawLat: 38.2, rawLon: -122.28, renderAltitudeM: 30 };
-  askTrackedGround(state, groundFloor, low);
+  const eye = { lat: 38.2, lon: -122.3, heightKm: 2 };
+  askTrackedGround(state, groundFloor, low, eye);
   // A poll while that one is out asks nothing.
-  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.21 });
+  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.21 }, eye);
   assert.deepEqual(asked, [[{ lat: 38.2, lon: -122.28 }]]);
   answer();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.22 });
+  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.22 }, eye);
   assert.equal(asked.length, 2);
   // One at cruise asks nothing, nor does a floor service that cannot.
-  askTrackedGround({}, groundFloor, { ...low, renderAltitudeM: 9000 });
-  askTrackedGround({}, {}, low);
+  askTrackedGround({}, groundFloor, { ...low, renderAltitudeM: 9000 }, eye);
+  askTrackedGround({}, {}, low, eye);
   assert.equal(asked.length, 2);
+});
+
+test("the tracked aircraft's ground is asked for only near the camera, its height counted", () => {
+  const asked = [];
+  const groundFloor = {
+    resolveGroundFloorCells(points) {
+      asked.push(points);
+      return Promise.resolve();
+    },
+  };
+  const parked = { rawLat: 38.2, rawLon: -122.28, onGround: true };
+  // From a whole-globe view straight above it, and from beside it 200 km
+  // away along the ground, nothing.
+  askTrackedGround({}, groundFloor, parked, {
+    lat: 38.2,
+    lon: -122.28,
+    heightKm: 18_000,
+  });
+  askTrackedGround({}, groundFloor, parked, {
+    lat: 40,
+    lon: -122.28,
+    heightKm: 1,
+  });
+  // Nor with no camera to ask.
+  askTrackedGround({}, groundFloor, parked, {
+    lat: null,
+    lon: null,
+    heightKm: 0,
+  });
+  assert.equal(asked.length, 0);
+  askTrackedGround({}, groundFloor, parked, {
+    lat: 38.3,
+    lon: -122.28,
+    heightKm: 20,
+  });
+  assert.deepEqual(asked, [[{ lat: 38.2, lon: -122.28 }]]);
 });

@@ -64,7 +64,7 @@ export const getRecentImagery = defineTool({
     if (box.west > box.east)
       throw new ToolError(
         'invalid_arguments',
-        'The area must not cross the antimeridian',
+        'The area must not cross the 180° line',
       );
     // The 10 m day is named, not drawn: its picture would be rendered from
     // COGs, which this tool leaves to the browser.
@@ -139,7 +139,15 @@ export const getRecentImagery = defineTool({
     return {
       summary: `Most recent image of ${area.label}: ${sensor}, ${candidate.day}, ${quality}${reason === 'overview' ? '' : `, ${cloud}`}.${line}`,
       data: {
-        view: suggestView(services, { area, layers: ['recent-imagery'] }),
+        view: suggestView(services, {
+          area,
+          layers: ['recent-imagery'],
+          // The link opens on the picture this answer shows.
+          recentImagery: {
+            ...box,
+            days: [`${candidate.product}:${candidate.day}`],
+          },
+        }),
         area: area.label,
         image: {
           product: candidate.product,

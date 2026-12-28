@@ -107,3 +107,38 @@ test('the map selection is heard as layer and id', () => {
     [null, { layerId: 'cables', id: 'cable:a' }],
   ]);
 });
+
+test('conditional closeContextCard only clears when the open card matches', () => {
+  let open = { layerId: 'flights', id: 'abc123' };
+  const off = _connectContextCard({
+    select: (item) => {
+      open = item;
+      return true;
+    },
+    clear: (match) => {
+      if (match && typeof match === 'object') {
+        if (!open) return false;
+        if (match.layerId && open.layerId !== match.layerId) return false;
+        if (match.id != null && String(open.id) !== String(match.id))
+          return false;
+      }
+      open = null;
+      return true;
+    },
+  });
+  try {
+    assert.equal(
+      closeContextCard({ layerId: 'traffic', id: 'seg-1' }),
+      false,
+    );
+    assert.deepEqual(open, { layerId: 'flights', id: 'abc123' });
+
+    assert.equal(closeContextCard({ layerId: 'flights', id: 'other' }), false);
+    assert.deepEqual(open, { layerId: 'flights', id: 'abc123' });
+
+    assert.equal(closeContextCard({ layerId: 'flights', id: 'abc123' }), true);
+    assert.equal(open, null);
+  } finally {
+    off();
+  }
+});

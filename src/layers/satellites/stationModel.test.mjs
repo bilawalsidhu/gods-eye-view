@@ -11,6 +11,7 @@ import { eciToGeodetic, gstime, propagate, twoline2satrec } from 'satellite.js';
 import { createOrbits } from './orbits.js';
 import { createRendering } from './rendering.js';
 import {
+  STATION_FULL_MODEL_M,
   createStationModel,
   STATION_DOT_FADE_NEAR_RATIO,
   STATION_DOT_MATCH_PX,
@@ -64,7 +65,7 @@ const MODEL_ITEM = 'station:test';
  * station and a companion share an orbit (docked); a stranger's dot sits
  * 500 km off. `showOrbits` is the layer's orbit toggle.
  */
-function fixture(t, { showOrbits = true } = {}) {
+function fixture(t, { showOrbits = true, phone = false } = {}, overrides = {}) {
   const stationPos = ecef(ISS, AT_MS);
   const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
   const camera = fakeCameraPort({
@@ -149,11 +150,13 @@ function fixture(t, { showOrbits = true } = {}) {
     createTelemetry: null,
     cockpitMount: null,
     syncOrbit: null,
+    ...overrides,
   };
   const model = createStationModel(spec, {
     state,
     parts,
     resolveAsset: (url) => `/assets${url}`,
+    isPhone: () => phone,
   });
   parts.stationModels = [model];
   parts.rendering._attach(viewer);
@@ -241,6 +244,99 @@ test('the model loads once the camera nears its range, measured from the dot as 
     null,
     'the card keeps the dot until the renderer has the model',
   );
+});
+
+test('a station with a far model draws it until the camera is close or tracks it', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  const FAR = '/assets/models/test-far.glb';
+  const FULL = '/assets/models/test.glb';
+  await f.load();
+  assert.equal(f.modelItem().url, FAR, 'asked for from afar');
+  const from = (metres) => {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true, 'drawn throughout');
+    return f.modelItem().url;
+  };
+  assert.equal(from(STATION_FULL_MODEL_M + 1_000), FAR);
+  assert.equal(from(STATION_FULL_MODEL_M - 1_000), FULL);
+  assert.equal(
+    from(STATION_FULL_MODEL_M + 1_000),
+    FULL,
+    'one swap at the edge',
+  );
+  assert.equal(from(MAX_M * 0.5), FAR, 'far again');
+  f.track(STATION, f.stationPos);
+  assert.equal(from(MAX_M * 0.5), FULL, 'tracked, from any distance');
+});
+
+test('a phone draws the far model at every distance, tracked too', async (t) => {
+  const f = fixture(
+    t,
+    { phone: true },
+    { farModelUrl: '/models/test-far.glb' },
+  );
+  await f.load();
+  f.track(STATION, f.stationPos);
+  for (const metres of [MAX_M * 0.5, STATION_FULL_MODEL_M - 1_000, 100]) {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  }
+});
+
+test('a far model that fails or stalls does not hold back the full one', async (t) => {
+  for (const fails of [true, false]) {
+    const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+    f.cameraAt(MAX_M * 0.5);
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+    if (fails) f.failModel();
+    f.track(STATION, f.stationPos);
+    const { writes } = f.modelSet();
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test.glb');
+    assert.equal(f.modelSet().writes, writes + 1, 'and is asked for');
+    f.readyModel();
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+  }
+});
+
+test('a swap that failed does not release the model still drawn', async (t) => {
+  const f = fixture(
+    t,
+    {},
+    { farModelUrl: '/models/test-far.glb', retryAfterMs: 0 },
+  );
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  f.failModel();
+  const set = f.modelSet();
+  // No orbit to pose it on for a frame: hidden, and kept.
+  const { satrec } = f.state._catalog.get(STATION);
+  f.state._catalog.get(STATION).satrec = null;
+  f.tick();
+  assert.equal(f.modelSet(), set, 'kept');
+  f.state._catalog.get(STATION).satrec = satrec;
+  f.tick();
+  assert.equal(f.modelItem().show, true, 'drawn again at once');
+});
+
+test('leaving the range during a swap goes back to the model drawn', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test.glb', 'asked for');
+  f.cameraAt(MAX_M * 5);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  const { writes } = f.modelSet();
+  f.tick();
+  assert.equal(f.modelSet().writes, writes, 'and nothing more is sent');
 });
 
 test('posed, the model sits on the station with its flight axes as heading, pitch and roll', async (t) => {
@@ -1237,4 +1333,84 @@ test('tracked non-station satellite stays welded to the follow camera drawn inst
   assert.equal(f.trackedDot().color[3], 0);
   f.parts.rendering._setTrackedDotAlphaFactor(1);
   assert.deepEqual(f.trackedDot().color, POINT_STYLES.visual.color);
+});
+
+test('the companion revision moves exactly when the companions the model suppresses change', (t) => {
+  const f = fixture(t);
+  let seen = f.model._companionRevision();
+  assert.equal(seen, 0, 'nothing handed yet');
+  /** Whether the revision moved since the last look. */
+  const moved = () => {
+    const now = f.model._companionRevision();
+    const changed = now !== seen;
+    seen = now;
+    return changed;
+  };
+
+  // Docked at globe range: the companion is handed over.
+  f.cameraAt(22_000_000);
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), true);
+  assert.equal(moved(), true, 'handed over');
+  f.tick();
+  f.tick();
+  assert.equal(moved(), false, 'the same companions: no change');
+
+  // The station hidden: the companion is given back, once.
+  let stationVisible = false;
+  f.parts.controls._pointVisible = (id) =>
+    id === STATION ? stationVisible : true;
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'given back');
+  f.tick();
+  assert.equal(moved(), false, 'nothing left to give back');
+  stationVisible = true;
+  f.tick();
+  assert.equal(moved(), true, 'handed over again');
+
+  // The companion undocks (about 20 km off), then docks again.
+  const elements = f.state._catalog.get(COMPANION).satrec;
+  f.state._catalog.get(COMPANION).satrec = twoline2satrec(
+    '1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
+    '2 25544  51.6416 247.4627 0006703 130.5360 325.1988 15.72125391563537',
+  );
+  f.tick();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'undocked: given back');
+  f.state._catalog.get(COMPANION).satrec = elements;
+  f.tick();
+  assert.equal(moved(), true, 'docked again');
+
+  // A rebuild without the companion: it is pruned.
+  f.parts.rendering._removePoint(COMPANION);
+  f.state._catalog.delete(COMPANION);
+  f.state._catalogRevision = (f.state._catalogRevision || 0) + 1;
+  f.model._reconcileCompanions();
+  assert.equal(f.model._suppressesCompanion(COMPANION), false);
+  assert.equal(moved(), true, 'pruned');
+
+  // A rebuild with another companion.
+  const NEW_COMPANION = 59001;
+  f.state._catalog.delete(COMPANION);
+  f.state._catalog.set(NEW_COMPANION, {
+    satrec: ISS,
+    group: 'stations',
+    name: 'CREW DRAGON',
+  });
+  f.parts.rendering._addPoint(NEW_COMPANION, f.stationPos, POINT_STYLES.iss);
+  f.state._catalogRevision = (f.state._catalogRevision || 0) + 1;
+  f.model._reconcileCompanions();
+  assert.equal(f.model._suppressesCompanion(NEW_COMPANION), true);
+  assert.equal(moved(), true, 'the new one handed over');
+  f.model._reconcileCompanions();
+  assert.equal(moved(), false, 'reconciled again: no change');
+
+  // The layer off: every companion given back, once.
+  f.state._enabled = false;
+  f.model._updateStationModel();
+  assert.equal(f.model._suppressesCompanion(NEW_COMPANION), false);
+  assert.equal(moved(), true, 'released');
+  f.model._updateStationModel();
+  assert.equal(moved(), false, 'nothing held: no change');
 });

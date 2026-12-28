@@ -21,6 +21,10 @@ import {
   findNaturalRegion,
 } from '../data/naturalEarthRegions.js';
 import {
+  circleFromExtent,
+  findApproximateStrait,
+} from '../data/approximateStraits.js';
+import {
   findAdminArea,
   findAdminAreaAt,
   polygonsContain as polygonsContainPoint,
@@ -43,6 +47,7 @@ import {
   WOF_CREDIT,
 } from '../data/dataCredits.js';
 import { createOutlineRungs } from './outlineRungs.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
@@ -96,6 +101,11 @@ const OSM_RELATION_AREA_BASE = 3_600_000_000;
  */
 const LANDMARK_NAME =
   /\b(?:park|gardens?|square|plaza|lake|river|bay|beach|pier|harbou?r|airport|station|stadium|arena|cemetery|zoo|university|college|campus|palace|castle|cathedral|church|temple|mosque|bridge|market|mall|cent(?:er|re)|tower|museum|reservoir|forest|woods?|heath|common|green)$/i;
+
+/** A natural feature an area caller may circle from its extent: not a river. */
+function isAreaFeature(types) {
+  return types.includes('natural_feature') && !types.includes('waterway');
+}
 
 /** The name part of an ask, before any comma qualifier. */
 function stripQualifiers(query) {
@@ -203,6 +213,9 @@ export function createAnnotationResolver({
    * @param {string} [opts.entityKind]  Voice model's entity FACT ('building'|'compound'|
    *                                    'district'|'street'|'point_feature') — refines scope
    *                                    routing and the point-first contract; never a style choice.
+   * @param {string|null} [opts.osmId]  The OpenStreetMap object at the coordinates
+   *                                    ("way/123"): only its own outline is drawn.
+   * @param {string[][]} [opts.osmTags] The tags of its kind, `[[key, value], …]`.
    * @param {boolean} [opts.deferFootprint]  Progressive mode: return the anchor immediately
    *                                    (ring:null) plus a `resolveOutline()` continuation the
    *                                    caller runs AFTER drawing, upgrading the mark in place.
@@ -230,8 +243,12 @@ export function createAnnotationResolver({
     onFarMatch = null,
     screenX,
     screenY,
+    osmId = null,
+    osmTags = [],
     signal,
   }) {
+    // A node is a point: it has no outline of its own.
+    if (osmId?.startsWith('node/')) footprint = false;
     signal = lifetime
       ? signal
         ? AbortSignal.any([lifetime, signal])
@@ -874,7 +891,7 @@ export function createAnnotationResolver({
         !fp.synthesized &&
         Array.isArray(fp.ring) &&
         fp.ring.length >= 3 &&
-        exceedsScopeArea(frame, scope)
+        exceedsScopeArea(frame, scope, fp.namedDistrict)
       ) {
         fp = null;
       }
@@ -955,7 +972,31 @@ export function createAnnotationResolver({
           kind === 'tiles' ? OPENMAPTILES_CREDIT : OSM_CREDIT,
         ),
     };
+    /** The outline of the object `osmId` names, never a neighbour's (tri-state, as above). */
+    const resolveOwnOutline = async () => {
+      if (typeof featureSource.getObjectOutline !== 'function') return null;
+      const elements = await featureSource.getObjectOutline(
+        { id: osmId, tags: osmTags, lat, lon },
+        { signal },
+      );
+      if (isUnavailableCapability(elements) || isRateLimitedOutcome(elements))
+        return elements;
+      if (elements === null || signal?.aborted) return undefined;
+      const element = elements[0];
+      const coords = element?.coordinates || [];
+      const [first, last] = [coords[0], coords.at(-1)];
+      // An open way (a bridge, a street) encloses nothing. A relation's ring
+      // was already checked where its pieces were joined.
+      if (
+        coords.length < 3 ||
+        (element.provenance.type === 'way' &&
+          (first.lat !== last.lat || first.lon !== last.lon))
+      )
+        return null;
+      return finishOutline(elementOutline(element), 'auto');
+    };
     const resolveOutline = async () => {
+      if (osmId) return resolveOwnOutline();
       const result = await outlineRungs.resolve(outlineContext, {
         base: resolveBaseOutline,
         finish: finishOutline,
@@ -1015,6 +1056,12 @@ export function createAnnotationResolver({
       outlineUnavailable,
       ...(polygons ? { polygons } : {}),
       viewport: placeViewport,
+      // The geocoder typed it a lake, strait or mountain: with no outline, an
+      // area caller may still size an approximate circle from `viewport`.
+      // A river is left out: its extent spans whole regions.
+      ...(isAreaFeature(source === 'geocode' ? geocodeTypes : placeTypes)
+        ? { naturalFeature: true }
+        : {}),
       ...(footprint && deferFootprint ? { resolveOutline } : {}),
     };
   }
@@ -1030,6 +1077,9 @@ export function createAnnotationResolver({
     city: 9e9, // 9,000 km²
     county: 1.2e11, // 120,000 km²
   };
+  // The cap of a district the geocoder named itself, by its very name: a borough
+  // of a big city can be larger than a neighborhood (Hamburg-Mitte, 142 km²).
+  const NAMED_DISTRICT_CAP_M2 = 1e9; // 1,000 km²
 
   // Proximity gate tolerances (see the gate in resolveAnnotationTarget). A geocoded anchor more
   // than VIEWPORT_DRIFT_FACTOR × the on-screen viewport radius away — but never less than
@@ -1181,6 +1231,8 @@ export function createAnnotationResolver({
       adminArea: admin.name,
       ...(adminLevel ? { adminLevel } : {}),
       outlineSource: admin.source,
+      // The unit itself, for a caller that keeps areas by their identity.
+      bundledUnit: admin,
       lat,
       lon,
       height: sampleGroundHeight(viewer, lon, lat),
@@ -1232,6 +1284,7 @@ export function createAnnotationResolver({
       label: admin.name,
       source: 'bundled',
       outlineSource: admin.source,
+      bundledUnit: admin,
       synthesized: false,
       outlineUnavailable: false,
       viewport: {
@@ -1297,8 +1350,10 @@ export function createAnnotationResolver({
     return Math.max(GROUNDS_RADIUS_MIN_M, Math.min(GROUNDS_RADIUS_MAX_M, r));
   }
 
-  function exceedsScopeArea(fp, scope) {
-    const cap = SCOPE_AREA_CAP_M2[scope];
+  function exceedsScopeArea(fp, scope, namedDistrict = fp.namedDistrict) {
+    const cap = namedDistrict
+      ? NAMED_DISTRICT_CAP_M2
+      : SCOPE_AREA_CAP_M2[scope];
     if (!cap) return false;
     return ringAreaM2(fp.ring) > cap;
   }
@@ -1307,10 +1362,15 @@ export function createAnnotationResolver({
 
   /** Resolve a name through the supplied service; geometry selection stays here. */
   async function geocodePlace(query, biasRect, signal, placeSearch) {
-    const { place } = await placeSearch.geocode(query, {
-      bias: biasRect,
-      signal,
-    });
+    // The search's closest text match under another name is no answer: an
+    // outline or a mark there would carry the name asked for.
+    const { place } = exactPlace(
+      await placeSearch.geocode(query, {
+        bias: biasRect,
+        signal,
+      }),
+      query,
+    );
     signal?.throwIfAborted();
     if (!place) return null;
     return {
@@ -1529,8 +1589,10 @@ export function createAnnotationResolver({
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
 
+    let named = null;
     if (namedArea) {
       const fp = await adminAreaOutline(namedArea, scope, signal);
+      named = fp;
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       // A blip on the named relation is retried, never answered (and cached)
       // with a boundary matched by name instead.
@@ -1592,12 +1654,25 @@ export function createAnnotationResolver({
         completeness * 500 +
         (exactName ? 900 : 0) +
         levelBias;
-      scored.push({ el, score, coverage: intentCoverage });
+      scored.push({ el, score, coverage: intentCoverage, exactName });
     }
     // Deterministic order: score desc, then ascending OSM id. Overpass mirrors don't
     // guarantee element order, so without the id tiebreak a score tie could resolve
     // differently per mirror (breaks the "same name → same geometry" invariant).
     scored.sort((a, b) => b.score - a.score || a.el.id - b.el.id);
+
+    // A district larger than the cap (Hamburg-Mitte, 142 km²) is still the one
+    // asked for when the geocoder named it and it carries the very name.
+    if (
+      scope === 'neighborhood' &&
+      named?.ring &&
+      ringAreaM2(named.ring) <= NAMED_DISTRICT_CAP_M2 &&
+      scored.some(({ el, exactName }) => exactName && el.id === namedArea)
+    ) {
+      const district = { ...named, namedDistrict: true };
+      cacheWrite(footprintCache, cacheKey, district);
+      return district;
+    }
 
     const best = scored.length ? scored[0].el : null;
     const bestCoverage = scored.length ? scored[0].coverage : 0;
@@ -2240,18 +2315,29 @@ export function createAnnotationResolver({
 
       if (score > bestScore) {
         bestScore = score;
-        best = {
-          ring: closeRing(coords.map((p) => [p.lon, p.lat])),
-          kind: isBuilding ? 'building' : 'area',
-          heightM: isBuilding
-            ? (element.heightM ??
-              Math.max(10, Math.min(70, Math.sqrt(Math.max(1, areaM2)) * 0.6)))
-            : null,
-        };
+        best = elementOutline(element);
       }
     }
 
     return best;
+  }
+
+  /** A feature's own ring as a footprint; an unmapped building height is estimated. */
+  function elementOutline({ coordinates, building, heightM }) {
+    return {
+      ring: closeRing(coordinates.map((p) => [p.lon, p.lat])),
+      kind: building ? 'building' : 'area',
+      heightM: building
+        ? (heightM ??
+          Math.max(
+            10,
+            Math.min(
+              70,
+              Math.sqrt(Math.max(1, approximateAreaM2(coordinates))) * 0.6,
+            ),
+          ))
+        : null,
+    };
   }
 
   function normalizedWords(value) {
@@ -2368,14 +2454,9 @@ export function createAnnotationResolver({
    */
   function pickWorldFromScreen(viewer, nx, ny) {
     const query = viewer ? findQuery(viewer) : null;
-    // The renderer's canvas; a viewer with no renderer bound, its own.
-    const canvas = canvasOf(viewer);
-    if (!query || !canvas) return null;
-    const w = canvas.clientWidth || canvas.width || 0;
-    const h = canvas.clientHeight || canvas.height || 0;
-    if (!w || !h) return null;
-    const px = Math.max(0, Math.min(1, nx)) * w;
-    const py = Math.max(0, Math.min(1, ny)) * h;
+    const at = screenPixel(viewer, nx, ny);
+    if (!query || !at) return null;
+    const { x: px, y: py } = at;
 
     // Each stage is validated before it is accepted: a depth pick over empty sky
     // can return a NaN or centre-of-the-earth position, and converting one of
@@ -2394,6 +2475,25 @@ export function createAnnotationResolver({
       cart = attempt(() => query.pickEllipsoid(px, py));
     if (!isPickedWorldPosition(cart))
       cart = attempt(() => query.pickGlobe(query.pickRay(px, py)));
+    return worldHit(cart);
+  }
+
+  /** The canvas pixel at a NORMALIZED screen point, or null without a sized canvas. */
+  function screenPixel(viewer, nx, ny) {
+    // The renderer's canvas; a viewer with no renderer bound, its own.
+    const canvas = canvasOf(viewer);
+    if (!canvas) return null;
+    const w = canvas.clientWidth || canvas.width || 0;
+    const h = canvas.clientHeight || canvas.height || 0;
+    if (!w || !h) return null;
+    return {
+      x: Math.max(0, Math.min(1, nx)) * w,
+      y: Math.max(0, Math.min(1, ny)) * h,
+    };
+  }
+
+  /** A picked position as `{lat, lon, height}`, or null for a missed pick. */
+  function worldHit(cart) {
     if (!isPickedWorldPosition(cart)) return null;
     const carto = toLonLatH(cart);
     if (!carto) return null;
@@ -2406,6 +2506,32 @@ export function createAnnotationResolver({
       // while the pointer is on a hill.
       height: Number.isFinite(carto.height) ? carto.height : 0,
     };
+  }
+
+  /**
+   * `pickWorldFromScreen` at several NORMALIZED points (`[[nx, ny], …]`)
+   * without waiting on the GPU: the same cascade over picks the renderer takes
+   * from one drawn frame (`QueryPort.pickPositionsAsync`), answered a frame or
+   * two later, each hit or null in the points' order. Null where the renderer
+   * cannot pick that way, the caller then picks synchronously. The answer is
+   * null when the renderer is disposed first; a read that fails rejects, and
+   * the caller decides whether to pick synchronously instead.
+   */
+  function pickWorldFromScreenAsync(viewer, points) {
+    const query = viewer ? findQuery(viewer) : null;
+    if (typeof query?.pickPositionsAsync !== 'function') return null;
+    const pixels = points.map(([nx, ny]) => screenPixel(viewer, nx, ny));
+    if (pixels.some((at) => !at)) return null;
+    const pending = query.pickPositionsAsync(pixels);
+    if (!pending) return null;
+    return pending.then(
+      (answers) =>
+        answers?.map(({ position, ellipsoid, globe }) => {
+          if (isPickedWorldPosition(position)) return worldHit(position);
+          if (isPickedWorldPosition(ellipsoid)) return worldHit(ellipsoid);
+          return worldHit(globe);
+        }) ?? null,
+    );
   }
 
   /**
@@ -2441,7 +2567,9 @@ export function createAnnotationResolver({
    * without the annotation pipeline. Unique Natural Earth names resolve first
    * (offline); duplicate names require a geocoded containment anchor, then
    * geocode + admin boundary for states/countries/counties (Tier A disk-cached
-   * Overpass, so repeat asks are instant). Returns null when the name doesn't
+   * Overpass, so repeat asks are instant). A main strait the pack lacks, or a
+   * geocoded natural feature with an extent but no polygon, is an approximate
+   * circle marked `approximate: true`. Returns null when the name doesn't
    * resolve to a region-like boundary — the analyst engine reports that
    * honestly rather than silently scoping to nothing.
    *
@@ -2454,7 +2582,7 @@ export function createAnnotationResolver({
    * @param {AbortSignal} [signal]
    * @param {object} [placeSearch]
    * @param {{budgetMs?: number}} [options]  `Infinity` waits for the lookup.
-   * @returns {Promise<{name:string, ring:Array<[number,number]>, source:string}|{name:string, ring:null, error:'region-timeout'}|null>}
+   * @returns {Promise<{name:string, ring:Array<[number,number]>, source:string, approximate?:true}|{name:string, ring:null, error:'region-timeout'}|null>}
    */
   async function resolveRegionRingForQuery(
     name,
@@ -2489,6 +2617,9 @@ export function createAnnotationResolver({
         ring: [...admin.ring],
         source: 'bundled-admin',
       };
+    // A main strait the pack has no shape for: a curated approximate circle.
+    const strait = findApproximateStrait(q);
+    if (strait) return approximateRegion(strait.name, strait);
     const lookup = resolveAdminRegionRing(q, signal, placeSearch);
     if (!Number.isFinite(budgetMs)) return lookup;
     let timer;
@@ -2503,6 +2634,18 @@ export function createAnnotationResolver({
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** An approximate circular region in the analyst's region shape. */
+  function approximateRegion(name, { center, radiusKm }) {
+    return {
+      name,
+      ring: synthesizeBufferedArea(center.lat, center.lon, radiusKm * 1000)
+        .ring,
+      source: 'approximate',
+      sourceLabel: 'approximate outline',
+      approximate: true,
+    };
   }
 
   async function resolveAdminRegionRing(q, signal, placeSearch) {
@@ -2528,6 +2671,11 @@ export function createAnnotationResolver({
           ring: natural.ring,
           source: 'natural-earth',
         };
+    }
+    // Any other named natural feature: a circle around the geocoder's extent.
+    if (scope === 'compound' && geo.types?.includes('natural_feature')) {
+      const circle = circleFromExtent(geo.viewport);
+      return circle ? approximateRegion(geo.primaryName || q, circle) : null;
     }
     if (!['country', 'state', 'county', 'city'].includes(scope)) return null;
     if (scope === 'state' || scope === 'county' || scope === 'country') {
@@ -2606,6 +2754,7 @@ export function createAnnotationResolver({
     // are exposed so there is ONE pick cascade in the app, not a second one
     // written beside it.
     pickWorldFromScreen,
+    pickWorldFromScreenAsync,
     sampleGroundHeight,
   };
 }

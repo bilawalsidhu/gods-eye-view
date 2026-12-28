@@ -355,6 +355,18 @@ const RAW_GBFS_CITY_REGISTRY = [
     provider: 'Bike Itaú Santiago',
   },
   {
+    id: 'buenos-aires-ecobici',
+    city: 'Buenos Aires, Argentina',
+    centerLat: -34.6037,
+    centerLon: -58.3816,
+    loadRadiusKm: 90,
+    stationInformationUrl:
+      'https://buenosaires.publicbikesystem.net/customer/gbfs/v2/en/station_information.json',
+    stationStatusUrl:
+      'https://buenosaires.publicbikesystem.net/customer/gbfs/v2/en/station_status.json',
+    provider: 'Ecobici',
+  },
+  {
     id: 'toronto-bike-share',
     city: 'Toronto, ON',
     centerLat: 43.6532,

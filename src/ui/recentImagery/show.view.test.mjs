@@ -20,6 +20,7 @@ import {
   settle,
 } from '../../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
+import { setLocale, setMessageOverrides } from '../../i18n/index.js';
 
 afterEach(() => resetRecentImageryExtensionsForTests());
 
@@ -390,6 +391,146 @@ test('What am I seeing: a closed fold under SHOW with the chosen preset notes', 
   assert.equal(ramp.querySelectorAll('.ri-seeing-stop').length, 3);
 });
 
+const RADAR_KEY = {
+  rows: [
+    { swatch: '#e6e6e6', sees: 'Bright', means: 'Rough: ships, buildings' },
+    { swatch: '#1c1c1c', sees: 'Dark', means: 'Smooth: calm water' },
+  ],
+  caveat: 'Sees through cloud and at night.',
+};
+
+/** Two optical presets of a Sentinel-2 day: a plain one and an index. */
+function registerWithKeys({ plain = {}, index = {} } = {}) {
+  const optical = { kinds: ['optical'], products: ['S2'] };
+  registerRecentImageryExtensions({
+    displays: [
+      {
+        ...optical,
+        id: 'plain',
+        label: 'Plain',
+        default: true,
+        recipe: { type: 'tile' },
+        ...plain,
+      },
+      {
+        ...optical,
+        id: 'index',
+        label: 'Index',
+        recipe: { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp: RAMP },
+        ...index,
+      },
+    ],
+  });
+}
+
+/** The key's rows as drawn: [swatch colour or null, sees, means]. */
+const keyRows = (notes) => {
+  const means = [...notes.querySelectorAll('dl.ri-key > dd')];
+  return [...notes.querySelectorAll('dl.ri-key > dt')].map((term, index) => [
+    term
+      .querySelector('.ri-key-swatch')
+      ?.style.getPropertyValue('--ri-swatch') ?? null,
+    term.textContent.trim(),
+    means[index].textContent.trim(),
+  ]);
+};
+
+test('What am I seeing: a preset with a colour key shows its rows and caveat, not its notes', async (t) => {
+  registerWithKeys({
+    plain: { key: RADAR_KEY, notes: 'The long text.' },
+    index: { notes: 'Index notes.' },
+  });
+  const { $, notes, openNotes, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  assert.equal($('#ri-seeing-fold').getAttribute('aria-expanded'), 'false');
+  assert.equal(notes().style.display, 'none', 'closed at first');
+  await openNotes();
+  assert.deepEqual(keyRows(notes()), [
+    ['#e6e6e6', 'Bright', 'Rough: ships, buildings'],
+    ['#1c1c1c', 'Dark', 'Smooth: calm water'],
+  ]);
+  for (const swatch of notes().querySelectorAll('.ri-key-swatch'))
+    assert.equal(swatch.getAttribute('aria-hidden'), 'true');
+  const lines = [...notes().querySelectorAll('.ri-seeing-text')];
+  assert.deepEqual(
+    lines.map((line) => [
+      line.textContent.trim(),
+      line.classList.contains('is-muted'),
+    ]),
+    [['Sees through cloud and at night.', true]],
+  );
+  assert.doesNotMatch(notes().textContent, /The long text/);
+  // A preset that has only notes still shows them.
+  await pick('Index');
+  assert.equal(notes().querySelector('.ri-key'), null);
+  assert.match(notes().textContent, /Index notes\./);
+});
+
+test('What am I seeing: an index key has its colour bar once, then its words', async (t) => {
+  registerWithKeys({
+    plain: { notes: 'Plain notes.' },
+    index: {
+      key: {
+        rows: [
+          { sees: 'Green', means: 'Plants' },
+          { sees: 'Blue', means: 'Water' },
+        ],
+      },
+    },
+  });
+  const { notes, openNotes, pick, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  await openNotes();
+  await pick('Index');
+  assert.deepEqual(keyRows(notes()), [
+    [null, 'Green', 'Plants'],
+    [null, 'Blue', 'Water'],
+  ]);
+  assert.deepEqual(
+    [...notes().children].map((el) => el.className),
+    ['ri-seeing-ramp', 'ri-key'],
+    'the bar, then the rows; no empty caveat line',
+  );
+});
+
+test('What am I seeing: the colour key follows the language', async (t) => {
+  setMessageOverrides({
+    de: {
+      Bright: 'Hell',
+      'Rough: ships, buildings': 'Rau: Schiffe, Gebäude',
+      'Sees through cloud and at night.': 'Sieht durch Wolken und nachts.',
+    },
+  });
+  t.after(async () => {
+    setMessageOverrides({});
+    await setLocale('en');
+  });
+  registerWithKeys({
+    plain: { key: RADAR_KEY },
+    index: { notes: 'Index notes.' },
+  });
+  const { notes, openNotes, layer } = await mount(t, [
+    candidate('S2', '2026-09-18'),
+  ]);
+  layer.setParams({ a: 'S2:2026-09-18' });
+  await settle();
+  await openNotes();
+  await setLocale('de');
+  await settle();
+  assert.deepEqual(keyRows(notes())[0], [
+    '#e6e6e6',
+    'Hell',
+    'Rau: Schiffe, Gebäude',
+  ]);
+  assert.match(notes().textContent, /Sieht durch Wolken und nachts\./);
+});
+
 test('choosing a preset is kept per kind', async (t) => {
   register();
   const { chips, layer, answer } = await mount(t);
@@ -411,7 +552,7 @@ test('choosing a preset is kept per kind', async (t) => {
   assert.equal(layer.getParams().show, 'vh');
 });
 
-test('before/after: the side that cannot make the preset says it shows true colour', async (t) => {
+test('before/after: the side that cannot make the preset names the preset it shows', async (t) => {
   register();
   const { $, layer } = await mount(t, [
     candidate('S2', '2026-09-18'),
@@ -426,5 +567,144 @@ test('before/after: the side that cannot make the preset says it shows true colo
   await settle();
   const text = (slot) => $(`#ri-slot-${slot} .ri-slot-value`).textContent;
   assert.doesNotMatch(text('a'), /true colour/);
-  assert.match(text('b'), / · true colour/);
+  assert.match(text('b'), / · True colour$/);
+});
+
+// A second product of the test kind whose days make none of X1's presets,
+// as a NISAR day makes none of Sentinel-1's.
+function registerWithSecondProduct() {
+  const product = (letter, name, source) => ({
+    label: `${letter}1 TEST`,
+    name,
+    source,
+    sensor: 'Test sensor',
+    resolutionM: 30,
+    gibsLayer: 'TEST_LAYER',
+    maxLevel: 12,
+    format: 'png',
+    cmrCollection: 'C1-TEST',
+    kind: 'test',
+    cloud: false,
+    linkLetter: letter,
+    credit: 'Test credit',
+  });
+  const only = { unavailable: 'Needs an X1 day.', unavailableHint: 'X1 only' };
+  registerRecentImageryExtensions({
+    products: {
+      X1: product('X', 'Test one', 'xone'),
+      Y1: product('Y', 'Test two', 'ytwo'),
+    },
+    kindLabels: { test: 'Test kind' },
+    displays: [
+      {
+        id: 'vv',
+        label: 'VV',
+        kinds: ['test'],
+        products: ['X1'],
+        notes: 'VV notes.',
+        default: true,
+        ...only,
+        recipe: { type: 'channels', expr: { grey: 'r' } },
+      },
+      {
+        id: 'vh',
+        label: 'VH',
+        kinds: ['test'],
+        products: ['X1'],
+        notes: 'VH notes.',
+        ...only,
+        recipe: { type: 'channels', expr: { grey: 'g' } },
+      },
+      {
+        id: 'ycol',
+        label: 'Y colour',
+        kinds: ['test'],
+        products: ['Y1'],
+        notes: 'Y colour notes.',
+        unavailable: 'Needs a Y1 day.',
+        recipe: { type: 'tile' },
+      },
+    ],
+  });
+}
+
+test('SHOW follows the day: a day that cannot make the pick shows what it can, and the pick comes back', async (t) => {
+  registerWithSecondProduct();
+  const { field, chips, notes, openNotes, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  const name = () => field().querySelector('.ri-show-name').textContent;
+  assert.equal(name(), 'VH');
+
+  layer.setParams({ a: 'Y1:2026-09-19' });
+  await settle();
+  assert.equal(name(), 'Y colour', 'SHOW names what the map shows');
+  assert.deepEqual(
+    (await chips()).map((chip) => [chip.text, chip.disabled, chip.checked]),
+    [
+      ['VV', true, false],
+      ['VH', true, false],
+      ['Y colour', false, true],
+    ],
+  );
+  field().click();
+  await settle();
+  await openNotes();
+  assert.match(notes().textContent, /Y colour notes\./);
+  assert.doesNotMatch(notes().textContent, /Needs an X1 day/);
+  assert.equal(layer.getParams().show, 'vh', 'the pick is kept');
+
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  assert.equal(name(), 'VH', 'back on a day that can make it');
+});
+
+test('SHOW follows the day: each before/after side names the preset it draws with', async (t) => {
+  registerWithSecondProduct();
+  const { $, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ mode: 2, a: 'X1:2026-09-20', b: 'Y1:2026-09-19' });
+  await settle();
+  const text = (slot) => $(`#ri-slot-${slot} .ri-slot-value`).textContent;
+  assert.doesNotMatch(text('a'), /colour/);
+  assert.match(text('b'), / · Y colour/);
+});
+
+test('SHOW follows the day: confirming the shown stand-in keeps the pick', async (t) => {
+  registerWithSecondProduct();
+  const { $, field, pick, layer, answer } = await mount(t);
+  layer.setKind('test');
+  await answer([
+    { ...candidate('X1', '2026-09-20'), cloud: null },
+    { ...candidate('Y1', '2026-09-19'), cloud: null },
+  ]);
+  layer.setShow('vh');
+  layer.setParams({ a: 'Y1:2026-09-19' });
+  await settle();
+  // A click on the checked row.
+  await pick('Y colour');
+  assert.equal(layer.getParams().show, 'vh');
+  assert.equal($('#ri-show-list'), null, 'the list closes');
+  // Enter to open, Enter on the active (checked) row.
+  const key = (el, k) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  key(field(), 'Enter');
+  await settle();
+  key($('#ri-show-list'), 'Enter');
+  await settle();
+  assert.equal(layer.getParams().show, 'vh');
+  layer.setParams({ a: 'X1:2026-09-20' });
+  await settle();
+  assert.equal(field().querySelector('.ri-show-name').textContent, 'VH');
 });

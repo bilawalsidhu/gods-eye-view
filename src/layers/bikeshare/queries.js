@@ -117,5 +117,16 @@ export function createQueries({ state: layerState }) {
 
     return detectResult;
   }
-  return { buildDetectionId, collectDetectableStations };
+  /**
+   * Let go of what is kept for detection (the last list handed it, the
+   * pooled objects it is made from and the stations gathered for it): off,
+   * the layer is never asked.
+   */
+  function forgetDetection() {
+    detectResult.length = 0;
+    detectPool.length = 0;
+    detectRecords.length = 0;
+  }
+
+  return { buildDetectionId, collectDetectableStations, forgetDetection };
 }

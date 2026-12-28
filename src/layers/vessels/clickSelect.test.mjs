@@ -259,6 +259,23 @@ test('a second click on the selected vessel follows it where the layer draws it;
   assert.equal(app.camera.follows.length, 1, 'no fresh follow');
 });
 
+// What never moves (an aid to navigation, a station, a platform) has nothing
+// to follow: a second click keeps it selected and leaves the camera be. A
+// distress beacon drifts, so it is followed as a ship is.
+test('a second click on an aid to navigation does not follow it; a beacon is followed', (t) => {
+  const app = vesselsLayer(t);
+  app.vessel.mmsi = '992351234';
+  app.click('v1');
+  app.click('v1');
+  assert.equal(app.camera.followed, null);
+  assert.equal(app.camera.follows.length, 0);
+  assert.equal(app.state.selectedRecord, app.vessel, 'still selected');
+  app.other.mmsi = '970123456';
+  app.click('v2');
+  app.click('v2');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v2');
+});
+
 test('a click on another vessel or the map while following ends the follow', (t) => {
   const app = vesselsLayer(t);
   app.click('v1');

@@ -322,11 +322,8 @@ export class FlightRecords {
       // subpixel and always-on-top anyway).
       // A parked contact's cell is read once and stays warm, so it is warmed
       // from any height, ready when the camera comes down to it; the
-      // selected one wherever it is.
-      if (
-        icao24 === trackedId ||
-        floorNearEye(viewerLatDeg, viewerLonDeg, 0, lat, lon)
-      ) {
+      // selected one too, only within the radius like the rest.
+      if (floorNearEye(viewerLatDeg, viewerLonDeg, 0, lat, lon)) {
         floorWarmPoints.push({ lat, lon });
       }
       // Last synchronous resort for a BRAND-NEW grounded contact with NO
@@ -406,18 +403,24 @@ export class FlightRecords {
     // the warm cache knows it: the surface it stands on, or the floor under a
     // low contact near the view. A landing is judged above it.
     let groundM = onGround ? surfaceM : null;
+    // The selected one reads the floor already known under it wherever it
+    // is; only one near the camera, its height counted, asks for a new one:
+    // from a whole-globe view none does.
+    const nearEye =
+      !onGround &&
+      renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
+      floorNearEye(viewerLatDeg, viewerLonDeg, viewerHeightKm, lat, lon);
     if (
       !onGround &&
       renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
-      (icao24 === trackedId ||
-        floorNearEye(viewerLatDeg, viewerLonDeg, viewerHeightKm, lat, lon))
+      (nearEye || icao24 === trackedId)
     ) {
       groundM = cachedGroundFloor(lat, lon);
       // A record with its own fixes around the time is placed on them, and
       // they are raised one by one (timelineRecord.js): lifted here, it would
       // lift them all.
       if (!ownFloor) renderAltitudeM = floorAltitudeM(renderAltitudeM, groundM);
-      floorWarmPoints.push({ lat, lon });
+      if (nearEye) floorWarmPoints.push({ lat, lon });
     }
 
     // Landing/takeoff transition: the on_ground flip restyles IN PLACE.

@@ -53,10 +53,20 @@ for (const locale of ['es', 'ru']) {
   });
 }
 
-test('a provider name carries the fallback or stale state it answered in', () => {
+test('a provider name carries the fallback state or the age of data that stopped updating', () => {
   assert.equal(sourceStatusLabel('Plane Finder', null), 'Plane Finder');
-  assert.equal(sourceStatusLabel('adsb.lol', 'fallback'), 'adsb.lol · FALLBACK');
-  assert.equal(sourceStatusLabel('OpenSky Network', 'stale'), 'OpenSky Network · STALE');
+  assert.equal(
+    sourceStatusLabel('adsb.lol', 'fallback'),
+    'adsb.lol · FALLBACK',
+  );
+  assert.equal(
+    sourceStatusLabel('OpenSky Network', 'stale'),
+    'OpenSky Network · Cached',
+  );
+  assert.equal(
+    sourceStatusLabel('OpenSky Network', 'stale', '4 min ago'),
+    'OpenSky Network · 4 min ago',
+  );
   setLocale('ru');
   try {
     assert.equal(

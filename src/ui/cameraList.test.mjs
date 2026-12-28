@@ -271,7 +271,7 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
   ]);
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '5');
   assert.equal(store.inspectorLists.cameras.count, 5);
-  assert.equal(scope(), 'In view · 6 loaded');
+  assert.equal(scope(), 'In view · 6 cameras loaded');
   assert.match(
     card().querySelector('li .nearby-lists__meta').textContent,
     /km/,
@@ -306,7 +306,7 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
   store.setView(cameraView(empty), { settled: false });
   await nextTick();
   assert.equal(names()[0], 'Camera 1');
-  assert.equal(scope(), 'In view · 6 loaded');
+  assert.equal(scope(), 'In view · 6 cameras loaded');
   // With an empty view the catalog starts with the closest cameras.
   store.setView(cameraView(empty));
   await nextTick();
@@ -318,7 +318,7 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
     'Camera 5',
   ]);
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '0');
-  assert.equal(scope(), 'In view · 6 loaded');
+  assert.equal(scope(), 'In view · 6 cameras loaded');
   store.panelSurface = 'view';
   const { view } = await readPanelContext(store);
   assert.equal(view.cameras.count, 0);
@@ -412,7 +412,7 @@ test('the list searches the complete catalog and reports no matches', async (t) 
   assert.deepEqual(names(), ['Dallas cam']);
   assert.match(
     document.querySelector('[data-list-scope]').textContent,
-    /6 loaded/,
+    /6 cameras loaded/,
   );
   contextSearchText.value = 'txdot';
   await nextTick();

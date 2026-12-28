@@ -18,10 +18,23 @@
  * TRAIL_FLOOR_MAX_REFUSALS. When the floor under the history moves, the
  * history is built again ahead of the live reports.
  *
+ * Only a point near the camera has its floor asked for (`nearCamera`): from a
+ * whole-globe view none is, so following from there downloads no ground. Of
+ * those, the history asks under the points that stand on the floor (on the
+ * ground, or with no altitude) and those low enough to be joined to them or
+ * held above it (under GROUND_FLOOR_WARM_MAX_ALT_M), as live contacts do; a
+ * point at cruise stands at its altitude. The history is read again each
+ * refresh, so points the camera has come near since are asked for then.
+ *
  * Civil and military flight tracking share these rules.
  */
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { approxDistanceKm } from './approxDistance.js';
+import {
+  GROUND_FLOOR_CLAMP_RADIUS_KM,
+  GROUND_FLOOR_WARM_MAX_ALT_M,
+  floorNearEye,
+} from '../layers/flights/recordPolicy.js';
 import { STALE_HOLD_MAX_HEIGHT_M } from './motionModel.js';
 import {
   insertTrailFix,
@@ -55,6 +68,19 @@ export const TRAIL_RUN_JOIN_MAX_KM = 3;
 const SAME_HEIGHT_M = 0.25;
 const sameHeight = (a, b) =>
   a == null ? b == null : b != null && Math.abs(a - b) <= SAME_HEIGHT_M;
+
+/**
+ * Whether the floor at `lat`, `lon` is near enough the camera to be seen, its
+ * height counted (`floorNearEye`), and so worth asking for. With no camera to
+ * ask (null), every floor is.
+ * @param {{lat: number, lon: number, heightKm: number}|null} eye - The point
+ *   under the camera and the camera's height.
+ * @param {number} lat @param {number} lon
+ * @returns {boolean}
+ */
+export function nearCamera(eye, lat, lon) {
+  return !eye || floorNearEye(eye.lat, eye.lon, eye.heightKm, lat, lon);
+}
 
 /** The floor service's members, with defaults for those an application's
  *  floor service may predate: the floor work then reads the DEM cell grid
@@ -106,6 +132,8 @@ function floorMembers(groundFloor) {
  * @param {() => {onGroundNow?: boolean, nowMs: number}} options.groundNow -
  *   The aircraft's ground state now, for the join.
  * @param {(floor: object) => void} options.publish - Keep the history's floor.
+ * @param {() => ({lat: number, lon: number, heightKm: number}|null)} [options.eye] -
+ *   Where the camera is now (`nearCamera`); only floors near it are asked for.
  * @returns {Promise<void>}
  */
 export async function floorTrailHistory({
@@ -118,6 +146,7 @@ export async function floorTrailHistory({
   show,
   groundNow,
   publish,
+  eye = () => null,
 }) {
   const {
     resolveGroundFloorCellsBounded,
@@ -136,7 +165,18 @@ export async function floorTrailHistory({
   // path could stall the paint for seconds. Paint with whatever cells are
   // warm; the lookup keeps filling the cache in the background, and the
   // history is floored again once it lands.
-  const floorLookup = await resolveGroundFloorCellsBounded(parsed);
+  // Only points near the camera ask, and of those the ones on the floor or
+  // low over it; the rest are asked for once the camera comes near them.
+  const lookupEye = eye();
+  const floorLookup = await resolveGroundFloorCellsBounded(
+    parsed.filter(
+      ({ lat, lon, onGround, heightM }) =>
+        (onGround ||
+          heightM == null ||
+          heightM < GROUND_FLOOR_WARM_MAX_ALT_M) &&
+        nearCamera(lookupEye, lat, lon),
+    ),
+  );
   // Tracking may have moved on while the lookup was in flight.
   if (!current()) return;
 
@@ -156,8 +196,11 @@ export async function floorTrailHistory({
       onGround,
       heightM,
       noHeight: !onGround && heightM == null,
-      // Stands on the floor once it is known: cold until then.
-      restsOnFloor: onGround || heightM == null,
+      // Its floor is asked for near the camera, and it is cold until known:
+      // one it stands on (on the ground, or with no altitude), or one it is
+      // low enough over to be joined to it or held above it.
+      wantsFloor:
+        onGround || heightM == null || heightM < GROUND_FLOOR_WARM_MAX_ALT_M,
     }),
   );
   const count = waypoints.length;
@@ -228,7 +271,7 @@ export async function floorTrailHistory({
     }
     let cold = 0;
     for (let i = 0; i < count; i++)
-      if (floors[i] == null && waypoints[i].restsOnFloor) cold += 1;
+      if (floors[i] == null && waypoints[i].wantsFloor) cold += 1;
     return { heights, alone, cold };
   };
   const backfillFixes = ({ alone }, positions) =>
@@ -273,6 +316,9 @@ export async function floorTrailHistory({
   // never once tracking has moved on. A vertex that did not move keeps its
   // position, so its stretch of line is not drawn again.
   let pollCount = 0;
+  /** Whether the camera is higher than any floor's reach (floorNearEye). */
+  const eyeTooHigh = (at = eye()) =>
+    at != null && at.heightKm > GROUND_FLOOR_CLAMP_RADIUS_KM;
   /** @type {Map<string, number>} Cell → poll its probe kept no reading. */
   const missedAt = new Map();
   /** @type {Map<string, number>} Cell → probes the mesh gate refused. */
@@ -316,13 +362,15 @@ export async function floorTrailHistory({
    */
   const refloor = ({ force = false, rejoin = false } = {}) => {
     if (!current()) return false;
-    // On a globe stack with every floor known nothing can move it.
+    // On a globe stack with every floor known nothing can move it, nor
+    // with the camera higher than any floor's reach: from there none is
+    // asked for, and one that comes in is laid out once it comes down.
     if (
       !force &&
       !rejoin &&
       !onMesh &&
       !meshFloorPreferred() &&
-      shown.cold === 0
+      (shown.cold === 0 || eyeTooHigh())
     )
       return false;
     onMesh = meshFloorPreferred();
@@ -367,8 +415,10 @@ export async function floorTrailHistory({
   };
   // This poll's share of the floor work, newest first, one point per floor
   // cell and at most TRAIL_FLOOR_MAX_CELLS of each kind:
-  //  - `cold`: cells with no floor under a point that stands on it once
-  //    known, asked of the DEM again so a failed lookup recovers;
+  //  - `cold`: cells near the camera (`nearCamera`) with no floor under a
+  //    point that wants one (on it, or low over it), asked of the DEM again
+  //    so a failed lookup recovers, and so a point left out from afar is
+  //    floored once the camera comes near it;
   //  - `mesh`: warm cells under a ground report (`onGround`). Never under a
   //    report in the air, with an altitude or without one (a take-off roll is
   //    drawn on the runway, but nothing says it was over it): its probe could
@@ -388,7 +438,10 @@ export async function floorTrailHistory({
     const cold = [];
     const reports = reportsFor(offered, pollCount);
     const preferred = meshFloorPreferred();
-    const wantCold = shown.cold > 0;
+    // A camera higher than any floor's reach (floorNearEye) asks for none,
+    // and the history is not walked for them.
+    const pollEye = eye();
+    const wantCold = shown.cold > 0 && !eyeTooHigh(pollEye);
     if (!preferred && !wantCold) return { mesh, cold, ...reports };
     const reach = Number.isFinite(viewerLat) && Number.isFinite(viewerLon);
     // Cells settled for the mesh list, starting with the ones the contacts of
@@ -406,15 +459,16 @@ export async function floorTrailHistory({
         (wantCold && cold.length < TRAIL_FLOOR_MAX_CELLS));
       i -= 1
     ) {
-      const { lat, lon, onGround, restsOnFloor, cell, key } = withCell(
+      const { lat, lon, onGround, wantsFloor, cell, key } = withCell(
         waypoints[i],
       );
       const floorM = cachedGroundFloor(lat, lon);
       if (floorM == null) {
         if (
-          restsOnFloor &&
+          wantsFloor &&
           cold.length < TRAIL_FLOOR_MAX_CELLS &&
-          !coldSeen.has(key)
+          !coldSeen.has(key) &&
+          nearCamera(pollEye, lat, lon)
         ) {
           coldSeen.add(key);
           cold.push({ lat, lon });
@@ -535,13 +589,16 @@ export function floorGroundTrailFixes(fixes, groundFloor) {
 
 /**
  * The cells under the trail's live reports on the ground whose floor is
- * still unknown, newest first, one per cell and at most
- * TRAIL_FLOOR_MAX_CELLS: asked of the DEM again so a failed lookup recovers.
+ * still unknown and near the camera (`nearCamera`), newest first, one per
+ * cell and at most TRAIL_FLOOR_MAX_CELLS: asked of the DEM again so a failed
+ * lookup recovers.
  * @param {object[]} fixes - The trail.
  * @param {object} groundFloor - The floor service.
+ * @param {{lat: number, lon: number, heightKm: number}|null} [eye] - Where
+ *   the camera is; null asks for every cell.
  * @returns {Array<{lat: number, lon: number}>}
  */
-export function coldGroundTrailCells(fixes, groundFloor) {
+export function coldGroundTrailCells(fixes, groundFloor, eye = null) {
   const { cachedGroundFloor, coarseFloorCoord } = floorMembers(groundFloor);
   const cells = [];
   const seen = new Set();
@@ -553,6 +610,7 @@ export function coldGroundTrailCells(fixes, groundFloor) {
     const ground = fixes[i].ground;
     if (!ground || fixes[i].position) continue;
     if (cachedGroundFloor(ground.lat, ground.lon) != null) continue;
+    if (!nearCamera(eye, ground.lat, ground.lon)) continue;
     const cell = coarseFloorCoord(ground.lat, ground.lon);
     const key = `${cell.lat},${cell.lon}`;
     if (seen.has(key)) continue;
@@ -639,6 +697,8 @@ export function trailHeadEnd(groundFloor, head, onGround, air = (p) => p) {
  * @param {object} groundFloor - The floor service.
  * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
  * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+ * @param {{lat: number, lon: number, heightKm: number}|null} [eye] - Where
+ *   the camera is, for the live reports' cells (`coldGroundTrailCells`).
  * @returns {ReturnType<typeof trailFloorBatch>}
  */
 export function liveTrailFloorBatch(
@@ -648,9 +708,10 @@ export function liveTrailFloorBatch(
   points,
   viewerLat,
   viewerLon,
+  eye = null,
 ) {
   const batch = trailFloorBatch(floor, points, viewerLat, viewerLon);
-  const cold = coldGroundTrailCells(fixes, groundFloor);
+  const cold = coldGroundTrailCells(fixes, groundFloor, eye);
   return cold.length ? { ...batch, warm: batch.warm.concat(cold) } : batch;
 }
 

@@ -13,8 +13,8 @@ import { vClassToggle } from '../rail/classToggle.js';
 //   action (action-button.css).
 // - `icon` is the 24px square glyph button of a panel's collapse toggle
 //   (controls.css, button-size.css).
-// - `chip` is the chip that presses (chip.css): a 24px pill of sentence-case
-//   text, 20px with `size="compact"`, which wears a cyan outline and tint while it
+// - `chip` is the chip that presses (chip.css): a 24px label in spaced
+//   capitals, 20px with `size="compact"`, which wears a cyan outline and tint while it
 //   is pressed or, as a tab, selected. The caller's classes place it; they do
 //   not restyle it.
 // A pressed action, primary or icon button looks as a hovered regular one

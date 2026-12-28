@@ -247,6 +247,24 @@ test('Inspect leaves Runs, the tab brings it back, and removing the last run tak
   assert.equal(f.drawn.length, 0, 'its marker went with it');
 });
 
+test('a host note brings the Runs tab with no run, and it goes with the note', async (t) => {
+  const f = fixture(t);
+  await settle();
+  assert.deepEqual(f.tabs(), []);
+  f.store.hostNote = { text: 'Your saved runs could not be restored.' };
+  await settle();
+  assert.deepEqual(f.tabs(), ['context-tab-inspect', 'context-tab-runs']);
+  f.$('#context-tab-runs').click();
+  await settle();
+  assert.equal(
+    f.$('[data-runs-note]').textContent.trim(),
+    'Your saved runs could not be restored.',
+  );
+  f.store.hostNote = null;
+  await settle();
+  assert.deepEqual(f.tabs(), []);
+});
+
 test('a pick that shows Inspect leaves Runs', async (t) => {
   const f = fixture(t);
   f.store.start({ workflowId: 'live_cameras', scope: view });
@@ -447,7 +465,11 @@ test('Open on a pass turns Context to the satellite’s card, which leads back t
   await settle();
   const back = f.$('[data-entity-action="back-to-run"]');
   assert.ok(back, 'the satellite’s card offers the way back');
-  assert.equal(back.textContent.trim(), '‹ Back to the run');
+  assert.equal(
+    back.textContent.trim(),
+    'chevron_leftBack to the run',
+    'the arrow glyph, then the words',
+  );
   back.click();
   await settle();
   assert.equal(f.selected(), 'context-tab-runs');

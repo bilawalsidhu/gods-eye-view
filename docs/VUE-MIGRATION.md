@@ -50,37 +50,38 @@ no application state. The kit's own classes wear Core's standard looks, each
 sharing one selector list with the Core skin it comes from, so the rules are
 never copied:
 
-| Kit class | Look | Rules |
-| --- | --- | --- |
-| `UiButton` `variant="ghost"` (default) | none: the caller's classes style it | — |
-| `UiButton` `variant="action"` | the action surface (`gev-action-button`); `tone="danger"` hovers red, and with `size="compact"` it has the shot row's tighter sides and quieter hover | `src/ui/styles/action-button.css` |
-| `UiButton` `variant="primary"` | the action surface with a group's main-action accent | `src/ui/styles/action-button.css` |
-| `UiButton` `variant="icon"` | the 24px square glyph button of a panel's collapse toggle (the small size on both sides) | `src/ui/styles/controls.css`, `src/ui/styles/button-size.css` |
-| `UiButton` `size` | a named size on any variant: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens | `src/ui/styles/button-size.css` |
-| `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
-| `UiCloseButton` | a close, dismiss or clear button: a bare glyph, the Material `close` symbol (with `glyph="times"`, the default, it follows the button's font size as the × it replaced did; with `glyph="icon"` the caller's stylesheet sizes it) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
-| `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
-| `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
-| `UiCheckbox` | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent and a dark tick when checked), and the site's feature class sets the row's gap, direction and colour and may place the box | `src/ui/styles/checkbox.css` |
-| `UiToggle` | the one on/off control: a compact button (20px, 6px corners, 9px mono) that reads ON or OFF and nothing else, with the state in `aria-pressed`. Off is a bright label and border, on the accent, disabled dimmed with a not-allowed cursor. What a layer's feed is doing (Stale, Unavailable, Enabling) is a chip beside it, never its text | `src/ui/styles/toggle.css` |
-| `UiDialog` | none: a native modal `<dialog>`; the site's feature class or inline style draws it | — |
-| `UiIcon` | the one icon system: a Material Symbols (outlined) glyph by name, `aria-hidden`, sized by `size` or, with `:size="null"`, by the stylesheet. Every icon in the app is one: a layer's `icon` and a Data Library entry's `icon` are glyph names, and no view draws an emoji or a text symbol as an icon. The name must be in `index.html`'s `icon_names` (`src/ui/kit/icons.test.mjs` pins all of it, with the few marks that stay and why) | `src/ui/styles/kit.css` |
-| `UiChip` | the read-only chip (a 20px pill of sentence-case text in the mono face, the shape and type the pressable chip shares); `selected` takes the accent | `src/ui/styles/chip.css` |
-| `UiEmpty` | the one-line empty state (dim mono text), its hint on a line below | `src/ui/styles/empty-state.css` |
-| `UiBadge` | the read-only badge (`gev-status-badge`) | `src/ui/styles/status-badge.css` |
-| `UiSegmented` | the segmented control (`gev-segmented`, `gev-segment`) | `src/ui/styles/segmented-control.css` |
+| Kit class                              | Look                                                                                                                                                                                                                                                                                                                                                                                                                                                | Rules                                                         |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `UiButton` `variant="ghost"` (default) | none: the caller's classes style it                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                                             |
+| `UiButton` `variant="action"`          | the action surface (`gev-action-button`); `tone="danger"` hovers red, and with `size="compact"` it has the shot row's tighter sides and quieter hover                                                                                                                                                                                                                                                                                               | `src/ui/styles/action-button.css`                             |
+| `UiButton` `variant="primary"`         | the action surface with a group's main-action accent                                                                                                                                                                                                                                                                                                                                                                                                | `src/ui/styles/action-button.css`                             |
+| `UiButton` `variant="icon"`            | the 24px square glyph button of a panel's collapse toggle (the small size on both sides)                                                                                                                                                                                                                                                                                                                                                            | `src/ui/styles/controls.css`, `src/ui/styles/button-size.css` |
+| `UiButton` `size`                      | a named size on the ghost, action and primary variants: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens                                               | `src/ui/styles/button-size.css`                               |
+| `UiButton` `variant="chip"`            | the chip that presses: a 24px squared label in the mono face, 20px with `size="compact"` (`chip.css` draws the capitals; write the text in sentence case); pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules                                                                                                                                           | `src/ui/styles/chip.css`                                      |
+| `UiCloseButton`                        | a close, dismiss or clear button: a bare glyph, the Material `close` symbol (with `glyph="times"`, the default, it follows the button's font size as the × it replaced did; with `glyph="icon"` the caller's stylesheet sizes it) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css`                              |
+| `UiSearchField`                        | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else                      | `src/ui/styles/search-field.css`                              |
+| `UiSelect`                             | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native                                                                                                                                                                                  | `src/ui/styles/form-field.css`                                |
+| `UiCheckbox`                           | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent with a dark tick when checked or a dash when partly ticked), and the site's feature class sets the row's gap, direction and colour and may place the box                                                                                                                              | `src/ui/styles/checkbox.css`                                  |
+| `UiToggle`                             | the one on/off control: a compact button (20px, 6px corners, 9px mono) that reads ON or OFF and nothing else, with the state in `aria-pressed`. Off is a bright label and border, on the accent, disabled dimmed with a not-allowed cursor. What a layer's feed is doing (Stale, Unavailable, Enabling) is a chip beside it, never its text                                                                                                         | `src/ui/styles/toggle.css`                                    |
+| `UiDialog`                             | none: a native modal `<dialog>`; the site's feature class or inline style draws it                                                                                                                                                                                                                                                                                                                                                                  | —                                                             |
+| `UiIcon`                               | the one icon system: a Material Symbols (outlined) glyph by name, `aria-hidden`, sized by `size` or, with `:size="null"`, by the stylesheet. Every icon in the app is one: a layer's `icon` and a Data Library entry's `icon` are glyph names, and no view draws an emoji or a text symbol as an icon. The name must be in `index.html`'s `icon_names` (`src/ui/kit/icons.test.mjs` pins all of it, with the few marks that stay and why)           | `src/ui/styles/kit.css`                                       |
+| `UiChip`                               | the read-only chip (a 16px squared label in the mono face, the shape and type the pressable chip shares; `chip.css` draws the capitals, so write the text in sentence case); `selected` takes the accent                                                                                                                                                                                                                                            | `src/ui/styles/chip.css`                                      |
+| `UiEmpty`                              | the one-line empty state (dim mono text), its hint on a line below                                                                                                                                                                                                                                                                                                                                                                                  | `src/ui/styles/empty-state.css`                               |
+| `UiBadge`                              | the read-only badge (`gev-status-badge`)                                                                                                                                                                                                                                                                                                                                                                                                            | `src/ui/styles/status-badge.css`                              |
+| `UiSegmented`                          | the segmented control (`gev-segmented`, `gev-segment`)                                                                                                                                                                                                                                                                                                                                                                                              | `src/ui/styles/segmented-control.css`                         |
 
 A pressed action, primary or icon button looks as a hovered regular one does
 (a compact action's quieter hover is for an unpressed button), and a disabled
 one dims and ignores hover and press. `tone` is `accent` or `danger`, and
-`size` names a height, corners and label type on any variant (a chip has
-its own two sizes). Every button in the four side panels (Data Layers,
-Visual, Utilities, Authoring) names one, and no stylesheet but
+`size` names a height, corners and label type on the ghost, action and
+primary variants (a chip has its own sizes, and an icon button is always the
+small one). Every button in the four side panels (Data Layers,
+Visual, Tools, Authoring) names one, and no stylesheet but
 `button-size.css` gives such a button a height, a corner or a font: a
 feature class places it (width, side padding, grid cell) and draws its
 surface. `src/ui/kit/buttons.test.mjs` pins it, with the controls left out
-by name (the layer ON/OFF toggle, the section markers, the colour
-swatches); a control in those panels also inherits the app font, never the
+by name (the layer ON/OFF toggle, the AUTO marker, the section markers, a
+layer row's list lines); a control in those panels also inherits the app font, never the
 browser's. Each look's resting rule
 selects one kit class; the button, chip and empty-state skins load before the
 feature stylesheets that restyle them, so a feature class still wins. A chip
@@ -128,7 +129,7 @@ converted buttons draw Material symbols (the tilt-map button, the Context
 header's search and expand, the imported files' row actions and the rail
 chips' icons), the glyphs are `UiIcon`s with `:size="null"`, so the site
 rules still size them. Core's pressable chips and pills (the rail cards'
-chips and action chips, Recent Imagery's day chips, SWAP and ZOOM IN, map
+chips and action chips, Recent Imagery's day chips, Swap and Zoom in, map
 sources, cities and places, the view context's place and layer chips and
 the key setup chip) are `UiButton`s too. `UiChip` is a non-interactive
 label chip, used by the voice card.
@@ -136,7 +137,7 @@ header's search and expand, Draw, Import, the imported files' and drawn
 shapes' row actions and the rail chips' icons), the glyphs are `UiIcon`s
 with `:size="null"`, so the site rules still size them. Core's pressable
 chips and pills (the rail cards' chips and action chips, Recent Imagery's
-day chips, SWAP and ZOOM IN, map sources, cities and places, and the view
+day chips, Swap and Zoom in, map sources, cities and places, and the view
 context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.
@@ -176,8 +177,7 @@ panel glyphs, the contact and route arrows) are `UiIcon`s with
 `:size="null"`; the heading caret's rule reads
 `.cockpit-compass .cockpit-heading-caret`, so it still outranks the kit's
 `.ui-icon`, which loads after cockpit.css.
-The −, ◀ ▶ and + glyphs are text characters and stay text, and the Radio
-volume is a `UiSlider`.
+The Radio volume is a `UiSlider`.
 The Omnibar's mic (a pressed toggle with `active`) and its suggestion
 strip's chips (options, so `aria-current` rather than `pressed`) are
 ghost `UiButton`s, and its search, row and chip glyphs are `UiIcon`s with
@@ -376,8 +376,9 @@ voice panel's quick commands and Voice Preview show the applied value after
 a refused change. Attributes and classes go to the label; `inputId` and
 `inputAttrs` (such as `aria-describedby` or a data hook) to the box. A
 checkbox picks what a list shows or records a choice in a dialog: the Data
-Library's filter, Story Explore's filter options (whose label keeps its
-`fopt` class) and the welcome card's box are `UiCheckbox`es. A setting that
+Library's filter and the welcome card's box are `UiCheckbox`es. Choices to
+switch on and off together, such as Story Explore's filter options and
+topics, are pressable chips. A setting that
 is on or off is a `UiToggle`, never a checkbox. Its kit rules hold the
 centred row and the one drawn box.
 On/off has one control, `UiToggle`: a `UiButton` at the `compact` size that
@@ -391,11 +392,13 @@ disabled, dimmed with a not-allowed cursor, which a toggle that must keep
 keyboard focus says with `aria-disabled` (and `aria-busy` while it works). A
 disabled action button dims and takes the same cursor, so it never reads as
 a button that is off. Every on/off in the app is one:
+
 - a Data Layers row's toggle (`LayerRows.vue`). What its feed or lifecycle
   is doing is a read-only `UiChip` before it (`data-toggle-status`: Loading,
   Stale, Partial, Fallback, Degraded, Unavailable, Enabling, Disabling,
-  Uncertain), amber, orange or red as the old button was, so a row that is
-  on but unavailable shows both. The row icon keeps taking the toggle's
+  Uncertain, or the age of data that stopped updating), amber, orange or red
+  as the old button was and grey for an age, so a row that is on but
+  unavailable shows both. The row icon keeps taking the toggle's
   state and the feed's colour;
 - the Visual panel's rows (HUD, Sonar, the detection density, 3D, Scope,
   Clean UI, Celestial, the sky rows, the groups the application adds, Bloom,
@@ -407,52 +410,52 @@ a button that is off. Every on/off in the app is one:
   row (the air-quality card's stations), the camera tools' Projection,
   Coverage and Hop between cameras, Cockpit's weather effects and Radio, the
   voice settings' two preferences and the local receiver's AMP.
-`src/ui/kit/toggles.test.mjs` pins it: no view writes a switch, its own
-ON/OFF words or a checkbox for a setting, a toggle is never handed text, and
-no stylesheet gives one a height, corners, type or colours of its own
-(`src/ui/kit/UiToggle.test.mjs` covers the component).
-`UiDialog` is a native `<dialog>` its owner opens and closes with `open`:
-true opens it with `showModal()` (on mount, for one mounted open), false
-closes it, and unmounting closes it. Each change is applied once the content
-has rendered and then emitted as `opened` or `closed`, so the Data Library
-focuses its search field on open and returns focus to Browse on close.
-Escape's `cancel` is prevented and emitted as `dismiss`, so the owner
-decides; `backdropDismiss` makes a click on the dialog itself, outside its
-content, a `dismiss` too. When the browser closes the dialog on its own
-while `open` is still true (an Escape the page may not cancel),
-`browserClose` tells the owner; closing on unmount reports nothing. A DOM
-without `showModal()` leaves it closed rather than failing. Attributes,
-classes, styles and listeners go to the dialog, and `element` is exposed.
-The Data Library and the scene sharing dialogs are `UiDialog`s
-(`src/ui/kit/dialogs.test.mjs` pins it); the panels drawn as
-`role="dialog"` (key setup, the welcome launcher, the CCTV popup, Story
-Explore's filter, the credits, the Omnibar guide's callout) and the render
-failure's `alertdialog` are
-other controls. The two dialogs share no declarations, so it has no kit
-rules.
-`UiSlider` keeps the native range input rather than drawing a
-`role="slider"` track, so Core's keyboard, form behaviour and styling stay;
-it takes `v-model`, `min`, `max`, `step` and `disabled`, emits a
-number, and adds `hold` (never rewrite a focused handle, and take the model
-back on blur) and `unstyled` (the browser's own range, as Bhote Koshi's
-are, without Core's slider surface). A caller's own input, change and blur
-handlers still reach the input, and a null model leaves it as it is. It is
-a functional render-function component, so the portable `./ui/input` rows
-use it without a component compiler. Every range in the views is a
-`UiSlider` except two. The radio tuner's owner moves the handle back to the
-selected station on a drag's first input without changing the slot, which
-a functional component would not render again. The world timeline's
-scrubber is a bare range inside its own gesture track: its `step="any"`
-bounds follow the zoomed view, and a pinch puts the input back on the
-handle itself.
+  `src/ui/kit/toggles.test.mjs` pins it: no view writes a switch, its own
+  ON/OFF words or a checkbox for a setting, a toggle is never handed text, and
+  no stylesheet gives one a height, corners, type or colours of its own
+  (`src/ui/kit/UiToggle.test.mjs` covers the component).
+  `UiDialog` is a native `<dialog>` its owner opens and closes with `open`:
+  true opens it with `showModal()` (on mount, for one mounted open), false
+  closes it, and unmounting closes it. Each change is applied once the content
+  has rendered and then emitted as `opened` or `closed`, so the Data Library
+  focuses its search field on open and returns focus to Browse on close.
+  Escape's `cancel` is prevented and emitted as `dismiss`, so the owner
+  decides; `backdropDismiss` makes a click on the dialog itself, outside its
+  content, a `dismiss` too. When the browser closes the dialog on its own
+  while `open` is still true (an Escape the page may not cancel),
+  `browserClose` tells the owner; closing on unmount reports nothing. A DOM
+  without `showModal()` leaves it closed rather than failing. Attributes,
+  classes, styles and listeners go to the dialog, and `element` is exposed.
+  The Data Library and the scene sharing dialogs are `UiDialog`s
+  (`src/ui/kit/dialogs.test.mjs` pins it); the panels drawn as
+  `role="dialog"` (key setup, the welcome launcher, the CCTV popup, Story
+  Explore's filter, the credits, the Omnibar guide's callout) and the render
+  failure's `alertdialog` are
+  other controls. The two dialogs share no declarations, so it has no kit
+  rules.
+  `UiSlider` keeps the native range input rather than drawing a
+  `role="slider"` track, so Core's keyboard, form behaviour and styling stay;
+  it takes `v-model`, `min`, `max`, `step` and `disabled`, emits a
+  number, and adds `hold` (never rewrite a focused handle, and take the model
+  back on blur) and `unstyled` (the browser's own range, as Bhote Koshi's
+  are, without Core's slider surface). A caller's own input, change and blur
+  handlers still reach the input, and a null model leaves it as it is. It is
+  a functional render-function component, so the portable `./ui/input` rows
+  use it without a component compiler. Every range in the views is a
+  `UiSlider` except two. The radio tuner's owner moves the handle back to the
+  selected station on a drag's first input without changing the slot, which
+  a functional component would not render again. The world timeline's
+  scrubber is a bare range inside its own gesture track: its `step="any"`
+  bounds follow the zoomed view, and a pinch puts the input back on the
+  handle itself.
 
 Controls share one skin, so every panel reads the same. Every scrolling
 surface carries the kit's `.ui-scroll`, which draws the thin
 themed scrollbar from `--scroll-thumb` and `--scroll-track`, and Cockpit's HUD windows keep their accent tint. A
 surface without it would draw the platform's light scrollbar, because the
-page declares no dark `color-scheme`. Selects and number fields are
-`.gev-field`, which draws its own chevron in place of the platform's arrow
-and keeps native spinners dark; ranges are `.gev-quantitative-slider`, with
+page declares no dark `color-scheme`. Dropdowns are the kit's `UiSelect`
+(`.ui-select`), which draws its own chevron in place of the platform's arrow;
+number fields are `.gev-field`, which keeps native spinners dark; ranges are `.gev-quantitative-slider`, with
 a feature supplying only its accent.
 
 `t()` is reactive only while the locale is bound to a ref (the app binds

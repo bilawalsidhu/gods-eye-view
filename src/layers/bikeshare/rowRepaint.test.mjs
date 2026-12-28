@@ -196,7 +196,7 @@ test('entering a city paints the loading row, not "never"', async () => {
   const liveAfter = layer.live();
   info.resolve();
   await entering;
-  assert.match(liveAfter, /syncing 1 city feeds/);
+  assert.match(liveAfter, /syncing 1 city feed\.\.\./);
   assert.match(atEntry, /^loading \|/, 'the entry repaint reads loading');
   assert.doesNotMatch(atEntry, /never/);
 });
@@ -214,7 +214,7 @@ test('re-entering a city with cached station info paints loading', async () => {
   const liveAfter = layer.live();
   status.resolve();
   await entering;
-  assert.match(liveAfter, /syncing 1 city feeds/);
+  assert.match(liveAfter, /syncing 1 city feed\.\.\./);
   assert.match(atEntry, /^loading \|/, 'the entry repaint reads loading');
   assert.doesNotMatch(atEntry, /never/);
 });
