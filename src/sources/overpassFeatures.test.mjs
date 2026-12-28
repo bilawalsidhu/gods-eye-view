@@ -533,3 +533,35 @@ test('a busy or failing source is not asked a second question', async () => {
     assert.equal(queries.length, 1);
   }
 });
+
+test('of a boundary in several parts, the one that holds the place asked for is taken', async () => {
+  const box = (west, south, size) => ({
+    role: 'outer',
+    geometry: [
+      { lat: south, lon: west },
+      { lat: south, lon: west + size },
+      { lat: south + size, lon: west + size },
+      { lat: south + size, lon: west },
+      { lat: south, lon: west },
+    ],
+  });
+  // A district in the city, and its larger share of the sea round an island.
+  const source = createOverpassFeatureSource({
+    boundarySource: {
+      query: async () => [
+        {
+          type: 'relation',
+          id: 28971,
+          tags: { name: 'Hamburg-Mitte' },
+          members: [box(8.1, 53.8, 0.4), box(9.8, 53.4, 0.2)],
+        },
+      ],
+    },
+  });
+  const west = async (options) =>
+    (await source.getAreaGeometry(3600028971, options))[0].coordinates[0].lon;
+  assert.equal(await west({ near: { lat: 53.5, lon: 9.9 } }), 9.8);
+  // Without a place, or with one in neither part, the largest.
+  assert.equal(await west(), 8.1);
+  assert.equal(await west({ near: { lat: 50, lon: 9 } }), 8.1);
+});
