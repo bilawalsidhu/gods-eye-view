@@ -3141,6 +3141,18 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   justify-content: center;
 }
 
+/* "Back to" a card or mission set aside, over the view: its arrow sits on the
+   words' line. */
+#context-tab-view > [data-missions-back] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#context-tab-view > [data-missions-back] .ui-icon {
+  font-size: 14px;
+}
+
 .run-detail__item-actions .ui-button--action {
   display: inline-flex;
   align-items: center;
