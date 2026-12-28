@@ -5,6 +5,7 @@ import {
   transitDetectionMetric,
 } from './policy.js';
 import { canvasOf, findCamera } from '../../render/rendererOf.js';
+import { ageChipText } from '../../ui/dataAge.js';
 import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import {
   TRANSIT_ENABLED_FEEDS,
@@ -124,13 +125,17 @@ export function createQueries({ state, parts }) {
       cache.maxCount === maxCount &&
       cache.seed === seed
     ) {
-      for (const contact of cache.contacts)
+      for (const contact of cache.contacts) {
         contact.metric = transitDetectionMetric(
           contact._entry,
           contact._entry.mode,
           now,
           feedForEntry(state, contact._entry),
+          ageChipText,
         );
+        // The only metric is an old fix's age, drawn dimmed.
+        contact.metricDim = contact.metric !== '';
+      }
       return;
     }
     if (cache)
@@ -213,6 +218,7 @@ export function createQueries({ state, parts }) {
           entry.mode,
           now,
           feedForEntry(state, entry),
+          ageChipText,
         ),
         // The bracket carries the mode colour in every preset: the detection
         // canvas sits above the post-FX chain, where the sprites' own colour
@@ -228,6 +234,8 @@ export function createQueries({ state, parts }) {
         _entry: entry,
       };
       entry.detectContact = contact;
+      // The only metric is an old fix's age, drawn dimmed.
+      contact.metricDim = contact.metric !== '';
       contacts.push(contact);
     }
     state._detectCache = {

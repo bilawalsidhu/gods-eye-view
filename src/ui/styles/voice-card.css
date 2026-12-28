@@ -250,8 +250,8 @@
   text-transform: uppercase;
 }
 
+/* A feed whose data stopped updating shows its age in the usual colour. */
 .gev-voice-card-chip:is(
-  [data-tone='stale'],
   [data-tone='degraded'],
   [data-tone='fallback'],
   [data-tone='partial']

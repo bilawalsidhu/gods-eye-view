@@ -16,6 +16,7 @@ import manifest from './aircraftViews.json' with { type: 'json' };
 const SUBJECTS = Object.keys(manifest.subjects);
 const SHEET = Object.freeze({
   image: `/sprites/${manifest.image}`,
+  halfImage: `/sprites/${manifest.halfImage}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -213,6 +214,7 @@ export function registerAircraftViews(
     drawPort.views(AIRCRAFT_VIEWS.id, {
       ...sheet,
       image: resolveAsset(sheet.image),
+      halfImage: resolveAsset(sheet.halfImage),
     });
     registered.add(drawPort);
   }

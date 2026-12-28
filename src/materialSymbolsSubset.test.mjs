@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WILDLIFE_BADGE_GLYPHS } from './layers/wildlifeSightings/sprites.js';
+import { DRAWN_ICONS } from './ui/kit/drawnIcons.js';
 
 const SRC_ROOT = fileURLToPath(new URL('.', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
@@ -124,7 +125,7 @@ function subsettedGlyphs(html = readFileSync(INDEX_HTML, 'utf8')) {
 test('every glyph the sources render is in the icon_names subset', () => {
   const subset = subsettedGlyphs();
   const missing = [...referencedGlyphs()]
-    .filter(([glyph]) => !subset.has(glyph))
+    .filter(([glyph]) => !subset.has(glyph) && !DRAWN_ICONS[glyph])
     .map(([glyph, file]) => `${glyph} (${file})`);
 
   assert.deepEqual(

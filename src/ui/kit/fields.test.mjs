@@ -372,6 +372,18 @@ test('the kit components draw the control and wear the kit’s class', () => {
   assert.match(read('src/ui/kit/UiSelect.js'), /class: \['ui-select',/);
 });
 
+test('the drawn box shows ticked and partly ticked, each with its own mark', () => {
+  const mark = (state) =>
+    rules(read('src/ui/styles/checkbox.css'))
+      .find(({ selectors }) =>
+        selectors.includes(`.ui-checkbox__input:${state}`),
+      )
+      ?.declarations.find(([property]) => property === 'background-image')?.[1];
+  assert.match(mark('checked') ?? '', /^url\(/);
+  assert.match(mark('indeterminate') ?? '', /^url\(/);
+  assert.notEqual(mark('indeterminate'), mark('checked'));
+});
+
 test('the Omnibar keeps its frame and wears the kit’s input and key cap', () => {
   const markup = template(read(OMNIBAR));
   const input = tags(markup, 'input').find((tag) =>

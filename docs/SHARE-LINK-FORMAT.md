@@ -72,12 +72,21 @@ cannot name still makes a place view. Opening a vessel thing view with a
 world time waits for the vessel layer's snapshot at that time and selects the
 vessel once it has it.
 
+## Recent Imagery
+
+The layer's area and its pinned days travel as layer options: `w`, `s`, `e`
+and `n` (degrees × 100000), `a` and `b` (`S20260928`) and the mode `m`. The
+app's own links and those of `get_recent_imagery` and
+`show_in_gods_eye_view` write the same options. A day the app picked by itself
+is not pinned, so a link made then opens on the newest clear day at the time
+it is opened.
+
 ## Street-level photos (`sl`)
 
 Views built by `show_in_gods_eye_view` or `src/view/index.js` can add
 `sl=<source>,<lat>,<lon>` to the long form. Once the link has restored, the
 app opens the nearest photo there, or, for a source that bills every load,
-waits for you to press **OPEN** on the Street Level row in Data Layers
+waits for you to press **Open** on the Street Level row in Data Layers
 (see `docs/TOOLS.md`). The app's own links do not carry it: the address
 bar's long form drops `sl` when the camera next moves, and the short form has no field for it. A reload or the app's Copy
 Link keeps the lit source, the layer and the map, but not the photo request.

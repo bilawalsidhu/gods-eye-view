@@ -6,7 +6,9 @@ import {
   resetRecentImageryExtensionsForTests,
 } from './extensions.js';
 import { parseCmrUmm, searchCmr } from './catalog.js';
+import { READOUT_WORDS } from './display.js';
 import {
+  formatCandidateReadout,
   groupGranulesByDay,
   kindOf,
   mergeCandidates,
@@ -98,7 +100,9 @@ test('searchCmr searches only the products asked for', async () => {
     now: new Date('2026-12-11T12:00:00Z'),
     fetchImpl: async (url) => {
       urls.push(url);
-      return response({ json: { hits: 1, items: [xItem('2026-12-10T06:00:12Z')] } });
+      return response({
+        json: { hits: 1, items: [xItem('2026-12-10T06:00:12Z')] },
+      });
     },
   });
   assert.equal(urls.length, 1);
@@ -140,7 +144,9 @@ test('source.search with products searches only those products', async () => {
     cog: null,
     fetchImpl: async (url) => {
       urls.push(url);
-      return response({ json: { hits: 1, items: [xItem('2026-12-10T06:00:12Z')] } });
+      return response({
+        json: { hits: 1, items: [xItem('2026-12-10T06:00:12Z')] },
+      });
     },
     stacFetchImpl: async () => {
       throw new Error('no STAC search expected');
@@ -157,5 +163,18 @@ test('source.search with products searches only those products', async () => {
   assert.deepEqual(
     result.candidates.map((c) => c.key),
     ['X1:2026-12-10'],
+  );
+});
+
+test('a day whose product has no cloud figure reads without a cloud word', () => {
+  const [day] = xDays('2026-12-10T17:32:35Z');
+  const line = formatCandidateReadout(
+    day,
+    new Date('2026-12-11T12:00:00Z'),
+    READOUT_WORDS,
+  );
+  assert.equal(
+    line.replace(/\s/gu, ' '),
+    'Dec 10, 2026 17:32Z · yesterday · Test sensor · 30 m',
   );
 });

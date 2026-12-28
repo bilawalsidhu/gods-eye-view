@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer, preview } from 'vite';
 import { hostCheckPlugin, resolveAllowedHosts } from '../../../build/allowedHosts.js';
+import { pluginMiddlewareFirstPlugins } from '../../../build/vite.js';
 import { standaloneVoiceTools } from '../../standalone/voiceTools.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -882,6 +883,8 @@ test('real Vite dev and preview reject hostile hosts before the Gemini middlewar
             },
           }),
           hostCheckPlugin(),
+          // As the app's config: plugin middleware ahead of Vite's own.
+          pluginMiddlewareFirstPlugins(),
         ],
         server: {
           host: '127.0.0.1',

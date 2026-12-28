@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { turns, until } from '../testSupport/until.mjs';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { createAnnotationResolver } from './resolver.js';
+import { pointInRing } from '../geoDistance.js';
 
 function featureSource(overrides = {}) {
   const source = {};
@@ -353,4 +354,84 @@ test('region ring: a numbered ward does not match its city by name', async () =>
   );
   assert.ok(asked.length > 0);
   assert.ok(!asked.includes(3616110476), 'never ward 28');
+});
+
+test('region ring: the Strait of Hormuz is an approximate circle, no geocoder needed', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const geocoder = geocoderFor(null);
+  const region = await resolveRegionRingForQuery(
+    'Strait of Hormuz',
+    undefined,
+    geocoder,
+  );
+  assert.equal(region?.name, 'Strait of Hormuz');
+  assert.equal(region.approximate, true);
+  assert.equal(region.sourceLabel, 'approximate outline');
+  assert.equal(pointInRing(region.ring, 26.57, 56.25), true);
+  assert.deepEqual(geocoder.calls, []);
+});
+
+test('region ring: a geocoded natural feature without a polygon is a circle from its extent', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+    outlineRungs: { resolve: async () => null },
+  });
+  const lake = {
+    lat: 41.0,
+    lng: 20.75,
+    label: 'Lake Ohrid',
+    name: 'Lake Ohrid',
+    types: ['natural_feature', 'establishment'],
+  };
+  const region = await resolveRegionRingForQuery(
+    'Lake Ohrid',
+    undefined,
+    geocoderFor({
+      ...lake,
+      viewport: {
+        southwest: { lat: 40.85, lng: 20.6 },
+        northeast: { lat: 41.2, lng: 20.9 },
+      },
+    }),
+  );
+  assert.equal(region?.name, 'Lake Ohrid');
+  assert.equal(region.approximate, true);
+  for (const [lat, lon] of [
+    [40.85, 20.6],
+    [41.2, 20.9],
+    [41.0, 20.75],
+  ])
+    assert.equal(pointInRing(region.ring, lat, lon), true, `${lat},${lon}`);
+  assert.equal(pointInRing(region.ring, 41.6, 20.75), false);
+
+  // Without an extent there is nothing to size a circle from.
+  assert.equal(
+    await resolveRegionRingForQuery('Lake Ohrid', undefined, geocoderFor(lake)),
+    null,
+  );
+});
+
+test('region ring: a geocoded state with an extent still takes its boundary', async () => {
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const region = await resolveRegionRingForQuery(
+    'Georgia',
+    undefined,
+    geocoderFor({
+      lat: 32.16,
+      lng: -82.9,
+      label: 'Georgia, USA',
+      name: 'Georgia',
+      types: ['administrative_area_level_1', 'political'],
+      viewport: {
+        southwest: { lat: 30.36, lng: -85.6 },
+        northeast: { lat: 35.0, lng: -80.8 },
+      },
+    }),
+  );
+  assert.equal(region?.source, 'bundled-admin');
+  assert.equal(region.approximate, undefined);
 });

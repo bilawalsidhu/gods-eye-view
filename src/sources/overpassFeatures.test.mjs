@@ -6,7 +6,9 @@ import {
   FEATURE_SOURCE_METHODS,
 } from './overpassFeatures.js';
 import { normalizeOverpassFeatures } from './overpassFeaturesRecords.js';
+import { OSM_PRESETS } from '../data/osmPresets.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
+import { sanitizeOverpassBody } from '../../server/providers/overpass/query.js';
 
 const geometry = [
   { lat: 30, lon: -97 },
@@ -343,4 +345,191 @@ test('focus footprints keep relation members and centers', async () => {
   );
   assert.match(query, /out center geom\([-\d.,]+\);/);
   assert.doesNotMatch(query, /out tags/);
+});
+
+test('a listed object of no known kind is asked for by id, inside a box, and only it comes back', async () => {
+  const queries = [];
+  const source = createOverpassFeatureSource({
+    boundarySource: {
+      query: async (query) => {
+        queries.push(query);
+        return [{ ...raw, id: 41 }, raw, { ...raw, type: 'relation' }];
+      },
+    },
+  });
+  const at = { lat: 30, lon: -97 };
+  const found = await source.getObjectOutline({ id: 'way/42', ...at });
+  assert.deepEqual(
+    found.map(({ provenance }) => provenance),
+    [{ type: 'way', id: 42 }],
+  );
+  await source.getObjectOutline({ id: 'relation/42', ...at });
+  assert.match(queries[0], /;way\(42\)\(29\.\d+,-97\.\d+,30\.\d+,-96\.\d+\);/);
+  assert.match(queries[1], /;relation\(42\)\(/);
+  for (const query of queries)
+    assert.equal(
+      sanitizeOverpassBody(`data=${encodeURIComponent(query)}`).ok,
+      true,
+      'the bounded proxy takes it',
+    );
+  for (const id of ['node/42', 'way/42);out;', 'way/0', '42', null])
+    await assert.rejects(source.getObjectOutline({ id, ...at }), TypeError);
+  await assert.rejects(
+    source.getObjectOutline({ id: 'way/42', tags: [['a"];out;', 'b']], ...at }),
+    TypeError,
+  );
+});
+
+test('a place marked by its OpenStreetMap id gets its own outline or stays a point', async () => {
+  const asked = [];
+  let answer;
+  const { resolveAnnotationTarget } = createAnnotationResolver({
+    featureSource: featureSource({
+      getFootprints: async () => assert.fail('never a neighbour'),
+      getObjectOutline: async (ref) => {
+        asked.push(ref);
+        return answer;
+      },
+    }),
+    outlineRungs: { resolve: () => assert.fail('never the name ladder') },
+  });
+  const outline = async (osmId, reply) => {
+    answer = reply;
+    const mark = await resolveAnnotationTarget({
+      viewer: {},
+      latitude: 30.0005,
+      longitude: -96.9995,
+      osmId,
+      osmTags: [['amenity', 'hospital']],
+      footprint: true,
+      deferFootprint: true,
+    });
+    assert.equal(mark.lat, 30.0005);
+    return mark.resolveOutline ? mark.resolveOutline() : 'none asked';
+  };
+  const drawn = await outline('way/42', normalizeOverpassFeatures([raw]));
+  assert.deepEqual(asked, [
+    {
+      id: 'way/42',
+      tags: [['amenity', 'hospital']],
+      lat: 30.0005,
+      lon: -96.9995,
+    },
+  ]);
+  assert.equal(drawn.footprintKind, 'building');
+  assert.equal(drawn.buildingHeight, 30.48);
+  assert.deepEqual(drawn.ring[1], [-96.999, 30]);
+  const line = { ...raw, geometry: geometry.slice(0, 3) };
+  assert.equal(
+    await outline('way/42', normalizeOverpassFeatures([line])),
+    null,
+    'an open line has no outline',
+  );
+  assert.equal(await outline('way/42', []), null);
+  assert.equal(await outline('way/42', null), undefined, 'worth a retry');
+  assert.equal(await outline('node/42', []), 'none asked');
+});
+
+test('a feature source without outlines by id leaves the mark a point', async () => {
+  const { resolveAnnotationTarget } = createAnnotationResolver({
+    featureSource: featureSource(),
+  });
+  const mark = await resolveAnnotationTarget({
+    viewer: {},
+    latitude: 30,
+    longitude: -97,
+    osmId: 'way/42',
+    footprint: true,
+    deferFootprint: true,
+  });
+  assert.equal(await mark.resolveOutline(), null);
+});
+
+/** `getObjectOutline` over scripted answers: the records and every query sent. */
+async function outlineOf(ref, ...answers) {
+  const queries = [];
+  const source = createOverpassFeatureSource({
+    boundarySource: {
+      query: async (query) => {
+        queries.push(query);
+        const answer = answers[queries.length - 1];
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    },
+  });
+  const found = await source.getObjectOutline({ lat: 30, lon: -97, ...ref });
+  for (const query of queries)
+    assert.equal(
+      sanitizeOverpassBody(`data=${encodeURIComponent(query)}`).ok,
+      true,
+      `the bounded proxy takes ${query}`,
+    );
+  return {
+    ids: Array.isArray(found)
+      ? found.map(({ provenance: { type, id } }) => `${type}/${id}`)
+      : found,
+    queries,
+  };
+}
+const HOSPITAL = { id: 'way/42', tags: [['amenity', 'hospital']] };
+const BY_ID = /;way\(42\)\(/;
+
+test('a listed object is found among its own kind around it, in one request', async () => {
+  const { ids, queries } = await outlineOf(HOSPITAL, [
+    { ...raw, id: 41 },
+    raw,
+    { ...raw, type: 'relation' },
+  ]);
+  assert.deepEqual(ids, ['way/42'], 'never the hospital next door');
+  assert.deepEqual(queries, [
+    '[out:json][timeout:20];way(around:300,30,-97)["amenity"="hospital"];out geom;',
+  ]);
+  const relation = await outlineOf(
+    { id: 'relation/42', tags: OSM_PRESETS.cemetery.tags },
+    [raw, { ...raw, type: 'relation' }],
+  );
+  assert.deepEqual(relation.ids, ['relation/42']);
+  assert.deepEqual(
+    relation.queries,
+    [
+      '[out:json][timeout:20];(relation(around:300,30,-97)["landuse"="cemetery"];relation(around:300,30,-97)["amenity"="grave_yard"];);out geom;',
+    ],
+    'one union for a kind of several tags',
+  );
+});
+
+test('an object missing from its kind around it, or a refused question, is asked for by id', async () => {
+  const neighbour = { ...raw, id: 41 };
+  const missed = await outlineOf(HOSPITAL, [neighbour], [raw]);
+  assert.deepEqual(missed.ids, ['way/42']);
+  assert.equal(missed.queries.length, 2);
+  assert.match(missed.queries[1], BY_ID);
+  const refused = await outlineOf(
+    HOSPITAL,
+    Object.assign(new Error('refused'), { status: 400 }),
+    [raw],
+  );
+  assert.deepEqual(refused.ids, ['way/42']);
+  assert.match(refused.queries[1], BY_ID);
+  assert.deepEqual((await outlineOf(HOSPITAL, [neighbour], [])).ids, []);
+});
+
+test('a busy or failing source is not asked a second question', async () => {
+  const busy = { rateLimited: true, retryAfterMs: 5000 };
+  const off = {
+    unavailable: true,
+    code: 'OVERPASS_NOT_CONFIGURED',
+    retryable: false,
+  };
+  for (const [answer, expected] of [
+    [busy, busy],
+    [null, null],
+    [Object.assign(new Error('down'), { status: 502 }), null],
+    [off, off],
+  ]) {
+    const { ids, queries } = await outlineOf(HOSPITAL, answer, [raw]);
+    assert.deepEqual(ids, expected);
+    assert.equal(queries.length, 1);
+  }
 });

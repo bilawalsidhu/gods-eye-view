@@ -9,9 +9,12 @@
 //     precision guard) and behind-origin hits;
 //   - ringAngle/signedAngleDelta give quadrant-correct, wrap-safe angles for
 //     the heading/pitch ring drags;
-//   - the controller ends an open drag, and its camera hold, on the next press.
+//   - the controller ends an open drag, and its camera and render holds, on
+//     its release with or without a modifier held, on a lost pointer, or on
+//     the next press.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 import {
   GIZMO_ID_PREFIX,
   closestParamOnAxis,
@@ -269,12 +272,139 @@ test('a press after a release Cesium never reported ends the open drag and its c
   assert.equal(gizmo.isDragging(), true);
   assert.deepEqual(queries[0], ['pick', { width: 14, height: 14 }]);
   assert.equal(controller.enableInputs, false);
-  // The release came with a modifier key held: Cesium raised no LEFT_UP.
+  // The release never reached the canvas: the next press ends the drag.
   handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
   assert.deepEqual(ended, [record], 'the open drag was committed');
   handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 5, y: 5 } });
   assert.equal(gizmo.isDragging(), false);
   assert.equal(controller.enableInputs, true, 'no hold was stranded');
+});
+
+/** A canvas double that hears and raises DOM events. */
+function listeningCanvas() {
+  const listeners = new Map();
+  return {
+    style: {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatch(type) {
+      for (const fn of [...(listeners.get(type) ?? [])]) fn({ type });
+    },
+    count: () =>
+      [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
+  };
+}
+
+test('a drag ends on its release with a modifier held, on a cancelled or lost pointer and on blur, its ADJUST hold back to zero at once', (t) => {
+  let lineSet = null;
+  const { viewer, draw } = gizmoViewer(t, {
+    picked: () => ({
+      set: lineSet,
+      id: `${GIZMO_ID_PREFIX}move-up`,
+      surface: false,
+    }),
+    ray: { origin: add(mount, scale(east, 100)), direction: negate(east) },
+  });
+  const canvas = listeningCanvas();
+  viewer.scene.canvas = canvas;
+  const windowListeners = new Map();
+  const originalWindow = globalThis.window;
+  globalThis.window = {
+    addEventListener: (type, fn) => windowListeners.set(type, fn),
+    removeEventListener: (type, fn) => {
+      if (windowListeners.get(type) === fn) windowListeners.delete(type);
+    },
+  };
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
+  const { input, handler } = fakeInput(viewer);
+  t.after(() => input.destroy());
+  const record = gizmoRecord();
+  const ended = [];
+  const holds = new Map();
+  const render = {
+    holdContinuousRender: (owner) =>
+      holds.set(owner, (holds.get(owner) ?? 0) + 1),
+    releaseContinuousRender: (owner) =>
+      holds.set(owner, (holds.get(owner) ?? 0) - 1),
+    governorRequestRender() {},
+  };
+  const gizmo = createCalibrationGizmo({
+    viewer,
+    getActiveRecord: () => record,
+    applyPatch() {},
+    endPatch: (r) => ended.push(r),
+    render,
+  });
+  t.after(() => gizmo.destroy());
+  lineSet = draw.find('cctv-gizmo:').spec.id;
+  gizmo.setEnabled(true);
+  const controller = viewer.scene.screenSpaceCameraController;
+  const held = () => holds.get('cctv-adjust') ?? 0;
+  // The input port's own canvas listeners (wheel), there before any drag.
+  const portListeners = canvas.count();
+  const begin = () => {
+    handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
+    assert.equal(gizmo.isDragging(), true);
+    assert.equal(held(), 1, 'held while dragging');
+    assert.equal(controller.enableInputs, false);
+    assert.equal(canvas.count(), portListeners + 2, 'cancel and capture heard');
+  };
+  const assertEnded = (how, count) => {
+    assert.equal(gizmo.isDragging(), false, how);
+    assert.equal(held(), 0, `${how}: the ADJUST hold is released`);
+    assert.equal(controller.enableInputs, true, `${how}: camera input back`);
+    assert.equal(ended.length, count, `${how}: the drag is committed`);
+    assert.equal(
+      canvas.count(),
+      portListeners,
+      `${how}: canvas listeners gone`,
+    );
+    assert.equal(windowListeners.size, 0, `${how}: window listener gone`);
+  };
+
+  // Shift (or Ctrl, or Alt) pressed mid-drag, then the button released:
+  // Cesium raises the release only on that modifier's action.
+  for (const [i, modifier] of [
+    Cesium.KeyboardEventModifier.SHIFT,
+    Cesium.KeyboardEventModifier.CTRL,
+    Cesium.KeyboardEventModifier.ALT,
+  ].entries()) {
+    begin();
+    handler.getInputAction(
+      FAKE_EVENT_TYPES.LEFT_UP,
+      modifier,
+    )({
+      position: { x: 5, y: 5 },
+    });
+    assertEnded(`release with modifier ${modifier}`, i + 1);
+  }
+
+  begin();
+  canvas.dispatch('pointercancel');
+  assertEnded('pointercancel', 4);
+
+  begin();
+  canvas.dispatch('lostpointercapture');
+  assertEnded('lost capture', 5);
+
+  begin();
+  windowListeners.get('blur')();
+  assertEnded('window blur', 6);
+
+  // A plain release still ends it, and the loss listeners go with it.
+  begin();
+  handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 5, y: 5 } });
+  assertEnded('plain release', 7);
+  canvas.dispatch('pointercancel');
+  assert.equal(ended.length, 7, 'no drag to end after it');
 });
 
 test('a pick of another set or a stray id is no gizmo part', (t) => {
@@ -392,6 +522,39 @@ test('hovering a handle grows it and shows the grab cursor', (t) => {
   assert.equal(viewer.scene.canvas.style.cursor, 'grab');
 });
 
+test('a hidden gizmo asks no pick pass on hover or press', (t) => {
+  const { viewer, queries } = gizmoViewer(t, { picked: () => null, ray: null });
+  const { input, handler } = fakeInput(viewer);
+  t.after(() => input.destroy());
+  let record = null;
+  const gizmo = createCalibrationGizmo({
+    viewer,
+    getActiveRecord: () => record,
+    applyPatch() {},
+    endPatch() {},
+  });
+  t.after(() => gizmo.destroy());
+  // ADJUST mode with no camera to adjust: nothing drawn, nothing picked.
+  gizmo.setEnabled(true);
+  handler.fire(FAKE_EVENT_TYPES.MOUSE_MOVE, {
+    startPosition: { x: 5, y: 5 },
+    endPosition: { x: 6, y: 5 },
+  });
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 6, y: 5 } });
+  handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 6, y: 5 } });
+  assert.deepEqual(queries, []);
+  assert.equal(gizmo.isDragging(), false);
+  // Shown, a press asks as before: one pick, then the drill under it.
+  record = gizmoRecord();
+  gizmo.setEnabled(false);
+  gizmo.setEnabled(true);
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 6, y: 5 } });
+  assert.deepEqual(
+    queries.map(([kind]) => kind),
+    ['pick', 'drill'],
+  );
+});
+
 test('the harness reads each part as drawn, an arrow with its line and tip', (t) => {
   const { viewer } = gizmoViewer(t, { picked: () => null, ray: null });
   const { input } = fakeInput(viewer);
@@ -416,5 +579,97 @@ test('the harness reads each part as drawn, an arrow with its line and tip', (t)
   gizmo.setEnabled(false);
   assert.ok(
     Object.values(gizmo.partsForTest()).every((part) => part.show === false),
+  );
+});
+
+test('parked ADJUST holds zero continuous render; continuous hold is strictly scoped to active pointer drags', (t) => {
+  const up = c3(1, 0, 0);
+  let lineSet = null;
+  let pointSet = null;
+  let mode = 'point';
+  const { viewer, draw } = gizmoViewer(t, {
+    picked: () =>
+      mode === 'point'
+        ? {
+            set: pointSet,
+            id: `${GIZMO_ID_PREFIX}handle-range`,
+            surface: false,
+          }
+        : mode === 'line'
+          ? {
+              set: lineSet,
+              id: `${GIZMO_ID_PREFIX}move-east`,
+              surface: false,
+            }
+          : null,
+    ray: (x) => ({
+      origin: add(add(mount, scale(east, x)), scale(up, 100)),
+      direction: negate(up),
+    }),
+  });
+  const { input, handler } = fakeInput(viewer);
+  t.after(() => input.destroy());
+
+  const holds = new Set();
+  const requests = [];
+  const render = {
+    holdContinuousRender: (owner) => holds.add(owner),
+    releaseContinuousRender: (owner) => holds.delete(owner),
+    governorRequestRender: (reason) => requests.push(reason),
+  };
+
+  const record = gizmoRecord();
+  record.camera.calibration = { offsetEastM: 0 };
+  const gizmo = createCalibrationGizmo({
+    viewer,
+    render,
+    getActiveRecord: () => record,
+    applyPatch() {},
+    endPatch() {},
+  });
+  t.after(() => gizmo.destroy());
+
+  lineSet = draw.find('cctv-gizmo:').spec.id;
+  pointSet = [...draw.sets.values()].find(
+    (set) => set.kind === 'points' && set.spec.id.startsWith('cctv-gizmo:'),
+  ).spec.id;
+
+  // Entering ADJUST (parked): 0 continuous holds, requests one render.
+  gizmo.setEnabled(true);
+  assert.equal(holds.size, 0, 'parked ADJUST holds no continuous render');
+  assert.ok(requests.includes('cctv-adjust'));
+
+  // Hovering a handle requests a render with 0 continuous holds.
+  requests.length = 0;
+  handler.fire(FAKE_EVENT_TYPES.MOUSE_MOVE, {
+    startPosition: { x: 5, y: 5 },
+    endPosition: { x: 6, y: 5 },
+  });
+  assert.equal(holds.size, 0, 'hovering a handle holds no continuous render');
+  assert.ok(requests.includes('cctv-adjust-hover'));
+
+  // Active drag takes the cctv-adjust hold; release immediately drops it and requests commit render.
+  mode = 'line';
+  requests.length = 0;
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
+  assert.equal(gizmo.isDragging(), true);
+  assert.equal(holds.has('cctv-adjust'), true, 'active drag holds cctv-adjust');
+  handler.fire(FAKE_EVENT_TYPES.LEFT_UP, { position: { x: 10, y: 5 } });
+  assert.equal(gizmo.isDragging(), false);
+  assert.equal(
+    holds.has('cctv-adjust'),
+    false,
+    'pointer up releases cctv-adjust hold',
+  );
+  assert.ok(requests.includes('cctv-adjust-commit'));
+
+  // Disabling ADJUST mid-drag also releases the hold cleanly.
+  handler.fire(FAKE_EVENT_TYPES.LEFT_DOWN, { position: { x: 5, y: 5 } });
+  assert.equal(holds.has('cctv-adjust'), true);
+  gizmo.setEnabled(false);
+  assert.equal(
+    holds.has('cctv-adjust'),
+    false,
+    'disabling ADJUST mid-drag releases cctv-adjust hold',
   );
 });

@@ -7,6 +7,7 @@ import {
   defineTool,
 } from '../index.js';
 import { firePerimeterSnapshot } from '../../layers/perimeters/records.js';
+import { createBundledOutlineService } from '../outlines.js';
 
 const conditions = {
   observedAt: '2026-10-01T19:15:00.000Z',
@@ -731,7 +732,53 @@ test('brief sections use a named place at its own point', async () => {
     { area: { place: 'Tokyo' } },
   );
   assert.deepEqual(queries[0], { latitude: 35.6769, longitude: 139.7639 });
-  assert.match(result.data.sections.aircraft.summary, /in Tokyo, Japan\.$/);
+  assert.match(
+    result.data.sections.aircraft.summary,
+    /in a box around Tokyo, Japan, not its outline\.$/,
+  );
+  assert.deepEqual(result.data.sections.aircraft.data.counted_over, {
+    kind: 'place_box',
+    place: 'Tokyo, Japan',
+    bbox: [135, 20, 155, 36],
+  });
+});
+
+test("the brief's aircraft section counts a country inside its outline", async () => {
+  const sweden = {
+    resolve: async () => ({
+      name: 'Sweden',
+      point: { lat: 62, lon: 15 },
+      bounds: { west: 10.6, south: 55.1, east: 24.2, north: 69.1 },
+      types: ['country', 'political'],
+    }),
+  };
+  const aircraft = {
+    getSnapshot: async () => ({
+      source: 'Test feed',
+      complete: true,
+      records: [
+        { id: 'stockholm', latitude: 59.33, longitude: 18.07 },
+        // Inside the box, across the strait.
+        { id: 'copenhagen', latitude: 55.62, longitude: 12.65 },
+      ],
+    }),
+  };
+  const result = await catalogWith({
+    weather,
+    places: sweden,
+    aircraft,
+    outlines: createBundledOutlineService(),
+  }).call('situation_brief', { area: { place: 'Sweden' } });
+  const section = result.data.sections.aircraft;
+  assert.equal(
+    section.summary,
+    '1 aircraft in the Natural Earth outline of Sweden.',
+  );
+  assert.equal(section.data.counted_over.kind, 'place_outline');
+  assert.match(
+    result.summary,
+    /1 aircraft in the Natural Earth outline of Sweden\./,
+  );
 });
 
 test('a fire perimeter enclosing the whole area is found', async () => {

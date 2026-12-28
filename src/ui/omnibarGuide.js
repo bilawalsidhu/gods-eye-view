@@ -20,7 +20,7 @@ import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
 import {
   CAMERA_SETTINGS_EVENT,
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
 } from './contextEvents.js';
 import OmnibarGuide from './views/panels/OmnibarGuide.vue';
 
@@ -125,8 +125,11 @@ export function layerSettingsGuide(layer) {
   const chipNames = () =>
     [...(globalThis.document?.querySelectorAll(`${controls} button`) || [])]
       .map((chip) => {
-        const name = chip.textContent.trim();
         const what = chip.getAttribute('title');
+        // An icon chip's text is its glyph's name; its label says what it is.
+        if (chip.hasAttribute('data-chip-icon'))
+          return what || chip.getAttribute('aria-label') || '';
+        const name = chip.textContent.trim();
         // The title as translated: lowering its first letter is wrong in
         // German and other languages.
         return what ? `${name}: ${what}` : name;
@@ -740,7 +743,7 @@ export function startGuide(steps, { title = '' } = {}) {
     if (event.key !== 'Escape' || event.isComposing) return;
     // A dialog that keeps its own Esc (a camera's enlarged view) takes it:
     // one Esc closes that, and the walk goes on.
-    if (doc.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();
     stop();

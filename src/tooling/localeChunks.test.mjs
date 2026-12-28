@@ -93,7 +93,7 @@ test('the browser build runs the check; a one-file build skips it', () => {
   const inlined = bundleOf(
     chunk('panel.js', [translator, catalog('ar')], { isEntry: true }),
   );
-  plugin.generateBundle.call(context, { inlineDynamicImports: true }, inlined);
+  plugin.generateBundle.call(context, { codeSplitting: false }, inlined);
   assert.deepEqual(errors, []);
   plugin.generateBundle.call(context, {}, inlined);
   assert.equal(errors.length, 1);

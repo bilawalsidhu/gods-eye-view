@@ -266,7 +266,7 @@ const rangeAction = computed(() =>
       <ol>
         <li v-for="vessel in radar.beyond" :key="vessel.id">
           <span :title="vessel.name">{{ vessel.name }}</span>
-          <small v-if="vessel.stale">{{ t('Stale') }}</small>
+          <small v-if="vessel.age">{{ vessel.age }}</small>
           <span>{{ vessel.distance }}</span>
         </li>
       </ol>

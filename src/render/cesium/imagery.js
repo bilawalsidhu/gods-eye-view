@@ -290,7 +290,8 @@ function guarded(run) {
  * holds one of its server's slots until it settles, while it defers too;
  * one the scheduler declines is asked again on a later frame
  * (`retrySoon`). A look-ahead request (`lookAheadRequest`) to a
- * `fetchTile` layer only fetches its tile and settles to `undefined`.
+ * `fetchTile` layer only fetches its tile and settles to `undefined`;
+ * `fetchTile` is told so (`cacheOnly`), to keep the tile before it settles.
  * @param {object} provider
  * @param {import('../contract/globe').ImagerySpec} spec
  * @param {{started: () => void, settled: () => void, retrySoon: () => void,
@@ -310,6 +311,7 @@ export function hookProvider(provider, spec, ctx) {
           tile,
           url,
           signal: controller.signal,
+          cacheOnly,
         });
         controller.signal.throwIfAborted();
         if (answer?.defer) {

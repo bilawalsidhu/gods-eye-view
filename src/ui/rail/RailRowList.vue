@@ -17,8 +17,11 @@ const swatchStyle = (item) =>
     ? `background: ${item.swatch}`
     : undefined;
 
-const rowClass = (item) =>
-  `data-row-list-item${item.disabled ? ' note' : ''}${item.current ? ' current' : ''}${item.unranked ? ' unranked' : ''}`;
+const rowClass = (item) => ({
+  note: item.disabled,
+  current: item.current,
+  unranked: item.unranked,
+});
 
 // Follow the flight, but never steal a scroll the reader is making
 // themselves: only when the step actually changed.
@@ -53,6 +56,7 @@ onUpdated(followCurrent);
       :key="item.id"
       :data-list-item-id="item.id"
       ><UiButton
+        class="data-row-list-item"
         :class="rowClass(item)"
         :data-list-item-id="item.id"
         :disabled="Boolean(item.disabled)"

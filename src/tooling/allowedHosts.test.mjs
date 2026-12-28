@@ -96,7 +96,8 @@ test('the Host check is installed first on the dev and preview servers', () => {
 
 test('an unlisted Host cannot reach a route a plugin mounts', async (t) => {
   const { createServer } = await import('vite');
-  const { createBrowserViteConfig } = await import('../../build/vite.js');
+  const { createBrowserViteConfig, pluginMiddlewareFirstPlugins } =
+    await import('../../build/vite.js');
   const provider = {
     name: 'fixture-provider',
     configureServer(server) {
@@ -113,10 +114,15 @@ test('an unlisted Host cannot reach a route a plugin mounts', async (t) => {
     envFile: false,
     publicDir: false,
     logLevel: 'silent',
-    // Only this test's plugins: the Host check and the fixture provider.
-    plugins: base.plugins.filter((plugin) =>
-      ['host-check', 'fixture-provider'].includes(plugin?.name),
-    ),
+    // Only this test's plugins: the Host check and the fixture provider, with
+    // the pair that puts plugin middleware ahead of Vite's own Host check, so
+    // the answer comes from the app's check.
+    plugins: [
+      pluginMiddlewareFirstPlugins(),
+      ...base.plugins.filter((plugin) =>
+        ['host-check', 'fixture-provider'].includes(plugin?.name),
+      ),
+    ],
     optimizeDeps: { noDiscovery: true, include: [] },
     server: {
       ...base.server,

@@ -125,14 +125,27 @@ export function createState({ source }) {
 
   layerState._preRenderRemover = null;
 
-  /** @type {Function|null} Disposers of the camera port's changed and moveEnd listeners */
+  /** @type {Function|null} Disposers of the camera port's changed, moveStart and moveEnd listeners */
 
   layerState._cameraRemover = null;
+  layerState._departureRemover = null;
   layerState._arrivalRemover = null;
 
   /** @type {ReturnType<typeof setTimeout>|null} Debounce timer for camera-change fetch */
 
   layerState._fetchTimeout = null;
+
+  /** @type {boolean} Whether the camera is between its moveStart and moveEnd */
+
+  layerState._cameraMoving = false;
+
+  /** @type {ReturnType<typeof setTimeout>|null} Runs while a moving view may not load */
+
+  layerState._movingLoadTimer = null;
+
+  /** @type {boolean} Whether a moving view changed since its last load */
+
+  layerState._movingLoadWanted = false;
 
   /** @type {{south:number,west:number,north:number,east:number}|null} Last fetched clamped bounds */
 
@@ -385,6 +398,13 @@ export function createState({ source }) {
   /** @type {number} Timestamp of the last animation tick (ms) */
 
   layerState._lastAnimTime = 0;
+
+  /** Street-detail opacity multiplier (0..1) controlled by host/crossfade hooks. */
+  layerState._detailOpacity = 1;
+  /** Latest jam glow pulse factor (0..1) composed with `_detailOpacity`. */
+  layerState._detailHeatPulseFactor = 1;
+  /** Optional host hooks for street-detail opacity, ceiling, and readiness. */
+  layerState._detailHooks = null;
 
   /** @type {number} Running frame counter (for diagnostics) */
 

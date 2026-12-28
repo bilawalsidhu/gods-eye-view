@@ -10,6 +10,14 @@ import {
   satelliteOperator,
   satelliteOwner,
 } from './classes.js';
+import { answerIndex } from './positionsClient.js';
+
+/**
+ * The least wall time between two worker answers for a moving world time,
+ * ms: Nearby reads again when one arrives, and a faster clock must not keep
+ * the worker busy.
+ */
+const NEARBY_REFRESH_MS = 1000;
 
 /**
  * Map one catalog satellite to a JSON-safe analyst record (analyst query
@@ -95,6 +103,15 @@ export function createRecords({ state, parts }) {
     const pos = sat?.satrec
       ? parts.orbits.propagatePosition(sat.satrec, now)
       : null;
+    return positionGeo(noradId, pos);
+  }
+
+  /**
+   * A record's position from a propagated one (`propagatePosition`'s, or the
+   * positions worker's, which gives the same numbers), else from the drawn
+   * dot.
+   */
+  function positionGeo(noradId, pos) {
     if (
       pos &&
       Number.isFinite(pos.latitude) &&
@@ -119,35 +136,213 @@ export function createRecords({ state, parts }) {
     };
   }
 
-  function getAnalystRecords(maxCount = 2000) {
-    if (!state._enabled || !state._catalog.size) return [];
+  /**
+   * Visit the shown satellites, the tracked one first, then the core
+   * catalog, then the dense extras, until `take(noradId, sat)` has said
+   * true (taken) `maxCount` times. `sat` is read for `take` after the
+   * visibility check (which reads the catalog), and is valid only during it.
+   */
+  function eachShown(maxCount, take) {
     const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
-    const now = new Date(state.now());
-    const result = [];
-    const emit = (noradId, sat) => {
-      if (result.length >= limit) return false;
+    let taken = 0;
+    const emit = (noradId) => {
+      if (taken >= limit) return false;
       if (!isVisible(noradId)) return true;
-      const pos = analystGeo(noradId, sat, now);
-      if (!pos) return true;
-      result.push(catalogRecord(noradId, sat, pos));
-      return result.length < limit;
+      if (take(noradId, state._catalog.get(noradId))) taken++;
+      return taken < limit;
     };
     const trackedId = state._trackedNorad;
-    if (trackedId !== null && trackedId !== undefined) {
-      const trackedSat = state._catalog.get(trackedId);
-      if (trackedSat) emit(trackedId, trackedSat);
+    if (
+      trackedId !== null &&
+      trackedId !== undefined &&
+      state._catalog.has(trackedId)
+    )
+      emit(trackedId);
+    // forEach, not for...of: an entry pair a satellite was made on each read.
+    let open = true;
+    state._catalog.forEach((sat, noradId) => {
+      if (!open || noradId === trackedId || sat?.group === 'dense') return;
+      open = emit(noradId);
+    });
+    if (taken < limit) {
+      open = true;
+      state._catalog.forEach((sat, noradId) => {
+        if (!open || noradId === trackedId || sat?.group !== 'dense') return;
+        open = emit(noradId);
+      });
     }
-    for (const [noradId, sat] of state._catalog) {
-      if (noradId === trackedId || sat?.group === 'dense') continue;
-      if (!emit(noradId, sat)) break;
+  }
+
+  /**
+   * The shown satellites' records, in `eachShown`'s order, each placed by
+   * `geoOf(noradId, sat)` (null leaves it out).
+   */
+  function collectRecords(maxCount, geoOf) {
+    const result = [];
+    eachShown(maxCount, (noradId, sat) => {
+      const pos = geoOf(noradId, sat);
+      if (!pos) return false;
+      result.push(catalogRecord(noradId, sat, pos));
+      return true;
+    });
+    return result;
+  }
+
+  function getAnalystRecords(maxCount = 2000) {
+    if (!state._enabled || !state._catalog.size) return [];
+    const now = new Date(state.now());
+    return collectRecords(maxCount, (noradId, sat) =>
+      analystGeo(noradId, sat, now),
+    );
+  }
+
+  /**
+   * Nearby's light points, one per catalog satellite, made once for the
+   * catalog (and revision) they are for and updated in place by each read:
+   * `{noradId, lat, lon, altitudeM, speedMps}`. A point keeps the NORAD id,
+   * not the catalog entry, which is valid only until the catalog's next read. Every number stays a
+   * number (NaN for none), so writing one changes the point in place.
+   */
+  const nearbyPoints = new Map();
+  let nearbyCatalog = null;
+  let nearbyCatalogRevision;
+  /**
+   * The points the last getNearbyRecords handed out: the list is reused,
+   * written by index and cut to length at the end, so its storage stays.
+   */
+  const nearbyPointList = [];
+  let nearbyPointCount = 0;
+  /** The answer getNearbyRecords is reading, and whether it lacked one. */
+  let readingAnswer = null;
+  let answerLacked = false;
+
+  /** Builds a light point's record: the one collectRecords would make. */
+  const nearbySource = {
+    recordForPoint(point) {
+      return catalogRecord(point.noradId, state._catalog.get(point.noradId), {
+        lat: point.lat,
+        lon: point.lon,
+        altitudeM: point.altitudeM,
+        speedMps: Number.isFinite(point.speedMps) ? point.speedMps : null,
+      });
+    },
+  };
+
+  /** A satellite's light point, made the first time it is asked for. */
+  function nearbyPoint(noradId) {
+    let point = nearbyPoints.get(noradId);
+    if (point === undefined) {
+      point = {
+        noradId,
+        lat: NaN,
+        lon: NaN,
+        altitudeM: NaN,
+        speedMps: NaN,
+      };
+      nearbyPoints.set(noradId, point);
     }
-    if (result.length < limit) {
-      for (const [noradId, sat] of state._catalog) {
-        if (noradId === trackedId || sat?.group !== 'dense') continue;
-        if (!emit(noradId, sat)) break;
+    nearbyPointList[nearbyPointCount++] = point;
+    return point;
+  }
+
+  // mapAnalystRecord reads any number that is not finite as null: a point
+  // keeps NaN for those, so its fields only ever hold numbers.
+  const numberOrNaN = (value) => (Number.isFinite(value) ? value : NaN);
+
+  /**
+   * `eachShown`'s step for Nearby: places a satellite as collectRecords
+   * would from the answer (positionGeo: the worker's position, else the
+   * drawn dot), and lists its point when that record has a position.
+   */
+  function takeNearbyPoint(noradId, sat) {
+    if (sat?.satrec) {
+      const answer = readingAnswer;
+      const i = answerIndex(answer, noradId);
+      if (i === undefined) {
+        answerLacked = true;
+        return false;
+      }
+      if (
+        i >= 0 &&
+        Number.isFinite(answer.lat[i]) &&
+        Number.isFinite(answer.lon[i])
+      ) {
+        // Copied from the answer's arrays straight into the point.
+        const point = nearbyPoint(noradId);
+        point.lat = answer.lat[i];
+        point.lon = answer.lon[i];
+        point.altitudeM = numberOrNaN(answer.altitudeM[i]);
+        point.speedMps = numberOrNaN(answer.speedMps[i]);
+        return true;
       }
     }
-    return result;
+    const geo = positionGeo(noradId, null);
+    if (!geo) return false;
+    // A record without a position is counted but not measured.
+    if (Number.isFinite(geo.lat) && Number.isFinite(geo.lon)) {
+      const point = nearbyPoint(noradId);
+      point.lat = geo.lat;
+      point.lon = geo.lon;
+      point.altitudeM = numberOrNaN(geo.altitudeM);
+      point.speedMps = NaN;
+    }
+    return true;
+  }
+
+  /**
+   * What Nearby reads, placed by the positions worker's latest answer
+   * instead of propagating on the main thread: light points, one for each
+   * record with a position that getAnalystRecords gives for the time the
+   * answer was computed for (`atMs`), in the same order, and a `source`
+   * whose `recordForPoint(point)` builds that record. The points and their
+   * list are reused and updated by the next call: read them before calling
+   * again. Asks the worker again when the answer is for another catalog,
+   * leaves out a shown satellite, or is for another time and at least
+   * NEARBY_REFRESH_MS old; the records revision moves when it answers.
+   * `{pending: true}` until a first answer; null where no worker runs, for
+   * the caller to read getAnalystRecords instead.
+   * @param {number} [maxCount]
+   * @returns {?({source: {recordForPoint: (point: object) => object},
+   *   points: Array<object>, atMs: number}|{pending: true})}
+   */
+  function getNearbyRecords(maxCount = 2000) {
+    const positions = parts.positions;
+    if (!positions?.available() || !state._enabled || !state._catalog.size)
+      return null;
+    const answer = positions.latest();
+    if (
+      nearbyCatalog !== state._catalog ||
+      nearbyCatalogRevision !== state._catalogRevision
+    ) {
+      nearbyPoints.clear();
+      nearbyCatalog = state._catalog;
+      nearbyCatalogRevision = state._catalogRevision;
+    }
+    nearbyPointCount = 0;
+    answerLacked = false;
+    if (answer) {
+      readingAnswer = answer;
+      try {
+        eachShown(maxCount, takeNearbyPoint);
+      } finally {
+        readingAnswer = null;
+      }
+    }
+    if (nearbyPointList.length !== nearbyPointCount)
+      nearbyPointList.length = nearbyPointCount;
+    const now = state.now();
+    if (
+      !answer ||
+      answerLacked ||
+      !positions.isCurrent(answer) ||
+      (answer.atMs !== now &&
+        Date.now() - answer.receivedAtMs >= NEARBY_REFRESH_MS)
+    )
+      positions.request(now, isVisible);
+    if (!positions.available()) return null;
+    return answer
+      ? { source: nearbySource, points: nearbyPointList, atMs: answer.atMs }
+      : { pending: true };
   }
 
   /** The widest standard swath of a sensor-pack entry, in km, or null. */
@@ -245,14 +440,15 @@ export function createRecords({ state, parts }) {
     if (state._params?.showPoints === false) return getAnalystRecords(maxCount);
     if (!state._enabled || !state._catalog.size) return [];
     const result = [];
-    for (const [noradId, sat] of state._catalog) {
+    for (const [noradId] of state._catalog) {
       if (!isVisible(noradId)) continue;
       const position = parts.rendering._pointPosition?.(noradId);
       const carto = position ? toLonLatH(position) : null;
       if (!carto || !Number.isFinite(carto.lat) || !Number.isFinite(carto.lon))
         continue;
+      // Read after the visibility check, which reads the catalog.
       result.push(
-        catalogRecord(noradId, sat, {
+        catalogRecord(noradId, state._catalog.get(noradId), {
           lat: carto.lat,
           lon: carto.lon,
           altitudeM: carto.height,
@@ -265,6 +461,7 @@ export function createRecords({ state, parts }) {
 
   return {
     getAnalystRecords,
+    getNearbyRecords,
     getViewRecords,
     describeSatellite,
     describeGroundTrack,

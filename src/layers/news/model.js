@@ -4,6 +4,7 @@
 
 import { greatCircleKm, pointInRing } from '../../geoDistance.js';
 import { fnv1a } from '../../data/fnv1a.js';
+import { pointInPreparedArea, prepareArea } from '../../data/areaGeometry.js';
 import { formatUtcStamp, getLocale, msg, t, tn } from '../../i18n/index.js';
 import { NEWS_SEVERITY_WORDS } from '../../data/layerCodeWords.js';
 
@@ -706,7 +707,95 @@ export function normalizeFilters(next = {}, hotspots = [], previous = {}) {
       : 'conflicts',
     // A shorter window than the server's; null shows all it serves.
     hours: NEWS_WINDOW_CHOICES.includes(merged.hours) ? merged.hours : null,
+    // A span of publication times the list keeps to (`{from, to}`, ms,
+    // from inclusive, to exclusive); null lists the whole window.
+    range: timeRange(merged.range),
+    // An outline the list keeps to (`{name, geometry}`, a GeoJSON Polygon or
+    // MultiPolygon); null lists everywhere. Kept as given while unchanged.
+    area:
+      merged.area && merged.area === previous.area
+        ? previous.area
+        : newsArea(merged.area),
   };
+}
+
+const MAX_AREA_NAME = 80;
+/** `{name, geometry}` when `area` names a Polygon or MultiPolygon. */
+function newsArea(area) {
+  const geometry = area?.geometry;
+  const coordinates =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates
+        : null;
+  if (!Array.isArray(coordinates) || !prepareArea(coordinates)) return null;
+  const name =
+    typeof area.name === 'string'
+      ? area.name.trim().slice(0, MAX_AREA_NAME)
+      : '';
+  return { name, geometry };
+}
+
+// Each area's prepared outline, made once.
+const preparedAreas = new WeakMap();
+function preparedOf(area) {
+  let prepared = preparedAreas.get(area);
+  if (!prepared) {
+    const { geometry } = area;
+    prepared = prepareArea(
+      geometry.type === 'Polygon'
+        ? [geometry.coordinates]
+        : geometry.coordinates,
+    );
+    preparedAreas.set(area, prepared);
+  }
+  return prepared;
+}
+
+/**
+ * The places a report can be inside an area at: its pins, less those placed
+ * only at a country (they stand at the country's middle, which says nothing
+ * about where in it the news is).
+ */
+export const areaPins = (report) =>
+  (report?.pins || []).filter((pin) => pin.precision !== 'country');
+
+/**
+ * Whether a report is pinned inside `area` at any of its places (a roundup
+ * names several). Every report is when there is no area.
+ */
+export function inArea(report, area) {
+  if (!area) return true;
+  const prepared = preparedOf(area);
+  const places = report?.pins ? areaPins(report) : [report?.geo];
+  return places.some(
+    (place) => place && pointInPreparedArea(prepared, place.lat, place.lon),
+  );
+}
+
+/** Whether a report is inside the chosen time range and area. */
+export function inChosen(report, filters) {
+  return inTimeRange(report, filters?.range) && inArea(report, filters?.area);
+}
+
+/** `{from, to}` in ms when `range` is a span that starts before it ends. */
+function timeRange(range) {
+  const from = range?.from;
+  const to = range?.to;
+  return Number.isFinite(from) && Number.isFinite(to) && from < to
+    ? { from, to }
+    : null;
+}
+
+/**
+ * Whether a report was published inside `range` (`{from, to}`, ms; to
+ * exclusive). Every report is when there is no range.
+ */
+export function inTimeRange(report, range) {
+  if (!range) return true;
+  const at = Date.parse(report?.publishedAt || '');
+  return Number.isFinite(at) && at >= range.from && at < range.to;
 }
 
 /** Whether a report passes the filters the server does not apply. */

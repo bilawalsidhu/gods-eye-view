@@ -1125,6 +1125,140 @@ test('CelesTrak: core groups missing after a partial warm-up are warmed again af
   assert.ok((await proxy.api.readLayerCount()).count > 1);
 });
 
+/** Resolves once `events` records that a read of `name` has ended. */
+async function readEnded(events, name) {
+  while (!events.includes(`read ${name}`))
+    await new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * Holds the stations cache read until every other group's cache read has
+ * finished; `events` records each read's end and each upstream fetch, in order.
+ */
+function holdStationsRead(t, events, released = Promise.resolve()) {
+  const readFile = fsp.readFile;
+  let pending = 0;
+  t.mock.method(fsp, 'readFile', async (file, ...rest) => {
+    const name = path.basename(String(file));
+    if (!/^celestrak-(?!satcat-).*\.json$/.test(name))
+      return readFile.call(fsp, file, ...rest);
+    if (name === 'celestrak-stations.json') {
+      // The other groups' reads start once this one yields.
+      await new Promise((resolve) => setImmediate(resolve));
+      while (pending > 0) await new Promise((resolve) => setImmediate(resolve));
+      await released;
+    } else pending++;
+    try {
+      return await readFile.call(fsp, file, ...rest);
+    } finally {
+      events.push(`read ${name}`);
+      if (name !== 'celestrak-stations.json') pending--;
+    }
+  });
+}
+
+test(
+  'CelesTrak: a warm-up round reads every disk cache before any group fetches, so a failure never stops a sibling',
+  { timeout: 30_000 },
+  async (t) => {
+    await cacheDir(t);
+    const events = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      const group = new URL(url).searchParams.get('GROUP');
+      events.push(`fetch ${group}`);
+      if (group === 'stations') return new Response(omm(25544));
+      return new Response('unavailable', { status: 503 });
+    });
+    holdStationsRead(t, events);
+    await celestrakProxy().api.warmLayerCount();
+    const firstFetch = events.findIndex((event) => event.startsWith('fetch'));
+    assert.ok(firstFetch > 0, JSON.stringify(events));
+    assert.equal(
+      events.slice(firstFetch).some((event) => event.startsWith('read')),
+      false,
+      JSON.stringify(events),
+    );
+    assert.ok(events.includes('fetch stations'), JSON.stringify(events));
+  },
+);
+
+test(
+  'CelesTrak: a failure outside a warm-up round, while it reads its disk caches, holds the round off',
+  { timeout: 30_000 },
+  async (t) => {
+    await cacheDir(t);
+    const events = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      const group = new URL(url).searchParams.get('GROUP');
+      events.push(`fetch ${group}`);
+      return new Response('unavailable', {
+        status: 503,
+        headers: { 'Retry-After': '600' },
+      });
+    });
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    holdStationsRead(t, events, released);
+    const routes = new Map();
+    const plugin = celestrakProxy();
+    plugin.configureServer({
+      middlewares: { use: (route, handler) => routes.set(route, handler) },
+    });
+    const round = plugin.api.warmLayerCount();
+    // A browser's request for one group fails once the round has read it.
+    await readEnded(events, 'celestrak-visual.json');
+    assert.equal(
+      (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
+      502,
+    );
+    release();
+    await round;
+    assert.deepEqual(
+      events.filter((event) => event.startsWith('fetch')),
+      ['fetch visual'],
+    );
+  },
+);
+
+test(
+  'CelesTrak: a group refreshed outside a warm-up round, while it reads its disk caches, is not fetched again',
+  { timeout: 30_000 },
+  async (t) => {
+    await cacheDir(t);
+    const events = [];
+    let next = 10_000;
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      const group = new URL(url).searchParams.get('GROUP');
+      events.push(`fetch ${group}`);
+      return new Response(omm(next++));
+    });
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    holdStationsRead(t, events, released);
+    const routes = new Map();
+    const plugin = celestrakProxy();
+    plugin.configureServer({
+      middlewares: { use: (route, handler) => routes.set(route, handler) },
+    });
+    const round = plugin.api.warmLayerCount();
+    // A browser's request refreshes one group once the round has read it.
+    await readEnded(events, 'celestrak-visual.json');
+    assert.equal(
+      (await ask(routes.get('/api/celestrak'), { url: '/visual' })).status,
+      200,
+    );
+    release();
+    await round;
+    const fetches = events.filter((event) => event.startsWith('fetch'));
+    assert.equal(
+      fetches.filter((event) => event === 'fetch visual').length,
+      1,
+      JSON.stringify(fetches),
+    );
+    assert.ok(fetches.includes('fetch stations'), JSON.stringify(fetches));
+  },
+);
+
 test('CelesTrak: a count request during a cooldown does not use up the warm-up window', async (t) => {
   await cacheDir(t);
   let fetches = 0;

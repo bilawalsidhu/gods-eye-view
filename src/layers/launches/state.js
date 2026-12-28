@@ -6,6 +6,8 @@ export function createState() {
 
   // The layer's draw sets by name, while it is initialised.
   state._missionSets = null;
+  /** Scene time (epoch ms) of the last update frame the mission moved on. */
+  state._missionSceneMs = Number.NaN;
 
   state._count = 0;
 

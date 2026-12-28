@@ -5,6 +5,7 @@
  * tuner from what this publishes (`gev-radio` store).
  */
 import { t } from '../i18n/index.js';
+import { dataAgeText } from './dataAge.js';
 
 export function renderRadioState(state) {
   if (this.destroyed || !state || !this._radioPanel) return;
@@ -100,12 +101,19 @@ export function renderRadioState(state) {
   let playbackError = false;
   {
     const stationName = selected?.name || t('station');
+    // A directory that stopped updating says how old it is.
+    const updatedMs = state.stale ? Date.parse(state.updatedAt) : Number.NaN;
+    const directoryAge = Number.isFinite(updatedMs)
+      ? dataAgeText(Math.max(0, Date.now() - updatedMs))
+      : '';
     const catalogSuffix = state.degraded
-      ? state.stale
-        ? t(' · stale/degraded directory')
+      ? directoryAge
+        ? t(' · degraded directory, updated {age}', { age: directoryAge })
         : t(' · degraded directory')
       : state.stale
-        ? t(' · stale directory')
+        ? directoryAge
+          ? t(' · directory updated {age}', { age: directoryAge })
+          : t(' · cached directory')
         : '';
     const outsideFilter =
       selected && state.selectedIndex < 0 ? t(' · outside current filter') : '';

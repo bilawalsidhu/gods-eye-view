@@ -17,6 +17,7 @@ import {
   ISS_MODEL_MAX_DISTANCE_M,
   ISS_MODEL_MIN_PX,
   ISS_MODEL_NATIVE_SPAN,
+  ISS_FAR_MODEL_URL,
   ISS_MODEL_URL,
   ISS_NORAD,
   ISS_ORBIT_HIDE_M,
@@ -58,6 +59,7 @@ export function issModelSpec({ parts }) {
     label: 'ISS', // i18n-ignore: the station's name, for log lines
     norad: ISS_NORAD,
     modelUrl: ISS_MODEL_URL,
+    farModelUrl: ISS_FAR_MODEL_URL,
     scale: ISS_MODEL_SCALE,
     minPx: ISS_MODEL_MIN_PX,
     maxDistanceM: ISS_MODEL_MAX_DISTANCE_M,

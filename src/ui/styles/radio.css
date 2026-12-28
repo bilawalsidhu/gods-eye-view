@@ -377,7 +377,7 @@ html:not([lang='en']) .radio-transport button {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
-  column-gap: 8px;
+  column-gap: 6px;
 }
 
 .data-toggle-head > .data-icon {
@@ -403,15 +403,16 @@ html:not([lang='en']) .radio-transport button {
   gap: 8px;
 }
 
-/* A layer's icon says whether the layer is on: muted while it is off, the
-   colour of its ON button while it is on (the accent, or the button's amber,
-   orange or red while the feed is stale, degraded or unavailable). Context's
+/* A layer's icon says whether the layer is on: white, as its name, while it
+   is off, the colour of its ON button while it is on (the accent, or the
+   button's amber, orange or red while the feed is partial, degraded or unavailable; data that
+   is only old keeps the accent on both). Context's
    layer cards use the same rule (weather.css). */
 /* The doubled class outranks the icon font's own 24px (Google's stylesheet). */
 .data-icon.ui-icon {
   font-size: 20px;
   line-height: 1;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   transition: color var(--transition-fast);
 }
 
@@ -419,9 +420,7 @@ html:not([lang='en']) .radio-transport button {
   color: var(--accent);
 }
 
-.data-toggle-row:has(
-    .data-toggle-btn.active:is(.feed-stale, .feed-partial, .feed-fallback)
-  )
+.data-toggle-row:has(.data-toggle-btn.active:is(.feed-partial, .feed-fallback))
   .data-icon {
   color: #ffd27a;
 }
@@ -524,9 +523,8 @@ html:not([lang='en']) .data-toggle-row--count-line .data-toggle-left {
 html:not([lang='en']) .data-toggle-row--count-line .data-count {
   order: 1;
   flex: 1 0 100%;
-  padding-left: 26px;
   font-size: 10px;
-  text-align: left;
+  text-align: start;
 }
 
 /* The "—" placeholder gives way to a wide status chip, so the name keeps the
@@ -590,6 +588,11 @@ html:not([lang='en']) .data-toggle-btn {
   letter-spacing: 0.8px;
 }
 
+/* An age ("23H AGO") is one token: it never breaks onto a second line. */
+.data-toggle-btn.feed-stale {
+  white-space: nowrap;
+}
+
 /* Status chips up to eight characters share one width; a longer word grows
    its own chip rather than widening every chip and squeezing every name. */
 html:not([lang='en'])
@@ -616,7 +619,8 @@ html:not([lang='en'])
   box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
 }
 
-.data-toggle-btn.active.feed-stale,
+/* Data that stopped updating shows its age ("3M AGO") in the chip's usual
+   colour: an age is not a fault. */
 .data-toggle-btn.active.feed-partial,
 .data-toggle-btn.active.feed-fallback {
   color: #ffd27a;
@@ -654,8 +658,8 @@ html:not([lang='en'])
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding-left: 28px;
+  gap: 4px 5px;
+  padding-left: 26px;
   margin-top: 5px;
 }
 
@@ -756,7 +760,7 @@ html:not([lang='en'])
 .data-row-list {
   list-style: none;
   margin: 4px 0 0;
-  padding: 0 0 0 28px;
+  padding: 0 0 0 26px;
   max-height: 150px;
   overflow-y: auto;
   counter-reset: gev-step;
@@ -873,7 +877,7 @@ html:not([lang='en']) .data-row-list-text {
 /* A part of the page a row borrows while it shows it (RowPanel.vue): Radio's
    local receiver card, under the row's switch. */
 .data-toggle-panel {
-  padding-inline-start: 28px;
+  padding-inline-start: 26px;
   margin-top: 6px;
 }
 

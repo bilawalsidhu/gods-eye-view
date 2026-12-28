@@ -17,7 +17,7 @@ import {
   creditPlacement,
   entryPlacement,
 } from '../../stories/format.js';
-import { guardStoriesKeyboard } from '../../stories/keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 
@@ -276,6 +276,8 @@ async function backFromStory() {
 // ── Escape closes the topmost open layer, then steps back ──
 function onKey(e) {
   if (e.key !== 'Escape' || mode.value === 'closed' || e.defaultPrevented) return;
+  // An open dialog outside Stories (the map credits' list) closes first.
+  if (modalOutsideStories(rootEl.value)) return;
   const target = e.target;
   if (target?.type === 'search' && target.value) return;
   const q = (sel) => document.querySelector(`#gev-stories ${sel}`);
