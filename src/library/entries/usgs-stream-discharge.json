@@ -5,7 +5,7 @@
   "title": "River and stream flow (USGS discharge)",
   "provider": "USGS",
   "description": "Newest discharge in cubic feet per second at about 13,000 USGS stream gauges across the US, newest readings first.",
-  "icon": "≈",
+  "icon": "waves",
   "maintainer": "github:Byrd-IT",
   "coverage": {
     "countries": [

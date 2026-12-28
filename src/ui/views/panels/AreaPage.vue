@@ -336,7 +336,7 @@ function openRun(run) {
     <div v-if="fieldNames.length" class="area-page__lines" data-area-lines>
       <p v-for="line in lines" :key="line.name" class="area-page__subtitle area-page__line" data-area-line><span class="drawn-shape-workflows__head area-page__field-name" data-area-line-name>{{ line.name }}</span> {{ line.text }}</p>
       <div class="area-page__lines-choose">
-        <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><span aria-hidden="true">✎</span>{{ t('Choose lines for this file') }}</UiButton>
+        <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><UiIcon name="edit" :size="14" />{{ t('Choose lines for this file') }}</UiButton>
         <FileLinesPicker v-if="choosingLines" :id="`area-lines-${areaId}`" :names="fieldNames" :model-value="imported.file.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="chooseLines" @close="choosingLines = false" />
       </div>
     </div>

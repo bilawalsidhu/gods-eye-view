@@ -5,7 +5,7 @@
   "title": "River and stream levels (USGS gage height)",
   "provider": "USGS",
   "description": "Newest gage height at about 12,000 USGS stream gauges across the US, newest readings first.",
-  "icon": "≈",
+  "icon": "water",
   "maintainer": "github:Byrd-IT",
   "coverage": {
     "countries": [

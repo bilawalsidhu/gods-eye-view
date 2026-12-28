@@ -5,7 +5,7 @@
   "title": "Spring gauges (USGS)",
   "provider": "USGS",
   "description": "Newest gage height (00065) and discharge (00060) readings at about 100 USGS spring gauges. A gauge can show two points.",
-  "icon": "≈",
+  "icon": "water_drop",
   "maintainer": "github:Byrd-IT",
   "coverage": {
     "countries": [

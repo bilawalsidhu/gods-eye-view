@@ -5,7 +5,7 @@
   "title": "Lake and reservoir levels (USGS)",
   "provider": "USGS",
   "description": "Newest readings at about 400 USGS lake and reservoir gauges: stage (00065, 00062) and elevation (62614 NGVD29, 62615 NAVD88). A gauge can show several points.",
-  "icon": "≈",
+  "icon": "water",
   "maintainer": "github:Byrd-IT",
   "coverage": {
     "countries": [
