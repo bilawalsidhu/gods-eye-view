@@ -540,6 +540,7 @@ export function createVoiceAreas({
       polygons,
       source,
       rung,
+      ...(outline.bundledUnit ? { bundledUnit: outline.bundledUnit } : {}),
       approximate: Boolean(outline.synthesized),
       ...(outline.synthesized ? { basis: 'buffer sized to the place' } : {}),
     };
