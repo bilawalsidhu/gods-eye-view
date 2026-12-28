@@ -8,6 +8,15 @@ const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
 /** Photon is a courtesy service; fail fast rather than hold the search open. */
 const PHOTON_TIMEOUT_MS = 6000;
 
+/** The local-names request only checks a place already chosen, so it is cut short. */
+const LOCAL_NAMES_TIMEOUT_MS = 2000;
+
+/**
+ * When the local-names request must be over, counted from the start of the
+ * lookup: `createPlaceSearch` gives up at 12 s, and the place would be lost.
+ */
+const LOCAL_NAMES_DEADLINE_MS = 11_000;
+
 /** Bounded memo — a search box re-issues the same query on every keystroke. */
 const PHOTON_CACHE_MAX = 64;
 
@@ -430,10 +439,12 @@ function trimPhotonCache(cache) {
  *
  * Caller cancellation throws; provider failure, timeout and empty results yield a null
  * `place`, which the caller reads exactly as it reads a Google miss.
+ * `provisional` marks a place chosen without the local names it needed, which
+ * `createPlaceSearch` does not cache.
  * @param {string} query - Free-text place name.
  * @param {{bias?: ?string, fetchImpl?: Function}} [options]
  * @returns {Promise<{place: ?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object}, answered:boolean}>}
+ *   types:string[], viewport:?object}, answered:boolean, provisional?:boolean}>}
  */
 export async function geocodeKeylessWithOutcome(
   query,
@@ -455,12 +466,13 @@ export async function geocodeKeylessWithOutcome(
   if (cached && cached.expires > Date.now())
     return { place: cached.place, answered: true };
   cache.delete(memoKey);
+  const started = Date.now();
 
   /** One request: the feature array Photon returned, or null if it did not answer. */
-  const ask = async (url) => {
+  const ask = async (url, timeoutMs = PHOTON_TIMEOUT_MS) => {
     try {
       signal?.throwIfAborted();
-      const deadline = AbortSignal.timeout(PHOTON_TIMEOUT_MS);
+      const deadline = AbortSignal.timeout(timeoutMs);
       const requestSignal = signal
         ? AbortSignal.any([signal, deadline])
         : deadline;
@@ -551,9 +563,14 @@ export async function geocodeKeylessWithOutcome(
         feature !== first &&
         SETTLEMENT_OSM_KEYS.has(first.properties?.osm_key)
       ) {
-        const local = await ask(
-          photonSearchUrl(trimmed, { endpoint, lang: 'default' }),
-        );
+        const left = LOCAL_NAMES_DEADLINE_MS - (Date.now() - started);
+        const local =
+          left > 0
+            ? await ask(
+                photonSearchUrl(trimmed, { endpoint, lang: 'default' }),
+                Math.min(LOCAL_NAMES_TIMEOUT_MS, left),
+              )
+            : null;
         if (local === null) localNamesMissing = true;
         else if (isCalledLocally(first, local, head)) feature = first;
       }
@@ -578,7 +595,11 @@ export async function geocodeKeylessWithOutcome(
     });
     trimPhotonCache(cache);
   }
-  return { place, answered };
+  return {
+    place,
+    answered,
+    ...(localNamesMissing ? { provisional: true } : {}),
+  };
 }
 
 /**
