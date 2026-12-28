@@ -122,6 +122,51 @@ export function imageryArtifacts(view) {
   ];
 }
 
+/** How long a run asked for in chat or voice waits for the layer's days. */
+const DAYS_WAIT_MS = 30_000;
+
+/** The layer's snapshot once its search is over, or as it is after the wait. */
+function searchedSnapshot(layer, signal) {
+  return new Promise((resolve) => {
+    let off = null;
+    let timer = null;
+    const end = () => {
+      clearTimeout(timer);
+      off?.();
+      signal?.removeEventListener('abort', end);
+      resolve(layer.getSnapshot());
+    };
+    const look = () => {
+      const { searching, siteWaiting } = layer.getSnapshot();
+      if (!searching && !siteWaiting) end();
+    };
+    timer = setTimeout(end, DAYS_WAIT_MS);
+    signal?.addEventListener('abort', end, { once: true });
+    off = layer.subscribe(look);
+    look();
+  });
+}
+
+/** What chat and voice are told of the days found (English, as a tool's summary). */
+function daysFound({
+  searching,
+  error,
+  candidates = [],
+  cloudHiddenDays = 0,
+  readout,
+  lookback,
+}) {
+  if (searching)
+    return 'The image days are still loading; they show on the map as they arrive.';
+  if (error) return `The image days could not be read: ${error}`;
+  const days = new Set(candidates.map(({ day }) => day)).size;
+  if (!days && cloudHiddenDays)
+    return `No image day is under the cloud limit asked for; ${cloudHiddenDays} cloudier ${cloudHiddenDays === 1 ? 'day is' : 'days are'} hidden.`;
+  if (!days)
+    return `No image days found in the last ${lookback?.days ?? 30} days.`;
+  return `${days} image day${days === 1 ? '' : 's'} found.${readout ? ` On the map: ${readout}.` : ''}`;
+}
+
 /** What a run keeps of the readout, to reopen it as it was left. */
 const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
@@ -279,7 +324,12 @@ export function installRecentImageryWorkflow({
     } catch (error) {
       console.warn('[RecentImageryWorkflow] framing the area failed:', error);
     }
-    return summary;
+    // Only an answer in words waits for the days: the card shows them arrive.
+    if (run.origin !== 'chat' && run.origin !== 'voice') return summary;
+    return {
+      ...summary,
+      toolSummary: daysFound(await searchedSnapshot(layer, signal)),
+    };
   }
 
   /**

@@ -528,6 +528,8 @@ export function createRuns({
         status: 'succeeded',
         liveOn: holders.get(def.workflowId) === runId,
         summary: String(result?.summary ?? ''),
+        // What chat and voice are told, when the card itself needs no line.
+        toolSummary: result?.toolSummary ? String(result.toolSummary) : null,
         error: null,
         ...(outlines.length
           ? {

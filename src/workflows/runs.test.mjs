@@ -729,8 +729,19 @@ test('a live run calls start with its place and succeeds live', async () => {
   assert.equal(done.live, true);
   assert.equal(done.liveOn, true);
   assert.equal(done.summary, 'Recent imagery over Area 3');
+  assert.equal(done.toolSummary, null);
   assert.equal(runs.liveRun('recent_imagery').runId, queued.runId);
   assert.equal(loads(), 0);
+});
+
+test('a live run may tell chat more than its card says', async () => {
+  const { runs, starts, begin } = liveSetup();
+  const { runId } = begin();
+  await tick();
+  starts[0].resolve({ summary: '', toolSummary: '3 image days found.' });
+  const done = await runs.done(runId);
+  assert.equal(done.summary, '');
+  assert.equal(done.toolSummary, '3 image days found.');
 });
 
 test('live start refusal fails the run and keeps no live run', async () => {

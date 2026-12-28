@@ -103,6 +103,11 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       alpha: state.alpha,
       showClouds: state.showClouds,
       candidates: state.candidates ?? [],
+      searching: state.searching ?? false,
+      error: state.error ?? null,
+      cloudHiddenDays: state.cloudHiddenDays ?? 0,
+      lookback: { days: 30 },
+      readout: state.readout ?? '',
       shown: state.shown ?? { a: null, b: null },
       kind: state.params.kind,
       show: state.params.show,
@@ -216,6 +221,56 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   assert.equal(params.maxCloud, '20');
   assert.deepEqual(dataManager.toggles, [[LAYER, true, 'user']]);
   assert.ok(layer.calls.some(([call]) => call === 'flyToBox'));
+});
+
+test('a run asked for in chat waits for its days and says what it found; the card keeps no line', async (t) => {
+  const { layer, runs } = setup(t);
+  layer.state.searching = true;
+  const ask = () =>
+    runs.start({
+      workflowId: RECENT_IMAGERY_WORKFLOW,
+      params: {},
+      scope: AREA,
+      origin: 'chat',
+    });
+  let run = ask();
+  for (let i = 0; i < 5; i += 1) await tick();
+  assert.equal(runs.get(run.runId).status, 'running');
+  layer.state.searching = false;
+  layer.state.readout = 'Dec 27 · Sentinel-2';
+  layer.state.candidates = [
+    { day: '2026-12-27', id: 'a' },
+    { day: '2026-12-27', id: 'b' },
+    { day: '2026-12-25', id: 'c' },
+  ];
+  layer.change({});
+  let done = await runs.done(run.runId);
+  assert.equal(done.summary, '');
+  assert.equal(
+    done.toolSummary,
+    '2 image days found. On the map: Dec 27 · Sentinel-2.',
+  );
+
+  layer.state.candidates = [];
+  run = ask();
+  done = await runs.done(run.runId);
+  assert.equal(done.toolSummary, 'No image days found in the last 30 days.');
+
+  layer.state.cloudHiddenDays = 4;
+  run = ask();
+  done = await runs.done(run.runId);
+  assert.equal(
+    done.toolSummary,
+    'No image day is under the cloud limit asked for; 4 cloudier days are hidden.',
+  );
+
+  layer.state.error = 'The archive did not answer';
+  run = ask();
+  done = await runs.done(run.runId);
+  assert.equal(
+    done.toolSummary,
+    'The image days could not be read: The archive did not answer',
+  );
 });
 
 test('refused view starts nothing on the map', async (t) => {
