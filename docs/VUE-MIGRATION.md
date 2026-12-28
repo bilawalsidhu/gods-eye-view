@@ -56,12 +56,13 @@ never copied:
 | `UiButton` `variant="action"` | the action surface (`gev-action-button`); `tone="danger"` hovers red, `size="compact"` is the shot-row footprint (on this variant only) | `src/ui/styles/action-button.css` |
 | `UiButton` `variant="primary"` | the action surface with a group's main-action accent | `src/ui/styles/action-button.css` |
 | `UiButton` `variant="icon"` | the 22px square glyph button of a panel's collapse toggle | `src/ui/styles/controls.css` |
+| `UiButton` `variant="chip"` | the chip that presses: a 24px squared label in the mono face, 20px with `size="compact"` (`chip.css` draws the capitals; write the text in sentence case); pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
 | `UiCloseButton` | a close, dismiss or clear button: a bare glyph (× with `glyph="times"`, the Material `close` symbol with `glyph="icon"`) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
 | `UiSearchField` | a search field: the Material `search` glyph and a search input in a flex row, the input bare (no border or background, free to shrink); the site's feature classes set the frame's size, surface and focus ring and the input's type and outline, and the browser's own cancel button is left to each skin | `src/ui/styles/search-field.css` |
 | `UiCheckbox` | a checkbox: a label wrapping a native box and its words in a centred flex row; the box keeps each site's size, margin and accent colour, and the site's feature class sets the row's gap, direction and colour | `src/ui/styles/checkbox.css` |
 | `UiSwitch` | an on/off switch: a `role="switch"` button drawn as a 30 by 16 px pill track whose knob slides to the end and takes the accent while it is on (mirrored right to left); a disabled switch dims | `src/ui/styles/switch.css` |
 | `UiDialog` | none: a native modal `<dialog>`; the site's feature class or inline style draws it | — |
-| `UiChip` | the read-only chip (a pill of uppercase mono text); `selected` takes the accent | `src/ui/styles/chip.css` |
+| `UiChip` | the read-only chip (a 16px squared label in the mono face, the shape and type the pressable chip shares; `chip.css` draws the capitals, so write the text in sentence case); `selected` takes the accent | `src/ui/styles/chip.css` |
 | `UiEmpty` | the one-line empty state (dim mono text), its hint on a line below | `src/ui/styles/empty-state.css` |
 | `UiBadge` | the read-only badge (`gev-status-badge`) | `src/ui/styles/status-badge.css` |
 | `UiSegmented` | the segmented control (`gev-segmented`, `gev-segment`) | `src/ui/styles/segmented-control.css` |
@@ -69,9 +70,14 @@ never copied:
 A pressed action, primary or icon button looks as a hovered regular one does
 (a compact action's quieter hover is for an unpressed button), and a disabled
 one dims and ignores hover and press. `tone` is `accent` or `danger`, and
-`size` styles the action variant only. Each look's resting rule selects one
-kit class; the button, chip and empty-state skins load before the feature
-stylesheets that restyle them, so a feature class still wins. The badge and
+`size` styles the action and chip variants only. Each look's resting rule
+selects one kit class; the button, chip and empty-state skins load before the
+feature stylesheets that restyle them, so a feature class still wins. A chip
+is the exception: a feature class places it or keys it with a colour, and no
+stylesheet but `chip.css` sets a chip's height, corners, font or case
+(`src/ui/kit/chips.test.mjs` pins it, with the chip groups that wear the
+kit: map sources, scene tags, the Radio and Cameras filters, Stories'
+topics, Context's tabs and the layer filters). The badge and
 segmented skins are the stylesheets their Core classes always used. A
 converted control keeps its own classes beside the kit's.
 `src/ui/kit/kitStyles.test.mjs` pins these rules.
@@ -111,7 +117,7 @@ converted buttons draw Material symbols (the tilt-map button, the Context
 header's search and expand, the imported files' row actions and the rail
 chips' icons), the glyphs are `UiIcon`s with `:size="null"`, so the site
 rules still size them. Core's pressable chips and pills (the rail cards'
-chips and action chips, Recent Imagery's day chips, SWAP and ZOOM IN, map
+chips and action chips, Recent Imagery's day chips, Swap and Zoom in, map
 sources, cities and places, the view context's place and layer chips and
 the key setup chip) are `UiButton`s too. `UiChip` is a non-interactive
 label chip, used by the voice card.
@@ -119,7 +125,7 @@ header's search and expand, Draw, Import, the imported files' and drawn
 shapes' row actions and the rail chips' icons), the glyphs are `UiIcon`s
 with `:size="null"`, so the site rules still size them. Core's pressable
 chips and pills (the rail cards' chips and action chips, Recent Imagery's
-day chips, SWAP and ZOOM IN, map sources, cities and places, and the view
+day chips, Swap and Zoom in, map sources, cities and places, and the view
 context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.

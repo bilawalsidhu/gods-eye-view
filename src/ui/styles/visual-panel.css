@@ -89,33 +89,11 @@
   gap: 5px;
 }
 
-.visual-presets__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  color: var(--text-secondary);
-  font: 500 11px/1.2 var(--font-sans);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
+/* The map sources are pressable chips (chip.css); a source's requirement
+   follows its name, quieter. */
 .visual-presets__chip small {
-  font-size: 9px;
+  font-size: inherit;
   opacity: 0.6;
-}
-
-.visual-presets__chip:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.visual-presets__chip.active {
-  color: var(--accent);
-  background: var(--accent-dim);
-  border-color: var(--accent-dim);
 }
 
 .visual-presets__chip.unavailable {
