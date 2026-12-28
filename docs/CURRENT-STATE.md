@@ -6331,7 +6331,8 @@ identifies expanded titles on both side rails.
 ## Phone layout
 
 At 720px and narrower, and in short landscape up to 1023px wide and 520px
-high (`MOBILE_SHELL_MEDIA_QUERY` in `src/ui/panelRailGeometry.js`, the one
+high on a touch screen (a desktop window that small keeps the desktop layout;
+`MOBILE_SHELL_MEDIA_QUERY` in `src/ui/panelRailGeometry.js`, the one
 gate the shell, both panel rails and the voice panels read),
 `src/ui/mobileShell.js` keeps the globe full screen and
 shows a bottom tab bar: Layers (Data Layers, with Authoring collapsed below),

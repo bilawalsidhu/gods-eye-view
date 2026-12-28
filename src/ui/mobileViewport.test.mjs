@@ -9,7 +9,7 @@ import {
 test('phone shell query bounds short screens without changing tablet or desktop eligibility', () => {
   assert.equal(
     MOBILE_SHELL_MEDIA_QUERY,
-    '(max-width: 720px), (max-width: 1023px) and (max-height: 520px)',
+    '(max-width: 720px), (max-width: 1023px) and (max-height: 520px) and (pointer: coarse)',
   );
 });
 
@@ -32,7 +32,7 @@ test('shell and both rail engines consume the same phone query', () => {
 test('the assistant sheet keeps the chat breakpoint and the shell short-landscape clause', () => {
   assert.equal(
     ASSISTANT_SHEET_MEDIA_QUERY,
-    '(max-width: 719.98px), (max-width: 1023px) and (max-height: 520px)',
+    '(max-width: 719.98px), (max-width: 1023px) and (max-height: 520px) and (pointer: coarse)',
   );
   const source = readFileSync(
     new URL('../voice/panelLayout.js', import.meta.url),

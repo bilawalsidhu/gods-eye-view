@@ -78,19 +78,20 @@ const ready = async (page) => {
 };
 
 try {
-  for (const [width, height] of [
-    [844, 390],
-    [932, 430],
-    [667, 375],
-    [390, 844],
-    [390, 500],
-    [320, 568],
-    [1280, 800],
-    [1024, 768],
-    [1366, 1024],
+  // Phones are touched; the desktop and tablet-width windows use a mouse.
+  for (const [width, height, hasTouch] of [
+    [844, 390, true],
+    [932, 430, true],
+    [667, 375, true],
+    [390, 844, true],
+    [390, 500, true],
+    [320, 568, true],
+    [1280, 800, false],
+    [1024, 768, false],
+    [1366, 1024, false],
   ]) {
     const page = await browser.newPage();
-    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    await page.setViewport({ width, height, deviceScaleFactor: 1, hasTouch });
     await page.evaluateOnNewDocument(() => {
       sessionStorage.setItem('gev:first-run-mission-session:v1', 'dismissed');
       // The Stories promo would cover the layer under test.
@@ -266,7 +267,7 @@ try {
         }
         // Leaving the phone shell and coming back opens no sheet.
         await page.click(`.mobile-tab[data-mobile-sheet="${sheets[0]}"]`);
-        await page.setViewport({ width: 1280, height: 800 });
+        await page.setViewport({ width: 1280, height: 800, hasTouch: false });
         await page.waitForFunction(
           () => !document.body.classList.contains('mobile-shell'),
         );
@@ -276,7 +277,7 @@ try {
           ),
           false,
         );
-        await page.setViewport({ width, height });
+        await page.setViewport({ width, height, hasTouch });
         await page.waitForFunction(() =>
           document.body.classList.contains('mobile-shell'),
         );
@@ -296,24 +297,27 @@ try {
     await page.waitForFunction(() => !!window.__godsEyeView?.styleManager, {
       timeout: 90000,
     });
-    // The gate's boundaries: narrow, or short and not wider than a tablet.
-    for (const [width, height, expected] of [
-      [720, 844, true],
-      [721, 844, false],
-      [932, 520, true],
-      [932, 521, false],
-      [1023, 520, true],
-      [1024, 520, false],
-      [1280, 390, false],
+    // The gate's boundaries: narrow, or short, touched and not wider than a
+    // tablet. A desktop window as short keeps the desktop layout.
+    for (const [width, height, hasTouch, expected] of [
+      [720, 844, false, true],
+      [721, 844, true, false],
+      [932, 520, true, true],
+      [932, 520, false, false],
+      [800, 320, false, false],
+      [932, 521, true, false],
+      [1023, 520, true, true],
+      [1024, 520, true, false],
+      [1280, 390, true, false],
     ]) {
-      await page.setViewport({ width, height });
+      await page.setViewport({ width, height, hasTouch });
       await page.waitForFunction(
         (expected) =>
           document.body.classList.contains('mobile-shell') === expected,
         {},
         expected,
       );
-      results.push({ width, height, phoneShell: expected });
+      results.push({ width, height, hasTouch, phoneShell: expected });
     }
     // Simulated notches on both sides and a home indicator.
     await page.setViewport({ width: 844, height: 390, hasTouch: true });

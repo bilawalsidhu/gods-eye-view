@@ -1,6 +1,10 @@
-/** A phone held sideways: short, and narrower than a tablet. */
+/**
+ * A phone held sideways: short, narrower than a tablet, and touched. A desktop
+ * window that small keeps the desktop layout, with Context docked beside the
+ * globe (scripts/qa-stub-boot.mjs checks it at 800x320).
+ */
 export const SHORT_LANDSCAPE_MEDIA_QUERY =
-  '(max-width: 1023px) and (max-height: 520px)';
+  '(max-width: 1023px) and (max-height: 520px) and (pointer: coarse)';
 export const MOBILE_SHELL_MEDIA_QUERY = `(max-width: 720px), ${SHORT_LANDSCAPE_MEDIA_QUERY}`;
 /**
  * The voice and chat panels' phone sheet. Its width follows the chat's own
