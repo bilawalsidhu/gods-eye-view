@@ -47,6 +47,7 @@ import {
   WOF_CREDIT,
 } from '../data/dataCredits.js';
 import { createOutlineRungs } from './outlineRungs.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
@@ -890,7 +891,7 @@ export function createAnnotationResolver({
         !fp.synthesized &&
         Array.isArray(fp.ring) &&
         fp.ring.length >= 3 &&
-        exceedsScopeArea(frame, scope)
+        exceedsScopeArea(frame, scope, fp.namedDistrict)
       ) {
         fp = null;
       }
@@ -1076,6 +1077,9 @@ export function createAnnotationResolver({
     city: 9e9, // 9,000 km²
     county: 1.2e11, // 120,000 km²
   };
+  // The cap of a district the geocoder named itself, by its very name: a borough
+  // of a big city can be larger than a neighborhood (Hamburg-Mitte, 142 km²).
+  const NAMED_DISTRICT_CAP_M2 = 1e9; // 1,000 km²
 
   // Proximity gate tolerances (see the gate in resolveAnnotationTarget). A geocoded anchor more
   // than VIEWPORT_DRIFT_FACTOR × the on-screen viewport radius away — but never less than
@@ -1346,8 +1350,10 @@ export function createAnnotationResolver({
     return Math.max(GROUNDS_RADIUS_MIN_M, Math.min(GROUNDS_RADIUS_MAX_M, r));
   }
 
-  function exceedsScopeArea(fp, scope) {
-    const cap = SCOPE_AREA_CAP_M2[scope];
+  function exceedsScopeArea(fp, scope, namedDistrict = fp.namedDistrict) {
+    const cap = namedDistrict
+      ? NAMED_DISTRICT_CAP_M2
+      : SCOPE_AREA_CAP_M2[scope];
     if (!cap) return false;
     return ringAreaM2(fp.ring) > cap;
   }
@@ -1356,10 +1362,15 @@ export function createAnnotationResolver({
 
   /** Resolve a name through the supplied service; geometry selection stays here. */
   async function geocodePlace(query, biasRect, signal, placeSearch) {
-    const { place } = await placeSearch.geocode(query, {
-      bias: biasRect,
-      signal,
-    });
+    // The search's closest text match under another name is no answer: an
+    // outline or a mark there would carry the name asked for.
+    const { place } = exactPlace(
+      await placeSearch.geocode(query, {
+        bias: biasRect,
+        signal,
+      }),
+      query,
+    );
     signal?.throwIfAborted();
     if (!place) return null;
     return {
@@ -1578,8 +1589,10 @@ export function createAnnotationResolver({
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
 
+    let named = null;
     if (namedArea) {
       const fp = await adminAreaOutline(namedArea, scope, signal);
+      named = fp;
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       // A blip on the named relation is retried, never answered (and cached)
       // with a boundary matched by name instead.
@@ -1641,12 +1654,25 @@ export function createAnnotationResolver({
         completeness * 500 +
         (exactName ? 900 : 0) +
         levelBias;
-      scored.push({ el, score, coverage: intentCoverage });
+      scored.push({ el, score, coverage: intentCoverage, exactName });
     }
     // Deterministic order: score desc, then ascending OSM id. Overpass mirrors don't
     // guarantee element order, so without the id tiebreak a score tie could resolve
     // differently per mirror (breaks the "same name → same geometry" invariant).
     scored.sort((a, b) => b.score - a.score || a.el.id - b.el.id);
+
+    // A district larger than the cap (Hamburg-Mitte, 142 km²) is still the one
+    // asked for when the geocoder named it and it carries the very name.
+    if (
+      scope === 'neighborhood' &&
+      named?.ring &&
+      ringAreaM2(named.ring) <= NAMED_DISTRICT_CAP_M2 &&
+      scored.some(({ el, exactName }) => exactName && el.id === namedArea)
+    ) {
+      const district = { ...named, namedDistrict: true };
+      cacheWrite(footprintCache, cacheKey, district);
+      return district;
+    }
 
     const best = scored.length ? scored[0].el : null;
     const bestCoverage = scored.length ? scored[0].coverage : 0;
