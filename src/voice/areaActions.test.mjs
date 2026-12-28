@@ -1769,6 +1769,34 @@ for (const locale of ['ar', 'he', 'en'])
     }
   });
 
+for (const locale of ['ar', 'he', 'en'])
+  test(`an area card keeps each number with its unit in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const { areas } = makeAreas({
+      placeSearch: geocoder({ Arusha: { lat: -3.37, lng: 36.69 } }),
+    });
+    const result = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes: 45, by: 'helicopter' },
+    });
+    const { lines } = presentResult('resolve_area', result).display;
+    if (locale === 'en') {
+      assert.match(lines[0], /^[\d,]+ km²$/);
+      assert.equal(lines[1], '180 km · 240 km/h');
+    } else {
+      // Bare, the number moves to the other side of the Latin unit.
+      assert.match(lines[0], /^\u2068[\d,]+ km²\u2069$/);
+      assert.match(
+        lines[1],
+        /^\u2068180 km\u2069 · \u2068\u2068240\u2069 .+\u2069$/,
+      );
+    }
+    const { display, ...data } = result;
+    assert.ok(display);
+    assert.doesNotMatch(JSON.stringify(data), /[\u2066-\u2069]/);
+  });
+
 test('a flight time with no place starts at the selected aircraft', async () => {
   const { areas } = makeAreas({
     selectedAircraft: () => ({
