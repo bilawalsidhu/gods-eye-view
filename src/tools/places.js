@@ -156,12 +156,34 @@ async function geocodeFailure(response) {
 }
 
 /** A keyless (Photon) answer in the same shape as a geocode result's. */
-function placeFromKeylessResult({ lat, lng, label, name, viewport, types }) {
+function placeFromKeylessResult({
+  lat,
+  lng,
+  label,
+  name,
+  viewport,
+  types,
+  countryCode,
+}) {
   return placeFromGeocodeResult({
     formatted_address: label || name || null,
     geometry: { location: { lat, lng }, ...(viewport ? { viewport } : {}) },
     types,
+    ...(countryCode
+      ? {
+          address_components: [{ short_name: countryCode, types: ['country'] }],
+        }
+      : {}),
   });
+}
+
+/** The ISO code of a result that is a country, or null. */
+function countryCodeOf({ types, address_components: components }) {
+  if (!Array.isArray(types) || !types.includes('country')) return null;
+  const code = (Array.isArray(components) ? components : []).find((component) =>
+    component?.types?.includes?.('country'),
+  )?.short_name;
+  return /^[A-Z]{2}$/.test(code || '') ? code : null;
 }
 
 /** Convert one geocode result to a place with bounds, or null. */
@@ -199,6 +221,8 @@ export function placeFromGeocodeResult(result) {
     ...(Array.isArray(result.types) && result.types.length
       ? { types: [...result.types] }
       : {}),
+    // A country's code, the same whatever language the answer is in.
+    ...(countryCodeOf(result) ? { countryCode: countryCodeOf(result) } : {}),
     // Only a partial match for the name asked (Google's mark): a caller
     // acting on it alone may treat it as no match.
     ...(result.partial_match === true ? { partial_match: true } : {}),

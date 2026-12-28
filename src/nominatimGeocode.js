@@ -130,6 +130,11 @@ export function nominatimToGeocodeResult(hit) {
   const types = typesFromNominatim(hit);
   const viewport = viewportFromNominatim(hit);
   const canonical = String(hit?.name || '').trim();
+  // A country's short name is its code, as Google gives it: the one part of
+  // the answer that does not change with the language it was asked in.
+  const code = types.includes('country')
+    ? String(hit?.address?.country_code || '').toUpperCase()
+    : '';
   return {
     geometry: {
       location: { lat, lng },
@@ -138,7 +143,13 @@ export function nominatimToGeocodeResult(hit) {
     formatted_address: label,
     types,
     address_components: canonical
-      ? [{ long_name: canonical, short_name: canonical, types: [...types] }]
+      ? [
+          {
+            long_name: canonical,
+            short_name: code || canonical,
+            types: [...types],
+          },
+        ]
       : [],
   };
 }

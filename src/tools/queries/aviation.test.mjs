@@ -806,6 +806,48 @@ test('a place named in another language is counted inside the outline of the pla
   }
 });
 
+test('a country is found by its code when the geocoder answers in the language of the page', async () => {
+  const outlines = createBundledOutlineService();
+  const types = ['country', 'political'];
+  const idOf = async (asked, countryCode, lat, lon) =>
+    (
+      await outlines.resolve(asked, {
+        point: { lat, lon },
+        types,
+        found: asked,
+        countryCode,
+      })
+    )?.id;
+  assert.equal(await idOf('Sverige', 'SE', 62, 15), 'ne:country:sweden-sweden');
+  assert.equal(
+    await idOf('日本', 'JP', 36.57, 139.24),
+    'ne:country:japan-japan',
+  );
+  // England has the code too, and holds this point.
+  assert.equal(
+    await idOf('Storbritannien', 'GB', 52.5, -1.5),
+    'ne:country:united-kingdom-united-kingdom',
+  );
+  // Territories of Australia have its code; the point tells them apart.
+  assert.equal(
+    await idOf('Australien', 'AU', -25.3, 133.8),
+    'ne:country:australia-australia',
+  );
+  // A code no unit has, and a point outside the country's box.
+  assert.equal(await idOf('Guyane', 'GF', 3.93, -53.13), undefined);
+  assert.equal(await idOf('Sverige', 'SE', 44.13, -70.82), undefined);
+  // The country a town is in is not the place.
+  assert.equal(
+    await outlines.resolve('Göteborg', {
+      point: { lat: 57.71, lon: 11.97 },
+      types: ['locality', 'political'],
+      found: 'Göteborg, Sverige',
+      countryCode: 'SE',
+    }),
+    null,
+  );
+});
+
 test('a name the geocoder answers with a town, or with something it is unsure of, keeps the box', async () => {
   const box = { west: 0, south: 0, east: 1, north: 1 };
   const kindOf = async (asked, place) =>

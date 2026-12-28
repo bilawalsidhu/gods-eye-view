@@ -87,7 +87,9 @@ export async function resolveArea(
           types: place.types,
           // Only part of the name matched: the place is a guess, so its own
           // name is no better than the one asked.
-          found: place.partial_match ? null : place.name,
+          ...(place.partial_match
+            ? {}
+            : { found: place.name, countryCode: place.countryCode }),
           signal,
         })
       : null;
