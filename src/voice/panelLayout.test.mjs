@@ -813,6 +813,48 @@ test('short chat keeps the conversation and complete controls reachable through 
   assert.equal(log.minHeight, '128px');
 });
 
+for (const [width, height, compact] of [
+  [1440, 900, false],
+  [390, 844, false],
+  [844, 390, true],
+]) {
+  test(`${width}×${height} empty chat offers each shortcut once`, async (t) => {
+    const { innerWidth, innerHeight } = window;
+    window.happyDOM.setViewport({ width, height });
+    t.after(() =>
+      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
+    );
+    const { pinia, settle } = mountVoiceView(t);
+    const ui = createTestVoiceUi({ panel: true, pinia });
+    t.after(() => ui.remove());
+    const shortcuts = ['Fly to Tokyo', 'Show live flights'];
+    const items = [...shortcuts, 'Reset to globe view'];
+    ui.update('chat', {
+      open: true,
+      empty: true,
+      quickChecked: true,
+      suggestions: [{ label: 'Quick commands', items }],
+    });
+    await settle();
+    styleFixture(t, ['ai-chat'], '');
+    const visible = () =>
+      [
+        ...document.querySelectorAll(
+          '#gev-chat-empty button, #gev-chat-suggestions button',
+        ),
+      ]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.textContent);
+    assert.deepEqual(visible(), compact ? shortcuts : items);
+    ui.update('chat', { quickChecked: true, suggestions: [] });
+    await settle();
+    assert.deepEqual(visible(), compact ? shortcuts : []);
+    ui.update('chat', { quickChecked: false, suggestions: [] });
+    await settle();
+    assert.deepEqual(visible(), []);
+  });
+}
+
 for (const { width, height, short } of [
   { width: 688, height: 360, short: true },
   { width: 640, height: 360, short: true },
