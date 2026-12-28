@@ -1426,7 +1426,9 @@ id or name on a named place (a city or region as its area, a landmark or
 coordinates as a point), a spot, here, or the drawn shape (the one whose
 card is open, else the newest), answered with the run's summary once
 it ends; past 25 s the answer is that it is still running and will show in
-Context ▸ Runs, where it goes on. A live workflow whose card needs no line may say
+Context ▸ Runs, where it goes on. A place the search matched only in part and
+that has another name is not run on: the answer names what was found
+(`src/search/partialMatch.js`, the rule fly-to uses). A live workflow whose card needs no line may say
 more to the answer alone (`live.tell`): Recent imagery waits there, its run already
 over, for the image days and says how many it found. It does not move the camera, except that
 Directions frames its route. `params` sets the workflow's own Setup fields by name, over its
