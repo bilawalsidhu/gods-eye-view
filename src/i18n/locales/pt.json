@@ -5770,5 +5770,6 @@
     "one": "{count} aviso da FAA não aparece por completo no mapa",
     "many": "{count} de avisos da FAA não aparecem por completo no mapa",
     "other": "{count} avisos da FAA não aparecem por completo no mapa"
-  }
+  },
+  "Street photo": "Foto da rua"
 }

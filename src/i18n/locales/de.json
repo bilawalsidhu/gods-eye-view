@@ -5582,5 +5582,6 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-Meldung nicht vollständig auf der Karte",
     "other": "{count} FAA-Meldungen nicht vollständig auf der Karte"
-  }
+  },
+  "Street photo": "Straßenfoto"
 }

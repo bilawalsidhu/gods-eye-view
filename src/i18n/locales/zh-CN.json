@@ -5394,5 +5394,6 @@
   "Heights in force": "生效高度",
   "{count} FAA notices not fully shown on the map": {
     "other": "{count} 条 FAA 通告未在地图上完整显示"
-  }
+  },
+  "Street photo": "街景照片"
 }

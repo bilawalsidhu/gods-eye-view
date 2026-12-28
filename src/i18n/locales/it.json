@@ -5770,5 +5770,6 @@
     "one": "{count} avviso FAA non mostrato per intero sulla mappa",
     "many": "{count} di avvisi FAA non mostrati per intero sulla mappa",
     "other": "{count} avvisi FAA non mostrati per intero sulla mappa"
-  }
+  },
+  "Street photo": "Foto stradale"
 }

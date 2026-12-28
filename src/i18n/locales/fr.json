@@ -5770,5 +5770,6 @@
     "one": "{count} avis de la FAA n'est pas entièrement affiché sur la carte",
     "many": "{count} d'avis de la FAA ne sont pas entièrement affichés sur la carte",
     "other": "{count} avis de la FAA ne sont pas entièrement affichés sur la carte"
-  }
+  },
+  "Street photo": "Photo de rue"
 }

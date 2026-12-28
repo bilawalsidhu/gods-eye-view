@@ -5394,5 +5394,6 @@
   "Heights in force": "有効な高度",
   "{count} FAA notices not fully shown on the map": {
     "other": "{count} 件のFAA通知は地図に完全には表示されていません"
-  }
+  },
+  "Street photo": "ストリート写真"
 }

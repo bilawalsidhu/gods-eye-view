@@ -104,7 +104,8 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.maxCells` | no | Grid only: the most `[lon, lat, value]` records it reads, default 262,144, at most 1,048,576. More, or a box of more than four times as many cells, is refused rather than cut; so is a box more than four times the cells with a value. |
 | `source.fetch` | datasets, tiles | `browser-direct` when the upstream sends CORS headers and needs no key; otherwise `proxied`. |
 | `source.query` | no | Query parameters added to the URL. For `arcgis`, `where` and `outFields`; geometry is always WGS84 GeoJSON. Not for grids. |
-| `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. |
+| `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. Field names may use any script's letters and marks (`ubicación`, `स्थान`). |
+| `source.csv` | no | CSV only: `{ "delimiter": ";", "decimal": "," }` for files that separate fields with `;` and write decimal commas (`-34,6230642`). Defaults `,` and `.`. A coordinate cell must be wholly a number, so a decimal comma read without `decimal: ","` drops the row instead of truncating it to whole degrees. |
 | `source.cacheSeconds` | no | 60–86,400, default 3,600. How long the proxy keeps a response. |
 | `source.maxBytes` | no | Body cap, default 16 MiB, at most 32 MiB. |
 | `source.maxFeatures` | no | Feature cap, default 10,000, at most 20,000. A capped dataset reads PARTIAL. Grids take `source.maxCells` instead. |
@@ -118,7 +119,7 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.key` | no | `{ "id": "<key registry id>", "in": "query" \| "header", "name": "…" }`. The id must exist in `src/keySetupCore.mjs`. A keyed entry must be `proxied`, so the key never reaches the browser. |
 | `display.color`, `display.label`, `display.fields` (≤ 4, two shown) | no | Datasets other than grids. |
 | `display.rank` | no | `{ "field": "…", "order": "desc" \| "asc" }`. Keeps the most important features when capped and lets the map prefer them at global zoom. Numbers or ISO dates. Without it, a zoomed-out view shows whichever features come first, so a feed sorted by region shows its first region at global zoom; `display.rank` is the remedy. |
-| `display.colorBy` | no | View-bounded datasets: `{ "field": "…", "colors": { "<value>": "#rrggbb" }, "labels": { "<value>": "…" } }`, up to 12 values. Colours each feature by value; the row legend lists each label with the count in view. |
+| `display.colorBy` | no | Datasets other than grids: `{ "field": "…", "colors": { "<value>": "#rrggbb" }, "labels": { "<value>": "…" } }`, up to 32 values in 12 legend groups. Colours each feature by value; the row legend lists each label with the count in view. |
 | `display.legend` | no | `[{ "label": "…", "color": "#rrggbb" }]`, up to 16: a static legend, such as a tile layer's colour scale. Take the colours from the provider's own legend or colour map. Not for grids: their legend is the ramp stops that carry a label. |
 | `display.threshold` | grids | The lowest value drawn. Cells without a value stay transparent, and so do cells below it, except where the smoothing towards a neighbour at or above it colours part of one (see [Grids](#grids)). |
 | `display.ramp` | grids | 2–16 stops `{ "value": …, "color": "#rrggbb", "opacity": …, "label": "…" }`, values strictly ascending. `opacity` is above 0 and at most 1, default 1, so every cell drawn shows; `label` (≤ 40) puts the stop in the row legend. |

@@ -5582,5 +5582,6 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-meddelande visas inte helt på kartan",
     "other": "{count} FAA-meddelanden visas inte helt på kartan"
-  }
+  },
+  "Street photo": "Gatufoto"
 }

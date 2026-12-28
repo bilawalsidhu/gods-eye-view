@@ -17,6 +17,7 @@ import bayernDop40 from './entries/bayern-dop40.json' with { type: 'json' };
 import bfsGammaDoseRate from './entries/bfs-gamma-dose-rate.json' with { type: 'json' };
 import bismarckMandanNd from './entries/bismarck-mandan-nd.json' with { type: 'json' };
 import bkgTopplusOpen from './entries/bkg-topplus-open.json' with { type: 'json' };
+import buenosAiresEnforcementCameras from './entries/buenos-aires-enforcement-cameras.json' with { type: 'json' };
 import brandenburgBerlinDop20 from './entries/brandenburg-berlin-dop20.json' with { type: 'json' };
 import cctvFloridaFl511 from './entries/cctv-florida-fl511.json' with { type: 'json' };
 import cctvLithuania from './entries/cctv-lithuania.json' with { type: 'json' };
@@ -154,6 +155,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   bfsGammaDoseRate,
   bismarckMandanNd,
   bkgTopplusOpen,
+  buenosAiresEnforcementCameras,
   brandenburgBerlinDop20,
   cctvFloridaFl511,
   cctvLithuania,
