@@ -826,6 +826,7 @@ for (const [width, height, compact] of [
     );
     const { pinia, settle } = mountVoiceView(t);
     const ui = createTestVoiceUi({ panel: true, pinia });
+    t.after(() => ui.remove());
     const shortcuts = ['Fly to Tokyo', 'Show live flights'];
     const items = [...shortcuts, 'Reset to globe view'];
     ui.update('chat', {
