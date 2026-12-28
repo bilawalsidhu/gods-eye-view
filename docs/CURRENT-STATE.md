@@ -12044,7 +12044,9 @@ on it.
   results are EXEMPT by decision (several have the same pathology from overseas
   territories; reframing a country is a product decision, not a bug fix), and an
   explicit `viewMode: 'overview'` ask bypasses the gate entirely so "show me an
-  overview of Hawaii" still frames the whole administrative area.
+  overview of Hawaii" still frames the whole administrative area. A searched city
+  or region that comes without a viewport is seen from 12 km or 400 km, as a
+  picked one is; an explicit `viewMode: 'close'` keeps 250 m.
 - **Viewport framing is antimeridian-safe.** `flyToViewportBounds` pads from the
   short-way-round longitude span and wraps the padded edges, so a dateline-
   crossing box stays its true width. Raw subtraction would inflate a 0.41° metro

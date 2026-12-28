@@ -462,7 +462,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
         options.signal,
       )
     : null;
-  const range = requestedRange || defaultRangeForNavigationMode(navigationMode);
+  const range =
+    requestedRange ||
+    defaultRangeForNavigationMode(navigationMode, options.forceClose);
   // Resolve the real ground height before framing, for the same reason as the
   // coordinate branch: with no detailed outline, a searched place on elevated
   // ground would otherwise be framed against sea level. Resolved before the
@@ -769,10 +771,12 @@ export function regionFramingPlan(viewport) {
   };
 }
 
-function defaultRangeForNavigationMode(mode) {
+function defaultRangeForNavigationMode(mode, forceClose) {
   // Fallback ranges when the geocode has no usable viewport to frame.
   if (mode === 'area-overview') return 1400;
   if (mode === 'street-corridor') return 900;
+  if (!forceClose && (mode === 'city-overview' || mode === 'region-overview'))
+    return PICKED_PLACE_RANGE_M[mode];
   return 250;
 }
 
