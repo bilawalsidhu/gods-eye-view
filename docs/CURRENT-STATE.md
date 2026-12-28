@@ -2782,7 +2782,10 @@ mosaics in a least-recently-used cache keyed by observation time and infrared
 mode (up to 48 MiB of canvas pixels). Each shell keeps decoded full-extent and
 detail images in one least-recently-used cache bounded at 128 MiB, keyed by
 time and window: the shown frame and the warmed next frame, each
-full-extent and detail; nothing older survives them. Disable clears the caches.
+full-extent and detail; nothing older survives them.
+On a phone, a tablet or a device with 4 GB of memory or less, a canvas is
+emptied once its texture draws it, so the cache holds only frames not yet
+shown, bounded at 64 MiB, and going back to an earlier frame loads it again. Disable clears the caches.
 Cache hits skip
 fetch/decode and report `mosaic.cached: true` with zero decode time.
 During playback, a successful frame warms the next advertised observation,
