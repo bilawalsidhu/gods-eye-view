@@ -21,7 +21,8 @@
     font-size: max(16px, 1em) !important;
   }
 
-  .gev-field--compact {
+  /* The small dropdown grows with its 16px text. */
+  body:not(.mobile-shell) .ui-select--small {
     height: auto;
     min-height: 24px;
   }
