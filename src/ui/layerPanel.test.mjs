@@ -27,7 +27,7 @@ test('partial feed controls distinguish incomplete records from stale data and o
   };
   const panel = LayerPanel.prototype;
   let toggle = presentLayerToggle(layer);
-  // The toggle says the layer is on; the chip beside it says how its feed is.
+  // The toggle says the layer is on; the chip under its name says how its feed is.
   assert.equal(toggle.pressed, true);
   assert.deepEqual(toggle.status, { state: 'partial', text: 'Partial' });
   assert.equal(toggle.feedState, 'partial');
@@ -1594,13 +1594,13 @@ test('an AUTO vessel row keeps its cap hint visible while a refresh is pending',
     'contents',
   );
   assert.equal(getComputedStyle(count).order, '1');
-  // An ordinary AUTO count still gives way to the loading badge.
+  // An ordinary AUTO count stays too: the loading chip is under the name.
   layer.stats = { count: 12000, loading: true, lastUpdate: Date.now() };
   panel.invalidate(layer.id);
   await frame();
   const plain = row.querySelector('.data-count');
   assert.equal(plain.textContent, '12.0K');
-  assert.equal(getComputedStyle(plain).display, 'none');
+  assert.notEqual(getComputedStyle(plain).display, 'none');
 });
 
 test('a manual vessel row puts its cap hint on its own line in English, including while refreshing', async (t) => {
@@ -2151,3 +2151,33 @@ for (const locale of ['de', 'ja', 'ru']) {
     );
   });
 }
+
+test('the status chip takes the place of its word in the line under the name', async () => {
+  const { metaBesideStatus, presentLayerToggle, LayerPanel } =
+    await import('./layerPanel.js');
+  const line = (layer) =>
+    metaBesideStatus(
+      LayerPanel.prototype._buildMetaText(layer),
+      presentLayerToggle(layer),
+    );
+  const layer = { id: 'flights', name: 'Flights', source: 'adsb', stats: {} };
+  assert.equal(line({ ...layer, lifecycleState: 'enabling' }), 'adsb');
+  assert.equal(
+    line({
+      ...layer,
+      enabled: true,
+      stats: { sourceUnavailable: true, error: 'No key' },
+    }),
+    'adsb · No key',
+  );
+  // Nothing to say beyond ON or OFF: the line is whole.
+  assert.equal(
+    metaBesideStatus('adsb · never', { status: null, stateWord: 'never' }),
+    'adsb · never',
+  );
+  // A line that words it otherwise is left alone.
+  assert.equal(
+    metaBesideStatus('adsb · no feed', { status: {}, stateWord: 'STALE' }),
+    'adsb · no feed',
+  );
+});

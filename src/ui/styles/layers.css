@@ -678,14 +678,6 @@ body.recording-mode .gev-panel-rail {
   cursor: wait;
 }
 
-/* ALPR keeps its nearby count in the legend while a status chip (including
-   Enabling / Disabling) is shown. */
-.data-toggle-row[data-layer-id='alpr-cameras']
-  .data-toggle-right:has(.data-toggle-status)
-  .data-count {
-  display: none;
-}
-
 body.ui-clean-view #right-context-rail,
 body.recording-mode #right-context-rail,
 body.ui-clean-view #right-context-rail > [data-panel-id],
@@ -1446,11 +1438,6 @@ body.mobile-shell #smart-layers-row {
 
 .data-toggle-right:has(.data-auto-chip) .data-count {
   min-width: auto;
-}
-
-.data-toggle-right:has(.data-auto-chip):has(.data-toggle-status)
-  .data-count:not(.data-count-cap) {
-  display: none;
 }
 
 /* A cap hint ("12K of 18K") stays through a refresh, so it takes its own

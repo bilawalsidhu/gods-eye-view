@@ -13590,7 +13590,8 @@
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runText.js",
-      "src/workflows/runs.js"
+      "src/workflows/runs.js",
+      "src/ui/kit/UiToggle.vue"
     ],
     "external": [
       "@jtarrio/signals",

@@ -117,12 +117,7 @@ onBeforeUpdate(() => {
                   'data-count-cap': item.count.cap,
                 },
               ]"
-              :text="item.count.text" /><UiChip
-              v-if="item.toggle.status"
-              class="data-toggle-status"
-              :data-status="item.toggle.status.state"
-              >{{ item.toggle.status.text }}</UiChip
-            ><UiToggle
+              :text="item.count.text" /><UiToggle
               :class="['data-toggle-btn', item.toggle.classes]"
               :pressed="item.toggle.pressed"
               :data-feed-state="item.toggle.feedState"
@@ -152,6 +147,11 @@ onBeforeUpdate(() => {
                   : { background: dot.color }
               "
             ></span></span
+          ><UiChip
+            v-if="item.toggle.status"
+            class="data-toggle-status"
+            :data-status="item.toggle.status.state"
+            >{{ item.toggle.status.text }}</UiChip
           ><RowText :text="item.meta" /></div></div
       ><template v-if="item.controls"
         ><div class="data-toggle-controls" :hidden="item.controls.hidden"

@@ -528,18 +528,13 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
   text-align: start;
 }
 
-/* The "—" placeholder gives way to the status chip, so the name keeps the
-   room it needs. */
-.data-toggle-right:has(.data-toggle-status) .data-count-empty {
-  display: none;
-}
-
-/* What the layer's feed or lifecycle is doing, beside the toggle: a
+/* What the layer's feed or lifecycle is doing, first under its name: a
    read-only chip (UiChip), keyed by colour. Amber while the data is
    partial or a fallback, orange while it is degraded, red while its source is
    unavailable; loading and switching keep the chip's own grey. */
 .data-toggle-status {
-  flex: none;
+  margin-inline-end: 6px;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
