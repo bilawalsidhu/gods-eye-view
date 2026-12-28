@@ -571,6 +571,7 @@ function makeHarness({
   viewport = { clientWidth: 1200, clientHeight: 1000 },
   project = () => ({ x: 600, y: 500 }),
   isOccluded = () => false,
+  horizonInto,
   stationModels = [],
   classVisible = () => true,
   cockpitHeld = () => false,
@@ -628,7 +629,7 @@ function makeHarness({
         renderRequests += 1;
       },
     },
-    query: { project, isOccluded },
+    query: { project, isOccluded, horizonInto },
   });
   const points = new Map();
   const catalog = new Map();
@@ -2147,3 +2148,57 @@ allocationTest(
     );
   },
 );
+
+test('the horizon is read once an update, not once a satellite, and hides the same ones', () => {
+  const eye = { x: 6_450_000, y: 0, z: 0 };
+  const radius = 6_378_137;
+  let asked = 0;
+  let read = 0;
+  // In front of the eye, and below the horizon from it.
+  const above = { x: 6_700_000, y: 100_000, z: 0 };
+  const below = { x: 6_250_000, y: 400_000, z: 0 };
+  const run = (query) => {
+    const project = (p) => ({ x: 300 + p.z / 100, y: 500 });
+    const h = makeHarness({ eye, project, ...query });
+    for (const [id, at] of [
+      [44001, above],
+      [44002, below],
+      [44003, { ...above, z: 50_000 }],
+    ]) {
+      h.points.set(id, at);
+      h.catalog.set(id, {
+        name: `SAT ${id}`,
+        satelliteClass: 'imaging',
+        group: 'resource',
+      });
+    }
+    h.vs._updateViewSprites(0);
+    return [...h.drawn.keys()].sort();
+  };
+  const scaled = eye.x / radius;
+  const limb = scaled * scaled - 1;
+  const isOccluded = (p) => {
+    asked += 1;
+    const tx = p.x / radius - scaled;
+    const ty = p.y / radius;
+    const tz = p.z / radius;
+    const dot = -tx * scaled;
+    return dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+  };
+  const byPoint = run({ isOccluded });
+  assert.ok(asked >= 3);
+  asked = 0;
+  const byHorizon = run({
+    isOccluded,
+    horizonInto(out) {
+      read += 1;
+      const o = 1 / radius;
+      out.set([o, o, o, scaled, 0, 0, limb]);
+      return true;
+    },
+  });
+  assert.deepEqual(byHorizon, byPoint);
+  assert.equal(byHorizon.length, 2);
+  assert.equal(asked, 0);
+  assert.equal(read, 1);
+});
