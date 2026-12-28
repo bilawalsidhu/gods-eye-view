@@ -226,8 +226,10 @@ export function createInstallationSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   tileFetchImpl = (...args) => globalThis.fetch(...args),
   loadNames = loadMilitaryNames,
+  tileJsonUrl,
   mapTiles = createOpenFreeMapSource({
     fetchImpl: tileFetchImpl,
+    tileJsonUrl,
     selectDecoded: ({ military }) => ({ military }),
   }),
 } = {}) {

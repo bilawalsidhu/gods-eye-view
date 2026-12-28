@@ -130,6 +130,28 @@ test('the panel lets Recent Imagery reach its keyless sources, host by host', as
     assert.equal(allows(csp.connectDomains, url), false, url);
 });
 
+test('the panel may reach the tile server the operator chose, by its origin', () => {
+  const csp = (tileJsonUrl) =>
+    createGlobePanelResource({
+      runtime: panelRuntime,
+      panelKey: 'test-key',
+      tileJsonUrl,
+    })._meta.ui.csp;
+  const chosen = csp('https://tiles.example.test:8443/planet');
+  for (const list of [chosen.connectDomains, chosen.resourceDomains]) {
+    assert.ok(list.includes('https://tiles.example.test:8443'));
+    assert.equal(allows(list, 'https://other.example.test/planet'), false);
+  }
+  // Unset, a path on the app's own origin (panel_request loads it) and the
+  // public host add nothing.
+  const usual = csp(undefined);
+  for (const setting of [
+    '/tiles/planet',
+    'https://tiles.openfreemap.org/planet',
+  ])
+    assert.deepEqual(csp(setting), usual, setting);
+});
+
 test('the globe panel needs a request key', () => {
   for (const panelKey of [undefined, '', 42])
     assert.throws(

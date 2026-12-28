@@ -5,6 +5,7 @@ import { VUE_PLUGIN_OPTIONS } from './vueOptions.js';
 import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
+import { openFreeMapTileJsonSetting } from './openFreeMapTileJson.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
 import { localeChunksPlugin } from './localeChunks.js';
 
@@ -182,6 +183,7 @@ export function createBrowserViteConfig({
   googleApiKey,
   cesiumToken,
   photonUrl,
+  openFreeMapTileJsonUrl,
   mapillaryToken,
   host = 'localhost',
   port = 4173,
@@ -189,6 +191,7 @@ export function createBrowserViteConfig({
   command,
 } = {}) {
   const photonSetting = photonEndpointSetting(photonUrl);
+  const tileJsonSetting = openFreeMapTileJsonSetting(openFreeMapTileJsonUrl);
   return {
     plugins: [
       // Plugin middleware runs ahead of Vite's own, as the two below need.
@@ -274,6 +277,13 @@ export function createBrowserViteConfig({
         ? {}
         : {
             'import.meta.env.PHOTON_URL': JSON.stringify(photonSetting),
+          }),
+      // Only a validated address; unset leaves the public default in place.
+      ...(tileJsonSetting === undefined
+        ? {}
+        : {
+            'import.meta.env.OPENFREEMAP_TILEJSON_URL':
+              JSON.stringify(tileJsonSetting),
           }),
       // Mapillary client tokens are public by design (see SECURITY.md).
       'import.meta.env.MAPILLARY_CLIENT_TOKEN': JSON.stringify(

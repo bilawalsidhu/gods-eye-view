@@ -2,6 +2,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { openFreeMapTileJsonSetting } from '../../build/openFreeMapTileJson.js';
 import {
   composeCatalog,
   coreTools,
@@ -28,6 +29,7 @@ export function createLocalMcpServer({
   apiBase = DEFAULT_API_BASE,
   fetchImpl,
   photonUrl,
+  openFreeMapTileJsonUrl = process.env.OPENFREEMAP_TILEJSON_URL,
   panelKey = randomBytes(32).toString('base64url'),
 } = {}) {
   const { version } = JSON.parse(
@@ -46,6 +48,7 @@ export function createLocalMcpServer({
           apiBase,
           fetchImpl,
           photonUrl,
+          openFreeMapTileJsonUrl,
           panelKey,
         }),
       }),
@@ -54,6 +57,12 @@ export function createLocalMcpServer({
     name: 'gods-eye-view',
     version,
     instructions: INSTRUCTIONS,
-    resources: [createGlobePanelResource({ runtime: panelRuntime, panelKey })],
+    resources: [
+      createGlobePanelResource({
+        runtime: panelRuntime,
+        panelKey,
+        tileJsonUrl: openFreeMapTileJsonSetting(openFreeMapTileJsonUrl),
+      }),
+    ],
   });
 }
