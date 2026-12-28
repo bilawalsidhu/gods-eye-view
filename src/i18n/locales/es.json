@@ -4289,7 +4289,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "El audio llega directamente de las emisoras, que ven tu dirección IP.",
   "Stations rated: {rated} of {total}": "Estaciones evaluadas: {rated} de {total}",
   "Status": "Estado",
-  "status chip|UNAVAILABLE": "NO DISP.",
   "STD": "STD",
   "Step {step} of {total}": "Paso {step} de {total}",
   "Step {step} of {total} · then {leg}": "Paso {step} de {total} · luego {leg}",

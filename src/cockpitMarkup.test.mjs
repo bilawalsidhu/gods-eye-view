@@ -250,8 +250,8 @@ test('cockpit briefing cycle control names the setting separately from the state
   );
   assert.ok(match, 'cockpit briefing cycle toggle is missing');
   assert.match(match[0], /aria-label="Automatic page cycling"/);
-  assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], />OFF<\/button>/);
+  assert.match(match[0], /role="switch"/);
+  assert.match(match[0], /aria-checked="false"/);
   assert.match(
     match[0],
     /title="Cycle briefing pages automatically every 9 seconds \(Signals → News → Local\)\./,

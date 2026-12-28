@@ -4181,7 +4181,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "Ljudet strömmas direkt från radiostationerna, som ser din IP-adress.",
   "Stations rated: {rated} of {total}": "Bedömda stationer: {rated} av {total}",
   "Status": "Status",
-  "status chip|UNAVAILABLE": "OTILLGÄNGLIG",
   "STD": "STD",
   "Step {step} of {total}": "Steg {step} av {total}",
   "Step {step} of {total} · then {leg}": "Steg {step} av {total} · sedan {leg}",

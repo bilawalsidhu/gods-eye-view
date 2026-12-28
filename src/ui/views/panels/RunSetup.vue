@@ -31,7 +31,7 @@ import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiToggle from '../../kit/UiToggle.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -506,7 +506,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
           <p v-if="control.heading" class="run-setup__heading" :data-heading-for="control.param">{{ translateKnown(control.heading) }}</p>
           <label v-if="control.kind === 'toggle'" class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-            <UiToggle :label="translateKnown(control.label ?? control.param)" :pressed="Boolean(values[control.param])" @change="values[control.param] = $event" />
+            <UiSwitch :label="translateKnown(control.label ?? control.param)" :checked="Boolean(values[control.param])" @change="values[control.param] = $event" />
           </label>
           <SetupPlace
             v-else-if="control.kind === 'place'"

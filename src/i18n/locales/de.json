@@ -4181,7 +4181,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "Die Streams kommen direkt von den Sendern. Die IP-Adresse ist für diese Sender sichtbar.",
   "Stations rated: {rated} of {total}": "Bewertete Stationen: {rated} von {total}",
   "Status": "Status",
-  "status chip|UNAVAILABLE": "NICHT VERFÜGBAR",
   "STD": "STD",
   "Step {step} of {total}": "Schritt {step} von {total}",
   "Step {step} of {total} · then {leg}": "Schritt {step} von {total} · dann {leg}",

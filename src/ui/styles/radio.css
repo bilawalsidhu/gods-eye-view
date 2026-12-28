@@ -528,33 +528,20 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
   text-align: start;
 }
 
-/* What the layer's feed or lifecycle is doing, first under its name: a
-   read-only chip (UiChip), keyed by colour. Amber while the data is
-   partial or a fallback, orange while it is degraded, red while its source is
-   unavailable; loading and switching keep the chip's own grey. */
-.data-toggle-status {
-  margin-inline-end: 6px;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-/* An age ("3M AGO") is not a fault, so stale data keeps the chip's grey. */
+/* The word under a layer's name that says what its feed is doing, in the
+   icon's colour: amber while the data is partial or a fallback, orange while
+   it is degraded, red while its source is unavailable. Loading, switching and
+   an age ("Updated 3 min ago") are no fault and keep the line's grey. */
 .data-toggle-status:is([data-status='partial'], [data-status='fallback']) {
   color: #ffd27a;
-  border-color: rgba(255, 190, 82, 0.75);
-  background: rgba(255, 174, 51, 0.1);
 }
 
 .data-toggle-status[data-status='degraded'] {
   color: #ffad72;
-  border-color: rgba(255, 137, 72, 0.78);
-  background: rgba(255, 112, 48, 0.1);
 }
 
 .data-toggle-status[data-status='unavailable'] {
   color: #ff8585;
-  border-color: rgba(255, 92, 92, 0.78);
-  background: rgba(255, 60, 60, 0.1);
 }
 
 .data-toggle-meta {
@@ -1018,26 +1005,27 @@ html:not([lang='en']) .data-row-list-text {
   --gev-field-background: rgba(38, 25, 8, 0.52);
   --gev-field-disabled-opacity: 0.4;
 }
-/* The card's own buttons; the AMP toggle keeps the kit's look (toggle.css). */
-.sdr-radio-card button:where(:not(.ui-toggle)),
+/* The card's own buttons; the AMP switch keeps the kit's look (switch.css). */
+.sdr-radio-card button:where(:not(.ui-toggle, .ui-switch)),
 .sdr-radio-card input[type='number'] {
   min-height: 28px;
   border-radius: 5px;
   font: 8px/1 var(--font-mono);
 }
-.sdr-radio-card button:where(:not(.ui-toggle)) {
+.sdr-radio-card button:where(:not(.ui-toggle, .ui-switch)) {
   padding: 6px 8px;
   cursor: pointer;
 }
-.sdr-radio-card button:where(:not(.ui-toggle)):hover:not(:disabled),
-.sdr-radio-card button:where(:not(.ui-toggle)):focus-visible:not(:disabled),
-.sdr-radio-card button:where(:not(.ui-toggle)).active {
+.sdr-radio-card button:where(:not(.ui-toggle, .ui-switch)):hover:not(:disabled),
+.sdr-radio-card
+  button:where(:not(.ui-toggle, .ui-switch)):focus-visible:not(:disabled),
+.sdr-radio-card button:where(:not(.ui-toggle, .ui-switch)).active {
   border-color: #ffd38a;
   color: #fff;
   outline: none;
   background: rgba(130, 83, 18, 0.28);
 }
-.sdr-radio-card button:where(:not(.ui-toggle)):disabled {
+.sdr-radio-card button:where(:not(.ui-toggle, .ui-switch)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }

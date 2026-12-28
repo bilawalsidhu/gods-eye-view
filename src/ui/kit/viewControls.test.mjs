@@ -1,7 +1,7 @@
 // The kit's every-control claims in docs/VUE-MIGRATION.md, read from every
 // SFC outside the kit: every button is a kit button, every select a
-// UiSelect, every checkbox a UiCheckbox, every on/off a UiToggle (no view
-// hand-writes a switch), every range a UiSlider apart from the two named
+// UiSelect, every checkbox a UiCheckbox, every on/off a UiToggle or a
+// UiSwitch (no view hand-writes a switch), every range a UiSlider apart from the two named
 // below, and every Material
 // Symbols glyph a UiIcon; every pressed toggle is a UiButton with `pressed`
 // (no template hand-writes `aria-pressed` on any element, as an attribute or
@@ -348,13 +348,14 @@ test('the scan finds each hand-written switch', () => {
     assert.equal(handWrittenSwitches(markup).length, 1, markup);
   for (const markup of [
     '<template><UiToggle :pressed="on" :label="l" /></template>',
+    '<template><UiSwitch :checked="on" :label="l" /></template>',
     '<template><li role="option" :title="\'role=switch\'" /></template>',
     '<template><!-- <button role="switch"> once sat here --><p /></template>',
   ])
     assert.equal(handWrittenSwitches(markup).length, 0, markup);
 });
 
-test('no view hand-writes a switch: an on/off is a UiToggle', () => {
+test('no view hand-writes a switch: it is the kit’s UiSwitch', () => {
   const found = [];
   for (const { file, source } of views)
     for (const markup of handWrittenSwitches(source))

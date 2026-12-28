@@ -358,16 +358,17 @@ html[data-locale-pending] [data-i18n] {
 }
 
 /* The toggle sits at the end of its row, in both directions. */
-.pp-row > .ui-toggle {
+.pp-row > :is(.ui-toggle, .ui-switch) {
   margin-inline-start: auto;
 }
 
 /* A row whose toggle cannot be pressed dims with it. */
-.pp-row:has(> .ui-toggle:disabled) {
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled) {
   cursor: not-allowed;
 }
 
-.pp-row:has(> .ui-toggle:disabled) > :not(.ui-toggle) {
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled)
+  > :not(.ui-toggle, .ui-switch) {
   opacity: 0.45;
 }
 
@@ -485,7 +486,7 @@ html[data-locale-pending] [data-i18n] {
 
 /* A row's icon says whether it is on, as a Data Layers row's does: the
    accent while its toggle is on. */
-.pp-row:has(> .ui-toggle[aria-pressed='true']) .pp-icon {
+.pp-row:has(> :is([aria-pressed='true'], [aria-checked='true'])) .pp-icon {
   color: var(--accent);
 }
 

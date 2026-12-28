@@ -27,9 +27,9 @@ test('partial feed controls distinguish incomplete records from stale data and o
   };
   const panel = LayerPanel.prototype;
   let toggle = presentLayerToggle(layer);
-  // The toggle says the layer is on; the chip under its name says how its feed is.
+  // The toggle says the layer is on; the word under its name says how its feed is.
   assert.equal(toggle.pressed, true);
-  assert.deepEqual(toggle.status, { state: 'partial', text: 'Partial' });
+  assert.deepEqual(toggle.status, { state: 'partial', text: 'PARTIAL' });
   assert.equal(toggle.feedState, 'partial');
   assert.equal(toggle.classes['feed-partial'], true);
   assert.equal(toggle.classes['feed-stale'], false);
@@ -58,7 +58,7 @@ test('partial feed controls distinguish incomplete records from stale data and o
   layer.stats = { ...layer.stats, partial: false };
   toggle = presentLayerToggle(layer);
   assert.equal(toggle.pressed, true);
-  assert.equal(toggle.status, null, 'a layer that is plainly on has no chip');
+  assert.equal(toggle.status, null, 'a layer that is plainly on has no status');
   assert.equal(toggle.classes['feed-partial'], false);
   layer.enabled = false;
   toggle = presentLayerToggle(layer);
@@ -308,7 +308,7 @@ test('playing the world clock re-words a row whose age counts to it, only when i
   const chip = () => panel._rowViews.get('traffic').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3m ago');
+    assert.equal(chip(), 'Updated 3 min ago');
     assert.equal(listeners.size, 1);
     // Within the same minute: nothing is re-worded.
     tick(30_000);
@@ -317,7 +317,7 @@ test('playing the world clock re-words a row whose age counts to it, only when i
     tick(90_000);
     tick(30_000);
     panel.paintPending();
-    assert.equal(chip(), '5m ago');
+    assert.equal(chip(), 'Updated 5 min ago');
     // Live again: the clock is no longer followed.
     layers[0].stats = { count: 4, lastUpdate: Date.now() };
     panel._paint();
@@ -371,7 +371,7 @@ test('a row shown again after the scene moved while it was filtered out reads it
   const chip = () => panel._rowViews.get('flights').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3m ago');
+    assert.equal(chip(), 'Updated 3 min ago');
     // Filter to Wind, move the scene two minutes with playback paused (no
     // clock notification), then clear the filter.
     panel.finder.pick(['wind']);
@@ -381,7 +381,7 @@ test('a row shown again after the scene moved while it was filtered out reads it
     panel._onFinderInputs();
     await Promise.resolve();
     panel.paintPending();
-    assert.equal(chip(), '5m ago');
+    assert.equal(chip(), 'Updated 5 min ago');
   } finally {
     panel.destroy();
     document.body.replaceChildren();
@@ -597,7 +597,7 @@ test('an omitted source is visibly unavailable and cannot be toggled on', async 
   assert.equal(toggle.pressed, false);
   assert.deepEqual(toggle.status, {
     state: 'unavailable',
-    text: 'Unavailable',
+    text: 'UNAVAILABLE',
   });
   assert.equal(toggle.ariaDisabled, true);
   assert.match(toggle.title, /not configured/);
@@ -656,7 +656,7 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
     enabled: false,
     stats: { sourceUnavailable: true, error: 'KEY REQUIRED' },
   });
-  assert.equal(toggle.status.text, 'Unavailable');
+  assert.equal(toggle.status.text, 'UNAVAILABLE');
   assert.equal(toggle.feedState, 'unavailable');
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
 });
@@ -1594,7 +1594,7 @@ test('an AUTO vessel row keeps its cap hint visible while a refresh is pending',
     'contents',
   );
   assert.equal(getComputedStyle(count).order, '1');
-  // An ordinary AUTO count stays too: the loading chip is under the name.
+  // An ordinary AUTO count stays too: the loading word is under the name.
   layer.stats = { count: 12000, loading: true, lastUpdate: Date.now() };
   panel.invalidate(layer.id);
   await frame();
@@ -2152,32 +2152,30 @@ for (const locale of ['de', 'ja', 'ru']) {
   });
 }
 
-test('the status chip takes the place of its word in the line under the name', async () => {
-  const { metaBesideStatus, presentLayerToggle, LayerPanel } =
+test('the line under the name always says the status, coloured in place', async () => {
+  const { metaWithStatus, presentLayerToggle, LayerPanel } =
     await import('./layerPanel.js');
   const line = (layer) =>
-    metaBesideStatus(
+    metaWithStatus(
       LayerPanel.prototype._buildMetaText(layer),
-      presentLayerToggle(layer),
+      presentLayerToggle(layer).status,
     );
   const layer = { id: 'flights', name: 'Flights', source: 'adsb', stats: {} };
-  assert.equal(line({ ...layer, lifecycleState: 'enabling' }), 'adsb');
+  assert.equal(
+    line({ ...layer, lifecycleState: 'enabling' }),
+    'ENABLING · adsb',
+  );
   assert.equal(
     line({
       ...layer,
       enabled: true,
       stats: { sourceUnavailable: true, error: 'No key' },
     }),
-    'adsb · No key',
+    'UNAVAILABLE · adsb · No key',
   );
-  // Nothing to say beyond ON or OFF: the line is whole.
+  assert.equal(metaWithStatus('adsb · never', null), 'adsb · never');
   assert.equal(
-    metaBesideStatus('adsb · never', { status: null, stateWord: 'never' }),
-    'adsb · never',
-  );
-  // A line that words it otherwise is left alone.
-  assert.equal(
-    metaBesideStatus('adsb · no feed', { status: {}, stateWord: 'STALE' }),
-    'adsb · no feed',
+    metaWithStatus('adsb · no feed', { text: 'DEGRADED' }),
+    'DEGRADED · adsb · no feed',
   );
 });

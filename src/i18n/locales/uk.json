@@ -4397,7 +4397,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "Трансляції станцій надходять безпосередньо від мовників, які бачать вашу IP-адресу.",
   "Stations rated: {rated} of {total}": "Оцінено станцій: {rated} з {total}",
   "Status": "Стан",
-  "status chip|UNAVAILABLE": "НЕДОСТУПНО",
   "STD": "СТД",
   "Step {step} of {total}": "Крок {step} з {total}",
   "Step {step} of {total} · then {leg}": "Крок {step} з {total} · потім {leg}",

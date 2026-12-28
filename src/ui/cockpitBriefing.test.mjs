@@ -142,9 +142,8 @@ test('before the controller presents, the card shows the state it starts in', (t
   assert.deepEqual(visiblePages(), ['signals']);
   assert.deepEqual(current(), ['true', null, null]);
   const auto = $('#cockpit-brief-auto');
-  assert.equal(auto.textContent, 'OFF');
   assert.equal(auto.getAttribute('aria-label'), 'Automatic page cycling');
-  assert.equal(auto.getAttribute('aria-pressed'), 'false');
+  assert.equal(auto.getAttribute('aria-checked'), 'false');
   assert.match(auto.title, /^Cycle briefing pages automatically/);
   assert.equal(text('#cockpit-news-status'), 'ACQUIRING REGIONAL NEWS');
   assert.equal($('#cockpit-news-status').hasAttribute('data-state'), false);
@@ -177,9 +176,8 @@ test('pages, the cycle toggle and the source follow the controller', async (t) =
   setBriefAutoRotate.call(owner, true);
   await nextTick();
   const auto = $('#cockpit-brief-auto');
-  assert.equal(auto.textContent, 'ON');
   assert.equal(auto.getAttribute('aria-label'), 'Automatic page cycling');
-  assert.equal(auto.getAttribute('aria-pressed'), 'true');
+  assert.equal(auto.getAttribute('aria-checked'), 'true');
   assert.match(auto.title, /^Stop automatic page cycling/);
 });
 
@@ -761,7 +759,6 @@ test('the card is labelled in the UI language', async (t) => {
   const { $, text, owner } = fixture(t);
   const auto = $('#cockpit-brief-auto');
   assert.equal(text('#cockpit-brief-kicker'), 'СИГНАЛЫ ОНЛАЙН');
-  assert.equal(auto.textContent, 'ВЫКЛ');
   assert.match(auto.getAttribute('aria-label'), /^Автоматическое листание/);
   assert.match(auto.title, /^Автоматически листать/);
   showBriefPage.call(owner, 1);

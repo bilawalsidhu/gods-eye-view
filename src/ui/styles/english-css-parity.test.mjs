@@ -32,14 +32,11 @@ function declaration(block, prop) {
   return m ? m[1].replace(/\s+/g, ' ').trim() : undefined;
 }
 
-test('the layer toggle keeps one width (38px); its status is a chip under the name', () => {
+test('the layer toggle keeps one width (38px); its status is a word under the name', () => {
   // The toggle only reads ON or OFF, so a status word never widens it.
   const [toggle] = unguardedRules(css('toggle.css'), '.ui-toggle');
   assert.ok(toggle);
   assert.equal(declaration(toggle, 'min-width'), '38px');
-  const [status] = unguardedRules(css('radio.css'), '.data-toggle-status');
-  assert.ok(status);
-  assert.equal(declaration(status, 'white-space'), 'nowrap');
 });
 
 test('Directions steps keep one line with an ellipsis in English', () => {

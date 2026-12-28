@@ -903,7 +903,7 @@ async function main() {
       return {
         enabled: dm.isEnabled(id),
         failedStarts: window.__gnssQaFailedStarts,
-        // The state word: the status chip under the name, else ON or OFF.
+        // The state word: the status word under the name, else ON or OFF.
         label: (
           row.querySelector('.data-toggle-status') ||
           row.querySelector('.data-toggle-btn')

@@ -8,7 +8,6 @@ import RowRange from './RowRange.vue';
 import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
 import RowText from './RowText.vue';
-import UiChip from '../kit/UiChip.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiToggle from '../kit/UiToggle.vue';
@@ -147,12 +146,7 @@ onBeforeUpdate(() => {
                   : { background: dot.color }
               "
             ></span></span
-          ><UiChip
-            v-if="item.toggle.status"
-            class="data-toggle-status"
-            :data-status="item.toggle.status.state"
-            >{{ item.toggle.status.text }}</UiChip
-          ><RowText :text="item.meta" /></div></div
+          ><RowText :text="item.meta" :status="item.toggle.status" /></div></div
       ><template v-if="item.controls"
         ><div class="data-toggle-controls" :hidden="item.controls.hidden"
           ><RailChips

@@ -4073,7 +4073,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "局は放送局から直接再生され、お使いのIPアドレスは放送局側から見えます。",
   "Stations rated: {rated} of {total}": "評価済みの測定局：{total}局中{rated}局",
   "Status": "状態",
-  "status chip|UNAVAILABLE": "利用不可",
   "STD": "標準",
   "Step {step} of {total}": "ステップ {step}/{total}",
   "Step {step} of {total} · then {leg}": "ステップ {step}/{total} · 次に{leg}",

@@ -1,8 +1,12 @@
-// On/off has one control: the kit's UiToggle, a compact button that reads ON
-// or OFF (toggle.css). No view shows that state another way (a switch, a
-// checkbox standing in for a setting, its own ON/OFF words), the toggle never
-// reads anything else (a feed's health goes beside it), and no other
-// stylesheet gives it a height, corners, type or colours of its own.
+// On/off has two controls, and what turning it on does picks between them:
+// - it shows something on the map or the screen, or plays it: the kit's
+//   UiToggle, a compact button that reads ON or OFF (toggle.css);
+// - it changes how the app behaves: the kit's UiSwitch, a sliding switch
+//   (switch.css). Each is named in SWITCHES below with its reason.
+// No view shows that state another way (a switch of its own, a checkbox
+// standing in for a setting, its own ON/OFF words), the toggle never reads
+// anything else (a feed's health is a word in the line under the name), and no
+// other stylesheet gives either a height, corners, type or colours of its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -13,6 +17,7 @@ const SRC_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
 const KIT_VUE = 'src/ui/kit/UiToggle.vue';
 const KIT_CSS = 'src/ui/styles/toggle.css';
+const SWITCH_CSS = 'src/ui/styles/switch.css';
 const read = (relative) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
 
 /** Every file under src with one of `extensions`, as repo-relative paths. */
@@ -53,7 +58,7 @@ const namesOf = (attrs) => [
 
 const VOID = /^(?:img|input|br|hr|meta|link|source|track|wbr|col|area)$/i;
 /**
- * What a template says about its toggles: each `<UiToggle>` tag, whether it
+ * What a template says about its toggles and switches: each kit tag, whether it
  * is handed content, the names it and a PanelToggleRow give the button, and
  * the names of the elements around it.
  */
@@ -67,9 +72,9 @@ function toggleSites(source) {
       if (at >= 0) stack.length = at;
       continue;
     }
-    if (name === 'UiToggle' || name === 'PanelToggleRow') {
+    if (['UiToggle', 'UiSwitch', 'PanelToggleRow'].includes(name)) {
       const own =
-        name === 'UiToggle'
+        name !== 'PanelToggleRow'
           ? namesOf(attrs)
           : attribute(attrs, 'toggle-id')
             ? [`#${attribute(attrs, 'toggle-id')}`]
@@ -90,14 +95,14 @@ function toggleSites(source) {
 
 // Other ways a template can show on/off.
 const SWITCH =
-  /<UiSwitch\b|(?:^|\s)(?:(?::|v-bind:)role="\s*'switch'\s*"|role=["']switch["'])/;
+  /(?:^|\s)(?:(?::|v-bind:)role="\s*'switch'\s*"|role=["']switch["'])/;
 const STATE_WORDS = /\bt\(\s*['"](?:ON|OFF)['"]\s*\)/;
 // Picks which one of a run's paths the map shows, rather than on or off.
 const PICKS_A_PATH = /\bdata-run-action="path"/;
 /** A pressed button whose name says to show or hide something. */
 const SHOW_HIDE =
   /^<UiButton\b(?=[\s\S]*:pressed=)[\s\S]*\bt\(\s*'(?:Show|Hide)\b/;
-/** Each way, other than the kit toggle, a template shows on/off. */
+/** Each way, other than the kit's two controls, a template shows on/off. */
 function otherOnOffs(source) {
   const found = [];
   const markup = template(source);
@@ -111,8 +116,43 @@ function otherOnOffs(source) {
   return found;
 }
 
+// Every sliding switch: a setting that changes how the app behaves. Something
+// that is shown or played is a UiToggle. The last test drops an entry that goes.
+const SWITCHES = {
+  'src/ui/views/panels/SmartLayersSwitch.vue': [
+    1,
+    'Smart layers: the app picks layers to suit the view',
+  ],
+  'src/ui/views/panels/CctvTools.vue': [
+    1,
+    'Hop between cameras: the app moves to the next camera by itself',
+  ],
+  'src/ui/views/panels/CockpitBriefing.vue': [
+    1,
+    'Automatic page cycling: the briefing turns its own pages',
+  ],
+  'src/ui/views/panels/DrawControls.vue': [
+    1,
+    'Draw: changes what a click on the map does',
+  ],
+  'src/ui/views/panels/RunSetup.vue': [
+    1,
+    "a workflow's yes/no options: how it runs",
+  ],
+  'src/ui/views/panels/SdrCard.vue': [1, 'AMP: how the receiver receives'],
+};
+const PANEL_ROW = 'src/ui/views/panels/PanelToggleRow.vue';
+/** How many sliding switches a template asks for. */
+const switchCount = (source) =>
+  [...template(source).matchAll(TAG)].filter(
+    ([, closing, name, attrs]) =>
+      !closing &&
+      (name === 'UiSwitch' ||
+        (name === 'PanelToggleRow' && /(?:^|[\s:])as-switch\b/.test(attrs))),
+  ).length;
+
 // A checkbox picks what a list shows, or records a choice in a dialog. A
-// setting that is on or off is a UiToggle. Each checkbox left is named here
+// setting that is on or off is a UiToggle or a UiSwitch. Each checkbox left is named here
 // with its reason, and the last test drops an entry that goes.
 const CHECKBOXES = {
   'src/ui/views/WelcomeView.vue': [
@@ -260,11 +300,11 @@ function oneOffs(css, { names, around }) {
       const compound = parts.at(-1);
       if (compound.includes('::')) continue;
       const subject = without(without(compound, ':not'), ':has');
-      const named = has(subject, ['.ui-toggle', ...names]);
+      const named = has(subject, ['.ui-toggle', '.ui-switch', ...names]);
       const reached =
         /^button(?![\w-])/.test(subject) &&
         parents(parts).some((parent) => has(without(parent, ':not'), around)) &&
-        !/:not\([^()]*\.ui-toggle/.test(compound);
+        !/:not\([^()]*\.ui-toggle, \.ui-switch/.test(compound);
       if (!named && !reached) continue;
       for (const declaration of rule.declarations.filter(ownsLook))
         found.push(`${selector} { ${declaration.join(': ')} }`);
@@ -275,7 +315,7 @@ function oneOffs(css, { names, around }) {
 const views = () => sourceFiles(['.vue']).filter((file) => file !== KIT_VUE);
 const stylesheets = () => [
   ...sourceFiles(['.css'])
-    .filter((file) => file !== KIT_CSS)
+    .filter((file) => file !== KIT_CSS && file !== SWITCH_CSS)
     .map((file) => [file, read(file)]),
   ...sourceFiles(['.vue']).map((file) => [
     file,
@@ -287,7 +327,6 @@ const stylesheets = () => [
 
 test('the scans find another on/off, a toggle with content and a restyled one', () => {
   for (const markup of [
-    '<template><UiSwitch :checked="on" label="A" /></template>',
     '<template><button role="switch" :aria-checked="on">A</button></template>',
     `<template><div :role="'switch'" tabindex="0" /></template>`,
     `<template><UiButton :pressed="on">{{ on ? t('ON') : t('OFF') }}</UiButton></template>`,
@@ -297,11 +336,19 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
     assert.equal(otherOnOffs(markup).length, 1, markup);
   for (const markup of [
     '<template><UiToggle :pressed="on" label="A" /></template>',
+    '<template><UiSwitch :checked="on" label="A" /></template>',
     `<template><UiSelect><option value="on">{{ t('On') }}</option></UiSelect></template>`,
     `<script setup>const word = t('ON');</script><template><p /></template>`,
-    '<template><!-- <UiSwitch /> once sat here --><p /></template>',
+    '<template><!-- <i role="switch" /> once sat here --><p /></template>',
   ])
     assert.equal(otherOnOffs(markup).length, 0, markup);
+
+  assert.equal(
+    switchCount(
+      '<template><UiSwitch /><PanelToggleRow as-switch label="A" /><PanelToggleRow /><!-- <UiSwitch /> --></template>',
+    ),
+    2,
+  );
 
   const sites = toggleSites(
     `<template><div id="card" class="sdr-card"><label class="row"><UiToggle id="amp" :class="['power', state]" :pressed="on" /></label><PanelToggleRow toggle-id="hud-toggle" class="x" /><UiToggle>STALE</UiToggle></div><p class="after" /></template>`,
@@ -326,6 +373,7 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
        @media (width < 9px) { .card #hud-toggle:hover { border-radius: 99px; width: 60px } }
        .sdr-card button { font: 8px/1 monospace; padding: 6px }
        #app .sdr-card > button:hover { color: #fff }
+       .sdr-card button:not(.ui-toggle) { height: 9px }
        .x { & .ui-toggle { box-shadow: none; } }`,
     ),
     [
@@ -334,6 +382,7 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
       '.card #hud-toggle:hover { border-radius: 99px }',
       '.sdr-card button { font: 8px/1 monospace }',
       '#app .sdr-card > button:hover { color: #fff }',
+      '.sdr-card button:not(.ui-toggle) { height: 9px }',
       '& .ui-toggle { box-shadow: none }',
     ],
   );
@@ -345,7 +394,7 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
       `.power { flex: none; min-width: 48px; margin-inline-start: auto; }
        .row:has(> .ui-toggle[aria-pressed='true']) .icon { color: cyan }
        .ui-toggle::after { color: red }
-       .sdr-card button:where(:not(.ui-toggle)) { font: 8px/1 monospace }
+       .sdr-card button:where(:not(.ui-toggle, .ui-switch)) { font: 8px/1 monospace }
        .sdr-card .transport button.active { color: #fff }
        #dock :is(#actions, .sdr-card:not([hidden]) .header) button { height: 2rem }
        .elsewhere button { height: 30px }
@@ -355,11 +404,26 @@ test('the scans find another on/off, a toggle with content and a restyled one', 
   );
 });
 
-test('no view shows on/off another way: no switch, no ON/OFF words of its own', () => {
+test('no view shows on/off another way: no drawn switch, no ON/OFF words of its own', () => {
   const found = [];
   for (const file of views())
     for (const line of otherOnOffs(read(file))) found.push(`${file}: ${line}`);
-  assert.deepEqual(found, [], 'write a UiToggle');
+  assert.deepEqual(found, [], 'write a UiToggle or a UiSwitch');
+});
+
+test('a sliding switch only changes how the app behaves', () => {
+  const counts = {};
+  for (const file of views()) {
+    const uses = file === PANEL_ROW ? 0 : switchCount(read(file));
+    if (uses) counts[file] = uses;
+  }
+  assert.deepEqual(
+    counts,
+    Object.fromEntries(
+      Object.entries(SWITCHES).map(([file, [uses]]) => [file, uses]),
+    ),
+    'what is shown or played is a UiToggle; a setting that changes how the app behaves is a UiSwitch, named in SWITCHES with its reason',
+  );
 });
 
 test('a checkbox does not stand in for an on/off setting', () => {
@@ -373,7 +437,7 @@ test('a checkbox does not stand in for an on/off setting', () => {
     Object.fromEntries(
       Object.entries(CHECKBOXES).map(([file, [uses]]) => [file, uses]),
     ),
-    'a setting that is on or off is a UiToggle; a checkbox that filters a list or records a choice is named in CHECKBOXES',
+    'a setting that is on or off is a UiToggle or a UiSwitch; a checkbox that filters a list or records a choice is named in CHECKBOXES',
   );
 });
 

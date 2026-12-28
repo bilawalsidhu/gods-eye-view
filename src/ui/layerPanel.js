@@ -12,7 +12,7 @@ import {
   formatCappedCounts,
   staleAgeMs,
 } from './layerRowState.js';
-import { ageChipText, updatedAgoText } from './dataAge.js';
+import { updatedAgoText } from './dataAge.js';
 import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
 import { createWorldAgeWatch } from './worldAgeWatch.js';
 import { worldClock as pageWorldClock } from '../time/worldClock.js';
@@ -39,7 +39,6 @@ import {
   getLocale,
   msg,
   onLocaleChange,
-  sentenceCase,
   t,
   tn,
 } from '../i18n/index.js';
@@ -360,7 +359,7 @@ export function presentLayerCount(stats = {}, { enabled = true } = {}) {
  * A row's lifecycle toggle: whether it is on, its state classes, feed state
  * and accessible name, and the status under the name. The toggle itself only ever
  * reads ON or OFF (UiToggle); what the layer is doing or how its feed fares
- * (ENABLING, STALE, UNAVAILABLE) is `status`, a chip under the name, so a row
+ * (ENABLING, UNAVAILABLE) is `status`, a word in the line under the name, so a row
  * that is on but unavailable shows both. A busy or unavailable toggle is
  * `ariaDisabled` and stays focusable; native `disabled` would evict keyboard
  * focus in Chromium.
@@ -426,42 +425,24 @@ export function presentLayerToggle(layer, now = Date.now()) {
     feedState: presentedState,
     ariaDisabled: transitioning || (unavailable && !layer.enabled),
     ariaBusy: transitioning,
-    // The meta line's word for the state, which the status chip replaces.
-    stateWord: stateText,
-    // Nothing to add while the layer is plainly on or off.
+    // The word the meta line colours. Nothing while plainly on or off.
     status:
       presentedState === 'nominal' || presentedState === 'off'
         ? null
-        : {
-            state: presentedState,
-            // The chip may abbreviate where a language's word is long; the
-            // accessible name keeps the full word.
-            // A chip is written in sentence case (chip.css).
-            text: sentenceCase(
-              presentedState === 'unavailable'
-                ? t('UNAVAILABLE', { context: 'status chip' })
-                : age !== null
-                  ? ageChipText(age)
-                  : stateText,
-            ),
-          },
+        : { state: presentedState, text: stateText },
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
 }
 
 /**
- * A row's meta line without the word its status chip, at the start of the
- * same line, already says.
- * @param {string} meta The whole line, parts joined by " · ".
- * @param {{status: object|null, stateWord: string}} toggle presentLayerToggle's.
+ * A row's meta line, which always says what its status is.
+ * @param {string} meta The line, its parts joined by " · ".
+ * @param {{text: string}|null} status presentLayerToggle's status.
  */
-export function metaBesideStatus(meta, { status, stateWord }) {
-  if (!status) return meta;
-  const parts = meta.split(' · ');
-  const said = parts.indexOf(stateWord);
-  if (said >= 0) parts.splice(said, 1);
-  return parts.join(' · ');
+export function metaWithStatus(meta, status) {
+  if (!status || meta.split(' · ').includes(status.text)) return meta;
+  return meta ? `${status.text} · ${meta}` : status.text;
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
@@ -1051,7 +1032,7 @@ export class LayerPanel {
         ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
         : null,
       toggle,
-      meta: metaBesideStatus(this._buildMetaText(layer), toggle),
+      meta: metaWithStatus(this._buildMetaText(layer), toggle.status),
       controls,
     };
   }

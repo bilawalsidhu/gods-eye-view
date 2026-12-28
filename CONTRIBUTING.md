@@ -187,7 +187,9 @@ are existing ones when a change converts them:
   `npm run check:boundaries` enforces this.
 - **Reuse the kit first.** `src/ui/kit/` has one component per control:
   `UiButton` (including pressed toggles and pressable chips), `UiSelect`,
-  `UiSlider`, `UiSegmented`, `UiToggle` (the one on/off control: it reads ON or OFF), `UiChip` (a
+  `UiSlider`, `UiSegmented`, `UiToggle` (on/off for something shown or played: a
+  button that reads ON or OFF), `UiSwitch` (on/off for a setting that changes
+  how the app behaves: a sliding switch), `UiChip` (a
   label, not a control), `UiBadge`, `UiEmpty`, `UiIcon`, `UiTooltip`,
   `UiPanel` and `UiRail`. Use these before writing a control. When the kit lacks something, extend a kit component or
   add one that follows the kit's names, props, events and class names (see

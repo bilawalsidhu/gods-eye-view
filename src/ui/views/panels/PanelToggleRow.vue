@@ -1,5 +1,6 @@
 <script setup>
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiToggle from '../../kit/UiToggle.vue';
 
 // A row of the Visual or Utilities panel that switches something on or off:
@@ -9,6 +10,8 @@ import UiToggle from '../../kit/UiToggle.vue';
 // checkbox's label does. `toggleId` is the toggle's id and `name` its
 // accessible name where the row's text is not enough. Classes and other
 // attributes go to the row. The default slot replaces the name's text.
+// `asSwitch` ends the row in the kit's sliding switch instead, for a setting
+// that changes how the app behaves (Draw) rather than showing something.
 defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
@@ -22,6 +25,7 @@ const props = defineProps({
   pressed: { type: Boolean, default: false },
   pressedClass: { type: String, default: 'active' },
   disabled: { type: Boolean, default: false },
+  asSwitch: { type: Boolean, default: false },
 });
 const emit = defineEmits(['click', 'change']);
 </script>
@@ -37,7 +41,19 @@ const emit = defineEmits(['click', 'change']);
     <span class="pp-label"
       ><slot>{{ props.label }}</slot></span
     >
+    <UiSwitch
+      v-if="props.asSwitch"
+      v-bind="props.toggleAttrs"
+      :id="props.toggleId"
+      :checked="props.pressed"
+      :label="props.name ?? props.label"
+      :title="props.title"
+      :disabled="props.disabled"
+      @click="emit('click', $event)"
+      @change="emit('change', $event)"
+    />
     <UiToggle
+      v-else
       v-bind="props.toggleAttrs"
       :id="props.toggleId"
       :pressed="props.pressed"

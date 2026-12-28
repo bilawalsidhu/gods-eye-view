@@ -6,6 +6,7 @@ import CctvCalValue from '../../cctv/CctvCalValue.vue';
 import UiBadge from '../../kit/UiBadge.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiToggle from '../../kit/UiToggle.vue';
 import { useCctvStore } from '../../stores/cctv.js';
 
@@ -81,7 +82,7 @@ const CAL_ROWS = [
         <div class="cctv-tools__toggles">
           <label class="gev-tool-toggle">
             <span>{{ t('Hop between cameras') }}</span>
-            <UiToggle id="cctv-auto-hop-btn" :pressed="Boolean(view?.autoHop.active)" pressed-class="is-on" :label="t('Hop between cameras')" :disabled="view?.toggleDisabled" />
+            <UiSwitch id="cctv-auto-hop-btn" :checked="Boolean(view?.autoHop.active)" :label="t('Hop between cameras')" :disabled="view?.toggleDisabled" />
           </label>
           <label class="cctv-tools__interval">
             <span>{{ t('Every') }}</span>

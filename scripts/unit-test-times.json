@@ -1600,6 +1600,7 @@
     "src/ui/kit/UiSegmented.test.mjs": 303,
     "src/ui/kit/UiSelect.test.mjs": 288,
     "src/ui/kit/UiSlider.test.mjs": 294,
+    "src/ui/kit/UiSwitch.test.mjs": 280,
     "src/ui/kit/collapsedEmptyCard.test.mjs": 3262,
     "src/ui/kit/dialogs.test.mjs": 95,
     "src/ui/kit/kitStyles.test.mjs": 102,

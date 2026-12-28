@@ -4073,7 +4073,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "電臺音頻直接來自其廣播方，廣播方可以看到你的 IP 地址。",
   "Stations rated: {rated} of {total}": "已評級站點：{rated} 個，共 {total} 個",
   "Status": "狀態",
-  "status chip|UNAVAILABLE": "不可用",
   "STD": "標準",
   "Step {step} of {total}": "第 {step} 步，共 {total} 步",
   "Step {step} of {total} · then {leg}": "第 {step}/{total} 步 · 隨後 {leg}",

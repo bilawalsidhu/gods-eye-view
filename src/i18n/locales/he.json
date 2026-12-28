@@ -4289,7 +4289,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "התחנות מושמעות ישירות מהמשדרים שלהן, שרואים את כתובת ה-IP שלך.",
   "Stations rated: {rated} of {total}": "תחנות שדורגו: {rated} מתוך {total}",
   "Status": "מצב",
-  "status chip|UNAVAILABLE": "לא זמין",
   "STD": "רגיל",
   "Step {step} of {total}": "שלב {step} מתוך {total}",
   "Step {step} of {total} · then {leg}": "שלב {step} מתוך {total} · ואז {leg}",

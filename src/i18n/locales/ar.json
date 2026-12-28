@@ -4613,7 +4613,6 @@
   "Stations play straight from their broadcasters, who see your IP address.": "يُشغَّل البث مباشرةً من محطات البث، وهي ترى عنوان IP الخاص بك.",
   "Stations rated: {rated} of {total}": "المحطات التي جرى تقييمها: {rated} من {total}",
   "Status": "الحالة",
-  "status chip|UNAVAILABLE": "غير متاح",
   "STD": "قياسي",
   "Step {step} of {total}": "الخطوة {step} من {total}",
   "Step {step} of {total} · then {leg}": "الخطوة {step} من {total} · ثم {leg}",

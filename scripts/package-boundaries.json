@@ -582,6 +582,7 @@
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
       "src/annotations/drawMode.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/ui/views/panels/PanelToggleRow.vue",
       "src/ui/views/panels/FileLinesPicker.vue",
@@ -1438,6 +1439,7 @@
       "src/ui/rail/rangeValue.js",
       "src/ui/statusText.js",
       "src/ui/unitLabels.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/ui/kit/UiChip.vue",
       "src/ui/dataAge.js",
@@ -2309,6 +2311,7 @@
       "src/view/index.js",
       "src/worldFocus.js",
       "src/data/imageryExtensions.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/ui/kit/UiChip.vue",
       "src/ui/dataAge.js",
@@ -7257,6 +7260,7 @@
       "src/workflows/registry.js",
       "src/workflows/runHead.js",
       "src/worldFocus.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/workflows/runText.js",
       "src/workflows/runs.js"
@@ -12338,6 +12342,7 @@
       "src/workflows/registry.js",
       "src/workflows/runHead.js",
       "src/workflows/runText.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/ui/views/panels/PanelToggleRow.vue"
     ],
@@ -13594,6 +13599,7 @@
       "src/workflows/registry.js",
       "src/workflows/runText.js",
       "src/workflows/runs.js",
+      "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue"
     ],
     "external": [

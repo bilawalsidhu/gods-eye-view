@@ -182,7 +182,7 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
     'the circle shows the next shape’s colour',
   );
   assert.equal($('draw-hint').textContent, 'Click to add points.');
-  assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
+  assert.equal($('draw-toggle').getAttribute('aria-checked'), 'true');
   $('draw-toggle').click();
   assert.equal(
     areas.revealRevision,

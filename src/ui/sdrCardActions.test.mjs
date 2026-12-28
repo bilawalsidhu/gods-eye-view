@@ -134,16 +134,15 @@ test('selecting HackRF exposes its three gain stages', async (t) => {
   // The amplifier is on or off: the kit toggle, which asks for the other
   // state and shows the new one once the receiver publishes it.
   const amp = $('sdr-hackrf-amp');
-  assert.ok(amp.classList.contains('ui-toggle'));
-  assert.equal(amp.textContent, 'OFF');
+  assert.ok(amp.classList.contains('ui-switch'));
+  assert.equal(amp.getAttribute('aria-checked'), 'false');
   amp.click();
   store.publishSdr({
     ...store.sdr,
     hackrfGain: { lna: 16, vga: 16, amp: true },
   });
   await nextTick();
-  assert.equal(amp.textContent, 'ON');
-  assert.equal(amp.getAttribute('aria-pressed'), 'true');
+  assert.equal(amp.getAttribute('aria-checked'), 'true');
   amp.click();
   assert.deepEqual(calls.slice(1), [
     ['setHackrfGain', 'lna', '24'],
