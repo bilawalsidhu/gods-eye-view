@@ -65,6 +65,8 @@ import {
 
 /** A spoken resolve waits this long before answering "still looking". */
 const RESOLVE_BUDGET_MS = 8_000;
+/** The same for a workflow's place: some city boundaries take 8 s, and a run's answer waits 25 s. */
+const PLACE_BUDGET_MS = 12_000;
 /** An analyst region scope waits this long (the base region-scope budget). */
 const REGION_BUDGET_MS = 3_000;
 /** Finding the landmark itself gives up after this. */
@@ -1435,9 +1437,19 @@ export function createVoiceAreas({
     };
   }
 
+  /** The stored boundary of a place by its name, or null; a rough circle is one too (`approximate`). */
+  async function findArea(ask, { signal } = {}) {
+    const result = await resolver.resolve(ask, {
+      signal,
+      budgetMs: PLACE_BUDGET_MS,
+    });
+    return result.ok ? result.record : null;
+  }
+
   return {
     store,
     resolver,
+    findArea,
     resolveAreaAction,
     resolveAreaScope,
     resolveRegion,

@@ -225,7 +225,9 @@ function defineControl(id, control) {
  *   it is suggested (see workflowApplies) and which items and shapes a run
  *   starts from. `appliesTo.moving: false` keeps
  *   a moving item (an aircraft, a ship, a satellite) from being where it
- *   runs.
+ *   runs. `appliesTo.placeBox: true` runs a place found by name on the box
+ *   around it, not on its boundary (ships off a port city, whose boundary
+ *   ends at the shore).
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, maxLength?, options?, default?, when?, head?}`.
  *   `maxLength` is the longest text `run_workflow` may set. `when: {param, value}`
@@ -467,6 +469,7 @@ export function defineWorkflow({
       ),
       scopes,
       moving: appliesTo?.moving !== false,
+      ...(appliesTo?.placeBox === true ? { placeBox: true } : {}),
     }),
     controls: Object.freeze(frozenControls),
     // Setup offers a buffer round an area (src/workflows/bufferRules.js).

@@ -662,6 +662,91 @@ test('an area resolve_area drew runs over every part it resolved, not the drawin
   );
 });
 
+test('a place found by name runs on its boundary, not on the box around it', async () => {
+  // Hamburg's box reaches its island in the North Sea.
+  const hamburg = {
+    lat: 53.55,
+    lng: 10,
+    label: 'Hamburg, Germany',
+    types: ['locality', 'political'],
+    viewport: {
+      southwest: { lat: 53.4, lng: 8.42 },
+      northeast: { lat: 53.96, lng: 10.33 },
+    },
+  };
+  const square = (west, south, east, north) => [
+    [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+      [west, south],
+    ],
+  ];
+  const city = {
+    geometry: [
+      square(9.73, 53.4, 10.33, 53.74),
+      square(8.42, 53.9, 8.55, 53.96),
+    ],
+    bbox: [8.42, 53.4, 10.33, 53.96],
+    approximate: false,
+  };
+  const run = async (record, appliesTo = {}) => {
+    const workflows = setup().workflows;
+    workflows.registry.register({
+      workflowId: 'count_area',
+      tool: 'find_cctv_cameras',
+      title: 'Count',
+      group: 'verify',
+      appliesTo: { scopes: ['aoi'], geometry: ['polygon'], ...appliesTo },
+      toArgs: (params, scope) => ({ scope }),
+    });
+    const asked = [];
+    const result = await runWorkflowAction(
+      workflows,
+      { workflow: 'count_area', place: 'Hamburg' },
+      {
+        placeSearch: placeSearch(hamburg),
+        findArea: async (ask) => {
+          asked.push(ask);
+          if (record instanceof Error) throw record;
+          return record;
+        },
+        waitMs: 0,
+      },
+    );
+    return {
+      result,
+      asked,
+      scope: workflows.runs.list()[0].resolvedInput.scope,
+    };
+  };
+  const found = await run(city);
+  assert.deepEqual(found.asked, [{ query: 'Hamburg, Germany', level: 'city' }]);
+  assert.equal(found.scope.outline.type, 'MultiPolygon');
+  assert.equal(found.scope.name, 'Hamburg, Germany');
+  assert.equal(found.scope.resolvedAreaId, undefined, 'nothing is on the map');
+  assert.equal(found.result.note, undefined);
+  // No boundary, a rough circle, a larger unit of the name, one elsewhere: the box, and said so.
+  for (const record of [
+    null,
+    new Error('down'),
+    { ...city, approximate: true },
+    { ...city, bbox: [5, 50, 15, 56] },
+    { ...city, bbox: [-1, 50, 1, 51] },
+  ]) {
+    const { scope, result } = await run(record);
+    assert.equal(scope.outline, undefined);
+    assert.equal(scope.positions.length, 4);
+    assert.match(result.say, /^The boundary of Hamburg was not found/);
+  }
+  // Ships lie off a port city: the workflow asks for the box.
+  const boxed = await run(city, { placeBox: true });
+  assert.deepEqual(boxed.asked, []);
+  assert.equal(boxed.scope.outline, undefined);
+  assert.equal(boxed.result.note, undefined);
+});
+
 test('an unknown area is refused', async () => {
   const workflows = coreWorkflows([VIEW, RESOLVED]);
   const result = await runWorkflowAction(

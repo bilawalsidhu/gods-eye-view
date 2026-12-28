@@ -3051,11 +3051,15 @@ export function createGevActionRunner({
     }
 
     if (name === 'resolve_area') {
-      return voiceAreas.resolveAreaAction(args, {
+      const resolved = await voiceAreas.resolveAreaAction(args, {
         signal: runOptions.signal,
         isCurrent: current,
         progress: reportProgress,
       });
+      // The geometry goes to the page's own callers, never into the answer.
+      if (resolved.ok)
+        runOptions.onArea?.(voiceAreas.store.get(resolved.areaId));
+      return resolved;
     }
 
     if (name === 'find_imagery') {
@@ -4351,6 +4355,7 @@ export function createGevActionRunner({
       return runWorkflowAction(workflows, args, {
         placeSearch,
         areaOf: (areaId) => voiceAreas.store.get(areaId),
+        findArea: voiceAreas.findArea,
         signal: runOptions.signal,
         origin: runOptions.textChat === true ? 'chat' : 'voice',
       });
