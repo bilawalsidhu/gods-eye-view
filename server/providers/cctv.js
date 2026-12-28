@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { createCctvCatalog } from './cctv/catalog.js';
 import { quebec511VideoUrl, quebecBrowserVideoEnabled } from './cctv/quebec.js';
 import { normalizeFeedType, isVideoFeedType } from './cctv/normalize.js';
@@ -34,6 +35,10 @@ import {
   createSingaporeFrameResolver,
   SINGAPORE_SOURCE_KIND,
 } from './cctv/singapore.js';
+import {
+  createFeedAvailability,
+  probeFeedGroups,
+} from './cctv/feedAvailability.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
   googleServerApiKey,
@@ -190,7 +195,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
    * frame deadline, so a slow lookup cannot push the answer past it.
    */
   const resolveSingaporeFrameUrl = createSingaporeFrameResolver();
-  async function fetchSingaporeFrame(cameraId, catalogUrl) {
+  async function fetchSingaporeFrame(cameraId, catalogUrl, outcome) {
     const startedAt = Date.now();
     const frameUrl = await resolveSingaporeFrameUrl(cameraId, catalogUrl);
     return fetchCctvImageFromUpstream(frameUrl, {
@@ -198,6 +203,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         1000,
         CCTV_FRAME_FETCH_TIMEOUT_MS - (Date.now() - startedAt),
       ),
+      ...(outcome ? { outcome } : {}),
     });
   }
 
@@ -217,6 +223,39 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
       message: patch.message || prev.message || '',
       updatedAt: Date.now(),
     });
+  };
+
+  // Location-only cameras (see ./cctv/feedAvailability.js).
+  const feedAvailability = createFeedAvailability({
+    file: path.join(sourceRoot, '.gev-cache', 'cctv-feed-availability.json'),
+  });
+  const feedGroupKey = (source) =>
+    source?.sourceKind === 'txdot-its' && source.cityId
+      ? `txdot:${source.cityId}`
+      : null;
+  let feedProbeInflight = null;
+  const maybeProbeFeedGroups = (sources) => {
+    if (feedProbeInflight) return;
+    feedProbeInflight = probeFeedGroups(
+      sources,
+      feedAvailability,
+      feedGroupKey,
+      async (source) => !!(await fetchTxdotSnapshot(source.snapshotUrl))?.ok,
+    )
+      .then((verdicts) => {
+        // A fixed line only, like the failure below: the verdict map is keyed
+        // by the operator's own group key (`txdot:<cityId>`), and a city id is
+        // free-form text that may carry a secret. Nothing from the map is
+        // logged — not its keys, not its values.
+        if (Object.keys(verdicts).length)
+          console.log('[CCTV] feed group probe completed');
+      })
+      // A fixed line only: the failure can carry an upstream URL, a key or a
+      // stack, and none of that belongs in the log.
+      .catch(() => console.warn('[CCTV] feed group probe failed'))
+      .finally(() => {
+        feedProbeInflight = null;
+      });
   };
 
   /** Snapshot all camera health entries as an array. */
@@ -317,6 +356,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         // Read before any await: a socket the client has closed has no address.
         const client = clientNetworkKey(req);
         const sources = await getCctvSources();
+        maybeProbeFeedGroups(sources);
         const sourceById = new Map(
           sources.map((source) => [source.id, source]),
         );
@@ -342,7 +382,21 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
               rangeM: source.rangeM,
               mountHeightM: source.mountHeightM,
               groundElevationM: source.groundElevationM,
-              feedType: normalizeFeedType(source.feedType),
+              // 'none' = location-only (no public picture found).
+              // Only a still camera can be location-only: a stored mark on a
+              // live feed (HLS, MP4, WebM, MJPEG) must not hide its media.
+              feedType: (() => {
+                const listed = normalizeFeedType(source.feedType);
+                const stillCamera =
+                  !isVideoFeedType(listed) && listed !== 'mjpeg';
+                return stillCamera &&
+                  feedAvailability.isUnavailable(
+                    source.id,
+                    feedGroupKey(source),
+                  )
+                  ? 'none'
+                  : listed;
+              })(),
               hasSnapshot: Boolean(source.snapshotUrl),
               sourceKind:
                 source.sourceKind || (source.url ? 'configured' : 'fallback'),
@@ -696,19 +750,19 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         }
         // Only use server-registered upstream URLs — never accept client-supplied URLs
         // (prevents SSRF via ?upstream= query parameter)
+        const sourceFeedType = normalizeFeedType(source?.feedType);
         const upstreamCandidate =
           source?.snapshotUrl ||
-          (!isVideoFeedType(normalizeFeedType(source?.feedType))
-            ? source?.url
-            : '');
+          (!isVideoFeedType(sourceFeedType) ? source?.url : '');
         // /media reports a pullable HLS camera's health. Without a snapshot of
         // its own, the placeholder or Street View frame here says nothing about
         // its stream, so it leaves that health as it is.
         const keepHealth =
-          normalizeFeedType(source?.feedType) === 'hls' &&
+          sourceFeedType === 'hls' &&
           !source?.snapshotUrl &&
           isPullableHlsUrl(source?.url || '');
 
+        const fetchOutcome = { transient: false };
         const upstreamImage =
           source?.pack === 'world-cameras'
             ? await fetchThrottledFrame(source, cameraId, upstreamCandidate)
@@ -719,11 +773,18 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                   ottawaAuthorizedFrameUrl(upstreamCandidate),
                 )
               : source?.sourceKind === 'txdot-its'
-                ? await fetchTxdotSnapshot(upstreamCandidate)
+                ? await fetchTxdotSnapshot(upstreamCandidate, {
+                    outcome: fetchOutcome,
+                  })
                 : source?.sourceKind === SINGAPORE_SOURCE_KIND
-                  ? await fetchSingaporeFrame(cameraId, upstreamCandidate)
+                  ? await fetchSingaporeFrame(
+                      cameraId,
+                      upstreamCandidate,
+                      fetchOutcome,
+                    )
                   : await fetchCctvImageFromUpstream(upstreamCandidate, {
                       allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
+                      outcome: fetchOutcome,
                     });
         // A docked still is labeled live. Only a current camera frame may load.
         const liveOnly = url.searchParams.get('liveOnly') === '1';
@@ -799,6 +860,24 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           );
           return;
         }
+        // Learn cameras with no public picture. A 5xx/timeout is not
+        // evidence of that (see feedAvailability.js).
+        // Sources fetched through fetchThrottledFrame (world cameras, Ottawa)
+        // have their own refresh floor, stale-frame reuse and failure backoff;
+        // a reused or throttled answer is not a fresh upstream reply, so they
+        // are not learned from here.
+        if (
+          source &&
+          upstreamCandidate &&
+          source.pack !== 'world-cameras' &&
+          source.sourceKind !== 'ottawa-traffic' &&
+          // A missing optional still preview cannot invalidate live video.
+          !isVideoFeedType(sourceFeedType) &&
+          sourceFeedType !== 'mjpeg'
+        )
+          feedAvailability.recordFrame(cameraId, !!upstreamImage?.ok, {
+            transient: fetchOutcome.transient,
+          });
         if (upstreamImage?.ok) {
           if (!snapshotOnly)
             setHealth(cameraId, {
