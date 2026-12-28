@@ -65,6 +65,7 @@ import {
   rewriteLoadedGeometry,
 } from './internals.js';
 import { createLineRuns } from './drawLineRuns.js';
+import { PositionsPrint } from './positionsPrint.js';
 import { createMeshSets } from './drawMeshes.js';
 import { createQuadSets } from './drawQuads.js';
 import { createCesiumFields } from './drawFields.js';
@@ -91,6 +92,24 @@ export function flatPositions(positions) {
     if ('x' in p) flat.push(p.x, p.y, p.z);
     else flat.push(p.lon, p.lat, p.height ?? 0, NaN);
   return flat;
+}
+
+/** The numbers from which an overlay line's positions are kept as a print of
+ *  them (`PositionsPrint`), not whole. */
+const PRINTED_FROM = 512;
+
+/**
+ * What an overlay line keeps of its positions to tell whether it has moved
+ * (`flatEquals`): a print of a long typed one (a border tile's, kept for as
+ * long as it is drawn and moved never), else its flat positions, `own`
+ * written again where it can be (`flatPositionsInto`).
+ */
+function overlayPositions(own, positions) {
+  if (positions instanceof Float64Array && positions.length >= PRINTED_FROM)
+    return own instanceof PositionsPrint
+      ? own.take(positions)
+      : new PositionsPrint().take(positions);
+  return flatPositionsInto(own, positions);
 }
 
 /**
@@ -4582,7 +4601,7 @@ export function createCesiumDraw({
   function overlayMoved(record, part, item) {
     // Written again in the array it kept: one moved every frame makes
     // nothing new.
-    part.overlayFrom = flatPositionsInto(part.overlayFrom, item.positions);
+    part.overlayFrom = overlayPositions(part.overlayFrom, item.positions);
     part.overlayShape = overlayShape(item);
     const lines = record.overlayLines;
     const at = lines.findIndex((line) => line.part === part);
@@ -4684,7 +4703,7 @@ export function createCesiumDraw({
           deep: primitive,
           overlaid: true,
           batchedRuns: true,
-          overlayFrom: flatPositions(item.positions),
+          overlayFrom: overlayPositions(null, item.positions),
           breaksFrom: item.breaks ? Array.from(item.breaks) : undefined,
           overlayShape: overlayShape(item),
         };
@@ -4764,7 +4783,7 @@ export function createCesiumDraw({
         const part = { look: lineLook(item), id, deep: primitive };
         if (item.overlaid) {
           part.overlaid = true;
-          part.overlayFrom = flatPositions(item.positions);
+          part.overlayFrom = overlayPositions(null, item.positions);
           part.overlayShape = overlayShape(item);
         }
         parts.set(item.id, part);
@@ -5083,6 +5102,7 @@ export function createCesiumDraw({
    * make nothing new.
    */
   function flatEquals(positions, flat) {
+    if (flat instanceof PositionsPrint) return flat.matches(positions);
     const same = (value, at) => at < flat.length && Object.is(value, flat[at]);
     if (positions instanceof Float64Array) {
       if (positions.length !== flat.length) return false;
@@ -5390,9 +5410,12 @@ export function createCesiumDraw({
         }
         if (old) deep.remove(old);
         if (batched) {
-          was.overlayFrom = flatPositionsInto(was.overlayFrom, item.positions);
-          was.overlayShape = overlayShape(item);
+          // Not among the lines culled at the horizon, as when first built;
+          // what tells whether it moved kept after (sent again, it is read).
+          const from = overlayPositions(was.overlayFrom, item.positions);
           overlayLeft(record, was);
+          was.overlayFrom = from;
+          was.overlayShape = overlayShape(item);
         } else if (item.overlaid) overlayMoved(record, was, item);
         else if (was.overlayFrom) overlayLeft(record, was);
         continue;
