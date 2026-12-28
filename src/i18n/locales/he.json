@@ -5670,6 +5670,7 @@
   "Hotspot": "מוקד",
   "All hotspots": "כל המוקדים",
   "Draw or select a shape first.": "שרטט או בחר צורה תחילה.",
+  "{name} opacity": "אטימות של {name}",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "הקובץ הזה הוא חלק מ-Shapefile: יש לייבא אותו יחד עם קובץ ה-‎.shp שלו, או לדחוס את כולם יחד ל-zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "ניתן לייבא רק קבצי GeoJSON, KML, KMZ, GPX ו-Shapefile.",
   "That zip holds no KML document or Shapefile.": "ב-zip הזה אין מסמך KML או Shapefile.",
