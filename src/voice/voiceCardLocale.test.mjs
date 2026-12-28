@@ -231,3 +231,30 @@ for (const locale of ['ar', 'he', 'en'])
       assert.doesNotMatch(out.say ?? '', /[\u2066-\u2069]/, where);
     }
   });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`a which-place line keeps the region and the country in order in ${locale}`, (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const { lines } = voiceCardView({
+      ...initialVoiceCardState(),
+      result: presentResult('resolve_area', {
+        ok: false,
+        needsClarification: true,
+        candidates: [
+          { name: 'Flores', level: 'natural', region: '9 S 121 E' },
+          { name: 'Punjab', level: 'admin1', region: 'PB', country: 'India' },
+        ],
+      }),
+    }).result;
+    if (locale === 'en')
+      assert.deepEqual(lines, [
+        '1 · Flores — natural region, 9 S 121 E',
+        '2 · Punjab — state or province, PB, India',
+      ]);
+    else {
+      // After an Arabic or Hebrew word "9" moves away from its "S".
+      assert.match(lines[0], /, \u20689 S 121 E\u2069$/u);
+      assert.match(lines[1], /, \u2068PB\u2069, \u2068India\u2069$/u);
+    }
+  });

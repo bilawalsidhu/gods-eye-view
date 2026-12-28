@@ -92,7 +92,11 @@ function candidateLines(candidates) {
         ? t(LEVEL_WORDS[candidate.level])
         : candidate.level
       : null;
-    const detail = [level, candidate?.region, candidate?.country]
+    const detail = [
+      level,
+      candidate?.region && isolate(candidate.region),
+      candidate?.country && isolate(candidate.country),
+    ]
       .filter(Boolean)
       .join(', ');
     return `${i + 1} · ${isolate(spokenLabel(candidate?.name || 'Unnamed', 40))}${detail ? ` — ${detail}` : ''}`;
