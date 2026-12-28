@@ -32,6 +32,14 @@ const TRACKABLE_LAYERS = new Set([
   'satellites',
 ]);
 
+/** Layers whose things move. A new one that can be pointed at goes here too. */
+const MOVING_LAYERS = new Set([
+  ...TRACKABLE_LAYERS,
+  'local-adsb',
+  'rail',
+  'transit',
+]);
+
 const DEFAULT_POINTER_RADIUS_KM = 50;
 
 const NO_POINTER =
@@ -83,7 +91,7 @@ function pointerTarget(pointer) {
 /** Has the contact typed chat remembers moved on since it was pointed at? */
 function mayHaveMoved(pointer) {
   return Boolean(
-    pointer.remembered && TRACKABLE_LAYERS.has(pointer.entity?.layerId),
+    pointer.remembered && MOVING_LAYERS.has(pointer.entity?.layerId),
   );
 }
 
@@ -92,7 +100,7 @@ function placedPointer({ pointer, locate }) {
   const target = pointerTarget(pointer);
   if (!target || !hasPosition(target)) return { error: NO_POINTER };
   if (!locate || !mayHaveMoved(pointer)) return { target };
-  const now = locate(target);
+  const now = locate({ ...target, pointed: true });
   return now
     ? { target: { ...target, lat: now.lat, lon: now.lon } }
     : { error: `${target.label || target.id} is no longer loaded.` };
@@ -177,6 +185,7 @@ function resolveFly(args, { pointer, referents }) {
           // The answer names it, not its id ("near cam-9").
           ...(target.label ? { label: target.label } : {}),
           ...(hasPosition(target) ? { lat: target.lat, lon: target.lon } : {}),
+          ...(source === 'pointer' ? { pointed: true } : {}),
         },
       },
       used,
@@ -435,7 +444,7 @@ const RESOLVERS = Object.freeze({
  * @param {{get: Function}|null} [context.referents] Referent registry.
  * @param {(id: string) => object|null} [context.place] An OpenStreetMap place
  *   now on the map, by id.
- * @param {(target: {layerId: string, id: string}) => object|null} [context.locate]
+ * @param {(target: {layerId: string, id: string, pointed: true}) => object|null} [context.locate]
  *   Where a layer's contact is now, `{lat, lon}`; null when it is gone.
  * @param {object|null} [context.imageFrame] What the retained image shows.
  * @param {string|null} [context.cameraKey] Current camera pose identity.

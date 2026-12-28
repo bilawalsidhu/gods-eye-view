@@ -8978,10 +8978,20 @@ async function contextPanel(sceneReady) {
 
 const AIRCRAFT_LAYERS = new Set(['flights', 'military']);
 
-/** Live position of a layer record by id, or null when it is gone. */
-function locateLayerEntity(dataManager, { layerId, id, lat, lon }) {
+/**
+ * Live position of a layer record by id, or null when it is gone. A `pointed`
+ * target (typed chat's pointer) is a train or a vehicle where it is drawn, not
+ * where it last reported, by the key its pick carries.
+ */
+function locateLayerEntity(dataManager, { layerId, id, lat, lon, pointed }) {
   if (!layerId || !id) return null;
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return null;
+  if (pointed) {
+    const drawn = dataManager?.layers
+      ?.get(layerId)
+      ?.module?.drawnPlaceOf?.(String(id));
+    if (drawn) return drawn;
+  }
   let found = null;
   try {
     found =

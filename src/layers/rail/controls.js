@@ -17,6 +17,7 @@ import {
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
+import { toLonLatH } from '../../geo/ellipsoid.js';
 
 /**
  * Category toggles, the layer row and the stats the panel reads.
@@ -271,6 +272,18 @@ export function createControls({ state, parts }) {
         });
       }
       return result;
+    },
+    /**
+     * Where a train is drawn now: on its line, behind its last report. Null
+     * when it is gone or its category is hidden.
+     * @param {string} key The layer's own train key, which a pick carries.
+     * @returns {{lat: number, lon: number}|null}
+     */
+    drawnPlaceOf(key) {
+      const entry = state._trains.get(key);
+      if (!entry?.marker || !parts.rendering.categoryShown(entry)) return null;
+      const place = toLonLatH(entry.marker.position);
+      return place && { lat: place.lat, lon: place.lon };
     },
     getStats() {
       const active = [...state._activeFeeds.values()];

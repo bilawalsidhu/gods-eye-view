@@ -165,6 +165,42 @@ test('a contact typed chat remembers is marked and searched around where it is n
   }
 });
 
+test('typed chat looks up every moving thing again, not only what can be followed', () => {
+  const pin = { annotations: [{ type: 'pin', target: 'pointer' }] };
+  for (const layerId of ['local-adsb', 'rail', 'transit']) {
+    const pointer = {
+      ...aircraft,
+      entity: { ...aircraft.entity, layerId },
+      remembered: true,
+    };
+    const asked = [];
+    const resolve = (name, args, from = pointer) =>
+      resolveDeicticArgs(name, args, {
+        pointer: from,
+        locate: (target) => {
+          asked.push(target);
+          return { lat: 31, lon: -96 };
+        },
+      });
+    const [mark] = resolve('annotate_map', pin).args.annotations;
+    assert.deepEqual([mark.latitude, mark.longitude], [31, -96], layerId);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].pointed, true, 'the id is the one a pick carries');
+    const { entity } = resolve('fly_to_location', { query: 'pointer' }).args;
+    assert.deepEqual([entity.layerId, entity.pointed], [layerId, true]);
+    assert.match(
+      resolve('track_entity', { query: 'pointer' }).error,
+      /cannot be followed/,
+    );
+
+    asked.length = 0;
+    const voice = { ...pointer, remembered: undefined };
+    const [spoken] = resolve('annotate_map', pin, voice).args.annotations;
+    assert.equal(spoken.latitude, 30.2, 'voice marks where it pointed');
+    assert.equal(asked.length, 0);
+  }
+});
+
 test('get_entity_context: pointer scope targets the entity; no pointer falls back to auto', () => {
   const out = resolveDeicticArgs(
     'get_entity_context',
