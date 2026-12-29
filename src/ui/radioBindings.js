@@ -331,7 +331,8 @@ export function bindRadioControls() {
       // A tuner gesture cancels on its own Escape; closing first would blur
       // the tuner and commit the preview.
       if (this._radioTunerDragging) return;
-      if (event.target?.closest?.('[data-owns-escape]')) return;
+      if (event.target?.closest?.('[data-owns-escape], .gev-credits-panel'))
+        return;
       const nestedPanel = event.target?.closest?.(
         '.panel-collapsible:not(.collapsed), #param-slider-panel:not(.collapsed)',
       );

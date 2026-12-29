@@ -33,7 +33,10 @@ import { findNaturalRegion } from '../data/naturalEarthRegions.js';
 const OUTLINE_BUDGET_MS = 3_000;
 
 /** Area sources as a result names them. */
-const SOURCE_NAMES = Object.freeze({ 'natural-earth': 'Natural Earth' });
+const SOURCE_NAMES = Object.freeze({
+  'natural-earth': 'Natural Earth',
+  geoboundaries: 'geoBoundaries, © OpenStreetMap contributors',
+});
 
 /** The type, in Google's names, a geocoder gives a place of each level. */
 const LEVEL_TYPES = Object.freeze({

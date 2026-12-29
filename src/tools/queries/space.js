@@ -34,25 +34,52 @@ import { matchImagingSensor } from '../../layers/satellites/sensors.js';
 
 const text = (value) => (typeof value === 'string' && value ? value : null);
 
+/** `date_known_to` for a launch whose date is only a month or a quarter; nothing for a dated one. */
+function vagueDate(launch) {
+  const precision = String(launch?.net_precision?.name ?? '').toLowerCase();
+  if (precision === 'month') return { date_known_to: 'month' };
+  if (precision.startsWith('quarter')) return { date_known_to: 'quarter' };
+  return {};
+}
+
+/** As far as the upcoming launches are asked for (spaceProviderRequests.js). */
+const MAX_LAUNCH_DAYS_AHEAD = 30;
+
 export const getRecentLaunches = defineTool({
   name: 'get_recent_launches',
-  title: 'Recent launches',
+  title: 'Recent and upcoming launches',
   description:
-    'Orbital launches from Launch Library 2 over the last 30 days, newest ' +
-    'first, with provider, rocket, pad, mission and outcome.',
+    'Rocket launches from Launch Library 2 over the last 30 days, newest ' +
+    'first, with provider, rocket, pad, mission and outcome. With days_ahead, ' +
+    'the launches planned for that many days from now instead, soonest first.',
   inputSchema: {
     type: 'object',
-    properties: { limit: LIMIT_SCHEMA },
+    properties: {
+      days_ahead: {
+        type: 'integer',
+        minimum: 1,
+        maximum: MAX_LAUNCH_DAYS_AHEAD,
+      },
+      limit: LIMIT_SCHEMA,
+    },
     additionalProperties: false,
   },
   requires: ['launches'],
   async run(args, { services, signal }) {
-    const { payload, stale } = services.launches.getLaunchSnapshot
-      ? await services.launches.getLaunchSnapshot({ signal })
-      : {
-          payload: await services.launches.getLaunches({ signal }),
-          stale: false,
-        };
+    const ahead = args.days_ahead;
+    if (ahead && !services.launches.getUpcomingSnapshot)
+      throw new ToolError(
+        'unsupported',
+        'Upcoming launches cannot be read here',
+      );
+    const { payload, stale } = ahead
+      ? await services.launches.getUpcomingSnapshot({ signal })
+      : services.launches.getLaunchSnapshot
+        ? await services.launches.getLaunchSnapshot({ signal })
+        : {
+            payload: await services.launches.getLaunches({ signal }),
+            stale: false,
+          };
     const launches = Array.isArray(payload) ? payload : payload.results;
     if (!Array.isArray(launches))
       throw new ToolError('malformed', 'The launch feed returned no launches');
@@ -61,6 +88,7 @@ export const getRecentLaunches = defineTool({
         id: text(launch?.id),
         name: text(launch?.name),
         time: text(launch?.net),
+        ...vagueDate(launch),
         status: text(launch?.status?.name),
         provider: text(launch?.launch_service_provider?.name),
         rocket: text(
@@ -74,6 +102,40 @@ export const getRecentLaunches = defineTool({
       }))
       .filter((launch) => launch.name)
       .sort((a, b) => String(b.time).localeCompare(String(a.time)));
+    if (ahead) {
+      const from = Date.now();
+      const to = from + ahead * 86_400_000;
+      const soonest = [...rows].reverse();
+      const planned = soonest.filter(
+        ({ time, date_known_to }) =>
+          !date_known_to && Date.parse(time) >= from && Date.parse(time) <= to,
+      );
+      // A launch with only a month or a quarter carries that period's last day as its time.
+      const undated = soonest
+        .filter(({ time, date_known_to }) => {
+          const end = new Date(time);
+          if (!date_known_to || !(end.getTime() + 86_400_000 >= from))
+            return false;
+          const months = date_known_to === 'quarter' ? 2 : 0;
+          return (
+            Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, 1) <= to
+          );
+        })
+        .map((row) => ({ ...row, time: row.time.slice(0, 7) }));
+      return {
+        summary:
+          `${countNoun(planned.length, 'launch', 'launches')} planned in the next ${countNoun(ahead, 'day')}` +
+          (planned[0]
+            ? `; next ${planned[0].name} at ${planned[0].time}. Times can still change`
+            : '') +
+          (undated.length
+            ? `. ${undated.length} more may fall in them, with only a month or quarter given`
+            : '') +
+          (stale ? ' (data may be stale).' : '.'),
+        // No view: the Space Missions layer draws past launches only.
+        data: { ...capRows([...planned, ...undated], args.limit), stale },
+      };
+    }
     const result = capRows(rows, args.limit);
     return {
       summary:
