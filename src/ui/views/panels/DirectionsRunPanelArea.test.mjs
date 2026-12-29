@@ -5,7 +5,7 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia, setActivePinia } from 'pinia';
-import { createApp, nextTick } from 'vue';
+import { createApp, h, nextTick, shallowRef } from 'vue';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import DirectionsRunPanel from './DirectionsRunPanel.vue';
@@ -52,11 +52,14 @@ function mount(t, run, { listed = [run], add = async () => true } = {}) {
       return add();
     },
   });
-  const app = createApp(DirectionsRunPanel, { run });
+  const shown = shallowRef(run);
+  const app = createApp({
+    render: () => h(DirectionsRunPanel, { run: shown.value }),
+  });
   app.use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { started, added };
+  return { started, added, shown };
 }
 
 const options = (group) => [
@@ -114,6 +117,19 @@ test('Add to Areas adds the area once, and can be tried again when it could not'
   await nextTick();
   assert.equal(button().textContent.trim(), 'Add to Areas');
   assert.equal(button().disabled, false);
+});
+
+test('after another time took the place of an added area, the new one can be added', async (t) => {
+  const button = () => document.querySelector('[data-directions-area-add]');
+  const { added, shown } = mount(t, RUN);
+  button().click();
+  await nextTick();
+  assert.equal(button().disabled, true);
+  shown.value = { ...RUN, runId: 'r2' };
+  await nextTick();
+  assert.equal(button().disabled, false);
+  button().click();
+  assert.deepEqual(added, ['r1', 'r2']);
 });
 
 test('a refused run has no area to add, and its time can still be changed', (t) => {

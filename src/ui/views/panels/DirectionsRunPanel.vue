@@ -62,10 +62,13 @@ const rerun = (change) =>
     origin: 'ui',
     replaces: props.run.runId,
   });
-const added = ref(false);
+// Another time or Travel is another run in this same panel, not yet added.
+const addedRun = ref(null);
+const added = computed(() => addedRun.value === props.run.runId);
 async function addToAreas() {
-  added.value = true;
-  if (!(await display.act('addDirectionsArea', props.run.runId))) added.value = false;
+  const { runId } = props.run;
+  addedRun.value = runId;
+  if (!(await display.act('addDirectionsArea', runId)) && addedRun.value === runId) addedRun.value = null;
 }
 
 // The turns scroll in their own box and follow the flight, but only when
