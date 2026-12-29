@@ -275,6 +275,48 @@ test('recent launches are newest first with missing fields as null', async () =>
   );
 });
 
+test('upcoming launches are soonest first, within the days asked for', async () => {
+  const day = 86_400_000;
+  const at = (days) => new Date(Date.now() + days * day).toISOString();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      launches: {
+        getUpcomingSnapshot: async () => ({
+          payload: {
+            results: [
+              { id: 'flown', name: 'Just flown', net: at(-0.01) },
+              { id: 'second', name: 'Electron | Two', net: at(5) },
+              { id: 'first', name: 'Falcon 9 | One', net: at(1) },
+              { id: 'far', name: 'Too far', net: at(9) },
+            ],
+          },
+          stale: false,
+        }),
+      },
+    },
+  });
+  const result = await catalog.call('get_recent_launches', { days_ahead: 7 });
+  assert.deepEqual(
+    result.data.rows.map(({ id }) => id),
+    ['first', 'second'],
+  );
+  assert.match(
+    result.summary,
+    /^2 launches planned in the next 7 days; next Falcon 9 \| One at /,
+  );
+  // The layer draws past launches only.
+  assert.equal(result.data.view, undefined);
+  const without = composeCatalog({
+    tools: coreTools,
+    services: { launches: launches({ results: [] }) },
+  });
+  await assert.rejects(
+    without.call('get_recent_launches', { days_ahead: 7 }),
+    (error) => error.code === 'unsupported',
+  );
+});
+
 test('every core tool is a read-only query with a unique name', () => {
   const names = coreTools.map((tool) => tool.name);
   assert.equal(new Set(names).size, names.length);

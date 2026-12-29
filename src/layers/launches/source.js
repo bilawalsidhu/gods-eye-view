@@ -6,10 +6,9 @@ const msg = (text) => text;
 export function createLaunchSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
 } = {}) {
-  /** The launch payload, and whether the proxy served it from a stale cache. */
-  async function getLaunchSnapshot({ signal } = {}) {
+  async function readLaunches(path, signal) {
     signal?.throwIfAborted();
-    const response = await fetchImpl('/api/launches', { signal });
+    const response = await fetchImpl(path, { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     signal?.throwIfAborted();
@@ -20,8 +19,14 @@ export function createLaunchSource({
       stale: response.headers?.get?.('x-gev-cache') === 'STALE-ERROR',
     };
   }
+  /** The launch payload, and whether the proxy served it from a stale cache. */
+  const getLaunchSnapshot = ({ signal } = {}) =>
+    readLaunches('/api/launches', signal);
   return {
     getLaunchSnapshot,
+    /** The same for the launches planned for the next 30 days. */
+    getUpcomingSnapshot: ({ signal } = {}) =>
+      readLaunches('/api/launches/upcoming', signal),
     async getLaunches(options) {
       return (await getLaunchSnapshot(options)).payload;
     },
