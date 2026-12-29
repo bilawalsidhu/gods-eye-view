@@ -277,12 +277,16 @@ test('UiSwitch owns the switch look: its track and knob, on and off', () => {
     /border-radius:\s*999px;/,
   ])
     assert.match(track.body, declaration);
-  // Its hit area: 26px tall for a mouse, 44px for a finger.
+  // Its hit area: 26px tall for a mouse, 32px for a finger, 44px on a phone.
   assert.deepEqual(
     all
-      .filter((rule) => rule.selectors.includes('.ui-switch::before'))
+      .filter((rule) =>
+        rule.selectors.some((selector) =>
+          selector.endsWith('.ui-switch::before'),
+        ),
+      )
       .map((rule) => rule.body.match(/inset:\s*([^;]+);/)?.[1]),
-    ['-6px -2px', '-14px -4px'],
+    ['-6px -2px', '-9px -4px', '-15px -4px'],
   );
   assert.match(ruleWith('.ui-switch__knob').body, /border-radius:\s*50%;/);
   assert.match(

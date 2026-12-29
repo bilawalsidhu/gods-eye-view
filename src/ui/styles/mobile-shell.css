@@ -197,7 +197,16 @@ body.mobile-shell[data-mobile-sheet='layers']
 body.mobile-shell[data-mobile-sheet='layers']
   #left-panel-stack
   > #data-panel:not(.collapsed) {
+  display: flex;
+  flex-direction: column;
   min-height: 240px;
+}
+/* The panel's own height reaches its list, or the rows run on under Tools. */
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  > #data-panel:not(.collapsed)
+  > .data-panel-inner {
+  min-height: 0;
 }
 
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────

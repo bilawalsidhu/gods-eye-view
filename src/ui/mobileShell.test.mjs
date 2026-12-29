@@ -1279,6 +1279,9 @@ ${read('mobile-shell.css')}`;
   // Data Layers scrolls inside itself: it gives way, but keeps a few rows.
   assert.equal(shrink(data) === '0', false);
   assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
+  // Its list takes the panel's height and scrolls, not running on under Tools.
+  assert.equal(page.getComputedStyle(data).display, 'flex');
+  assert.equal(page.getComputedStyle(data).flexDirection, 'column');
   page.close();
 });
 

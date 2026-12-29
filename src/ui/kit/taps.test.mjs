@@ -383,7 +383,7 @@ test('on a touch screen a kit control answers over at least 32px', () => {
 
 // The few drawn under it, each with an area of its own or no room for one.
 const ALLOWED = [
-  // Its own 44px area is its ::before.
+  // Drawn 24px high; the kit's ::after is its area.
   'src/ui/styles/toggle.css: body:not(.mobile-shell) .ui-toggle { min-height: 24px }',
   // A column of ticks at the panel's edge, one right under the next.
   'src/ui/styles/touch-targets.css: body:not(.mobile-shell) .layer-section-index__tick { width: 24px }',

@@ -65,13 +65,11 @@
   outline-offset: -3px;
 }
 
-/* A finger gets 44px each way around the button, whatever is beside it, and
-   on a desktop-sized touch screen the button itself is 24px high. */
+/* A finger gets the kit's tap area (tap-area.css), taller in a phone's tall
+   rows; on a desktop-sized touch screen the button itself is 24px high. */
 @media (pointer: coarse) {
-  .ui-toggle::before {
-    position: absolute;
-    inset: -13px -4px;
-    content: '';
+  body.mobile-shell .ui-toggle {
+    --tap-area-tall: var(--tap-area-roomy);
   }
 
   body:not(.mobile-shell) .ui-toggle {

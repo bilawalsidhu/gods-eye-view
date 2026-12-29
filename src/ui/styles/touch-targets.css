@@ -37,6 +37,8 @@
   }
 
   body:not(.mobile-shell) .layer-section-index__tick {
+    /* One right under the next: no taller, so none takes the next's taps. */
+    --tap-area-tall: 100%;
     flex: none;
     width: 24px;
     height: 24px;
