@@ -91,7 +91,7 @@ test('UiButton variants wear Core’s action and icon skins', () => {
   );
   assert.equal(icon.length, 3);
   assert.ok(
-    icon.some((rule) => /color:\s*var\(--color-text-muted\);/.test(rule.body)),
+    icon.some((rule) => /color:\s*var\(--text-icon\);/.test(rule.body)),
   );
   for (const rule of icon)
     assert.ok(rule.selectors.includes('.panel-collapse-btn'), rule.selectors);
@@ -437,11 +437,11 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
   }
 });
 
-test('voice chips and result counts keep the shared compact pill geometry', () => {
+test('voice chips and result counts keep the shared small chip geometry', () => {
   const chip = shares('.ui-chip', '.news-chip');
-  assert.match(chip.body, /min-height:\s*20px;/);
-  assert.match(chip.body, /border-radius:\s*999px;/);
-  assert.match(chip.body, /font:\s*500 9px\/1\.2 var\(--font-mono\);/);
+  assert.match(chip.body, /min-height:\s*16px;/);
+  assert.match(chip.body, /border-radius:\s*3px;/);
+  assert.match(chip.body, /font:\s*400 8px\/1\.2 var\(--font-mono\);/);
   assert.equal(
     ruleWith('.gev-result-rows-count').body.trim(),
     'align-self: flex-end;',
@@ -499,7 +499,7 @@ test('forced colors keep native sliders, visible focus and persistent selection 
   for (const selector of [
     '.gev-quantitative-slider:focus-visible',
     '.ui-search-field:focus-within',
-    '.omnibar-field:focus-within',
+    '#gev-omnibar .omnibar-field:focus-within',
     '#gev-chat-form:focus-within',
   ])
     has(selector, /outline:\s*2px solid Highlight/);

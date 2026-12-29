@@ -297,9 +297,7 @@ test('a provider closed to new keys has no free-key tooltip and no sign-up link'
   const { $ } = await fixture(t, { status: keySetupStatus({}) });
   const closed = $('[data-key-id="aisstream"]');
   assert.equal(closed.querySelector('.key-setup-get') === null, true);
-  const tier = closed.querySelector('.key-setup-tier');
-  assert.equal(tier.textContent, '');
-  assert.equal(tier.title, '');
+  assert.equal(closed.querySelector('.key-setup-tier') === null, true);
   assert.equal(
     closed.querySelector('input[data-env-var="AISSTREAM_API_KEY"]') !== null,
     true,

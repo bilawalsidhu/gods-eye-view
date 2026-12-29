@@ -308,7 +308,7 @@ test('head labels follow the locale while literal run values stay as entered', a
   await setLocale('de');
   assert.equal(
     headSettingsText(def, params),
-    'Max. Wolken Beliebig · Custom field Any',
+    'Max. Bewölkung Beliebig · Custom field Any',
   );
   await setLocale('ar');
   assert.equal(

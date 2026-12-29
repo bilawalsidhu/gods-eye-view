@@ -252,6 +252,9 @@ test('right to left, the Stories button and its card count from the line’s end
   app.mount(host);
   await nextTick();
   const style = (id) => host.querySelector(id).getAttribute('style');
+  // The card is placed once it is drawn and measured.
+  await nextTick();
+  await nextTick();
   assert.match(style('#hStories'), /inset-inline-end: 96px/);
   // 96px, the button (110px when it cannot be measured) and a 12px gap.
   assert.match(style('#hPop'), /inset-inline-end: 218px/);
@@ -353,20 +356,18 @@ test('closing Stories hands the credit line back to GEV', async (t) => {
   assert.equal(root.getPropertyValue('--gs-credit-left'), '');
 });
 
-test('the first-visit card clears the inward edge of Context in both directions', async () => {
+test('the first-visit card clears the inward edge of Context, and waits when no room is left', async () => {
   const { popPlacement } = await import('../stories/format.js');
   const entry = { top: 32, right: 154 };
-  for (const rtl of [false, true]) {
-    const context = rect(rtl ? 52 : 642, 137, 330, 420);
-    const layout = { size: 300, height: 212, obstacles: [context] };
-    const placement = popPlacement(entry, 109, null, 1024, rtl, layout);
-    assert.deepEqual(placement, { top: 32, right: 390 });
-    layout.obstacles.push(rect(rtl ? 629 : 100, 191, 295, 349));
-    assert.equal(
-      popPlacement(entry, 109, null, 1024, rtl, layout).blocked,
-      true,
-    );
-  }
+  // Right to left the caller mirrors the boxes, so one direction is both.
+  const context = rect(642, 137, 330, 420);
+  const layout = { size: 300, height: 212, obstacles: [context] };
+  assert.deepEqual(popPlacement(entry, 109, null, 1024, layout), {
+    top: 32,
+    right: 390,
+  });
+  layout.obstacles.push(rect(100, 191, 295, 349));
+  assert.equal(popPlacement(entry, 109, null, 1024, layout).blocked, true);
 });
 
 test('the first-visit announcement stays still with reduced motion', () => {

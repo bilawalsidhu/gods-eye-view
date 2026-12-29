@@ -218,7 +218,7 @@
   gap: 0.25rem;
 }
 
-:is(.gev-voice-card-chip, .gev-chat-result-chips > .ui-chip):is(
+.gev-voice-card-chip:is(
   [data-tone='stale'],
   [data-tone='degraded'],
   [data-tone='fallback'],
@@ -228,10 +228,7 @@
   border-color: color-mix(in srgb, var(--color-feed-degraded) 45%, transparent);
 }
 
-:is(
-  .gev-voice-card-chip,
-  .gev-chat-result-chips > .ui-chip
-)[data-tone='unavailable'] {
+.gev-voice-card-chip[data-tone='unavailable'] {
   color: var(--color-feed-unavailable);
   border-color: color-mix(
     in srgb,
