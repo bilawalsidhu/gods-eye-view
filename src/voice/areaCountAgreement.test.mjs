@@ -135,6 +135,43 @@ test('for one feed snapshot, aircraft_in_area and the count of loaded aircraft a
   runner.dispose();
 });
 
+test('a named area counted by its handle, and a follow-up on it, say how the area was counted', async (t) => {
+  const { createGevActionRunner } = await import('./gevActions.js');
+  const dataManager = new DataLayerManager(fakeVoiceViewer());
+  dataManager.register(flightsHolding(SNAPSHOT));
+  const viewer = fakeVoiceViewer();
+  bindFakeCesiumCamera(viewer);
+  const runner = createGevActionRunner({ viewer, dataManager });
+  t.after(() => runner.dispose());
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const airborne = [{ field: 'onGround', op: 'eq', value: false }];
+  const count = (args) =>
+    runner('analyst_query', { layers: ['flights'], ...args });
+  const { areaId } = await runner('resolve_area', { query: 'Sweden' });
+  for (const scope of [
+    { kind: 'region', name: 'Sweden' },
+    { kind: 'area', areaId },
+  ]) {
+    const counted = await count({ scope });
+    const narrowed = await count({ followUp: true, filters: airborne });
+    assert.deepEqual([counted.count, narrowed.count], [3, 2]);
+    for (const answer of [counted, narrowed]) {
+      assert.equal(answer.areaKind, 'place_outline');
+      assert.match(
+        responseInstructionForToolResult(answer),
+        /The count is inside the outline \(borders\) of the place;/,
+      );
+    }
+  }
+  // A follow-up with a scope of its own does not keep the area's.
+  const near = await count({
+    followUp: true,
+    scope: { kind: 'radius', center: { lat: 59.33, lon: 18.07 }, km: 50 },
+  });
+  assert.equal(near.count, 1);
+  assert.equal(near.areaKind, undefined);
+});
+
 test('a country named in another language is one area for both counts, with one id', async () => {
   const { createVoiceAreas } = await import('./areaActions.js');
   const annotationResolver =

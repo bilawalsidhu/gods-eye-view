@@ -797,6 +797,14 @@ export function createVoiceAreas({
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
+                // Found by its name: not a drawing, nor the area around a
+                // landmark or within a flight time.
+                ...(record.source === 'drawn' ||
+                record.source === 'annotation' ||
+                record.meta.around ||
+                record.meta.reach
+                  ? {}
+                  : { namedPlace: true }),
               },
             }
           : null;

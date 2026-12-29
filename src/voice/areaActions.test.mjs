@@ -1155,6 +1155,27 @@ test('resolve_area honors explicit draw: false with around: true while keeping d
   }
 });
 
+test('an area found by its name is marked so; a drawn one and one around a landmark are not', async () => {
+  const { areas, annotations } = makeAreas();
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(0, 0, 1, 1), label: null },
+  ]);
+  const drawn = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(drawn.area.name, 'the drawn area');
+  assert.equal(drawn.area.namedPlace, undefined);
+  for (const [extra, namedPlace] of [
+    [{}, true],
+    [{ around: true, draw: false }, undefined],
+  ]) {
+    const { areaId } = await areas.resolveAreaAction({
+      query: 'Bagmati',
+      ...extra,
+    });
+    const { area } = await areas.resolveAreaScope({ kind: 'area', areaId });
+    assert.equal(area.namedPlace, namedPlace);
+  }
+});
+
 test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
   const strategicCalls = [];
   const { areas, annotations } = makeAreas({
