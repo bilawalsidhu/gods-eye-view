@@ -89,6 +89,8 @@ import {
 } from '../geo/index.js';
 import { sphereFromPoints } from '../geo/sphere.js';
 import { eyeZoomed } from '../geo/eyeMoves.js';
+import { isViewFrame, viewFrameOf } from '../geo/viewFrame.js';
+import { loadViewGround, viewGroundHeight } from '../queries/heights.js';
 import {
   cameraOf,
   canvasOf,
@@ -613,6 +615,7 @@ export function createGevActionRunner({
   const ensureAnalystEngine = () =>
     (analystEngine ||= createAnalystEngine(
       analystProviders(viewer, dataManager, {
+        floorServices,
         placeSearch,
         resolveRegionRing,
         resolveAreaScope: voiceAreas.resolveAreaScope,
@@ -1126,6 +1129,7 @@ export function createGevActionRunner({
       // last answer.
       answer = await createAnalystEngine(
         analystProviders(viewer, dataManager, {
+          floorServices,
           placeSearch,
           resolveRegionRing,
         }),
@@ -1609,20 +1613,24 @@ export function createGevActionRunner({
       reportProgress('nearest', location.label);
       const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
+          floorServices,
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
       );
       const nearestIn = (scope) =>
-        nearestEngine.query({
-          layers: [layerId],
-          scope,
-          filters: [{ field: 'onGround', op: 'eq', value: false }],
-          sortBy: 'distance',
-          sortDir: 'asc',
-          limit: 1,
-        });
+        nearestEngine.query(
+          {
+            layers: [layerId],
+            scope,
+            filters: [{ field: 'onGround', op: 'eq', value: false }],
+            sortBy: 'distance',
+            sortDir: 'asc',
+            limit: 1,
+          },
+          { signal: runOptions.signal, isCurrent: current },
+        );
       let nearest = await nearestIn({ kind: 'view' });
       // A city view can hold no airborne aircraft while one is just beyond
       // it: the nearest within reach of the place itself is taken then.
@@ -3553,6 +3561,7 @@ export function createGevActionRunner({
           preResolvedRegion || preResolvedArea
             ? createAnalystEngine(
                 analystProviders(viewer, dataManager, {
+                  floorServices,
                   placeSearch,
                   resolveRegionRing: resolveRegionForRun,
                   resolveAreaScope: resolveAreaForRun,
@@ -3904,6 +3913,7 @@ export function createGevActionRunner({
           const outside = await ask(
             createAnalystEngine(
               analystProviders(viewer, dataManager, {
+                floorServices,
                 placeSearch,
                 resolveRegionRing,
                 resolveAreaScope: voiceAreas.resolveAreaScope,
@@ -6199,6 +6209,7 @@ function computeAutoFlyRangeM(target) {
 
 function buildSpotlightRegionFromScope(resolvedScope, rawScope = null) {
   if (resolvedScope && typeof resolvedScope === 'object') {
+    if (isViewFrame(resolvedScope.frame)) return { frame: resolvedScope.frame };
     const label =
       typeof resolvedScope.name === 'string' && resolvedScope.name.trim()
         ? resolvedScope.name.trim().slice(0, 80)
@@ -10364,6 +10375,7 @@ function analystProviders(
   viewer,
   dataManager,
   {
+    floorServices,
     recordLimitByLayer = null,
     placeSearch = unavailablePlaceSearch,
     resolveRegionRing = (name) =>
@@ -10500,17 +10512,28 @@ function analystProviders(
         label: subject.label || subject.id || null,
       };
     },
-    getViewContext() {
+    getViewContext({ signal = null } = {}) {
       const pose = findCamera(viewer)?.pose?.();
       if (!pose) return null;
       const altKm = pose.height / 1000;
-      // View radius scales with altitude: street-level asks stay local,
-      // country-level asks sweep wide. Clamped so "in view" is never absurd.
+      // Fall back to a labelled radius when the camera has no usable frame.
       const viewRadiusKm = Math.max(25, Math.min(2500, altKm * 1.6));
       return {
         lat: pose.lat,
         lon: pose.lon,
         viewRadiusKm,
+        get frame() {
+          // The ground can take seconds to load, and moving records are tested
+          // where they are drawn when it has: read the camera each time.
+          const frameOn = (groundAt) =>
+            viewFrameOf(findCamera(viewer)?.pose?.(), groundAt);
+          return loadViewGround(viewer, frameOn, floorServices, signal).then(
+            (waitedM) =>
+              frameOn((at) =>
+                viewGroundHeight(viewer, at, floorServices, waitedM),
+              ),
+          );
+        },
       };
     },
   };

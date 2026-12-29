@@ -8,6 +8,7 @@ import {
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
 import { heightsOf } from '../../queries/heights.js';
+import { setDrawnPoint } from '../../geo/viewFrame.js';
 import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
 import { liftedForHorizonInto } from '../../geo/horizon.js';
@@ -873,6 +874,19 @@ export function createRendering({ state, services, parts }) {
     flushMarkers();
     governorRequestRender('transit-views');
   }
+
+  // A vehicle glides between its reports, out of view too, where its marker
+  // is hidden and left behind. Rows carry the layer's own `key`.
+  setDrawnPoint('transit', (record, _id, out) => {
+    const entry = state._vehicles.get(record?.key);
+    const marker = entry?.marker;
+    if (!marker || (marker.show === false && entry.modelOwnsVisual !== true))
+      return Number.isFinite(entry?.sample?.lat) && entry.sample;
+    out.x = marker.position.x;
+    out.y = marker.position.y;
+    out.z = marker.position.z;
+    return true;
+  });
 
   function addMarker(key, entry) {
     const at = entry.toCart;
