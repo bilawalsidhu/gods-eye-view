@@ -1896,11 +1896,12 @@ items, up to 100, five to a page, and their distance under **Beyond N km**; the
 view never stands in. A layer read by local scope (`LOCAL_SCOPE_LAYERS`,
 `src/ui/stores/entityCard.js`) looks within 250 km or three times the radius,
 whichever is greater (the camera's height plays no part), and fills a short
-page from what it holds (`rememberedRows`) at any distance. Other layers list
-their closest loaded items at any distance. Except on a satellite's card
-or during a search, Flights always answers: aircraft within the radius, else
-the closest ones with their distance, else **No nearby aircraft**, or why there
-is none: **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, as its
+page from what it holds (`rememberedRows`) at any distance; one that loads by
+viewport (transit, bike share, air quality and others) lists nothing past the
+radius. Other layers list their closest loaded items at any distance. Except on
+a satellite's card or during a search, Flights always answers: aircraft within
+the radius, else the closest ones with their distance, else **No nearby
+aircraft**, or why there is none: **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, as its
 Inspector tile says (`flightsFeedStatus`, `src/ui/layerRowState.js`). A
 satellite's card lists items past its radius or swath for some layers only
 (`SATELLITE_NEARBY_LAYERS`, `src/ui/spotConditions.js`), at most five a layer.
