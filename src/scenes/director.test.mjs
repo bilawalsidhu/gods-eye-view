@@ -3882,23 +3882,35 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
       persistedForNext.id,
     );
 
-    // Selecting a persisted scene while a seek falls back to _loadShot (e.g. cross-shot
-    // seek or param rejection) also preserves runNextScene selection precedence.
+    // Selecting a persisted scene BEFORE an async seek fallback reaches _selectPlaybackShot
+    // preserves runNextScene selection precedence for both transient and persisted seeks.
     await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
-    const origApplyVisual3 = director.styleManager.applyVisualState.bind(
-      director.styleManager,
-    );
-    director.styleManager.applyVisualState = async (...args) => {
-      director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
-      return origApplyVisual3(...args);
-    };
-    assert.equal(await director.seekScene(nextTransient.id, 0.99), true);
-    director.styleManager.applyVisualState = origApplyVisual3;
+    const pendingTransientSeek = director.seekScene(nextTransient.id, 0.99);
+    director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    assert.equal(await pendingTransientSeek, true);
     await director.runNextScene();
     assert.equal(
       director.getPlaybackStatus().activeSceneId,
       persistedForNext.id,
     );
+
+    if (persistedForNext.shots.length >= 2) {
+      await director.loadShot(persistedForNext.id, persistedForNext.shots[0].id, {
+        flyDuration: 0,
+      });
+      const pendingPersistedSeek = director.seekScene(persistedForNext.id, 0.99);
+      director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+      assert.equal(await pendingPersistedSeek, true);
+      assert.equal(
+        director.getPlaybackStatus().selectedShotId,
+        persistedForNext.shots[0].id,
+      );
+      await director.runNextScene();
+      assert.equal(
+        director.getPlaybackStatus().activeShotId,
+        persistedForNext.shots[1].id,
+      );
+    }
   } finally {
     restore();
   }

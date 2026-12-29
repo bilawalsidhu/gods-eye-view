@@ -661,7 +661,8 @@ export class SceneDirector {
   _selectPlaybackShot(scene, shot) {
     this._activeSceneId = scene.id;
     this._activeShotId = shot.id;
-    if (!this._project.scenes.includes(scene)) return;
+    if (!this._project.scenes.includes(scene) || this._nextFromSelection)
+      return;
     this._selectedSceneId = scene.id;
     this._selectedShotId = scene.shots.includes(shot)
       ? shot.id
