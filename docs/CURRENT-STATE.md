@@ -3,6 +3,11 @@
 This is the current runtime/source-of-truth snapshot for the project.
 Which module owns each part of the UI is in [UI ownership](UI-OWNERSHIP.md).
 
+The assistant lists planned launches (2026-12-29): `get_recent_launches` takes
+`days_ahead` (1 to 30) and reads `/api/launches/upcoming`, Launch Library 2's
+launches for the next 30 days (`server/providers/space/launch-library.js`). The
+Space Missions layer still draws past launches only.
+
 Columns grow without keeping their old copies, and can be sized once
 (2026-12-20): a detection source's columns (`src/data/detectionSource.js`) and
 an icon set's (`src/data/iconSet.js`) grow by moving their buffers
