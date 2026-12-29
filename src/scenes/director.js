@@ -2576,6 +2576,7 @@ export class SceneDirector {
 
   /** Activate only after LOAD/seek settles. Running timelines never branch automatically. */
   _activateInteractions(scene, shot) {
+    if (!scene || this._findScene(scene.id) !== scene) return;
     try {
       this._interactions?.activate(shot, this._dataPacks.getTargets());
     } catch (error) {
@@ -2586,16 +2587,14 @@ export class SceneDirector {
   /** Execute a validated action through the existing camera and layer admission paths. */
   async _executeInteraction(action, signal) {
     if (signal.aborted || this._running || this._destroyed) return false;
-    const targetSceneId = this._activeSceneId ?? this._selectedSceneId;
-    const targetShotId = this._activeShotId ?? this._selectedShotId;
     if (
-      this._loadedSceneId &&
-      targetSceneId === this._loadedSceneId &&
       this._loadedScene &&
       this._findScene(this._loadedSceneId) !== this._loadedScene
     ) {
       return false;
     }
+    const targetSceneId = this._activeSceneId ?? this._selectedSceneId;
+    const targetShotId = this._activeShotId ?? this._selectedShotId;
     const { scene, shot } = this._getShot(targetSceneId, targetShotId);
     if (!scene || !shot) return false;
     if (action.type === 'focus') {

@@ -3169,11 +3169,15 @@ test('transient scene lifecycle: release after clear, mid-run clear, same-shot s
     );
 
     // Clearing or replacing a loaded transient scene clears active interactions so
-    // stale interaction triggers cannot act on an unrelated project scene.
+    // stale interaction triggers cannot act on an unrelated project scene,
+    // including when cleared mid-flight before activation.
     let interactionClears = 0;
+    let interactionActivations = 0;
     const origClear = director._interactions?.clear?.bind(director._interactions);
     director._interactions = {
-      activate: () => {},
+      activate: () => {
+        interactionActivations++;
+      },
       clear: () => {
         interactionClears++;
         origClear?.();
@@ -3209,6 +3213,34 @@ test('transient scene lifecycle: release after clear, mid-run clear, same-shot s
       interactionClears,
       2,
       'clearing loaded transient scene clears interactions',
+    );
+    // Calling _executeInteraction while a cleared transient snapshot is still loaded refuses.
+    assert.equal(
+      await director._executeInteraction(
+        { type: 'layer', layerId: 'flights', enabled: true },
+        new AbortController().signal,
+      ),
+      false,
+    );
+    // Clearing mid-flight before _activateInteractions must not activate stale interactions.
+    assert.equal(
+      director.setTransientScene(otherTransientId, {
+        ...transientScene,
+        id: otherTransientId,
+      }),
+      true,
+    );
+    interactionActivations = 0;
+    const origApplyDataPacks = director._applyDataPacks.bind(director);
+    director._applyDataPacks = async (...args) => {
+      director.setTransientScene(otherTransientId, null);
+      return origApplyDataPacks(...args);
+    };
+    await director.loadShot(otherTransientId, 'tl-shot-1');
+    assert.equal(
+      interactionActivations,
+      0,
+      'mid-flight clear prevents activating removed scene interactions',
     );
   } finally {
     restore();

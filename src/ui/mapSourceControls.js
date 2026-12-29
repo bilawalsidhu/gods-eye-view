@@ -17,7 +17,10 @@ export function createMapSourceControls({
 }) {
   let destroyed = false;
   let generation = 0;
-  let quietStackIds = new Map();
+  let inQuietSelect = false;
+  let onQuietEvent = null;
+  const quietSwitchGens = new Set();
+  let quietUntracked = 0;
   // Availability tracks the ion token, so the stacks are read on refresh only.
   let stacks = [];
   function present(state) {
@@ -52,8 +55,31 @@ export function createMapSourceControls({
     const before = controller.getActiveId();
     render(controller.getState('switching'));
     let state;
+    const hasGen = typeof controller.getSwitchGeneration === 'function';
+    const beforeGen = hasGen ? controller.getSwitchGeneration() : null;
+    let quietGen = null;
+    let captureQuietGen = null;
     if (!syncShare) {
-      quietStackIds.set(stackId, (quietStackIds.get(stackId) || 0) + 1);
+      inQuietSelect = true;
+      if (!hasGen) quietUntracked++;
+      captureQuietGen = () => {
+        if (!hasGen || quietGen !== null) return;
+        const nextGen = controller.getSwitchGeneration();
+        if (nextGen !== beforeGen) {
+          quietGen = nextGen;
+          quietSwitchGens.add(quietGen);
+          inQuietSelect = false;
+          if (onQuietEvent === captureQuietGen) onQuietEvent = null;
+        }
+      };
+      onQuietEvent = captureQuietGen;
+      // Register the quiet switch generation as soon as setStack's synchronous
+      // preamble finishes (after ++_switchGen and its synchronous 'switching' emit).
+      queueMicrotask(() => {
+        inQuietSelect = false;
+        if (onQuietEvent === captureQuietGen) onQuietEvent = null;
+        captureQuietGen?.();
+      });
     }
     try {
       state = await controller.setStack(stackId);
@@ -64,10 +90,12 @@ export function createMapSourceControls({
       }
       throw error;
     } finally {
+      inQuietSelect = false;
+      if (onQuietEvent === captureQuietGen) onQuietEvent = null;
+      captureQuietGen = null;
       if (!syncShare) {
-        const remaining = (quietStackIds.get(stackId) || 1) - 1;
-        if (remaining > 0) quietStackIds.set(stackId, remaining);
-        else quietStackIds.delete(stackId);
+        if (quietGen !== null) quietSwitchGens.delete(quietGen);
+        else if (!hasGen) quietUntracked = Math.max(0, quietUntracked - 1);
       }
     }
     if (destroyed || current !== generation) return state;
@@ -86,7 +114,13 @@ export function createMapSourceControls({
     if (destroyed) return;
     const state = controller.getState();
     render(state);
-    if (!quietStackIds.has(state?.activeId)) onStateChanged();
+    if (inQuietSelect) onQuietEvent?.();
+    const quiet =
+      inQuietSelect ||
+      (typeof controller.getSwitchGeneration === 'function'
+        ? quietSwitchGens.has(controller.getSwitchGeneration())
+        : quietUntracked > 0);
+    if (!quiet) onStateChanged();
   });
   // The chips' names and hints are translated; read them again in a new
   // locale.

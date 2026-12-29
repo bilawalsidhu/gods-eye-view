@@ -72,20 +72,28 @@ test('StyleManager exposes refreshMapSources, selectMapStack, and syncShare opti
   ]);
 });
 
-test('mapSourceControls suppresses share sync callbacks during select(..., { syncShare: false })', async () => {
+test('mapSourceControls suppresses share sync across switching/ready/fallback for quiet selects without dropping overlapping external switches', async () => {
   let listener = null;
   let activeId = 'esri-imagery';
+  let switchGen = 0;
   const events = [];
   const controls = createMapSourceControls({
     controller: {
       getStacks: () => [
         { id: 'esri-imagery', label: 'Esri', available: true },
         { id: 'satellite-live', label: 'Satellite', available: true },
+        { id: 'osm', label: 'OSM', available: true },
       ],
       getActiveId: () => activeId,
+      getSwitchGeneration: () => switchGen,
       getState: (status = 'ready') => ({ activeId, status }),
       setStack: async (stackId) => {
-        activeId = stackId;
+        switchGen++;
+        // Real MapSourceController emits 'switching' BEFORE activeId changes.
+        listener?.();
+        await Promise.resolve();
+        // Simulate fallback (satellite-live -> osm) still under the same quiet generation.
+        activeId = stackId === 'satellite-live' ? 'osm' : stackId;
         listener?.();
         return { activeId, status: 'ready' };
       },
@@ -97,23 +105,28 @@ test('mapSourceControls suppresses share sync callbacks during select(..., { syn
       };
     },
     claimSelection: () => events.push('claim'),
-    onStateChanged: () => events.push('syncShare'),
+    onStateChanged: () => events.push(`syncShare:${activeId}`),
     onError: (msg) => events.push(`error:${msg}`),
   });
 
+  // Quiet switch emitting switching (old activeId) -> ready (fallback activeId) stays silent.
   await controls.select('satellite-live', { syncShare: false });
   assert.deepEqual(events, []);
 
-  // External controller changes outside a suppressed select still sync share state.
+  // External controller changes outside a quiet select still sync share state.
+  switchGen++;
   listener?.();
-  assert.deepEqual(events, ['syncShare']);
+  assert.deepEqual(events, ['syncShare:osm']);
 
   // Normal select with syncShare: true claims selection and syncs share state.
   await controls.select('esri-imagery', { syncShare: true });
   assert.ok(events.includes('claim'));
-  // External controller switch to a different stack while a quiet select is pending
-  // still notifies share sync.
+  assert.ok(events.includes('syncShare:esri-imagery'));
+
+  // External controller switch (new switchGen) landing while a quiet select is pending
+  // still notifies share sync without dropping the external update.
   let resolveSlow;
+  let slowGen = 0;
   const slowControls = createMapSourceControls({
     controller: {
       getStacks: () => [
@@ -122,15 +135,21 @@ test('mapSourceControls suppresses share sync callbacks during select(..., { syn
         { id: 'osm', label: 'OSM', available: true },
       ],
       getActiveId: () => activeId,
+      getSwitchGeneration: () => slowGen,
       getState: (status = 'ready') => ({ activeId, status }),
-      setStack: (stackId) =>
-        new Promise((resolve) => {
+      setStack: (stackId) => {
+        const myGen = ++slowGen;
+        listener?.(); // synchronous 'switching' under quiet generation
+        return new Promise((resolve) => {
           resolveSlow = () => {
-            activeId = stackId;
-            listener?.();
+            if (myGen === slowGen) {
+              activeId = stackId;
+              listener?.();
+            }
             resolve({ activeId, status: 'ready' });
           };
-        }),
+        });
+      },
     },
     subscribe: (fn) => {
       listener = fn;
@@ -146,6 +165,8 @@ test('mapSourceControls suppresses share sync callbacks during select(..., { syn
   const pendingQuiet = slowControls.select('satellite-live', {
     syncShare: false,
   });
+  // External switch increments generation and lands first.
+  slowGen++;
   activeId = 'osm';
   listener?.();
   assert.deepEqual(events, ['syncShare:osm']);
