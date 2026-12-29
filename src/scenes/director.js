@@ -599,10 +599,11 @@ export class SceneDirector {
         this._interactions?.clear();
       }
       if (this._activeSceneId === sceneId && !this._running) {
-        this._activeSceneId =
+        const loadedScene =
           this._loadedSceneId && this._loadedSceneId !== sceneId
-            ? this._loadedSceneId
+            ? this._findScene(this._loadedSceneId)
             : null;
+        this._activeSceneId = loadedScene ? loadedScene.id : null;
         this._activeShotId = null;
       }
       return true;
@@ -614,6 +615,14 @@ export class SceneDirector {
     this._transientScenes.set(sceneId, normalized);
     if (this._loadedSceneId === sceneId && previous !== normalized) {
       this._interactions?.clear();
+    }
+    if (
+      this._activeSceneId === sceneId &&
+      !this._running &&
+      previous !== normalized &&
+      !normalized.shots.some((item) => item.id === this._activeShotId)
+    ) {
+      this._activeShotId = null;
     }
     return true;
   }
@@ -2427,8 +2436,10 @@ export class SceneDirector {
     // authority it starts under (revokeSceneRelease).
     const releaseAuthority = this._releaseAuthority();
     // Transition to running state
-    this._activeSceneId = startSceneId;
-    this._activeShotId = queue[0]?.shot?.id ?? null;
+    const firstSceneId = queue[0]?.scene?.id ?? startSceneId;
+    const firstShotId = queue[0]?.shot?.id ?? null;
+    this._activeSceneId = firstSceneId;
+    this._activeShotId = firstShotId;
     this._activeRunScenes = new Map(
       queue.map(({ scene }) => [scene.id, scene]),
     );
@@ -2478,8 +2489,8 @@ export class SceneDirector {
     this._startProgressTicker(estimatedDurationSec || 1);
     this._logEvent('scene_run_start', {
       count: queue.length,
-      sceneId: startSceneId,
-      shotId: queue[0]?.shot?.id ?? null,
+      sceneId: firstSceneId,
+      shotId: firstShotId,
     });
     this._setPlaybackKeyboardEnabled(true);
 
@@ -3273,8 +3284,15 @@ export class SceneDirector {
     this._activeRunScenes = new Map();
     this._runToken = null;
     const prevActiveSceneId = this._activeSceneId;
-    this._activeSceneId = this._loadedSceneId;
-    if (!this._loadedSceneId || this._loadedSceneId !== prevActiveSceneId) {
+    const nextActiveScene = this._loadedSceneId
+      ? this._findScene(this._loadedSceneId)
+      : null;
+    this._activeSceneId = nextActiveScene ? nextActiveScene.id : null;
+    if (
+      !nextActiveScene ||
+      nextActiveScene.id !== prevActiveSceneId ||
+      !nextActiveScene.shots?.some((item) => item.id === this._activeShotId)
+    ) {
       this._activeShotId = null;
     }
     this._setButtons(false);

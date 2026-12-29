@@ -3281,3 +3281,98 @@ test('transient scene lifecycle: release after clear, mid-run clear, same-shot s
     restore();
   }
 });
+
+test('activeSceneId and activeShotId stay consistent across cross-scene starts, transient replacement, and mid-run clear', async () => {
+  const { director, restore } = makeDirector();
+  try {
+    const firstScene = director._project.scenes[0];
+    const secondScene = {
+      id: 'scene-2',
+      title: 'Second Scene',
+      shots: [
+        {
+          id: 'scene-2-shot-1',
+          title: 'S2 Shot 1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 10, lon: 20, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    director._project.scenes.push(secondScene);
+
+    // Starting after the last shot of scene-1 begins in scene-2; start and immediate
+    // stop events must derive sceneId from queue[0], never pairing scene-1 with scene-2's shot.
+    const runEvents = [];
+    const unsub = director.subscribe(({ change }) => {
+      if (change?.type === 'run-event') runEvents.push(change);
+    });
+    const lastShotId = firstScene.shots.at(-1).id;
+    const pending = director.startScene(firstScene.id, {
+      afterShotId: lastShotId,
+      preview: false,
+    });
+    director.stopScene('Immediate stop');
+    await pending;
+    unsub();
+    const startEv = runEvents.find((e) => e.event === 'scene_run_start');
+    const stopEv = runEvents.find((e) => e.event === 'scene_stopped');
+    assert.equal(startEv?.detail?.sceneId, secondScene.id);
+    assert.equal(startEv?.detail?.shotId, 'scene-2-shot-1');
+    assert.equal(stopEv?.detail?.sceneId, secondScene.id);
+    assert.equal(stopEv?.detail?.shotId, 'scene-2-shot-1');
+
+    // Replacing a loaded transient scene under the same ID with different shots clears stale activeShotId.
+    const transientId = 'transient-active-id-test';
+    assert.equal(
+      director.setTransientScene(transientId, {
+        id: transientId,
+        title: 'Story A',
+        shots: [
+          {
+            id: 'story-a-shot-1',
+            title: 'A1',
+            durationSec: 0.01,
+            holdSec: 0,
+            camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          },
+        ],
+      }),
+      true,
+    );
+    await director.loadShot(transientId, 'story-a-shot-1');
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, 'story-a-shot-1');
+    assert.equal(
+      director.setTransientScene(transientId, {
+        id: transientId,
+        title: 'Story B',
+        shots: [
+          {
+            id: 'story-b-shot-1',
+            title: 'B1',
+            durationSec: 0.01,
+            holdSec: 0,
+            camera: { lat: 3, lon: 4, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          },
+        ],
+      }),
+      true,
+    );
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, null);
+
+    // Clearing a running transient scene mid-run with preview:false must not restore
+    // the removed transient scene's ID in _finishRun().
+    const origSleep = director._sleep.bind(director);
+    director._sleep = async (ms, token) => {
+      director.setTransientScene(transientId, null);
+      return origSleep(ms, token);
+    };
+    await director.startScene(transientId, { single: true, preview: false });
+    assert.notEqual(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.notEqual(director.getPlaybackStatus().activeShotId, 'story-b-shot-1');
+  } finally {
+    restore();
+  }
+});
