@@ -30,7 +30,8 @@ export function createGeocodePlaceService({
   timeoutMs = 15_000,
   now = () => Date.now(),
   // Asked when the app's route has no geocoder configured: `geocode(name,
-  // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder).
+  // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder), and
+  // `provisional: true` for a place to answer with but not to cache.
   keylessGeocoder = null,
   // () => the page's language ("sv"); "en" or null sends no `lang`.
   language = () => null,
@@ -38,20 +39,21 @@ export function createGeocodePlaceService({
   // Recent answers by name, so tools that combine others resolve a place to
   // the same point once instead of once per section. A pending lookup is
   // shared by its callers: it has its own deadline, is cancelled when every
-  // caller has given up, and only a successful answer stays cached.
+  // caller has given up, and only a successful, final answer stays cached.
   const cache = new Map();
-  async function lookup(name, near, lang, signal) {
+  async function lookup(name, near, lang, signal, forget) {
     const query = new URLSearchParams({ q: name });
     if (near) query.set('bounds', near);
     if (lang) query.set('lang', lang);
     const response = await fetchImpl(`/api/geocode?${query}`, { signal });
     if (keylessGeocoder && (await saysNoGeocoder(response.clone()))) {
-      const { place, answered } = await keylessGeocoder.geocode(name, {
-        bias: near,
-        signal,
-      });
+      const { place, answered, provisional } = await keylessGeocoder.geocode(
+        name,
+        { bias: near, signal },
+      );
       // An outage is not "no such place": thrown, it is not cached.
       if (!answered) throw new Error('The keyless geocoder did not answer');
+      if (provisional) forget();
       return place ? placeFromKeylessResult(place) : null;
     }
     if (!response.ok) throw await geocodeFailure(response);
@@ -60,6 +62,9 @@ export function createGeocodePlaceService({
   }
   function start(key, name, near, lang) {
     const controller = new AbortController();
+    const forget = () => {
+      if (cache.get(key) === entry) cache.delete(key);
+    };
     const entry = {
       at: now(),
       controller,
@@ -70,6 +75,7 @@ export function createGeocodePlaceService({
         near,
         lang,
         AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
+        forget,
       ),
     };
     entry.place.then(
@@ -78,7 +84,7 @@ export function createGeocodePlaceService({
       },
       () => {
         entry.settled = true;
-        if (cache.get(key) === entry) cache.delete(key);
+        forget();
       },
     );
     cache.set(key, entry);
@@ -156,12 +162,34 @@ async function geocodeFailure(response) {
 }
 
 /** A keyless (Photon) answer in the same shape as a geocode result's. */
-function placeFromKeylessResult({ lat, lng, label, name, viewport, types }) {
+function placeFromKeylessResult({
+  lat,
+  lng,
+  label,
+  name,
+  viewport,
+  types,
+  countryCode,
+}) {
   return placeFromGeocodeResult({
     formatted_address: label || name || null,
     geometry: { location: { lat, lng }, ...(viewport ? { viewport } : {}) },
     types,
+    ...(countryCode
+      ? {
+          address_components: [{ short_name: countryCode, types: ['country'] }],
+        }
+      : {}),
   });
+}
+
+/** The ISO code of a result that is a country, or null. */
+function countryCodeOf({ types, address_components: components }) {
+  if (!Array.isArray(types) || !types.includes('country')) return null;
+  const code = (Array.isArray(components) ? components : []).find((component) =>
+    component?.types?.includes?.('country'),
+  )?.short_name;
+  return /^[A-Z]{2}$/.test(code || '') ? code : null;
 }
 
 /** Convert one geocode result to a place with bounds, or null. */
@@ -199,6 +227,13 @@ export function placeFromGeocodeResult(result) {
     ...(Array.isArray(result.types) && result.types.length
       ? { types: [...result.types] }
       : {}),
+    // Its name in English, when the geocoder answers in another language and
+    // gives both: the bundled boundary packs carry English names.
+    ...(typeof result.english_name === 'string' && result.english_name.trim()
+      ? { englishName: result.english_name.trim() }
+      : {}),
+    // A country's code, the same whatever language the answer is in.
+    ...(countryCodeOf(result) ? { countryCode: countryCodeOf(result) } : {}),
     // Only a partial match for the name asked (Google's mark): a caller
     // acting on it alone may treat it as no match.
     ...(result.partial_match === true ? { partial_match: true } : {}),

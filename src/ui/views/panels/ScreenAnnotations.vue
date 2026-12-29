@@ -111,6 +111,30 @@ const cardStyle = (child) =>
               }"
               :transform="child.transform ?? undefined"
             >
+              <template v-if="child.bubble">
+                <path
+                  v-if="child.bubble.path"
+                  class="gev-anno-bubble"
+                  :d="child.bubble.path"
+                  :stroke="child.fill"
+                />
+                <text
+                  v-anno-element="{
+                    owner: board.owner,
+                    key: mark.key,
+                    kind: 'text',
+                  }"
+                  class="gev-anno-text gev-anno-bubble-text"
+                >
+                  <tspan class="gev-anno-bubble-name" x="12" y="19">{{
+                    child.bubble.name
+                  }}</tspan>
+                  <tspan v-if="child.bubble.fact" x="12" y="36">{{
+                    child.bubble.fact
+                  }}</tspan>
+                </text>
+              </template>
+              <template v-else>
               <rect
                 rx="2.5"
                 class="gev-anno-card"
@@ -147,6 +171,7 @@ const cardStyle = (child) =>
               >
                 {{ child.text }}
               </text>
+              </template>
             </g>
           </template>
         </g>
@@ -170,6 +195,7 @@ const cardStyle = (child) =>
           <span>{{ tn(hud.undoCount, 'Cleared {count}', 'Cleared {count}') }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-undo"
             @click="hudActions?.undoClear?.()"
@@ -190,6 +216,7 @@ const cardStyle = (child) =>
           }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-keep"
             :title="t('Keep this outline on the board (K)')"
@@ -199,8 +226,6 @@ const cardStyle = (child) =>
           </UiButton>
           <UiCloseButton
             v-if="hud.keptCount === 0"
-            bare
-            class="gev-anno-hud-btn is-danger"
             id="gev-anno-dismiss"
             :label="t('Dismiss')"
             :title="t('Clear outline (Shift+Esc)')"
@@ -221,6 +246,7 @@ const cardStyle = (child) =>
           <span>{{ hud.keptCount }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-danger"
             id="gev-anno-clear"
             :title="t('Clear all annotations (Shift+Esc)')"

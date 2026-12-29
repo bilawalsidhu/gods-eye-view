@@ -1091,6 +1091,27 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Re-reads map source availability and refreshes the map source picker UI.
+   * @returns {void}
+   */
+  refreshMapSources() {
+    this._mapSourceControls?.refresh?.();
+  }
+
+  /**
+   * Switches the active map/globe source stack directly through the map source controls.
+   * Unlike `setMapStack`, this delegates straight to the map controller without pre-rejecting
+   * stacks that are askable via fallback.
+   * @param {string} stackId - Map stack id.
+   * @param {object} [options]
+   * @param {boolean} [options.syncShare=true] - Whether to update the share link.
+   * @returns {Promise<object|null|undefined>}
+   */
+  selectMapStack(stackId, { syncShare = true } = {}) {
+    return this._setMapStack(stackId, { syncShare });
+  }
+
+  /**
    * Switches the active map/globe source stack.
    * @param {string} stackId - Map stack id.
    * @param {object} [options]
@@ -1538,9 +1559,8 @@ export class StyleManager extends ShellFacade {
     document.body.classList.toggle('ui-clean-view', shouldEnable);
     // Leaving clean view shows the panels again: repaint what they owe first.
     if (!shouldEnable) flushAllPanelContent();
-    if (this._cleanViewBtn) {
-      this._cleanViewBtn.classList.toggle('active', shouldEnable);
-    }
+    // The Visual panel's Clean UI toggle shows the state.
+    useDisplayStore(applicationPinia()).publishCleanView(shouldEnable);
     this._scheduleLeftPanelLayout();
   }
 
@@ -1629,9 +1649,11 @@ export class StyleManager extends ShellFacade {
   /**
    * Switches the basemap stack and reports whether the switch landed.
    * @param {string} stackId - One of mapStackController.getStacks() ids.
+   * @param {object} [options]
+   * @param {boolean} [options.syncShare=true] - Whether to update the share link.
    * @returns {Promise<{ok: boolean, activeStack?: string, error?: string|null, available?: string[]}>}
    */
-  async setMapStack(stackId) {
+  async setMapStack(stackId, { syncShare = true } = {}) {
     if (!this.mapStackController) {
       return { ok: false, error: 'Map stack controller unavailable' };
     }
@@ -1654,7 +1676,7 @@ export class StyleManager extends ShellFacade {
         activeStack: this.mapStackController.getActiveId(),
       };
     }
-    await this._setMapStack(stackId);
+    await this._setMapStack(stackId, { syncShare });
     const state = this.mapStackController.getState();
     const landed = state.activeId === stackId;
     return {

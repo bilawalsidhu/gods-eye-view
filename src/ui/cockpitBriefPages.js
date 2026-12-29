@@ -117,7 +117,6 @@ export function createBriefState() {
     position: `1 / ${COCKPIT_BRIEF_PAGES.length}`,
     source: t(page.sourceKey),
     autoRotate: false,
-    autoLabel: t('CYCLE OFF'),
     autoHelp: t(CYCLE_HELP_KEYS.off),
     regionalStatus: null,
     news: {

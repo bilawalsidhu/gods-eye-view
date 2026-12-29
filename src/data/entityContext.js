@@ -72,7 +72,7 @@ const AIRCRAFT = {
 };
 const KINDS = Object.freeze({
   flights: AIRCRAFT,
-  military: AIRCRAFT,
+  military: { ...AIRCRAFT, icon: 'fighter_jet' },
   'local-adsb': AIRCRAFT,
   'ais-live-vessels': {
     kind: msg('vessel'),
@@ -95,7 +95,7 @@ const KINDS = Object.freeze({
   },
   'fire-perimeters': {
     kind: msg('fire perimeter'),
-    icon: 'local_fire_department',
+    icon: 'mode_heat',
     headline: ['acres', 'containedPct'],
   },
   earthquakes: {
@@ -110,24 +110,24 @@ const KINDS = Object.freeze({
   },
   'air-quality': {
     kind: msg('air quality station'),
-    icon: 'air',
+    icon: 'aq',
     headline: ['value', 'band'],
   },
   'military-installations': {
     kind: msg('installation'),
-    icon: 'factory',
+    icon: 'fort',
     headline: ['installationType'],
   },
-  'local-dams': { kind: msg('dam'), icon: 'factory', headline: ['capacity'] },
+  'local-dams': { kind: msg('dam'), icon: 'water', headline: ['capacity'] },
   'local-datacenters': {
     kind: msg('data centre'),
-    icon: 'factory',
+    icon: 'dns',
     headline: ['capacity'],
   },
   'osm-places': { kind: msg('place'), icon: 'location_on' },
   transit: {
     kind: msg('vehicle'),
-    icon: 'train',
+    icon: 'airport_shuttle',
     moving: true,
     headline: ['speedMps', 'courseDeg'],
   },
@@ -138,7 +138,7 @@ const KINDS = Object.freeze({
   },
   'alpr-cameras': {
     kind: msg('plate reader'),
-    icon: 'videocam',
+    icon: 'photo_camera',
     // Who runs it or, unmapped, who made it, as the map label names it.
     headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
   },
@@ -151,10 +151,23 @@ const KINDS = Object.freeze({
   },
   'drone-airspace': {
     kind: msg('airspace'),
-    icon: 'pentagon',
+    icon: 'block',
     // Floor, ceiling and when it is active; its type and agency read under
     // the title.
     headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
+  },
+  'us-tfr': {
+    kind: msg('airspace'),
+    icon: 'pentagon',
+    // Its type and status read under the title.
+    headline: [
+      'heightsInForce',
+      'lowerAltitude',
+      'upperAltitude',
+      'activeHours',
+      'startsAt',
+      'endsAt',
+    ],
   },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
@@ -170,7 +183,7 @@ const KINDS = Object.freeze({
   },
   'telegeography-submarine-cables': {
     kind: msg('submarine cable'),
-    icon: 'timeline',
+    icon: 'cable',
   },
   'bhote-koshi-2026': { kind: msg('evidence'), icon: 'photo_camera' },
   'bhote-koshi-locator': { kind: msg('place'), icon: 'location_on' },
@@ -178,7 +191,7 @@ const KINDS = Object.freeze({
   news: { kind: msg('news report'), icon: 'newspaper' },
   shipwrecks: {
     kind: msg('shipwreck'),
-    icon: 'directions_boat',
+    icon: 'scuba_diving',
     // Deaths lead, as on its map card.
     headline: ['casualties', 'depthM'],
   },
@@ -420,6 +433,11 @@ const FACT_LABELS = Object.freeze({
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
   agency: msg('Controlling agency'),
+  heightsInForce: msg('Heights in force'),
+  startsAt: msg('Starts'),
+  endsAt: msg('Ends'),
+  activeHours: msg('Active hours'),
+  noticeNumber: msg('Notice number'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
@@ -675,6 +693,15 @@ function nearbySubjectKey(key) {
   return key.startsWith(CONTACT_KEY_PREFIX)
     ? key.slice(CONTACT_KEY_PREFIX.length)
     : key;
+}
+
+/** Whether `excludeKey` can name a record of this layer at all. */
+function mayExcludeFrom(layerId, excludeKey) {
+  return (
+    Boolean(excludeKey) &&
+    (CONTACT_KEY_PREFIX === `${layerId}:` ||
+      nearbySubjectKey(excludeKey).startsWith(`${layerId}:`))
+  );
 }
 
 function isExcludedNearRecord(layerId, record, excludeKey) {
@@ -1251,7 +1278,11 @@ function recordLinks(record, properties) {
     });
   const source = text(record?.sourceLink);
   if (/^https?:\/\/\S+$/i.test(source))
-    links.push({ kind: 'source', label: msg('Source'), href: source });
+    links.push({
+      kind: 'source',
+      label: text(record.sourceLinkLabel) || msg('Source'),
+      href: source,
+    });
   return links;
 }
 
@@ -2031,7 +2062,7 @@ export function describeEntity(
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
     // Airspace: not for planning, as its map label warns.
-    ...(layerId === 'drone-airspace' && {
+    ...((layerId === 'drone-airspace' || layerId === 'us-tfr') && {
       usageNote: msg('Informational only · not for flight planning'),
     }),
     // For the aircraft card's model and route line.
@@ -2669,7 +2700,13 @@ export function nearbyForLayer(
   // not change how a normal Nearby query measures a drawn record.
   const pointFallback = overheadRange || closestFallback;
   const reach = pointFallback || beyond > 0;
+  // An item of another layer leaves no row of this one out: no record is
+  // built to compare with it.
+  const excludes = mayExcludeFrom(layerId, excludeKey);
   function summarize({ source, points }) {
+    // A snapshot that gives one point, moved from item to item, has the
+    // kept ones copied.
+    const reused = source?.reused;
     const best = [];
     const closest = [];
     const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
@@ -2684,17 +2721,27 @@ export function nearbyForLayer(
           !firePassesFilter(point, HIGH_CONFIDENCE_ONLY))
       )
         continue;
-      if (!reach && source && Math.abs(point.lat - here.lat) > latitudeSpan)
+      if (
+        !reach &&
+        !groundDistance &&
+        source &&
+        Math.abs(point.lat - here.lat) > latitudeSpan
+      )
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
         continue;
-      const { at, km } = groundDistance
+      const { at, km } = source
         ? {
-            at: recordPosition(point),
-            km: groundDistance(recordPosition(point)),
+            at: point,
+            km: groundDistance
+              ? groundDistance(point)
+              : distanceKm(here, point),
           }
-        : source
-          ? { at: point, km: distanceKm(here, point) }
+        : groundDistance
+          ? {
+              at: recordPosition(point),
+              km: groundDistance(recordPosition(point)),
+            }
           : pointFallback
             ? {
                 at: recordPosition(point),
@@ -2705,12 +2752,17 @@ export function nearbyForLayer(
                 refineKm: cutoffKm(best, keep),
               });
       const within = km <= radiusKm;
-      if (!within && (!reach || !at || !Number.isFinite(km))) continue;
-      if (excludeKey || matchRecord || classified) {
-        const record = source
-          ? source.recordForPoint(point, Boolean(excludeKey))
-          : point;
-        if (isExcludedNearRecord(layerId, record, excludeKey)) continue;
+      if (!within) {
+        if (!reach || !at || !Number.isFinite(km)) continue;
+        // An item past the radius counts for nothing unless its row is kept:
+        // settled before its record is built.
+        if (!(beyond > 0) && count) continue;
+        if (!keeps(closest, beyond > 0 ? beyond : 3, -km)) continue;
+      }
+      if (excludes || matchRecord || classified) {
+        const record = source ? source.recordForPoint(point, excludes) : point;
+        if (excludes && isExcludedNearRecord(layerId, record, excludeKey))
+          continue;
         if (
           source &&
           matchRecord &&
@@ -2721,11 +2773,11 @@ export function nearbyForLayer(
       }
       if (within) {
         count++;
-        keepBest(best, keep, -km, point, at);
+        keepBest(best, keep, -km, point, at, undefined, reused);
       } else if (beyond > 0) {
-        keepBest(closest, beyond, -km, point, at);
+        keepBest(closest, beyond, -km, point, at, undefined, reused);
       } else if (!count) {
-        keepBest(closest, 3, -km, point, at);
+        keepBest(closest, 3, -km, point, at, undefined, reused);
       }
     }
     const fallback = reach && !beyond && !count && closest.length > 0;
@@ -2733,7 +2785,7 @@ export function nearbyForLayer(
       ...spatialRow(
         layerId,
         name,
-        source ? source.recordForPoint(point) : point,
+        source ? source.recordForPoint(at) : point,
         at,
         -score,
       ),
@@ -3830,6 +3882,31 @@ export function layerMatches(
 }
 
 /**
+ * Layers whose records hold none of the fields `warningEntries` reads: they
+ * keep tens of thousands of items, and none is worth building to find that.
+ */
+const NEVER_WARN = new Set(['satellites', 'ais-live-vessels', 'local-firms']);
+
+/**
+ * The records of a layer that may carry a warning, with a position: those
+ * the layer picks out itself (`getWarningRecords`, every one that carries a
+ * warning in the order of its analyst records), else all it has loaded.
+ */
+function warningRecords(dataManager, layerId) {
+  if (NEVER_WARN.has(layerId)) return [];
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  if (typeof module?.getWarningRecords !== 'function')
+    return layerRecords(dataManager, layerId);
+  try {
+    return module
+      .getWarningRecords()
+      .filter((record) => recordPosition(record));
+  } catch {
+    return layerRecords(dataManager, layerId);
+  }
+}
+
+/**
  * Loaded records near a point that carry a warning (an aircraft squawking an
  * emergency, a quake with a tsunami flag, an advisory), nearest first. These
  * are what each feed broadcasts, not confirmed incidents.
@@ -3843,7 +3920,7 @@ export function alertsNear(
     return [];
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    for (const record of warningRecords(dataManager, layer.id)) {
       const warnings = warningEntries(record);
       if (!warnings.length) continue;
       const at = recordPosition(record);

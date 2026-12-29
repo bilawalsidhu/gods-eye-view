@@ -1357,6 +1357,21 @@ test('unambiguous numeric strings are numbers; blanks, booleans and words are no
     assert.equal((await engine.query({ layers: ['flights'], filters: [{ field: 'altitudeM', op: 'gt', value }] })).code, 'BAD_VALUE', JSON.stringify(value));
 });
 
+test('the largest ship: vessels rank by hull length, those that report none last', async () => {
+  const ship = (id, length) => ({ id, lat: 1, lon: 1, shipType: 'Cargo', length });
+  const engine = createAnalystEngine({
+    getRecords: () => [ship('SMALL', 40), ship('NONE', null), ship('BIG', 399), ship('MID', 180)],
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'nominal' }),
+    getViewContext: () => ({ lat: 1, lon: 1, viewRadiusKm: 25 }),
+  });
+  const r = await engine.query({ layers: ['ais-live-vessels'], scope: { kind: 'anywhere' }, sortBy: 'lengthM' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((i) => i.id), ['BIG', 'MID', 'SMALL', 'NONE']);
+  // A ship without a length is unknown to a length filter, not shorter.
+  const long = await engine.query({ layers: ['ais-live-vessels'], scope: { kind: 'anywhere' }, filters: [{ field: 'lengthM', op: 'gte', value: 100 }] });
+  assert.equal(long.count, 2);
+});
+
 test('any supplied centre must be a real coordinate', async () => {
   const engine = makeEngine();
   for (const center of [{ lat: 0 }, { lat: 999, lon: 0 }, { lat: 10, lon: 200 }, { lat: '10', lon: 20 }])

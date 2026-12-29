@@ -5,7 +5,7 @@
   "title": "Superfund sites (US EPA)",
   "provider": "US EPA",
   "description": "The about 1,400 hazardous waste sites on the EPA's Superfund list, from the Facility Registry Service.",
-  "icon": "☢",
+  "icon": "skull",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

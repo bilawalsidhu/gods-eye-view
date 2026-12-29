@@ -47,6 +47,7 @@ import {
   bridgePointer,
   isLeaseCurrent,
   pointerOwner,
+  takeRestOfFollowClick,
 } from '../data/inputOwnership.js';
 import {
   clickCard,
@@ -448,13 +449,16 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
     },
     click: (ev) => {
       if (!unmodifiedLeft(ev)) return;
-      const ambient = free();
+      let ambient = free();
       const { event, cover } = createClickEvent(
         viewer,
         queryOf,
         xy(ev.position),
         ev.gesture ?? { travelPx: 0, durationMs: 0 },
       );
+      // The second click of a double-click whose first started a follow is
+      // spent: what it lands on was not there when the pair began.
+      if (ambient && takeRestOfFollowClick(event.position)) ambient = false;
       if (ambient) {
         for (const handle of [...overlayClicks]) {
           try {

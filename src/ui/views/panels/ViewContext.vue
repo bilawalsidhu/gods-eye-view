@@ -31,7 +31,6 @@ import { displayDay, displayMetres } from '../../../layers/recentImagery/display
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
-import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
@@ -296,7 +295,8 @@ const layerRows = computed(() => {
       // stopped updating says its age in the usual colour.
       ...(noFrame ? { tone: 'attention' } : {}),
       name: shownLayerName(row.name, row.id),
-      icon: tileIcon(row.id),
+      // The layer's own icon, as its Data Layers row shows it.
+      icon: row.icon || tileIcon(row.id),
       toneText: noFrame ? t('No imagery') : words,
       countNoun: typeof stats.countNoun === 'string' ? stats.countNoun : '',
       problem: ['nominal', 'loading'].includes(tone)
@@ -1201,7 +1201,7 @@ const suggestions = computed(() => {
   return ids.map((id) => {
     const row = rows.find((layer) => layer.id === id);
     const panelName = PANEL_LABEL_KEYS[id];
-    return { id, name: panelName ? t(panelName) : shownLayerName(row?.name, id), icon: tileIcon(id) };
+    return { id, name: panelName ? t(panelName) : shownLayerName(row?.name, id), icon: row?.icon || tileIcon(id) };
   });
 });
 function openSuggested() {
@@ -1263,7 +1263,7 @@ function openSuggested() {
     <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
       <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
       <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
-      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+      <span class="view-context__pointer-go">{{ t('Open') }}<UiIcon name="chevron_right" directional :size="12" /></span>
     </UiButton>
 
     <p v-if="!anyOn && contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
@@ -1391,7 +1391,7 @@ function openSuggested() {
           <div v-for="tile in group.tiles" :key="tile.id" class="view-context__block layer-card layer-card--empty" :data-layer="tile.id" :aria-label="[tile.name, tile.value, tile.detail].filter(Boolean).join(' · ')">
             <div class="view-context__block-head">
               <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
-              <EntityMark :layer="tile.id" :icon="tile.icon" />
+              <UiIcon class="entity-mark entity-mark--glyph" :name="tile.icon" :size="null" />
               <span class="view-context__block-name">{{ tile.name }}</span>
               <strong>{{ tile.value }}</strong>
             </div>
@@ -1418,7 +1418,7 @@ function openSuggested() {
       <template v-if="!globeView">
         <div v-for="layer in fieldSummaries" :key="layer.id" class="view-context__block view-context__summary" :data-layer="layer.id">
           <div class="view-context__block-head">
-            <EntityMark :layer="layer.id" :icon="layer.icon" />
+            <UiIcon class="entity-mark entity-mark--glyph" :name="layer.icon" :size="null" />
             <span class="view-context__block-name">{{ summaries[layer.id].itemsLabel || layer.name }}</span>
           </div>
           <ContextSummary :center="view?.center || null" :layer-id="layer.id" :summary="summaries[layer.id]" :caption="summaries[layer.id].caption || ''" @pick="(item, event) => openSummaryItem(layer.id, item, event)" />
@@ -1432,7 +1432,7 @@ function openSuggested() {
     <UiButton v-if="hasDataLayers && !dataLayersOpen && (contextNeedle || (!anyOn && !suggestions.length))" class="view-context__pointer" @click="openDataLayers">
       <UiIcon name="layers" :size="null" />
       <span class="view-context__pointer-text">{{ anyOn ? t('Open Data Layers') : globeView ? t('Turn on layers to see the world now') : t('Turn on layers to see what is around') }}</span>
-      <span v-if="!anyOn" class="view-context__pointer-go">{{ t('Open') }} ›</span>
+      <span v-if="!anyOn" class="view-context__pointer-go">{{ t('Open') }} <UiIcon name="chevron_right" directional :size="14" /></span>
     </UiButton>
   </section>
 </template>

@@ -5,7 +5,7 @@
   "title": "NSW Imagery (Six Maps)",
   "provider": "Spatial Services NSW (DCS)",
   "description": "Aerial orthophotos: New South Wales (~801,000 km²).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["AU"],

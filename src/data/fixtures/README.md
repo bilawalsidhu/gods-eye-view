@@ -5,6 +5,11 @@
   The fixture is trimmed to the fields the keyless geocoder consumes and is
   used only by offline search tests. Data from OpenStreetMap contributors,
   ODbL 1.0 (https://www.openstreetmap.org/copyright).
+- `osm-places-lisbon.json` - 170-odd Overpass elements around Lisbon (hospitals,
+  fire stations, and a sample of schools, pharmacies and railway stations),
+  captured 2026-12-24, trimmed to the tags the place-question tests read and
+  to outline centres. Used only by offline tests. Data from OpenStreetMap
+  contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
 - `tomtom-flow-austin-12-935-1686.pbf` — one real TomTom traffic-flow vector
   tile (Mapbox Vector Tile protobuf, layer `"Traffic flow"`), downtown Austin
   z12 x935 y1686, captured 2026-07-16 from

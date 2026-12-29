@@ -2140,7 +2140,7 @@ function refreshUiOccluders(timestamp, force = false) {
       let targetRect = rect;
       let surfaceRect = rect;
       if (element.matches?.('.ui-rail--expanded')) {
-        // Split icon/name rails render their 170px frosted name card via ::after
+        // Split icon/name rails draw their 172px name card on the rail's host,
         // outside the 32–42px icon rail box; include it so labels never sit behind it.
         const isRightRail = !!element.closest?.('.gev-panel-rail--right');
         const isLeftRail = !!element.closest?.('.gev-panel-rail--left');

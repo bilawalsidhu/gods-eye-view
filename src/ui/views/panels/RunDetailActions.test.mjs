@@ -89,21 +89,20 @@ test("an active run shows Cancel in Run again's place", async (t) => {
   assert.equal(h.runs.get(h.run.runId).status === 'running' || h.runs.get(h.run.runId).status === 'queued', true);
   assert.deepEqual(order(), ['rename', 'cancel', 'edit', 'overlays', 'clear']);
   assert.equal(text($('[data-run-action="cancel"] .run-detail__caption')), tr('Cancel'));
-  assert.equal($('[data-run-action="cancel"] .material-symbols-outlined').textContent, 'close');
+  assert.equal($('[data-run-action="cancel"] .material-symbols-outlined').textContent, 'cancel');
   assert.equal(Boolean($('[data-run-action="again"]')), false);
 });
 
 test('Hide/Show shows for a run with overlays and is hidden when live.mapToggle is false', async (t) => {
   await mount(t);
   const toggle = $('[data-run-action="overlays"]');
-  assert.equal(text(toggle.querySelector('.run-detail__caption')), tr('Hide'));
-  assert.equal(toggle.getAttribute('aria-label'), 'Hide on map');
-  assert.equal(toggle.querySelector('.material-symbols-outlined').textContent, 'visibility');
+  assert.equal(text(toggle), tr('ON'));
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
   toggle.click();
   await nextTick();
   const shown = $('[data-run-action="overlays"]');
-  assert.equal(text(shown.querySelector('.run-detail__caption')), tr('Show'));
-  assert.equal(shown.querySelector('.material-symbols-outlined').textContent, 'visibility_off');
+  assert.equal(text(shown), tr('OFF'));
+  assert.equal(shown.getAttribute('aria-pressed'), 'false');
 });
 
 test('a workflow with live.mapToggle false has no Hide/Show action', async (t) => {
