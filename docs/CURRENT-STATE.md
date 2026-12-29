@@ -1820,6 +1820,10 @@ temperature, feels-like, wind, cloud, visibility and precipitation, with an
 Open-Meteo credit and the age of older readings. A stalled read times out
 after 15 seconds. A failed reading can retry after one minute while visible.
 A successful reading renews after 11 minutes of visible Inspector time.
+Local time, weather and readings at the centre also need the
+camera's last stop to be below globe height (weather with a layer on: at
+Regional scale or closer). Until such a stop, a camera that came down from
+globe height shows UTC, and layers with readings show their state or count.
 A place's card shows “…” in its Weather tile until its first reading comes, and
 “No weather reading here.” when that reading fails; selected place cards keep
 live time and weather without a `Live` mark.
@@ -1846,26 +1850,47 @@ count and scope, then a breakdown and rows where available. Vessels split by
 category, with the vessels row's chip names, then by ship type; a hidden
 category's vessels are left out. Globe rows are a sample of loaded items. With three
 or more item layers switched on by hand, cards start folded. The existing count
-request also runs when the open Inspector enters globe view with a
+request also runs when the open Inspector settles into globe view with a
 covered layer on, subject to its cooldown. Globe and city-scale changes
-settle with hysteresis.
+follow the camera during motion, with 12% hysteresis.
 
 Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
-zoom, Flights included. Empty wide-coverage point layers say **None in view**
-and list the closest items, up to 100, five to a page, under
-**Beyond the view**, with distances measured to the view edge, within
-250 km or three times the view scale, whichever is greater. Aircraft are looked
-for at any distance, and so are items a layer already holds and lists through
+zoom, Flights included. Point records use the same camera frame and Earth
+limb test as voice and highlights (`recordFrameTest`), including while following.
+During a pan or follow, camera change events trigger at most one view read
+per second. The Cameras list keeps the last settled view.
+Aircraft, vessels, transit vehicles and trains count where the layer draws
+them, even when their last report lies outside the view. Row positions,
+distances and order still use the report. When a layer supplies no drawn
+point, the test uses the row's position with its drawn height if available,
+otherwise its reported altitude. Ground points share
+one height sampled near the centre of the frame or under the camera when the
+centre misses. With the globe shown, the frame uses terrain height, which can
+be zero until terrain loads. With the globe hidden (Google 3D), it uses the
+shared ground floor. Until that cell loads, the lowest of the points drawn at
+the middle and the bottom corners of the screen stands in, which can be a
+roof. When terrain or the cell loads under a still camera, the frame is built
+again. A camera that keeps moving can leave each cell before it loads, and a
+cell that failed to load is asked for again only when the view is next read.
+Uneven terrain can shift which points near a screen edge count. Without a
+usable frame the Inspector falls back to the ground footprint and horizon.
+Empty wide-coverage point layers say **None in view** and list the closest
+items, up to 100, five to a page, under **Beyond the view**, within 250 km or
+three times the view scale, whichever is greater. Aircraft are looked for at any
+distance, and so are items a layer already holds and lists through
 `rememberedRows` (`src/ui/stores/entityCard.js`): earthquakes, fires, submarine
-cables and others. A layer that loads by viewport shows
+cables and others. Distances of items out of view are measured to the edge of
+the visible ground when all four corners of the screen show ground. Otherwise,
+and for an item over that ground but off screen (an aircraft above the frame),
+they start at the view's centre, or at the point under the camera when the
+middle of the screen shows no ground. A layer that loads by viewport shows
 **None in view** when empty. In a tilted low view that reaches much farther
 than the view scale, the card reads **In view · nearest first**: it counts
 everything in view and lists up to 100 items, starting from the ground under the
 camera. An airborne aircraft on screen counts also when the ground under it lies
-short of the visible ground. A view with only sky in it has no ground in view
-and shows **None in view**; airborne aircraft inside the frame still count (the
-camera's frustum, `viewFrameTest` in `src/geo/viewFrame.js`).
+short of the visible ground. In a sky-only view, airborne aircraft inside the
+frame still count; satellites inside it count only under a Context search.
 Satellites, Flights and Local ADS-B use the **Overhead range** below globe
 height. A satellite counts when its ground position lies within range of the
 visible ground, or of the view centre on a sky-only or whole-hemisphere view.
@@ -1973,14 +1998,14 @@ Weather.
 
 The Space Missions count tile opens its worldwide roster in Inspect.
 
-Both the in-view rows and the Nearby lists are remembered per layer
-(`readLayers` in `src/ui/stores/entityCard.js`): a layer is read again when
-the view (or, for Nearby, the centre, radius or search) changes, when it is
-turned on, or when its own data changes, never for another layer's refresh.
-Moving layers refresh on a cost-scaled interval while Inspect is visible.
-Nearby rows expire sooner. An expensive read waits during camera movement
-and refreshes when the view settles (`readLayers` in
-`src/ui/stores/entityCard.js`).
+`inspectorGroup` and `readLayers` in `src/ui/stores/entityCard.js` cache
+in-view rows and Nearby lists per layer. A layer is read again when the view
+(or, for Nearby, the centre, radius or search) changes, when it is turned
+on, or when its own data changes, never for another layer's refresh.
+While Inspect is visible, layers that supply drawn positions refresh their
+in-view counts between polls. The interval depends on the cost of the last
+read. Nearby rows expire sooner. An expensive read waits during camera
+movement and refreshes when the view settles.
 
 With Space Missions on and no item card showing, its list is Inspect's main
 content, right under the place and at every zoom (`NearbyMissions.vue`, on
@@ -2283,8 +2308,9 @@ Inspect shows one of these:
 | Missions over a follow | the mission list was opened while an item is followed | the view under **Back to {name}**; the follow stays, and the card closes when the follow ends |
 
 **The view, by zoom.** Globe is the Globe band of the shared zoom ladder
-(camera at 7,000 km or higher). The band changes only once the camera has
-settled, with the ladder's 12 % hysteresis.
+(camera at 7,000 km or higher). The band follows the camera while it moves, with
+the ladder's 12 % hysteresis. Local time, weather and readings at the centre
+also wait for the camera's first stop below globe height.
 
 | | Globe | Below globe |
 | --- | --- | --- |
@@ -2331,8 +2357,8 @@ A layer has its card as soon as it is switched on. A card opened from its
 count tile leads for the session until another tile is clicked. With three
 or more item layers switched on by hand, cards start folded. A folded card
 keeps one height and opens only from its toggle or its tile. A list keeps
-its page while the view moves. A search or a new Overhead range starts it
-at page one.
+its page while the view moves. A search, a new Overhead range or a switch
+between globe and closer views starts it at page one.
 
 **A selected item.**
 

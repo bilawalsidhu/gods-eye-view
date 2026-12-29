@@ -1770,19 +1770,23 @@ async function buildPanelContext(cards, options) {
     cards.inspectorRows ?? cards.allLayers(),
     missions?.enabled,
   );
+  // As in Inspect: what is read at the view's centre shows only while the
+  // last stop's tier has it too.
+  const tiers = [cards.scopeTier, cards.settledTier ?? cards.scopeTier];
+  const atGlobe = tiers.some((tier) => tier?.globe);
   const hideWeather =
     query ||
     published?.failed ||
     !cards.scopeTier ||
-    cards.scopeTier.globe ||
-    (anyOn && !showsPointWeather(cards.scopeTier));
+    atGlobe ||
+    (anyOn && !tiers.every((tier) => showsPointWeather(tier)));
   // Every layer Inspect shows, on its first load too.
   const onRows = cards.allLayers().filter(rowOn);
   const fieldCenter = (cards.settledView ?? cards.view)?.center;
   // Fields are read at the settled centre, as Inspect reads them; a point
   // outside a layer's coverage says why, as Inspect's tile does.
   const allFields =
-    fieldCenter && !query && !cards.scopeTier?.globe
+    fieldCenter && !query && !atGlobe
       ? fieldValues(cards, fieldCenter.lat, fieldCenter.lon, {
           rows: onRows,
           omitOutsideCoverage: false,

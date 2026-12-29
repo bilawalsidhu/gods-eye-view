@@ -19,6 +19,7 @@ import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
 import ViewContext from './ViewContext.vue';
 import ViewWeather from './ViewWeather.vue';
+import { poseAt, viewOf } from '../../../testSupport/cameraPoses.mjs';
 
 const HERE = { lat: 30.27, lon: -97.74 };
 const MINUTE = 60_000;
@@ -398,6 +399,24 @@ test('layer cards that show the same across a tick stay: no card re-renders', as
   assert.equal(scene.view.host.innerHTML, await scene.fresh());
 });
 
+
+test('a camera leaving the globe reads satellites at once and point fields when it settles', async (t) => {
+  const field = t.mock.fn(() => null);
+  const nearby = t.mock.fn(() => ({ pending: true }));
+  const scene = fixture(t, () => [
+    itemsLayer('air-quality', 1, MINUTE, { getValueAt: field }),
+    itemsLayer('satellites', 1, MINUTE, { getNearbyRecords: nearby }),
+  ], { heightM: 23_000_000 });
+  await settle();
+  const local = { center: HERE, heightM: 20_000 };
+  scene.cards.setView(local, { settled: false });
+  await settle();
+  assert.equal(field.mock.callCount(), 0);
+  assert.ok(nearby.mock.callCount());
+  scene.cards.setView(local);
+  await settle();
+  assert.ok(field.mock.callCount());
+});
 
 test('at globe view, cards that show the same across a tick stay', async (t) => {
   const scene = fixture(t, () => worldwide(SIX, 40 * MINUTE), {
@@ -820,4 +839,117 @@ test('the Cameras and Radio tiles open their lists only once the layer is on', a
   await nextTick();
   assert.equal(cards.leadLayer, 'cctv');
   assertSameNode(document.activeElement, view.host.querySelector('[data-list-card="cctv"] h4'));
+});
+
+test('point readings go with the globe view a rising camera enters', async (t) => {
+  const read = t.mock.fn((lat) => ({ value: `reading @${lat}` }));
+  const scene = fixture(t, () => [
+    itemsLayer('air-quality', 1, MINUTE, { getValueAt: read }),
+    { id: 'wind', name: 'Wind', enabled: true, stats: { lastUpdate: Date.now() }, module: { getValueAt: read } },
+  ]);
+  await settle();
+  assert.match(scene.view.host.textContent, /reading @30\.27/);
+  const high = { center: { lat: 50, lon: 10 }, heightM: 20_000_000 };
+  scene.cards.setView(high, { settled: false });
+  await settle();
+  assert.match(scene.view.host.textContent, /Globe view/);
+  assert.doesNotMatch(scene.view.host.textContent, /reading @/);
+  // Back below globe height, still moving: the last settled point's again.
+  scene.cards.setView({ center: HERE, heightM: 40_000 }, { settled: false });
+  await settle();
+  assert.match(scene.view.host.textContent, /reading @30\.27/);
+});
+
+test('a follow from globe height keeps every weather layer\'s row until the stop reads it', async (t) => {
+  const read = t.mock.fn(() => ({ value: 'read here' }));
+  const field = (id) => ({ id, name: id, enabled: true, stats: { lastUpdate: Date.now() }, module: { getValueAt: read } });
+  const scene = fixture(t, () => [
+    itemsLayer('air-quality', 1, MINUTE, { getValueAt: read }),
+    itemsLayer('earthquakes', 1, MINUTE),
+    field('wind'),
+    field('ocean-currents'),
+  ], { heightM: 9_000_000 });
+  await settle();
+  const rowOf = (id) => scene.view.host.querySelector(`.view-context__weather-layers [data-layer="${id}"]`)?.textContent ?? '';
+  // Far from the one station, so Air Quality has no card of its own.
+  const there = { center: { lat: 50, lon: 10 }, heightM: 21_000 };
+  scene.cards.setView(there, { settled: false });
+  await scene.tick();
+  assert.match(rowOf('wind'), /Updated/);
+  assert.match(rowOf('air-quality'), /None in view/);
+  assert.doesNotMatch(rowOf('air-quality'), /…/);
+  assert.match(scene.view.host.querySelector('[data-layer="ocean-currents"]')?.textContent ?? '', /Updated/);
+  const heading = () => [...scene.view.host.querySelectorAll('h4')].some((h) => /At the centre of the view/.test(h.textContent));
+  assert.equal(heading(), false);
+  assert.equal(read.mock.callCount(), 0);
+  scene.cards.setView(there);
+  await settle();
+  assert.equal(heading(), true);
+  for (const id of ['wind', 'air-quality']) assert.match(rowOf(id), /read here/);
+});
+
+const spread = (id) => {
+  const row = itemsLayer(id, 1, MINUTE);
+  const records = [
+    { id: `${id}-here`, name: 'here', lat: HERE.lat, lon: HERE.lon },
+    ...Array.from({ length: 500 }, (_, k) => ({ id: `${id}-${k}`, name: `${k}`, lat: -40 + k * 0.01, lon: 20 })),
+  ];
+  row.stats.count = records.length;
+  row.module.getAnalystRecords = () => records;
+  return row;
+};
+
+test('a mode change while the camera moves shows each card its new count at once', async (t) => {
+  heldFrames(t);
+  const scene = fixture(t, () => TWO.map(spread), { heightM: 20_000_000 });
+  scene.cards.setView(viewOf(poseAt(HERE.lat, HERE.lon, 20_000_000)));
+  await settle();
+  scene.cards.setView(viewOf(poseAt(HERE.lat, HERE.lon, 20_000)), { settled: false });
+  await settle();
+  for (const id of TWO) assert.match(cardText(scene.view.host).find((card) => card[0] === id)[1], /In view · 1$/);
+});
+
+test('a list left on page two at globe view starts at page one below it', async (t) => {
+  const scene = fixture(t, () => [itemsLayer('earthquakes', 40, MINUTE)], { heightM: 20_000_000 });
+  await settle();
+  const range = () => scene.view.host.querySelector('.view-context__blocks [data-layer="earthquakes"]').textContent.match(/\d+–\d+ of \d+/)?.[0];
+  const next = () => [...scene.view.host.querySelectorAll('.view-context__blocks [data-layer="earthquakes"] button')].find((b) => /Next/.test(b.getAttribute('aria-label') ?? b.textContent));
+  next().click();
+  await settle();
+  assert.match(range(), /^6–10/);
+  scene.cards.setView({ center: HERE, heightM: 100_000 }, { settled: false });
+  await settle();
+  assert.match(range(), /^1–5/);
+  next().click();
+  await settle();
+  scene.cards.setView({ center: { lat: 30.3, lon: -97.7 }, heightM: 100_000 }, { settled: false });
+  await settle();
+  assert.match(range(), /^6–10/, 'kept while following');
+});
+
+for (const [from, waits] of [[9_000_000, false], [1_500_000, false], [40_000, true]])
+  test(`a follow from ${from / 1000} km ${waits ? 'waits' : 'does not wait'} for the weather here`, async (t) => {
+    const scene = fixture(t, () => layersOf(['earthquakes']), { heightM: from });
+    await settle();
+    scene.cards.setView({ center: { lat: 31, lon: -97 }, heightM: 21_000 }, { settled: false });
+    await settle();
+    assert.equal(/Reading conditions here/.test(scene.view.host.textContent), waits);
+    // From country scale the clock was already waiting for its zone.
+    if (from !== 1_500_000) assert.equal(/local time loading/.test(scene.view.host.textContent), waits);
+    scene.cards.setView({ center: { lat: 31, lon: -97 }, heightM: 21_000 });
+    await settle();
+    assert.match(scene.view.host.textContent, /Reading conditions here/);
+    assert.match(scene.view.host.textContent, /local time loading/);
+  });
+
+test('with no layer on, the Weather tile waits for a stop below globe height', async (t) => {
+  const scene = fixture(t, () => [], { heightM: 9_000_000 });
+  await settle();
+  const tile = () => scene.view.host.querySelector('[data-context-section="weather"]');
+  scene.cards.setView({ center: HERE, heightM: 21_000 }, { settled: false });
+  await settle();
+  assert.equal(Boolean(tile()), false);
+  scene.cards.setView({ center: HERE, heightM: 21_000 });
+  await settle();
+  assert.equal(Boolean(tile()), true);
 });
