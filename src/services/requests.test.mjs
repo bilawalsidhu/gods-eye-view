@@ -19,6 +19,8 @@ test('independent compatible endpoints receive normalized requests without chang
   });
   await services.regional.getBrief(30, -97);
   assert.match(requests[0].url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000$/);
+  await services.regional.getBrief(30, -97, { language: 'zh-Hant' });
+  assert.match(requests.pop().url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000&lang=zh-Hant$/);
   assert.deepEqual(await services.terrain.getHeights([{ lat: 30, lon: -97 }]), [{ ellipsoid: 10 }]);
   const result = await services.summary.summarize({ place: 'fixture' });
   assert.equal(result.data.summary, 'fixture');
@@ -171,6 +173,13 @@ test('boundary throttle status survives empty or invalid error bodies', async ()
     const services = createApplicationRequestServices({ fetchImpl: async () => new Response('unavailable', { status, headers: { 'Retry-After': '5' } }) });
     assert.deepEqual(await services.boundaries.query('fixture'), { rateLimited: true, retryAfterMs: 5000 });
   }
+});
+
+test('a refused boundary query is told apart from an outage', async () => {
+  const ask = (status) =>
+    createApplicationRequestServices({ fetchImpl: async () => Response.json({ error: 'x' }, { status }) }).boundaries.query('fixture');
+  await assert.rejects(ask(400), { status: 400 });
+  assert.equal(await ask(502), null);
 });
 
 /** A transport whose status probe behaves as told; queries answer with no elements. */

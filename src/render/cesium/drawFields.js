@@ -26,6 +26,7 @@
  */
 import * as Cesium from 'cesium';
 import { listenerList, uncaught } from './common.js';
+import { buildWasSetAside, materialReadImage } from './internals.js';
 import { createWindStreamlines } from './drawStreamlines.js';
 
 const MATERIAL_TYPE = 'DrawRasterShell';
@@ -103,15 +104,18 @@ export function orderShells(primitives, primitive, height) {
 
 /** One raised rectangle drawing one full-extent image and, inside a window of
  * it, an optional detail image. The owner calls destroy(). `onSettled` is
- * told each time what it was last given has drawn. With `onWake` its owner
- * runs its frames: it is told when the surface needs them, and calls
- * `tick()` after each render while `awake()`; without, it listens itself. */
+ * told each time what it was last given has drawn. `onFailed` is told when
+ * its build was set aside. The surface then sleeps and never settles. With
+ * `onWake` its owner runs its frames: it is told when the surface needs them,
+ * and calls `tick()` after each render while `awake()`; without, the surface
+ * listens itself. */
 export function createShellSurface({
   scene,
   cesium = Cesium,
   rectangle,
   height,
   onSettled = () => {},
+  onFailed = () => {},
   onWake = null,
 }) {
   registerMaterial(cesium);
@@ -159,10 +163,15 @@ export function createShellSurface({
   // What it was given, and what the material draws (`widened`).
   let imageSource = null;
   let image = null;
+  // Its size as given: an image that was read may be emptied (`onRead`).
+  let imageSize = null;
+  let onImageRead = null;
   let frames = 0;
   // The detail image, its own upload count and a window waiting for it to draw.
   let detailSource = null;
   let detail = null;
+  let detailSize = null;
+  let onDetailRead = null;
   let detailFrames = 0;
   let pendingWindow = null;
   let offRender = null;
@@ -172,16 +181,29 @@ export function createShellSurface({
   const fits = (size, value) =>
     !size || (size.x === value.width && size.y === value.height);
   const uploaded = () =>
-    image !== null && fits(material.uniforms.imageDimensions, image);
+    image !== null && fits(material.uniforms.imageDimensions, imageSize);
   const detailDrawn = () =>
     detail !== null &&
     detailFrames === 0 &&
-    fits(material.uniforms.detailDimensions, detail);
+    fits(material.uniforms.detailDimensions, detailSize);
   const drawn = () =>
     primitive.ready &&
     uploaded() &&
     frames === 0 &&
     (detail === null || (detailDrawn() && pendingWindow === null));
+  /** Tell the owners of the images drawn that they are done with. */
+  function tellRead() {
+    if (onImageRead && materialReadImage(material, 'image')) {
+      const tell = onImageRead;
+      onImageRead = null;
+      tell();
+    }
+    if (onDetailRead && materialReadImage(material, 'detail')) {
+      const tell = onDetailRead;
+      onDetailRead = null;
+      tell();
+    }
+  }
   function appliedWindow() {
     const { x, y, z, w } = material.uniforms.window;
     return z < x ? null : { west: x, south: y, east: z, north: w };
@@ -205,8 +227,14 @@ export function createShellSurface({
     ask();
   }
   // The render governor may idle the scene; request frames only until the
-  // asynchronous geometry is ready and the latest images have been drawn.
+  // asynchronous geometry is ready and the latest images have been drawn, or its
+  // build was set aside.
   function tick() {
+    if (buildWasSetAside(primitive)) {
+      sleep();
+      onFailed();
+      return;
+    }
     // Cesium updates a material only while its primitive is shown, so hidden
     // frames upload nothing and count for nothing.
     if (primitive.ready && primitive.show) {
@@ -222,10 +250,15 @@ export function createShellSurface({
       ask();
       return;
     }
+    sleep();
+    if (!drawn()) return;
+    tellRead();
+    onSettled();
+  }
+  function sleep() {
     awake = false;
     offRender?.();
     offRender = null;
-    if (drawn()) onSettled();
   }
   function wake() {
     if (destroyed || !primitive.show || image === null || drawn()) return;
@@ -236,10 +269,13 @@ export function createShellSurface({
   }
 
   return {
-    setImage(next) {
+    /** Draw `next`; `onRead` is told once it will not be read again. */
+    setImage(next, onRead = null) {
       if (destroyed || next === imageSource) return;
       imageSource = next;
       image = widened(next);
+      imageSize = { width: image.width, height: image.height };
+      onImageRead = onRead;
       material.uniforms.image = image;
       frames = UPLOAD_FRAMES;
       wake();
@@ -268,13 +304,15 @@ export function createShellSurface({
      * image's texture coordinates, 0–1); null clears it. In the same window only
      * the image changes, and Cesium keeps drawing the previous texture until
      * this one is uploaded. A different window applies once its image has
-     * drawn; until then the full-extent image covers it. */
-    setDetail(next, rect) {
+     * drawn; until then the full-extent image covers it. `onRead` is told once
+     * `next` will not be read again. */
+    setDetail(next, rect, onRead = null) {
       if (destroyed) return;
       if (!next) {
         if (detail === null) return;
         detailSource = null;
         detail = null;
+        onDetailRead = null;
         detailFrames = 0;
         pendingWindow = null;
         material.uniforms.detail = cesium.Material.DefaultImageId;
@@ -285,6 +323,8 @@ export function createShellSurface({
       if (next !== detailSource) {
         detailSource = next;
         detail = widened(next);
+        detailSize = { width: detail.width, height: detail.height };
+        onDetailRead = onRead;
         material.uniforms.detail = detail;
         detailFrames = UPLOAD_FRAMES;
       }
@@ -306,10 +346,15 @@ export function createShellSurface({
       ask();
       return true;
     },
+    /** Whether it has yet to read `source`, given with an `onRead`. */
+    awaits: (source) =>
+      (onImageRead !== null && imageSource === source) ||
+      (onDetailRead !== null && detailSource === source),
     /** Whether what it was last given has drawn. */
     isDrawn: () => !destroyed && drawn(),
     /** Whether it needs frames until what it was given has drawn. */
     awake: () => awake && !destroyed,
+    buildFailed: () => buildWasSetAside(primitive),
     tick,
     getDiagnostics() {
       return {
@@ -339,6 +384,8 @@ export function createShellSurface({
       image = null;
       detailSource = null;
       detail = null;
+      onImageRead = null;
+      onDetailRead = null;
       pendingWindow = null;
       ask();
     },
@@ -442,6 +489,8 @@ export function createCesiumFields({
     // The surface drawn, and one being built for a new rectangle or height.
     let drawing = null;
     let staged = null;
+    // 'failed' once a staged build was set aside, 'retrying' while new content rebuilds it.
+    let build = 'ok';
     // Each content change, so a late decode of an older one is dropped.
     let contentSeq = 0;
     let placedSeq = -1;
@@ -463,6 +512,9 @@ export function createCesiumFields({
         rectangle: cesium.Rectangle.fromDegrees(west, south, east, north),
         height: c.heightM,
         onSettled: () => settled(entry),
+        onFailed: () => {
+          if (entry === staged) failStage();
+        },
         onWake: () => watch(),
       });
       entry.surface.setLift(liftM);
@@ -475,10 +527,17 @@ export function createCesiumFields({
       entry?.surface.destroy();
       return null;
     }
+    // A stage whose build was set aside: what is drawn stays, owing nothing.
+    function failStage() {
+      staged = drop(staged);
+      build = 'failed';
+      owed = false;
+    }
     // A staged surface takes the drawn one's place once it has drawn.
     function settled(entry) {
       if (disposed) return;
       if (entry === staged) {
+        build = 'ok';
         drop(drawing);
         drawing = staged;
         staged = null;
@@ -503,12 +562,25 @@ export function createCesiumFields({
       placedAt = frameNumber();
       watch();
     }
+    // A new rectangle's surface may be given an image the drawn one has yet to
+    // read: its owner is told once neither will read it again.
+    const readBy = (ref) =>
+      ref?.onRead
+        ? () => {
+            if (
+              !drawing?.surface.awaits(ref.canvas) &&
+              !staged?.surface.awaits(ref.canvas)
+            )
+              ref.onRead();
+          }
+        : null;
     function put(entry, c, image, detailImage) {
-      entry.surface.setImage(image);
+      entry.surface.setImage(image, readBy(c.image));
       if (c.detail && detailImage)
         entry.surface.setDetail(
           detailImage,
           placeIn(entry.rectangle, c.detail.rectangle),
+          readBy(c.detail.image),
         );
       else entry.surface.setDetail(null);
     }
@@ -532,6 +604,7 @@ export function createCesiumFields({
       watch();
     }
     function load(c) {
+      if (build === 'failed') build = 'retrying';
       const seq = (contentSeq += 1);
       const refs = [c.image, c.detail?.image].map((ref) =>
         ref == null ? ref : resolveImage(ref),
@@ -557,6 +630,7 @@ export function createCesiumFields({
         (error) => {
           // What it drew stays.
           if (disposed || seq !== contentSeq) return;
+          if (build === 'retrying') build = 'failed';
           report(error);
           if (!busy()) unwatch();
         },
@@ -576,6 +650,7 @@ export function createCesiumFields({
         return;
       }
       owed = false;
+      build = 'ok';
       drawnListeners.fire();
     }
     function tick() {
@@ -597,6 +672,8 @@ export function createCesiumFields({
 
     const handle = {
       id,
+      buildFailed: () => shown && build === 'failed',
+      building: () => shown && build === 'retrying',
       get show() {
         return shown;
       },
@@ -655,10 +732,15 @@ export function createCesiumFields({
           drawing?.surface.setCloudKey(cloudKey);
           staged?.surface.setCloudKey(cloudKey);
         }
-        owed = true;
+        if (staged?.surface.buildFailed()) failStage();
+        // Any content key, changed or not, retries a failed build.
+        const retry =
+          build === 'failed' &&
+          Object.keys(content).some((key) => key in patch);
+        owed = build !== 'failed' || retry;
         content = next;
-        if (reload) load(content);
-        else placed();
+        if (reload || retry) load(content);
+        else if (build !== 'failed') placed();
         requestRender();
       },
       on(event, cb) {
@@ -715,6 +797,14 @@ export function createCesiumFields({
       );
     },
     has: (id) => fields.has(id),
+    building() {
+      for (const field of fields.values()) if (field.building?.()) return true;
+      return false;
+    },
+    buildFailed() {
+      for (const field of fields.values()) if (field.buildFailed()) return true;
+      return false;
+    },
     dispose() {
       gone = true;
       for (const handle of [...fields.values()]) handle.dispose();

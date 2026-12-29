@@ -20,7 +20,7 @@
 #gev-stories {
   height: 100%;
 }
-#gev-stories button:where(:not(.ui-button--chip)) {
+#gev-stories button:where(:not(.ui-button--chip, .ui-search-field__clear)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -2684,7 +2684,8 @@
   scrollbar-width: none;
   -webkit-mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
   mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
-  padding-right: 14px;
+  /* As wide as the fade, so the last topic scrolls clear of it. */
+  padding-right: 48px;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
@@ -2766,7 +2767,7 @@
   border: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px;
 }
 #gev-stories .ex-filter legend {
   width: 100%;
@@ -2776,15 +2777,20 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
-/* A filter option: the kit checkbox (checkbox.css) and its words. */
-#gev-stories .fopt {
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-#gev-stories .fopt:has(input:checked) {
-  color: var(--accent);
+/* The options are pressable chips (chip.css), as the topics are; on touch a
+   finger's 44px surrounds each. */
+@media (pointer: coarse) {
+  #gev-stories .ex-filter fieldset {
+    row-gap: 20px;
+  }
+  #gev-stories .fopt {
+    position: relative;
+  }
+  #gev-stories .fopt::after {
+    position: absolute;
+    inset: -11px -4px;
+    content: '';
+  }
 }
 #gev-stories .ex-filter .fact {
   display: flex;
@@ -3227,7 +3233,7 @@
     align-items: center !important;
   }
 }
-#gev-stories #scrStory .s-head .h-right .tbtn[aria-label='Share'] {
+#gev-stories #scrStory .s-head .h-right .tbtn.gs-share {
   display: none !important;
 }
 /* GEV: the story's way back to Explore keeps its label at every width. */

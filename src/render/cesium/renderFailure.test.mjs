@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { getLocale, setLocale } from '../../i18n/index.js';
 import { renderLoopFixture } from './renderLoopFixture.mjs';
 
 function fixture(t, options = {}) {
@@ -513,3 +514,33 @@ for (const [name, pick] of Object.entries(FRAME_EVENTS)) {
     }
   });
 }
+
+test('a failed request a worker posted back reads as a failed network request', (t) => {
+  const f = fixture(t);
+  f.frame(structuredClone(new Cesium.RequestErrorEvent()));
+  assert.equal(f.store.renderFailure.reason, 'render-error');
+  assert.equal(f.store.renderFailure.detail, 'Cesium network error');
+});
+
+test('the default render-error log and notice use the localized reply preview', async (t) => {
+  const locale = getLocale();
+  t.after(() => setLocale(locale));
+  await setLocale('en');
+  const log = t.mock.method(console, 'error', () => {});
+  const f = fixture(t, { logError: undefined });
+  f.frame(
+    new Cesium.RequestErrorEvent(503, 'Service unavailable', {
+      detail: 'upstream metadata',
+    }),
+  );
+  const notice = f.store.renderFailure;
+  const detail = 'Cesium HTTP 503: Service unavailable';
+  assert.equal(notice.detail, detail);
+  assert.deepEqual(log.mock.calls[0].arguments, [
+    '[Render] The globe stopped drawing:',
+    detail,
+  ]);
+  await setLocale('es');
+  assert.equal(f.store.renderFailure, notice);
+  assert.equal(notice.detail, 'Cesium: HTTP 503: Service unavailable');
+});

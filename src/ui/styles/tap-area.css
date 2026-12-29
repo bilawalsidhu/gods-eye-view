@@ -62,7 +62,14 @@
   /* A panel header's glyph buttons sit 8px apart in a 32px bar: taller,
      where the bar has the room, and no wider, so no button takes its
      neighbour's taps. */
-  :where(.ui-close-button, .ui-collapse-button, .ui-panel-edge) {
+  :where(
+    .ui-close-button,
+    .ui-collapse-button,
+    .ui-panel-edge,
+    .ui-panel-header .ui-button--icon,
+    .gev-panel-layout .ui-button--icon,
+    .cockpit-card-actions .ui-button--icon
+  ) {
     --tap-area-tall: var(--tap-area-roomy);
   }
 

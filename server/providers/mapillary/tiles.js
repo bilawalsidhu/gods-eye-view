@@ -1,17 +1,12 @@
 import { parseRetryAfterSeconds } from '../../../src/sources/retryAfter.js';
 import { readResponseBytesCapped } from '../common/http.js';
-import { stripTileLayers } from './trim.js';
+import { trimCoverageTile } from './trim.js';
 
 /** Mapillary vector tiles, /{layer}/2/{z}/{x}/{y}: the only host the token goes to. */
 const TILE_HOST = 'https://tiles.mapillary.com/maps/vtp';
 /** Only the street zooms the app draws are proxied. */
 const MIN_ZOOM = 11;
 const MAX_ZOOM = 14;
-/**
- * The z14 `image` layer is ~98% of a tile (12 MB over a dense city) and unused
- * (positions come from the Graph API), so it is dropped in transit.
- */
-const DROP_LAYERS = ['image'];
 /** A z14 tile with its image layer is ~12 MB; anything past this is wrong. */
 export const TILE_MAX_BYTES = 48 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 60_000;
@@ -19,9 +14,9 @@ const FETCH_TIMEOUT_MS = 60_000;
 export const TILE_UPSTREAM_CONCURRENCY = 6;
 /** Tiles change only when new imagery is processed. */
 export const TILE_TTL_MS = 24 * 60 * 60 * 1000;
-/** Trimmed tiles are ~80 KB: a dozen 9-tile views, well under 100 MB. */
+/** Trimmed tiles are ~80 KB, z14 ones over a dense city ~1 MB with their photo dots. */
 export const TILE_MEMORY_MAX_TILES = 120;
-/** A trimmed tile is ~80 KB; a body this big failed to trim and is not kept. */
+/** A trimmed tile is at most ~1 MB; a body this big failed to trim and is not kept. */
 export const TILE_MEMORY_MAX_TILE_BYTES = 4 * 1024 * 1024;
 /** The longest upstream Retry-After honoured, in seconds. */
 export const MAX_RETRY_AFTER_SEC = 600;
@@ -90,12 +85,17 @@ export function parseTilePath(pathname) {
   return { z, x, y, key: `${z}/${x}/${y}` };
 }
 
-function trim(bytes) {
+/**
+ * The z14 `image` layer is ~95% of a tile (10 MB over a dense city): it is
+ * thinned to the photo dots drawn, and dropped at other zooms (trim.js).
+ */
+function trim(bytes, z) {
   try {
-    return stripTileLayers(bytes, DROP_LAYERS);
+    return trimCoverageTile(bytes, z);
   } catch (error) {
+    // Never the whole tile: it may be 10 MB of photos, and it would be kept.
     console.warn('[Mapillary Proxy] tile trim failed:', error?.message);
-    return bytes;
+    throw new TileUpstreamError(502, 'Mapillary tile could not be read');
   }
 }
 
@@ -151,7 +151,10 @@ async function fetchUpstream(address, signal) {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: TILE_MAX_BYTES,
   });
-  return trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+  return trim(
+    Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length),
+    address.z,
+  );
 }
 
 let upstreamActive = 0;

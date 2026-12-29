@@ -65,7 +65,9 @@ function bareControls(source) {
   return [
     ...tags(markup, 'select'),
     ...tags(markup, 'input').filter((tag) =>
-      /[\s"'](?:type="(?:search|checkbox)"|role="searchbox")/.test(tag),
+      /[\s"']:?(?:type=["']+(?:search|checkbox)|role=["']+searchbox)["']/.test(
+        tag,
+      ),
     ),
   ];
 }
@@ -90,23 +92,68 @@ const scripts = () =>
 
 // ── Stylesheets ────────────────────────────────────────────────────────────
 
-/** Each style rule of `css`, inside at-rules and nested rules too. */
+/**
+ * Each style rule of `css`, inside at-rules too. A nested rule's selectors
+ * are joined to its parent's (`&` stands for the parent).
+ */
 function rules(css) {
   const out = [];
-  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const match of bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const prelude = match[1].split(/[;}]/).pop().trim();
-    if (!prelude || prelude.startsWith('@')) continue;
-    const declarations = match[2]
-      .split(';')
-      .map((line) => line.split(':'))
-      .filter((parts) => parts.length > 1)
-      .map(([property, ...value]) => [
-        property.trim().toLowerCase(),
-        value.join(':').trim(),
-      ]);
-    out.push({ selectors: selectorList(prelude), declarations });
-  }
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let at = 0;
+  // Reads one block's contents, after its `{`; returns its declarations.
+  const block = (parents) => {
+    const declarations = [];
+    let text = '';
+    let quote = '';
+    let depth = 0;
+    const declare = () => {
+      const colon = text.indexOf(':');
+      if (colon > 0 && !text.trim().startsWith('@'))
+        declarations.push([
+          text.slice(0, colon).trim().toLowerCase(),
+          text.slice(colon + 1).trim(),
+        ]);
+      text = '';
+    };
+    while (at < source.length) {
+      const char = source[at++];
+      if (quote) {
+        if (char === quote) quote = '';
+        text += char;
+      } else if (char === '"' || char === "'") {
+        quote = char;
+        text += char;
+      } else if (char === '(' || char === ')') {
+        depth += char === '(' ? 1 : -1;
+        text += char;
+      } else if (depth) text += char;
+      else if (char === ';') declare();
+      else if (char === '}') break;
+      else if (char === '{') {
+        const prelude = text.trim();
+        text = '';
+        if (prelude.startsWith('@')) {
+          const own = block(parents);
+          if (parents && own.length)
+            out.push({ selectors: parents, declarations: own });
+          continue;
+        }
+        const selectors = selectorList(prelude).flatMap((selector) =>
+          (parents ?? ['']).map((parent) =>
+            selector.includes('&')
+              ? selector.replaceAll('&', parent)
+              : `${parent} ${selector}`.trim(),
+          ),
+        );
+        const rule = { selectors, declarations: [] };
+        out.push(rule);
+        rule.declarations = block(selectors);
+      } else text += char;
+    }
+    declare();
+    return declarations;
+  };
+  while (at < source.length) block(null);
   return out;
 }
 
@@ -184,7 +231,8 @@ const has = (text, names) =>
   [...names].some((name) =>
     new RegExp(`${name.replace(/[.#]/g, '\\$&')}(?![\\w-])`).test(text),
   );
-const KIT_CLASS = /\.ui-(?:select|search-field|checkbox__input|kbd)(?![\w])/;
+const KIT_CLASS =
+  /\.ui-(?:select|search-field(?:__input)?|checkbox__input|kbd)(?![\w])/;
 const ELEMENT = (name) => new RegExp(`(?:^|[\\s(,>+~])${name}(?![\\w-])`);
 const TYPED = /\[type=['"]?([\w-]+)/;
 
@@ -202,7 +250,8 @@ function controlOf(selector, names) {
     return 'select';
   if (/\.ui-select(?![\w])/.test(compound)) return 'select';
   if (type === 'search' || has(compound, names.search)) return 'search';
-  if (/\.ui-(?:search-field|kbd)(?![\w])/.test(compound)) return 'search';
+  if (/\.ui-(?:search-field(?:__input)?|kbd)(?![\w])/.test(compound))
+    return 'search';
   if (type === 'checkbox' || has(compound, names.checkBox)) return 'checkbox';
   if (/\.ui-checkbox__input(?![\w])/.test(compound)) return 'checkbox';
   // A bare `input` under a search box's frame or a checkbox's label.
@@ -228,6 +277,8 @@ function ownsLook([property, value], control) {
   if (/^border(?:-[\w-]+)?-radius$/.test(property)) return true;
   if (ARROW.includes(property)) return true;
   if (property === 'background' && /url\(/.test(value)) return true;
+  // The shorthand resets a dropdown's arrow, whatever it sets.
+  if (property === 'background' && control === 'select') return true;
   // A checkbox's box is square: its width is its size.
   return control === 'checkbox' && property === 'width';
 }
@@ -251,7 +302,7 @@ const ALLOWED = {
   // The Arial net of buttons.test.mjs: zero specificity, under the kit's own
   // font, which every dropdown and search box now names.
   'src/ui/styles/button-size.css': [
-    ':where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel) :where(button, input, select, textarea) { font-family: inherit }',
+    ':where(button, input, select, textarea) { font-family: inherit }',
   ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [
@@ -260,9 +311,12 @@ const ALLOWED = {
   'src/ui/styles/voice-cost.css': [
     '#gev-voice-control:has(> .gev-voice-settings-button) .gev-voice-provider-field select { min-height: 44px }',
   ],
-  // On a phone the play speed takes the regular height in place of the small.
-  'src/ui/styles/world-timeline.css': [
-    'body.mobile-shell #world-timeline .world-timeline-speed { height: var(--button-height-regular) }',
+  // On touch, 16px text (a smaller field zooms the page when focused), which
+  // the small dropdown grows with.
+  'src/ui/styles/touch-targets.css': [
+    'select { font-size: max(16px, 1em) !important }',
+    'body:not(.mobile-shell) .ui-select--small { height: auto }',
+    'body:not(.mobile-shell) .ui-select--small { min-height: 24px }',
   ],
 };
 
@@ -287,6 +341,8 @@ test('the scan finds a bare control in a template or a script', () => {
   );
   assert.equal(bareControls(view('<input type="checkbox" />')).length, 1);
   assert.equal(bareControls(view('<input role="searchbox" />')).length, 1);
+  assert.equal(bareControls(view("<input type='search' />")).length, 1);
+  assert.equal(bareControls(view(`<input :type="'search'" />`)).length, 1);
   assert.deepEqual(
     bareControls(
       view(
@@ -330,6 +386,12 @@ test('the scan finds a control with a look of its own', () => {
     '#tick { height: 18px }',
     "input[type='checkbox'] { appearance: auto }",
     '@media (pointer: coarse) { .fh-sort { min-height: 44px } }',
+    '.fh-sort { background: none }',
+    '.x .ui-search-field__input { font-size: 11px }',
+    '.fh-sort { height: 28px; &:hover { color: red } }',
+    '.fopt { input { width: 18px } }',
+    '.a:is(.b:not(.c), .d) p { color: red } .fh-sort { height: 28px }',
+    '.fh-sort { @media (width < 600px) { height: 40px } }',
   ])
     assert.equal(flagged(css), 1, css);
   // A feature class places a control, colours it, or styles what is not it.
@@ -376,6 +438,26 @@ test('the kit components draw the control and wear the kit’s class', () => {
   assert.match(box, /type="checkbox"/);
   assert.match(box, /class="ui-checkbox__input"/);
   assert.match(read('src/ui/kit/UiSelect.js'), /class: \['ui-select',/);
+});
+
+test('every search box has the kit’s clear button: the browser’s is hidden', () => {
+  const without = [];
+  for (const file of views())
+    for (const tag of tags(template(read(file)), 'UiSearchField'))
+      if (!/\s:?clear-label=/.test(tag)) without.push(file);
+  assert.deepEqual(without, [], 'pass `clear-label`');
+});
+
+test('the drawn box shows ticked and partly ticked, each with its own mark', () => {
+  const mark = (state) =>
+    rules(read('src/ui/styles/checkbox.css'))
+      .find(({ selectors }) =>
+        selectors.includes(`.ui-checkbox__input:${state}`),
+      )
+      ?.declarations.find(([property]) => property === 'background-image')?.[1];
+  assert.match(mark('checked') ?? '', /^url\(/);
+  assert.match(mark('indeterminate') ?? '', /^url\(/);
+  assert.notEqual(mark('indeterminate'), mark('checked'));
 });
 
 test('the Omnibar keeps its frame and wears the kit’s input and key cap', () => {

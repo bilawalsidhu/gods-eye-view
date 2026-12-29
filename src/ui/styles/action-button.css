@@ -67,7 +67,7 @@
    are scoped by its id, are outweighed by name. */
 :root {
   --primary-fill: var(--accent);
-  --primary-fill-hover: #5ce4ff;
+  --primary-fill-hover: color-mix(in srgb, var(--accent) 64%, white);
   --primary-text: #001820;
 }
 
@@ -174,7 +174,7 @@
 }
 
 /* A setting that is on or off: its name, in the tool style but in sentence
-   case, and the kit's toggle after it (UiToggle), which shows the state. The
+   case, and the kit's toggle or switch after it, which shows the state. The
    row is the toggle's label. */
 .gev-tool-toggle {
   display: inline-flex;
@@ -191,10 +191,11 @@
   color: rgba(199, 214, 222, 0.7);
 }
 
-.gev-tool-toggle:has(.ui-toggle:disabled) {
+.gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled) {
   cursor: not-allowed;
 }
 
-.gev-tool-toggle:has(.ui-toggle:disabled) > :not(.ui-toggle) {
+.gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled)
+  > :not(.ui-toggle, .ui-switch) {
   opacity: 0.45;
 }

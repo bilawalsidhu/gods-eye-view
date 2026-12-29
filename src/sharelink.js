@@ -22,6 +22,7 @@ import {
   encodeLayerStateParams,
   normalizeLayerState,
 } from './data/layerState.js';
+import { ownCameraPose } from './ui/shareFollow.js';
 import { STYLE_URL_NAMES } from './view/index.js';
 import {
   SHARE_VIEW_PANELS,
@@ -825,7 +826,7 @@ export class ShareLinkManager {
   /** Build a deterministic snapshot without mutating history. */
   _buildHashParams() {
     if (this._destroyed) return null;
-    const pose = this._camera.pose();
+    const pose = ownCameraPose(this._camera);
     if (!Number.isFinite(pose.lat) || !Number.isFinite(pose.lon)) return null;
 
     const params = new URLSearchParams();

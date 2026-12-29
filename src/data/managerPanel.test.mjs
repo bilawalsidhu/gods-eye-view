@@ -204,7 +204,7 @@ test('keyboard focus survives Data Layer enabling and disabling transitions', as
     const status = () =>
       row(container, 'focus-layer').querySelector('.data-toggle-status');
     assert.match(button.textContent, /^(ON|OFF)$/);
-    assert.equal(status().textContent, 'Enabling');
+    assert.equal(status().textContent, 'ENABLING');
     button.click();
     await macrotask();
     assert.equal(calls.enable, 1, 'repeat activation is inert while enabling');
@@ -242,7 +242,7 @@ test('keyboard focus survives Data Layer enabling and disabling transitions', as
     assert.equal(button.getAttribute('aria-disabled'), 'true');
     assert.equal(button.getAttribute('aria-busy'), 'true');
     assert.match(button.textContent, /^(ON|OFF)$/);
-    assert.equal(status().textContent, 'Disabling');
+    assert.equal(status().textContent, 'DISABLING');
     button.click();
     await macrotask();
     assert.equal(

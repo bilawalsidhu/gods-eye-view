@@ -62,12 +62,21 @@ const mimeFor = (file) =>
 export function createSceneSharing(director) {
   let dialog,
     controller,
+    prepController = null,
     disposed = false,
     staged = null,
-    busy = false;
+    busy = false,
+    previewGeneration = 0;
   const alive = (owner) =>
     !disposed && controller === owner && !owner.signal.aborted;
+  const setStatus = (text) => {
+    if (disposed) return;
+    director._updateStatus(typeof text === 'function' ? text : () => text);
+  };
   function close() {
+    previewGeneration++;
+    prepController?.abort();
+    prepController = null;
     controller?.abort();
     controller = null;
     dialog?.dispose();
@@ -141,7 +150,9 @@ export function createSceneSharing(director) {
       );
     if (report.bundledBytes)
       dialog.text(
-        t(
+        tn(
+          report.bundledBytes,
+          '{bytes} bundled byte verified. Files stay in memory for this session. Reimport the bundle after reloading the app.',
           '{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.',
           { bytes: report.bundledBytes },
         ),
@@ -149,12 +160,52 @@ export function createSceneSharing(director) {
     return report;
   }
   async function preview(file) {
+    const gen = ++previewGeneration;
+    prepController?.abort();
+    const prep = new AbortController();
+    prepController = prep;
+    let targetFile = file;
+    let preparedSelection;
+    let preparedOnApplied;
+    let preparedDisplayName = file?.name ?? '';
+    const format = director._fileFormat;
+    if (typeof format?.prepareImport === 'function') {
+      const stillActive = () =>
+        !disposed && gen === previewGeneration && !prep.signal.aborted;
+      const guardedSetStatus = (text) => {
+        if (stillActive()) setStatus(text);
+      };
+      let converted;
+      try {
+        converted = await format.prepareImport(file, {
+          signal: prep.signal,
+          setStatus: guardedSetStatus,
+        });
+      } catch (error) {
+        if (stillActive())
+          setStatus(() =>
+            t('Import failed: {error}', {
+              error: error?.message || String(error),
+            }),
+          );
+        return;
+      } finally {
+        if (prepController === prep) prepController = null;
+      }
+      if (!stillActive() || !converted) return;
+      targetFile = converted.file ?? file;
+      preparedSelection = converted.selection;
+      preparedOnApplied = converted.onApplied;
+      preparedDisplayName = converted.displayName ?? file?.name ?? '';
+    } else if (prepController === prep) {
+      prepController = null;
+    }
     const owner = open(t('Review scene import'));
     if (!owner) return;
     const expected = currentProject();
     dialog.text(t('Nothing is loaded or changed until you apply this file.'));
     await run(owner, async () => {
-      const input = await readSceneShare(file, { signal: owner.signal });
+      const input = await readSceneShare(targetFile, { signal: owner.signal });
       if (!alive(owner)) return;
       staged = input;
       inventory(input);
@@ -171,10 +222,13 @@ export function createSceneSharing(director) {
             if (expected !== currentProject())
               throw new Error('Project changed');
             apply.disabled = true;
-            const ok = await director.importProjectFile(file, {
+            const ok = await director.importProjectFile(targetFile, {
               prepared: input,
               expectedProject: expected,
               signal: owner.signal,
+              ...(preparedSelection ? { selection: preparedSelection } : {}),
+              ...(preparedOnApplied ? { onApplied: preparedOnApplied } : {}),
+              displayName: preparedDisplayName,
             });
             if (alive(owner)) {
               if (ok) close();
@@ -365,7 +419,31 @@ export function createSceneSharing(director) {
       ),
     );
     dialog.button(t('Download scene JSON'), () => {
-      if (alive(owner)) download(stringifySceneDocument(project), 'scene.json');
+      if (!alive(owner)) return;
+      const text = stringifySceneDocument(project);
+      const format = director._fileFormat;
+      if (typeof format?.exportShare === 'function') {
+        void run(owner, () =>
+          format.exportShare({
+            kind: 'scene',
+            project,
+            text,
+            fileName: 'scene.json',
+            signal: owner.signal,
+            closeDialog: () => {
+              if (alive(owner)) close();
+            },
+            setStatus: (msg) => {
+              if (alive(owner)) setStatus(msg);
+            },
+            setDialogStatus: (msg) => {
+              if (alive(owner)) dialog.setStatus(msg);
+            },
+          }),
+        );
+        return;
+      }
+      download(text, 'scene.json');
     });
     const files = dialog.input(t('Choose data-pack files'), '', {
       type: 'file',
@@ -417,8 +495,28 @@ export function createSceneSharing(director) {
           { signal: owner.signal },
         );
         if (alive(owner)) {
-          download(text, 'scene.gevbundle.json');
-          dialog.setStatus(t('Asset bundle downloaded'));
+          const format = director._fileFormat;
+          if (typeof format?.exportShare === 'function') {
+            await format.exportShare({
+              kind: 'bundle',
+              project,
+              text,
+              fileName: 'scene.gevbundle.json',
+              signal: owner.signal,
+              closeDialog: () => {
+                if (alive(owner)) close();
+              },
+              setStatus: (msg) => {
+                if (alive(owner)) setStatus(msg);
+              },
+              setDialogStatus: (msg) => {
+                if (alive(owner)) dialog.setStatus(msg);
+              },
+            });
+          } else {
+            download(text, 'scene.gevbundle.json');
+            dialog.setStatus(t('Asset bundle downloaded'));
+          }
         }
       }),
     );

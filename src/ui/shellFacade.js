@@ -25,6 +25,11 @@ export class ShellFacade {
     this._aircraftDisplay._models3dMode = value;
   }
 
+  /** The attached data layer manager, or null before data setup attaches it. */
+  get dataManager() {
+    return this._layerBindings?._dataManager ?? null;
+  }
+
   get _dataManager() {
     return this._layerBindings?._dataManager;
   }

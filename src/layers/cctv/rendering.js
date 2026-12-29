@@ -40,7 +40,11 @@ import {
 } from './policy.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 import { createCctvAtlasStyles } from './atlasStyles.js';
-import { frustumVolumeGeometryData } from '../../data/cctvViewshed.js';
+import {
+  cameraHue,
+  frustumVolumeGeometryData,
+  viewshedColors,
+} from '../../data/cctvViewshed.js';
 import {
   canvasOf,
   drawCapabilitiesOf,
@@ -230,6 +234,18 @@ function frustumVolumeItem(id, positions, color) {
     color,
     flat: true,
   };
+}
+
+/**
+ * A camera record's viewshed colours, made from its hue the first time they
+ * are drawn and kept with it (`viewshedColors: null` until then); a record
+ * given its colours as before keeps them.
+ */
+export function recordViewshedColors(record) {
+  if (!record) return null;
+  return (record.viewshedColors ??= viewshedColors(
+    cameraHue(record.viewshedHueIndex ?? 0),
+  ));
 }
 
 export function createRendering({
@@ -1656,7 +1672,7 @@ export function createRendering({
         // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
         // adjacent cones read as distinct coverage claims; the
         // active camera keeps its width/alpha emphasis in both schemes.
-        const hue = viewshedOn ? record.viewshedColors || null : null;
+        const hue = viewshedOn ? recordViewshedColors(record) : null;
         entity.dashed = bearingEstimated;
         if (entity.role === 'cap') {
           entity.color = hue
@@ -1983,15 +1999,11 @@ export function createRendering({
    */
 
   function rebuildViewshedVolume(record, isActive) {
-    if (
-      !layerState._viewer ||
-      !record?.frustumPositions ||
-      !record.viewshedColors
-    ) {
+    if (!layerState._viewer || !record?.frustumPositions) {
       destroyViewshedVolume(record);
       return;
     }
-    const colors = record.viewshedColors;
+    const colors = recordViewshedColors(record);
     const id = `cctv-${record.camera.id}-viewshed`;
     // Replaced where it is: the volume draws in the frame its old one did.
     parts.drawSets.writeVolume(

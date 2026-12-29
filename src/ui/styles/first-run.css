@@ -706,6 +706,7 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.56rem 1.05rem;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 

@@ -18,7 +18,7 @@ import {
   entryPlacement,
   popPlacement,
 } from '../../stories/format.js';
-import { guardStoriesKeyboard } from '../../stories/keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
 import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
 import { followSelectorRootClass } from '../rail/rootClass.js';
@@ -321,6 +321,8 @@ async function backFromStory() {
 // ── Escape closes the topmost open layer, then steps back ──
 function onKey(e) {
   if (e.key !== 'Escape' || mode.value === 'closed' || e.defaultPrevented) return;
+  // An open dialog outside Stories (the map credits' list) closes first.
+  if (modalOutsideStories(rootEl.value)) return;
   const target = e.target;
   if (target?.type === 'search' && target.value) return;
   const q = (sel) => document.querySelector(`#gev-stories ${sel}`);
@@ -410,7 +412,6 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        variant="primary"
         class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"

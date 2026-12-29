@@ -107,8 +107,50 @@ export function outsideDetailTiles(roads, tiles, clip = clipTileLine) {
       }
       lines = next;
     }
-    return lines.map(({ coordinates }) => ({ ...road, coordinates }));
+    // An uncut road stays the record it was, so what was made of it is kept.
+    return lines.map(({ coordinates }) =>
+      coordinates === road.coordinates ? road : { ...road, coordinates },
+    );
   });
+}
+
+/**
+ * The road records made of one set of flow lines: TomTom's own, and the
+ * OpenFreeMap fill around them, each road's made once. The same lines, tile
+ * by tile, give the same records on a later request, so the parser keeps
+ * what it made of them; any line new, gone or refreshed starts over.
+ */
+function createFlowRoads() {
+  let last = null;
+  return {
+    of(segments) {
+      const lines = segments || [];
+      if (
+        last?.lines.length === lines.length &&
+        last.lines.every((line, i) => line === lines[i])
+      )
+        return last;
+      // Only Hybrid fills: its index is not built, or kept, for the others.
+      let fillFor = null;
+      const filled = new WeakMap();
+      last = {
+        lines: lines.slice(),
+        tomtom: flowSegmentsToRoads(lines),
+        fill(road) {
+          let records = filled.get(road);
+          if (!records) {
+            fillFor ??= createHybridFill(lines);
+            filled.set(road, (records = fillFor(road)));
+          }
+          return records;
+        },
+      };
+      return last;
+    },
+    clear() {
+      last = null;
+    },
+  };
 }
 
 /** A classified road failure with a display-safe reason and machine-readable status. */
@@ -167,6 +209,7 @@ export function createTrafficSource({
   if (label !== undefined && (typeof label !== 'string' || !label.trim()))
     throw new TypeError('A traffic source label must be a non-empty string');
   const flow = createFlowTileSource({ fetchImpl });
+  const flowRoads = createFlowRoads();
   const api = {
     ...flow,
     roadModes: modes,
@@ -174,7 +217,16 @@ export function createTrafficSource({
     prefetch: () => mapTiles.getMetadata().catch(() => {}),
     resetFlowTileCache() {
       flow.resetFlowTileCache();
+      flowRoads.clear();
       mapTiles.clear();
+    },
+    /**
+     * Let go of the decoded road tiles other OpenFreeMap readers share, which
+     * `resetFlowTileCache` keeps for them. After both, the next road request
+     * reads its tiles again.
+     */
+    releaseSharedRoadTiles() {
+      mapTiles.releaseSharedDecoded?.();
     },
     async requestOsmRoads(
       box,
@@ -369,14 +421,8 @@ export function createTrafficSource({
       osmError = null,
       tomtom = [],
       fillFor = null;
-    const fillMemo = new Map();
     const fill = (roads) =>
-      mode === 'hybrid'
-        ? roads.flatMap((road) => {
-            if (!fillMemo.has(road)) fillMemo.set(road, fillFor(road));
-            return fillMemo.get(road);
-          })
-        : roads;
+      mode === 'hybrid' ? roads.flatMap(fillFor) : roads;
     // Hybrid without any TomTom line (flow failed, or none here) draws only
     // OpenStreetMap roads, and says so.
     const source = () =>
@@ -470,8 +516,9 @@ export function createTrafficSource({
       );
     if (mode === 'tomtom' && live.error) throw new RoadRequestError(live.error);
     if (mode !== 'osm') {
-      tomtom = flowSegmentsToRoads(live.segments);
-      fillFor = createHybridFill(live.segments);
+      const made = flowRoads.of(live.segments);
+      tomtom = made.tomtom;
+      fillFor = (road) => made.fill(road);
       publish(composed(), true);
     }
     if (osmJob) await osmJob;

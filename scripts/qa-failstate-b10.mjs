@@ -105,7 +105,7 @@ async function readLayerControl(page, layerId, expectedLabel) {
   await openDataLayers(page);
   await page.waitForFunction(
     (id, label) => {
-      // The state word is the status chip beside the toggle (Unavailable).
+      // The state word is the status word under the name (Unavailable).
       const status = document.querySelector(`[data-layer-id="${id}"] .data-toggle-status`);
       return status?.textContent?.trim().toUpperCase() === label;
     },

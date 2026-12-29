@@ -18,8 +18,21 @@ import UiSelect from '../../kit/UiSelect.js';
 // while a layer with a time of its own (weather, satellites, launches,
 // or one a host follows) is on with time to show; with only live feeds such
 // as flights on, the bar stays hidden.
+const props = defineProps({
+  // false: the page draws its own controls over the bar, which keeps its place
+  // and its size; these controls then stay as they are as the clock moves,
+  // and follow it again, at its time, once true.
+  controls: { type: Boolean, default: true },
+});
 const store = useWorldTimeStore();
-const { time, speed } = storeToRefs(store);
+const { time: clockTime, speed } = storeToRefs(store);
+// The time the controls show: the clock's, or with the controls off, the last
+// they showed with a track, so a tick of the clock draws nothing.
+let shownTime = null;
+const time = computed(() => {
+  if (props.controls || !shownTime?.span) shownTime = clockTime.value;
+  return shownTime;
+});
 const speeds = computed(() => [
   { value: 'real', label: t('Real-time') },
   { value: 'minute', label: t('1 min/s') },
@@ -92,9 +105,12 @@ watch(
 );
 onBeforeUnmount(() => clearTimeout(waitTimer));
 const span = computed(() => time.value.span);
-// Whether the bar shows. The template reads this rather than `time`, which is
-// a new value at every clock tick: hidden, the bar is not drawn again for one.
-const visible = computed(() => Boolean(time.value.supported && span.value));
+// Whether the bar shows, with its controls or without. The template reads this
+// rather than `time`, which is a new value at every clock tick: hidden, the bar
+// is not drawn again for one.
+const visible = computed(() =>
+  Boolean(clockTime.value.supported && clockTime.value.span),
+);
 // Where the handle is, or null with no track.
 const at = computed(() => {
   if (!span.value) return null;

@@ -62,10 +62,11 @@ export function isAllowedHost(hostHeader, allowedHosts, additional = []) {
 
 /**
  * Vite plugin that applies the Host check before every other middleware.
- * Vite installs its own check after the middleware plugins add in
- * `configureServer`, so without this the app's `/api` routes would answer any
- * Host, including a DNS-rebinding name. It runs first (`enforce: 'pre'`) and
- * uses the same allowed hosts as Vite, on the dev and preview servers.
+ * The browser config runs plugin middleware ahead of Vite's own (see
+ * `build/vite.js`), Vite's Host check included, so without this the app's
+ * `/api` routes would answer any Host, including a DNS-rebinding name. It runs
+ * first (`enforce: 'pre'`) and uses the same allowed hosts as Vite, on the dev
+ * and preview servers.
  */
 export function hostCheckPlugin() {
   const middleware = (config, preview) => {

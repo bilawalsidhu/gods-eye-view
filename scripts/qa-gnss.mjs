@@ -903,7 +903,7 @@ async function main() {
       return {
         enabled: dm.isEnabled(id),
         failedStarts: window.__gnssQaFailedStarts,
-        // The state word: the status chip beside the toggle, else ON or OFF.
+        // The state word: the status word under the name, else ON or OFF.
         label: (
           row.querySelector('.data-toggle-status') ||
           row.querySelector('.data-toggle-btn')
@@ -945,6 +945,9 @@ async function main() {
         label: document.querySelector(
           `[data-layer-id="${id}"] .data-toggle-btn`,
         ).textContent,
+        status:
+          document.querySelector(`[data-layer-id="${id}"] .data-toggle-status`)
+            ?.textContent ?? null,
         info: document.querySelector(
           `[data-layer-id="${id}"] .data-toggle-controls-info`,
         ).textContent,
@@ -956,6 +959,7 @@ async function main() {
       recovered.enabled &&
         recovered.requests === 2 &&
         recovered.label === 'ON' &&
+        recovered.status === null &&
         !/Retrying/.test(recovered.info),
       JSON.stringify(recovered),
     );
