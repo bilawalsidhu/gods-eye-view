@@ -48,7 +48,7 @@
 
 /* For a finger the choices sit clear of each other's tap areas. */
 @media (pointer: coarse) {
-  .layer-finder__menu > [role='group'] {
+  .layer-finder__menu {
     row-gap: 8px;
   }
 }
