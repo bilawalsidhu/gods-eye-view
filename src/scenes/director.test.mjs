@@ -3813,10 +3813,69 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
     director.styleManager.applyVisualState = origApplyVisual2;
     assert.equal(editedRes.started, true);
 
-    // Explicitly selecting a persisted scene via selectShot yields transient active precedence
-    // so runNextScene advances the selected persisted scene.
+    // Explicitly selecting a persisted scene via selectShot yields runNextScene precedence
+    // without clearing the loaded transient scene's active IDs (so its interactions still
+    // target the transient scene), and survives an async seek reconciliation race.
     const persistedForNext = director._project.scenes[0];
+    const nextTransient = {
+      id: 'transient-select-precedence',
+      title: 'Select Precedence',
+      shots: [
+        {
+          id: 'sp-1',
+          title: 'SP1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          layers: { flights: { enabled: true } },
+        },
+        {
+          id: 'sp-2',
+          title: 'SP2',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 2, lon: 3, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    assert.equal(director.setTransientScene(nextTransient.id, nextTransient), true);
+    await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
     director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    // Loaded transient stays active for its on-screen interactions and layer ownership.
+    assert.equal(director.getPlaybackStatus().activeSceneId, nextTransient.id);
+    assert.equal(
+      await director._executeInteraction(
+        { type: 'shot', shotId: 'sp-2' },
+        new AbortController().signal,
+      ),
+      true,
+    );
+    assert.equal(director.getPlaybackStatus().activeSceneId, nextTransient.id);
+    assert.equal(director.getPlaybackStatus().activeShotId, 'sp-2');
+
+    // Selecting a persisted scene during an async seek reconcile preserves runNextScene precedence.
+    await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
+    const origIsEff2 = director.dataManager.isEffectivelyEnabled?.bind(
+      director.dataManager,
+    );
+    const origLife2 = director.dataManager.getLayerLifecycleState.bind(
+      director.dataManager,
+    );
+    const origApply2 = director._applyLayerStates.bind(director);
+    director.dataManager.getLayerLifecycleState = (id) =>
+      id === 'flights'
+        ? { enabled: false, lifecycleState: 'idle', uncertain: false }
+        : origLife2(id);
+    director.dataManager.isEffectivelyEnabled = (id) =>
+      id === 'flights' ? false : (origIsEff2?.(id) ?? false);
+    director._applyLayerStates = async (...args) => {
+      director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+      return origApply2(...args);
+    };
+    assert.equal(await director.seekScene(nextTransient.id, 0), true);
+    director._applyLayerStates = origApply2;
+    director.dataManager.getLayerLifecycleState = origLife2;
+    if (origIsEff2) director.dataManager.isEffectivelyEnabled = origIsEff2;
     await director.runNextScene();
     assert.equal(
       director.getPlaybackStatus().activeSceneId,

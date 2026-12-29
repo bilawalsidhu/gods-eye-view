@@ -204,6 +204,8 @@ export class SceneDirector {
     this._activeSceneId = null;
     /** @type {string|null} Shot most recently loaded or started (project or transient). */
     this._activeShotId = null;
+    /** Whether explicit panel selection should take precedence in runNextScene(). */
+    this._nextFromSelection = false;
     /** @type {string|null} Scene whose layer state most recently landed. */
     this._loadedSceneId = null;
     /** @type {Object|null} Snapshot of the loaded scene so release still works if a transient scene is cleared. */
@@ -486,13 +488,7 @@ export class SceneDirector {
         selectScene: (id) => this.selectShot(id),
         selectShot: (id) => {
           this._selectedShotId = id;
-          if (
-            !this._running &&
-            this._transientScenes.has(this._activeSceneId)
-          ) {
-            this._activeSceneId = null;
-            this._activeShotId = null;
-          }
+          this._nextFromSelection = true;
           this._publish({ type: 'selection-changed' });
         },
         renameShot: (sceneId, shotId, title) => {
@@ -665,6 +661,7 @@ export class SceneDirector {
   _selectPlaybackShot(scene, shot) {
     this._activeSceneId = scene.id;
     this._activeShotId = shot.id;
+    this._nextFromSelection = false;
     if (!this._project.scenes.includes(scene)) return;
     this._selectedSceneId = scene.id;
     this._selectedShotId = scene.shots.includes(shot)
@@ -1975,6 +1972,7 @@ export class SceneDirector {
     this._loadAbort?.abort();
     this._loadAbort = null;
     const generation = ++this._loadGeneration;
+    this._nextFromSelection = false;
     this._clock.stopShot();
     const states = this._layerStatesForShot(scene, shot, {
       cameraSettled: seekState.cameraProgress >= 1,
@@ -2259,10 +2257,7 @@ export class SceneDirector {
     this._selectedShotId = scene.shots.some(({ id }) => id === shotId)
       ? shotId
       : (scene.shots[0]?.id ?? null);
-    if (!this._running && this._transientScenes.has(this._activeSceneId)) {
-      this._activeSceneId = null;
-      this._activeShotId = null;
-    }
+    this._nextFromSelection = true;
     this._renderSceneSelect();
     this._renderShotList();
     return true;
@@ -2516,6 +2511,7 @@ export class SceneDirector {
     const firstShotId = queue[0]?.shot?.id ?? null;
     this._activeSceneId = firstSceneId;
     this._activeShotId = firstShotId;
+    this._nextFromSelection = false;
     this._activeRunScenes = new Map(
       queue.map(({ scene }) => [scene.id, scene]),
     );
@@ -2604,7 +2600,9 @@ export class SceneDirector {
     if (this._destroyed || this._running) return;
 
     const activeTransient =
-      this._activeSceneId && this._transientScenes.has(this._activeSceneId)
+      !this._nextFromSelection &&
+      this._activeSceneId &&
+      this._transientScenes.has(this._activeSceneId)
         ? this._activeSceneId
         : null;
     const startSceneId =
