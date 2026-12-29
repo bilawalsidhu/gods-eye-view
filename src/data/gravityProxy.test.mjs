@@ -101,7 +101,7 @@ async function harness({
     make,
     request,
     advance: (ms) => (time += ms),
-    settle: () => new Promise((resolve) => setTimeout(resolve, 100)),
+    settle: () => handler.idle(),
   };
 }
 

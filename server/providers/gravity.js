@@ -355,6 +355,12 @@ export function gravityProxy({
     }
     sendJson(res, 404, { error: 'Not found' });
   }
+  /** Settles once no download is in flight, so tests need not guess a delay. */
+  handler.idle = async () => {
+    while (refreshing || maskLoading) {
+      await Promise.allSettled([refreshing, maskLoading]);
+    }
+  };
 
   return {
     name: 'gravity',
