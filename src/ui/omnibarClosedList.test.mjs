@@ -7,7 +7,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
 import { useEntityCardStore } from './stores/entityCard.js';
+import { useRunsStore } from './stores/runs.js';
 import Omnibar from './views/panels/Omnibar.vue';
 
 const settle = async () => {
@@ -61,7 +64,7 @@ function mountOmnibar(t) {
   });
   const input = host.querySelector('input');
   assert.ok(input, 'Omnibar renders its search input');
-  return { host, input, entityCard, calls };
+  return { host, input, entityCard, calls, pinia };
 }
 
 const key = (input, name) =>
@@ -151,4 +154,36 @@ test('a dismissed empty Omnibar reads nothing in view until an arrow key reopens
     'gev-omnibar-item-0',
   );
   assert.ok(calls.inView > afterEscape, 'read once the list shows again');
+});
+
+test('Enter on a workflow\u2019s name alone opens its Setup and runs nothing', async (t) => {
+  const { host, input, pinia } = mountOmnibar(t);
+  const runsStore = useRunsStore(pinia);
+  const registry = createWorkflowRegistry();
+  registry.register(
+    CORE_WORKFLOWS.find((def) => def.workflowId === 'satellite_passes'),
+  );
+  let started = 0;
+  runsStore.connect({
+    runs: {
+      list: () => [],
+      subscribe: () => () => {},
+      start: () => (started += 1),
+    },
+    registry,
+    scopes: () => [],
+  });
+  t.after(() => runsStore.connect(null));
+  input.dispatchEvent(new FocusEvent('focus'));
+  input.value = 'imaging passes';
+  input.dispatchEvent(new Event('input'));
+  await settle();
+  assert.match(
+    host.querySelector('#gev-omnibar-list').textContent,
+    /Setup · Imaging passes/,
+  );
+  key(input, 'Enter');
+  await settle();
+  assert.equal(runsStore.setupWorkflowId, 'satellite_passes');
+  assert.equal(started, 0);
 });

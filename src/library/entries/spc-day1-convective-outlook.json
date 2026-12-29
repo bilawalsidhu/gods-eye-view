@@ -5,7 +5,7 @@
   "title": "US severe storm outlook, today (NOAA SPC)",
   "provider": "NOAA SPC",
   "description": "The Storm Prediction Center's Day 1 categorical convective outlook: areas at risk of severe thunderstorms today, from general thunderstorms to high risk, as SPC issues and updates it through the day.",
-  "icon": "⛈",
+  "icon": "thunderstorm",
   "maintainer": "github:quanticsoul4772",
   "coverage": {
     "countries": ["US"],

@@ -8,7 +8,7 @@
   }
 
   .pp-toggle-group,
-  #clean-view-toggle {
+  .pp-panel-body > .pp-row {
     width: 176px;
   }
 

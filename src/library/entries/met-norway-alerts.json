@@ -5,7 +5,7 @@
   "title": "Norway weather warnings (MET Norway)",
   "provider": "MET Norway",
   "description": "Active official weather warnings for Norwegian land and sea areas from MET Norway MetAlerts 2.0, coloured by risk matrix level.",
-  "icon": "⚠",
+  "icon": "warning",
   "maintainer": "github:trygvehhh",
   "coverage": {
     "countries": ["NO"],

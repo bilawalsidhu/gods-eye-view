@@ -9,12 +9,18 @@ export function measurePanelNaturalHeight(panel, getComputedStyle) {
   const content = [...panel.children].filter(
     (child) => !child.classList.contains('panel-glow'),
   );
-  // A panel built as a header row and a body (Visual) scrolls as a whole, so
-  // its full scroll height is its natural height.
+  // A panel built as a header row and a body that scrolls (Visual): its own
+  // height, and what its body holds out of view.
   if (content.length > 1) {
     const panelStyle = getComputedStyle(panel);
     return Math.ceil(
       panel.scrollHeight +
+        content.reduce(
+          (hidden, child) =>
+            hidden +
+            Math.max(0, (child.scrollHeight || 0) - (child.clientHeight || 0)),
+          0,
+        ) +
         (parseFloat(panelStyle.borderTopWidth) || 0) +
         (parseFloat(panelStyle.borderBottomWidth) || 0),
     );

@@ -118,7 +118,7 @@ const redrawWithView = true;
             class="news-card__play"
             role="img"
             :aria-label="t('Video')"
-            >▶</span
+            ><UiIcon name="play_arrow" :size="18" /></span
           ><span v-if="item.picture.credit" class="news-card__credit">{{
             item.picture.credit
           }}</span></span

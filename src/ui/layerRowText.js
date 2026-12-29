@@ -6,6 +6,17 @@ const ROW_TEXT_SEPARATOR = ' · ';
 // in an error) keep their break opportunities so they cannot overflow the rail.
 const HYPHENATED_CODE = /\b[A-Za-z0-9]+(?:-[A-Z0-9]+)+(?![A-Za-z0-9])/g;
 const HYPHENATED_CODE_MAX = 16;
+// The marks a right-to-left page puts around a translated line's values.
+const DIRECTION_MARKS = /[\u200e\u200f\u2066-\u2069]/g;
+
+/**
+ * Whether one part of a row's " · " line says `word`, direction marks aside.
+ * @param {string} part
+ * @param {string} word
+ */
+export const saysWord = (part, word) =>
+  part.replace(DIRECTION_MARKS, '').trim() ===
+  word.replace(DIRECTION_MARKS, '');
 
 /**
  * Split a row's name, count or meta line so that a narrow column wraps it well

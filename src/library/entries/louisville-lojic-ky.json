@@ -5,7 +5,7 @@
   "title": "Louisville / LOJIC, Kentucky Imagery",
   "provider": "LOJIC",
   "description": "Aerial orthophotos: Louisville / LOJIC, Kentucky jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -5,7 +5,7 @@
   "title": "Global precipitation, half-hourly (NASA IMERG)",
   "provider": "NASA GIBS",
   "description": "Rain and snow rate worldwide from NASA's GPM IMERG multi-satellite estimate on a roughly 10 km grid, in half-hour steps several hours behind real time. Tiles keep the step they loaded with: switch off and on to refresh.",
-  "icon": "☔",
+  "icon": "rainy",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "global": true

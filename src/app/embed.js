@@ -161,10 +161,10 @@ async function showStreetLevelRow(doc) {
 /** Dispatched on the window when a link opened after start-up has restored. */
 const SHARE_NAVIGATION_RESTORED_EVENT = 'gev:share-navigation-restore-settled';
 
-/** The armed link's toast, naming the OPEN button on the Street Level row. */
+/** The armed link's toast, naming the Open button on the Street Level row. */
 function armedToast() {
   return t('Street View is ready: press {open} to load it', {
-    open: t('OPEN {labels}', { labels: translateKnown(GOOGLE_LABEL) }),
+    open: t('Open {labels}', { labels: translateKnown(GOOGLE_LABEL) }),
   });
 }
 

@@ -732,6 +732,18 @@ test('a partial match that still names the place asked flies as approximate; one
       },
       false,
     ],
+    // Only the address has a word of the query.
+    [
+      'Port of Hamburg',
+      {
+        lat: 53.55,
+        lng: 9.98,
+        name: 'Church of St. Michael',
+        label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+        types: ['place_of_worship'],
+      },
+      false,
+    ],
     // Nothing of the query in the place found.
     [
       'Springfield Gorge',
@@ -7507,6 +7519,18 @@ test('point-and-ask: the runner resolves pointer and referent targets', async ()
     layerId: 'flights',
   });
 
+  // Typed chat remembers a contact: it is looked up again before it is marked.
+  active = {
+    ...active,
+    remembered: true,
+    entity: { ...active.entity, id: 'gone99', label: 'GONE99' },
+  };
+  const gone = await runner('annotate_map', {
+    annotations: [{ type: 'pin', target: 'pointer' }],
+  });
+  assert.equal(gone.ok, false);
+  assert.equal(gone.error, 'GONE99 is no longer loaded.');
+
   referents.recordResult('frame_overhead', {
     ok: true,
     display: { title: '2 aircraft in frame' },
@@ -7644,6 +7668,50 @@ test('numbered analyst records navigate using the current layer accessor', async
     false,
     'removed records are not resurrected',
   );
+});
+
+test('typed chat flies to a vehicle where it is drawn, by the key its pick carries', async () => {
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  let drawn = { lat: 30.2, lon: -97.7 };
+  const active = {
+    fresh: true,
+    target: 'entity',
+    entity: { layerId: 'transit', id: 'capmetro:7', label: 'Transit' },
+    lat: 30.1,
+    lon: -97.6,
+    remembered: true,
+  };
+  const runner = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map([
+        [
+          'transit',
+          {
+            module: {
+              drawnPlaceOf: (key) => (key === 'capmetro:7' ? drawn : null),
+              // Its last report, ahead of its icon, under its display name.
+              getAnalystRecords: () =>
+                drawn
+                  ? [{ id: 'Bus 7', key: 'capmetro:7', lat: 30.3, lon: -97.8 }]
+                  : [],
+            },
+          },
+        ],
+      ]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+    deixis: { pointer: { activeSnapshot: () => active } },
+  });
+  const flown = await runner('fly_to_location', { query: 'pointer' });
+  assert.equal(flown.ok, true, flown.error);
+  assert.deepEqual([flown.latitude, flown.longitude], [30.2, -97.7]);
+  drawn = null;
+  const gone = await runner('fly_to_location', { query: 'pointer' });
+  assert.equal(gone.ok, false);
+  assert.match(gone.error, /no longer loaded/);
 });
 
 test('analyst-only lookup distinguishes duplicate names and uses canonical aircraft IDs', async () => {
@@ -8546,7 +8614,7 @@ test('show_street_level with autoOpen:false arms a billed source and leaves the 
     ],
     'map and source are ready, the lookup is armed at the point, nothing is loaded',
   );
-  assert.match(armed.say, /^Google Street View is ready at .*press OPEN/);
+  assert.match(armed.say, /^Google Street View is ready at .*press Open/);
   assert.deepEqual(
     { ...armed, say: undefined, display: undefined },
     {
@@ -9077,6 +9145,7 @@ function listPanelRig(state = {}) {
   if (state.missionsOn) setContextListPresence('space-missions', { count: 0 });
   const calls = [];
   const runner = createGevActionRunner({
+    annotationResolver: state.annotationResolver,
     viewer: {
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
@@ -9590,6 +9659,137 @@ test('Weather uses the current camera height when folded Context still remembers
   const out = await runner('set_panel_open', { panelId: 'weather-panel' });
   assert.equal(out.ok, true);
   assert.match(out.say, /Weather/);
+});
+
+test('Weather refuses a failed spot reading before its retry is due', async (t) => {
+  let center = { lat: 10, lon: 20 };
+  const { calls, runner } = listPanelRig({
+    height: 1000,
+    annotationResolver: { pickWorldFromScreen: () => center },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  cards.setView({ center, heightM: 1000 });
+  const mount = Symbol('visible Inspector');
+  cards.setViewContextShown(true, mount);
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.dispatchEvent = (event) => {
+    events.push([event.type, event.detail.section]);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.setViewContextShown(false, null);
+    cards.publishViewWeather(null);
+    cards.setView(savedView);
+    runner.dispose();
+    resetContextLists();
+  });
+  const openWeather = () =>
+    runner('set_panel_open', { panelId: 'weather-panel' });
+  cards.publishViewWeather({
+    reading: null,
+    failed: true,
+    retryAt: Date.now() + 60_000,
+    zone: null,
+    freshnessAt: null,
+    pending: false,
+  });
+  const out = await openWeather();
+  assert.equal(out.ok, false);
+  assert.match(out.say, /no weather reading/);
+
+  cards.setViewContextShown(false, mount);
+  const folded = await openWeather();
+  assert.equal(folded.applied, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(events, []);
+  assert.match(folded.say, /no weather reading/);
+
+  // A new centre can show first-load weather. Only Inspect can confirm it.
+  center = { lat: 11, lon: 20 };
+  const moved = await openWeather();
+  assert.deepEqual(events, [[CONTEXT_SHOW_VIEW_EVENT, 'weather']]);
+  assert.equal(moved.ok, false, 'no section confirmation');
+});
+
+test('Weather keeps refusing a failed spot when the camera pose has not moved despite pick jitter', async (t) => {
+  let center = { lat: 10, lon: 20 };
+  let cameraPose = {
+    lat: 10,
+    lon: 20,
+    height: 1000,
+    heading: 0,
+    pitch: -0.5,
+    roll: 0,
+  };
+  const viewer = {
+    clock: { onTick: { addEventListener: () => () => {} } },
+    scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+    camera: { moveEnd: { addEventListener() {} } },
+  };
+  const unbind = bindRenderer(viewer, {
+    canvas: viewer.scene.canvas,
+    camera: { pose: () => cameraPose, on: () => () => {} },
+  });
+  const runner = createActionRunner({
+    viewer,
+    annotationResolver: { pickWorldFromScreen: () => center },
+    styleManager: {
+      setPanelCollapsed() {},
+      revealPanel() {},
+      getCockpitState: () => ({ active: false }),
+      setContextMode() {},
+    },
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      isEffectivelyEnabled: () => false,
+      getAll: () => [],
+    },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  const mount = Symbol('visible Inspector');
+  cards.setView({ center, heightM: 1000, pose: { ...cameraPose } });
+  cards.setViewContextShown(true, mount);
+  cards.publishViewWeather({
+    reading: null,
+    failed: true,
+    retryAt: Date.now() + 60_000,
+    zone: null,
+    freshnessAt: null,
+    pending: false,
+  });
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.dispatchEvent = (event) => {
+    events.push([event.type, event.detail.section]);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.setViewContextShown(false, null);
+    cards.publishViewWeather(null);
+    cards.setView(savedView);
+    runner.dispose();
+    unbind();
+    resetContextLists();
+  });
+
+  // Tile refinement can shift the fresh pick while the camera stays still.
+  center = { lat: 10.0001, lon: 20.0001 };
+  const jitter = await runner('set_panel_open', { panelId: 'weather-panel' });
+  assert.equal(jitter.ok, false);
+  assert.match(jitter.say, /no weather reading/);
+  assert.deepEqual(events, []);
+
+  // Once the camera itself moves, Weather may open for the new spot.
+  cameraPose = { ...cameraPose, lat: 11 };
+  center = { lat: 11, lon: 20 };
+  await runner('set_panel_open', { panelId: 'weather-panel' });
+  assert.deepEqual(events, [[CONTEXT_SHOW_VIEW_EVENT, 'weather']]);
 });
 
 test('set_panel_open for the Weather panel refuses while Clean View covers Context', async (t) => {
@@ -12848,6 +13048,66 @@ function panelManager(modules) {
   };
 }
 
+test('with no aircraft selected, get_entity_context lists those nearest the middle of the screen', async () => {
+  const plane = (icao24, lon, typeName) => ({
+    icao24,
+    callsign: icao24.toUpperCase(),
+    lat: 30.3,
+    lon,
+    latitude: 30.3,
+    longitude: lon,
+    altitudeM: 9000,
+    typeName,
+  });
+  const feed = (rows) => ({
+    getAnalystRecords: () => rows,
+    findByQuery: (id) => rows.find((row) => row.icao24 === id) || null,
+  });
+  const edge = plane('a1', -97.9, 'Airbus A320');
+  const middle = plane('a2', -97.74, 'Boeing 777-300ER');
+  const offScreen = plane('a3', -97.1, 'Cessna 172');
+  // Airport vehicles and transmitters are in the feed too, and are no plane.
+  const ground = [
+    { ...plane('b1', -97.74), typeCode: 'GRND' },
+    { ...plane('b2', -97.74), stationType: 'TWR' },
+    { ...plane('b3', -97.74), category: 'C1' },
+    { ...plane('b4', -97.74), transmitter: true },
+  ];
+  const far = plane('a4', -60, 'Airbus A380');
+  const manager = panelManager({
+    flights: feed([...ground, edge, offScreen, far, middle]),
+    military: feed([middle]),
+  });
+  // The screen is 1200 px wide; -97.74 is its middle and 0.1 degrees 300 px.
+  const project = (position) => {
+    const { longitude } = Cesium.Cartographic.fromCartesian(position);
+    const lon = Cesium.Math.toDegrees(longitude);
+    return { x: 600 + (lon + 97.74) * 3000, y: 400 };
+  };
+  const { styleManager, viewer: bound } = createVoiceNavigationHarness();
+  const viewer = { ...bound };
+  bindFakeCesiumCamera(viewer, {
+    query: { project, pick: () => null, pickEllipsoid: () => null },
+  });
+  const ask = () =>
+    createActionRunner({ viewer, styleManager, dataManager: manager })(
+      'get_entity_context',
+      {},
+    );
+  const ctx = await ask();
+  assert.deepEqual(
+    ctx.aircraft.map((row) => row.id),
+    ['a2', 'a1'],
+  );
+  assert.equal(ctx.aircraft[0].properties.type, 'Boeing 777-300ER');
+  assert.match(ctx.aircraftNote, /nearest the middle/i);
+
+  // With the layer off there is none to name.
+  manager.isEnabled = () => false;
+  const off = await ask();
+  assert.equal('aircraft' in off, false);
+});
+
 test('get_entity_context returns the open card as the Context panel shows it', async () => {
   const { cards } = panelStores();
   cards.panelSurface = 'item';
@@ -14355,6 +14615,31 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.doesNotMatch(card.title, /\b0\b/);
   assert.equal(card.totalCount, null);
   assert.equal(card.coverageStatus, 'loading');
+});
+
+test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
+  const from = async (height) => {
+    const { run, viewer } = makeAisCoverageRunner(t, {
+      camera: { lat: 26.56, lon: 56.25, height },
+      appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 400 },
+      appliedGeneration: 2,
+      loading: height > 1_000_000,
+      rows: [vesselRow('HORMUZ-1', '477111222')],
+    });
+    const result = await run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: 'Strait of Hormuz' },
+      filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+      show: 'highlight',
+    });
+    await run('clear_spotlight', {});
+    return { flights: viewer.flights.length, result };
+  };
+  // The whole globe holds the strait, too small to show its ships.
+  const globe = await from(23_000_000);
+  assert.equal(globe.flights, 1);
+  assert.equal(globe.result.autoFlew, true);
+  assert.equal((await from(400_000)).flights, 0);
 });
 
 test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {

@@ -5165,7 +5165,7 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
   await nextTick();
   assert.deepEqual(labels().slice(0, 2), ['my_locationFly to', 'keepPin']);
   assert.ok(
-    $('.entity-card__action-row .entity-card__action--primary'),
+    $('.entity-card__action-row .ui-button--primary'),
     'Fly to leads when nothing else does',
   );
 });
@@ -6150,6 +6150,16 @@ test('the tab row is one line: Inspect holds its start, the other tabs scroll be
     [...strip.querySelectorAll('[role="tab"]')].map((tab) => tab.id),
     ['context-tab-camera', 'context-tab-pinned'],
   );
+  Object.defineProperties(strip, {
+    clientWidth: { value: 271, configurable: true },
+    scrollWidth: { value: 313, configurable: true },
+  });
+  for (const left of [0, 40, 42, -40, -41, -42]) {
+    strip.scrollLeft = left;
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    assert.equal(strip.classList.contains('is-clipped'), Math.abs(left) < 41);
+  }
   // Arrows go from Inspect into the strip and on.
   const inspect = $('#context-tab-inspect');
   inspect.focus();
@@ -9291,15 +9301,11 @@ test('globe view: each block lists a page of its items nearest the centre, on th
     false,
     'no Nearest badge',
   );
-  // The block's head wears its layer's map sprite, not a glyph.
+  // The block's head wears its layer's icon, as its Data Layers row does.
   const mark = $(
     '.view-context__block[data-layer="flights"] .view-context__block-head .entity-mark',
   );
-  assert.equal(
-    mark?.style.getPropertyValue('--mark'),
-    `url("${aircraftIcon('airliner')}")`,
-  );
-  assert.equal(mark.textContent, '');
+  assert.equal(mark?.textContent, 'flight');
   const block = () => $('.view-context__block[data-layer="flights"]');
   assert.equal(
     block().querySelector('strong').textContent,
@@ -11636,15 +11642,31 @@ test('with a layer on, zoomed in, the weather block shows the reading the local 
   assertSourceChip($('.view-context__tiles--facts .view-context__tile'));
 });
 
-test('with a layer on, a spot whose weather cannot be read says so', async (t) => {
+test('with a layer on, a spot whose weather cannot be read shows no weather', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { $, point } = fixture(t, [flightsOn([])], { brief: async () => null });
   point({ lat: 59.91, lon: 10.75 });
   await settleWeather(t);
-  assert.match(
-    $('.view-context__weather').textContent,
-    /No weather reading here/,
+  assert.ok(!$('.view-context__weather'));
+});
+
+test('with a weather layer on, a failed spot reading keeps the layer rows', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { $, point } = fixture(
+    t,
+    [{ id: 'wind', name: 'Wind', enabled: true }],
+    { brief: async () => null },
   );
+  point({ lat: 59.91, lon: 10.75 });
+  await settleWeather(t);
+  const card = $('.view-context__weather');
+  assert.ok(card.classList.contains('view-context__weather--globe'));
+  assert.equal(
+    card.querySelector('.view-context__weather-title').textContent,
+    'Weather',
+  );
+  assert.ok(card.querySelector('[data-layer="wind"]'));
+  assert.ok(!$('.spot-conditions__weather-wait'));
 });
 
 test('Nearby names a remembered photo with no title as its card does, in the language shown', async (t) => {

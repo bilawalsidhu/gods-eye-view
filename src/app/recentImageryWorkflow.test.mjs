@@ -103,6 +103,11 @@ function fakeLayer({ box = null, refuse = null } = {}) {
       alpha: state.alpha,
       showClouds: state.showClouds,
       candidates: state.candidates ?? [],
+      searching: state.searching ?? false,
+      error: state.error ?? null,
+      cloudHiddenDays: state.cloudHiddenDays ?? 0,
+      lookback: { days: 30 },
+      readout: state.readout ?? '',
       shown: state.shown ?? { a: null, b: null },
       kind: state.params.kind,
       show: state.params.show,
@@ -218,6 +223,70 @@ test('Run on a drawn area sets the padded box, params and turns the layer on', a
   assert.ok(layer.calls.some(([call]) => call === 'flyToBox'));
 });
 
+/** What `tell` says of the run, asked while `signal` may still abort. */
+const tell = (registry, run, signal = new AbortController().signal) =>
+  registry.get(RECENT_IMAGERY_WORKFLOW).live.tell(run, { signal });
+
+test('the answer to a run waits for its days; the run does not, nor does the next one', async (t) => {
+  const { layer, registry, runs } = setup(t);
+  layer.state.searching = true;
+  const run = start(runs);
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', 'over while its days still load');
+  assert.equal(done.summary, '');
+  let said;
+  const waiting = tell(registry, run).then((line) => (said = line));
+  await tick();
+  assert.equal(said, undefined, 'waits for the search');
+  layer.state.searching = false;
+  layer.state.readout = 'Dec 27 · Sentinel-2';
+  layer.state.candidates = [
+    { day: '2026-12-27', id: 'a' },
+    { day: '2026-12-27', id: 'b' },
+    { day: '2026-12-25', id: 'c' },
+  ];
+  layer.change({});
+  await waiting;
+  assert.equal(said, '2 image days found. On the map: Dec 27 · Sentinel-2.');
+  // Advice beside the days is not a failure.
+  layer.state.error = 'Zoom in to compare';
+  assert.match(await tell(registry, run), /^2 image days found/);
+
+  // The next place, asked while the first still loads, is not refused.
+  layer.state.searching = true;
+  const late = tell(registry, run);
+  const next = start(runs, {}, { ...AREA, name: 'Area 4' });
+  assert.equal((await runs.done(next.runId)).status, 'succeeded');
+  layer.state.searching = false;
+  layer.change({});
+  assert.equal(await late, null, 'the days are the next run’s');
+});
+
+test('an answer says none were found, that the cloud limit hides them, or what failed; out of time, that they load', async (t) => {
+  const { layer, registry, runs } = setup(t);
+  const run = start(runs);
+  await runs.done(run.runId);
+  assert.equal(
+    await tell(registry, run),
+    'No image days found in the last 30 days.',
+  );
+  layer.state.cloudHiddenDays = 4;
+  assert.equal(
+    await tell(registry, run),
+    'No image day is under the cloud limit asked for; 4 cloudier days are hidden.',
+  );
+  layer.state.error = 'Imagery catalog unavailable';
+  assert.equal(
+    await tell(registry, run),
+    'No image days to show: Imagery catalog unavailable',
+  );
+  layer.state.searching = true;
+  const over = new AbortController();
+  const late = tell(registry, run, over.signal);
+  over.abort();
+  assert.match(await late, /still loading/);
+});
+
 test('refused view starts nothing on the map', async (t) => {
   const { dataManager, runs } = setup(t, {
     refuse: 'View is 2,400 km wide · limit 1,000 km',
@@ -266,6 +335,37 @@ test('Remove turns the layer off', async (t) => {
   await tick();
   assert.deepEqual(dataManager.toggles.at(-1), [LAYER, false, 'user']);
   assert.equal(runs.list().length, 0);
+});
+
+test('Remove while the imagery is still coming on leaves it off, with no new run', async (t) => {
+  const { layer, dataManager, runs } = setup(t);
+  const setEnabled = dataManager.setEnabled;
+  let cameOn;
+  dataManager.setEnabled = async (id, on, options) => {
+    if (on) await new Promise((resolve) => (cameOn = resolve));
+    return setEnabled(id, on, options);
+  };
+  const run = start(runs);
+  await tick();
+  runs.clear(run.runId);
+  cameOn();
+  await tick();
+  await tick();
+  assert.equal(dataManager.isEnabled(LAYER), false);
+  assert.deepEqual(runs.list(), []);
+  assert.equal(
+    layer.calls.some(([call]) => call === 'flyToBox'),
+    false,
+    'the camera stays',
+  );
+});
+
+test('a layer that refuses to turn on fails the run instead of showing it live', async (t) => {
+  const { dataManager, runs } = setup(t);
+  dataManager.setEnabled = async () => false;
+  const done = await runs.done(start(runs).runId);
+  assert.equal(done.status, 'failed');
+  assert.match(done.error.message, /Recent imagery could not start/);
 });
 
 test('share restore adopts one run and keeps the pins', async (t) => {

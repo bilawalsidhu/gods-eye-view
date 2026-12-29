@@ -650,6 +650,7 @@ const MAP_SELECTS = new Set([
   'bikeshare',
   'alpr-cameras',
   'drone-airspace',
+  'us-tfr',
   'military-installations',
 ]);
 /** How many cards Back can step through. */
@@ -2098,6 +2099,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * read again as the layers change. For an area's page in Areas. `waiting`
    * lists the layers with items that have no count yet, as countNear reads
    * their feeds: `{layerId, name, state: 'loading'|'unavailable'}`.
+   * A layer whose own `getAreaRecordsState()` says its area records are only
+   * some of those inside ('loading' while the rest come, 'partial' when they
+   * cannot) has a `partial` row, or waits when none of them is inside.
    * `inside` holds each counted layer's records inside, for detailInside.
    */
   function countInside(geometry) {
@@ -2109,6 +2113,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       shownLayerName,
       withRecords: true,
     });
+    const partOf = (layerId) => {
+      try {
+        return layerModule(layerId)?.getAreaRecordsState?.() ?? null;
+      } catch {
+        return null;
+      }
+    };
+    for (const row of counted.rows) if (partOf(row.layerId)) row.partial = true;
     const listed = new Set(counted.rows.map((row) => row.layerId));
     const waiting = [];
     for (const row of liveLayers(dm)) {
@@ -2118,7 +2130,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         (typeof module?.getAnalystRecords === 'function' &&
           module.supportsAnalystRecords !== false);
       if (listed.has(row.id) || !counts) continue;
-      const { state } = feedCountState(row.stats);
+      const part = partOf(row.id);
+      const state =
+        feedCountState(row.stats).state ??
+        (part && (part === 'loading' ? 'loading' : 'unavailable'));
       if (!state) continue;
       const name = row.name || module.name || row.id;
       waiting.push({
@@ -3316,6 +3331,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refreshLayer,
     publishInspectorRows,
     publishViewWeather,
+    refreshViewWeather: () => shell.value?.refreshViewWeather?.(),
     publishViewImagery,
     openViewImagery,
     flyToPose,
