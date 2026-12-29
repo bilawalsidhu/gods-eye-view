@@ -883,7 +883,7 @@ body.gev-imagery-box .cesium-widget canvas {
   height: auto;
   background: rgba(199, 214, 222, 0.8);
 }
-.recent-imagery-readout .ri-time-step.is-current::before {
+.recent-imagery-readout .ri-time-step.is-current::after {
   content: '';
   position: absolute;
   inset: 1px auto 1px 50%;

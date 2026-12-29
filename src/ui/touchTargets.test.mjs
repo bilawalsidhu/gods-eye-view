@@ -47,7 +47,11 @@ function declared(selector, axis) {
   const names = [selector, `${selector}::before`, `${selector}::after`];
   for (const rule of rules) {
     if (!rule.selectors.some((s) => names.includes(s))) continue;
-    for (const [, value] of rule.declarations.matchAll(
+    const declarations = rule.declarations.replaceAll(
+      'var(--tap-area)',
+      '32px',
+    );
+    for (const [, value] of declarations.matchAll(
       new RegExp(`(?:^|[;\\s])(?:min-)?${axis}:\\s*(\\d+(?:\\.\\d+)?)px`, 'g'),
     ))
       size = Math.max(size, Number(value));

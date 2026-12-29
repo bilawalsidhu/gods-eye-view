@@ -23,7 +23,7 @@
 @media (pointer: coarse) {
   /* :where leaves a feature's own position alone. The buttons left out draw
      with their own `::after` (the logo's radio waves, the attribution
-     trigger's own area) or keep a static position in the dock (the voice
+     trigger's own area, the time strip's marker) or keep a static position in the dock (the voice
      and chat buttons, 44px already). */
   :where(
     .ui-button,
@@ -32,7 +32,13 @@
     a.ui-chip,
     a.data-toggle-chip
   ):where(
-    :not(.title-logo, .gev-credits-expand, #gev-voice-button, #gev-chat-button)
+    :not(
+      .title-logo,
+      .gev-credits-expand,
+      #gev-voice-button,
+      #gev-chat-button,
+      .ri-time-step
+    )
   ) {
     position: relative;
   }
@@ -48,7 +54,8 @@
         .title-logo,
         .gev-credits-expand,
         #gev-voice-button,
-        #gev-chat-button
+        #gev-chat-button,
+        .ri-time-step
       )
     )::after {
     position: absolute;
