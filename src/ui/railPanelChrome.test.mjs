@@ -73,9 +73,8 @@ test('no later rule dims the open Context title below its siblings', () => {
 test('collapsed launchers on both rails keep titles inside the card', () => {
   const ellipsis = railRules.find(
     ({ selector, body }) =>
-      selector.endsWith(
-        ':is(.panel-header > .panel-title, .pp-header-label)',
-      ) && /text-overflow:\s*ellipsis/.test(body),
+      selector.endsWith('.panel-header > .panel-title') &&
+      /text-overflow:\s*ellipsis/.test(body),
   );
   assert.ok(
     ellipsis,
@@ -164,13 +163,11 @@ test('the default theme geometry change leaves the base gutters alone', () => {
     );
     assert.match(base?.body || '', /padding:\s*14px 16px 12px/, surface);
   }
-  const display = rules.find(
-    ({ selector }) =>
-      selector === '#pp-toggles > .pp-header-row .pp-collapse-btn',
+  // Display's header button is the kit's, as every panel's is: no rule of
+  // its own (headers.test.mjs).
+  assert.ok(
+    !rules.some(({ selector }) => selector.includes('.pp-collapse-btn')),
   );
-  // Display's toggle takes its size from the kit, as every panel's does.
-  assert.match(display?.body || '', /padding:\s*0/);
-  assert.doesNotMatch(display?.body || '', /width|height|font-size/);
 });
 
 test('Data Layers and Context share the 14px side gutters', () => {

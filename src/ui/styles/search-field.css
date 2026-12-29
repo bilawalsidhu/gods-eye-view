@@ -93,7 +93,7 @@ body.mobile-shell .ui-search-field__input {
   }
 }
 
-/* A UiCloseButton (close-button.css). */
+/* A UiCloseButton (close-button.css), bare: the field's own frame is its box. */
 .ui-search-field__clear {
   display: grid;
   flex: none;
@@ -101,8 +101,9 @@ body.mobile-shell .ui-search-field__input {
   position: relative;
   width: 24px;
   height: 24px;
+  border: 0;
   border-radius: 4px;
-  color: rgba(199, 214, 222, 0.7);
+  background: none;
 }
 
 .ui-search-field--small .ui-search-field__clear {

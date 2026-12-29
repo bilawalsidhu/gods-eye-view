@@ -30,6 +30,7 @@ import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiSwitch from '../../kit/UiSwitch.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -474,7 +475,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
     <h4 :id="`run-setup-head-${def.workflowId}`" class="view-context__block-head run-setup__head">
       <UiIcon class="entity-mark entity-mark--glyph" :name="def.icon ?? 'play_circle'" :size="null" />
       <span class="view-context__block-name">{{ heading }}</span>
-      <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
+      <UiCloseButton v-if="!editing" class="run-setup__close" data-setup-action="close" data-owns-escape :label="t('Close setup')" :title="t('Close setup')" @click="store.closeSetup()" />
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">

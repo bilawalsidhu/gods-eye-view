@@ -210,7 +210,6 @@
   :is(
     .cockpit-vision-controls,
     .cockpit-vision-controls button,
-    .cockpit-card-actions button:not(.ui-toggle, .ui-switch),
     .cockpit-utility-glyph,
     .cockpit-route-direction small
   ) {

@@ -1086,13 +1086,33 @@ html:not([lang='en']) .data-row-list.is-single-line .data-row-list-text {
   margin-top: 0.7rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
+/* The disclosure's mark is a chevron at the end of the line, not the
+   browser's triangle: it points down, and up once the fold is open. */
 .radio-fold__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
   padding: 0.55rem 0 0.2rem;
   color: rgba(199, 214, 222, 0.7);
   font: 8px/1.2 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   cursor: pointer;
+}
+.radio-fold__summary::-webkit-details-marker {
+  display: none;
+}
+.radio-fold__chevron {
+  transition: transform 160ms ease;
+}
+.radio-fold[open] > summary > .radio-fold__chevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .radio-fold__chevron {
+    transition: none;
+  }
 }
 .radio-fold[open] > :not(summary) + :not(summary) {
   margin-top: 9px;
