@@ -3152,24 +3152,29 @@ export function isSpotlightHidden(layerId, entityId, record) {
   return _mode === 'isolate' ? !matched : matched;
 }
 
-function matchesReconciledOrLive(layerId, entityId, record) {
+/**
+ * A layer's committed match for an entity, or null where its record must be
+ * tested: a contact not visited yet, or a satellite in an area spotlight.
+ */
+function committedMatch(layerId, entityId) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
-  if (entityId !== null && entityId !== undefined) {
-    const canonical = canonicalCountLayerId(layerId);
-    // Satellites reconcile catalog records without propagated lat/lon while
-    // detection receives live propagated coordinates, so spatial satellite
-    // spotlights must stay live-evaluated rather than trusting catalog misses.
-    if (!(canonical === 'satellites' && _spec?.region)) {
-      const slot = _reconcileStateByLayer.get(canonical);
-      if (slot && slot.committedRevision === _revision) {
-        const key = typeof entityId === 'string' ? entityId : String(entityId);
-        if (slot.committedVisited.has(key)) {
-          return slot.committedMatched.has(key);
-        }
-      }
-    }
-  }
-  return matchesRawSpotlight(layerId, entityId, record);
+  if (entityId === null || entityId === undefined) return null;
+  const canonical = canonicalCountLayerId(layerId);
+  // Satellites reconcile catalog records without propagated lat/lon while
+  // detection receives live propagated coordinates, so spatial satellite
+  // spotlights must stay live-evaluated rather than trusting catalog misses.
+  if (canonical === 'satellites' && _spec?.region) return null;
+  const slot = _reconcileStateByLayer.get(canonical);
+  if (!slot || slot.committedRevision !== _revision) return null;
+  const key = typeof entityId === 'string' ? entityId : String(entityId);
+  return slot.committedVisited.has(key) ? slot.committedMatched.has(key) : null;
+}
+
+function matchesReconciledOrLive(layerId, entityId, record) {
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, record)
+  );
 }
 
 /**
@@ -3230,6 +3235,57 @@ export function isSpotlightReconciledHidden(layerId, entityId, record) {
   if (!_active || _mode === 'spotlight') return false;
   if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
   const matched = matchesReconciledOrLive(layerId, entityId, record);
+  return _mode === 'isolate' ? !matched : matched;
+}
+
+/**
+ * `isSpotlightReconciledMatch` for a row whose record costs something to make:
+ * `read(source, slot)` makes it, called only when no committed result answers.
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledMatchAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'exclude') return false;
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot))
+  );
+}
+
+/**
+ * `isSpotlightReconciledHidden`, reading the row's record only when needed
+ * (`isSpotlightReconciledMatchAt`).
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledHiddenAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'spotlight') return false;
+  if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
+  const matched =
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot));
   return _mode === 'isolate' ? !matched : matched;
 }
 

@@ -92,8 +92,9 @@ import {
   getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
-  isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -4367,20 +4368,6 @@ function _isTracked(obj) {
   return obj.skipLabel === true && obj.tracked !== false;
 }
 
-function _detectionSpotlightHidden(
-  spotlightActive,
-  isTracked,
-  layerId,
-  sourceId,
-  obj,
-) {
-  return (
-    spotlightActive &&
-    !isTracked &&
-    isSpotlightReconciledHidden(layerId, sourceId, obj)
-  );
-}
-
 function _detectionSpotlightMatched(
   spotlightActive,
   layerHasSpot,
@@ -4392,6 +4379,22 @@ function _detectionSpotlightMatched(
     spotlightActive &&
     layerHasSpot &&
     isSpotlightReconciledMatch(layerId, sourceId, obj)
+  );
+}
+
+/** `_detectionSpotlightMatched` for a row, whose record is read if needed. */
+function _rowSpotlightMatched(
+  spotlightActive,
+  layerHasSpot,
+  layerId,
+  sourceId,
+  cols,
+  slot,
+) {
+  return (
+    spotlightActive &&
+    layerHasSpot &&
+    isSpotlightReconciledMatchAt(layerId, sourceId, _spotRecord, cols, slot)
   );
 }
 
@@ -5358,12 +5361,13 @@ function _fillOrbitalScreen(splitIdx) {
           continue;
         if (!_insideSensorAperture(sx, sy, width, height)) continue;
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            false,
+          spotlightActive &&
+          isSpotlightReconciledHiddenAt(
             kept.layerId,
             ids[slot],
-            spotlightActive ? _spotRecord(source, slot) : null,
+            _spotRecord,
+            source,
+            slot,
           )
         )
           continue;
@@ -6624,12 +6628,13 @@ function _rowAmbientSurface(
   return (
     type !== 'SAT' &&
     !isTracked &&
-    !_detectionSpotlightMatched(
+    !_rowSpotlightMatched(
       spotlightActive,
       hasLayerSpotlight(layerId),
       layerId,
       sourceId,
-      spotlightActive ? _spotRecord(cols, slot) : null,
+      cols,
+      slot,
     )
   );
 }
@@ -8630,12 +8635,14 @@ function _drawOverlay(frame) {
         // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
         // badges never strobe between solve and non-solve frames.
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            isTracked,
+          spotlightActive &&
+          !isTracked &&
+          isSpotlightReconciledHiddenAt(
             layerId,
             sourceId,
-            spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
+            _spotRecord,
+            cols,
+            slot,
           )
         ) {
           if (state) _retireBoxState(state);
@@ -8884,12 +8891,13 @@ function _drawOverlay(frame) {
           continue;
         }
 
-        const isSpotMatchNonSolve = _detectionSpotlightMatched(
+        const isSpotMatchNonSolve = _rowSpotlightMatched(
           spotlightActive,
           hasLayerSpotlight(layerId),
           layerId,
           sourceId,
-          spotlightActive ? _spotRecord(cols, slot) : obj,
+          cols,
+          slot,
         );
         const nonSolveColor = _detectionSpotlightColor(
           isSpotMatchNonSolve,
@@ -10005,13 +10013,9 @@ function _solveOverlay(pass) {
     // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
     // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
     if (
-      _detectionSpotlightHidden(
-        pass.spotlightActive,
-        isTracked,
-        layerId,
-        sourceId,
-        pass.spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
-      )
+      pass.spotlightActive &&
+      !isTracked &&
+      isSpotlightReconciledHiddenAt(layerId, sourceId, _spotRecord, cols, slot)
     ) {
       if (state) _retireBoxState(state);
       continue;
@@ -10355,12 +10359,13 @@ function _solveOverlay(pass) {
         admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
       _stampCohortHash(obj, layerId, sourceId);
     }
-    const isSpotMatch = _detectionSpotlightMatched(
+    const isSpotMatch = _rowSpotlightMatched(
       pass.spotlightActive,
       layerHasSpot,
       layerId,
       sourceId,
-      pass.spotlightActive ? _spotRecord(cols, slot) : obj,
+      cols,
+      slot,
     );
     const sweepColor = _detectionSpotlightColor(isSpotMatch, obj, color);
     if (state) {
