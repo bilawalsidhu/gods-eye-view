@@ -27,7 +27,11 @@ function formatFrpMwLabel(frp) {
   return frp >= 10 ? String(Math.round(frp)) : frp.toFixed(1);
 }
 
-function formatFallbackReferentLabel(entry, layerId) {
+/**
+ * What a record without a name of its own is called ("M4.2 · 5 km S of
+ * Lisbon", "45 MW fire"), or '' when its layer has no such words.
+ */
+export function formatFallbackReferentLabel(entry, layerId) {
   if (layerId === 'earthquakes') {
     const mag = finite(entry.magnitude ?? entry.mag);
     if (mag !== null) {

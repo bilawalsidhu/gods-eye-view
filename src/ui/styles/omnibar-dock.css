@@ -65,6 +65,25 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       var(--glass-bg);
     box-shadow: var(--glass-elevation);
   }
+  /* Raise only a dock that has a panel crossing the search field. Its
+     frame lets presses reach the part of the Omnibar outside the panel. */
+  #command-dock[data-assistant-overlaps-dock] {
+    z-index: 151;
+    pointer-events: none;
+  }
+  #command-dock[data-assistant-overlaps-dock] > #gev-voice-control {
+    pointer-events: none;
+    background: none;
+  }
+  #command-dock[data-assistant-overlaps-dock] > #gev-voice-control::before {
+    content: none;
+  }
+  #command-dock[data-assistant-overlaps-dock]
+    #gev-voice-control
+    :is(button, select, #gev-chat-panel, #gev-voice-panel, .gev-voice-card) {
+    pointer-events: auto;
+  }
+
   /* Suppress ai-chat.css's centre vertical divider behind the translucent search well;
      keep ::before intact as the dock's backdrop-filter layer. */
   #command-dock > #gev-voice-control[data-assistant-mode='idle']::after {
@@ -108,8 +127,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       [aria-pressed='true'],
       [aria-expanded='true']
     ) {
-    background: var(--glass-well-hover);
-    border-color: var(--glass-border-focus);
+    background: var(--selected-fill);
+    border-color: var(--selected-border);
   }
   #command-dock #gev-voice-control .gev-mic-orbit,
   #command-dock #gev-chat-button > svg {
@@ -186,13 +205,12 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     -webkit-backdrop-filter: none;
   }
   #gev-omnibar-input {
-    font-size: 0.86rem;
     text-overflow: ellipsis;
   }
   #gev-omnibar-input::placeholder {
     /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
        idle and focused states while staying visually softer than typed text. */
-    color: #dde2ea;
+    color: var(--color-text-primary);
   }
   #gev-omnibar .omnibar-field:focus-within {
     border-color: var(--glass-border-focus);
@@ -200,7 +218,13 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     box-shadow: none;
   }
   #gev-omnibar .omnibar-search-icon {
-    color: rgba(232, 234, 237, 0.78);
+    color: rgb(var(--color-text-primary-rgb) / 0.78);
+  }
+  /* While the shared frame is above the Omnibar, the field draws its glass. */
+  #gev-omnibar[data-assistant-overlaps-dock] .omnibar-field {
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-backdrop);
+    -webkit-backdrop-filter: var(--glass-backdrop);
   }
   #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
     display: none;
@@ -257,8 +281,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 16%,
-      #000 84%,
+      var(--color-black) 16%,
+      var(--color-black) 84%,
       transparent
     );
   }
@@ -268,17 +292,17 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     stroke-linejoin: round;
   }
   .gev-voice-wave__main {
-    stroke: #5fe6ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 2;
-    filter: drop-shadow(0 0 4px rgba(54, 220, 255, 0.55));
+    filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.55));
   }
   .gev-voice-wave__echo {
-    stroke: #36dcff;
+    stroke: var(--color-accent-bright);
     stroke-width: 1.2;
     opacity: 0.35;
   }
   .gev-voice-wave__soft {
-    stroke: #9ff1ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 1;
     opacity: 0.6;
   }
@@ -436,9 +460,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
 @keyframes omnibar-listening {
   0%,
   100% {
-    border-color: rgba(54, 220, 255, 0.35);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.35);
   }
   50% {
-    border-color: rgba(54, 220, 255, 0.75);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
   }
 }

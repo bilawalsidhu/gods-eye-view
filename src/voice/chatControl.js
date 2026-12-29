@@ -124,7 +124,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       !draftReference &&
       !attachments.hasDraftAttachments
     )
-      setDraft(unsentQuestion);
+      setDraft(unsentQuestion.text, { reference: unsentQuestion.reference });
     unsentQuestion = null;
   }
   function leaveChatSettings() {
@@ -169,12 +169,20 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     void ui.focus(['chatButton']);
   }
   const publishMessages = () => ui.setChatMessages([...messages]);
+  /** Add a message to the log; `extra` carries results or attachment names. */
   function message(role, text, extra = null) {
+    const fields = Array.isArray(extra)
+      ? extra.length
+        ? { attachments: extra }
+        : null
+      : extra && typeof extra === 'object'
+        ? extra
+        : null;
     const entry = {
       id: ++nextId,
       role,
       text,
-      ...(extra && typeof extra === 'object' ? extra : {}),
+      ...(fields || {}),
     };
     // Keep this transient conversation bounded; no browser persistence.
     messages = [...messages, entry].slice(-60);
@@ -447,10 +455,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       aborts.add(abort);
     });
   }
-  async function submit(asked = null, { callerKeepsDraft = false } = {}) {
+  const heldFrom = ({ reference, resolveReference }) =>
+    reference ? { data: reference, resolve: resolveReference } : null;
+  // The draft's own reference is never sent with a question asked elsewhere.
+  async function submit(
+    asked = null,
+    { callerKeepsDraft = false, reference = null } = {},
+  ) {
     const fromDraft = asked === null;
     const sent = asked ?? draft;
-    const heldReference = fromDraft ? draftReference : null;
+    const heldReference = fromDraft ? draftReference : reference;
     const text = sent.trim();
     if (!text || busy || (fromDraft && attachments.reading)) return false;
     const draftAttachments = fromDraft ? attachments.snapshot() : [];
@@ -475,7 +489,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }
     if (session.isActive() && !isTyped()) session.stop();
     const attempt = ++revision;
-    unsentQuestion = callerKeepsDraft ? null : asked;
+    unsentQuestion =
+      callerKeepsDraft || fromDraft ? null : { text: asked, reference };
     busy = true;
     connecting = true;
     stopping = false;
@@ -507,14 +522,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       if (accepted === false || session.state === 'error')
         throw new Error(t('Message was not sent. Try again.'));
       unsentQuestion = null;
-      message(
-        'user',
-        [
-          text,
-          ...(selectedMapItem?.name ? [`📎 ${selectedMapItem.name}`] : []),
-          ...attached.map((item) => `📎 ${item.name}`),
-        ].join('\n'),
-      );
+      message('user', text, [
+        ...(selectedMapItem?.name ? [selectedMapItem.name] : []),
+        ...attached.map((item) => item.name),
+      ]);
       if (fromDraft) {
         attachments.clear();
         if (draft === sent && draftReference === heldReference) setDraft('');
@@ -576,10 +587,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       }
     }),
     ui.on('chat-submit', () => void submit()),
-    ui.on('chat-ask', (text, acknowledge) => {
-      if (typeof text !== 'string') return;
-      const submission = submit(text, {
+    // A question alone, or with its reference as `chat-prompt` takes one.
+    ui.on('chat-ask', (asked, acknowledge) => {
+      const question = typeof asked === 'string' ? { text: asked } : asked;
+      if (typeof question?.text !== 'string') {
+        acknowledge?.(false);
+        return;
+      }
+      const submission = submit(question.text, {
         callerKeepsDraft: Boolean(acknowledge),
+        reference: heldFrom(question),
       });
       acknowledge?.(submission);
     }),
@@ -601,12 +618,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }),
     ui.on('chat-prompt', (prompt) => {
       if (typeof prompt === 'string') setDraft(prompt);
-      else
-        setDraft(prompt.text, {
-          reference: prompt.reference
-            ? { data: prompt.reference, resolve: prompt.resolveReference }
-            : null,
-        });
+      else setDraft(prompt.text, { reference: heldFrom(prompt) });
       preferences.render();
       void ui.focus(['chatInput']);
     }),

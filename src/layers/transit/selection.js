@@ -241,6 +241,7 @@ export function createSelection({ state, services, parts }) {
         // (cockpitSubject.js).
         state._selectedAtMs = Date.now();
         followOnSecondClick('transit', key, {
+          at: position,
           isFollowed: isSelectedFollowed,
           follow: followSelected,
         });

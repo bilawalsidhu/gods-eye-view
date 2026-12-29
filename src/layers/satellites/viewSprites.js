@@ -153,6 +153,21 @@ export function pointDrawnPx(basePixelSize, distanceM) {
 }
 
 /**
+ * Whether the horizon in `h` (the query's `horizonInto`) hides the point `p`:
+ * the renderer's `isOccludedAt`, its sums in its order.
+ */
+function hiddenByHorizon(h, p) {
+  const tx = p.x * h[0] - h[3];
+  const ty = p.y * h[1] - h[4];
+  const tz = p.z * h[2] - h[5];
+  const dot = -(tx * h[3] + ty * h[4] + tz * h[5]);
+  const limb = h[6];
+  return limb < 0
+    ? dot > 0
+    : dot > limb && (dot * dot) / (tx * tx + ty * ty + tz * tz) > limb;
+}
+
+/**
  * Compute horizontal ground-track / along-track azimuth in degrees clockwise
  * from local north (`[0, 360)`) so `viewSheet`'s `(forward, right, up)` frame
  * matches `stationFlightAxes` / `stationModelOrientation` to within a fraction
@@ -783,6 +798,8 @@ export function createSatelliteViewSprites({
   const colorScratch = new Float64Array(4);
   /** The answer `query.project` writes. */
   const screenScratch = { x: 0, y: 0 };
+  /** The update's horizon in numbers (the query's `horizonInto`). */
+  const horizon = new Float64Array(7);
   /**
    * One update's candidates: `candidatePool[0, candidateCount)`, admitted in
    * `order[0, orderCount)`; `sortTmp` the sort's other buffer. Pooled.
@@ -1770,6 +1787,11 @@ export function createSatelliteViewSprites({
     let nearbyCount = 0;
     const hasProject = typeof query?.project === 'function';
     const hasOcclusion = typeof query?.isOccluded === 'function';
+    // The horizon is read once for every satellite: asked about a point, the
+    // renderer works the camera's position out again each time.
+    const hasHorizon =
+      typeof query?.horizonInto === 'function' &&
+      query.horizonInto(horizon) === true;
 
     for (let i = 0; i < orderCount; i++) {
       const c = order[i];
@@ -1802,7 +1824,11 @@ export function createSatelliteViewSprites({
       );
       if (actualDistWeight <= 0.001) continue;
 
-      const occluded = hasOcclusion ? Boolean(query.isOccluded(c.pos)) : false;
+      const occluded = hasHorizon
+        ? hiddenByHorizon(horizon, c.pos)
+        : hasOcclusion
+          ? Boolean(query.isOccluded(c.pos))
+          : false;
       if (c.priority >= 4 && occluded) continue;
 
       const screen = hasProject ? query.project(c.pos, screenScratch) : null;

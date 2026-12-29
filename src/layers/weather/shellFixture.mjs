@@ -15,6 +15,8 @@ export function createShellCesium({ maximumTextureSize = 0 } = {}) {
         imageDimensions: { type: 'ivec3', x: 1, y: 1 },
         detailDimensions: { type: 'ivec3', x: 1, y: 1 },
       };
+      this._texturePaths = {};
+      this._loadedImages = [];
       this.destroyed = false;
       created.materials.push(this);
     }
@@ -139,12 +141,19 @@ export function createShellScene() {
 export function renderShells(cesium, scene, count = 4) {
   for (let i = 0; i < count; i++) {
     for (const primitive of cesium.created.primitives) {
-      if (primitive.destroyed || !primitive.show) continue;
+      // `building`: its geometry is still being made in a worker.
+      if (primitive.destroyed || !primitive.show || primitive.building)
+        continue;
       primitive.ready = true;
-      const { uniforms } = primitive.appearance.material;
+      const { uniforms, _texturePaths: read } = primitive.appearance.material;
       for (const name of ['image', 'detail']) {
         const dimensions = uniforms[`${name}Dimensions`];
-        if (!dimensions) continue;
+        // An image is read once, when it is new (the canvas may since be empty).
+        if (!dimensions || read[name] === uniforms[name]) continue;
+        read[name] = uniforms[name];
+        // Cesium throws on a texture without pixels, and stops rendering.
+        if (uniforms[name]?.width === 0)
+          throw new Error(`an emptied ${name} was given to be read`);
         const bound =
           typeof uniforms[name] === 'object'
             ? uniforms[name]
@@ -161,16 +170,18 @@ export function renderShells(cesium, scene, count = 4) {
  * Bind to `viewer` a renderer whose draw port draws raster-shell fields
  * with the Cesium adapter's code over these doubles, whose camera port reads
  * the viewer's Cesium-shaped camera double (its view rectangle, `moveEnd`
- * and height) and whose frame port runs on the scene's own events.
+ * and height), whose quality port tells `browser` and whose frame port runs
+ * on the scene's own events.
  * @returns {{fields: object, unbind: () => void}}
  */
-export function bindShellFields(viewer, cesium) {
+export function bindShellFields(viewer, cesium, { browser } = {}) {
   const scene = viewer.scene;
   const fields = createCesiumFields({ scene, cesium });
   const camera = () => viewer.camera ?? scene.camera;
   const deg = 180 / Math.PI;
   const unbind = bindRenderer(viewer, {
     draw: { field: (spec) => fields.field(spec) },
+    quality: { probe: () => ({ browser }) },
     camera: {
       pose: () => ({ height: camera()?.positionCartographic?.height }),
       viewRectangle() {

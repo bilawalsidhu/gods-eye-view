@@ -46,6 +46,9 @@ const SOURCE_COLUMNS = [
   '_dirty',
 ];
 
+/** Those made with the first value given. */
+const GIVEN_COLUMNS = ['glide', 'override'];
+
 const sourceColumns = (src) => SOURCE_COLUMNS.map((name) => src[name]);
 const iconColumns = (set) => [
   set.segments,
@@ -111,7 +114,12 @@ allocationTest(
       fillSource(true),
     );
     assert.equal(src.capacity, ROWS);
-    assertOneArrayAColumn(made, sourceColumns(src));
+    // Glides and overrides take no room until one is given.
+    for (const name of GIVEN_COLUMNS) assert.equal(src[name].length, 0, name);
+    assertOneArrayAColumn(
+      made,
+      sourceColumns(src).filter((column) => column.length > 0),
+    );
     assertNoDeadCopies(made, sourceArrays(src));
   },
 );

@@ -131,6 +131,47 @@ test("the scene takes a plugin's application hooks", async (t) => {
   );
 });
 
+test("the renderer's terrain floor is read through the application's own terrain service", async (t) => {
+  const plain = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: 'sign in' }, { status: 401 }),
+  );
+  const asked = [];
+  const stub = createStubRendererPlugin({ capabilities: [] });
+  let floor = null;
+  await startOnStub(t, {
+    renderer: {
+      id: 'stub-with-terrain-floor',
+      create: (options) => stub.create(options),
+      applicationHooks: () => ({
+        terrainFloor(given) {
+          floor = given;
+          return () => (floor = null);
+        },
+      }),
+    },
+    requestServices: {
+      ...createApplicationRequestServices(),
+      terrain: {
+        async getHeights(points) {
+          asked.push(...points);
+          return points.map(({ lat, lon }) => ({
+            lat,
+            lon,
+            elevation: 30,
+            geoid: 45,
+            ellipsoid: 75,
+          }));
+        },
+      },
+    },
+  });
+  const before = plain.mock.callCount();
+  await floor.warm(48.861, 2.338);
+  assert.equal(asked.length, 49, 'the block around the point');
+  assert.equal(floor.topM(48.861, 2.338), 75);
+  assert.equal(plain.mock.callCount(), before, "not by the page's plain fetch");
+});
+
 test('with credentials, the photoreal base loads through the globe port', async (t) => {
   const { scene, renderer } = await startOnStub(t, {
     capabilities: ['photoreal', 'globeVisibility'],

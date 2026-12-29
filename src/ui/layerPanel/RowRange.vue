@@ -29,6 +29,7 @@ defineProps({
         ><span class="data-toggle-range-caption">{{ range[end].label }}</span
         ><UiSelect
           class="data-toggle-range-select"
+          size="small"
           :data-range-end="end"
           :aria-label="range[end].ariaLabel || undefined"
           :value="String(range[end].value)"

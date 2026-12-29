@@ -1084,7 +1084,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (VS BASEMAP)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('vs basemap');
@@ -1177,7 +1177,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (A / B)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('A / B, both pinned');

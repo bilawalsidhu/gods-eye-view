@@ -49,7 +49,7 @@ selection and context records on disable/destroy. Reload the app to request a
 new inventory; toggles do not poll the publisher. Destruction aborts acquisition
 and discards late results.
 
-Layer ID: `caba-traffic-enforcement`. Provisional share token: `03`; rerun the
+Layer ID: `caba-traffic-enforcement`. Provisional share token: `04`; rerun the
 allocator against merge-time main before merging. Voice supports visibility and
 entity context; aggregate analyst queries are not exposed for this inventory.
 
@@ -148,9 +148,9 @@ Validation on Node 24.22.1:
   `npm run changelog:check` and `npm run build`: passed. Build retains its
   existing large-chunk advisory.
 - `node scripts/qa-caba-traffic.mjs` and `npm run test:track -- --url
-  http://127.0.0.1:4184`: attempted, but Chromium 152.0.7977.75 aborted at
+http://127.0.0.1:4184`: attempted, but Chromium 152.0.7977.75 aborted at
   startup with `chrome/browser/process_singleton_posix.cc:297: socket()
-  failed: Operation not permitted (1)`, despite the gates' no-sandbox flags.
+failed: Operation not permitted (1)`, despite the gates' no-sandbox flags.
   The tracking attempt used a reachable dev server in the same process
   environment. Neither gate reached a page or produced visual evidence.
   Browser-rendered restoration, live-source UI, screenshots and recording

@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { composeCatalog } from '../tools/catalog.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
+import { keptLineOf } from '../workflows/runText.js';
+import { runWorkflowAction } from '../voice/workflowActions.js';
 import {
   DIRECTIONS_WORKFLOW,
   installDirectionsWorkflow,
@@ -30,7 +32,11 @@ const ROUTE = {
 
 // The Directions layer as the workflow drives it: setParams, placeEndpoint,
 // a snapshot and its listeners. `answer` says how a route request ends.
-function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
+function fakeLayer({
+  answer = 'ready',
+  geometry = ROUTE.geometry,
+  areaWithin,
+} = {}) {
   const calls = [];
   const listeners = new Set();
   const state = {
@@ -98,6 +104,7 @@ function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ...(areaWithin && { areaWithin }),
   };
   return layer;
 }
@@ -130,11 +137,19 @@ function fakeManager(layer) {
   };
 }
 
-function setup(t, layerOptions, { flyTo = null } = {}) {
+function setup(
+  t,
+  layerOptions,
+  { flyTo = null, openSetup = null, annotations = null, artifacts } = {},
+) {
   const layer = fakeLayer(layerOptions);
   const dataManager = fakeManager(layer);
   const registry = createWorkflowRegistry();
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts,
+  });
   const hidden = [];
   const views = [];
   const connected = [];
@@ -145,6 +160,8 @@ function setup(t, layerOptions, { flyTo = null } = {}) {
     presentation: { setRowHidden: (id, value) => hidden.push([id, value]) },
     publish: (view) => views.push(view),
     flyTo: flyTo ?? ((frame) => framed.push(frame)),
+    openSetup,
+    annotations,
     connect: (actions) => {
       connected.push(actions);
       return () => connected.splice(connected.indexOf(actions), 1);
@@ -332,6 +349,43 @@ test('a newer run takes the map: the earlier one lets go', async (t) => {
   assert.equal(f.layer.state.enabled, true);
 });
 
+test('the layer switched on with no run goes off again; asked for by voice it opens Setup', async (t) => {
+  let opened = 0;
+  const f = setup(t, {}, { openSetup: () => (opened += 1) });
+  await f.dataManager.setEnabled(LAYER, true);
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false, 'a saved state restores nothing');
+  assert.equal(opened, 0);
+  await f.dataManager.setEnabled(LAYER, true, { origin: 'voice' });
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(opened, 1);
+});
+
+test('a run removed while the layer is still coming on leaves it off', async (t) => {
+  const f = setup(t);
+  const setEnabled = f.dataManager.setEnabled;
+  let cameOn;
+  f.dataManager.setEnabled = async (id, on, options) => {
+    if (on) await new Promise((resolve) => (cameOn = resolve));
+    return setEnabled(id, on, options);
+  };
+  const run = f.start();
+  await f.tick();
+  f.runs.clear(run.runId);
+  cameOn();
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+});
+
+test('a layer that refuses to turn on is the run’s reason, not a route not found', async (t) => {
+  const f = setup(t);
+  f.dataManager.setEnabled = async () => false;
+  const run = await f.runs.done(f.start().runId);
+  assert.equal(run.status, 'failed');
+  assert.match(run.error.message, /Directions could not start/);
+});
+
 test('a run refused for a missing place takes the route it took over off the map', async (t) => {
   const f = setup(t);
   const first = f.start();
@@ -359,11 +413,15 @@ test('a long route is framed whole, and a run that fails after it began turns th
   await f.runs.done(run.runId);
   assert.equal(f.runs.get(run.runId).status, 'succeeded');
   assert.equal(f.framed.length, 1);
-  const g = setup(t, {}, {
-    flyTo: () => {
-      throw new Error('camera gone');
+  const g = setup(
+    t,
+    {},
+    {
+      flyTo: () => {
+        throw new Error('camera gone');
+      },
     },
-  });
+  );
   const broken = g.start();
   await g.tick();
   g.layer.finish('ready');
@@ -374,14 +432,21 @@ test('a long route is framed whole, and a run that fails after it began turns th
 
 test('a drive avoids what Setup ticks; a walk avoids nothing', async (t) => {
   const f = setup(t);
-  const drive = f.start('car', undefined, { avoid_tolls: true, avoid_ferries: true });
+  const drive = f.start('car', undefined, {
+    avoid_tolls: true,
+    avoid_ferries: true,
+  });
   await f.tick();
   assert.deepEqual(f.layer.state.avoid, ['tolls', 'ferries']);
   f.layer.finish('ready');
   await f.runs.done(drive.runId);
   const walk = f.start('foot', undefined, { avoid_tolls: true });
   await f.tick();
-  assert.deepEqual(f.layer.state.avoid, [], 'Avoid hidden for a walk is not sent');
+  assert.deepEqual(
+    f.layer.state.avoid,
+    [],
+    'Avoid hidden for a walk is not sent',
+  );
   f.layer.finish('ready');
   await f.runs.done(walk.runId);
 });
@@ -447,4 +512,305 @@ test('Show on a restored kept run draws its kept route line', async (t) => {
   assert.equal(drawn.length, 1);
   assert.equal(drawn[0][2][0].kind, 'track');
   assert.equal(drawn[0][2][0].positions.length, 2);
+});
+
+// The installed workflow as run_workflow starts it, and a place search that
+// answers `places` by name once every name in `together` has been asked.
+function spoken(h, places, { together = [] } = {}) {
+  const asked = [];
+  let release;
+  const all = new Promise((resolve) => (release = resolve));
+  const workflows = {
+    registry: h.registry,
+    runs: h.runs,
+    scopes: () => [],
+    start(request) {
+      try {
+        return { run: h.runs.start(request) };
+      } catch (error) {
+        return { error };
+      }
+    },
+  };
+  const placeSearch = {
+    async geocode(name) {
+      asked.push(name);
+      if (together.every((each) => asked.includes(each))) release();
+      await all;
+      const hit = places[name];
+      return {
+        place: hit ? { label: hit.label, lat: hit.lat, lng: hit.lon } : null,
+      };
+    },
+  };
+  const say = (params, options = {}) =>
+    runWorkflowAction(
+      workflows,
+      { workflow: 'directions', params },
+      { placeSearch, ...options },
+    );
+  return { asked, say };
+}
+
+test('run_workflow starts Directions from two names, looked up together', async (t) => {
+  const h = setup(t);
+  const { asked, say } = spoken(
+    h,
+    { Reno: FROM, Tahoe: TO },
+    { together: ['Reno', 'Tahoe'] },
+  );
+  const answer = say({ from: 'Reno', to: ' Tahoe ', mode: 'foot' });
+  for (let i = 0; i < 3; i++) await h.tick();
+  h.layer.finish();
+  const result = await answer;
+  assert.equal(result.ok, true, result.say);
+  assert.deepEqual(asked, ['Reno', 'Tahoe']);
+  assert.equal(result.place, 'Reno → South Lake Tahoe');
+  assert.ok(result.summary);
+  assert.equal('found' in result, false);
+  const { params, scope } = h.runs.list()[0].resolvedInput;
+  assert.deepEqual(params.from, FROM);
+  assert.deepEqual(params.to, TO);
+  assert.equal(params.mode, 'foot');
+  // As its Setup starts it.
+  assert.deepEqual(scope, {
+    kind: 'global',
+    name: 'Reno → South Lake Tahoe',
+    positions: [
+      { lat: FROM.lat, lon: FROM.lon },
+      { lat: TO.lat, lon: TO.lon },
+    ],
+  });
+});
+
+test('run_workflow says which end of a route is missing or not found, and starts nothing', async (t) => {
+  const h = setup(t);
+  const { asked, say } = spoken(h, { Reno: FROM });
+  const takesPlace = (result, param) =>
+    assert.ok(
+      result.takes.some(
+        (each) => each.param === param && each.kind === 'place',
+      ),
+    );
+  const one = await say({ from: 'Reno' });
+  assert.equal(one.code, 'MISSING_PARAM');
+  assert.equal(one.say, 'Directions needs a place for to.');
+  takesPlace(one, 'to');
+  const none = await say(undefined);
+  assert.equal(none.code, 'MISSING_PARAM');
+  assert.equal(none.say, 'Directions needs a place for from and to.');
+  assert.deepEqual(asked, [], 'nothing looked up while an end is missing');
+  const lost = await say({ from: 'Reno', to: 'Atlantis' });
+  assert.equal(lost.code, 'PLACE_NOT_FOUND');
+  assert.equal(lost.param, 'to');
+  assert.equal(lost.say, "I couldn't find Atlantis (to).");
+  assert.equal(h.runs.list().length, 0);
+  assert.deepEqual(h.dataManager.toggles, []);
+});
+
+test('a superseded route lookup starts nothing', async (t) => {
+  const h = setup(t);
+  const { say } = spoken(
+    h,
+    { Reno: FROM, Tahoe: TO },
+    { together: ['Reno', 'Tahoe'] },
+  );
+  const controller = new AbortController();
+  const answer = say(
+    { from: 'Reno', to: 'Tahoe' },
+    { signal: controller.signal },
+  );
+  controller.abort();
+  const result = await answer;
+  assert.equal(result.code, 'CANCELLED');
+  assert.equal(result.cancelled, true);
+  assert.equal(h.runs.list().length, 0);
+  assert.deepEqual(h.dataManager.toggles, []);
+});
+
+test('run_workflow takes a route’s ends as points and looks nothing up', async (t) => {
+  const h = setup(t);
+  const { asked, say } = spoken(h, {});
+  const answer = say({ from: FROM, to: { lat: TO.lat, lon: TO.lon } });
+  for (let i = 0; i < 3; i++) await h.tick();
+  h.layer.finish();
+  assert.equal((await answer).ok, true);
+  assert.deepEqual(asked, []);
+  assert.equal(
+    h.runs.list()[0].resolvedInput.params.to.label,
+    '38.9400° N, 119.9800° W',
+  );
+});
+
+const RING = [
+  [-119.83, 39.51],
+  [-119.79, 39.51],
+  [-119.79, 39.55],
+  [-119.83, 39.55],
+  [-119.83, 39.51],
+];
+const RENO = { ...FROM, label: 'Reno, Nevada, United States' };
+
+/** A setup whose layer answers areas, with the overlays its runs draw. */
+function areaSetup(t, answer = { ring: RING }, options = {}) {
+  const asked = [];
+  const drawn = new Map();
+  const shown = new Set();
+  const f = setup(
+    t,
+    {
+      areaWithin: async (request) => {
+        asked.push(request);
+        return typeof answer === 'function' ? answer(request) : answer;
+      },
+    },
+    {
+      ...options,
+      artifacts: {
+        set: (runId, list) => drawn.set(runId, list),
+        show: (runId) => shown.add(runId),
+        hide: (runId) => shown.delete(runId),
+        clear: (runId) => (shown.delete(runId), drawn.delete(runId)),
+        shown: (runId) => shown.has(runId),
+      },
+    },
+  );
+  const area = async (more = {}) => {
+    const run = f.start('foot', { from: RENO }, { find: 'area', ...more });
+    await f.runs.done(run.runId);
+    return f.runs.get(run.runId);
+  };
+  return { ...f, asked, drawn, shown, area };
+}
+
+test('where the layer answers areas, Setup asks for a route or the area within a time', (t) => {
+  const { controls } = areaSetup(t).registry.get(DIRECTIONS_WORKFLOW);
+  assert.deepEqual(
+    controls.map(({ param }) => param),
+    [
+      'find',
+      'from',
+      'to',
+      'minutes',
+      'mode',
+      'avoid_motorways',
+      'avoid_tolls',
+      'avoid_ferries',
+    ],
+  );
+  const [find, , to, minutes] = controls;
+  assert.equal(find.default, 'route');
+  assert.deepEqual(to.when, { param: 'find', value: 'route' });
+  assert.deepEqual(minutes.when, { param: 'find', value: 'area' });
+  assert.equal(minutes.default, '15');
+});
+
+test('an area run draws one dashed area named for its place, time and travel, with the layer off', async (t) => {
+  const f = areaSetup(t);
+  const route = f.start();
+  await f.tick();
+  f.layer.finish();
+  await f.runs.done(route.runId);
+  const run = await f.area({ avoid_tolls: true });
+  assert.equal(run.status, 'succeeded');
+  assert.match(run.summary, /km²$/);
+  assert.deepEqual(f.asked, [
+    {
+      mode: 'foot',
+      at: { lat: RENO.lat, lon: RENO.lon },
+      minutes: 15,
+      avoid: [],
+    },
+  ]);
+  // The route it took the map from is gone.
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.layer.state.route, null);
+  const [outline, ...more] = f.drawn.get(run.runId);
+  assert.equal(more.length, 0);
+  assert.equal(outline.kind, 'outline');
+  assert.equal(outline.dashed, true);
+  assert.equal(outline.label, 'Reno · 15 min · Walk');
+  assert.equal(outline.positions.length, 4);
+  assert.equal(f.shown.has(run.runId), true);
+  assert.equal(f.framed.length, 2);
+  // Another time in its place; an hour reads as one.
+  const hour = await f.area({ minutes: '60' });
+  assert.equal(f.drawn.get(hour.runId)[0].label, 'Reno · 1 h · Walk');
+  assert.equal(f.shown.has(run.runId), false);
+});
+
+test('an area run keeps its area over a reload, and draws it once', async (t) => {
+  const f = areaSetup(t);
+  const run = await f.area();
+  const records = JSON.parse(JSON.stringify(f.runs.keptRecords()));
+  const after = areaSetup(t, () => assert.fail('asked again'));
+  after.runs.restore(records);
+  after.runs.showArtifacts(run.runId);
+  const drawn = after.drawn.get(run.runId);
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0].dashed, true);
+  assert.equal(drawn[0].positions.length, 4);
+  assert.match(keptLineOf(after.runs.get(run.runId)), /for a new result$/);
+});
+
+test('an area the router refuses is said in plain words, and nothing is drawn', async (t) => {
+  for (const [error, said] of [
+    [
+      'Routing failed: no road near that place',
+      'Routing failed: no road near that place',
+    ],
+    ['Routing timed out', 'Routing timed out'],
+  ]) {
+    const f = areaSetup(t, { error });
+    const run = await f.area();
+    assert.equal(run.status, 'failed');
+    assert.equal(run.error.message, said);
+    assert.equal(f.drawn.size, 0);
+  }
+  const f = areaSetup(t);
+  const run = f.start('foot', {}, { find: 'area' });
+  await f.runs.done(run.runId);
+  assert.equal(f.runs.get(run.runId).error.message, 'Set From first.');
+});
+
+test('Add to Areas draws the run’s area as a shape of the person’s own', async (t) => {
+  const specs = [];
+  const f = areaSetup(t, undefined, {
+    annotations: {
+      annotate: async (list, options) => {
+        specs.push([list, options]);
+        return { results: list.map(() => ({ ok: true, id: 'a1' })) };
+      },
+    },
+  });
+  const run = await f.area();
+  const { addDirectionsArea } = f.connected.at(-1);
+  assert.equal(await addDirectionsArea(run.runId), true);
+  const [[spec], options] = specs[0];
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.manual, true);
+  assert.equal(spec.approximate, true);
+  assert.equal(spec.label, 'Reno · 15 min · Walk');
+  assert.equal(spec.ring.length, 4);
+  // Not a run's overlay: it stays when the run goes.
+  assert.equal(options.owner, undefined);
+  assert.equal(await addDirectionsArea('none'), false);
+});
+
+test('the layer switched on during an area run goes off again', async (t) => {
+  const f = areaSetup(t);
+  const run = await f.area();
+  await f.dataManager.setEnabled(LAYER, true, { origin: 'voice' });
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.runs.get(run.runId).liveOn, true);
+});
+
+test('run_workflow asks for the area within a time of one place, without To', async (t) => {
+  const h = areaSetup(t);
+  const { asked, say } = spoken(h, { Reno: RENO }, { together: ['Reno'] });
+  const answer = await say({ find: 'area', from: 'Reno', minutes: '30' });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(asked, ['Reno']);
+  assert.equal(h.asked[0].minutes, 30);
 });

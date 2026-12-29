@@ -5,7 +5,7 @@
   "title": "Norway topographic raster map (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's raster topographic map series of Norway, in the style of the printed maps.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],
