@@ -619,6 +619,20 @@ test('a result reduced for history keeps the live feed count and the area it cov
   );
 });
 
+test('a result of many small fields keeps its counts and say line, not placeholders', () => {
+  const kept = {
+    ok: true,
+    say: '2 ships.',
+    count: 2,
+    liveFeed: { count: 4, countedOver: 'a box around "Oakland"' },
+  };
+  const small = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`field${i}`, 'x'.repeat(20)]),
+  );
+  const out = boundedToolResult({ ...kept, ...small }, 300);
+  assert.deepEqual(out, { ...kept, truncated: true });
+});
+
 test('OpenAI native tool pairs round-trip malformed arguments and incomplete usage', async () => {
   const requests = [],
     events = [],

@@ -192,6 +192,10 @@ export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
         : '[omitted oversized field]';
     if (jsonBytes(value) <= maxBytes) return value;
   }
+  // Many small fields: the placeholders themselves can take the room.
+  for (const key of Object.keys(value))
+    if (value[key] === '[omitted oversized field]') delete value[key];
+  if (jsonBytes(value) <= maxBytes) return value;
   // Preserve the action outcome while explicitly omitting oversized details.
   return {
     ok: value.ok === true,
