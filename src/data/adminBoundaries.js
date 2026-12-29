@@ -453,6 +453,26 @@ const loadCountries = createRetryableLoader(async () => {
   return { index };
 });
 
+/**
+ * The countries that carry an ISO 3166-1 code ("SE"). Usually one, but a
+ * country's outlying territory can have its code (Australia's islands).
+ * England and the other parts of the United Kingdom are left out: the code
+ * names the whole.
+ * @param {string} code
+ * @returns {Promise<AdminArea[]>}
+ */
+export async function findCountriesByCode(code) {
+  const wanted = String(code || '').toLowerCase();
+  if (!/^[a-z]{2}$/.test(wanted)) return [];
+  const { index } = await loadCountries();
+  const entries = new Set([...index.values()].flat().map(({ entry }) => entry));
+  const found = [...entries].filter(
+    ({ iso2, feature }) =>
+      iso2 === wanted && feature.type !== 'Constituent country',
+  );
+  return found.map((entry) => toResult({ entry }, found.length));
+}
+
 async function countryCandidates(parsed) {
   if (!['any', 'country'].includes(parsed.kind)) return [];
   const { index } = await loadCountries();
@@ -769,6 +789,9 @@ function toResult(scored, candidateCount) {
     region: null,
     regionCode: feature.postal || null,
     country: feature.country,
+    // The other names the pack gives a country ("Serbia" for the Republic of
+    // Serbia).
+    ...(entry.kind === 'country' ? { altNames: feature.alt || [] } : {}),
     id: feature.iso || null,
     source: 'natural-earth',
     polygons,
@@ -894,7 +917,7 @@ async function stateCandidates(parsed, { allowAmbiguous = false } = {}) {
  *   source:'natural-earth'|'us-census'|'ign-argentina',
  *   polygons:Array<Array<Array<[number,number]>>>, ring:Array<[number,number]>,
  *   bbox:number[], areaKm2:number, label:{lat:number, lon:number},
- *   candidates:number}} AdminArea
+ *   candidates:number, altNames?:string[]}} AdminArea
  */
 export async function findAdminArea(query, { near = null } = {}) {
   const parsed = parseAdminQuery(query);

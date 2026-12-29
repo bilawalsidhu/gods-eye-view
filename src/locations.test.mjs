@@ -1150,6 +1150,31 @@ test('searchAndFlyTo reports the place it flew to, whichever framing it chose', 
   assert.equal(region.longitude, -110.7);
 });
 
+test('a searched city or country without a viewport is seen at its own scale, not from 250 m', async () => {
+  const search = async (types, options = {}) => {
+    const viewer = stubViewer();
+    const result = await searchAndFlyTo(viewer, 'Göteborg', {
+      placeSearch: {
+        geocode: async () => ({
+          place: { lat: 57.7072, lng: 11.967, types, viewport: null },
+          answered: true,
+        }),
+      },
+      recoverNearView: async () => null,
+      ...options,
+    });
+    assert.equal(viewer.flights.length, 1);
+    assert.equal(viewer.flights[0].offset.range, result.rangeM);
+    return result.rangeM;
+  };
+  assert.equal(await search(['locality']), 12000);
+  assert.equal(await search(['country']), 400000);
+  // An explicit close view or range still wins.
+  assert.equal(await search(['locality'], { forceClose: true }), 250);
+  assert.equal(await search(['country'], { forceClose: true }), 250);
+  assert.equal(await search(['locality'], { range: 500 }), 500);
+});
+
 // A place picked from the search box's suggestions arrives with its own
 // coordinates, its kind and (often) its extent, as Photon gives them
 // ([west, north, east, south]). It is framed at its own scale, the same on

@@ -19,7 +19,7 @@ const TARGET_STYLE_BY_MODE = Object.freeze(
 
 /**
  * Cockpit's vision modes in the map styles' one order (`STYLE_ORDER`), so
- * < PREV | NEXT > steps through them as the Look panel and the 1-6 keys do.
+ * its look tiles, the map's and the 1-6 keys all agree.
  */
 export const COCKPIT_VISION_MODES = Object.freeze(
   STYLE_ORDER.map((style) => COCKPIT_MODE_BY_STYLE[style]),
@@ -33,6 +33,11 @@ export function normalizeCockpitVisionMode(mode) {
 /** Start Cockpit on the equivalent supported map preset. */
 export function cockpitVisionModeForStyle(style) {
   return COCKPIT_MODE_BY_STYLE[String(style || '').toLowerCase()] || 'optical';
+}
+
+/** The map look a Cockpit vision mode shows, as the look picker names it. */
+export function styleForCockpitVisionMode(mode) {
+  return TARGET_STYLE_BY_MODE[mode] || 'normal';
 }
 
 /** Settle pending map-style crossfades and return their intended final intensities. */

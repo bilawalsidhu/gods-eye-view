@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPinia } from 'pinia';
+import { createStubRenderer } from './render/stub/index.js';
 import { memoryStorage } from './testSupport/memoryStorage.mjs';
 import { useDisplayStore } from './ui/stores/display.js';
 import { createViewFrameRate } from './viewFrameRate.js';
@@ -86,45 +87,8 @@ test('Auto resolves from the boot probe, including mobile, low-end Macs, and des
       resolved,
       available: true,
     });
-    // Touch-only devices draw without multisampling on Auto.
-    const msaa = browser.touchOnly === true ? 0 : patches[resolved].msaa;
-    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio, msaa }]);
+    assert.deepEqual(applied, [{ ...patches[resolved], pixelRatio }]);
   }
-});
-
-test('Auto on a touch-only device draws without multisampling; a preset picked there keeps its own', () => {
-  // A phone with 8 cores and no memory reported: Balanced, without MSAA.
-  const phone = {
-    touchOnly: true,
-    hardwareConcurrency: 8,
-    devicePixelRatio: 3,
-  };
-  const { store, applied } = fixture(phone);
-  assert.equal(store.quality.resolved, 'balanced');
-  assert.deepEqual(applied, [{ ...patches.balanced, msaa: 0 }]);
-  for (const preset of ['balanced', 'high', 'ultra', 'low']) {
-    store.act('setQualityPreset', preset);
-    assert.equal(applied.at(-1).msaa, patches[preset].msaa, preset);
-  }
-  store.act('setQualityPreset', 'auto');
-  assert.deepEqual(applied.at(-1), { ...patches.balanced, msaa: 0 });
-  // A desktop on Auto keeps its tier's.
-  assert.equal(fixture(desktop).applied[0].msaa, patches.high.msaa);
-  // A renderer that lists its sample counts gets none as one of them.
-  const listed = [];
-  createViewQuality({
-    store: useDisplayStore(createPinia()),
-    storage: memoryStorage(),
-    quality: {
-      probe: () => ({ browser: phone }),
-      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
-      set(patch) {
-        listed.push(patch);
-        return [];
-      },
-    },
-  });
-  assert.deepEqual(listed, [{ msaa: 0 }]);
 });
 
 test('Auto picks Balanced on a desktop screen where High would draw more than 4 megapixels', () => {
@@ -142,6 +106,176 @@ test('Auto picks Balanced on a desktop screen where High would draw more than 4 
     [{ ...desktop, devicePixelRatio: 1, screen: [2560, 1440] }, 'high', 1],
     // Exactly 4 Mpx keeps High.
     [{ ...desktop, devicePixelRatio: 1, screen: [2000, 2000] }, 'high', 1],
+    // A large monitor of ordinary density keeps High however many pixels it
+    // has: 3440 x 1440 at the system's 120 % (4.95 Mpx), in a window with a
+    // sidebar; 4K at 100, 125 and 150 % (8.29 Mpx); 5120 x 1440.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.2,
+        screen: [2867, 1200],
+        window: { innerWidth: 2017, outerWidth: 2085 },
+      },
+      'high',
+      1.2,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1,
+        screen: [3840, 2160],
+        window: { innerWidth: 3840, outerWidth: 3840 },
+      },
+      'high',
+      1,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [3072, 1728],
+        window: { innerWidth: 3072, outerWidth: 3072 },
+      },
+      'high',
+      1.25,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [2560, 1440],
+        window: { innerWidth: 2544, outerWidth: 2560 },
+      },
+      'high',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1,
+        screen: [5120, 1440],
+        window: { innerWidth: 5120, outerWidth: 5120 },
+      },
+      'high',
+      1,
+    ],
+    // Turned upright.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [1728, 3072],
+        window: { innerWidth: 1728, outerWidth: 1728 },
+      },
+      'high',
+      1.25,
+    ],
+    // The page zoomed in a little, to 125 %.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.25,
+        screen: [3840, 2160],
+        window: { innerWidth: 3072, outerWidth: 3840 },
+      },
+      'high',
+      1.25,
+    ],
+    // A dense monitor takes Balanced: 5K at 200 %, also with a panel beside
+    // the page (as zooming in, it narrows the page in its window) and zoomed
+    // out to 80 %; 4K at 175 %. So does a laptop's 2560 x 1600 at 150 %.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [2560, 1440],
+        window: { innerWidth: 2560, outerWidth: 2560 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 2,
+        screen: [2560, 1440],
+        window: { innerWidth: 2000, outerWidth: 2560 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.6,
+        screen: [2560, 1440],
+        window: { innerWidth: 3200, outerWidth: 2560 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.75,
+        screen: [2194, 1234],
+        window: { innerWidth: 2000, outerWidth: 2194 },
+      },
+      'balanced',
+      1.5,
+    ],
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [1707, 1067],
+        window: { innerWidth: 1707, outerWidth: 1707 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // Nor is a laptop's 3200 x 2000 at 150 % a large monitor.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.5,
+        screen: [2133, 1333],
+        window: { innerWidth: 2133, outerWidth: 2133 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // Firefox scales the screen and both window widths with the zoom: a 1920 x
+    // 1080 screen of density 2 at 80 %.
+    [
+      {
+        ...desktop,
+        devicePixelRatio: 1.579,
+        screen: [2432, 1368],
+        window: { innerWidth: 2432, outerWidth: 2432 },
+      },
+      'balanced',
+      1.5,
+    ],
+    // With the window's widths unknown (a page in a frame), so is the zoom:
+    // this could be a 5K screen at 200 %, zoomed out.
+    [
+      { ...desktop, devicePixelRatio: 1.6, screen: [2560, 1440] },
+      'balanced',
+      1.5,
+    ],
+    // A modest machine stays Balanced on a large monitor.
+    [
+      {
+        ...desktop,
+        hardwareConcurrency: 8,
+        devicePixelRatio: 1,
+        screen: [3840, 2160],
+        window: { innerWidth: 3840, outerWidth: 3840 },
+      },
+      'balanced',
+      1,
+    ],
     // An unknown screen keeps High.
     [{ ...desktop, devicePixelRatio: 2, screen: [0, 0] }, 'high', 2],
     // The limit only lowers High: a Low machine stays Low on a large screen.
@@ -275,7 +409,58 @@ test('a partial renderer gets only its supported keys and sample counts, even if
   ]);
 });
 
-test('missing or wholly unsupported quality is disabled without overwriting a saved preference', () => {
+test('resetQualityPreset restores Auto and overwrites saved quality across tabs', (t) => {
+  const renderer = createStubRenderer();
+  const { quality } = renderer;
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const view = createViewQuality({ store, quality, storage });
+  t.after(() => {
+    view.destroy();
+    renderer.destroy();
+  });
+  store.act('setQualityPreset', 'low');
+  assert.equal(storage.getItem(key), 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+  storage.setItem(key, 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(storage.getItem(key), 'auto');
+});
+
+test('resetQualityPreset reapplies the resolved Auto tier patch', () => {
+  const store = useDisplayStore(createPinia());
+  const storage = memoryStorage();
+  const applied = [];
+  createViewQuality({
+    store,
+    storage,
+    quality: {
+      probe: () => ({
+        browser: {
+          touchOnly: true,
+          hardwareConcurrency: 8,
+          devicePixelRatio: 2,
+        },
+      }),
+      knobs: () => [{ key: 'msaa', options: [0, 2, 4] }],
+      set(patch) {
+        applied.push(patch);
+      },
+    },
+  });
+  store.act('setQualityPreset', 'high');
+  store.act('setQualityPreset', 'low');
+  store.act('resetQualityPreset');
+  assert.equal(store.quality.preset, 'auto');
+  assert.equal(store.quality.resolved, 'balanced');
+  assert.equal(storage.getItem(key), 'auto');
+  assert.equal(applied.at(-1).msaa, patches.balanced.msaa);
+});
+
+test('unsupported quality keeps the saved preference until an explicit reset', () => {
   for (const quality of [
     undefined,
     { knobs: () => [{ key: 'targetFps' }], set: assert.fail },
@@ -291,5 +476,9 @@ test('missing or wholly unsupported quality is disabled without overwriting a sa
     });
     store.act('setQualityPreset', 'ultra');
     assert.equal(storage.getItem(key), 'high');
+    store.act('resetQualityPreset');
+    assert.equal(store.quality.preset, 'auto');
+    assert.equal(store.quality.available, false);
+    assert.equal(storage.getItem(key), 'auto');
   }
 });

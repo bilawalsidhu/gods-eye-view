@@ -16,7 +16,12 @@ function takeModel(select, props) {
 }
 
 /**
- * Core's select, with v-model, options and disabled. Core renders the bare select: its
+ * Core's select, with v-model, options and disabled. It wears the kit's one
+ * dropdown look (form-field.css, `.ui-select`): the field's surface, the app's
+ * sans face and a drawn chevron in place of the browser's arrow, at the
+ * regular button height (32px) or, with `size="small"`, the small one (24px).
+ * A caller's class places it (width, grid); it does not restyle it
+ * (fields.test.mjs). Core renders the bare select: its
  * labels sit outside it or come as an `aria-label` attribute, so the attribute
  * pass translates them. Options come from `options` ({ value, label }) or,
  * where they carry their own attributes, the default slot. A change emits the
@@ -40,6 +45,7 @@ export default function UiSelect(props, { attrs, emit, slots }) {
   const select = h(
     'select',
     mergeProps(attrs, {
+      class: ['ui-select', props.size === 'small' && 'ui-select--small'],
       disabled: props.disabled,
       onChange: (event) => {
         const select = event.target;
@@ -62,6 +68,12 @@ UiSelect.props = {
   options: { type: Array, default: undefined },
   disabled: { type: Boolean, default: false },
   hold: { type: Boolean, default: false },
+  /** `small` for the 24px height of a dense row; 32px otherwise. */
+  size: {
+    type: String,
+    default: 'regular',
+    validator: (value) => ['regular', 'small'].includes(value),
+  },
 };
 UiSelect.emits = ['update:modelValue'];
 UiSelect.inheritAttrs = false;

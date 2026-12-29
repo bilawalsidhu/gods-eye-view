@@ -48,6 +48,7 @@ import {
   IGN_ARGENTINA_ADMIN_CREDIT,
 } from '../data/dataCredits.js';
 import { createOutlineRungs } from './outlineRungs.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
@@ -213,6 +214,9 @@ export function createAnnotationResolver({
    * @param {string} [opts.entityKind]  Voice model's entity FACT ('building'|'compound'|
    *                                    'district'|'street'|'point_feature') — refines scope
    *                                    routing and the point-first contract; never a style choice.
+   * @param {string|null} [opts.osmId]  The OpenStreetMap object at the coordinates
+   *                                    ("way/123"): only its own outline is drawn.
+   * @param {string[][]} [opts.osmTags] The tags of its kind, `[[key, value], …]`.
    * @param {boolean} [opts.deferFootprint]  Progressive mode: return the anchor immediately
    *                                    (ring:null) plus a `resolveOutline()` continuation the
    *                                    caller runs AFTER drawing, upgrading the mark in place.
@@ -240,8 +244,12 @@ export function createAnnotationResolver({
     onFarMatch = null,
     screenX,
     screenY,
+    osmId = null,
+    osmTags = [],
     signal,
   }) {
+    // A node is a point: it has no outline of its own.
+    if (osmId?.startsWith('node/')) footprint = false;
     signal = lifetime
       ? signal
         ? AbortSignal.any([lifetime, signal])
@@ -884,7 +892,7 @@ export function createAnnotationResolver({
         !fp.synthesized &&
         Array.isArray(fp.ring) &&
         fp.ring.length >= 3 &&
-        exceedsScopeArea(frame, scope)
+        exceedsScopeArea(frame, scope, fp.namedDistrict)
       ) {
         fp = null;
       }
@@ -965,7 +973,31 @@ export function createAnnotationResolver({
           kind === 'tiles' ? OPENMAPTILES_CREDIT : OSM_CREDIT,
         ),
     };
+    /** The outline of the object `osmId` names, never a neighbour's (tri-state, as above). */
+    const resolveOwnOutline = async () => {
+      if (typeof featureSource.getObjectOutline !== 'function') return null;
+      const elements = await featureSource.getObjectOutline(
+        { id: osmId, tags: osmTags, lat, lon },
+        { signal },
+      );
+      if (isUnavailableCapability(elements) || isRateLimitedOutcome(elements))
+        return elements;
+      if (elements === null || signal?.aborted) return undefined;
+      const element = elements[0];
+      const coords = element?.coordinates || [];
+      const [first, last] = [coords[0], coords.at(-1)];
+      // An open way (a bridge, a street) encloses nothing. A relation's ring
+      // was already checked where its pieces were joined.
+      if (
+        coords.length < 3 ||
+        (element.provenance.type === 'way' &&
+          (first.lat !== last.lat || first.lon !== last.lon))
+      )
+        return null;
+      return finishOutline(elementOutline(element), 'auto');
+    };
     const resolveOutline = async () => {
+      if (osmId) return resolveOwnOutline();
       const result = await outlineRungs.resolve(outlineContext, {
         base: resolveBaseOutline,
         finish: finishOutline,
@@ -1046,6 +1078,9 @@ export function createAnnotationResolver({
     city: 9e9, // 9,000 km²
     county: 1.2e11, // 120,000 km²
   };
+  // The cap of a district the geocoder named itself, by its very name: a borough
+  // of a big city can be larger than a neighborhood (Hamburg-Mitte, 142 km²).
+  const NAMED_DISTRICT_CAP_M2 = 1e9; // 1,000 km²
 
   // Proximity gate tolerances (see the gate in resolveAnnotationTarget). A geocoded anchor more
   // than VIEWPORT_DRIFT_FACTOR × the on-screen viewport radius away — but never less than
@@ -1198,6 +1233,8 @@ export function createAnnotationResolver({
       adminArea: admin.name,
       ...(adminLevel ? { adminLevel } : {}),
       outlineSource: admin.source,
+      // The unit itself, for a caller that keeps areas by their identity.
+      bundledUnit: admin,
       lat,
       lon,
       height: sampleGroundHeight(viewer, lon, lat),
@@ -1249,6 +1286,7 @@ export function createAnnotationResolver({
       label: admin.name,
       source: 'bundled',
       outlineSource: admin.source,
+      bundledUnit: admin,
       synthesized: false,
       outlineUnavailable: false,
       viewport: {
@@ -1314,8 +1352,10 @@ export function createAnnotationResolver({
     return Math.max(GROUNDS_RADIUS_MIN_M, Math.min(GROUNDS_RADIUS_MAX_M, r));
   }
 
-  function exceedsScopeArea(fp, scope) {
-    const cap = SCOPE_AREA_CAP_M2[scope];
+  function exceedsScopeArea(fp, scope, namedDistrict = fp.namedDistrict) {
+    const cap = namedDistrict
+      ? NAMED_DISTRICT_CAP_M2
+      : SCOPE_AREA_CAP_M2[scope];
     if (!cap) return false;
     return ringAreaM2(fp.ring) > cap;
   }
@@ -1324,10 +1364,15 @@ export function createAnnotationResolver({
 
   /** Resolve a name through the supplied service; geometry selection stays here. */
   async function geocodePlace(query, biasRect, signal, placeSearch) {
-    const { place } = await placeSearch.geocode(query, {
-      bias: biasRect,
-      signal,
-    });
+    // The search's closest text match under another name is no answer: an
+    // outline or a mark there would carry the name asked for.
+    const { place } = exactPlace(
+      await placeSearch.geocode(query, {
+        bias: biasRect,
+        signal,
+      }),
+      query,
+    );
     signal?.throwIfAborted();
     if (!place) return null;
     return {
@@ -1546,8 +1591,13 @@ export function createAnnotationResolver({
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
 
+    // A district's far-off part may be its largest; a country's point may lie
+    // on a small island of it.
+    const near = scope === 'neighborhood' ? { lat, lon } : null;
+    let named = null;
     if (namedArea) {
-      const fp = await adminAreaOutline(namedArea, scope, signal);
+      const fp = await adminAreaOutline(namedArea, scope, signal, near);
+      named = fp;
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       // A blip on the named relation is retried, never answered (and cached)
       // with a boundary matched by name instead.
@@ -1609,12 +1659,25 @@ export function createAnnotationResolver({
         completeness * 500 +
         (exactName ? 900 : 0) +
         levelBias;
-      scored.push({ el, score, coverage: intentCoverage });
+      scored.push({ el, score, coverage: intentCoverage, exactName });
     }
     // Deterministic order: score desc, then ascending OSM id. Overpass mirrors don't
     // guarantee element order, so without the id tiebreak a score tie could resolve
     // differently per mirror (breaks the "same name → same geometry" invariant).
     scored.sort((a, b) => b.score - a.score || a.el.id - b.el.id);
+
+    // A district larger than the cap (Hamburg-Mitte, 142 km²) is still the one
+    // asked for when the geocoder named it and it carries the very name.
+    if (
+      scope === 'neighborhood' &&
+      named?.ring &&
+      ringAreaM2(named.ring) <= NAMED_DISTRICT_CAP_M2 &&
+      scored.some(({ el, exactName }) => exactName && el.id === namedArea)
+    ) {
+      const district = { ...named, namedDistrict: true };
+      cacheWrite(footprintCache, cacheKey, district);
+      return district;
+    }
 
     const best = scored.length ? scored[0].el : null;
     const bestCoverage = scored.length ? scored[0].coverage : 0;
@@ -1651,7 +1714,7 @@ export function createAnnotationResolver({
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
       if (cand.el.id === namedArea) continue; // already tried above
-      const fp = await adminAreaOutline(cand.el.id, scope, signal);
+      const fp = await adminAreaOutline(cand.el.id, scope, signal, near);
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
       if (fp === undefined) {
         transient = true;
@@ -1706,11 +1769,14 @@ export function createAnnotationResolver({
    * no relation backs the area or its geometry is incomplete, undefined on a
    * transient failure, or the source's unavailable/rate-limited outcome.
    */
-  async function adminAreaOutline(areaId, scope, signal) {
+  async function adminAreaOutline(areaId, scope, signal, near = null) {
     // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
     // dense regions abort on every retry. Outlines are progressive and
     // disk-cached, so a long budget blocks nothing.
-    const relEls = await featureSource.getAreaGeometry(areaId, { signal });
+    const relEls = await featureSource.getAreaGeometry(areaId, {
+      signal,
+      near,
+    });
     if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
       return relEls;
     if (relEls === null) return undefined;
@@ -2257,18 +2323,29 @@ export function createAnnotationResolver({
 
       if (score > bestScore) {
         bestScore = score;
-        best = {
-          ring: closeRing(coords.map((p) => [p.lon, p.lat])),
-          kind: isBuilding ? 'building' : 'area',
-          heightM: isBuilding
-            ? (element.heightM ??
-              Math.max(10, Math.min(70, Math.sqrt(Math.max(1, areaM2)) * 0.6)))
-            : null,
-        };
+        best = elementOutline(element);
       }
     }
 
     return best;
+  }
+
+  /** A feature's own ring as a footprint; an unmapped building height is estimated. */
+  function elementOutline({ coordinates, building, heightM }) {
+    return {
+      ring: closeRing(coordinates.map((p) => [p.lon, p.lat])),
+      kind: building ? 'building' : 'area',
+      heightM: building
+        ? (heightM ??
+          Math.max(
+            10,
+            Math.min(
+              70,
+              Math.sqrt(Math.max(1, approximateAreaM2(coordinates))) * 0.6,
+            ),
+          ))
+        : null,
+    };
   }
 
   function normalizedWords(value) {

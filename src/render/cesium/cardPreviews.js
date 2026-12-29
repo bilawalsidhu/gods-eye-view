@@ -450,7 +450,7 @@ function modelPreview(
 // ── The route globe ────────────────────────────────────────────────────
 
 const CYAN = Cesium.Color.fromCssColorString('#36dcff');
-const AMBER = Cesium.Color.fromCssColorString('#ffb86b');
+const AMBER = Cesium.Color.fromCssColorString('#ffb547');
 /** Height (m) the route and the plane are drawn at, clear of the globe. */
 const ROUTE_HEIGHT_M = 30_000;
 

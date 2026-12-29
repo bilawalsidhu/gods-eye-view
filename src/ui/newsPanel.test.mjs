@@ -785,7 +785,7 @@ test('a clip waits behind its picture and plays, on request, in the open card', 
   );
   assert.equal(
     panel.querySelector('.news-card.is-open .news-card__play').textContent,
-    '▶',
+    'play_arrow',
   );
   const video = panel.querySelector('.news-card.is-open video');
   assert.equal(

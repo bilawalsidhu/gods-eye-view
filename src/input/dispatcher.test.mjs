@@ -11,7 +11,12 @@ import {
 } from './testDoubles.mjs';
 import { sensorPickPosition } from './sensorPick.js';
 import { registerStyleStages } from '../styles/styleStages.js';
-import { claimPointer, releasePointer } from '../data/inputOwnership.js';
+import {
+  _setFollowClickClockForTest,
+  claimPointer,
+  noteFollowClick,
+  releasePointer,
+} from '../data/inputOwnership.js';
 import {
   registerPickOwner,
   unregisterPickOwner,
@@ -233,6 +238,42 @@ test('the gesture carries summed travel and press time', (t) => {
   h.handler.fire(TYPES.LEFT_UP, { position: { x: 0, y: 0 } });
   h.handler.fire(TYPES.LEFT_CLICK, { position: { x: 0, y: 0 } });
   assert.deepEqual(gesture, { travelPx: 8, durationMs: 250 });
+});
+
+test('the second click of a double-click whose first started a follow reaches no layer; the third does', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  let ms = 0;
+  _setFollowClickClockForTest(() => ms);
+  t.after(() => _setFollowClickClockForTest());
+  const heard = [];
+  h.input.onClick((event) => {
+    heard.push(ms);
+    if (ms === 0) noteFollowClick(event.position);
+  });
+  h.click(100, 100);
+  ms = 700;
+  h.click(103, 98);
+  ms = 800;
+  h.click(100, 100);
+  assert.deepEqual(heard, [0, 800]);
+});
+
+test('a click elsewhere, or a second later, just after a follow started is its own', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  let ms = 0;
+  _setFollowClickClockForTest(() => ms);
+  t.after(() => _setFollowClickClockForTest());
+  let heard = 0;
+  h.input.onClick(() => (heard += 1));
+  noteFollowClick({ x: 100, y: 100 });
+  h.click(140, 100);
+  assert.equal(heard, 1, 'elsewhere');
+  noteFollowClick({ x: 100, y: 100 });
+  ms = 1001;
+  h.click(100, 100);
+  assert.equal(heard, 2, 'later');
 });
 
 test('a held pointer goes to its tool, not to ambient selection', (t) => {

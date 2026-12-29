@@ -1,3 +1,4 @@
+import { DEFAULT_HUD_STYLE } from '../hudLayouts.js';
 import { createFrameRateMonitor } from './frameRateMonitor.js';
 import { bindApplicationShortcuts } from './visualInput.js';
 import { GLOBAL_POST_DEFAULTS } from './visualPresets.js';
@@ -151,15 +152,19 @@ export class DisplayBindings {
         this._syncModels3dModeRow();
       },
       setModelsMode: (mode) => this._setModels3dMode(mode),
-      // Back to the out-of-the-box look: Normal style, the global post
-      // defaults (bloom, sharpen, HUD, labels, celestial), scope on at full
-      // feather and opacity, 3D aircraft on in Proximity.
+      // Back to the out-of-the-box look (docs/CURRENT-STATE.md, Reset to default).
       resetVisual: visual(() => {
         this.setStyle('normal');
         // Every style's parameters back on their canonical values.
         this._resetStyleParams();
-        // The HUD layout and the Sonar style stay as the viewer set them.
-        this._applyGlobalPostDefaults({ keepHudVariant: true });
+        this._applyGlobalPostDefaults();
+        // Not in _applyGlobalPostDefaults: it also runs at startup, where
+        // saved preferences must win.
+        this._setHudStyle(DEFAULT_HUD_STYLE);
+        this._resetCyberSonar();
+        store.act('resetQualityPreset');
+        store.act('resetFrameRate');
+        store.act('resetSky');
         this._setDetectionAllocation(
           GLOBAL_POST_DEFAULTS.detectionAllocation || 'WEIGHTED',
         );

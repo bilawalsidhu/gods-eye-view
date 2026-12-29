@@ -5,7 +5,7 @@
   "title": "Global aviation SIGMET hazards (NOAA AWC)",
   "provider": "NOAA AWC",
   "description": "Active international SIGMET aviation hazard areas worldwide from the NOAA Aviation Weather Center: volcanic ash, severe thunderstorms, turbulence, icing, mountain waves and tropical cyclones.",
-  "icon": "✈",
+  "icon": "flight",
   "maintainer": "github:jhairgallardo",
   "coverage": {
     "global": true
