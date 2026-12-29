@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { t } from '../../../i18n/index.js';
+import { sentenceCase, t } from '../../../i18n/index.js';
 import { answerSlots } from '../../answerSlots.js';
 import UiChip from '../../kit/UiChip.vue';
 import VoiceResultRows from './VoiceResultRows.vue';
@@ -20,7 +20,7 @@ const Body = computed(() => answerSlots.cardBodies[props.result.kind] ?? null);
     <component :is="Body" v-if="Body" :card="result" surface="chat" />
     <template v-else>
     <div class="gev-chat-result-title">{{ result.title }}</div>
-    <div class="gev-chat-result-chips" :hidden="!result.chips?.length"><UiChip v-for="(chip, index) in result.chips" :key="index" class="gev-voice-card-chip" :data-tone="chip">{{ chip }}</UiChip></div>
+    <div class="gev-chat-result-chips" :hidden="!result.chips?.length"><UiChip v-for="(chip, index) in result.chips" :key="index" class="gev-voice-card-chip" :data-tone="result.chipTones?.[index] ?? chip">{{ result.chipTones?.[index] ? sentenceCase(chip) : chip }}</UiChip></div>
     <ul class="gev-chat-result-lines" :hidden="!result.lines?.length"><li v-for="(line, index) in result.lines" :key="index">{{ line }}</li></ul>
     </template>
     <VoiceResultRows :result="result" />

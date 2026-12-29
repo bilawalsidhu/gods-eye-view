@@ -199,7 +199,12 @@ test('keyboard focus survives Data Layer enabling and disabling transitions', as
     assert.equal(button.disabled, false, 'ENABLING never uses native disabled');
     assert.equal(button.getAttribute('aria-disabled'), 'true');
     assert.equal(button.getAttribute('aria-busy'), 'true');
-    assert.equal(button.textContent, 'ENABLING');
+    // The toggle reads only ON or OFF; the chip beside it says what the
+    // layer is doing.
+    const status = () =>
+      row(container, 'focus-layer').querySelector('.data-toggle-status');
+    assert.match(button.textContent, /^(ON|OFF)$/);
+    assert.equal(status().textContent, 'ENABLING');
     button.click();
     await macrotask();
     assert.equal(calls.enable, 1, 'repeat activation is inert while enabling');
@@ -236,7 +241,8 @@ test('keyboard focus survives Data Layer enabling and disabling transitions', as
     );
     assert.equal(button.getAttribute('aria-disabled'), 'true');
     assert.equal(button.getAttribute('aria-busy'), 'true');
-    assert.equal(button.textContent, 'DISABLING');
+    assert.match(button.textContent, /^(ON|OFF)$/);
+    assert.equal(status().textContent, 'DISABLING');
     button.click();
     await macrotask();
     assert.equal(
@@ -787,7 +793,7 @@ test('row action chips use live disabled state and descriptive counts without wr
     chips: [
       {
         id: 'find',
-        label: 'SHOW NEAREST',
+        label: 'Show nearest',
         disabled: blocked,
         onClick: () => calls++,
       },

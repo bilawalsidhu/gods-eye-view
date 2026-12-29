@@ -345,6 +345,45 @@ test('"drawn" is the drawn shape whose card is open, else the newest; with none 
   assert.equal(said.say, 'Draw or select a shape first.');
 });
 
+test('a live workflow may tell chat more than its card, and has the last word when time runs out', async () => {
+  const { workflows } = setup();
+  let tell;
+  workflows.registry.register({
+    workflowId: 'heat_scan',
+    title: 'Heat scan',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi', 'scene'] },
+    live: {
+      start: async () => ({ summary: '' }),
+      stop: () => {},
+      tell: (run, options) => tell(run, options),
+      panel: { name: 'Stub' },
+    },
+  });
+  const ask = () =>
+    runWorkflowAction(
+      workflows,
+      { workflow: 'heat scan' },
+      { placeSearch: placeSearch(null), waitMs: 20 },
+    );
+  tell = async (run) => `Found by ${run.workflowId}.`;
+  const found = await ask();
+  assert.equal(found.say, 'Found by heat_scan.');
+  assert.equal(workflows.runs.get(found.runId).summary, '');
+
+  tell = (run, { signal }) =>
+    new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve('Still loading.'));
+    });
+  assert.equal((await ask()).say, 'Still loading.');
+  tell = () => new Promise(() => {});
+  assert.equal((await ask()).say, 'Heat scan finished.');
+  tell = async () => {
+    throw new Error('no');
+  };
+  assert.equal((await ask()).say, 'Heat scan finished.');
+});
+
 test('a run longer than the answer may wait is said to be running, not failed, and goes on', async () => {
   let finish;
   const { workflows } = setup({
@@ -363,6 +402,37 @@ test('a run longer than the answer may wait is said to be running, not failed, a
   finish({ summary: '2 cameras.', data: {} });
   const ended = await workflows.runs.done(said.runId);
   assert.notEqual(ended.status, 'running');
+});
+
+test('a place the search matched only in part, and that is something else, is not run on', async () => {
+  const church = {
+    lat: 53.548,
+    lng: 9.979,
+    name: 'Church of St. Michael',
+    label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+    partial_match: true,
+  };
+  const { workflows, calls } = setup({
+    answer: () => ({ summary: '2 cameras.', data: {} }),
+  });
+  const missed = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Port of Hamburg' },
+    { placeSearch: placeSearch(church) },
+  );
+  assert.equal(missed.code, 'PLACE_NOT_FOUND');
+  assert.equal(
+    missed.say,
+    "I couldn't find Port of Hamburg. The search found only Church of St. Michael, Neustadt, Hamburg, Germany.",
+  );
+  assert.equal(calls.length, 0);
+  // A misspelt name still finds its place.
+  const near = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', place: 'Austen' },
+    { placeSearch: placeSearch({ ...austin, partial_match: true }) },
+  );
+  assert.equal(near.place, 'Austin, Texas');
 });
 
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
@@ -590,6 +660,96 @@ test('an area resolve_area drew runs over every part it resolved, not the drawin
     drawn.scope,
     'with the area gone from the store (a reload), the drawing it left',
   );
+});
+
+test('a place found by name runs on its boundary, not on the box around it', async () => {
+  // Hamburg's box reaches its island in the North Sea.
+  const hamburg = {
+    lat: 53.55,
+    lng: 10,
+    label: 'Hamburg, Germany',
+    types: ['locality', 'political'],
+    viewport: {
+      southwest: { lat: 53.4, lng: 8.42 },
+      northeast: { lat: 53.96, lng: 10.33 },
+    },
+  };
+  const square = (west, south, east, north) => [
+    [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+      [west, south],
+    ],
+  ];
+  const city = {
+    geometry: [
+      square(9.73, 53.4, 10.33, 53.74),
+      square(8.42, 53.9, 8.55, 53.96),
+    ],
+    bbox: [8.42, 53.4, 10.33, 53.96],
+    approximate: false,
+  };
+  const run = async (record, appliesTo = {}) => {
+    const workflows = setup().workflows;
+    workflows.registry.register({
+      workflowId: 'count_area',
+      tool: 'find_cctv_cameras',
+      title: 'Count',
+      group: 'verify',
+      appliesTo: { scopes: ['aoi'], geometry: ['polygon'], ...appliesTo },
+      toArgs: (params, scope) => ({ scope }),
+    });
+    const asked = [];
+    const result = await runWorkflowAction(
+      workflows,
+      { workflow: 'count_area', place: 'Hamburg' },
+      {
+        placeSearch: placeSearch(hamburg),
+        findArea: async (ask) => {
+          asked.push(ask);
+          if (record instanceof Error) throw record;
+          return record;
+        },
+        waitMs: 0,
+      },
+    );
+    return {
+      result,
+      asked,
+      scope: workflows.runs.list()[0].resolvedInput.scope,
+    };
+  };
+  const found = await run(city);
+  assert.deepEqual(found.asked, [{ query: 'Hamburg, Germany', level: 'city' }]);
+  assert.equal(found.scope.outline.type, 'MultiPolygon');
+  assert.equal(found.scope.name, 'Hamburg, Germany');
+  assert.equal(found.scope.resolvedAreaId, undefined, 'nothing is on the map');
+  assert.equal(found.result.note, undefined);
+  // A source's boundary may cross itself, which a count refuses.
+  const crossed = structuredClone(city);
+  crossed.geometry[0][0].splice(2, 1, [10.33, 53.76], [10.35, 53.74]);
+  const { outline } = (await run(crossed)).scope;
+  assert.deepEqual(outline.coordinates[0][0][2], [10.33, 53.74]);
+  // No boundary, a rough circle, a larger unit of the name, one elsewhere: the box, and said so.
+  for (const record of [
+    null,
+    new Error('down'),
+    { ...city, approximate: true },
+    { ...city, bbox: [5, 50, 15, 56] },
+    { ...city, bbox: [-1, 50, 1, 51] },
+  ]) {
+    const { scope, result } = await run(record);
+    assert.equal(scope.outline, undefined);
+    assert.equal(scope.positions.length, 4);
+    assert.match(result.say, /^The boundary of Hamburg was not found/);
+  }
+  // Ships lie off a port city: the workflow asks for the box.
+  const boxed = await run(city, { placeBox: true });
+  assert.deepEqual(boxed.asked, []);
+  assert.equal(boxed.scope.outline, undefined);
+  assert.equal(boxed.result.note, undefined);
 });
 
 test('an unknown area is refused', async () => {

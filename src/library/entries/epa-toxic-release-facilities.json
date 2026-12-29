@@ -5,7 +5,7 @@
   "title": "Toxic release facilities (US EPA TRI)",
   "provider": "US EPA",
   "description": "The about 64,500 facilities that report releases to the EPA's Toxics Release Inventory. Loads the facilities in view below 15 km.",
-  "icon": "☣",
+  "icon": "science",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

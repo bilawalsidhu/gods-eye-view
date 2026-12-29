@@ -41,3 +41,23 @@ test('rail lists each counted train with a position, a key and a name', async (t
     app.layer.getStats().count,
   );
 });
+
+test('a train is found where it is drawn, behind its last report', async (t) => {
+  const app = harness(t, { at: BOSTON });
+  let lat = BOSTON.lat;
+  app.feeds.set('mbta-rail', () => [train('T1', lat, BOSTON.lon)]);
+  await app.enable();
+  for (let i = 0; i < 4; i += 1) {
+    app.run(15_000);
+    lat += 0.003;
+    await app.poll();
+  }
+  const key = railTrainKey('mbta-rail', 'T1');
+  const drawn = app.layer.drawnPlaceOf(key);
+  const [reported] = app.layer.getAnalystRecords();
+  assert.ok(drawn.lat >= BOSTON.lat && drawn.lat < reported.lat);
+  assert.ok(Math.abs(drawn.lon - BOSTON.lon) < 1e-6);
+  assert.equal(app.layer.drawnPlaceOf('gone'), null);
+  app.layer.setParams({ regional: false });
+  assert.equal(app.layer.drawnPlaceOf(key), null, 'a hidden category');
+});

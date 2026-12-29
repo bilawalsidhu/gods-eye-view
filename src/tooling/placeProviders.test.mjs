@@ -751,3 +751,109 @@ test('both paid Google routes refuse cross-site requests before calling Google',
   );
   assert.equal(upstream, 1);
 });
+
+/** An isochrone answer: a square `degrees` out from (-97, 30). */
+const within = (degrees) => ({
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { contour: 15 },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-97 - degrees, 30 - degrees],
+            [-97 + degrees, 30 - degrees],
+            [-97 + degrees, 30 + degrees],
+            [-97 - degrees, 30 + degrees],
+            [-97 - degrees, 30 - degrees],
+          ],
+        ],
+      },
+    },
+  ],
+});
+
+test('/api/route with minutes answers with the area within them, from its cache the second time', async (t) => {
+  _resetRouteUpstreamForTest();
+  const request = install(installRouteMiddleware);
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    urls.push(String(url));
+    return Response.json(within(0.02));
+  });
+  const query = '?profile=walking&coords=-97,30&minutes=15';
+  const { statusCode, body } = await request('/api/route', query);
+  assert.equal(statusCode, 200);
+  assert.deepEqual(body, {
+    ok: true,
+    profile: 'foot',
+    minutes: 15,
+    ring: within(0.02).features[0].geometry.coordinates[0],
+  });
+  assert.match(
+    urls[0],
+    /^https:\/\/valhalla1\.openstreetmap\.de\/isochrone\?json=/,
+  );
+  assert.deepEqual(asked(urls[0]), {
+    locations: [{ lat: 30, lon: -97 }],
+    costing: 'pedestrian',
+    contours: [{ time: 15 }],
+    polygons: true,
+  });
+  assert.deepEqual((await request('/api/route', query)).body, body);
+  assert.equal(urls.length, 1);
+});
+
+test('/api/route refuses a time or place it cannot answer, without asking for it', async (t) => {
+  _resetRouteUpstreamForTest();
+  const request = install(installRouteMiddleware);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return Response.json(within(0.0009));
+  });
+  for (const [query, error] of [
+    ['?coords=-97,30&minutes=0', 'invalid minutes'],
+    ['?coords=-97,30&minutes=', 'invalid minutes'],
+    ['?coords=-97,30&minutes=7.5', 'invalid minutes'],
+    ['?coords=-97,30&minutes=61', 'time too long'],
+    ['?coords=-97,30;-97.1,30&minutes=15', 'need 1 coordinate'],
+    ['?coords=-97,91&minutes=15', 'invalid coordinate'],
+  ])
+    assert.deepEqual((await request('/api/route', query)).body, {
+      ok: false,
+      error,
+    });
+  assert.equal(calls, 0);
+  // Open sea: the router answers, with only the box round the point.
+  assert.deepEqual(
+    (await request('/api/route', '?coords=-97,30&minutes=20')).body,
+    { ok: false, error: 'no road near that place' },
+  );
+  assert.equal(calls, 1);
+});
+
+test('an area waits its turn behind a route at the routing service', async (t) => {
+  _resetRouteUpstreamForTest();
+  _setRouteUpstreamIntervalForTest(60);
+  t.after(() => _setRouteUpstreamIntervalForTest(0));
+  const request = install(installRouteMiddleware);
+  const times = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    times.push(performance.now());
+    return Response.json(
+      String(url).includes('/isochrone?') ? within(0.02) : valhallaAnswer(LINE),
+    );
+  });
+  const answers = await Promise.all([
+    request('/api/route', '?profile=car&coords=-97,30;-97.02,30.02'),
+    request('/api/route', '?profile=car&coords=-97,30&minutes=10'),
+  ]);
+  assert.deepEqual(
+    answers.map(({ body }) => body.ok),
+    [true, true],
+  );
+  assert.ok(times[1] - times[0] >= 50, String(times[1] - times[0]));
+});

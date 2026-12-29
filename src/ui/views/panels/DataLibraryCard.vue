@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import {
   coverageText,
   imagerySpecs,
@@ -35,15 +37,15 @@ const actionLabel = computed(() =>
     :data-library-id="entry.id"
   >
     <div class="data-library-item-head">
-      <span class="data-library-icon" aria-hidden="true">{{ entry.icon }}</span>
+      <UiIcon class="data-library-icon" :name="entry.icon" :size="null" />
       <span class="data-library-name">{{ entry.title }}</span>
       <span class="data-library-badges">
-        <span
+        <UiChip
           v-for="badge in libraryBadges(entry)"
           :key="badge.label"
           class="data-library-badge"
           :class="badge.tone ? `data-library-badge--${badge.tone}` : undefined"
-          >{{ badge.label }}</span
+          >{{ badge.label }}</UiChip
         >
       </span>
     </div>
@@ -69,7 +71,9 @@ const actionLabel = computed(() =>
     <div v-if="entry.kind !== 'pack'" class="data-library-actions">
       <UiButton
         v-if="row.added && row.canZoom"
-        class="panel-surface-control data-library-action"
+        variant="action"
+        size="small"
+        class="data-library-action"
         :data-library-id="entry.id"
         data-library-action="zoom"
         :disabled="row.busy"
@@ -79,7 +83,9 @@ const actionLabel = computed(() =>
         >{{ t('ZOOM') }}</UiButton
       >
       <UiButton
-        class="panel-surface-control data-library-action"
+        variant="action"
+        size="small"
+        class="data-library-action"
         :data-library-id="entry.id"
         :data-library-action="row.added ? 'remove' : 'add'"
         :disabled="row.busy || (!row.added && !row.available)"

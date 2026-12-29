@@ -5,7 +5,7 @@
   "title": "US bridges and their condition (NBI)",
   "provider": "USDOT BTS",
   "description": "All of the about 624,000 highway bridges in the National Bridge Inventory, coloured by condition. Loads the bridges in view below 15 km.",
-  "icon": "⌒",
+  "icon": "architecture",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US", "PR"]
