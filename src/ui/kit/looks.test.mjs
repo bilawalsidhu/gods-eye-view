@@ -3,7 +3,7 @@
 //   variant="primary" (action-button.css), at most one in a view;
 // - the option selected among several, and a state a button holds, is a cyan
 //   outline with a tint: the tokens of selected.css;
-// - a setting that is on is the kit's toggle (toggles.test.mjs).
+// - what is on is the kit's toggle or switch (toggles.test.mjs).
 // No view has two main actions, no stylesheet fills a control with the
 // accent on its own, and none draws a selected state with colours of its own
 // (a fill, an orange, or its own cyan).
@@ -18,8 +18,8 @@ const SRC_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
 const PRIMARY_CSS = 'src/ui/styles/action-button.css';
 const SELECTED_CSS = 'src/ui/styles/selected.css';
-// The "on" look, settled with the toggle; toggles.test.mjs keeps it there.
-const TOGGLE_CSS = 'src/ui/styles/toggle.css';
+// The "on" looks, the toggle's and the switch's; toggles.test.mjs keeps them.
+const ON_CSS = ['src/ui/styles/toggle.css', 'src/ui/styles/switch.css'];
 const read = (relative) => readFileSync(path.join(REPO_ROOT, relative), 'utf8');
 
 /** Every file under src with one of `extensions`, as repo-relative paths. */
@@ -54,10 +54,6 @@ const SEVERAL_PRIMARIES = {
   'src/ui/views/panels/RunSetup.vue': [
     2,
     'Run anyway takes over from Run while the confirmation is open',
-  ],
-  'src/ui/views/StoriesView.vue': [
-    2,
-    'two views: Stories is the map top bar’s main action; Browse stories is the first-visit popup’s',
   ],
   'src/ui/views/panels/EntityCard.vue': [
     3,
@@ -176,7 +172,7 @@ const orange = (value) => colours(value).some(isOrange);
 // What says "this one" on the control a rule styles: ARIA's states, and the
 // state classes the views toggle.
 const STATE =
-  /\[aria-(?:pressed|selected|checked)=["']?true|\[aria-current(?!=["']?false)|\.(?:active|is-active|is-on|is-live|is-selected|selected|on|current)(?![\w-])|--(?:on|selected|active|current|pressed)(?![\w-])/;
+  /\[aria-(?:pressed|selected|checked)=["']?true|\[aria-current(?!=["']?false)|\.(?:active|is-active|is-on|is-live|is-selected|is-picked|selected|on|current)(?![\w-])|--(?:on|selected|active|current|pressed)(?![\w-])/;
 /** The state a selector's subject is in, if it is one a control shows. */
 function selectedState(selector) {
   const compound = subject(selector);
@@ -255,9 +251,6 @@ function ownFills(css) {
 // something other than selection. Each is named with its reason, and the
 // tests below drop an entry that goes.
 const NOT_A_MAIN_ACTION = {
-  'src/ui/styles/entity-card.css': [
-    '.directions-card__letter { background: var(--accent) }', // A/B endpoint markers
-  ],
   'src/ui/styles/stories.css': [
     '#gev-stories .fh-filter b { background: var(--accent) }', // the count of filters on, a badge
   ],
@@ -266,10 +259,6 @@ const NOT_THE_SELECTED_LOOK = {
   'src/ui/styles/cockpit.css': [
     // The pitch scale's tick at the current pitch: an instrument's reading.
     '.cockpit-pitch-rail span.active { color: var(--cockpit-accent) }',
-  ],
-  'src/ui/styles/radio.css': [
-    // The local receiver's card is amber throughout (its own palette).
-    '.sdr-radio-card button:where(:not(.ui-toggle)).active { border-color: #ffd27a }',
   ],
   'src/ui/styles/stories.css': [
     // A pager's dot: the dot itself is the mark.
@@ -396,7 +385,6 @@ test('a view has one main action', () => {
   for (const file of [
     'src/ui/views/LayerPanelsView.vue',
     'src/ui/views/panels/ChatPanel.vue',
-    'src/ui/views/stories/StoriesHeader.vue',
   ])
     assert.equal(primaries(read(file)), 1, file);
 });
@@ -435,7 +423,7 @@ test('selected has one look: the kit’s tokens, never a fill or an orange', () 
   assert.deepEqual(tokens, {
     '--selected-text': 'var(--accent)',
     '--selected-border': 'var(--accent)',
-    '--selected-fill': 'var(--color-selected-tint)',
+    '--selected-fill': 'color-mix(in srgb, var(--accent) 12%, transparent)',
   });
   // Only the kit defines them; no other sheet points them elsewhere.
   for (const [file, css] of stylesheets())
@@ -459,7 +447,7 @@ test('selected has one look: the kit’s tokens, never a fill or an orange', () 
   const found = [];
   let states = 0;
   for (const [file, css] of stylesheets()) {
-    if (file === TOGGLE_CSS) continue;
+    if (ON_CSS.includes(file)) continue;
     states += rules(css).filter((rule) =>
       rule.selectors.some(selectedState),
     ).length;

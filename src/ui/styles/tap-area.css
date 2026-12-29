@@ -6,8 +6,8 @@
 
    - A button (UiButton and every control built on it: a toggle, a chip that
      presses, the close and collapse buttons; a rail item; the panel edge
-     switch; a chip that is a link) gets the area as its `::after`, centred on it and
-     never smaller than the button. A button's `::after` is therefore the
+     switch; a chip that is a link) gets the area as its `::after`, centred
+     on it and never smaller than the button. A button's `::after` is therefore the
      kit's: a feature that draws with it is left out here by name, and the
      guard keeps that list (src/ui/kit/taps.test.mjs).
    - A segment (its frame clips), a dropdown, a search box and a slider
@@ -62,8 +62,26 @@
   /* A panel header's glyph buttons sit 8px apart in a 32px bar: taller,
      where the bar has the room, and no wider, so no button takes its
      neighbour's taps. */
-  :where(.ui-close-button, .ui-collapse-button, .ui-panel-edge) {
+  :where(
+    .ui-close-button,
+    .ui-collapse-button,
+    .ui-panel-edge,
+    .ui-panel-header .ui-button--icon,
+    .gev-panel-layout .ui-button--icon,
+    .cockpit-card-actions .ui-button--icon
+  ) {
     --tap-area-tall: var(--tap-area-roomy);
+  }
+
+  /* A button that clips its own text lets its area past the clip (and a line
+     that clips lets out the button in it); the text still ends in an
+     ellipsis. A browser without the margin keeps the drawn size. */
+  .recent-imagery-readout .data-toggle-chip,
+  .recent-imagery-readout .ri-notice.has-action,
+  .entity-card__back,
+  .run-place-link {
+    overflow: clip;
+    overflow-clip-margin: 12px;
   }
 
   /* A segment sits in a frame that clips, a dropdown and a slider take no

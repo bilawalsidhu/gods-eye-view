@@ -46,7 +46,7 @@ function recolor(color) {
     </div>
     <div v-if="hideToggle || removeButton" class="entity-card__action-row">
       <label v-if="hideToggle">{{ t('Show on map') }}
-        <UiToggle data-control="toggle" :label="t('Show {name}', { name: row.name || row.placeholder })" :pressed="!row.hidden" @click="display.act('toggleDrawMark', row.id)" />
+        <UiToggle data-control="toggle" :label="t('Show on map')" :pressed="!row.hidden" @click="display.act('toggleDrawMark', row.id)" />
       </label>
       <UiButton v-if="removeButton" class="entity-card__action" data-control="remove" :title="row.labels.remove" @click="display.act('removeDrawMark', row.id)">
         <UiIcon name="delete" :size="null" />{{ t('Remove') }}

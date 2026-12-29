@@ -376,7 +376,7 @@ html:not([lang='en']) .radio-transport button {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
-  column-gap: 8px;
+  column-gap: 6px;
 }
 
 .data-toggle-head > .data-icon {
@@ -400,17 +400,19 @@ html:not([lang='en']) .radio-transport button {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
-/* A layer's icon says whether the layer is on: muted while it is off, the
-   colour of its ON button while it is on (the accent, or the button's amber,
-   orange or red while the feed is stale, degraded or unavailable). Context's
+/* A layer's icon says whether the layer is on: white, as its name, while it
+   is off, the colour of its ON button while it is on (the accent, or the
+   button's amber, orange or red while the feed is partial, degraded or unavailable; data that
+   is only old keeps the accent on both). Context's
    layer cards use the same rule (weather.css). */
 /* The doubled class outranks the icon font's own 24px (Google's stylesheet). */
 .data-icon.ui-icon {
   font-size: 20px;
   line-height: 1;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   transition: color var(--transition-fast);
 }
 
@@ -418,9 +420,7 @@ html:not([lang='en']) .radio-transport button {
   color: var(--accent);
 }
 
-.data-toggle-row:has(
-    .data-toggle-btn.active:is(.feed-stale, .feed-partial, .feed-fallback)
-  )
+.data-toggle-row:has(.data-toggle-btn.active:is(.feed-partial, .feed-fallback))
   .data-icon {
   color: var(--color-feed-stale);
 }
@@ -523,46 +523,24 @@ html:not([lang='en']) .data-toggle-row--count-line .data-toggle-left {
 html:not([lang='en']) .data-toggle-row--count-line .data-count {
   order: 1;
   flex: 1 0 100%;
-  padding-left: 26px;
   font-size: 10px;
-  text-align: left;
+  text-align: start;
 }
 
-/* The "—" placeholder gives way to the status chip, so the name keeps the
-   room it needs. */
-.data-toggle-right:has(.data-toggle-status) .data-count-empty {
-  display: none;
-}
-
-/* What the layer's feed or lifecycle is doing, beside the toggle: a
-   read-only chip (UiChip), keyed by colour. Amber while the data is stale,
-   partial or a fallback, orange while it is degraded, red while its source is
-   unavailable; loading and switching keep the chip's own grey. */
-.data-toggle-status {
-  flex: none;
-  white-space: nowrap;
-}
-
-.data-toggle-status:is(
-  [data-status='stale'],
-  [data-status='partial'],
-  [data-status='fallback']
-) {
+/* The word under a layer's name that says what its feed is doing, in the
+   icon's colour: amber while the data is partial or a fallback, orange while
+   it is degraded, red while its source is unavailable. Loading, switching and
+   an age ("Updated 3 min ago") are no fault and keep the line's grey. */
+.data-toggle-status:is([data-status='partial'], [data-status='fallback']) {
   color: var(--color-feed-stale);
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.75);
-  background: rgb(var(--color-feed-stale-rgb) / 0.1);
 }
 
 .data-toggle-status[data-status='degraded'] {
   color: var(--color-feed-degraded);
-  border-color: rgb(var(--color-feed-degraded-rgb) / 0.78);
-  background: rgb(var(--color-feed-degraded-rgb) / 0.1);
 }
 
 .data-toggle-status[data-status='unavailable'] {
   color: var(--color-feed-unavailable);
-  border-color: rgb(var(--color-feed-unavailable-rgb) / 0.78);
-  background: rgb(var(--color-feed-unavailable-rgb) / 0.1);
 }
 
 .data-toggle-meta {
@@ -580,9 +558,16 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding-left: 28px;
+  gap: 4px 5px;
+  padding-left: 26px;
   margin-top: 5px;
+}
+
+/* Wrapped rows of 16px chips sit clear of each other's tap areas. */
+@media (pointer: coarse) {
+  .data-toggle-controls {
+    row-gap: 8px;
+  }
 }
 
 .data-toggle-controls[hidden] {
@@ -682,7 +667,7 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
 .data-row-list {
   list-style: none;
   margin: 4px 0 0;
-  padding: 0 0 0 28px;
+  padding: 0 0 0 26px;
   max-height: 150px;
   overflow-y: auto;
   counter-reset: gev-step;
@@ -740,8 +725,8 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
 /* The step the camera is on during FLY: the same accent, plus a rail on the
    leading edge so it reads as "here", not "chosen". */
 .data-row-list-item.current {
-  border-left-color: var(--selected-border);
-  border-left-width: 2px;
+  border-inline-start-color: var(--selected-border);
+  border-inline-start-width: 2px;
 }
 
 .data-row-list-lead {
@@ -799,7 +784,7 @@ html:not([lang='en']) .data-row-list-text {
 /* A part of the page a row borrows while it shows it (RowPanel.vue): Radio's
    local receiver card, under the row's switch. */
 .data-toggle-panel {
-  padding-inline-start: 28px;
+  padding-inline-start: 26px;
   margin-top: 6px;
 }
 
@@ -977,20 +962,16 @@ html:not([lang='en']) .data-row-list-text {
 /* ── Local SDR card (FM + Local ADS-B receiver) ── */
 .sdr-radio-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   margin-top: 3px;
   padding: 9px;
-  border: 1px solid rgb(var(--color-warning-rgb) / 0.28);
-  border-radius: 7px;
-  background: linear-gradient(
-    180deg,
-    rgb(var(--color-surface-warm-rgb) / 0.58),
-    rgb(var(--color-surface-blue-rgb) / 0.72)
-  );
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 .sdr-radio-heading,
 .sdr-radio-actions,
-.sdr-mode-row,
 .sdr-gain-row,
 .sdr-frequency-row,
 .sdr-seek-row {
@@ -1002,13 +983,13 @@ html:not([lang='en']) .data-row-list-text {
   justify-content: space-between;
 }
 .sdr-radio-heading strong {
-  color: var(--color-feed-stale);
-  font: 9px/1 var(--font-mono);
+  color: var(--text-primary);
+  font: 10px/1 var(--font-mono);
   letter-spacing: 0.1em;
 }
 #sdr-connection-state {
-  color: var(--color-amber-deep);
-  font: 7px/1 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1 var(--font-mono);
   letter-spacing: 0.1em;
 }
 #sdr-connection-state.active {
@@ -1016,48 +997,30 @@ html:not([lang='en']) .data-row-list-text {
 }
 .sdr-radio-card > p {
   margin: 0;
-  color: rgb(var(--color-text-primary-rgb) / 0.58);
-  font: 7px/1.4 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.4 var(--font-mono);
 }
 /* The shared field and the kit dropdown paint the surface from these. */
-.sdr-radio-card :is(button, select, input[type='number']) {
-  --gev-field-border-color: rgb(var(--color-warning-rgb) / 0.28);
-  --gev-field-color: var(--color-feed-stale);
-  --gev-field-background: rgb(var(--color-surface-warm-rgb) / 0.52);
-  --gev-field-disabled-opacity: 0.4;
-}
-/* The card's own buttons; the AMP toggle keeps the kit's look (toggle.css). */
-.sdr-radio-card button:where(:not(.ui-toggle)),
 .sdr-radio-card input[type='number'] {
-  min-height: 28px;
-  border-radius: 5px;
-  font: 8px/1 var(--font-mono);
+  min-height: 24px;
+  font: 10px/1 var(--font-mono);
 }
-.sdr-radio-card button:where(:not(.ui-toggle)) {
-  padding: 6px 8px;
-  cursor: pointer;
-}
-.sdr-radio-card button:where(:not(.ui-toggle)):hover:not(:disabled),
-.sdr-radio-card button:where(:not(.ui-toggle)):focus-visible:not(:disabled),
-.sdr-radio-card button:where(:not(.ui-toggle)).active {
-  border-color: var(--color-feed-stale);
-  color: var(--color-white);
-  outline: none;
-  background: rgb(var(--color-surface-amber-rgb) / 0.28);
-}
-.sdr-radio-card button:where(:not(.ui-toggle)):disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.sdr-radio-actions {
+  flex-wrap: wrap;
 }
 .sdr-radio-actions > *,
-.sdr-mode-row > *,
 .sdr-seek-row > * {
-  flex: 1;
+  flex: 1 1 auto;
+}
+.sdr-seek-row > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .sdr-gain-row label,
 .sdr-frequency-row label {
-  color: var(--color-amber-deep);
-  font: 7px/1 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1 var(--font-mono);
   letter-spacing: 0.08em;
 }
 .sdr-gain-row select {
@@ -1068,16 +1031,16 @@ html:not([lang='en']) .data-row-list-text {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 8px;
-  color: var(--color-amber-deep);
-  font: 7px/1.3 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.3 var(--font-mono);
   letter-spacing: 0.08em;
 }
 .sdr-adsb-stats[hidden] {
   display: none;
 }
 .sdr-adsb-stats output {
-  color: var(--color-feed-stale);
-  font: 9px/1 var(--font-mono);
+  color: var(--text-primary);
+  font: 10px/1 var(--font-mono);
 }
 .sdr-frequency-row input[type='number'] {
   width: 78px;
@@ -1088,17 +1051,17 @@ html:not([lang='en']) .data-row-list-text {
   margin-left: auto;
 }
 .sdr-radio-card .radio-volume-row {
-  color: var(--color-amber-deep);
+  color: var(--text-secondary);
 }
 .sdr-radio-card .radio-playback-state {
-  color: var(--color-feed-degraded);
+  color: var(--text-secondary);
 }
 .sdr-radio-card .radio-playback-state.error {
   color: var(--color-coral);
 }
 .sdr-feed-status {
-  color: var(--color-amber-deep);
-  font: 8px/1.3 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.3 var(--font-mono);
   letter-spacing: 0.08em;
   overflow-wrap: anywhere;
 }

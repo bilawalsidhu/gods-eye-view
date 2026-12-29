@@ -50,9 +50,27 @@ const twoPasses = () => ({
   ...candidate('X1', '2026-09-20'),
   cloud: null,
   granules: [
-    { id: 'g2', product: 'X1', timeStart: '2026-09-20T17:24:40Z', timeEnd: '2026-09-20T17:25:00Z', cloud: null },
-    { id: 'g1', product: 'X1', timeStart: '2026-09-20T06:00:12Z', timeEnd: '2026-09-20T06:00:40Z', cloud: null },
-    { id: 'g3', product: 'X1', timeStart: '2026-09-20T06:00:50Z', timeEnd: '2026-09-20T06:01:10Z', cloud: null },
+    {
+      id: 'g2',
+      product: 'X1',
+      timeStart: '2026-09-20T17:24:40Z',
+      timeEnd: '2026-09-20T17:25:00Z',
+      cloud: null,
+    },
+    {
+      id: 'g1',
+      product: 'X1',
+      timeStart: '2026-09-20T06:00:12Z',
+      timeEnd: '2026-09-20T06:00:40Z',
+      cloud: null,
+    },
+    {
+      id: 'g3',
+      product: 'X1',
+      timeStart: '2026-09-20T06:00:50Z',
+      timeEnd: '2026-09-20T06:01:10Z',
+      cloud: null,
+    },
   ],
 });
 
@@ -75,7 +93,10 @@ async function mount(t) {
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
   layer.setParams({ detail: '30m' });
-  const viewer = { camera: {}, scene: { canvas: { clientWidth: 1000 }, requestRender() {} } };
+  const viewer = {
+    camera: {},
+    scene: { canvas: { clientWidth: 1000 }, requestRender() {} },
+  };
   bindFakeCesiumCamera(viewer, {});
   let readout = null;
   layer.init(viewer, { panel: { invalidate: () => readout?.update() } });
@@ -101,7 +122,13 @@ async function mount(t) {
     catalog.resolveLast(days);
     await settle();
   };
-  return { layer, catalog, body, answer, $: (selector) => body.querySelector(selector) };
+  return {
+    layer,
+    catalog,
+    body,
+    answer,
+    $: (selector) => body.querySelector(selector),
+  };
 }
 
 test('no switch with one kind', async (t) => {
@@ -138,6 +165,34 @@ test('the switch lists the kinds and reports a choice', async (t) => {
   );
 });
 
+test('bursts of one pass seconds apart across a minute show one time', () => {
+  const at = (id, timeStart) => ({ id, product: 'X1', timeStart, cloud: null });
+  const day = (granules) => ({ ...candidate('X1', '2026-09-20'), granules });
+  assert.equal(
+    passTimes(
+      day([
+        at('g3', '2026-09-20T17:24:10Z'),
+        at('g2', '2026-09-20T06:01:02Z'),
+        at('g1', '2026-09-20T06:00:59Z'),
+      ]),
+    ),
+    '06:00Z · 17:24Z',
+  );
+  // A long pass is one chain of bursts, each a few seconds after the last.
+  const start = Date.UTC(2026, 8, 20, 6, 0, 0);
+  const chain = Array.from({ length: 200 }, (_, i) =>
+    at(`c${i}`, new Date(start + i * 2800).toISOString()),
+  );
+  assert.equal(passTimes(day(chain)), '06:00Z');
+  // Passes more than a few minutes apart stay separate.
+  assert.equal(
+    passTimes(
+      day([at('a', '2026-09-20T06:00:00Z'), at('b', '2026-09-20T06:10:00Z')]),
+    ),
+    '06:00Z · 06:10Z',
+  );
+});
+
 test('two passes on one date show both times', async (t) => {
   assert.equal(passTimes(twoPasses()), '06:00Z · 17:24Z');
   assert.equal(passTimes({ granules: [] }), '');
@@ -152,7 +207,10 @@ test('two passes on one date show both times', async (t) => {
     '06:00Z · 17:24Z',
   );
   assert.equal(card.querySelector('.ri-card-cloudbar').hidden, true);
-  assert.doesNotMatch(card.querySelector('.ri-card-cloud').textContent, /cloud/);
+  assert.doesNotMatch(
+    card.querySelector('.ri-card-cloud').textContent,
+    /cloud/,
+  );
 });
 
 test('no cloud button on a kind without cloud figures', async (t) => {

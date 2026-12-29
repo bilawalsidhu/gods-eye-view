@@ -24,7 +24,10 @@ import {
   validateLayerStateAllocations,
   validateLayerStateRegistry,
 } from './layerState.js';
-import { LayerStateCoordinator } from './layerStateCoordinator.js';
+import {
+  CLEARED_LAYERS_STORAGE_KEY,
+  LayerStateCoordinator,
+} from './layerStateCoordinator.js';
 import radioLayer from './radio.js';
 import { stampInitialShareGesture } from '../navigationPolicy.js';
 import { MAX_SINCE_DAYS } from '../layers/streetLevel/policy.js';
@@ -233,8 +236,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 39);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 39);
+  assert.equal(REGISTERED_LAYER_IDS.length, 40);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 40);
   assert.ok(REGISTERED_LAYER_IDS.includes('transit'));
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.deepEqual(LEGACY_LAYER_STATE_TOKENS, {
@@ -273,14 +276,15 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   for (const [id, token] of Object.entries(LEGACY_LAYER_STATE_TOKENS)) {
     assert.equal(LAYER_STATE_TOKEN_RESERVATIONS[id], token);
   }
-  // News holds 00, Shipwrecks 01 and Rail 02, the first pairs: the next token
-  // is 03.
-  assert.equal(nextLayerStateToken(), '03');
+  // News holds 00, Shipwrecks 01, Rail 02 and US TFRs 03, the first pairs: the
+  // next token is 04.
+  assert.equal(nextLayerStateToken(), '04');
   // The allocation rules below read the ledger before any of them took a pair.
   const beforeNews = { ...LAYER_STATE_TOKEN_RESERVATIONS };
   delete beforeNews.news;
   delete beforeNews.shipwrecks;
   delete beforeNews.rail;
+  delete beforeNews['us-tfr'];
   assert.equal(nextLayerStateToken(beforeNews), '00');
   assert.equal(
     nextLayerStateToken({
@@ -1381,7 +1385,15 @@ test('later explicit visibility during delayed restore wins for that layer only'
     results.find((result) => result.layerId === 'radio').cancellationReason,
     'superseded',
   );
-  assert.equal(storage.writes.length, 1);
+  assert.equal(
+    storage.writes.filter(([key]) => key === LAYER_STATE_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(
+    storage.writes.filter(([key]) => key === CLEARED_LAYERS_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(storage.writes.length, 2);
   coordinator.destroy();
 });
 
@@ -2671,6 +2683,31 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
   // The codec is calendar-only: a link decodes the same whenever it is opened.
   assert.equal(imageryOptions('1.a.L19991231').a, 'L30:1999-12-31');
   assert.equal(imageryOptions('1.b.V20991231').b, 'VIIRS:2099-12-31');
+});
+
+test('recent-imagery links carry several ticked satellites, joined by -, in display order', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'].satellite = 'L9,S2C';
+  const encoded = encode(state);
+  assert.match(encoded, /1\.k\.2c-l9/);
+  assert.equal(
+    decodeLayerStateParams(new URLSearchParams(encoded)).options[
+      'recent-imagery'
+    ].satellite,
+    'S2C,L9',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9').satellite,
+    'L9',
+    'one satellite as before',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9-zz').satellite,
+    'any',
+    'an unknown code drops the filter',
+  );
+  assert.equal(imageryOptions('1.k.a').satellite, 'any');
 });
 
 test('recent-imagery rejects impossible days and out-of-range edges instead of rolling or clamping them', () => {

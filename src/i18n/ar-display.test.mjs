@@ -24,6 +24,43 @@ import {
   formatScaleLabel,
   formatScaleRange,
 } from '../ui/unitLabels.js';
+import { stepLabel } from '../ui/omnibarRows.js';
+
+test('interpolation drops unpaired isolates and keeps nested translations', () => {
+  const previous = getLocale();
+  try {
+    for (const locale of ['ar', 'en']) {
+      setLocale(locale);
+      const inside = (area) => t('inside {area}', { area });
+      assert.equal(inside('Foo\u2069 bar'), inside('Foo bar'));
+      assert.equal(inside('Foo \u2067bar'), inside('Foo bar'));
+      const nested = inside('Foo');
+      assert.ok(inside(nested).includes(nested));
+      const marked = '\u200e\u200f\u061c\u2066A\u2067B\u2069\u2069';
+      assert.ok(inside(marked).includes(marked));
+    }
+  } finally {
+    setLocale(previous);
+  }
+});
+
+test('Arabic layer plan steps name the target state', () => {
+  const previous = getLocale();
+  try {
+    setLocale('ar');
+    const layer = { shown: 'CCTV' };
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: false, layer }),
+      '\u2068CCTV\u2069: إيقاف',
+    );
+    assert.equal(
+      stepLabel({ kind: 'layer', enabled: true, layer }),
+      '\u2068CCTV\u2069: تفعيل',
+    );
+  } finally {
+    setLocale(previous);
+  }
+});
 
 test('Arabic resolves from URL, saved preference and browser language', () => {
   assert.equal(
@@ -197,7 +234,10 @@ test('Arabic keeps each CCTV summary code beside its own value', () => {
     // Each part is its own isolate: «HDG 68° · FOV 44°» cannot form one
     // left-to-right run that hands 44° to the HDG side.
     for (const part of parts) assert.match(part, /^\u2068[\s\S]*\u2069$/);
-    assert.ok(parts.includes('\u2068FOV \u206844\u2069°\u2069'), parts.join(' | '));
+    assert.ok(
+      parts.includes('\u2068FOV \u206844\u2069°\u2069'),
+      parts.join(' | '),
+    );
     setLocale('en');
     assert.doesNotMatch(presentation.buildSummaryText(), /[\u2068\u2069]/);
   } finally {

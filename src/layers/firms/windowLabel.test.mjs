@@ -31,14 +31,14 @@ test('a FIRMS snapshot that ends at a set time names it instead of LIVE', (conte
     setLocale('en');
     assert.equal(methods.getStats().loadingLabel, '24 h to 10-21 15:00 UTC');
     assert.equal(methods.getStats().at, at);
-    assert.equal(methods.getStats().source, 'NASA FIRMS', 'the row drops LIVE');
+    assert.equal(methods.getAnalystRecordsAt(), at);
     setLocale('de');
     assert.equal(methods.getStats().loadingLabel, '24 h bis 21.10. 15:00 UTC');
     layerState._at = null;
     setLocale('en');
     assert.equal(methods.getStats().loadingLabel, 'LIVE · updated 2m ago');
     assert.equal(methods.getStats().at, null);
-    assert.equal(methods.getStats().source, undefined);
+    assert.equal(methods.getAnalystRecordsAt(), null);
   } finally {
     setLocale(previousLocale);
   }
@@ -62,7 +62,10 @@ test('fire cards count ages from the end of the window shown, and from now when 
   try {
     setLocale('en');
     assert.equal(model.ageReferenceMs(), at);
-    const card = model.buildCellCard({ cell, position: {} }, model.ageReferenceMs());
+    const card = model.buildCellCard(
+      { cell, position: {} },
+      model.ageReferenceMs(),
+    );
     assert.equal(card.details[0], 'max 210 MW · new 3h', 'not months old');
 
     // The cards the scene shows use the same time.
@@ -79,11 +82,16 @@ test('fire cards count ages from the end of the window shown, and from now when 
         model,
         rendering: {
           scenePorts: () => ({
-            query: { project: () => ({ x: 400, y: 300 }), isOccluded: () => false },
+            query: {
+              project: () => ({ x: 400, y: 300 }),
+              isOccluded: () => false,
+            },
           }),
         },
       },
-      config: { overlayHost: { setEntries: (source, shown) => entries.push(...shown) } },
+      config: {
+        overlayHost: { setEntries: (source, shown) => entries.push(...shown) },
+      },
     });
     rebuildAmbientLabels();
     assert.equal(entries.length, 1);

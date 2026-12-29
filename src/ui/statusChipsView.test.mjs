@@ -267,20 +267,59 @@ test('the chips render what the status store publishes', async (t) => {
   assert.equal($('#global-loading-label').textContent, 'LOAD COMPLETE');
 });
 
-test('a label that changes as its status shows flaps once the status is visible', async (t) => {
+test('a chip label without immediate flaps once visible', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { store } = mountChrome(t);
   onScreen = true;
-  store.publishLoading({
-    hidden: false,
-    state: 'error',
-    label: 'LOAD FAILED',
-    detail: '',
+  store.publishTraffic({
+    visible: true,
+    label: 'road network ready',
+    immediate: false,
+    progress: '',
   });
   await rendered();
   await rendered();
-  const label = $('#global-loading-label');
-  assert.equal($('#global-loading-status').hidden, false);
+  const label = $('#traffic-sync-label');
+  assert.equal($('#traffic-sync-chip').classList.contains('visible'), true);
   assert.equal(label.classList.contains('gev-flap-active'), true);
   assert.ok(label.querySelectorAll('.gev-flap-cell.is-flapping').length > 0);
+});
+
+test('the global loading label swaps atomically without active mid-word flap cells', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = mountChrome(t);
+  onScreen = true;
+  const label = $('#global-loading-label');
+  const permanent = label.querySelector('.gev-flap-text').firstChild;
+  for (const [state, nextLabel] of [
+    ['complete', 'LOAD COMPLETE'],
+    ['acquiring', 'REFRESHING LIVE DATA'],
+    ['complete', 'LOAD COMPLETE'],
+    ['error', 'LOAD FAILED'],
+  ]) {
+    store.publishLoading({
+      hidden: false,
+      state,
+      label: nextLabel,
+      detail: state === 'acquiring' ? 'Flights · Satellites' : '',
+    });
+    await rendered();
+    await rendered();
+    assert.equal($('#global-loading-status').hidden, false);
+    assert.equal(label.textContent, nextLabel);
+    assert.ok(
+      label.querySelector('.gev-flap-text').firstChild === permanent,
+      'the single long-lived text node stays in place',
+    );
+    assert.equal(
+      label.classList.contains('gev-flap-active'),
+      false,
+      `${nextLabel}: never enters a split-flap cascade`,
+    );
+    assert.equal(
+      label.querySelectorAll('.gev-flap-cell').length,
+      0,
+      `${nextLabel}: zero decorative flap cells`,
+    );
+  }
 });

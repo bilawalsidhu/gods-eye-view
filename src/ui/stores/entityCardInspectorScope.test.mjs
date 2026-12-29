@@ -13,15 +13,26 @@ function harness(layers) {
     }),
   );
   const store = useEntityCardStore(createPinia());
+  let activity;
+  let change;
   const manager = {
     layers: new Map(rows.map((row) => [row.id, row])),
     isEnabled: (id) => Boolean(manager.layers.get(id)?.enabled),
     getAll: () => [...manager.layers.values()],
-    subscribe() {},
-    subscribeActivity() {},
+    subscribe(listener) {
+      change = listener;
+    },
+    subscribeActivity(listener) {
+      activity = listener;
+    },
   };
   store.connect({ dataManager: () => manager });
-  return { store, manager };
+  return {
+    store,
+    manager,
+    notify: (event) => activity(event),
+    params: (layerId) => change({ type: 'params', layerId }),
+  };
 }
 const point = (id, lat, lon, extra = {}) => ({
   id,
@@ -32,6 +43,101 @@ const point = (id, lat, lon, extra = {}) => ({
   ...extra,
 });
 const KM_DEG = 1 / 111.195;
+
+test('Satellites panel notices refresh Context only for a changed complete load', () => {
+  const completedAt = Date.now();
+  const stats = {
+    count: 10,
+    lastUpdate: completedAt,
+    countCompletedAt: completedAt,
+    countPending: true,
+  };
+  const layer = {
+    id: 'satellites',
+    enabled: true,
+    module: { getStats: () => stats },
+  };
+  const { store, notify } = harness([layer]);
+  const send = () => notify({ type: 'panel', layerId: layer.id });
+  const start = store.layerRevision;
+  send();
+  assert.equal(store.layerRevision, start);
+
+  stats.countPending = false;
+  send();
+  assert.equal(store.layerRevision, start + 1);
+  send();
+  assert.equal(store.layerRevision, start + 1);
+
+  stats.count = 12;
+  send();
+  assert.equal(store.layerRevision, start + 2);
+});
+
+test('a complete Satellites refill is consumed before later panel notices', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const stats = {
+    count: 10,
+    countPending: true,
+    lastUpdate: now,
+    nearbyRevision: 0,
+  };
+  const layerId = 'satellites';
+  const { store, notify, params } = harness([
+    {
+      id: layerId,
+      enabled: true,
+      module: {
+        getStats: () => stats,
+        getNearbyRecords: () => ({ pending: true }),
+      },
+    },
+  ]);
+  const panel = () => notify({ type: 'panel', layerId });
+  panel();
+  params(layerId);
+  const start = store.layerRevision;
+  now += 100;
+  Object.assign(stats, { countPending: false, countCompletedAt: now });
+  panel();
+  panel();
+  await Promise.resolve();
+  assert.equal(store.layerRevision, start + 1, 'the refill redraws once');
+
+  now += 10_000;
+  panel();
+  assert.equal(
+    store.layerRevision,
+    start + 1,
+    'the unchanged count does not redraw after the refill window',
+  );
+
+  params(layerId);
+  const next = store.layerRevision;
+  now += 100;
+  Object.assign(stats, {
+    count: 12,
+    countCompletedAt: now,
+    nearbyRevision: 1,
+  });
+  panel();
+  await Promise.resolve();
+  assert.equal(
+    store.layerRevision,
+    next + 1,
+    'one redraw for the load and Nearby answer',
+  );
+
+  now += 10_000;
+  stats.nearbyRevision++;
+  panel();
+  assert.equal(
+    store.layerRevision,
+    next + 2,
+    'a genuinely newer answer still redraws',
+  );
+});
 
 test("a selected card's Closest to does not change with the camera height", (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

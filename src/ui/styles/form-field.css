@@ -71,6 +71,11 @@
   background-position: right 6px center;
 }
 
+/* A thumb's size on a phone: the regular height in place of the small. */
+body.mobile-shell .ui-select--small {
+  height: var(--button-height-regular);
+}
+
 .ui-select:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: -3px;

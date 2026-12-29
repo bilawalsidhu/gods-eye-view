@@ -80,7 +80,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
 
 /**
  * A style's canonical parameters: its shader's defaults. Every way into a
- * style (the Look panel, the 1-6 keys, Cockpit's vision selector) starts
+ * style (the Look panel, the 1-6 keys, Cockpit's look tiles) starts
  * from these, so the picture never depends on how it was entered.
  * @param {string} styleName
  * @returns {Record<string, number>}

@@ -8,6 +8,7 @@
 @import './src/ui/styles/search-field.css';
 @import './src/ui/styles/kbd.css';
 @import './src/ui/styles/checkbox.css';
+@import './src/ui/styles/switch.css';
 @import './src/ui/styles/toggle.css';
 @import './src/ui/styles/panel-header.css';
 @import './src/ui/styles/form-field.css';
@@ -76,4 +77,5 @@
 @import './src/ui/styles/guide.css';
 @import './src/ui/styles/sonar.css';
 @import './src/ui/styles/hud-styles.css';
+@import './src/ui/styles/touch-targets.css';
 @import './src/ui/styles/tap-area.css';

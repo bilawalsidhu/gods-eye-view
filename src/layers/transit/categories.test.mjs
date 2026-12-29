@@ -383,7 +383,7 @@ test('the row has a chip per category, in order, with its live count and colour 
   );
   assert.deepEqual(
     chips.map((chip) => chip.label),
-    ['BUS', 'TRAM', 'METRO', 'RAIL', 'FERRY', 'CABLE', 'OTHER'],
+    ['Bus', 'Tram', 'Metro', 'Rail', 'Ferry', 'Cable', 'Other'],
   );
   assert.deepEqual(
     chips.map((chip) => chip.count),
@@ -521,13 +521,13 @@ test('the chip words follow the language', async (t) => {
   assert.deepEqual(
     app.chips().map((chip) => chip.label),
     [
-      'BUSSE',
-      'STRASSENBAHNEN',
-      'U-BAHN',
-      'BAHN',
-      'FÄHREN',
-      'SEILBAHNEN',
-      'SONSTIGE',
+      'Busse',
+      'Straßenbahnen',
+      'U-Bahn',
+      'Bahn',
+      'Fähren',
+      'Seilbahnen',
+      'Sonstige',
     ],
   );
   assert.equal(app.chips()[0].title, 'Busse ausblenden');

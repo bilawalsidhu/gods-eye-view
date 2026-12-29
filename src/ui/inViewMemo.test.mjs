@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
+import { nextTick, watch } from 'vue';
 import { getLocale, setLocale } from '../i18n/index.js';
 import { createControls } from '../layers/awareness/controls.js';
 import { trafficAnalystRecords } from '../layers/traffic/records.js';
@@ -48,10 +49,26 @@ function harness(layers) {
     manager,
     reportRegistration: (layerId) =>
       activityListener({ type: 'registrations', layerId }),
+    params: (layerId) => listener({ type: 'params', layerId }),
+    panel: (layerId) => activityListener({ type: 'panel', layerId }),
     scans: () => scans,
     refresh: (layerId) => listener({ type: 'refresh', layerId }),
   };
 }
+
+test('one Satellites panel invalidation after a parameter change flushes the watcher once', async (t) => {
+  const { store, params, panel } = harness([
+    { id: 'satellites', enabled: true, records: [] },
+  ]);
+  params('satellites');
+  await nextTick();
+  const changed = t.mock.fn();
+  t.after(watch(() => store.layerRevision, changed, { flush: 'post' }));
+  panel('satellites');
+  await Promise.resolve();
+  await nextTick();
+  assert.equal(changed.mock.callCount(), 1);
+});
 
 test('rotated view counts only what projects onto the screen', () => {
   const d = 0.1; // north-up half-width of the footprint, degrees (at the equator)

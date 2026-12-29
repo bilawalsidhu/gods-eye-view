@@ -67,6 +67,16 @@ export function createTerrainHeights({
    * @type {Map<number|string, LruNode>}
    */
   const cache = new Map();
+  /**
+   * Keys kept however cold (`pinKey`), each with how many times it is
+   * pinned: a consumer that reads its cells only when the cache changes
+   * (`cacheRevision`) keeps them so, rather than reading each every frame
+   * to keep it recent.
+   * @type {Map<number|string, number>}
+   */
+  const pins = new Map();
+  /** Bumped by every change to `cache` (`cacheRevision`). */
+  let revision = 0;
   // What changed in `cache` since `takeCacheChanges`, for a copy kept
   // elsewhere; kept only once a copy asks.
   let tracking = false;
@@ -138,6 +148,7 @@ export function createTerrainHeights({
    * @param {{ellipsoid: number, source: 'reearth'|'geoid-fallback', elevation?: number, retryAt?: number}} entry
    */
   function cacheStore(key, entry) {
+    revision++;
     let node = cache.get(key);
     if (node) unlink(node);
     else {
@@ -153,8 +164,13 @@ export function createTerrainHeights({
       changed.add(key);
       dropped.delete(key);
     }
-    while (cache.size > CACHE_MAX_ENTRIES && oldest) {
-      const coldest = oldest;
+    // The coldest let go first, but for those pinned (`pinKey`).
+    let victim = oldest;
+    while (cache.size > CACHE_MAX_ENTRIES) {
+      while (victim !== null && pins.has(victim.key)) victim = victim.newer;
+      if (victim === null) break;
+      const coldest = victim;
+      victim = victim.newer;
       unlink(coldest);
       cache.delete(coldest.key);
       if (tracking) {
@@ -209,6 +225,7 @@ export function createTerrainHeights({
    * `takeCacheChanges`.
    */
   function importCacheChanges({ cleared: wasCleared, set, drop }) {
+    revision++;
     if (wasCleared) {
       cache.clear();
       oldest = newest = null;
@@ -229,6 +246,33 @@ export function createTerrainHeights({
       node.entry = entry;
       linkNewest(node);
     }
+  }
+
+  /**
+   * A count that changes whenever an entry is stored, evicted or cleared:
+   * what a read answers is the same while it does not change.
+   * @returns {number}
+   */
+  function cacheRevision() {
+    return revision;
+  }
+
+  /**
+   * Keep `key`'s entry, stored now or later, however cold: eviction passes
+   * over it until it is unpinned as many times. The cache may hold more
+   * than its ceiling while pinned entries fill it.
+   * @param {number|string} key A key of `cellKeyAt`.
+   */
+  function pinKey(key) {
+    pins.set(key, (pins.get(key) ?? 0) + 1);
+  }
+
+  /** Let go of one pin of `key` (`pinKey`). */
+  function unpinKey(key) {
+    const count = pins.get(key);
+    if (count === undefined) return;
+    if (count <= 1) pins.delete(key);
+    else pins.set(key, count - 1);
   }
 
   /**
@@ -304,6 +348,40 @@ export function createTerrainHeights({
       return cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
     const entry = cacheTouch(latKey * 1e8 + lonKey);
     return entry && entry.source === 'reearth' ? entry.ellipsoid : null;
+  }
+
+  /**
+   * The `cache` key `cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex)`
+   * reads, for a caller that reads one cell many times: worked out once, it
+   * is handed back to {@link realEllipsoidalGroundByKey} on every read.
+   * @param {number} latIndex
+   * @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function cellKeyAt(latIndex, lonIndex) {
+    const latKey = latIndex * 100;
+    const lonKey = lonIndex * 100;
+    if (
+      !(Math.abs(latKey) < CELL_INDEX_LIMIT) ||
+      !(Math.abs(lonKey) < CELL_INDEX_LIMIT)
+    )
+      return readKey(latIndex / 1000, lonIndex / 1000);
+    return latKey * 1e8 + lonKey;
+  }
+
+  /**
+   * `cachedRealEllipsoidalGroundAtCell` by a key from {@link cellKeyAt}: the
+   * same entry, read (and kept recent) the same way. The height is written to
+   * `out[0]`, not returned, so a reader per frame boxes no number for it.
+   * @param {number|string} key
+   * @param {Float64Array} out
+   * @returns {boolean} Whether a real height was written.
+   */
+  function realEllipsoidalGroundByKey(key, out) {
+    const entry = cacheTouch(key);
+    if (!entry || entry.source !== 'reearth') return false;
+    out[0] = entry.ellipsoid;
+    return true;
   }
 
   /**
@@ -523,6 +601,7 @@ export function createTerrainHeights({
   signal?.addEventListener(
     'abort',
     () => {
+      revision++;
       cache.clear();
       oldest = newest = null;
       cleared = true;
@@ -532,13 +611,20 @@ export function createTerrainHeights({
     { once: true },
   );
   return {
+    /** How long a point that fell back to the geoid waits before it is asked for again. */
+    FALLBACK_RETRY_MS: GEOID_FALLBACK_COOLDOWN_MS,
+    cacheRevision,
     cachedEllipsoidalGround,
     cachedRealEllipsoidalGround,
     cachedRealEllipsoidalGroundAtCell,
+    cellKeyAt,
+    realEllipsoidalGroundByKey,
     cachedRealOrthometricGround,
     resolveEllipsoidalGround,
     takeCacheChanges,
     importCacheChanges,
+    pinKey,
+    unpinKey,
   };
 }
 

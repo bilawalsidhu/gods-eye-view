@@ -8,6 +8,7 @@ import {
   VIEW_RINGS_MAX,
 } from './viewSheet.js';
 import { AIRCRAFT_VIEWS } from './aircraftViews.js';
+import { SATELLITE_VIEWS } from './satelliteViews.js';
 import { TRANSIT_VIEWS } from './transitViews.js';
 import { VESSEL_VIEWS } from './vesselViews.js';
 
@@ -52,6 +53,10 @@ test('viewLayout refuses a sheet it cannot draw', () => {
     // A ring straight below, or past it.
     { ...sheet, rings: [1, 4, 4, 1], ringStepDeg: 60 },
     { ...sheet, rings: Array(13).fill(1), ringStepDeg: 15 },
+    // A half-size copy needs a URL, and cells that halve.
+    { ...sheet, halfImage: '' },
+    { ...sheet, halfImage: 2 },
+    { ...sheet, cellPx: 63 },
   ];
   for (const sheetGiven of bad)
     assert.throws(
@@ -59,6 +64,10 @@ test('viewLayout refuses a sheet it cannot draw', () => {
       TypeError,
       JSON.stringify(sheetGiven),
     );
+  // Without a half-size copy, cells may be any whole size.
+  const { halfImage, ...whole } = sheet;
+  assert.ok(halfImage);
+  assert.equal(viewLayout({ ...whole, cellPx: 63 }).cellPx, 63);
   // Short of straight below, and the most rings there may be, are drawn.
   assert.equal(viewLayout({ ...sheet, rings: Array(12).fill(1) }).frames, 12);
   assert.equal(
@@ -129,6 +138,61 @@ for (const VIEWS of [AIRCRAFT_VIEWS, TRANSIT_VIEWS, VESSEL_VIEWS])
         }
       if (!lit) assert.fail(`cell ${n}: empty`);
     }
+  });
+
+/** A shipped sheet's file, by its URL (any query dropped), as RGBA. */
+async function shippedPixels(url) {
+  const { default: sharp } = await import('sharp');
+  const file = new URL(`../../public${url.split('?')[0]}`, import.meta.url);
+  const { data, info } = await sharp(fileURLToPath(file))
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+for (const VIEWS of [
+  AIRCRAFT_VIEWS,
+  TRANSIT_VIEWS,
+  VESSEL_VIEWS,
+  SATELLITE_VIEWS,
+])
+  test(`the shipped ${VIEWS.id} half-size copy is the sheet halved by alpha, texel for texel`, async () => {
+    const { sheet } = VIEWS;
+    const whole = await shippedPixels(sheet.image);
+    const half = await shippedPixels(sheet.halfImage);
+    assert.equal(half.width, (sheet.columns * sheet.cellPx) / 2);
+    assert.equal(half.height, (sheet.rows * sheet.cellPx) / 2);
+    // Each texel its 2 × 2 block: colour averaged by alpha, so the black of
+    // transparent pixels never darkens an edge; alpha averaged; rounded.
+    const src = whole.data;
+    const out = half.data;
+    const stride = whole.width * 4;
+    for (let y = 0; y < half.height; y++)
+      for (let x = 0; x < half.width; x++) {
+        // The block's four texels: top left, top right, bottom left, bottom
+        // right.
+        const a = 2 * y * stride + 8 * x;
+        const b = a + 4;
+        const c = a + stride;
+        const d = c + 4;
+        const alpha = src[a + 3] + src[b + 3] + src[c + 3] + src[d + 3];
+        const o = (y * half.width + x) * 4;
+        for (let k = 0; k < 3; k++) {
+          const sum =
+            src[a + k] * src[a + 3] +
+            src[b + k] * src[b + 3] +
+            src[c + k] * src[c + 3] +
+            src[d + k] * src[d + 3];
+          const want = alpha === 0 ? 0 : Math.round(sum / alpha);
+          if (out[o + k] !== want)
+            assert.fail(
+              `texel (${x}, ${y}) channel ${k}: ${out[o + k]}, not ${want}`,
+            );
+        }
+        if (out[o + 3] !== Math.round(alpha / 4))
+          assert.fail(`texel (${x}, ${y}) alpha: ${out[o + 3]}`);
+      }
   });
 
 test('a view ref is told apart from flat images', () => {

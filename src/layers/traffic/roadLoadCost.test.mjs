@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { outsideDetailTiles } from './source.js';
+import { createTrafficSource, outsideDetailTiles } from './source.js';
 import { createModel } from './model.js';
 import { roadSurfaceChunks } from './surface.js';
-import { DOT_HEIGHT_OFFSET } from './policy.js';
+import { DOT_HEIGHT_OFFSET, roadIdentity } from './policy.js';
 import { clipTileLine } from '../../sources/openFreeMap.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
 import { demGround } from '../../testSupport/demGround.mjs';
@@ -167,9 +167,19 @@ for (const [place, x, y] of [
   });
 
 test('polar tile regions retain roads beyond the extent shortcut bounds', () => {
-  for (const [y, lat] of [[0, 85.02], [2 ** 14 - 1, -85.02]]) {
+  for (const [y, lat] of [
+    [0, 85.02],
+    [2 ** 14 - 1, -85.02],
+  ]) {
     const tiles = [{ z: 14, x: 8192, y }];
-    const roads = [{ coordinates: [[0.002, lat], [0.012, lat]] }];
+    const roads = [
+      {
+        coordinates: [
+          [0.002, lat],
+          [0.012, lat],
+        ],
+      },
+    ];
     const expected = clipEveryRoadAgainstEveryTile(roads, tiles);
     assert.equal(expected.length, 1);
     assertSameRoads(outsideDetailTiles(roads, tiles), expected);
@@ -274,9 +284,13 @@ test('parsing reads each floor cell once and builds the same waypoints', () => {
     parsed.map((entry) => entry.waypoints),
     expected,
   );
-  const cold = parsed.flatMap((entry) =>
-    entry.coords.map((coords, i) => [coords, entry.waypoints[i]]),
-  ).filter(([[lon, lat]]) => direct.ground.cachedGroundFloor(lat, lon) == null);
+  const cold = parsed
+    .flatMap((entry) =>
+      entry.coords.map((coords, i) => [coords, entry.waypoints[i]]),
+    )
+    .filter(
+      ([[lon, lat]]) => direct.ground.cachedGroundFloor(lat, lon) == null,
+    );
   assert.ok(cold.length > 0);
   for (const [[lon, lat], waypoint] of cold)
     assert.deepStrictEqual(
@@ -339,7 +353,11 @@ test('a record parsed earlier in the pass is not parsed again', () => {
     parts: {},
     source: {},
   }).parseRoads({ roads: [second] });
-  assert.equal(terrain.reads - reads, fresh.terrain.reads, 'only the new record read');
+  assert.equal(
+    terrain.reads - reads,
+    fresh.terrain.reads,
+    'only the new record read',
+  );
 
   // Without the map, every call parses.
   const again = model.parseRoads({ roads: [first] });
@@ -349,11 +367,24 @@ test('a record parsed earlier in the pass is not parsed again', () => {
 
 test('a reused TomTom line keeps its record flow', () => {
   const { ground } = demGround();
-  const model = createModel({ state: {}, services: { ground }, parts: {}, source: {} });
-  const line = { ...road(-73.98, 40.76), directFlow: true, flow: { level: 0, closure: true } };
+  const model = createModel({
+    state: {},
+    services: { ground },
+    parts: {},
+    source: {},
+  });
+  const line = {
+    ...road(-73.98, 40.76),
+    directFlow: true,
+    flow: { level: 0, closure: true },
+  };
   const parsedBySource = new WeakMap();
   const tile = model.parseRoads({ roads: [line] }, null, parsedBySource);
-  const replaced = model.parseRoads({ roads: [line], replace: true }, null, parsedBySource);
+  const replaced = model.parseRoads(
+    { roads: [line], replace: true },
+    null,
+    parsedBySource,
+  );
   assert.ok(tile.length > 0);
   assert.equal(replaced.length, tile.length);
   for (const [i, parsed] of replaced.entries()) {
@@ -367,14 +398,23 @@ test('a record parsed on a cold floor reads it again when reused', () => {
   let warm = false;
   const { ground, terrain } = demGround(() => warm);
   const state = { _viewHeightEstimate: 0 };
-  const model = createModel({ state, services: { ground }, parts: {}, source: {} });
+  const model = createModel({
+    state,
+    services: { ground },
+    parts: {},
+    source: {},
+  });
   const line = road(-73.98, 40.76);
   const parsedBySource = new WeakMap();
   const tile = model.parseRoads({ roads: [line] }, null, parsedBySource);
   warm = true;
   state._viewHeightEstimate = 250;
   const reads = terrain.reads;
-  const replaced = model.parseRoads({ roads: [line], replace: true }, null, parsedBySource);
+  const replaced = model.parseRoads(
+    { roads: [line], replace: true },
+    null,
+    parsedBySource,
+  );
   assert.ok(terrain.reads > reads, 'the floor is read again');
   const fresh = model.parseRoads({ roads: [line] });
   assert.equal(replaced.length, tile.length);
@@ -385,4 +425,167 @@ test('a record parsed on a cold floor reads it again when reused', () => {
     assert.deepStrictEqual(parsed.segmentDist, fresh[i].segmentDist);
   }
   assert.notDeepStrictEqual(replaced[0].waypoints, tile[0].waypoints);
+});
+
+/** Counts how often a record's coordinates are walked. */
+function countedRecord(record) {
+  const count = { reads: 0 };
+  const coordinates = new Proxy(record.coordinates, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) count.reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  return { record: { ...record, coordinates }, count };
+}
+
+test('a later pass keeps a record its shape and label, and reads its floors again', () => {
+  let height = 10;
+  const ground = { cachedGroundFloor: () => height };
+  const model = createModel({
+    state: {},
+    services: { ground },
+    parts: {},
+    source: {},
+  });
+  const { record, count } = countedRecord({
+    ...road(-73.98, 40.76),
+    oneway: 0,
+  });
+  const parse = () =>
+    model.parseRoads({ roads: [record] }, null, new WeakMap());
+  const first = parse();
+  assert.ok(count.reads > 0);
+  count.reads = 0;
+  const second = parse();
+  assert.equal(count.reads, 0, 'the record is not cut into pieces again');
+  assert.deepStrictEqual(second, first);
+  for (const [i, parsed] of second.entries()) {
+    assert.equal(parsed.coords, first[i].coords);
+    assert.equal(parsed.key, roadIdentity(parsed), 'labelled as before');
+    // Paints write heights into these: never shared between passes.
+    assert.notEqual(parsed.waypoints, first[i].waypoints);
+    assert.notEqual(parsed.waypoints[0], first[i].waypoints[0]);
+    assert.notEqual(parsed.segmentDist, first[i].segmentDist);
+  }
+  // What a paint wrote stays in its own pass.
+  second[0].waypoints[0].x = 0;
+  second[0].segmentDist[0] = 0;
+  assert.deepStrictEqual(parse(), first);
+
+  // Another floor under the same road: exactly what a first parse builds.
+  height = 250;
+  const fresh = createModel({
+    state: {},
+    services: { ground },
+    parts: {},
+    source: {},
+  }).parseRoads({ roads: [record] }, null, new WeakMap());
+  const moved = parse();
+  assert.notDeepStrictEqual(moved[0].waypoints, first[0].waypoints);
+  assert.deepStrictEqual(moved, fresh);
+});
+
+test('coarse roads no detail tile touches keep their record', () => {
+  const tiles = tileBlock(4823, 6158, 1);
+  const box = tileToBBox(tiles[0].z, tiles[0].x, tiles[0].y);
+  const away = {
+    type: 'primary',
+    coordinates: [
+      [box.east + 0.01, box.south],
+      [box.east + 0.02, box.south + 0.001],
+    ],
+  };
+  const across = {
+    type: 'primary',
+    coordinates: [
+      [box.west - 0.01, (box.south + box.north) / 2],
+      [box.east + 0.01, (box.south + box.north) / 2],
+    ],
+  };
+  const kept = outsideDetailTiles([away, across], tiles);
+  assert.equal(kept[0], away);
+  assert.equal(kept.length, 3);
+  assert.ok(!kept.includes(across));
+});
+
+/** A Hybrid source over fixed tiles, and one road request's final records. */
+function hybridSource() {
+  const osm = [road(-73.98, 40.76), road(-73.97, 40.77)];
+  const source = createTrafficSource({
+    mapTiles: {
+      clear() {},
+      async fetchBounds(box, { onTile }) {
+        const tile = { roads: osm };
+        onTile?.(tile);
+        return { tiles: [tile], loadedTiles: [], partial: false };
+      },
+    },
+  });
+  const box = { south: 40.75, north: 40.78, west: -74, east: -73.96 };
+  return {
+    source,
+    request: async (segments) => {
+      const response = await source.requestRoads(
+        {
+          ...box,
+          coverage: { detail: [], coarse: [{ z: 12, x: 1205, y: 1539 }] },
+        },
+        {
+          roadMode: 'hybrid',
+          flowSnapshot: Promise.resolve({ segments, hasKey: true }),
+        },
+      );
+      return (await response.json()).roads;
+    },
+  };
+}
+const flowLine = (lon, lat, trafficLevel) => ({
+  roadType: 'Major road',
+  trafficLevel,
+  coords: road(lon, lat).coordinates,
+});
+
+test('the same flow lines and road tiles give the same records on a later request', async () => {
+  const { source, request } = hybridSource();
+  const line = flowLine(-73.99, 40.755, 0.5);
+  const first = await request([line]);
+  assert.equal(first.length, 3);
+  // Another list of the same lines, as a request over the same tiles gets.
+  const again = await request([line]);
+  assert.equal(again.length, 3);
+  for (const [i, record] of again.entries()) assert.equal(record, first[i]);
+
+  // A refreshed tile's line is new: its record and its fill are made again.
+  const refreshed = await request([{ ...line, trafficLevel: 0.1 }]);
+  assert.equal(refreshed[0].flow.level, 0.1);
+  assert.notEqual(refreshed[0], first[0]);
+  // Lines added or gone count as other flow.
+  assert.equal((await request([line, flowLine(-73.985, 40.752, 1)])).length, 4);
+  const back = await request([line]);
+  assert.deepStrictEqual(back, first);
+  source.resetFlowTileCache();
+  assert.notEqual((await request([line]))[0], back[0], 'let go on a reset');
+});
+
+test('within a pass, a record leaves the mesh heights when the mesh does', () => {
+  let mesh = false;
+  const ground = {
+    cachedGroundFloor: () => (mesh ? 90 : 10),
+    meshFloorPreferred: () => mesh,
+  };
+  const model = createModel({
+    state: {},
+    services: { ground },
+    parts: {},
+    source: {},
+  });
+  const record = road(-73.98, 40.76);
+  const pass = new WeakMap();
+  const parse = () => model.parseRoads({ roads: [record] }, null, pass);
+  const terrain = parse();
+  mesh = true;
+  assert.notDeepStrictEqual(parse()[0].waypoints, terrain[0].waypoints);
+  mesh = false;
+  assert.deepStrictEqual(parse(), terrain);
 });

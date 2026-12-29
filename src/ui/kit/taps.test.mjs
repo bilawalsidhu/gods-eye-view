@@ -156,7 +156,7 @@ function namesOn(tags, sources) {
       if (id) names.add(`#${id}`);
     }
   // A state a control passes through is not its name.
-  for (const state of ['.active', '.is-on', '.visible', '.open'])
+  for (const state of ['.active', '.is-on', '.is-current', '.visible', '.open'])
     names.delete(state);
   return [...names];
 }
@@ -183,7 +183,9 @@ function small(value) {
 function undersized(css, names) {
   const found = [];
   for (const rule of rules(css)) {
-    if (!rule.at.some((at) => /pointer:\s*coarse/.test(at))) continue;
+    // An area is only used for a coarse pointer, wherever it is set.
+    const area = rule.declarations.some(([name]) => name === '--tap-area-tall');
+    if (!area && !rule.at.some((at) => /pointer:\s*coarse/.test(at))) continue;
     for (const selector of rule.selectors) {
       const end = subject(selector);
       // A slider's thumb and a placeholder are not what a finger lands on.
@@ -196,7 +198,11 @@ function undersized(css, names) {
       )
         continue;
       for (const [property, value] of rule.declarations)
-        if (SIZE.test(property) && small(value))
+        if (
+          property === '--tap-area-tall'
+            ? small(value) || value === '100%'
+            : SIZE.test(property) && small(value)
+        )
           found.push(`${selector} { ${property}: ${value} }`);
     }
   }
@@ -250,6 +256,7 @@ test('the scans find an undersized control and a button that claims its ::after'
          .tool-btn { height: 28px; min-width: 24px; width: 100% }
          #tool-go::after { height: 30px }
          .panel a { min-height: var(--button-height-small) }
+         .tool-btn { --tap-area-tall: 10px }
          .ui-select { height: 24px !important }
          body.phone { &[data-sheet] .ui-toggle { max-height: 20px } }
        }
@@ -260,6 +267,7 @@ test('the scans find an undersized control and a button that claims its ::after'
       '.tool-btn { min-width: 24px }',
       '#tool-go::after { height: 30px }',
       '.panel a { min-height: var(--button-height-small) }',
+      '.tool-btn { --tap-area-tall: 10px }',
       '.ui-select { height: 24px !important }',
       '&[data-sheet] .ui-toggle { max-height: 20px }',
       '.x > button { block-size: 31.5px }',
@@ -377,9 +385,26 @@ test('on a touch screen a kit control answers over at least 32px', () => {
     template(read('src/ui/kit/UiSegmented.vue')),
     /class="ui-segmented__item /,
   );
+  // The sheet gives areas and no look (kitStyles.test.mjs leaves it out).
+  assert.doesNotMatch(
+    css.replace(/\/\*[\s\S]*?\*\//g, ''),
+    /(?:^|[\s;{])(?:background|border|color|box-shadow|outline|opacity|font)[\w-]*\s*:/,
+  );
   // Nothing in the kit sheet is under the area for a coarse pointer.
   assert.deepEqual(undersized(css, []), []);
 });
+
+// The few drawn under it, each with an area of its own or no room for one.
+const ALLOWED = [
+  // Two pinned pictures' buttons, one right under the other.
+  'src/ui/styles/recent-imagery.css: .recent-imagery-readout .ri-unpin { --tap-area-tall: 28px }',
+  // Drawn 24px high; the kit's ::after is its area.
+  'src/ui/styles/toggle.css: body:not(.mobile-shell) .ui-toggle { min-height: 24px }',
+  // A column of ticks at the panel's edge, one right under the next.
+  'src/ui/styles/touch-targets.css: body:not(.mobile-shell) .layer-section-index__tick { --tap-area-tall: 100% }',
+  'src/ui/styles/touch-targets.css: body:not(.mobile-shell) .layer-section-index__tick { width: 24px }',
+  'src/ui/styles/touch-targets.css: body:not(.mobile-shell) .layer-section-index__tick { height: 24px }',
+];
 
 test('no stylesheet sizes a control under the tap area for a coarse pointer', () => {
   const names = namesOn(
@@ -401,7 +426,7 @@ test('no stylesheet sizes a control under the tap area for a coarse pointer', ()
   assert.ok(coarse >= 8, 'the scan finds the coarse-pointer rules');
   assert.deepEqual(
     found,
-    [],
+    ALLOWED,
     'on a touch screen a control answers over 32px (tap-area.css)',
   );
 });

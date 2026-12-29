@@ -78,6 +78,8 @@ export function entryPlacement(corner, width, column = null) {
  * top-right readout (the clock) too, which sits just under the corner. So
  * the card covers neither the clock nor the panels below the button. (A
  * phone docks the card above its search bar instead: stories-entry.css.)
+ * Boxes and results are for a left-to-right page; for a right-to-left one the
+ * caller mirrors the boxes. A readout on the page's other side is no concern.
  * @param {{top: number, right: number}} entry The button's placement.
  * @param {number} buttonWidth The button's width.
  * @param {DOMRect|null|undefined} readout The HUD readout's box, if it shows.
@@ -87,7 +89,10 @@ export function entryPlacement(corner, width, column = null) {
 export function popPlacement(entry, buttonWidth, readout, width) {
   const button = width - entry.right - buttonWidth;
   const left =
-    readout && readout.width > 0 && readout.height > 0
+    readout &&
+    readout.width > 0 &&
+    readout.height > 0 &&
+    readout.left > width / 2
       ? Math.min(button, readout.left)
       : button;
   return { top: entry.top, right: Math.round(width - left + 12) };

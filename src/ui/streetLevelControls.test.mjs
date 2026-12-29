@@ -599,7 +599,7 @@ test("the Street Level row's Load allows Google through the host's policy", (t) 
       providerSnapshot({
         id: 'google',
         name: 'Google Street View',
-        label: 'GOOGLE STREET VIEW',
+        label: 'Google Street View',
         requiresKeyId: 'google-maps',
         groundClick: true,
         consentRequired: true,
@@ -625,7 +625,7 @@ function waitingGoogleState({
     providerSnapshot({
       id: 'google',
       name: 'Google Street View',
-      label: 'GOOGLE STREET VIEW',
+      label: 'Google Street View',
       requiresKeyId: 'google-maps',
       groundClick: true,
       consentRequired,

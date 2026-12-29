@@ -703,22 +703,23 @@ test('cables, landing pins and references draw as their entities did', async () 
     color: [0x39 / 255, 0xd5 / 255, 1, 0.92],
   });
   assert.equal(line.clampTo, undefined, "cable lines take the set's overlay");
-  // Along the rhumb line, as GeoJSON lines were, in steps under 50 km.
-  const ends = [line.positions[0], line.positions.at(-1)].map(toLonLatH);
+  // Along the rhumb line, as GeoJSON lines were, in steps under 50 km;
+  // held as x, y, z triples in one array.
+  assert.ok(line.positions instanceof Float64Array);
+  const points = Cesium.Cartesian3.unpackArray(line.positions);
+  const ends = [points[0], points.at(-1)].map(toLonLatH);
   assert.ok(
     Math.abs(ends[0].lon + 40) < 1e-9 && Math.abs(ends[0].lat - 35) < 1e-9,
   );
   assert.ok(
     Math.abs(ends[1].lon + 30) < 1e-9 && Math.abs(ends[1].lat - 40) < 1e-9,
   );
-  assert.ok(line.positions.length > 20);
+  assert.ok(points.length > 20);
   const rhumb = new Cesium.EllipsoidRhumbLine(
     Cesium.Cartographic.fromDegrees(-40, 35),
     Cesium.Cartographic.fromDegrees(-30, 40),
   );
-  const middle = toLonLatH(
-    line.positions[Math.floor(line.positions.length / 2)],
-  );
+  const middle = toLonLatH(points[Math.floor(points.length / 2)]);
   const along = rhumb.findIntersectionWithLongitude(
     Cesium.Math.toRadians(middle.lon),
   );
@@ -1040,6 +1041,15 @@ test('a toggle-off clears every set and a toggle-on redraws them without refetch
   assert.equal(env.layer.getStats().count, before);
   assert.equal(env.set('lines').items.size, 3, 'all pieces are redrawn');
   assert.equal(env.set('references').items.size, 2, 'references are redrawn');
+  // Off a while, it lets its collections go and fetches them again.
+  assert.equal(env.layer.releaseMemory(), false, 'not while on');
+  env.layer.disable();
+  assert.equal(env.layer.releaseMemory(), true);
+  env.layer.enable(env.viewer);
+  await settle();
+  assert.equal(reads, 2, 'fetched again after a release');
+  assert.equal(env.set('lines').items.size, 3);
+  assert.equal(env.layer.getStats().count, before);
   env.layer.destroy();
 });
 

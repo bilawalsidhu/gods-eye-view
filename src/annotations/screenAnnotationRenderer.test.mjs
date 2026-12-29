@@ -22,7 +22,8 @@ function createScreenAnnotationRenderer(viewer, options) {
 
 // happy-dom does not lay out SVG; every element measures as a 40 x 16 box.
 for (const type of [globalThis.SVGElement, globalThis.SVGGraphicsElement]) {
-  if (type) type.prototype.getBBox = () => ({ x: 0, y: 0, width: 40, height: 16 });
+  if (type)
+    type.prototype.getBBox = () => ({ x: 0, y: 0, width: 40, height: 16 });
 }
 
 const settle = async () => {
@@ -74,7 +75,8 @@ function sceneFor(camera, extra = {}) {
 /** Project every point to the given window position for the test's length. */
 function projectTo(t, at) {
   const original = Cesium.SceneTransforms.worldToWindowCoordinates;
-  Cesium.SceneTransforms.worldToWindowCoordinates = typeof at === 'function' ? at : () => at;
+  Cesium.SceneTransforms.worldToWindowCoordinates =
+    typeof at === 'function' ? at : () => at;
   t.after(() => {
     Cesium.SceneTransforms.worldToWindowCoordinates = original;
   });
@@ -107,7 +109,10 @@ test('a pin renders its reticle, leader and callout on the page board', async (t
   assert.equal(group.getAttribute('class'), 'gev-anno');
   assert.equal(group.getAttribute('opacity'), '1');
   assert.deepEqual(
-    [...group.children].map((child) => [child.tagName.toLowerCase(), child.getAttribute('class')]),
+    [...group.children].map((child) => [
+      child.tagName.toLowerCase(),
+      child.getAttribute('class'),
+    ]),
     [
       ['circle', 'gev-anno-ring'],
       ['circle', 'gev-anno-select-halo'],
@@ -218,7 +223,10 @@ test('outline upgrade preserves the existing SVG group identity', async (t) => {
   renderer.add(anno);
   await settle();
   const [before] = groups();
-  assert.ok(before.querySelector('.gev-anno-ring'), 'pending area starts as a reticle');
+  assert.ok(
+    before.querySelector('.gev-anno-ring'),
+    'pending area starts as a reticle',
+  );
   const callout = before.querySelector('.gev-anno-callout');
   const dot = before.querySelector('.gev-anno-dot');
 
@@ -232,11 +240,25 @@ test('outline upgrade preserves the existing SVG group identity', async (t) => {
   const [after] = groups();
 
   assert.ok(after === before, 'the rendered group is mutated, not replaced');
-  assert.deepEqual(sampledAnchors.at(-1), [-97.5, 31.2], 'the existing group projects from the re-seated anchor');
+  assert.deepEqual(
+    sampledAnchors.at(-1),
+    [-97.5, 31.2],
+    'the existing group projects from the re-seated anchor',
+  );
   assert.equal(groups().length, 1);
-  assert.equal(after.querySelector('.gev-anno-ring') === null, true, 'reticle rings are removed in place');
-  assert.ok(after.querySelector('.gev-anno-callout') === callout, 'the original callout remains in the group');
-  assert.ok(after.querySelector('.gev-anno-dot') === dot, 'the anchor dot remains in the group');
+  assert.equal(
+    after.querySelector('.gev-anno-ring') === null,
+    true,
+    'reticle rings are removed in place',
+  );
+  assert.ok(
+    after.querySelector('.gev-anno-callout') === callout,
+    'the original callout remains in the group',
+  );
+  assert.ok(
+    after.querySelector('.gev-anno-dot') === dot,
+    'the anchor dot remains in the group',
+  );
   assert.ok(svg());
 });
 
@@ -276,6 +298,89 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   const text = 'Texas · Detailed outline unavailable';
   assert.equal(groups()[0].querySelector('text').textContent, text);
   assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
+});
+
+test('a label is measured again when its font has loaded', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 100, y: 100 });
+  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: new EventTarget(),
+  });
+  const { prototype } = globalThis.SVGGraphicsElement;
+  const { getBBox } = prototype;
+  t.after(() => {
+    prototype.getBBox = getBBox;
+    if (fonts) Object.defineProperty(document, 'fonts', fonts);
+    else delete document.fonts;
+  });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  renderer.add({
+    id: 'arabic',
+    type: 'label',
+    color: 'primary',
+    label: 'برج خليفة',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
+  await settle();
+  const width = () =>
+    groups()[0].querySelector('.gev-anno-card').getAttribute('width');
+  assert.equal(width(), '57');
+  prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 16 });
+  document.fonts.dispatchEvent(new Event('loadingdone'));
+  await settle();
+  assert.equal(width(), '107');
+});
+
+test('the thing GEV points at speaks: a bubble with its name and one fact', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const mark = (id, label) => ({
+    id,
+    type: 'label',
+    color: 'highlight',
+    label,
+    bubble: true,
+    alpha: 1,
+    anchor: { lon: 0, lat: 0, height: 0 },
+  });
+  renderer.add(mark('tower', 'Tokyo Skytree, 634 m'));
+  await settle();
+  const [group] = groups();
+  assert.deepEqual(
+    [...group.querySelectorAll('tspan')].map((line) => line.textContent),
+    ['Tokyo Skytree', '634 m'],
+  );
+  assert.equal(group.querySelector('.gev-anno-card'), null);
+  assert.equal(group.querySelector('.gev-anno-leader').style.display, 'none');
+  const bubble = group.querySelector('.gev-anno-bubble');
+  assert.equal(bubble.getAttribute('stroke'), '#3bff7a');
+  assert.match(bubble.getAttribute('d'), /^M 8 0 /);
+
+  // The next answer speaks; this one is an ordinary label again.
+  renderer.add(mark('station', 'Asakusa Station, opened 1927'));
+  await settle();
+  const [earlier, latest] = groups();
+  assert.equal(earlier.querySelector('.gev-anno-bubble'), null);
+  assert.equal(
+    earlier.querySelector('text').textContent,
+    'Tokyo Skytree, 634 m',
+  );
+  assert.equal(earlier.querySelector('.gev-anno-leader').style.display, '');
+  assert.ok(latest.querySelector('.gev-anno-bubble'));
 });
 
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {
@@ -326,7 +431,18 @@ test('an add that throws after inserting its group unwinds instead of orphaning 
   const { store, groups } = board(t);
   const camera = cameraOver(0, 0);
   const renderer = createScreenAnnotationRenderer(
-    { scene: sceneFor(camera, { canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 } }), camera, trackedEntity: null },
+    {
+      scene: sceneFor(camera, {
+        canvas: {
+          clientWidth: 1280,
+          clientHeight: 720,
+          width: 1280,
+          height: 720,
+        },
+      }),
+      camera,
+      trackedEntity: null,
+    },
     { store, activeTrackedReadoutId: () => null },
   );
   t.after(() => renderer.destroy());
@@ -347,13 +463,21 @@ test('an add that throws after inserting its group unwinds instead of orphaning 
   assert.throws(() => renderer.add(anno), /projection failed/);
   Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 0, y: 0 });
   await settle();
-  assert.equal(groups().length, 0, 'the half-built group must not stay in the document');
+  assert.equal(
+    groups().length,
+    0,
+    'the half-built group must not stay in the document',
+  );
 
   // The id is free again: a retry draws exactly one mark, and remove() still
   // owns it (a leaked record would leave a second group behind).
   renderer.add(anno);
   await settle();
-  assert.equal(groups().length, 1, 'the retry must draw one mark, not stack over an orphan');
+  assert.equal(
+    groups().length,
+    1,
+    'the retry must draw one mark, not stack over an orphan',
+  );
 });
 
 test("an earlier renderer leaves a later renderer's board alone", async (t) => {
@@ -365,8 +489,20 @@ test("an earlier renderer leaves a later renderer's board alone", async (t) => {
   const earlier = createScreenAnnotationRenderer(viewer, options);
   const later = createScreenAnnotationRenderer(viewer, options);
   t.after(() => later.destroy());
-  later.add({ id: 'kept', type: 'label', label: 'Kept', alpha: 1, anchor: { lon: 0, lat: 0 } });
-  earlier.add({ id: 'ignored', type: 'label', label: 'Ignored', alpha: 1, anchor: { lon: 0, lat: 0 } });
+  later.add({
+    id: 'kept',
+    type: 'label',
+    label: 'Kept',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
+  earlier.add({
+    id: 'ignored',
+    type: 'label',
+    label: 'Ignored',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
   earlier.destroy();
   await settle();
   assert.equal(groups().length, 1);
@@ -376,7 +512,9 @@ test("an earlier renderer leaves a later renderer's board alone", async (t) => {
 test('Preview avoids the map callout without moving its world anchor', async (t) => {
   const { store, svg, groups } = board(t);
   projectTo(t, (_scene, world) => {
-    const lon = Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(world).longitude);
+    const lon = Cesium.Math.toDegrees(
+      Cesium.Cartographic.fromCartesian(world).longitude,
+    );
     return { x: 400, y: lon > 0.0005 ? 166 : 200 };
   });
   const camera = cameraOver(0, 0);
@@ -396,12 +534,24 @@ test('Preview avoids the map callout without moving its world anchor', async (t)
     { store, activeTrackedReadoutId: () => null },
   );
   t.after(() => renderer.destroy());
-  const anno = { id: 'preview-label', type: 'label', color: 'primary', label: 'Texas', alpha: 1, anchor: { lon: 0, lat: 0, height: 0 } };
+  const anno = {
+    id: 'preview-label',
+    type: 'label',
+    color: 'primary',
+    label: 'Texas',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0, height: 0 },
+  };
   renderer.add(anno);
   await settle();
   // Non-unit, independent axis scales and a nonzero client offset: the
   // overlay uses preserveAspectRatio="none", not letterboxing.
-  svg().getBoundingClientRect = () => ({ left: 10, top: 20, width: 640, height: 400 });
+  svg().getBoundingClientRect = () => ({
+    left: 10,
+    top: 20,
+    width: 640,
+    height: 400,
+  });
   renderer.sync();
   await settle();
   const [group] = groups();
@@ -425,17 +575,33 @@ test('Preview avoids the map callout without moving its world anchor', async (t)
   panel.hidden = true;
   renderer.sync();
   await settle();
-  assert.equal(callout().getAttribute('transform'), natural, 'closing Preview restores natural placement');
-  for (const variant of ['settings', 'invisible', 'no-overlap', 'no-room', 'collision']) {
+  assert.equal(
+    callout().getAttribute('transform'),
+    natural,
+    'closing Preview restores natural placement',
+  );
+  for (const variant of [
+    'settings',
+    'invisible',
+    'no-overlap',
+    'no-room',
+    'collision',
+  ]) {
     panel.hidden = false;
     panel.dataset.view = variant === 'settings' ? 'settings' : 'preview';
     panelVisible = variant !== 'invisible';
-    panelRect = variant === 'no-overlap'
-      ? { left: 510, top: 120, width: 100, height: 120 }
-      : variant === 'no-room'
-        ? { left: 210, top: 25, width: 100, height: 180 }
-        : { left: 210, top: 120, width: 100, height: 120 };
-    if (variant === 'collision') renderer.add({ ...anno, id: 'above-slot', anchor: { lon: 0.001, lat: 0, height: 0 } });
+    panelRect =
+      variant === 'no-overlap'
+        ? { left: 510, top: 120, width: 100, height: 120 }
+        : variant === 'no-room'
+          ? { left: 210, top: 25, width: 100, height: 180 }
+          : { left: 210, top: 120, width: 100, height: 120 };
+    if (variant === 'collision')
+      renderer.add({
+        ...anno,
+        id: 'above-slot',
+        anchor: { lon: 0.001, lat: 0, height: 0 },
+      });
     renderer.sync();
     await settle();
     assert.equal(callout().getAttribute('transform'), natural, variant);
@@ -610,9 +776,13 @@ function eastwardCamera(height, pitchDeg = 0) {
 /** The drawn end point of the board's only arrow, or null when it is hidden. */
 function arrowEnd(store) {
   const [mark] = store.board.marks;
-  const path = mark.children.find((child) => child?.attrs?.class?.includes('gev-anno-arrow'));
+  const path = mark.children.find((child) =>
+    child?.attrs?.class?.includes('gev-anno-arrow'),
+  );
   const end = path?.attrs.d?.match(/(-?[\d.]+) (-?[\d.]+)$/);
-  return mark.display === '' && end ? { x: Number(end[1]), y: Number(end[2]) } : null;
+  return mark.display === '' && end
+    ? { x: Number(end[1]), y: Number(end[2]) }
+    : null;
 }
 
 /**
@@ -622,8 +792,16 @@ function arrowEnd(store) {
 function projectThrough(t, camera, size = 800) {
   const tan = Math.tan(camera.frustum.fov / 2);
   const toWindow = (world) => {
-    const right = Cesium.Cartesian3.cross(camera.directionWC, camera.upWC, new Cesium.Cartesian3());
-    const v = Cesium.Cartesian3.subtract(world, camera.positionWC, new Cesium.Cartesian3());
+    const right = Cesium.Cartesian3.cross(
+      camera.directionWC,
+      camera.upWC,
+      new Cesium.Cartesian3(),
+    );
+    const v = Cesium.Cartesian3.subtract(
+      world,
+      camera.positionWC,
+      new Cesium.Cartesian3(),
+    );
     const z = Cesium.Cartesian3.dot(v, camera.directionWC);
     return {
       x: ((Cesium.Cartesian3.dot(v, right) / z / tan + 1) / 2) * size,
@@ -636,8 +814,15 @@ function projectThrough(t, camera, size = 800) {
 
 /** Whether `point`'s accepted heights (a 9.5 km sphere holds them) are all outside `camera`'s frustum. */
 function outsideFrustum(camera, point) {
-  const volume = camera.frustum.computeCullingVolume(camera.positionWC, camera.directionWC, camera.upWC);
-  return volume.computeVisibility(new Cesium.BoundingSphere(point, 9500)) === Cesium.Intersect.OUTSIDE;
+  const volume = camera.frustum.computeCullingVolume(
+    camera.positionWC,
+    camera.directionWC,
+    camera.upWC,
+  );
+  return (
+    volume.computeVisibility(new Cesium.BoundingSphere(point, 9500)) ===
+    Cesium.Intersect.OUTSIDE
+  );
 }
 
 /**
@@ -677,7 +862,10 @@ test('an arrow with one endpoint outside a real frustum keeps its visible connec
   const far = { lon: metresEast(35000), lat: 0 };
   assert.ok(outsideFrustum(camera, at(far, 0)));
   const farWin = toWindow(at(far, 0));
-  assert.ok(farWin.x > 800 && farWin.x < 1600, 'far end off-screen right, inside the 2w limit');
+  assert.ok(
+    farWin.x > 800 && farWin.x < 1600,
+    'far end off-screen right, inside the 2w limit',
+  );
   const { scene, postRender, sampled } = surfaceScene(camera, () => 0);
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
@@ -691,10 +879,18 @@ test('an arrow with one endpoint outside a real frustum keeps its visible connec
   postRender.raiseEvent();
   const [mark] = store.board.marks;
   assert.equal(mark.display, '', 'the arrow stays drawn');
-  const path = mark.children.find((child) => child.attrs.class?.includes('gev-anno-arrow'));
+  const path = mark.children.find((child) =>
+    child.attrs.class?.includes('gev-anno-arrow'),
+  );
   assert.ok(path.attrs.d.startsWith('M 400.0 400.0 Q '));
-  assert.ok(path.attrs.d.endsWith(` ${farWin.x.toFixed(1)} ${farWin.y.toFixed(1)}`));
-  assert.deepEqual([...new Set(sampled)], [0, far.lon], 'the off-view end samples too');
+  assert.ok(
+    path.attrs.d.endsWith(` ${farWin.x.toFixed(1)} ${farWin.y.toFixed(1)}`),
+  );
+  assert.deepEqual(
+    [...new Set(sampled)],
+    [0, far.lon],
+    'the off-view end samples too',
+  );
 });
 
 // The far end lies outside the frustum and beyond the horizon at 0 m, but
@@ -712,12 +908,29 @@ test('an arrow whose far end is past the horizon only at 0 m keeps its connector
   };
   const surface = { [near.lon]: 10, [far.lon]: 100 };
   const { scene, postRender } = surfaceScene(camera, (lon) => surface[lon]);
-  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, camera.positionWC);
-  assert.equal(occluder.isPointVisible(at(far, 100)), true, 'far end above the horizon at 100 m');
-  assert.equal(occluder.isPointVisible(at(far, 0)), false, 'far end past the horizon at 0 m');
-  assert.ok(outsideFrustum(camera, at(far, 0)), 'far end outside the frustum at every accepted height');
+  const occluder = new Cesium.EllipsoidalOccluder(
+    Cesium.Ellipsoid.WGS84,
+    camera.positionWC,
+  );
+  assert.equal(
+    occluder.isPointVisible(at(far, 100)),
+    true,
+    'far end above the horizon at 100 m',
+  );
+  assert.equal(
+    occluder.isPointVisible(at(far, 0)),
+    false,
+    'far end past the horizon at 0 m',
+  );
+  assert.ok(
+    outsideFrustum(camera, at(far, 0)),
+    'far end outside the frustum at every accepted height',
+  );
   const farWin = toWindow(at(far, 100));
-  assert.ok(farWin.x > -800 && farWin.x < 0, 'far end off-screen left, inside [-w, 2w]');
+  assert.ok(
+    farWin.x > -800 && farWin.x < 0,
+    'far end off-screen left, inside [-w, 2w]',
+  );
 
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
@@ -731,8 +944,14 @@ test('an arrow whose far end is past the horizon only at 0 m keeps its connector
   for (let i = 0; i < 3; i++) postRender.raiseEvent();
   const [mark] = store.board.marks;
   assert.equal(mark.display, '', 'the arrow stays drawn');
-  const path = mark.children.find((child) => child.attrs.class?.includes('gev-anno-arrow'));
-  assert.match(path.attrs.d, /^M 400\.0 4\d\d\.\d Q /, 'the connector starts at the on-screen end');
+  const path = mark.children.find((child) =>
+    child.attrs.class?.includes('gev-anno-arrow'),
+  );
+  assert.match(
+    path.attrs.d,
+    /^M 400\.0 4\d\d\.\d Q /,
+    'the connector starts at the on-screen end',
+  );
 });
 
 test('an arrow whose end crosses the 2h screen limit only at 0 m keeps its connector', (t) => {
@@ -741,17 +960,39 @@ test('an arrow whose end crosses the 2h screen limit only at 0 m keeps its conne
   const toWindow = projectThrough(t, camera);
   const start = { lon: metresEast(40000), lat: 0 };
   const end = { lon: metresEast(10000), lat: 0 };
-  const { scene, postRender, sampled } = surfaceScene(camera, (lon) => (lon === end.lon ? 1500 : 0));
+  const { scene, postRender, sampled } = surfaceScene(camera, (lon) =>
+    lon === end.lon ? 1500 : 0,
+  );
   assert.ok(toWindow(at(start, 0)).y < 800, 'start on screen');
-  assert.ok(outsideFrustum(camera, at(end, 0)), 'end sphere outside the frustum');
-  assert.ok(toWindow(at(end, 1500)).y < 1600, 'end inside the limit at its real height');
+  assert.ok(
+    outsideFrustum(camera, at(end, 0)),
+    'end sphere outside the frustum',
+  );
+  assert.ok(
+    toWindow(at(end, 1500)).y < 1600,
+    'end inside the limit at its real height',
+  );
   assert.ok(toWindow(at(end, 0)).y > 1600, 'end past the limit at 0 m');
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
-  renderer.add({ id: 'a', type: 'arrow', label: 'Ridge', anchor: start, to: end });
+  renderer.add({
+    id: 'a',
+    type: 'arrow',
+    label: 'Ridge',
+    anchor: start,
+    to: end,
+  });
   for (let i = 0; i < 3; i++) postRender.raiseEvent();
-  assert.equal(store.board.marks[0].display, '', 'the partly visible arrow stays drawn');
-  assert.deepEqual([...new Set(sampled)], [start.lon, end.lon], 'the off-view end samples too');
+  assert.equal(
+    store.board.marks[0].display,
+    '',
+    'the partly visible arrow stays drawn',
+  );
+  assert.deepEqual(
+    [...new Set(sampled)],
+    [start.lon, end.lon],
+    'the off-view end samples too',
+  );
 });
 
 test('an upward-looking arrow keeps a far end that is behind the eye only at 0 m', (t) => {
@@ -761,14 +1002,25 @@ test('an upward-looking arrow keeps a far end that is behind the eye only at 0 m
   // Roofs: 132 m 19 m east (in view), 145 m 12 m west (above the view).
   const start = { lon: metresEast(19), lat: 0 };
   const end = { lon: metresEast(-12), lat: 0 };
-  const { scene, postRender } = surfaceScene(camera, (lon) => (lon === start.lon ? 132 : 145));
+  const { scene, postRender } = surfaceScene(camera, (lon) =>
+    lon === start.lon ? 132 : 145,
+  );
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
-  renderer.add({ id: 'up', type: 'arrow', label: 'Tower', anchor: start, to: end });
+  renderer.add({
+    id: 'up',
+    type: 'arrow',
+    label: 'Tower',
+    anchor: start,
+    to: end,
+  });
   for (let i = 0; i < 4; i++) postRender.raiseEvent();
   const drawn = arrowEnd(store);
   assert.ok(drawn, 'the arrow from the on-screen roof is drawn');
-  assert.ok(drawn.y < 0 && drawn.y > -800, `the connector leaves through the top edge (end y ${drawn.y})`);
+  assert.ok(
+    drawn.y < 0 && drawn.y > -800,
+    `the connector leaves through the top edge (end y ${drawn.y})`,
+  );
 });
 
 test('an arrow crossing the view between two off-view ends on a plateau is drawn', (t) => {
@@ -782,11 +1034,20 @@ test('an arrow crossing the view between two off-view ends on a plateau is drawn
   const { scene, postRender } = surfaceScene(camera, () => 4000);
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
-  renderer.add({ id: 'plateau', type: 'arrow', label: 'Pass', anchor: a, to: b });
+  renderer.add({
+    id: 'plateau',
+    type: 'arrow',
+    label: 'Pass',
+    anchor: a,
+    to: b,
+  });
   for (let i = 0; i < 4; i++) postRender.raiseEvent();
   const drawn = arrowEnd(store);
   assert.ok(drawn, 'the arrow is drawn');
-  assert.ok(Math.abs(drawn.y - 400) < 5, `the connector crosses at eye level (end y ${drawn.y})`);
+  assert.ok(
+    Math.abs(drawn.y - 400) < 5,
+    `the connector crosses at eye level (end y ${drawn.y})`,
+  );
 });
 
 test('an arrow to an off-view peak points at the peak, not at 0 m below it', (t) => {
@@ -796,10 +1057,18 @@ test('an arrow to an off-view peak points at the peak, not at 0 m below it', (t)
   // From a 4000 m plateau 2 km ahead to a 4500 m peak just left of the view.
   const start = { lon: metresEast(2000), lat: 0 };
   const end = { lon: metresEast(1000), lat: metresNorth(900) };
-  const { scene, postRender } = surfaceScene(camera, (lon) => (lon === start.lon ? 4000 : 4500));
+  const { scene, postRender } = surfaceScene(camera, (lon) =>
+    lon === start.lon ? 4000 : 4500,
+  );
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
-  renderer.add({ id: 'peak', type: 'arrow', label: 'Peak', anchor: start, to: end });
+  renderer.add({
+    id: 'peak',
+    type: 'arrow',
+    label: 'Peak',
+    anchor: start,
+    to: end,
+  });
   for (let i = 0; i < 4; i++) postRender.raiseEvent();
   const drawn = arrowEnd(store);
   assert.ok(drawn, 'the arrow is drawn');
@@ -818,16 +1087,30 @@ test('a lone label beyond the horizon just outside the view stays hidden', (t) =
     lon: metresEast(200000 * Math.cos(bearing)),
     lat: metresNorth(200000 * Math.sin(bearing)),
   };
-  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, camera.positionWC);
-  assert.equal(occluder.isPointVisible(at(anchor, 0)), false, 'beyond the horizon at 0 m');
-  assert.ok(outsideFrustum(camera, at(anchor, 0)), 'sphere outside the frustum');
+  const occluder = new Cesium.EllipsoidalOccluder(
+    Cesium.Ellipsoid.WGS84,
+    camera.positionWC,
+  );
+  assert.equal(
+    occluder.isPointVisible(at(anchor, 0)),
+    false,
+    'beyond the horizon at 0 m',
+  );
+  assert.ok(
+    outsideFrustum(camera, at(anchor, 0)),
+    'sphere outside the frustum',
+  );
   assert.ok(toWindow(at(anchor, 0)).x > -800, 'projection inside [-w, 2w]');
   const { scene, postRender } = surfaceScene(camera, () => 0);
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
   renderer.add({ id: 'l', type: 'label', label: 'Far city', anchor });
   for (let i = 0; i < 3; i++) postRender.raiseEvent();
-  assert.equal(store.board.marks[0].display, 'none', 'its callout does not peek in at the left edge');
+  assert.equal(
+    store.board.marks[0].display,
+    'none',
+    'its callout does not peek in at the left edge',
+  );
 });
 
 test('an arrow wholly beyond the horizon is not drawn across the screen', (t) => {
@@ -836,10 +1119,20 @@ test('an arrow wholly beyond the horizon is not drawn across the screen', (t) =>
   projectThrough(t, camera);
   const a = { lon: metresEast(80000), lat: metresNorth(67000) };
   const b = { lon: metresEast(80000), lat: metresNorth(-67000) };
-  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, camera.positionWC);
+  const occluder = new Cesium.EllipsoidalOccluder(
+    Cesium.Ellipsoid.WGS84,
+    camera.positionWC,
+  );
   for (const point of [a, b]) {
-    assert.equal(occluder.isPointVisible(at(point, 0)), false, 'end beyond the horizon at 0 m');
-    assert.ok(outsideFrustum(camera, at(point, 0)), 'end sphere outside the frustum');
+    assert.equal(
+      occluder.isPointVisible(at(point, 0)),
+      false,
+      'end beyond the horizon at 0 m',
+    );
+    assert.ok(
+      outsideFrustum(camera, at(point, 0)),
+      'end sphere outside the frustum',
+    );
   }
   const { scene, postRender } = surfaceScene(camera, () => 0);
   const renderer = samplingRenderer(store, scene);
@@ -876,24 +1169,46 @@ test('a low-angle cached roof stays visible when range endpoints fail different 
   };
   // Sanity: height 0 is beyond the horizon and 9000 m is behind the camera,
   // while the 20 m roof itself is in front and above the horizon.
-  const occluder = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84, camera.positionWC);
+  const occluder = new Cesium.EllipsoidalOccluder(
+    Cesium.Ellipsoid.WGS84,
+    camera.positionWC,
+  );
   const ahead = (h) => {
     const p = Cesium.Cartesian3.fromDegrees(roofLon, 0, h);
-    const v = Cesium.Cartesian3.subtract(p, camera.positionWC, new Cesium.Cartesian3());
+    const v = Cesium.Cartesian3.subtract(
+      p,
+      camera.positionWC,
+      new Cesium.Cartesian3(),
+    );
     return Cesium.Cartesian3.dot(v, camera.directionWC) > 0;
   };
-  assert.equal(occluder.isPointVisible(Cesium.Cartesian3.fromDegrees(roofLon, 0, 0)), false);
+  assert.equal(
+    occluder.isPointVisible(Cesium.Cartesian3.fromDegrees(roofLon, 0, 0)),
+    false,
+  );
   assert.equal(ahead(9000), false);
   assert.equal(ahead(20), true);
-  assert.equal(occluder.isPointVisible(Cesium.Cartesian3.fromDegrees(roofLon, 0, 20)), true);
+  assert.equal(
+    occluder.isPointVisible(Cesium.Cartesian3.fromDegrees(roofLon, 0, 20)),
+    true,
+  );
 
   const renderer = samplingRenderer(store, scene);
-  renderer.add({ id: 'roof', type: 'label', label: 'Roof', anchor: { lon: roofLon, lat: 0 } });
+  renderer.add({
+    id: 'roof',
+    type: 'label',
+    label: 'Roof',
+    anchor: { lon: roofLon, lat: 0 },
+  });
   assert.equal(samples, 1, 'the unknown height is sampled, not culled');
   assert.equal(store.board.marks[0].display, '');
   for (let i = 0; i < 5; i++) postRender.raiseEvent();
   assert.equal(samples, 1, 'the settled height is reused');
-  assert.equal(store.board.marks[0].display, '', 'the cached roof point is tested and shown');
+  assert.equal(
+    store.board.marks[0].display,
+    '',
+    'the cached roof point is tested and shown',
+  );
   renderer.destroy();
 });
 
@@ -906,7 +1221,9 @@ test('height retries beyond the first budget are served under sparse passes', (t
     directionWC: new Cesium.Cartesian3(-1, 0, 0),
     positionCartographic: { height: 100000 },
   };
-  const lons = Array.from({ length: 33 }, (_, i) => Number(((i + 1) / 1000).toFixed(3)));
+  const lons = Array.from({ length: 33 }, (_, i) =>
+    Number(((i + 1) / 1000).toFixed(3)),
+  );
   const last = lons.at(-1);
   let tilesReady = false;
   let pass = [];
@@ -924,7 +1241,12 @@ test('height retries beyond the first budget are served under sparse passes', (t
   };
   const renderer = samplingRenderer(store, scene);
   for (const lon of lons) {
-    renderer.add({ id: `p${lon}`, type: 'label', label: 'P', anchor: { lon, lat: 0 } });
+    renderer.add({
+      id: `p${lon}`,
+      type: 'label',
+      label: 'P',
+      anchor: { lon, lat: 0 },
+    });
   }
   assert.ok(pass.includes(last), 'every point gets its initial miss');
   tilesReady = true; // tiles under the final point arrive after its miss
@@ -936,7 +1258,10 @@ test('height retries beyond the first budget are served under sparse passes', (t
     assert.ok(pass.length <= 32, `pass ${i} keeps the 32-sample budget`);
     lastSamples.push(pass.filter((lon) => lon === last).length);
   }
-  assert.ok(lastSamples.slice(0, 2).includes(1), 'the 33rd point is served within two passes');
+  assert.ok(
+    lastSamples.slice(0, 2).includes(1),
+    'the 33rd point is served within two passes',
+  );
   assert.equal(lastSamples.at(-1), 0, 'and then stays settled');
   renderer.destroy();
 });
@@ -950,7 +1275,9 @@ test('points refused longest are sampled before newer refusals', (t) => {
     directionWC: new Cesium.Cartesian3(-1, 0, 0),
     positionCartographic: { height: 100000 },
   };
-  const lons = Array.from({ length: 65 }, (_, i) => Number(((i + 1) / 1000).toFixed(3)));
+  const lons = Array.from({ length: 65 }, (_, i) =>
+    Number(((i + 1) / 1000).toFixed(3)),
+  );
   let pass = [];
   const { scene, postRender } = surfaceScene(camera, (lon) => {
     pass.push(lon);
@@ -958,7 +1285,12 @@ test('points refused longest are sampled before newer refusals', (t) => {
   const renderer = samplingRenderer(store, scene);
   t.after(() => renderer.destroy());
   for (const lon of lons) {
-    renderer.add({ id: `p${lon}`, type: 'label', label: 'P', anchor: { lon, lat: 0 } });
+    renderer.add({
+      id: `p${lon}`,
+      type: 'label',
+      label: 'P',
+      anchor: { lon, lat: 0 },
+    });
   }
   assert.deepEqual(pass, lons, 'every point gets its first miss');
   const passes = [];
@@ -968,9 +1300,21 @@ test('points refused longest are sampled before newer refusals', (t) => {
     postRender.raiseEvent();
     passes.push(pass);
   }
-  assert.deepEqual(passes[0], lons.slice(0, 32), 'a pass serves the first 32 in board order');
-  assert.deepEqual(passes[1], lons.slice(32, 64), 'the next serves the 32 refused longest');
-  assert.deepEqual(passes[2], [...lons.slice(0, 31), lons[64]], 'then the rest of the queue, before newer refusals');
+  assert.deepEqual(
+    passes[0],
+    lons.slice(0, 32),
+    'a pass serves the first 32 in board order',
+  );
+  assert.deepEqual(
+    passes[1],
+    lons.slice(32, 64),
+    'the next serves the 32 refused longest',
+  );
+  assert.deepEqual(
+    passes[2],
+    [...lons.slice(0, 31), lons[64]],
+    'then the rest of the queue, before newer refusals',
+  );
 });
 
 test('a height found while the ground is still loading is used but asked again until the ground has loaded', (t) => {
@@ -1003,14 +1347,24 @@ test('a height found while the ground is still loading is used but asked again u
     },
   };
   const viewer = { scene, camera, trackedEntity: null };
-  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
-  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = {
+    isSettled: (kind) => kind === 'surface' && loaded,
+  };
   const drawnHeight = () => {
     projected.length = 0;
     postRender.raiseEvent();
     return Math.round(projected.at(-1));
   };
-  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  renderer.add({
+    id: 'summit',
+    type: 'pin',
+    anchor: { lon: 0, lat: 0 },
+    label: 'Summit',
+  });
   assert.equal(drawnHeight(), 300, 'drawn at the height found so far');
   ground = 4300;
   assert.equal(drawnHeight(), 300, 'not asked again within a second');
@@ -1050,20 +1404,36 @@ test('more anchors in view than the height cache holds keep the heights they are
     sampleHeight: () => 300,
   };
   const viewer = { scene, camera, trackedEntity: null };
-  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
   // The ground never finishes loading, so every height stays provisional.
   rendererOf(viewer).globe = { isSettled: () => false };
   for (let i = 0; i < 650; i++)
-    renderer.add({ id: `p${i}`, type: 'pin', label: 'P', anchor: { lon: i / 10000, lat: 0 } });
+    renderer.add({
+      id: `p${i}`,
+      type: 'pin',
+      label: 'P',
+      anchor: { lon: i / 10000, lat: 0 },
+    });
   // Sample every anchor once, 32 a pass.
   for (let i = 0; i < 25; i++) postRender.raiseEvent();
   projected.length = 0;
   postRender.raiseEvent();
-  assert.equal(projected.filter((h) => h === 0).length, 0, 'every anchor has its height');
+  assert.equal(
+    projected.filter((h) => h === 0).length,
+    0,
+    'every anchor has its height',
+  );
   t.mock.timers.tick(1000);
   projected.length = 0;
   postRender.raiseEvent();
-  assert.equal(projected.filter((h) => h === 0).length, 0, 'none dropped to 0 m while others are asked again');
+  assert.equal(
+    projected.filter((h) => h === 0).length,
+    0,
+    'none dropped to 0 m while others are asked again',
+  );
   renderer.destroy();
 });
 
@@ -1096,15 +1466,25 @@ test('a height kept over a far loaded view is asked again once the ground next f
     },
   };
   const viewer = { scene, camera, trackedEntity: null };
-  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
-  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = {
+    isSettled: (kind) => kind === 'surface' && loaded,
+  };
   const drawnHeight = () => {
     projected.length = 0;
     postRender.raiseEvent();
     return projected.at(-1);
   };
   // Placed over a far view that has finished loading: the coarse summit is kept.
-  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  renderer.add({
+    id: 'summit',
+    type: 'pin',
+    anchor: { lon: 0, lat: 0 },
+    label: 'Summit',
+  });
   assert.equal(drawnHeight(), 1500);
   // Flying in: the ground loads, finer tiles arrive; the kept height holds.
   loaded = false;
@@ -1125,4 +1505,258 @@ test('a height kept over a far loaded view is asked again once the ground next f
   ground = undefined;
   assert.equal(drawnHeight(), 4300, 'a miss keeps the height found before');
   renderer.destroy();
+});
+
+test('refused height samples beyond the per-frame budget request follow-up frames until drained, then stay idle', (t) => {
+  const store = samplingBoard(t);
+  projectTo(t, () => ({ x: 100, y: 100 }));
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let requested = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => 250,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' };
+  const origRequestRender = rendererOf(viewer).frame.requestRender;
+  rendererOf(viewer).frame.requestRender = (reason) => {
+    if (reason === 'annotations') requested += 1;
+    return origRequestRender?.(reason);
+  };
+
+  // Add 40 distinct pins (more than the 32/frame sampling budget).
+  for (let i = 0; i < 40; i++) {
+    renderer.add({
+      id: `p-${i}`,
+      type: 'pin',
+      anchor: { lon: i * 0.001, lat: 0 },
+      label: `Pin ${i}`,
+    });
+  }
+  requested = 0;
+  postRender.raiseEvent();
+  // First pass samples 32 (or remaining) and settles all 40 after at most one follow-up pass.
+  // Clear cache by simulating a fresh ground load so all 40 need re-sampling in one pass.
+  rendererOf(viewer).globe = { isSettled: () => false };
+  postRender.raiseEvent();
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' };
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(requested, 1, '8 refused anchors request one follow-up frame');
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(requested, 0, 'once all 40 settle, zero extra frames requested');
+  renderer.destroy();
+});
+
+test('provisional loading height resamples immediately when surface settles and schedules wake-up while still loading', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let ground = 300;
+  let loaded = false;
+  let requested = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => ground,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, {
+    store,
+    activeTrackedReadoutId: () => null,
+  });
+  rendererOf(viewer).globe = {
+    isSettled: (kind) => kind === 'surface' && loaded,
+  };
+  const origRequestRender = rendererOf(viewer).frame.requestRender;
+  rendererOf(viewer).frame.requestRender = (reason) => {
+    if (reason === 'annotations') requested += 1;
+    return origRequestRender?.(reason);
+  };
+
+  // Sample provisional 300 m while surface is still loading.
+  renderer.add({
+    id: 'peak',
+    type: 'pin',
+    anchor: { lon: 0, lat: 0 },
+    label: 'Peak',
+  });
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.at(-1), 300);
+
+  // While still loading, a wake-up fires after the 1 s retry window.
+  requested = 0;
+  t.mock.timers.tick(1000);
+  assert.equal(requested, 1, 'schedules a retry wake-up while loading');
+
+  // Re-sample 300 m while loading, then surface settles at 4,300 m just 100 ms later.
+  postRender.raiseEvent();
+  ground = 4300;
+  loaded = true;
+  t.mock.timers.tick(100);
+  projected.length = 0;
+  requested = 0;
+  postRender.raiseEvent();
+  assert.equal(
+    projected.at(-1),
+    4300,
+    'bypasses 1 s cooldown immediately when surface settles',
+  );
+  // Once settled, no retry timer wakes the idle globe.
+  t.mock.timers.tick(5000);
+  assert.equal(requested, 0, 'settled pin schedules zero retry wake-ups');
+  renderer.destroy();
+});
+
+/** A pin on a sampling board, its first frame drawn. */
+function idlePin(t, pixel = { x: 100, y: 120 }) {
+  const store = samplingBoard(t);
+  projectTo(t, pixel);
+  const postRender = new Cesium.Event();
+  const renderer = samplingRenderer(
+    store,
+    sceneFor(cameraOver(0, 0), { postRender }),
+  );
+  t.after(() => renderer.destroy());
+  const anno = {
+    id: 'pin',
+    type: 'pin',
+    anchor: { lon: 0, lat: 0 },
+    label: 'Static',
+  };
+  renderer.add(anno);
+  postRender.raiseEvent();
+  return { store, renderer, anno, frame: () => postRender.raiseEvent() };
+}
+
+const callout = (board) =>
+  board.marks[0].children.find((child) => child.key === 'callout');
+
+test('idle board projections neither stringify nor republish the board', (t) => {
+  const pixel = { x: 100, y: 120 };
+  const { store, frame } = idlePin(t, pixel);
+  const before = store.board;
+  const stringify = t.mock.method(JSON, 'stringify');
+  for (let i = 0; i < 600; i++) frame();
+  assert.equal(
+    stringify.mock.calls.filter(({ arguments: [value] }) => value?.marks)
+      .length,
+    0,
+  );
+  assert.equal(store.board, before);
+  pixel.x += 50;
+  frame();
+  assert.notEqual(store.board, before, 'camera motion still moves the pin');
+});
+
+test('a theme change republishes the board; the same theme does not', (t) => {
+  const { store } = idlePin(t);
+  const root = document.documentElement;
+  const style = root.dataset.gevStyle;
+  t.after(() => {
+    if (style === undefined) delete root.dataset.gevStyle;
+    else root.dataset.gevStyle = style;
+  });
+  const before = store.board;
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.equal(store.board, before, 'an equal theme is not sent again');
+  root.dataset.gevStyle = 'noir';
+  window.dispatchEvent(new Event('gev:style-change'));
+  assert.notEqual(store.board, before);
+  assert.equal(
+    store.board.themeVars['--gev-anno-text'],
+    'rgba(232, 232, 236, 0.96)',
+  );
+  // Shared by every later board, the theme cannot be changed in place.
+  assert.throws(() => {
+    store.board.themeVars['--gev-anno-text'] = 'red';
+  }, TypeError);
+});
+
+test('a removed mark fades on the board, frozen, then leaves it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store, renderer, anno, frame } = idlePin(t);
+  renderer.remove(anno);
+  const fading = store.board;
+  assert.equal(fading.marks.length, 1);
+  assert.equal(fading.marks[0].className, 'gev-anno gev-out');
+  assert.ok(Object.isFrozen(fading.marks[0]));
+  assert.ok(Object.isFrozen(callout(fading)));
+  assert.throws(() => {
+    fading.marks[0].children[0].attrs.stroke = 'red';
+  }, TypeError);
+  frame();
+  assert.equal(store.board, fading, 'the same fading view is not sent again');
+  t.mock.timers.tick(360);
+  assert.equal(store.board.marks.length, 0);
+});
+
+test('callout changes republish the board', (t) => {
+  const { store, renderer, anno, frame } = idlePin(t);
+  const before = store.board;
+  assert.equal(callout(before).selected, false);
+  renderer.update({ ...anno, selected: true });
+  frame();
+  assert.notEqual(store.board, before);
+  assert.equal(callout(store.board).selected, true);
+  const selected = store.board;
+  renderer.update({ ...anno, selected: true, outlineUnavailable: true });
+  assert.notEqual(store.board, selected);
+  assert.equal(
+    callout(store.board).text,
+    'Static · Detailed outline unavailable',
+  );
+});
+
+test('a renderer that takes the board publishes marks equal to the last owner', (t) => {
+  const store = samplingBoard(t);
+  projectTo(t, { x: 100, y: 120 });
+  const postRender = new Cesium.Event();
+  const scene = sceneFor(cameraOver(0, 0), { postRender });
+  const anno = {
+    id: 'pin',
+    type: 'pin',
+    anchor: { lon: 0, lat: 0 },
+    label: 'Static',
+  };
+  const earlier = samplingRenderer(store, scene);
+  earlier.add(anno);
+  postRender.raiseEvent();
+  const earlierBoard = store.board;
+  const later = samplingRenderer(store, scene);
+  t.after(() => later.destroy());
+  t.after(() => earlier.destroy());
+  later.add(anno);
+  postRender.raiseEvent();
+  assert.notEqual(store.board.owner, earlierBoard.owner);
+  assert.equal(store.board.marks.length, 1);
+  assert.equal(callout(store.board).text, 'Static');
 });

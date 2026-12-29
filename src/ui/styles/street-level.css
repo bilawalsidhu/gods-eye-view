@@ -4,7 +4,7 @@
    its own element carries the source colours. */
 .sl-viewer-root,
 .sl-viewer-wrap {
-  --sl-green: var(--color-success);
+  --sl-green: #05cb63;
   /* KartaView's purple for lines; a lighter one where it is text (WCAG AA). */
   --sl-kartaview: #635bff;
   --sl-kartaview-text: #8f8aff;

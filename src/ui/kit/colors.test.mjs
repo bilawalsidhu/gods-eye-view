@@ -89,6 +89,7 @@ const EMBEDDED_PAINT = [
 // Street Level uses each provider's brand hue, adjusted for contrast where
 // its color is foreground text or the background behind a navigation glyph.
 const PROVIDER_ROLES = [
+  ['--sl-green', '#05cb63'],
   ['--sl-kartaview', '#635bff'],
   ['--sl-kartaview-text', '#8f8aff'],
   ['--sl-panoramax', '#ff6f00'],
@@ -138,37 +139,63 @@ const channelName = /^--color-[\w-]+-rgb$/;
 const roleName = /^--color-[\w-]+$/;
 const maxBaseColors = 40;
 
+// The palette's own block, and one block a theme that overrides some of it.
+const THEME = /^:root\[data-theme=(['"])[\w-]+\1\]$/;
+
+/**
+ * The palette (`:root`) and its themes. A theme changes colours the palette
+ * has: it names no colour of its own, so every theme covers the same set.
+ */
 function inspectPalette(css) {
   const bases = new Map();
-  const roles = [];
-  const defined = new Set();
+  const roles = new Set();
   const violations = [];
-  postcss.parse(css).walkDecls((decl) => {
-    if (defined.has(decl.prop))
-      violations.push(`duplicate palette property ${decl.prop}`);
-    defined.add(decl.prop);
-    if (!roleName.test(decl.prop)) {
-      violations.push(`unexpected palette property ${decl.prop}`);
-    } else if (channelName.test(decl.prop)) {
-      const channels = decl.value.split(/\s+/);
+  const root = postcss.parse(css);
+  const blocks = [];
+  root.each((node) => {
+    if (node.type === 'comment') return;
+    if (node.type === 'rule' && node.selector === ':root')
+      blocks.unshift([node, false]);
+    else if (node.type === 'rule' && THEME.test(node.selector))
+      blocks.push([node, true]);
+    else
+      violations.push(`unexpected palette rule ${node.selector ?? node.name}`);
+  });
+  for (const [block, theme] of blocks) {
+    const defined = new Set();
+    const aliases = [];
+    block.walkDecls(({ prop, value }) => {
+      if (defined.has(prop))
+        violations.push(`duplicate palette property ${prop}`);
+      defined.add(prop);
+      if (prop === 'color-scheme') return;
+      if (!roleName.test(prop)) {
+        violations.push(`unexpected palette property ${prop}`);
+        return;
+      }
+      if (theme && !bases.has(prop) && !roles.has(prop)) {
+        violations.push(`${block.selector} adds ${prop} to the palette`);
+        return;
+      }
+      if (!channelName.test(prop)) {
+        aliases.push([prop, value]);
+        if (!theme) roles.add(prop);
+        return;
+      }
+      const channels = value.split(/\s+/);
       if (
         channels.length !== 3 ||
         channels.some((part) => !/^\d+$/.test(part) || Number(part) > 255)
-      ) {
-        violations.push(`${decl.prop} must contain one sRGB triplet`);
-      } else {
-        bases.set(decl.prop, channels.map(Number).join(' '));
-      }
-    } else {
-      roles.push(decl);
+      )
+        violations.push(`${prop} must contain one sRGB triplet`);
+      else if (!theme) bases.set(prop, channels.map(Number).join(' '));
+    });
+    for (const [prop, value] of aliases) {
+      const target = value.match(triplet)?.[1];
+      const alias = value.match(/^var\((--color-[\w-]+)\)$/)?.[1];
+      if (!bases.has(target) && !roles.has(alias))
+        violations.push(`${prop} must reference a base color or role`);
     }
-  });
-  const roleNames = new Set(roles.map((decl) => decl.prop));
-  for (const { prop, value } of roles) {
-    const target = value.match(triplet)?.[1];
-    const alias = value.match(/^var\((--color-[\w-]+)\)$/)?.[1];
-    if (!bases.has(target) && !roleNames.has(alias))
-      violations.push(`${prop} must reference a base color or role`);
   }
   if (bases.size > maxBaseColors)
     violations.push(
@@ -281,6 +308,28 @@ test('the palette stays within 40 base colors', () => {
   assert.deepEqual(inspectPalette(`:root { ${excess.join(' ')} }`).violations, [
     '41 base colors exceeds the ceiling of 40',
   ]);
+});
+
+test('a theme is one block that overrides colours the palette has', () => {
+  const base =
+    ':root { --color-a-rgb: 1 2 3; --color-a: rgb(var(--color-a-rgb)); }';
+  const inspected = (theme) => inspectPalette(`${base} ${theme}`);
+  const good = inspected(
+    ":root[data-theme='ember'] { color-scheme: dark; --color-a-rgb: 9 8 7; --color-a: rgb(var(--color-a-rgb) / 0.5); }",
+  );
+  assert.deepEqual(good.violations, []);
+  assert.equal(good.bases.get('--color-a-rgb'), '1 2 3', 'the palette’s own');
+  assert.deepEqual(
+    inspected(
+      ":root[data-theme='ember'] { --color-b-rgb: 1 1 1; --color-a-rgb: #fff; --color-a: red; } .panel { --color-a: red }",
+    ).violations,
+    [
+      'unexpected palette rule .panel',
+      ":root[data-theme='ember'] adds --color-b-rgb to the palette",
+      '--color-a-rgb must contain one sRGB triplet',
+      '--color-a must reference a base color or role',
+    ],
+  );
 });
 
 test('UI styles use the shared color palette', () => {

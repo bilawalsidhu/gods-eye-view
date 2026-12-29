@@ -32,6 +32,8 @@ export function createApplicationRecentImagery({ source }) {
     }),
     now: () => new Date(imageryTime()),
   });
+  // A kept run's panel fetches day pictures the way the layer does.
+  layer.requestThumbnail = (...args) => source.getThumbnail(...args);
   const release = source.acquire?.();
   const destroy = layer.destroy.bind(layer);
   layer.destroy = (...args) => {

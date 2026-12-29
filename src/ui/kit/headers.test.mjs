@@ -281,7 +281,11 @@ function oneOffs(css, { closes, collapses, around }) {
 }
 
 const views = () =>
-  sourceFiles(['.vue']).filter((file) => !file.startsWith('src/ui/kit/'));
+  sourceFiles(['.vue']).filter(
+    (file) =>
+      !file.startsWith('src/ui/kit/') ||
+      file === 'src/ui/kit/ContextListCard.vue',
+  );
 const stylesheets = () => [
   ...sourceFiles(['.css'])
     .filter((file) => !KIT_CSS.includes(file))

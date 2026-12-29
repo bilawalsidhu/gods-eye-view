@@ -123,6 +123,7 @@ export function createViewWeather({
   let state = {
     reading: null,
     failed: false,
+    retryAt: null,
     zone: null,
     freshnessAt: null,
     pending: false,
@@ -144,6 +145,7 @@ export function createViewWeather({
     active = null;
     if (request.timer !== null) cancelTimeout(request.timer);
     request.controller.abort();
+    request.resolve?.(false);
   }
 
   function matches(input, target) {
@@ -196,10 +198,12 @@ export function createViewWeather({
     setState({
       reading,
       failed: reading === null,
+      retryAt: reading ? null : deadline,
       zone,
       freshnessAt,
       pending: false,
     });
+    request.resolve?.(reading !== null);
   }
 
   function schedule(input) {
@@ -235,6 +239,7 @@ export function createViewWeather({
       setState({
         reading: null,
         failed: false,
+        retryAt: null,
         zone: null,
         freshnessAt: null,
         pending: false,
@@ -255,11 +260,24 @@ export function createViewWeather({
     schedule(input);
   }
 
+  // Pulse an eligible retry and return false when none runs, or a promise
+  // resolving once the active retry settles (bounded by readPointWeather's
+  // deadline).
+  function retry() {
+    pulse();
+    if (!active) return false;
+    const request = active;
+    request.completion ??= new Promise((resolve) => {
+      request.resolve = resolve;
+    });
+    return request.completion;
+  }
+
   function stop() {
     if (stopped) return;
     stopped = true;
     retire();
   }
 
-  return { update, pulse, stop };
+  return { update, pulse, retry, stop };
 }

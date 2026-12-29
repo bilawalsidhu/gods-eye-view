@@ -7,12 +7,19 @@ import { bindFakeCesiumScene } from './fakeCesiumScene.mjs';
 /**
  * The Mapped Installations layer's rendering and named markers over a fake
  * scene, for tests: the given records, a camera above 0°, 0°, and the labels
- * the overlay was last handed. The caller calls dispose() in its t.after.
+ * the overlay was last handed. `ground` and `anchors` stand for the layer's
+ * ground floor and floor warming (by default every floor is 0, warm). The
+ * caller calls dispose() in its t.after.
  */
 export function installationsLayerHarness(
   t,
   records,
-  { selectedId = null, scene = {} } = {},
+  {
+    selectedId = null,
+    scene = {},
+    ground = { floorAltitudeM: () => 0, cachedGroundFloor: () => 0 },
+    anchors = {},
+  } = {},
 ) {
   const previousWindow = globalThis.window;
   globalThis.window = new EventTarget();
@@ -47,8 +54,8 @@ export function installationsLayerHarness(
   const boxes = new Map();
   const services = {
     context,
-    anchors: {},
-    ground: { floorAltitudeM: () => 0, cachedGroundFloor: () => 0 },
+    anchors,
+    ground,
     render: { governorRequestRender() {} },
   };
   const parts = {};

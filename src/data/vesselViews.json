@@ -1,5 +1,6 @@
 {
   "image": "vessel-views.webp",
+  "halfImage": "vessel-views-half.webp",
   "cellPx": 64,
   "columns": 64,
   "rows": 39,

@@ -265,10 +265,12 @@ export function entryCandidates(nowMs = performance.now()) {
       allowed: () => this.isOrbitEntryAllowed(),
     });
   const vessel = this.readVesselInfo();
+  // A fixed mark (an aid to navigation, station, platform or beacon) is
+  // selected like a vessel but has no bridge (vesselCockpitInfo).
   if (vessel)
     note('vessel', String(vessel.id ?? ''), {
       order: BUILT_IN_ENTRY_ORDER.vessel,
-      allowed: () => this.isBridgeEntryAllowed(),
+      allowed: () => vessel.enterable !== false && this.isBridgeEntryAllowed(),
     });
   this.subjectProviders.forEach((provider, index) => {
     const candidate = this.readSubjectCandidate(provider);
@@ -784,6 +786,7 @@ export function enter({ kind = null, subject = null } = {}) {
   const followed = vessel || satellite ? null : followedOf(this.viewer);
   const entity = followed?.entity ?? null;
   if (!info || (!vessel && !satellite && !entity?.position)) return false;
+  if (vessel && info.enterable === false) return false;
   this.entryFocusOrigin =
     document.activeElement instanceof HTMLElement
       ? document.activeElement

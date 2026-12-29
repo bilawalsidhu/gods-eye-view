@@ -116,6 +116,10 @@ export function createRendering({
    * The layer's draw sets, hidden until enabled. The live satellite rings
    * (`orbits`) and the pad zone (`pad`) show by their own rules.
    */
+  /** The scene time the mission last moved at (lifecycle.js); NaN: the
+   *  frame's. */
+  const missionSceneMs = () => layerState._missionSceneMs;
+
   function attach(viewer) {
     const draw = drawOf(viewer);
     const base = `rocket-launches:${++instances}`;
@@ -137,10 +141,11 @@ export function createRendering({
       markers: draw.points({ id: setIds.markers, show: false }),
       reticles: draw.icons({ id: setIds.reticles, show: false }),
       // Their inertial rings turn at the frame's time, the world time the
-      // sky is drawn at, so away from live they sit under the payload.
+      // sky is drawn at, so away from live they sit under the payload: the
+      // last update frame's, as the payload moves (lifecycle.js).
       orbits: draw.lines({
         id: setIds.orbits,
-        motionClock: { kind: 'scene' },
+        motionClock: { kind: 'scene', at: missionSceneMs },
         drawOrder: TRAIL_DRAW_ORDER,
       }),
       pad: draw.shapes({ id: setIds.pad }),

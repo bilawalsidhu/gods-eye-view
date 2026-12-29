@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
 import { createWindLayer } from './index.js';
 
-test('stale wind forecast is marked in the UI language', async () => {
+test('a cached wind forecast says how old its run is in the UI language', async () => {
   const rendering = Object.fromEntries(
     ['attach', 'start', 'stop', 'clear', 'destroy', 'setField'].map((n) => [
       n,
@@ -29,18 +29,22 @@ test('stale wind forecast is marked in the UI language', async () => {
   layer.init({ container: {} });
   layer.enable();
   await layer.update();
+  // The issue time's age, read on a fixed clock: 3 h after the run.
+  const realNow = Date.now;
+  Date.now = () => Date.parse('2026-09-14T15:00:00Z');
   try {
-    assert.match(layer.getRowControls().info, / · STALE(\n|$)/);
+    const info = layer.getRowControls().info;
+    assert.match(info, /Issued: 2026-09-14 12:00 UTC · 3 h ago(\n|$)/);
+    assert.doesNotMatch(info, /STALE/);
     for (const [locale, word] of [
-      ['es', 'DESACTUALIZADO'],
-      ['ru', 'УСТАРЕЛ'],
+      ['es', 'hace 3 h'],
+      ['ru', '3 ч назад'],
     ]) {
       setLocale(locale);
-      const info = layer.getRowControls().info;
-      assert.doesNotMatch(info, /STALE/);
-      assert.match(info, new RegExp(word));
+      assert.match(layer.getRowControls().info, new RegExp(word));
     }
   } finally {
+    Date.now = realNow;
     setLocale('en');
     layer.destroy();
   }

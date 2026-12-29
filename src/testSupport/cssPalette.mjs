@@ -6,7 +6,10 @@ const source = readFileSync(
   new URL('../ui/styles/tokens.css', import.meta.url),
   'utf8',
 );
-postcss.parse(source).walkDecls((decl) => palette.set(decl.prop, decl.value));
+// The palette's own block: a theme's overrides are not the default.
+postcss.parse(source).walkDecls((decl) => {
+  if (decl.parent.selector === ':root') palette.set(decl.prop, decl.value);
+});
 
 const reference = /var\((--color-[\w-]+)\)/g;
 

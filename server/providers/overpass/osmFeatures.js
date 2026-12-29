@@ -1,3 +1,4 @@
+import { OSM_FACT_TAGS } from '../../../src/data/osmFacts.js';
 import { OSM_PRESETS } from '../../../src/data/osmPresets.js';
 
 /**
@@ -43,18 +44,11 @@ export const OSM_FEATURE_LIMITS = Object.freeze({
 });
 
 /** Tags a returned feature keeps, besides the preset's own. */
-const KEPT_TAGS = [
-  'name',
-  'name:en',
-  'operator',
-  'brand',
-  'opening_hours',
-  'wheelchair',
-  'emergency',
-  'healthcare',
-  'addr:street',
-  'addr:city',
-];
+const KEPT_TAGS = [...OSM_FACT_TAGS, 'healthcare', 'addr:street', 'addr:city'];
+/** Characters kept of a tag value. */
+const MAX_TAG_CHARS = 120;
+/** A schedule cut short would read as another schedule: all OSM allows. */
+const MAX_HOURS_CHARS = 255;
 
 const quote = (text) =>
   `"${String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -186,7 +180,10 @@ export function summarizeOsmFeatures(payload, compiled) {
     const tags = {};
     for (const key of [...KEPT_TAGS, ...compiled.preset.tags.map(([k]) => k)])
       if (typeof el.tags?.[key] === 'string')
-        tags[key] = el.tags[key].slice(0, 120);
+        tags[key] = el.tags[key].slice(
+          0,
+          key === 'opening_hours' ? MAX_HOURS_CHARS : MAX_TAG_CHARS,
+        );
     features.push({ id: `${el.type}/${el.id}`, lat, lon, tags });
   }
   // A genuinely empty `elements` array is authoritative. A non-empty answer

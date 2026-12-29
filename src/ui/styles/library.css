@@ -54,7 +54,6 @@
   background: rgb(var(--color-black-rgb) / 0.12);
 }
 
-
 /* At a glance: four stat tiles above the intro. Text tokens only. */
 .data-library-stats {
   display: grid;
@@ -207,6 +206,7 @@
 }
 
 .data-library-icon {
+  align-self: center;
   width: 14px;
   color: var(--accent);
   font-size: 14px;

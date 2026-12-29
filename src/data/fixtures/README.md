@@ -5,6 +5,11 @@
   The fixture is trimmed to the fields the keyless geocoder consumes and is
   used only by offline search tests. Data from OpenStreetMap contributors,
   ODbL 1.0 (https://www.openstreetmap.org/copyright).
+- `osm-places-lisbon.json` - 170-odd Overpass elements around Lisbon (hospitals,
+  fire stations, and a sample of schools, pharmacies and railway stations),
+  captured 2026-12-24, trimmed to the tags the place-question tests read and
+  to outline centres. Used only by offline tests. Data from OpenStreetMap
+  contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).
 - `tomtom-flow-austin-12-935-1686.pbf` — one real TomTom traffic-flow vector
   tile (Mapbox Vector Tile protobuf, layer `"Traffic flow"`), downtown Austin
   z12 x935 y1686, captured 2026-07-16 from
@@ -57,3 +62,12 @@
   original geometry and dictionaries. Used by the street and building outline
   tests. Same OpenFreeMap / OpenMapTiles / OpenStreetMap attribution and ODbL
   1.0 share-alike terms as the fixtures above. Test-only.
+
+- `swpc-ovation-excerpt.json` — NOAA SWPC's OVATION aurora forecast,
+  `https://services.swpc.noaa.gov/json/ovation_aurora_latest.json`
+  (Observation Time 2026-12-15T16:13:00Z, Forecast Time
+  2026-12-15T17:13:00Z), retrieved 2026-12-15. The same top-level keys,
+  with `coordinates` trimmed to the 420 `[lon, lat, aurora %]` rows for
+  longitudes 0–9 and 350–359 and latitudes 55–75, in the file's own order.
+  Used by the Data Library grid format tests; never loaded at runtime. US
+  Government work, public domain; trimmed; test-only.

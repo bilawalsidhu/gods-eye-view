@@ -358,12 +358,15 @@ export function airportTraffic(near, airport, { slowing = () => false } = {}) {
  * @param {ReturnType<typeof airportTraffic>} traffic
  * @param {object|null} flightsRow The flights layer's row.
  * @param {boolean} readFailed Whether reading the loaded flights failed.
- * @returns {{tone: string, arriving: {count: number|null, estimated: boolean},
+ * The feed's `updatedAt` and `atMs` date a tone whose data stopped updating.
+ * @returns {{tone: string, updatedAt: number|null, atMs: number|null,
+ *   arriving: {count: number|null, estimated: boolean},
  *   departing: {count: number|null, estimated: boolean}}}
  */
 export function airportTrafficFigures(traffic, flightsRow, readFailed) {
   const row = flightsRow || {};
-  const feed = presentLayerRow(row).tone;
+  const presented = presentLayerRow(row);
+  const feed = presented.tone;
   // Outside historical coverage a clock jump clears the observation without starting a replacement.
   const unobserved =
     feed === 'nominal' &&
@@ -381,7 +384,13 @@ export function airportTrafficFigures(traffic, flightsRow, readFailed) {
     if (!count && traffic.unknown) return { count: null, estimated: true };
     return { count, estimated: true };
   };
-  return { tone, arriving: figure('arriving'), departing: figure('departing') };
+  return {
+    tone,
+    updatedAt: presented.updatedAt,
+    atMs: presented.atMs,
+    arriving: figure('arriving'),
+    departing: figure('departing'),
+  };
 }
 
 /** How near an airport a flight without a route is judged as its traffic. */
