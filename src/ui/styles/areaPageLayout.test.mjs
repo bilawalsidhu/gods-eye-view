@@ -77,9 +77,13 @@ test("an area page's buttons are one height, 30px, as its name row's icons", () 
   for (const el of [item, appAction]) {
     assert.equal(getComputedStyle(el).flexGrow, '0', el.className);
   }
-  for (const el of [runMenu, item, appAction]) {
+  for (const el of [item, appAction]) {
     assert.equal(getComputedStyle(el).height, '30px', el.className);
   }
+  // At least as high: a long translation wraps inside it on a phone.
+  assert.equal(getComputedStyle(runMenu).minHeight, '30px');
+  assert.equal(getComputedStyle(runMenu).height, 'auto');
+  assert.equal(getComputedStyle(runMenu).whiteSpace, 'normal');
   for (const el of [zoom, copy])
     assert.equal(
       getComputedStyle(el).height,

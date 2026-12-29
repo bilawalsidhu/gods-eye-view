@@ -16,6 +16,7 @@
 // it runs once both are set, unless another field was changed first.
 import { computed, inject, markRaw, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useContextConfirmation } from '../../openDialogs.js';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
@@ -440,7 +441,6 @@ function proceed(workflow, clean, scope) {
           confirming.value = { ...confirming.value, ...better };
       })
       .catch(() => {});
-  void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
 }
 function startRun(workflow, params, scope, from) {
   const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params, scope, origin: 'ui' });
@@ -450,22 +450,45 @@ function startRun(workflow, params, scope, from) {
 }
 // The card a slow run shows before it starts: { title, detail, go, counting }.
 const confirming = ref(null);
+const { confirmTrigger, cancelButton, cancelConfirm } = useContextConfirmation(() => {
+  confirming.value = null;
+});
 // Closing the card stops its count.
 watch(confirming, (now, before) => {
   if (before?.counting && now?.counting !== before.counting) before.counting.abort();
 });
 // So does closing Setup, which takes this panel away before watchers run.
 onBeforeUnmount(() => confirming.value?.counting?.abort());
-function cancelConfirm() {
-  confirming.value = null;
-  void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
-}
+const confirmDialog = ref(null);
+watch(confirmDialog, (dialog, _, onCleanup) => {
+  if (!dialog) return;
+  const doc = dialog.ownerDocument;
+  function keepFocus(event) {
+    if (!confirming.value || dialog.contains(event.target)) return;
+    // The question covers Context only: the search, Chat and the rest of the
+    // page still take focus, as does a dialog opened above it.
+    if (!dialog.closest('#global-context-panel')?.contains(event.target)) return;
+    if (event.target.closest?.('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
+    cancelButton.value?.$el.focus();
+  }
+  doc.addEventListener('focusin', keepFocus);
+  onCleanup(() => doc.removeEventListener('focusin', keepFocus));
+}, { flush: 'post' });
 function confirmRun() {
   const pending = confirming.value;
   confirming.value = null;
   pending?.go();
 }
 function onConfirmKey(event) {
+  if (event.isComposing) return;
+  if (event.key === 'Tab') {
+    const buttons = [...confirmDialog.value.querySelectorAll('[data-confirm-action]:not([disabled])')];
+    const index = buttons.indexOf(event.target);
+    event.preventDefault();
+    event.stopPropagation();
+    buttons[(index + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+    return;
+  }
   if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
@@ -539,10 +562,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
           </div>
           <label v-else class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-            <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
+            <input v-if="control.kind === 'number'" v-model.number="values[control.param]" class="gev-field" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
             <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
-            <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-            <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
+            <input v-else-if="control.kind === 'date'" v-model="values[control.param]" class="gev-field" type="date" />
+            <input v-else v-model="values[control.param]" class="gev-field" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
         <div v-if="def.setupPanel && !placed" class="run-setup__panel" data-setup-panel>
@@ -552,18 +575,18 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </template>
       </div>
       <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
-        <UiButton type="submit" :variant="confirming ? 'action' : 'primary'" class="run-setup__run" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
+        <UiButton type="submit" size="regular" :variant="confirming ? 'action' : 'primary'" class="run-setup__run" ref="confirmTrigger" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
-        <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
+        <UiButton v-if="editing" variant="action" size="regular" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
       </div>
       <div v-if="confirming" class="run-setup__veil" @keydown="onConfirmKey">
-        <div class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
+        <div ref="confirmDialog" class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
           <p :id="`run-setup-confirm-${def.workflowId}`" class="run-setup__confirm-title">{{ confirming.title }}</p>
           <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
           <div class="run-setup__confirm-actions">
-            <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
-            <UiButton variant="primary" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+            <UiButton variant="action" ref="cancelButton" size="regular" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
+            <UiButton variant="primary" size="regular" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
           </div>
         </div>
       </div>

@@ -188,3 +188,50 @@ test('an action toast renders a button, resists stale timers from other owners, 
   await nextTick();
   assert.equal(toast().classList.contains('visible'), false);
 });
+
+test('a dialog holds even a new Undo until the last pointer or focus leaves', async (t) => {
+  const { store, toast } = fixture(t);
+  const dialog = document.body.appendChild(document.createElement('dialog'));
+  t.after(() => dialog.remove());
+  const settle = async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  };
+  const owner = createToast({ durationMs: 5000, store });
+  dialog.setAttribute('open', '');
+  await settle();
+  owner.show('Back to Live', { action: { label: 'Undo', run() {} } });
+  await nextTick();
+  t.mock.timers.tick(6000);
+  assert.equal(store.toast.visible, true);
+  toast().dispatchEvent(new Event('pointerenter'));
+  toast().dispatchEvent(new Event('focusin'));
+  dialog.removeAttribute('open');
+  await settle();
+  toast().dispatchEvent(new Event('pointerleave'));
+  t.mock.timers.tick(6000);
+  assert.equal(store.toast.visible, true);
+  toast().dispatchEvent(new Event('focusout'));
+  t.mock.timers.tick(4999);
+  assert.equal(store.toast.visible, true);
+  t.mock.timers.tick(1);
+  assert.equal(store.toast.visible, false);
+});
+
+test('a notice whose button is gone does not hold the next one', async (t) => {
+  const { store, toast } = fixture(t);
+  const owner = createToast({ durationMs: 5000, store });
+  owner.show('Back to Live', {
+    action: { label: 'Undo', run: () => owner.hide() },
+  });
+  await nextTick();
+  toast().dispatchEvent(new Event('focusin'));
+  // The button goes with no focusout, as a browser may do.
+  toast().querySelector('.toast-action').click();
+  await nextTick();
+  assert.equal(store.toast.visible, false);
+  owner.show('Metro view', { action: { label: 'Undo', run() {} } });
+  await nextTick();
+  t.mock.timers.tick(5000);
+  assert.equal(store.toast.visible, false);
+});
