@@ -526,11 +526,24 @@ function layOut({ ui, name, placement = null, handle = null }) {
         // Where it was dragged, kept inside the viewport as it resizes.
         const { offset } = placement;
         x = clamp(toX(offset.x), EDGE, w - rect.width - EDGE);
-        y = clamp(
-          h - offset.y - rect.height,
-          EDGE + above,
-          h - rect.height - EDGE,
-        );
+        let bottom = h - EDGE;
+        // Put above the dock, it stays above: too tall, it shrinks to the
+        // room there instead of reaching over the search bar.
+        const overDock = (dockRect?.top ?? 0) - GAP;
+        const room = overDock - EDGE - above;
+        if (
+          room >= MIN_PANEL_HEIGHT &&
+          h - offset.y <= overDock + 1 &&
+          overlaps(x, x + rect.width, dockRect.left, dockRect.right)
+        ) {
+          bottom = overDock;
+          if (!minimized && rect.height > room) {
+            panel.style.setProperty('--gev-assistant-room', `${room}px`);
+            rect = panel.getBoundingClientRect();
+            height = Math.min(rect.height, room);
+          }
+        }
+        y = clamp(h - offset.y - height, EDGE + above, bottom - height);
       } else {
         // Docked: the bottom-start corner, above the dock's top edge and
         // the HUD readouts under it, beside any drawer open on that side.

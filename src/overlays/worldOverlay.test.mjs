@@ -385,6 +385,7 @@ function installMockEnvironment({
         filter: style.filter || 'none',
         transform: style.transform || 'none',
         mixBlendMode: style.mixBlendMode || 'normal',
+        clipPath: style.clipPath || 'none',
       };
     },
   };
@@ -2058,6 +2059,36 @@ test('UI exclusions stay per-rect: overlapping chrome never merges into a boundi
     'the card sits inside the union the old coalescer would have produced',
   );
   env.cleanup();
+});
+
+test('readouts chat clips away leave their part of the map free', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    const corner = env.document.createElement('div');
+    corner._classes.add('hud-bottom-left');
+    corner._rect = { left: 20, top: 200, width: 100, height: 60 };
+    env.document.body.appendChild(corner);
+    env.document.body.dataset ??= {};
+    env.document.body.dataset.chatBesideDock = 'bar';
+    initWorldOverlay(env.viewer);
+    let count = null;
+    registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => {
+        count = frame.uiRectCount;
+      },
+      { id: 'detection', active: true, target: 'detection' },
+    );
+    env.postRender.raise();
+    assert.equal(count, 1, 'a readout that shows keeps its place');
+    corner.style.clipPath = 'inset(50%)';
+    for (const observer of env.mutationObservers) observer.callback();
+    env.advanceTime(150);
+    env.postRender.raise();
+    assert.equal(count, 0);
+  } finally {
+    env.cleanup();
+  }
 });
 
 test('floating Context chrome moves a card to a clear placement on either edge', () => {

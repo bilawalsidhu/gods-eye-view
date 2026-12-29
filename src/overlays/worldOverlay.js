@@ -2137,6 +2137,14 @@ function refreshUiOccluders(timestamp, force = false) {
         continue;
       const rect = element.getBoundingClientRect?.();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      // Chat beside the search bar clips the readouts it covers and leaves
+      // their boxes for the panels' layout: nothing paints there.
+      if (
+        document.body?.dataset?.chatBesideDock &&
+        globalThis.window?.getComputedStyle?.(element)?.clipPath ===
+          'inset(50%)'
+      )
+        continue;
       let targetRect = rect;
       let surfaceRect = rect;
       if (element.matches?.('.ui-rail--expanded')) {

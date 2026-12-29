@@ -191,6 +191,18 @@ async function bind(t, fixture, { handle = '.gev-chat-header' } = {}) {
   return off;
 }
 
+// The panel's box when its content is taller than any room it gets.
+const tall = (panel) => {
+  const measure = panel.getBoundingClientRect;
+  return () => {
+    const { left, bottom, width } = measure();
+    const height = Math.min(
+      544,
+      parseFloat(panel.style.getPropertyValue('--gev-assistant-room')) || 544,
+    );
+    return box(left, bottom - height, width, height);
+  };
+};
 const placed = (panel) => panel.getBoundingClientRect();
 const pointer = (type, init) =>
   new PointerEvent(type, {
@@ -358,6 +370,20 @@ test('undocked chat lands beside a drawer it was covering', async (t) => {
   fixture.ui.emit('panel-dock');
   assert.equal(placed(fixture.panel).left, 100 + 360 + 12);
   assert.equal(placed(fixture.panel).bottom, 790 - 16);
+});
+
+test('undocked chat stays above the search bar in a low window', async (t) => {
+  const fixture = besideDockPage(t);
+  Object.assign(fixture.rects.get(fixture.$('#command-dock')), {
+    ...box(486, 300, 428, 56),
+  });
+  fixture.$('#layers-panel').hidden = false;
+  await bind(t, fixture);
+  fixture.panel.getBoundingClientRect = tall(fixture.panel);
+  fixture.ui.emit('panel-dock');
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  const { top, bottom } = placed(fixture.panel);
+  assert.ok(top >= 8 && bottom <= 300 - 16, `${top}–${bottom}`);
 });
 
 test('undocked chat stays clear of expanded Context', async (t) => {
