@@ -14561,6 +14561,31 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.equal(card.coverageStatus, 'loading');
 });
 
+test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
+  const from = async (height) => {
+    const { run, viewer } = makeAisCoverageRunner(t, {
+      camera: { lat: 26.56, lon: 56.25, height },
+      appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 400 },
+      appliedGeneration: 2,
+      loading: height > 1_000_000,
+      rows: [vesselRow('HORMUZ-1', '477111222')],
+    });
+    const result = await run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: 'Strait of Hormuz' },
+      filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+      show: 'highlight',
+    });
+    await run('clear_spotlight', {});
+    return { flights: viewer.flights.length, result };
+  };
+  // The whole globe holds the strait, too small to show its ships.
+  const globe = await from(23_000_000);
+  assert.equal(globe.flights, 1);
+  assert.equal(globe.result.autoFlew, true);
+  assert.equal((await from(400_000)).flights, 0);
+});
+
 test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {
   // The 12 s coverage wait cannot run out first: only the test moves the clock.
   t.mock.timers.enable({
