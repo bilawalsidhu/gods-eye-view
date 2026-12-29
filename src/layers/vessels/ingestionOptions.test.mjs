@@ -318,3 +318,44 @@ test('a live poll back at live while prepareRows works takes over', async () => 
   assert.equal(probe.applied.length, 1);
   assert.equal(probe.applied[0][1].handover, true);
 });
+
+test('rows applied over several frames settle the feed once they are; dropped, they change nothing more', async () => {
+  for (const outcome of [true, false]) {
+    const done = deferred();
+    const probe = setup({ applyRows: () => done.promise });
+    probe.follow(true);
+    let answer = null;
+    const load = probe.loadAt(1700000000000).then((value) => {
+      answer = value;
+    });
+    await settle();
+    probe.answers[0].resolve({ records: [RECORD], source: 'Fixture' });
+    await settle();
+    assert.equal(answer, null, 'not before its rows are applied');
+    assert.equal(probe.feed.lastUpdate, createVesselFeed().lastUpdate);
+    done.resolve(outcome);
+    await load;
+    assert.equal(answer, outcome);
+    assert.equal(probe.feed.loading, false);
+    assert.equal(
+      probe.feed.lastUpdate !== createVesselFeed().lastUpdate,
+      outcome,
+    );
+  }
+});
+
+test('rows still being applied when another time is asked for answer nothing', async () => {
+  const done = deferred();
+  const probe = setup({ applyRows: () => done.promise });
+  probe.follow(true);
+  const first = probe.loadAt(1700000000000);
+  await settle();
+  probe.answers[0].resolve({ records: [RECORD], source: 'Fixture' });
+  await settle();
+  const second = probe.loadAt(1700000060000, { replace: true });
+  done.resolve(true);
+  assert.equal(await first, false);
+  assert.equal(probe.feed.loading, true, 'the later load is still out');
+  probe.answers[1].resolve({ records: [RECORD], source: 'Fixture' });
+  assert.equal(await second, true);
+});

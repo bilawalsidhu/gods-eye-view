@@ -400,7 +400,8 @@
   .cockpit-orbital-optics {
     flex-wrap: wrap;
     justify-content: center;
-    max-width: calc(100vw - 32px);
+    box-sizing: border-box;
+    width: calc(100vw - 32px);
   }
 }
 .cockpit-orbital-zoom-button {

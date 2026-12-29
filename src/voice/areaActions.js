@@ -37,6 +37,7 @@ import {
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
 import {
+  GEOBOUNDARIES_CREDIT,
   NATURAL_EARTH_CREDIT,
   US_CENSUS_CREDIT,
   WOF_CREDIT,
@@ -121,6 +122,7 @@ const ENTITY_KIND = Object.freeze({
 /** How each area source is named on screen. The card translates the phrases (resultDisplay). */
 const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
+  geoboundaries: 'geoBoundaries',
   'us-census': 'US Census',
   wof: "Who's On First",
   datasf: 'DataSF',
@@ -207,6 +209,7 @@ function circleAroundPoint(query) {
 function outlineOrigin(outlineSource) {
   switch (outlineSource) {
     case 'natural-earth':
+    case 'geoboundaries':
     case 'us-census':
     case 'wof':
     case 'datasf':
@@ -610,6 +613,7 @@ export function createVoiceAreas({
     onCredit: (source) => {
       const credit = {
         'natural-earth': NATURAL_EARTH_CREDIT,
+        geoboundaries: GEOBOUNDARIES_CREDIT,
         'us-census': US_CENSUS_CREDIT,
         wof: WOF_CREDIT,
       }[source];

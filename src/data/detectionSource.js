@@ -316,6 +316,12 @@ export class DetectionColumns {
     this.recordRoom = 0;
     /** Whether detection has it listed as having records. */
     this.recordsListed = false;
+    /**
+     * Detection's own: its contacts noted far past the horizon, made by
+     * its first collection that can note any (`detectionFar.js`; never sent).
+     * @type {import('./detectionFar.js').FarContacts|null}
+     */
+    this.far = null;
   }
 
   /**

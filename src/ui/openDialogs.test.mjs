@@ -84,3 +84,74 @@ test('followers share the signal; it goes off when the last lets go', async () =
   assert.equal(on(), false);
   document.body.replaceChildren();
 });
+
+test('ancestors and sheet changes hide mounted alerts without silencing another dialog', async (t) => {
+  document.body.replaceChildren();
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent =
+    'body:not([data-mobile-sheet="context"]) .sheet, .folded { display: none }';
+  t.after(() => {
+    document.documentElement.hidden = false;
+    style.remove();
+    delete document.body.dataset.mobileSheet;
+    document.body.replaceChildren();
+  });
+  document.body.innerHTML =
+    '<section class="sheet"><div role="alertdialog"></div></section>';
+  const panel = document.body.firstElementChild;
+  const other = add('<dialog></dialog>');
+  t.after(followOpenDialogs(document));
+  assert.equal(on(), false);
+  document.body.setAttribute('data-mobile-sheet', 'context');
+  await settle();
+  assert.equal(on(), true);
+  document.documentElement.hidden = true;
+  await settle();
+  assert.equal(on(), false);
+  document.documentElement.hidden = false;
+  await settle();
+  assert.equal(on(), true);
+  panel.classList.add('folded');
+  await settle();
+  assert.equal(on(), false);
+  panel.classList.remove('folded');
+  await settle();
+  assert.equal(on(), true);
+  panel.hidden = true;
+  await settle();
+  assert.equal(on(), false);
+  panel.hidden = false;
+  await settle();
+  assert.equal(on(), true);
+  panel.style.visibility = 'hidden';
+  await settle();
+  assert.equal(on(), false);
+  panel.style.visibility = '';
+  other.setAttribute('open', '');
+  await settle();
+  document.body.setAttribute('data-mobile-sheet', 'layers');
+  await settle();
+  assert.equal(on(), true);
+  other.remove();
+  await settle();
+  assert.equal(on(), false);
+});
+
+test('a change that holds no dialog leaves the watch as it is', async (t) => {
+  document.body.replaceChildren();
+  const list = add('<ul></ul>');
+  add('<div role="dialog"></div>');
+  const stop = followOpenDialogs(document);
+  t.after(stop);
+  // The root class it just set is a change of its own.
+  await settle();
+  const scan = t.mock.method(document.body, 'querySelectorAll');
+  list.innerHTML = '<li>1</li><li>2</li>';
+  await settle();
+  list.replaceChildren();
+  await settle();
+  assert.equal(scan.mock.callCount(), 0);
+  list.innerHTML = '<li><dialog></dialog></li>';
+  await settle();
+  assert.ok(scan.mock.callCount() > 0, 'a dialog that comes is followed');
+});
