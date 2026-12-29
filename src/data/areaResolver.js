@@ -525,7 +525,9 @@ export function createAreaResolver({
       );
     // The geocoder named a bundled country or state ("Sverige" is Sweden):
     // the area "Sweden" gives, under the same id.
-    if (outline.bundledUnit?.source === 'natural-earth')
+    if (
+      ['natural-earth', 'geoboundaries'].includes(outline.bundledUnit?.source)
+    )
       return putAdmin(outline.bundledUnit, 0.8);
     const record = store.put({
       geometry: outline.polygons,
