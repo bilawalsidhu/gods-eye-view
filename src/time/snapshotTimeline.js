@@ -21,12 +21,13 @@ export const SNAPSHOT_PREFETCH_MS = 4_000;
  * carry fixes: at a high rate it passes over the steps between, whose
  * contacts the fixes either side of them place.
  */
-export const SNAPSHOT_EVERY_MS = 4_000;
+export const SNAPSHOT_EVERY_MS = 3_000;
 /**
  * The most of the timeline it passes over so: a layer keeps a contact that an
- * incomplete snapshot lacks for five minutes, so the next must come sooner.
+ * incomplete snapshot lacks for five minutes, so the next must come sooner,
+ * with time to load; and one first seen between two comes with the later.
  */
-export const SNAPSHOT_STRIDE_MAX_MS = 240_000;
+export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
 
 /**
  * What a layer's `load` answers once it applied `snapshot`: `{ reachMs }`,

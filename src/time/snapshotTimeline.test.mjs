@@ -794,7 +794,7 @@ test('with fixes past each snapshot, a fast play asks for a snapshot about every
   times.forEach((time, k) => assert.equal(time, k * stride));
   // The most it was ever ahead of the time is what a step at a time would be.
   assert.ok(h.furthest <= 60 * SNAPSHOT_PREFETCH_MS + 60_000);
-  assert.deepEqual([...h.steps].sort(), [1, 4], 'the first, then each');
+  assert.deepEqual([...h.steps].sort(), [1, 3], 'the first, then each');
   assert.equal(h.follower.stepsApplied(), 1, 'none being applied');
   // Stopped, the snapshot of the very step it stopped at is asked for.
   h.advance(1_100);
