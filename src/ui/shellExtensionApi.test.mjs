@@ -111,5 +111,48 @@ test('mapSourceControls suppresses share sync callbacks during select(..., { syn
   // Normal select with syncShare: true claims selection and syncs share state.
   await controls.select('esri-imagery', { syncShare: true });
   assert.ok(events.includes('claim'));
+  // External controller switch to a different stack while a quiet select is pending
+  // still notifies share sync.
+  let resolveSlow;
+  const slowControls = createMapSourceControls({
+    controller: {
+      getStacks: () => [
+        { id: 'esri-imagery', label: 'Esri', available: true },
+        { id: 'satellite-live', label: 'Satellite', available: true },
+        { id: 'osm', label: 'OSM', available: true },
+      ],
+      getActiveId: () => activeId,
+      getState: (status = 'ready') => ({ activeId, status }),
+      setStack: (stackId) =>
+        new Promise((resolve) => {
+          resolveSlow = () => {
+            activeId = stackId;
+            listener?.();
+            resolve({ activeId, status: 'ready' });
+          };
+        }),
+    },
+    subscribe: (fn) => {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    },
+    claimSelection: () => events.push('claim'),
+    onStateChanged: () => events.push(`syncShare:${activeId}`),
+    onError: () => {},
+  });
+  events.length = 0;
+  const pendingQuiet = slowControls.select('satellite-live', {
+    syncShare: false,
+  });
+  activeId = 'osm';
+  listener?.();
+  assert.deepEqual(events, ['syncShare:osm']);
+  resolveSlow();
+  await pendingQuiet;
+  assert.deepEqual(events, ['syncShare:osm']);
+  slowControls.destroy();
+
   controls.destroy();
 });

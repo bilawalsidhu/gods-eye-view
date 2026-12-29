@@ -270,6 +270,9 @@ export class SceneDirector {
           return;
         const scene =
           this._activeRunScenes.get(this._activeSceneId) ||
+          (this._loadedSceneId === this._activeSceneId
+            ? this._resolveLoadedScene()
+            : null) ||
           this._findScene(this._activeSceneId) ||
           this._getSelectedScene();
         if (!scene?.releaseLayerIds?.includes(change.layerId)) return;
@@ -592,6 +595,9 @@ export class SceneDirector {
       if (!this._transientScenes.delete(sceneId)) {
         return !this._project.scenes.some((item) => item.id === sceneId);
       }
+      if (this._loadedSceneId === sceneId) {
+        this._interactions?.clear();
+      }
       if (this._activeSceneId === sceneId && !this._running) {
         this._activeSceneId =
           this._loadedSceneId && this._loadedSceneId !== sceneId
@@ -601,11 +607,14 @@ export class SceneDirector {
       }
       return true;
     }
+    if (typeof scene !== 'object' || !Array.isArray(scene.shots)) return false;
     if (this._project.scenes.some((item) => item.id === sceneId)) return false;
-    this._transientScenes.set(
-      sceneId,
-      scene.id === sceneId ? scene : { ...scene, id: sceneId },
-    );
+    const normalized = scene.id === sceneId ? scene : { ...scene, id: sceneId };
+    const previous = this._transientScenes.get(sceneId);
+    this._transientScenes.set(sceneId, normalized);
+    if (this._loadedSceneId === sceneId && previous !== normalized) {
+      this._interactions?.clear();
+    }
     return true;
   }
 
@@ -1881,16 +1890,21 @@ export class SceneDirector {
   ) {
     if (this._destroyed) return null;
     const shot = seekState?.shot;
-    const isPersisted = this._project.scenes.includes(scene);
-    const currentShotId = isPersisted
-      ? this._selectedShotId
-      : this._activeShotId;
     if (
       !scene ||
       !shot ||
       shot.dataPackIds?.length ||
       shot.interactions?.length ||
-      this._loadedSceneId !== scene.id ||
+      this._loadedSceneId !== scene.id
+    )
+      return null;
+    const isPersisted =
+      Array.isArray(this._project?.scenes) &&
+      this._project.scenes.includes(scene);
+    const currentShotId = isPersisted
+      ? this._selectedShotId
+      : this._activeShotId;
+    if (
       (!isPersisted && this._loadedScene !== scene) ||
       currentShotId !== shot.id
     )
@@ -2007,13 +2021,15 @@ export class SceneDirector {
   }
 
   async _seekScene(sceneId, progress, generation, reloadShot) {
-    const scene = this._findScene(sceneId);
+    let scene = this._findScene(sceneId);
     if (!scene?.shots?.length) return false;
     if (this._running) {
       await this._waitForRunIdle();
     }
     if (this._destroyed || generation !== this._sceneSeekGeneration)
       return false;
+    scene = this._findScene(sceneId);
+    if (!scene?.shots?.length) return false;
     const seekState = this._sceneSeekState(scene, progress);
     if (!seekState) return false;
     if (!reloadShot) {
@@ -2111,13 +2127,15 @@ export class SceneDirector {
    * @returns {Array<{ scene: Object, shot: Object }>}
    */
   _buildPlaybackQueue(startSceneId, { single = false } = {}) {
-    const transient = this._transientScenes.get(startSceneId);
-    if (transient) {
-      return buildPlaybackQueue(
-        single ? [transient] : [transient, ...this._project.scenes],
-        startSceneId,
-        { single },
-      );
+    if (!this._project.scenes.some((scene) => scene.id === startSceneId)) {
+      const transient = this._transientScenes.get(startSceneId);
+      if (transient) {
+        return buildPlaybackQueue(
+          single ? [transient] : [transient, ...this._project.scenes],
+          startSceneId,
+          { single },
+        );
+      }
     }
     return buildPlaybackQueue(this._project.scenes, startSceneId, { single });
   }
@@ -2568,10 +2586,17 @@ export class SceneDirector {
   /** Execute a validated action through the existing camera and layer admission paths. */
   async _executeInteraction(action, signal) {
     if (signal.aborted || this._running || this._destroyed) return false;
-    const { scene, shot } = this._getShot(
-      this._activeSceneId || this._selectedSceneId,
-      this._activeShotId || this._selectedShotId,
-    );
+    const targetSceneId = this._activeSceneId ?? this._selectedSceneId;
+    const targetShotId = this._activeShotId ?? this._selectedShotId;
+    if (
+      this._loadedSceneId &&
+      targetSceneId === this._loadedSceneId &&
+      this._loadedScene &&
+      this._findScene(this._loadedSceneId) !== this._loadedScene
+    ) {
+      return false;
+    }
+    const { scene, shot } = this._getShot(targetSceneId, targetShotId);
     if (!scene || !shot) return false;
     if (action.type === 'focus') {
       if (!this._claimCameraOwnership()) return false;

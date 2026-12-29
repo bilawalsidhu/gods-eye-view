@@ -17,7 +17,7 @@ export function createMapSourceControls({
 }) {
   let destroyed = false;
   let generation = 0;
-  let suppressShareSync = 0;
+  let quietStackIds = new Map();
   // Availability tracks the ion token, so the stacks are read on refresh only.
   let stacks = [];
   function present(state) {
@@ -52,7 +52,9 @@ export function createMapSourceControls({
     const before = controller.getActiveId();
     render(controller.getState('switching'));
     let state;
-    if (!syncShare) suppressShareSync++;
+    if (!syncShare) {
+      quietStackIds.set(stackId, (quietStackIds.get(stackId) || 0) + 1);
+    }
     try {
       state = await controller.setStack(stackId);
     } catch (error) {
@@ -62,7 +64,11 @@ export function createMapSourceControls({
       }
       throw error;
     } finally {
-      if (!syncShare) suppressShareSync = Math.max(0, suppressShareSync - 1);
+      if (!syncShare) {
+        const remaining = (quietStackIds.get(stackId) || 1) - 1;
+        if (remaining > 0) quietStackIds.set(stackId, remaining);
+        else quietStackIds.delete(stackId);
+      }
     }
     if (destroyed || current !== generation) return state;
     render(controller.getState());
@@ -78,8 +84,9 @@ export function createMapSourceControls({
   }
   const unsubscribe = subscribe(() => {
     if (destroyed) return;
-    render(controller.getState());
-    if (suppressShareSync === 0) onStateChanged();
+    const state = controller.getState();
+    render(state);
+    if (!quietStackIds.has(state?.activeId)) onStateChanged();
   });
   // The chips' names and hints are translated; read them again in a new
   // locale.

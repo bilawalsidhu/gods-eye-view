@@ -3161,6 +3161,55 @@ test('transient scene lifecycle: release after clear, mid-run clear, same-shot s
       (await director.loadShot(transientId, 'imported-shot-1')).started,
       true,
     );
+
+    // Malformed transient scene without a shots array is rejected.
+    assert.equal(
+      director.setTransientScene('bad-shape', { title: 'No shots' }),
+      false,
+    );
+
+    // Clearing or replacing a loaded transient scene clears active interactions so
+    // stale interaction triggers cannot act on an unrelated project scene.
+    let interactionClears = 0;
+    const origClear = director._interactions?.clear?.bind(director._interactions);
+    director._interactions = {
+      activate: () => {},
+      clear: () => {
+        interactionClears++;
+        origClear?.();
+      },
+    };
+    const otherTransientId = 'transient-interactions-scene';
+    assert.equal(
+      director.setTransientScene(otherTransientId, {
+        ...transientScene,
+        id: otherTransientId,
+      }),
+      true,
+    );
+    assert.equal(
+      (await director.loadShot(otherTransientId, 'tl-shot-1')).started,
+      true,
+    );
+    interactionClears = 0;
+    assert.equal(
+      director.setTransientScene(otherTransientId, {
+        ...transientScene,
+        id: otherTransientId,
+      }),
+      true,
+    );
+    assert.equal(
+      interactionClears,
+      1,
+      'replacing loaded transient scene clears interactions',
+    );
+    assert.equal(director.setTransientScene(otherTransientId, null), true);
+    assert.equal(
+      interactionClears,
+      2,
+      'clearing loaded transient scene clears interactions',
+    );
   } finally {
     restore();
   }
