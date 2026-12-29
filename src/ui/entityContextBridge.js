@@ -147,11 +147,18 @@ const SCREEN_CORNERS = [
 /** Where down a side a missed top corner looks for the ground, in order. */
 const SIDE_ROWS = [0.25, 0.5, 0.75];
 /**
- * How far the camera moves before Inspect's view is read again, as the camera
- * port measures it (travel over height). The port's 0.5 leaves a followed
- * airliner's view up to a minute old. Reads stay at most one a second.
+ * A small camera move, as the camera port measures it (travel over height).
+ * The port's 0.5 leaves a followed airliner's view up to a minute old, so
+ * while the camera follows something each small move reads Inspect's view
+ * again, at most once a second.
  */
-const VIEW_CHANGED_THRESHOLD = 0.01;
+const SMALL_MOVE_THRESHOLD = 0.01;
+/**
+ * Any other move reads small steps only this long after the last read: each
+ * read redraws the panel in the middle of a drag, but an orbit or a pan can
+ * go on without an end to read at.
+ */
+const SMALL_MOVE_READ_MS = 5000;
 /**
  * Every point Inspect's view read can pick: the centre, the corners and the
  * side rows, read together where the renderer reads them without waiting.
@@ -1656,6 +1663,7 @@ export function installEntityContext({
   // came after it. A camera change after a settled read's request leaves its
   // answer unsettled: the camera is moving again.
   let viewRead = 0;
+  let viewReadAt = -Infinity;
   let cameraChanges = 0;
   let latestViewSample = null;
   const readView = ({ settled = !moving && quiet === null } = {}) => {
@@ -1672,6 +1680,7 @@ export function installEntityContext({
     // An invalid pose keeps the previous snapshot and leaves the motion fence set.
     if (![pose.lat, pose.lon, pose.height].every(Number.isFinite)) return;
     const read = ++viewRead;
+    viewReadAt = performance.now();
     const footprint = port.viewRectangle();
     const manualInputCount = manualCameraInputCount?.() ?? 0;
     // Inspect's centre and corners come from one drawn frame, read without
@@ -1833,7 +1842,18 @@ export function installEntityContext({
         stopQuiet();
         readView();
       }),
-      port.on('changed', onChanged, { threshold: VIEW_CHANGED_THRESHOLD }),
+      port.on('changed', onChanged),
+      port.on(
+        'changed',
+        () => {
+          if (
+            isFollowing(viewer) ||
+            performance.now() - viewReadAt >= SMALL_MOVE_READ_MS
+          )
+            onChanged();
+        },
+        { threshold: SMALL_MOVE_THRESHOLD },
+      ),
     ];
     const globe = findGlobe(viewer);
     if (globe?.on) {

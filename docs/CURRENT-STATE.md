@@ -1858,8 +1858,11 @@ Below globe height and with nothing selected, every item layer reads
 **In view**: its count, breakdown and rows come from the viewport at every
 zoom, Flights included. Point records use the same camera frame and Earth
 limb test as voice and highlights (`recordFrameTest`), including while following.
-During a pan or follow, camera change events trigger at most one view read
-per second. The Cameras list keeps the last settled view.
+While the camera follows something, the view is read again about once a
+second. Any other move reads it when it starts, after a large change (at most
+once a second), about every five seconds while it goes on and when it ends, so
+a drag does not redraw the panel at every step. The Cameras list keeps the
+last settled view.
 Aircraft, vessels, transit vehicles and trains count where the layer draws
 them, even when their last report lies outside the view. Row positions,
 distances and order still use the report. When a layer supplies no drawn
