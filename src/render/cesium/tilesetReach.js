@@ -25,13 +25,26 @@ function volumeWithin(tile, point, reach2) {
   return !(volume.distanceSquaredTo(point) > reach2);
 }
 
+/**
+ * Whether all `tile` would draw is loaded: what it holds, or under a tile
+ * with nothing to draw of its own (an external tileset's), what follows it.
+ */
+function drawable(tile) {
+  if (!tile.contentReady) return false;
+  if (!tile.hasEmptyContent && !tile.hasTilesetContent) return true;
+  const { children } = tile;
+  for (let i = 0; i < children.length; i++)
+    if (!drawable(children[i])) return false;
+  return true;
+}
+
 /** Whether `tile`, with `children`, may be drawn itself. */
 function drawsItself(tile, children) {
   if (!tile.contentReady || tile.hasEmptyContent || tile.hasTilesetContent)
     return false;
   if (tile.refine !== Cesium.Cesium3DTileRefine.REPLACE) return true;
   for (let i = 0; i < children.length; i++)
-    if (!children[i].contentReady) return true;
+    if (!drawable(children[i])) return true;
   return false;
 }
 

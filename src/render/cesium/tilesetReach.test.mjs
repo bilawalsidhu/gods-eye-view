@@ -86,6 +86,18 @@ test('a loaded tile counts itself where it can be drawn: with its children, or w
   assert.equal(within({ ...loaded, refine: REPLACE }, loaded), false);
   assert.equal(within({ ...loaded, refine: REPLACE }, {}), true);
   assert.equal(within({ ...loaded, refine: ADD }, loaded), true);
+  // Its child only leads on, to a tile that is loaded or not.
+  const leads = (last) => ({
+    ...loaded,
+    hasTilesetContent: true,
+    children: [{ ...tile(sphere(90, 5)), ...last }],
+  });
+  assert.equal(
+    within({ ...loaded, refine: REPLACE }, leads(loaded)),
+    false,
+    'loaded further down',
+  );
+  assert.equal(within({ ...loaded, refine: REPLACE }, leads({})), true);
   // Nothing of its own to draw.
   for (const none of [
     { contentReady: false },
