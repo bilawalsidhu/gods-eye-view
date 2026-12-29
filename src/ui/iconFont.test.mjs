@@ -79,10 +79,11 @@ test('the page starts pending, and its style never shows an icon’s name', () =
     'utf8',
   ).replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = css.match(
-    /html:is\(\[data-icons-pending\], \[data-icons-missing\]\)\s+:is\(([^)]*)\)\s*\{([^}]*)\}/,
+    /html:is\(\[data-icons-pending\], \[data-icons-missing\]\)\s+:is\(((?:[^()]|\([^()]*\))*)\)\s*\{([^}]*)\}/,
   );
   assert.ok(rule, 'one rule covers both states');
-  assert.match(rule[1], /\.material-symbols-outlined/);
+  // A drawn icon (drawnIcons.js) needs no font, so it stays.
+  assert.match(rule[1], /\.material-symbols-outlined:not\(\.ui-icon--drawn\)/);
   for (const declaration of [
     /width:\s*1em;/,
     /overflow:\s*hidden\s*!important;/,
