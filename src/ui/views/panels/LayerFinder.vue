@@ -129,23 +129,23 @@ if (props.part === 'buttons') {
 
 <template>
   <template v-if="part === 'buttons'">
-    <UiButton id="layer-finder-search-btn" class="layer-finder__btn" :class="{ active: searching || selection.query }" :pressed="Boolean(searching)" :aria-label="t('Search layers')" :title="t('Search layers')" @click="toggleSearch">
+    <UiButton size="small" id="layer-finder-search-btn" class="layer-finder__btn" :class="{ active: searching || selection.query }" :pressed="Boolean(searching)" :aria-label="t('Search layers')" :title="t('Search layers')" @click="toggleSearch">
       <UiIcon name="search" :size="null" />
     </UiButton>
     <span ref="filterEl" class="layer-finder__filter">
-      <UiButton id="layer-finder-filter-btn" class="layer-finder__btn" :class="{ active: selection.show !== 'all' || selection.category }" :aria-expanded="String(filtering)" aria-controls="layer-finder-menu" :aria-label="t('Filter layers')" :title="t('Filter layers')" @click="toggleFilter">
+      <UiButton size="small" id="layer-finder-filter-btn" class="layer-finder__btn" :class="{ active: selection.show !== 'all' || selection.category }" :aria-expanded="String(filtering)" aria-controls="layer-finder-menu" :aria-label="t('Filter layers')" :title="t('Filter layers')" @click="toggleFilter">
         <UiIcon name="filter_list" :size="null" />
       </UiButton>
       <span v-if="filtering" id="layer-finder-menu" ref="menuEl" class="layer-finder__menu" role="group" :aria-label="t('Filter layers')" @keydown="onMenuKey">
         <span role="group" :aria-label="t('Status')">
           <span class="layer-finder__menu-head" aria-hidden="true">{{ t('Status') }}</span>
-          <UiButton v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="pickFilter({ show: s.id })">
+          <UiButton size="small" v-for="s in SHOWS" :key="s.id" :pressed="selection.show === s.id" pressed-class="active" @click="pickFilter({ show: s.id })">
             <UiIcon :name="selection.show === s.id ? 'radio_button_checked' : 'radio_button_unchecked'" :size="null" />{{ t(s.label) }}
           </UiButton>
         </span>
         <span v-if="categories.length" role="group" :aria-label="t('Category')">
           <span class="layer-finder__menu-head" aria-hidden="true">{{ t('Category') }}</span>
-          <UiButton v-for="c in categories" :key="c.key" :pressed="selection.category === c.key" pressed-class="active" @click="pickCategory(c.key)">
+          <UiButton size="small" v-for="c in categories" :key="c.key" :pressed="selection.category === c.key" pressed-class="active" @click="pickCategory(c.key)">
             <UiIcon :name="selection.category === c.key ? 'radio_button_checked' : 'radio_button_unchecked'" :size="null" />{{ c.label }}
           </UiButton>
         </span>
@@ -153,14 +153,14 @@ if (props.part === 'buttons') {
     </span>
   </template>
   <div v-else-if="searching || narrowed" class="layer-finder__bar">
-    <UiSearchField v-if="searching" :model-value="selection.query" @update:model-value="store.select({ query: $event })" tag="label" class="layer-finder__field" input-id="layer-finder-input" :label="t('Search layers')" :placeholder="t('Search layers…')" @escape="closeSearch" />
-    <UiButton v-if="selection.show !== 'all'" class="layer-finder__chip" @click="store.select({ show: 'all' })">
+    <UiSearchField v-if="searching" :model-value="selection.query" @update:model-value="store.select({ query: $event })" tag="label" class="layer-finder__field" input-id="layer-finder-input" :label="t('Search layers')" :placeholder="t('Search layers…')" :clear-label="t('Clear search')" @escape="closeSearch" />
+    <UiButton v-if="selection.show !== 'all'" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" @click="store.select({ show: 'all' })">
       {{ selection.show === 'on' ? t('On') : t('Off') }}<UiIcon name="close" :size="null" />
     </UiButton>
-    <UiButton v-if="selection.picked.length" ref="suggestionChip" class="layer-finder__chip" :label="`${t('Suggested')} · ${t('Show all layers')}`" :title="t('Show all layers')" @click="showAllLayers">
+    <UiButton v-if="selection.picked.length" ref="suggestionChip" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" :label="`${t('Suggested')} · ${t('Show all layers')}`" :title="t('Show all layers')" @click="showAllLayers">
       {{ t('Suggested') }}<UiIcon name="close" :size="null" />
     </UiButton>
-    <UiButton v-if="selection.category" class="layer-finder__chip" @click="store.select({ category: '' })">
+    <UiButton v-if="selection.category" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" @click="store.select({ category: '' })">
       {{ categoryLabel }}<UiIcon name="close" :size="null" />
     </UiButton>
     <p v-if="narrowed && shown === 0" class="layer-finder__empty" role="status">{{ t('No layers match') }}</p>

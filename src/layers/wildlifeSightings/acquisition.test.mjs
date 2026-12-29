@@ -584,14 +584,14 @@ test('the sightings count takes the plural form of its number', (t) => {
   assert.equal(label(2000), '2.000 Beobachtungen im Bild');
 });
 
-test('the CONFIRMED chip names the sightings, apart from a confirmed launch landing', (t) => {
+test('the Confirmed chip names the sightings, apart from a confirmed launch landing', (t) => {
   t.after(() => setLocale('en'));
   const h = harness();
-  assert.equal(h.chip('quality-confirmed').label, 'CONFIRMED');
+  assert.equal(h.chip('quality-confirmed').label, 'Confirmed');
   setLocale('sv');
-  assert.equal(h.chip('quality-confirmed').label, 'BEKRÄFTADE');
+  assert.equal(h.chip('quality-confirmed').label, 'Bekräftade');
   setLocale('es');
-  assert.equal(h.chip('quality-confirmed').label, 'CONFIRMADOS');
+  assert.equal(h.chip('quality-confirmed').label, 'Confirmados');
 });
 
 test('a stale fallback with a failed-refresh deadline remains DEGRADED, retryable and dated to the cached data', async () => {

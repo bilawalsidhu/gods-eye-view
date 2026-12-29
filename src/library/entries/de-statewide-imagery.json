@@ -5,7 +5,7 @@
   "title": "Delaware Statewide Imagery (2024)",
   "provider": "Delaware FirstMap",
   "description": "Aerial orthophotos: Statewide coverage of Delaware.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

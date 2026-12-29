@@ -67,6 +67,7 @@ function styleOwner(t, initialVariant = 'tactical') {
     activeStyle: 'normal',
     store: { publish() {} },
     readHud: () => hud,
+    readCockpit: () => null,
     readShareLinks: () => ({ onStyleChange() {} }),
     _visualEffects: {
       stages: Object.fromEntries(
@@ -862,4 +863,78 @@ test('a map switch superseded mid-flight puts back the map the controller names 
   );
   assert.equal(applied, false);
   assert.deepEqual(asked, ['esri-imagery', 'photoreal']);
+});
+
+test('set_hud reports hud.displayed false while #intel-hud is hidden by CSS or view', async (t) => {
+  const { owner, hud } = styleOwner(t, 'tactical');
+  let cssDisplay = 'block';
+  let cssVisibility = 'visible';
+  let mounted = true;
+  const hudEl = {
+    classList: { contains: (name) => name === 'active' },
+    ownerDocument: {
+      defaultView: {
+        getComputedStyle: () => ({
+          display: cssDisplay,
+          visibility: cssVisibility,
+        }),
+      },
+    },
+  };
+  globalThis.document.body = { classList: { contains: () => false } };
+  globalThis.document.getElementById = (id) =>
+    id === 'intel-hud' && mounted ? hudEl : null;
+  hud.displayed = true;
+  owner.setHudVisible = (mode) => {
+    hud.visible = mode !== 'off';
+    return { ok: true, visible: mode };
+  };
+  owner.readCelestialRing = () => null;
+  owner._recording = { _recordingMode: false };
+  owner._visualSettings = { bloomIntensityPct: 0, sharpenIntensityPct: 0 };
+  owner.getDetectionState = () => ({ enabled: false, mode: 'OFF' });
+  owner.getControlState = () =>
+    StyleManager.prototype.getControlState.call(owner);
+
+  const eventSource = { addEventListener() {}, removeEventListener() {} };
+  const runVoiceAction = createGevActionRunner({
+    viewer: {
+      camera: { moveEnd: { addEventListener() {} } },
+      clock: { onTick: { addEventListener: () => () => {} } },
+      canvas: eventSource,
+      scene: { canvas: eventSource, requestRender() {} },
+    },
+    styleManager: owner,
+    dataManager: {},
+  });
+
+  const shown = await runVoiceAction('set_hud', { visible: 'on' });
+  assert.equal(shown.ok, true);
+  assert.equal(shown.hud.visible, true);
+  assert.equal(shown.hud.displayed, true);
+
+  cssDisplay = 'none';
+  const hiddenCss = await runVoiceAction('set_hud', { visible: 'on' });
+  assert.equal(hiddenCss.ok, true);
+  assert.equal(hiddenCss.hud.visible, true);
+  assert.equal(hiddenCss.hud.displayed, false);
+
+  cssDisplay = 'block';
+  cssVisibility = 'hidden';
+  const obscured = await runVoiceAction('set_hud', { visible: 'on' });
+  assert.equal(obscured.hud.visible, true);
+  assert.equal(obscured.hud.displayed, false);
+
+  cssVisibility = 'visible';
+  mounted = false;
+  const omitted = await runVoiceAction('set_hud', { visible: 'on' });
+  assert.equal(omitted.hud.visible, true);
+  assert.equal(omitted.hud.displayed, false);
+
+  mounted = true;
+  hud.displayed = false;
+  const hiddenView = await runVoiceAction('set_hud', { visible: 'on' });
+  assert.equal(hiddenView.ok, true);
+  assert.equal(hiddenView.hud.visible, true);
+  assert.equal(hiddenView.hud.displayed, false);
 });

@@ -86,7 +86,7 @@ it is opened.
 Views built by `show_in_gods_eye_view` or `src/view/index.js` can add
 `sl=<source>,<lat>,<lon>` to the long form. Once the link has restored, the
 app opens the nearest photo there, or, for a source that bills every load,
-waits for you to press **OPEN** on the Street Level row in Data Layers
+waits for you to press **Open** on the Street Level row in Data Layers
 (see `docs/TOOLS.md`). The app's own links do not carry it: the address
 bar's long form drops `sl` when the camera next moves, and the short form has no field for it. A reload or the app's Copy
 Link keeps the lit source, the layer and the map, but not the photo request.

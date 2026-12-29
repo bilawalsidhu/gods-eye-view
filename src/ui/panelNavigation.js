@@ -74,9 +74,8 @@ export class PanelNavigation {
               return {
                 id: panel.id,
                 title:
-                  panel
-                    .querySelector('.panel-title, .pp-header-label')
-                    ?.textContent.trim() || panel.id,
+                  panel.querySelector('.panel-title')?.textContent.trim() ||
+                  panel.id,
                 open: !panel.classList.contains('collapsed'),
                 available: !panel.hidden,
               };

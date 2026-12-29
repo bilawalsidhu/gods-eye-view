@@ -732,6 +732,18 @@ test('a partial match that still names the place asked flies as approximate; one
       },
       false,
     ],
+    // Only the address has a word of the query.
+    [
+      'Port of Hamburg',
+      {
+        lat: 53.55,
+        lng: 9.98,
+        name: 'Church of St. Michael',
+        label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+        types: ['place_of_worship'],
+      },
+      false,
+    ],
     // Nothing of the query in the place found.
     [
       'Springfield Gorge',
@@ -8546,7 +8558,7 @@ test('show_street_level with autoOpen:false arms a billed source and leaves the 
     ],
     'map and source are ready, the lookup is armed at the point, nothing is loaded',
   );
-  assert.match(armed.say, /^Google Street View is ready at .*press OPEN/);
+  assert.match(armed.say, /^Google Street View is ready at .*press Open/);
   assert.deepEqual(
     { ...armed, say: undefined, display: undefined },
     {
@@ -9077,6 +9089,7 @@ function listPanelRig(state = {}) {
   if (state.missionsOn) setContextListPresence('space-missions', { count: 0 });
   const calls = [];
   const runner = createGevActionRunner({
+    annotationResolver: state.annotationResolver,
     viewer: {
       clock: { onTick: { addEventListener: () => () => {} } },
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
@@ -9592,6 +9605,137 @@ test('Weather uses the current camera height when folded Context still remembers
   assert.match(out.say, /Weather/);
 });
 
+test('Weather refuses a failed spot reading before its retry is due', async (t) => {
+  let center = { lat: 10, lon: 20 };
+  const { calls, runner } = listPanelRig({
+    height: 1000,
+    annotationResolver: { pickWorldFromScreen: () => center },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  cards.setView({ center, heightM: 1000 });
+  const mount = Symbol('visible Inspector');
+  cards.setViewContextShown(true, mount);
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.dispatchEvent = (event) => {
+    events.push([event.type, event.detail.section]);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.setViewContextShown(false, null);
+    cards.publishViewWeather(null);
+    cards.setView(savedView);
+    runner.dispose();
+    resetContextLists();
+  });
+  const openWeather = () =>
+    runner('set_panel_open', { panelId: 'weather-panel' });
+  cards.publishViewWeather({
+    reading: null,
+    failed: true,
+    retryAt: Date.now() + 60_000,
+    zone: null,
+    freshnessAt: null,
+    pending: false,
+  });
+  const out = await openWeather();
+  assert.equal(out.ok, false);
+  assert.match(out.say, /no weather reading/);
+
+  cards.setViewContextShown(false, mount);
+  const folded = await openWeather();
+  assert.equal(folded.applied, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(events, []);
+  assert.match(folded.say, /no weather reading/);
+
+  // A new centre can show first-load weather. Only Inspect can confirm it.
+  center = { lat: 11, lon: 20 };
+  const moved = await openWeather();
+  assert.deepEqual(events, [[CONTEXT_SHOW_VIEW_EVENT, 'weather']]);
+  assert.equal(moved.ok, false, 'no section confirmation');
+});
+
+test('Weather keeps refusing a failed spot when the camera pose has not moved despite pick jitter', async (t) => {
+  let center = { lat: 10, lon: 20 };
+  let cameraPose = {
+    lat: 10,
+    lon: 20,
+    height: 1000,
+    heading: 0,
+    pitch: -0.5,
+    roll: 0,
+  };
+  const viewer = {
+    clock: { onTick: { addEventListener: () => () => {} } },
+    scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+    camera: { moveEnd: { addEventListener() {} } },
+  };
+  const unbind = bindRenderer(viewer, {
+    canvas: viewer.scene.canvas,
+    camera: { pose: () => cameraPose, on: () => () => {} },
+  });
+  const runner = createActionRunner({
+    viewer,
+    annotationResolver: { pickWorldFromScreen: () => center },
+    styleManager: {
+      setPanelCollapsed() {},
+      revealPanel() {},
+      getCockpitState: () => ({ active: false }),
+      setContextMode() {},
+    },
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      isEffectivelyEnabled: () => false,
+      getAll: () => [],
+    },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  const mount = Symbol('visible Inspector');
+  cards.setView({ center, heightM: 1000, pose: { ...cameraPose } });
+  cards.setViewContextShown(true, mount);
+  cards.publishViewWeather({
+    reading: null,
+    failed: true,
+    retryAt: Date.now() + 60_000,
+    zone: null,
+    freshnessAt: null,
+    pending: false,
+  });
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.dispatchEvent = (event) => {
+    events.push([event.type, event.detail.section]);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.setViewContextShown(false, null);
+    cards.publishViewWeather(null);
+    cards.setView(savedView);
+    runner.dispose();
+    unbind();
+    resetContextLists();
+  });
+
+  // Tile refinement can shift the fresh pick while the camera stays still.
+  center = { lat: 10.0001, lon: 20.0001 };
+  const jitter = await runner('set_panel_open', { panelId: 'weather-panel' });
+  assert.equal(jitter.ok, false);
+  assert.match(jitter.say, /no weather reading/);
+  assert.deepEqual(events, []);
+
+  // Once the camera itself moves, Weather may open for the new spot.
+  cameraPose = { ...cameraPose, lat: 11 };
+  center = { lat: 11, lon: 20 };
+  await runner('set_panel_open', { panelId: 'weather-panel' });
+  assert.deepEqual(events, [[CONTEXT_SHOW_VIEW_EVENT, 'weather']]);
+});
+
 test('set_panel_open for the Weather panel refuses while Clean View covers Context', async (t) => {
   const { calls, runner } = listPanelRig({ layersOn: ['wind'] });
   const savedDocument = globalThis.document;
@@ -9725,6 +9869,7 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
             workflowId: 'live_cameras',
             title: 'Live cameras here',
             phrases: ['live cameras'],
+            appliesTo: { scopes: ['scene'], geometry: [], layers: [] },
             controls: [],
           },
         ],

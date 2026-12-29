@@ -14,6 +14,8 @@ import {
 import { turns } from '../testSupport/until.mjs';
 import { worldClock } from '../time/worldClock.js';
 import { setLocale } from '../i18n/index.js';
+import { composeCatalog, coreTools } from '../tools/index.js';
+import { createBundledOutlineService } from '../tools/outlines.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -422,8 +424,7 @@ test('an area count on a layer loaded around the view also asks its live feed, f
       layerKey: 'ais-live-vessels',
       tool: 'vessels_in_area',
       args: { area: { place: 'Oakland' } },
-      countedOver:
-        'the bounding box of "Oakland" (vessels_in_area looks a place up as its box, not its outline)',
+      countedOver: 'a box around "Oakland", not its outline',
       sameScope: false,
     },
   ]);
@@ -451,6 +452,431 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   });
   assert.equal(filtered.liveFeedSearches, undefined);
   assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+/** A flights layer's stats on its regional fallback feed, loaded around a point. */
+const regionalStats = (lat, lon) => () => ({
+  count: 3,
+  lastUpdate: Date.now(),
+  coverage: '250nm regional fallback',
+  loadedCountArea: { lat, lon, radiusKm: 463 },
+});
+
+/**
+ * A runner over Fixture Land's outline and a layer holding what loaded around
+ * the view: two records inside the outline, one outside it. By default its
+ * load reaches only the west of Fixture Land.
+ */
+async function loadedInFixtureLand(
+  id,
+  name,
+  getStats = regionalStats(37.75, -127.5),
+  onResolve = () => {},
+) {
+  const layer = fakeLayer(id, name, {
+    getStats,
+    getAnalystRecords: () => [
+      { id: 'in-1', lat: 37.8, lon: -122.3 },
+      { id: 'in-2', lat: 37.75, lon: -122.2 },
+      { id: 'out', lat: 0, lon: -160 },
+    ],
+  });
+  const ring = [
+    [-122.5, 37.7],
+    [-122.1, 37.7],
+    [-122.1, 37.9],
+    [-122.5, 37.9],
+    [-122.5, 37.7],
+  ];
+  const { runner, dataManager } = await runnerWith([layer], {
+    areaOptions: {
+      annotationResolver: { resolveAnnotationTarget: async () => null },
+      resolveNamedScope: async () => {
+        onResolve();
+        return { ring, approximate: true };
+      },
+    },
+  });
+  await dataManager.setEnabled(id, true, { origin: 'test' });
+  return runner;
+}
+
+test('the card of a flights count inside an outline notes that the layer loads by viewport, in the UI language', async (t) => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const found = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.coverage.note, 'the flights layer loads by viewport');
+  // The note is about the scope, so a sorted count carries it too.
+  const sorted = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    sortBy: 'altitudeM',
+  });
+  assert.equal(sorted.coverage.note, 'the flights layer loads by viewport');
+  await setLocale('sv');
+  t.after(() => setLocale('en'));
+  const { notes } = presentResult('analyst_query', found).display;
+  assert.ok(
+    notes.includes('lagret ”Liveflyg” laddar data för aktuell vy'),
+    notes.join(' | '),
+  );
+  runner.dispose();
+});
+
+test('a flights count inside an outline that found aircraft says it holds only what loaded around the view, and asks the live feed', async () => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const asked = {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  };
+  const found = await runner('analyst_query', asked);
+  assert.equal(found.ok, true, found.error);
+  assert.equal(found.count, 2);
+  assert.equal(
+    found.loadedAroundView,
+    'Flights holds only what was loaded around the view, so its count may be only part of the area\'s; aircraft_in_area reads the live feed around that area: aircraft_in_area {"area":{"place":"Fixture Land"}}.',
+  );
+  assert.deepEqual(found.liveFeedSearches, [
+    {
+      layerKey: 'flights',
+      tool: 'aircraft_in_area',
+      args: { area: { place: 'Fixture Land' } },
+      countedOver: 'a box around "Fixture Land", not its outline',
+      sameScope: false,
+      foundPart: true,
+    },
+  ]);
+  // The feed's count over the box rides beside; the loaded count stands.
+  const calls = [];
+  const counted = withToolCatalog(runner, async () => ({
+    get: (name) => name === 'aircraft_in_area',
+    call: async (name, args) => {
+      calls.push({ name, args });
+      return {
+        summary: '157 aircraft in a box around Fixture Land, not its outline.',
+        data: { total: 157 },
+      };
+    },
+  }));
+  const answer = await counted('analyst_query', asked);
+  assert.deepEqual(calls, [
+    { name: 'aircraft_in_area', args: { area: { place: 'Fixture Land' } } },
+  ]);
+  assert.equal(answer.count, 2);
+  assert.match(answer.say, /^2 aircraft/);
+  assert.deepEqual(answer.liveFeed, {
+    layer: 'flights',
+    count: 157,
+    countedOver: 'a box around "Fixture Land", not its outline',
+    source: 'aircraft_in_area, the live feed',
+    summary: '157 aircraft in a box around Fixture Land, not its outline.',
+  });
+  runner.dispose();
+});
+
+test('a flights count over a country carries the live feed count inside the same outline', async () => {
+  // The feed has four aircraft over Sweden and three more inside a box
+  // around it; the flights layer, last loaded from its regional fallback, has
+  // two of the four.
+  const feed = [
+    ['stockholm', 59.33, 18.07],
+    ['visby', 57.63, 18.29],
+    ['kiruna', 67.85, 20.22],
+    ['gothenburg', 57.71, 11.97],
+    ['copenhagen', 55.62, 12.65],
+    ['oslo', 59.91, 10.75],
+    ['turku', 60.45, 22.27],
+  ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
+  let feedCoverage = 'worldwide upstream snapshot';
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: regionalStats(58.25, 20.5),
+    getAnalystRecords: () =>
+      feed
+        .filter(({ id }) => ['stockholm', 'visby', 'turku'].includes(id))
+        .map(({ id, latitude, longitude }) => ({
+          id,
+          lat: latitude,
+          lon: longitude,
+        })),
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          coverage: feedCoverage,
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: feed,
+        }),
+      },
+      places: {
+        resolve: async () => ({
+          name: 'Sweden',
+          point: { lat: 62, lon: 15 },
+          bounds: { west: 10.6, south: 55.1, east: 24.2, north: 69.1 },
+          types: ['country', 'political'],
+        }),
+      },
+      outlines: createBundledOutlineService(),
+    },
+  });
+  const counted = withToolCatalog(runner, async () => catalog);
+  const answer = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Sweden' },
+  });
+  assert.equal(answer.ok, true, answer.error);
+  // The loaded count stands, and says what it is.
+  assert.equal(answer.count, 2);
+  assert.match(answer.say, /^2 aircraft over Sweden/);
+  assert.equal(answer.coverage.note, 'the flights layer loads by viewport');
+  assert.match(
+    answer.loadedAroundView,
+    /^Flights holds only what was loaded around the view, so its count may be only part of the area's; /,
+  );
+  // The feed's count is for the same outline, not a box around the country.
+  assert.deepEqual(answer.liveFeed, {
+    layer: 'flights',
+    count: 4,
+    countedOver: 'the Natural Earth outline of Sweden, the area asked about',
+    source: 'aircraft_in_area, the live feed',
+    summary: '4 aircraft in the Natural Earth outline of Sweden.',
+  });
+  // A feed that is regional too holds another part of Sweden: its count is
+  // left out, and the loaded one still says what it is.
+  feedCoverage = '250nm regional fallback';
+  const regional = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Sweden' },
+  });
+  assert.equal(regional.count, 2, regional.error);
+  assert.equal(regional.liveFeed, undefined);
+  assert.equal(regional.liveFeedSearches, undefined);
+  assert.equal(regional.coverage.note, 'the flights layer loads by viewport');
+  assert.match(regional.loadedAroundView, /may be only part of the area's/);
+  runner.dispose();
+});
+
+test('a regional feed whose circle holds the whole country gives its count beside the loaded one', async () => {
+  // Over Switzerland the feed has three aircraft; the layer, last loaded
+  // around Paris, has one of them.
+  const feed = [
+    ['geneva', 46.2, 6.15],
+    ['bern', 46.95, 7.45],
+    ['zurich', 47.4, 8.5],
+    ['milan', 45.46, 9.19],
+  ].map(([id, latitude, longitude]) => ({ id, latitude, longitude }));
+  const flights = fakeLayer('flights', 'Flights', {
+    getStats: regionalStats(48.75, 2.25),
+    getAnalystRecords: () => [{ id: 'geneva', lat: 46.2, lon: 6.15 }],
+  });
+  const { runner, dataManager } = await runnerWith([flights]);
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          coverage: '250nm regional fallback',
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: feed,
+        }),
+      },
+      places: {
+        resolve: async () => ({
+          name: 'Switzerland',
+          point: { lat: 46.8182, lon: 8.2275 },
+          bounds: { west: 5.96, south: 45.82, east: 10.49, north: 47.81 },
+          types: ['country', 'political'],
+        }),
+      },
+      outlines: createBundledOutlineService(),
+    },
+  });
+  const counted = withToolCatalog(runner, async () => catalog);
+  const answer = await counted('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Switzerland' },
+  });
+  assert.equal(answer.count, 1, answer.error);
+  assert.equal(answer.coverage.note, 'the flights layer loads by viewport');
+  assert.equal(answer.liveFeed?.count, 3);
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'the Natural Earth outline of Switzerland, the area asked about',
+  );
+  assert.match(
+    answer.liveFeed.summary,
+    /regional feed: 250nm regional fallback/,
+  );
+  runner.dispose();
+});
+
+test('a follow-up is judged by the load its records came from, not the one on the map since', async () => {
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const note = 'the flights layer loads by viewport';
+  const worldwide = () => ({
+    count: 3,
+    lastUpdate: Date.now(),
+    loadedCountArea: null,
+  });
+  const covering = regionalStats(37.75, -122.25);
+  const partial = regionalStats(37.75, -127.5);
+  for (const [name, first, then, scope, followScope, expected] of [
+    ['a covering circle', covering, covering, region, undefined, undefined],
+    [
+      'worldwide, then regional',
+      worldwide,
+      partial,
+      region,
+      undefined,
+      undefined,
+    ],
+    [
+      'worldwide, then regional, narrowed',
+      worldwide,
+      partial,
+      { kind: 'anywhere' },
+      region,
+      undefined,
+    ],
+    [
+      'part of the area, then worldwide',
+      partial,
+      worldwide,
+      region,
+      undefined,
+      note,
+    ],
+    [
+      'anywhere in a regional load, then worldwide',
+      partial,
+      worldwide,
+      { kind: 'anywhere' },
+      region,
+      note,
+    ],
+  ]) {
+    let stats = first;
+    const runner = await loadedInFixtureLand('flights', 'Flights', () =>
+      stats(),
+    );
+    const asked = await runner('analyst_query', { layers: ['flights'], scope });
+    assert.equal(asked.ok, true, asked.error);
+    stats = then;
+    for (const turn of ['first', 'second']) {
+      const followed = await runner('analyst_query', {
+        followUp: true,
+        ...(followScope && turn === 'first' ? { scope: followScope } : {}),
+      });
+      assert.equal(followed.count, 2, followed.error);
+      assert.equal(followed.coverage.note, expected, `${name}, ${turn}`);
+    }
+    runner.dispose();
+  }
+});
+
+test('a flights count inside an outline its load covers is whole: no note, no feed asked', async () => {
+  const loaded = { count: 3, lastUpdate: Date.now() };
+  for (const [load, getStats] of [
+    [
+      'the live feed, worldwide',
+      () => ({ ...loaded, coverage: 'worldwide upstream snapshot' }),
+    ],
+    [
+      'a source that says worldwide',
+      () => ({ ...loaded, loadedCountArea: null }),
+    ],
+    ['a regional load around Fixture Land', regionalStats(37.75, -122.25)],
+  ]) {
+    const runner = await loadedInFixtureLand('flights', 'Flights', getStats);
+    const found = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'region', name: 'Fixture Land' },
+    });
+    assert.equal(found.count, 2, found.error);
+    assert.equal(found.coverage.note, undefined, load);
+    assert.equal(found.loadedAroundView, undefined, load);
+    assert.equal(found.liveFeedSearches, undefined, load);
+    runner.dispose();
+  }
+});
+
+test('a flights count is judged by the load it counted, not one that lands while its outline is found', async () => {
+  let stats = regionalStats(37.75, -127.5);
+  const runner = await loadedInFixtureLand(
+    'flights',
+    'Flights',
+    () => stats(),
+    () => {
+      stats = () => ({
+        count: 3,
+        lastUpdate: Date.now(),
+        loadedCountArea: null,
+      });
+    },
+  );
+  const found = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.coverage.note, 'the flights layer loads by viewport');
+  assert.match(found.loadedAroundView, /may be only part of the area's/);
+  runner.dispose();
+});
+
+test('a filtered or sorted flights count that found aircraft, and one beyond an outline, ask no feed', async () => {
+  const runner = await loadedInFixtureLand('flights', 'Flights');
+  const region = { kind: 'region', name: 'Fixture Land' };
+  const sorted = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    sortBy: 'altitudeM',
+  });
+  assert.equal(sorted.count, 2, sorted.error);
+  assert.equal(sorted.liveFeedSearches, undefined);
+  assert.equal(sorted.loadedAroundView, undefined);
+  const filtered = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: region,
+    filters: [{ field: 'onGround', op: 'eq', value: false }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  assert.equal(filtered.loadedAroundView, undefined);
+  const anywhere = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(anywhere.count, 3, anywhere.error);
+  assert.equal(anywhere.liveFeedSearches, undefined);
+  assert.equal(anywhere.loadedAroundView, undefined);
+  runner.dispose();
+});
+
+test('a vessel count inside an outline that found ships adds nothing: its layer waits for a load that covers the area', async () => {
+  const runner = await loadedInFixtureLand(
+    'ais-live-vessels',
+    'Live AIS Vessels',
+  );
+  const found = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Fixture Land' },
+  });
+  assert.equal(found.count, 2, found.error);
+  assert.equal(found.liveFeedSearches, undefined);
+  assert.equal(found.loadedAroundView, undefined);
   runner.dispose();
 });
 
@@ -544,8 +970,7 @@ test('the live feed count rides beside the analyst answer, saying what it covere
       };
     },
   };
-  const countedOver =
-    'the bounding box of "Boston" (get_transit_vehicles looks a place up as its box, not its outline)';
+  const countedOver = 'a box around "Boston", not its outline';
   const view = {
     ok: false,
     action: 'analyst_query',
@@ -768,8 +1193,272 @@ test('a zero from a layer still loading over an outline is not replaced by the f
   assert.equal(answer.count, undefined);
   assert.equal(answer.say, undefined);
   assert.equal(answer.liveFeed.count, 4);
-  assert.match(answer.liveFeed.countedOver, /bounding box of "Fixture City"/);
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'a box around "Fixture City", not its outline',
+  );
   runner.dispose();
+});
+
+test('a zero from a layer still loading over an outline is replaced by the feed count inside the same outline', async () => {
+  const { runner } = await warmingVessels();
+  const asked = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Sweden' },
+  };
+  // What a tool that counts a named place inside its outline reports.
+  const inOutline = (areaId, coverage = null) =>
+    withToolCatalog(runner, async () => ({
+      get: (name) => name === 'vessels_in_area',
+      call: async () => ({
+        summary: '4 vessels in the Natural Earth outline of Sweden.',
+        data: {
+          total: 4,
+          counted_over: {
+            kind: 'place_outline',
+            place: 'Sweden',
+            source: 'Natural Earth',
+            area_id: areaId,
+            level: 'country',
+          },
+          coverage,
+        },
+      }),
+    }));
+  // The outline the analyst counted in: the feed's count is the answer.
+  const same = await inOutline('ne:country:sweden-sweden')(
+    'analyst_query',
+    asked,
+  );
+  assert.equal(same.ok, true, same.error);
+  assert.equal(same.areaId, 'ne:country:sweden-sweden');
+  assert.equal(same.count, 4);
+  assert.equal(same.loadedCount, 0);
+  assert.match(same.say, /^4 ships/);
+  assert.equal(
+    same.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden, the area asked about',
+  );
+  // Another outline of the same name: named, and not the answer.
+  const other = await inOutline('ne:state:elsewhere-sweden')(
+    'analyst_query',
+    asked,
+  );
+  assert.equal(other.ok, false);
+  assert.equal(other.code, 'NOT_READY');
+  assert.equal(other.count, undefined);
+  assert.equal(other.liveFeed.count, 4);
+  assert.equal(
+    other.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  // A regional feed that reports no view or outline box is not taken as whole.
+  const regional = await inOutline(
+    'ne:country:sweden-sweden',
+    '250nm regional fallback',
+  )('analyst_query', asked);
+  assert.equal(regional.ok, false);
+  assert.equal(regional.code, 'NOT_READY');
+  assert.equal(regional.count, undefined);
+  assert.equal(regional.liveFeed.count, 4);
+  assert.equal(
+    regional.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  runner.dispose();
+});
+
+test('a regional feed count replaces the zero of a layer still loading only when its circle holds the whole outline', async () => {
+  const { runner } = await warmingVessels();
+  const asked = async (place, bbox, camera) =>
+    withToolCatalog(runner, async () => ({
+      get: (name) => name === 'vessels_in_area',
+      call: async () => ({
+        summary: `4 vessels in the Natural Earth outline of ${place}.`,
+        data: {
+          total: 4,
+          coverage: '250nm regional fallback',
+          view: { camera },
+          counted_over: {
+            kind: 'place_outline',
+            place,
+            source: 'Natural Earth',
+            area_id: `ne:country:${place.toLowerCase()}-${place.toLowerCase()}`,
+            level: 'country',
+            bbox,
+          },
+        },
+      }),
+    }))('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: place },
+    });
+  const whole = await asked('Switzerland', [5.95, 45.82, 10.49, 47.81], {
+    lat: 46.8,
+    lon: 8.2,
+  });
+  assert.equal(whole.ok, true, whole.error);
+  assert.equal(whole.areaId, 'ne:country:switzerland-switzerland');
+  assert.equal(whole.count, 4);
+  assert.equal(
+    whole.liveFeed.countedOver,
+    'the Natural Earth outline of Switzerland, the area asked about',
+  );
+  const part = await asked('Sweden', [11.1, 55.3, 24.2, 69.1], {
+    lat: 62.2,
+    lon: 17.6,
+  });
+  assert.equal(part.ok, false);
+  assert.equal(part.code, 'NOT_READY');
+  assert.equal(part.count, undefined);
+  assert.equal(
+    part.liveFeed.countedOver,
+    'the Natural Earth outline of Sweden',
+  );
+  runner.dispose();
+});
+
+/**
+ * Asks for the aircraft within `km` of 37.8, -122.3 while the flights layer,
+ * which has loaded none there, is still loading; the live feed has `coverage`
+ * and one aircraft near that point.
+ */
+async function radiusWhileFlightsLoad(coverage, km) {
+  let loading = false;
+  const flights = fakeLayer('flights', 'Flights', {
+    getAnalystRecords: () => [{ id: 'far', lat: 0, lon: -160 }],
+    getStats: () => ({ count: 1, lastUpdate: Date.now(), loading }),
+  });
+  const { runner } = await runnerWith([flights]);
+  const on = await runner('set_layer_visibility', {
+    layerId: 'flights',
+    enabled: true,
+  });
+  assert.equal(on.ok, true, on.error);
+  loading = true;
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          coverage,
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: [{ id: 'near', latitude: 37.9, longitude: -122.4 }],
+        }),
+      },
+    },
+  });
+  const answer = await withToolCatalog(runner, async () => catalog)(
+    'analyst_query',
+    {
+      layers: ['flights'],
+      scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km },
+    },
+  );
+  runner.dispose();
+  return answer;
+}
+
+test('a regional feed count does not replace the zero of a layer still loading over a radius its circle does not hold', async () => {
+  // The feed's circle is 463 km around 37.75, -122.25, 7 km from the centre
+  // asked about: it misses the edge of 460 km too.
+  for (const km of [1500, 460]) {
+    const answer = await radiusWhileFlightsLoad('250nm regional fallback', km);
+    assert.equal(answer.ok, false, `${km} km: ${answer.say}`);
+    assert.equal(answer.code, 'NOT_READY');
+    assert.equal(answer.count, undefined);
+    assert.equal(answer.say, undefined);
+    assert.equal(answer.liveFeed.count, 1);
+    assert.match(
+      answer.liveFeed.summary,
+      /regional feed: 250nm regional fallback/,
+    );
+  }
+});
+
+test('a feed count replaces the zero of a layer still loading over a radius when the feed holds all of it', async () => {
+  for (const [coverage, km] of [
+    ['250nm regional fallback', 450],
+    ['worldwide upstream snapshot', 1500],
+  ]) {
+    const answer = await radiusWhileFlightsLoad(coverage, km);
+    assert.equal(answer.ok, true, `${coverage}: ${answer.error}`);
+    assert.equal(answer.count, 1);
+    assert.equal(answer.loadedCount, 0);
+    assert.match(answer.say, /^1 aircraft/);
+    assert.equal(answer.liveFeed.countedOver, `${km} km around 37.8, -122.3`);
+  }
+});
+
+test('a feed count beside an answer names the state or province it was counted in with its country', async () => {
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        {
+          layerKey: 'flights',
+          tool: 'aircraft_in_area',
+          args: { area: { place: 'Texas' } },
+          countedOver: 'a box around "Texas", not its outline',
+          sameScope: false,
+        },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '9 aircraft.',
+        data: {
+          total: 9,
+          counted_over: {
+            kind: 'place_outline',
+            place: 'Texas',
+            country: 'United States of America',
+            source: 'Natural Earth',
+            area_id: 'ne:state:united-states-of-america-texas-tx',
+          },
+        },
+      }),
+    }),
+  );
+  const answer = await run('analyst_query', {});
+  assert.equal(
+    answer.liveFeed.countedOver,
+    'the Natural Earth outline of Texas, United States of America',
+  );
+  // A box stays as the search named it.
+  const boxed = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        {
+          layerKey: 'flights',
+          tool: 'aircraft_in_area',
+          args: { area: { place: 'Austin' } },
+          countedOver: 'a box around "Austin", not its outline',
+          sameScope: false,
+        },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => ({
+        summary: '3 aircraft.',
+        data: {
+          total: 3,
+          counted_over: { kind: 'place_box', place: 'Austin', bbox: [] },
+        },
+      }),
+    }),
+  );
+  assert.equal(
+    (await boxed('analyst_query', {})).liveFeed.countedOver,
+    'a box around "Austin", not its outline',
+  );
 });
 
 test('a layer already on that is asked on again does not restart its warm-up', async (t) => {
