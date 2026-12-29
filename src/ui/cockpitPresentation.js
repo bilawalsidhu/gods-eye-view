@@ -63,10 +63,13 @@ export function isRenderedOnScreen(element) {
   return rect.width > 0 && rect.height > 0;
 }
 
-export function formatCockpitBriefAge(value) {
+/**
+ * How long before `now` (epoch ms, else the wall clock) `value` was.
+ */
+export function formatCockpitBriefAge(value, now = Date.now()) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return t('TIME UNKNOWN');
-  const minutes = Math.max(0, Math.round((Date.now() - timestamp) / 60_000));
+  const minutes = Math.max(0, Math.round((now - timestamp) / 60_000));
   if (minutes < 60) return t('{count}M AGO', { count: minutes });
   const hours = Math.round(minutes / 60);
   return hours < 48

@@ -246,8 +246,8 @@
 /* Two read-only chips (chip.css), each keyed with a colour: a key that runs
    in the browser, and one this app does not manage. */
 .key-setup-exposed {
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.3);
-  color: rgb(var(--color-feed-stale-rgb) / 0.75);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.3);
+  color: rgb(var(--color-amber-pale-rgb) / 0.75);
 }
 
 .key-setup-external {
@@ -255,14 +255,8 @@
   color: rgb(var(--color-accent-bright-rgb) / 0.7);
 }
 
-/* The row's actions. On a wide dialog they are cells of the row: the
-   provider's link beside the title, Remove under the fields. */
-.key-setup-actions {
-  display: contents;
-}
-
-/* The provider's page: a chip that is a link (chip.css; its tap area is the
-   kit's, tap-area.css), keyed with the accent. */
+/* The provider's page, beside the title: a chip that is a link (chip.css; its
+   tap area is the kit's, tap-area.css), keyed with the accent. */
 .key-setup-get {
   grid-row: 1;
   grid-column: 2;
@@ -377,10 +371,30 @@ body.scene-playback-mode #key-setup {
   }
 }
 
+/* Too short for the rows to scroll between the header and the footer: the
+   dialog scrolls whole, so Save and the status stay in reach. */
+@media (max-height: 400px) {
+  #key-setup {
+    overflow-y: auto;
+  }
+
+  #key-setup-description,
+  .key-setup-rows {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+/* A finger: two buttons one above the other keep their tap areas apart. */
+@media (pointer: coarse) {
+  .key-setup-row {
+    row-gap: 0.5rem;
+  }
+}
+
 /* A phone: the dialog takes the width of the screen inside a gutter that
-   clears a notch, and a row stacks: title, what it unlocks, its fields at
-   full width, then its actions on a line that wraps. Nothing is cut short: a
-   long word breaks, and a long label wraps inside its button. */
+   clears a notch. Nothing is cut short: a long word breaks, and a long label
+   wraps inside its button. */
 @media (max-width: 620px) {
   #key-setup {
     width: calc(
@@ -392,17 +406,6 @@ body.scene-playback-mode #key-setup {
         max(0.75rem, env(safe-area-inset-bottom))
     );
     padding: 0.9rem;
-  }
-
-  .key-setup-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .key-setup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
   }
 
   .key-setup-cloud-auth-toggle {

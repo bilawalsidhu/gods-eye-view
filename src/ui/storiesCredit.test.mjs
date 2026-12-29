@@ -152,6 +152,12 @@ test('the first-visit card sits beside the Stories button, left of the HUD clock
       top: 32,
       right: 275,
     });
+  // Right to left the caller mirrors the boxes: a clock still at the top
+  // right comes in on the other side, and does not push the card off.
+  assert.deepEqual(popPlacement(entry, 109, box(36, 120, 261, 38), 1600), {
+    top: 32,
+    right: 275,
+  });
   // A clock that starts right of the button's left edge changes nothing.
   assert.deepEqual(popPlacement(entry, 109, box(1400, 120, 160, 38), 1600), {
     top: 32,
@@ -199,10 +205,23 @@ test('the Stories button sits left of whatever is in the top-right corner', () =
   );
 });
 
-test('RTL Stories sits inward from the left corner and clamps to the viewport', () => {
-  const corner = { left: 16, right: 104, top: 24, width: 88, height: 36 };
-  const entry = entryPlacement([corner], 1440, null, true, 88);
-  assert.deepEqual(entry, { top: 24, right: 114 });
-  assert.equal(popPlacement(entry, 88, corner, 1440, true).right, 214);
-  assert.equal(popPlacement(entry, 88, corner, 480, true).right, 168);
+test('the Stories card moves inward past a drawer in its row, and hides when none is left', () => {
+  const entry = { top: 24, right: 114 };
+  const drawer = { left: 900, right: 1230, top: 20, bottom: 500 };
+  Object.assign(drawer, { width: 330, height: 480 });
+  const layout = { size: 300, height: 120, obstacles: [drawer] };
+  assert.deepEqual(popPlacement(entry, 88, null, 1440, layout), {
+    top: 24,
+    right: 1440 - 900 + 8,
+  });
+  const below = { ...drawer, top: 400 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [below] }),
+    { top: 24, right: 214 },
+  );
+  const wide = { ...drawer, left: 100, width: 1130 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [wide] }),
+    { top: 24, right: 12, blocked: true },
+  );
 });

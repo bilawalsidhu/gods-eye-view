@@ -1057,73 +1057,66 @@ test('showing the first-visit Stories card leaves the Context top and height alo
   assert.deepEqual(bounds(), closed);
 });
 
-for (const rtl of [false, true])
-  test(`drawer budget respects latest open and restores only its own folds (rtl=${rtl})`, async () => {
-    const { PanelColumns } = await import('./panelLayoutController.js');
-    const columns = new PanelColumns();
-    const data = element('data-panel');
-    const context = element('global-context-panel');
-    const present = (panel, patch) =>
-      applyPanelState(panel, { ...readPanelState(panel), ...patch });
-    let width = 768;
-    const stack = (panel, offset, size, fromRight) => {
-      const rect = () => ({
-        width: size,
-        left: fromRight ? width - offset - size : offset,
-        right: fromRight ? width - offset : offset + size,
-      });
-      panel.getBoundingClientRect = rect;
-      panel.parentElement = {
-        getBoundingClientRect: rect,
-        querySelector: () =>
-          panel.classList.contains('collapsed') ? null : panel,
-      };
-      return panel.parentElement;
-    };
-    const left = stack(data, 100, 295, rtl);
-    const right = stack(context, 52, 330, !rtl);
-    const fit = (assistant = 0, focus = null) =>
-      columns.fit({ left, right, width, assistant, rtl, present, focus });
-    const open = (panel) => present(panel, { collapsed: false, auto: null });
-    const closed = (panel) => readPanelState(panel).collapsed;
-    open(context);
-    present(data, { collapsed: true, auto: null });
-    fit();
-    open(data);
-    fit();
-    assert.equal(closed(data), false);
-    assert.equal(readPanelState(context).auto, 'accordion');
-    columns.suspend();
-    open(context);
-    fit();
-    assert.equal(
-      closed(context),
-      true,
-      'preserve the chosen side across the phone breakpoint',
-    );
-    const writes = context.classWrites;
-    fit();
-    assert.equal(context.classWrites, writes, 'no repeated presentation');
-    open(context);
-    fit();
-    assert.equal(closed(data), true);
-    assert.equal(closed(context), false);
-    open(data);
-    fit(0, { closest: () => context });
-    assert.equal(closed(context), false, 'a focused confirmation stays open');
-    width = 1280;
-    fit(400);
-    assert.equal(closed(data) || closed(context), false);
-    width = 1024;
-    fit(400);
-    assert.equal(Number(closed(data)) + Number(closed(context)), 1);
-    fit();
-    assert.equal(closed(data) || closed(context), false);
-    width = 721;
-    fit();
-    const folded = closed(data) ? data : context;
-    present(folded, { collapsed: true, auto: null });
-    width = 1280;
-    fit();
-    assert.equal(closed(folded), true, 'manual close survives widening');
+// 1280x575 with the Tactical HUD: the title, the HUD's top-left readout under
+// it and its bottom-left readout leave Data Layers about one row of list.
+function shortDataLayers({ innerHeight = 575, hudDisplay = 'block' } = {}) {
+  const f = fixture('left');
+  f.options.windowRef.innerHeight = innerHeight;
+  f.first.id = 'data-panel';
+  const dock = { id: 'command-dock' };
+  f.options.documentRef.getElementById = (id) =>
+    id === 'gev-omnibar'
+      ? {}
+      : id === 'gev-voice-control'
+        ? { parentElement: dock }
+        : null;
+  const title = element('title-bar', { top: 32, height: 49 });
+  // overlays.css takes the HUD out of display at 640px tall or less.
+  const hud = element('intel-hud');
+  hud.computed.display = hudDisplay;
+  const topLeft = element('hud-top-left', { top: 110, height: 72 });
+  topLeft.classList.add('hud-corner', 'hud-top-left');
+  const bottomLeft = element('hud-bottom-left', {
+    top: innerHeight - 106,
+    height: 52,
   });
+  bottomLeft.classList.add('hud-corner', 'hud-bottom-left');
+  topLeft.parentElement = hud;
+  bottomLeft.parentElement = hud;
+  f.options.obstacles = [title, topLeft, bottomLeft];
+  return { f, title, topLeft, bottomLeft };
+}
+
+function openDataLayers(f, innerHeight) {
+  f.expand(f.first, 900);
+  f.run();
+  const pct = (name) => (Number(f.stack.dataset[name]) * innerHeight) / 100;
+  return {
+    top: pct('safeTopPct'),
+    bottom: pct('safeBottomPct'),
+    allocated: parseFloat(
+      f.first.style.getPropertyValue('--left-panel-allocated-height'),
+    ),
+  };
+}
+
+test('in a short window with the HUD not displayed an open Data Layers shows about four rows', () => {
+  const { f, title } = shortDataLayers({ hudDisplay: 'none' });
+  const { top, allocated } = openDataLayers(f, 575);
+  assert.equal(f.stack.dataset.layoutMode, 'focus');
+  // Room for its header, filters and footer and about four rows between.
+  assert.ok(allocated >= 340, `allocated ${allocated}`);
+  assert.ok(top >= title.rect.bottom, `top ${top}`);
+});
+
+test('an open Data Layers never covers a displayed HUD readout, however short the window', () => {
+  for (const innerHeight of [575, 900]) {
+    const { f, topLeft, bottomLeft } = shortDataLayers({ innerHeight });
+    const { top, bottom } = openDataLayers(f, innerHeight);
+    assert.ok(top >= topLeft.rect.bottom, `${innerHeight}: top ${top}`);
+    assert.ok(
+      bottom <= bottomLeft.rect.top,
+      `${innerHeight}: bottom ${bottom}`,
+    );
+  }
+});

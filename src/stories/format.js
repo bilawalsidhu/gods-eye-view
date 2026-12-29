@@ -64,22 +64,20 @@ export function entryPlacement(
   corner,
   width,
   column = null,
-  rtl = false,
   buttonWidth = 110,
 ) {
   const shown = corner.filter((r) => r && r.width > 0 && r.height > 0);
   if (shown.length) {
-    const inset = (r) => (rtl ? r.right : width - r.left);
-    const edge = shown.reduce((a, b) => (inset(b) > inset(a) ? b : a));
+    const edge = shown.reduce((a, b) => (b.left < a.left ? b : a));
     return {
       top: edge.top,
-      right: clampInset(inset(edge) + 10, width, buttonWidth),
+      right: clampInset(width - edge.left + 10, width, buttonWidth),
     };
   }
   if (column && column.width > 0 && column.height > 0)
     return {
       top: Math.round(column.bottom + 8),
-      right: Math.round(rtl ? column.left : width - column.right),
+      right: Math.round(width - column.right),
       compact: true,
     };
   return { top: 14, right: 14 };
@@ -91,37 +89,33 @@ export function entryPlacement(
  * top-right readout (the clock) too, which sits just under the corner. So
  * the card covers neither the clock nor the panels below the button. (A
  * phone docks the card above its search bar instead: stories-entry.css.)
+ * Boxes and results are for a left-to-right page; for a right-to-left one the
+ * caller mirrors the boxes. A readout on the page's other side is no concern.
  * @param {{top: number, right: number}} entry The button's placement.
  * @param {number} buttonWidth The button's width.
  * @param {DOMRect|null|undefined} readout The HUD readout's box, if it shows.
  * @param {number} width The window's width.
- * @param {boolean} [rtl] Whether the corner is on the left.
  * @param {object} [layout] Measured card size and other occupied boxes.
  * @returns {{top: number, right: number, blocked?: boolean}} Logical placement.
  */
-export function popPlacement(
-  entry,
-  buttonWidth,
-  readout,
-  width,
-  rtl = false,
-  layout = {},
-) {
+export function popPlacement(entry, buttonWidth, readout, width, layout = {}) {
   const button = width - entry.right - buttonWidth;
   const left =
-    readout && readout.width > 0 && readout.height > 0
-      ? Math.min(button, rtl ? width - readout.right : readout.left)
+    readout &&
+    readout.width > 0 &&
+    readout.height > 0 &&
+    readout.left > width / 2
+      ? Math.min(button, readout.left)
       : button;
   const { size = 300, height = 0, obstacles = [] } = layout;
   const top = entry.top;
   let right = clampInset(Math.round(width - left + 12), width, size);
-  // Walk inward past any drawer that reaches this row. The clock stays
-  // physically right in RTL, so it can also bound the far side of the gap.
+  // Walk inward past any drawer that reaches this row.
   const boxes = obstacles
     .filter(
       (r) => r.width && r.height && r.top < top + height && r.bottom > top,
     )
-    .map((r) => (rtl ? [r.left, r.right] : [width - r.right, width - r.left]))
+    .map((r) => [width - r.right, width - r.left])
     .sort(([a], [b]) => a - b);
   for (const [near, far] of boxes) {
     if (right < far + 8 && right + size > near - 8) right = Math.ceil(far + 8);

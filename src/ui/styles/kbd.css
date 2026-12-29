@@ -21,8 +21,10 @@
   pointer-events: none;
 }
 
+/* A touch screen has no keys: the boxes go, and with them the words that only
+   say what a key does. */
 @media (pointer: coarse) {
-  :root .ui-kbd {
+  :root :is(.ui-kbd, .cockpit-help, .gev-guide-keys) {
     display: none;
   }
 }

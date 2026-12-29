@@ -32,14 +32,11 @@ function declaration(block, prop) {
   return m ? m[1].replace(/\s+/g, ' ').trim() : undefined;
 }
 
-test('the layer toggle keeps one width (38px); its status is a chip beside it', () => {
+test('the layer toggle keeps one width (38px); its status is a word under the name', () => {
   // The toggle only reads ON or OFF, so a status word never widens it.
   const [toggle] = unguardedRules(css('toggle.css'), '.ui-toggle');
   assert.ok(toggle);
   assert.equal(declaration(toggle, 'min-width'), '38px');
-  const [status] = unguardedRules(css('radio.css'), '.data-toggle-status');
-  assert.ok(status);
-  assert.equal(declaration(status, 'white-space'), 'nowrap');
 });
 
 test('Directions steps keep one line with an ellipsis in English', () => {
@@ -161,18 +158,7 @@ test('Recent Imagery readout keeps its English layout', () => {
     0,
   );
   // Slot rows: their own fixed 44px tag column, no subgrid.
-  const selections = unguardedRules(
-    source,
-    '.recent-imagery-readout .ri-selection',
-  );
-  assert.equal(selections.length, 2);
-  const [selection, touch] = selections;
-  assert.equal(declaration(selection, '--slot-height'), '24px');
-  assert.equal(declaration(touch, '--slot-height'), 'var(--tap-area-roomy)');
-  assert.match(
-    source,
-    /@media \(pointer: coarse\)\s*\{\s*\.recent-imagery-readout \.ri-selection\s*\{\s*--slot-height: var\(--tap-area-roomy\)/,
-  );
+  const selection = one('.recent-imagery-readout .ri-selection');
   assert.equal(declaration(selection, 'grid-template-columns'), undefined);
   assert.equal(declaration(selection, 'column-gap'), undefined);
   assert.equal(
@@ -185,7 +171,7 @@ test('Recent Imagery readout keeps its English layout', () => {
     '44px minmax(0, 1fr) 24px',
   );
   assert.equal(declaration(slot, 'grid-column'), undefined);
-  assert.equal(declaration(slot, 'min-height'), 'var(--slot-height)');
+  assert.equal(declaration(slot, 'height'), '24px');
   assert.equal(
     declaration(one('.recent-imagery-readout .ri-slot-tag'), 'padding'),
     undefined,

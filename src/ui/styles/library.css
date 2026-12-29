@@ -126,6 +126,7 @@
 
 .data-library-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -140,6 +141,12 @@
 
 /* Remove all is the kit's danger action (action-button.css). Armed, it
    waits for the confirming click in the danger colour. */
+/* Its armed words are long in some languages: they wrap. */
+.data-library-toolbar .data-library-reset {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .data-library-reset.is-armed {
   border-color: var(--panel-surface-error);
   color: var(--panel-surface-error);
@@ -202,6 +209,7 @@
 }
 
 .data-library-icon {
+  align-self: center;
   width: 14px;
   color: var(--accent);
   font-size: 14px;

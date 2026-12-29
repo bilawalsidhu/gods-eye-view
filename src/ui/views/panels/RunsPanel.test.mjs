@@ -7,6 +7,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { outlineKey } from '../../../workflows/placeScope.js';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
@@ -252,12 +253,12 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again, Edit, map visibility and Remove beside its name; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, map visibility and Remove under its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
   assert.match(text($('.run-detail__title')), /Area 3 · Imaging passes/);
-  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into About this run');
+  assert.equal(Boolean($('.run-detail__scope')), false, 'settings fold into the Steps row');
   const again = $('.run-detail__actions [data-run-action="again"]');
   assert.equal(Boolean(again), true);
   assert.deepEqual(
@@ -266,7 +267,7 @@ test('one run: Run again, Edit, map visibility and Remove beside its name; its s
   );
   // The toggle keeps its accessible name when the map changes.
   assert.equal(text($('[data-run-action="overlays"]')), 'ON');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), `Show ${text($('.run-detail__title'))}`);
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
   // Remove keeps the regular action style.
   assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), false);
   const card = $('[data-run-next-pass]');
@@ -276,7 +277,7 @@ test('one run: Run again, Edit, map visibility and Remove beside its name; its s
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), `Show ${text($('.run-detail__title'))}`);
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
 test('a live run has the same buttons: Hide on map lets go of the map, Show on map takes it again', async (t) => {
@@ -619,4 +620,87 @@ test('a run whose drawn area changed says "Area modified, Run again", on its row
   h.store.publishScopes([]);
   await nextTick();
   assert.equal(h.store.areaModified(again), false);
+});
+
+// A drawn area m1 and its options; `move(dx)` moves it as a reshape would.
+function movableArea() {
+  const ring = (dx) => [[4.0 + dx, 51.9], [4.3 + dx, 51.9], [4.3 + dx, 52.0], [4.0 + dx, 51.9]];
+  const shape = (dx) => ({
+    ...AREA,
+    positions: ring(dx).slice(0, 3).map(([lon, lat]) => ({ lat, lon })),
+    markId: 'm1',
+    areaId: 'drawn:m1',
+    outline: { type: 'Polygon', coordinates: [ring(dx)] },
+  });
+  const area = { current: shape(0), shape };
+  area.options = () => [{ key: 'drawn', label: 'Drawn: Area 3', markId: 'm1', scope: area.current }];
+  return area;
+}
+
+test('a row’s "Area modified, Run again" is its own button: pressing it runs again on the area as it is now, and does not open the old run', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const params = { category: 'imaging', hoursAhead: 24 };
+  const run = h.store.start({ workflowId: 'satellite_passes', params, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.select(null);
+  await nextTick();
+  const row = () => $(`[data-list-key="${run.runId}"]`);
+  assert.equal(row().querySelector('[data-run-action="again-area"]'), null, 'the area is as it ran');
+
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  await nextTick();
+  const again = row().querySelector('[data-run-action="again-area"]');
+  assert.ok(again, 'a button on the row');
+  assert.equal(again.closest('[data-run-open]'), null, 'not inside the button that opens the run');
+  assert.equal(again.tagName, 'BUTTON');
+  assert.equal(text(again), 'Area modified, Run again');
+  again.click();
+  await nextTick();
+  assert.equal(h.runs.get(run.runId), null, 'the old run is replaced');
+  const fresh = h.runs.list().find((r) => r.workflowId === 'satellite_passes');
+  assert.equal(h.store.selectedRunId, fresh.runId, 'the new run opens, as Run again on the card does');
+  assert.deepEqual(fresh.resolvedInput.scope.outline, area.current.outline, 'on the area as it is now');
+  assert.deepEqual(fresh.resolvedInput.params, params, 'with the same settings');
+});
+
+test('Show on a hidden live run whose area changed takes the map again as the same run, on the area it ran on', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  const run = h.store.start({ workflowId: 'recent_imagery', params: {}, scope: area.current }).run;
+  await h.runs.done(run.runId);
+  h.store.toggleOnMap(run.runId);
+  assert.equal(h.runs.get(run.runId).liveOn, false, 'hidden');
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  assert.equal(h.store.areaModified(h.runs.get(run.runId)), true);
+  h.store.toggleOnMap(run.runId);
+  await h.runs.done(run.runId).catch(() => {});
+  await nextTick();
+  assert.ok(h.runs.get(run.runId), 'the same run is kept');
+  assert.equal(h.runs.get(run.runId).liveOn, true, 'and holds the map again');
+  assert.deepEqual(h.runs.get(run.runId).resolvedInput.scope.outline, area.shape(0).outline, 'on the area it ran on');
+});
+
+test('a run over the full outline of an area is not "Area modified" because the map draws a simpler one', async (t) => {
+  const area = movableArea();
+  const h = await mount(t, { scopes: area.options });
+  h.store.publishScopes(area.options());
+  // As run_workflow gives an area it found: every point, the drawing fewer.
+  const full = {
+    ...area.current,
+    outline: { type: 'Polygon', coordinates: [[[4.0, 51.9], [4.15, 51.899], [4.3, 51.9], [4.3, 52.0], [4.0, 51.9]]] },
+    drawnKey: outlineKey(area.current),
+  };
+  const { run } = h.store.start({ workflowId: 'satellite_passes', params: { category: 'imaging', hoursAhead: 24 }, scope: full });
+  await h.runs.done(run.runId);
+  await nextTick();
+  assert.equal(h.store.areaModified(h.runs.get(run.runId)), false);
+  assert.equal(Boolean($('[data-run-action="again-area"]')), false);
+  area.current = area.shape(0.1);
+  h.store.publishScopes(area.options());
+  assert.equal(h.store.areaModified(h.runs.get(run.runId)), true, 'moved since, it is');
 });

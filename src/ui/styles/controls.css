@@ -98,7 +98,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 .panel-collapse-btn {
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   background: rgb(var(--color-white-rgb) / 0.03);
-  color: var(--color-text-muted);
+  color: var(--text-icon);
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
   cursor: pointer;
@@ -339,16 +339,17 @@ html[data-locale-pending] [data-i18n] {
 }
 
 /* The toggle sits at the end of its row, in both directions. */
-.pp-row > .ui-toggle {
+.pp-row > :is(.ui-toggle, .ui-switch) {
   margin-inline-start: auto;
 }
 
 /* A row whose toggle cannot be pressed dims with it. */
-.pp-row:has(> .ui-toggle:disabled) {
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled) {
   cursor: not-allowed;
 }
 
-.pp-row:has(> .ui-toggle:disabled) > :not(.ui-toggle) {
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled)
+  > :not(.ui-toggle, .ui-switch) {
   opacity: 0.45;
 }
 
@@ -445,7 +446,7 @@ html[data-locale-pending] [data-i18n] {
 
 /* A row's icon says whether it is on, as a Data Layers row's does: the
    accent while its toggle is on. */
-.pp-row:has(> .ui-toggle[aria-pressed='true']) .pp-icon {
+.pp-row:has(> :is([aria-pressed='true'], [aria-checked='true'])) .pp-icon {
   color: var(--accent);
 }
 
@@ -736,6 +737,44 @@ body.gev-drawing #cesiumContainer canvas {
 body.gev-geo-import-drag #cesiumContainer {
   outline: 2px dashed var(--accent);
   outline-offset: -6px;
+}
+/* A file over the import's limits: an amber card under Import with its
+   counts and the ways on, stacked; the primary button is Simplify. */
+.geo-import-over {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 4px;
+  padding: 10px 12px 12px;
+  background: rgb(var(--color-warning-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-warning-rgb) / 0.45);
+  border-radius: 8px;
+}
+.geo-import-over__title {
+  margin: 0;
+  color: var(--color-warning);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+}
+.geo-import-over__text {
+  margin: 0 0 4px;
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.geo-import-over .geo-import-over__choice {
+  width: 100%;
+  padding-inline: 10px;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: normal;
+}
+.geo-import-over .geo-import-over__choice.ui-button--action:not(:hover) {
+  color: var(--gev-tool-text);
 }
 
 /* Proximity / All segmented control under the 3D toggle */

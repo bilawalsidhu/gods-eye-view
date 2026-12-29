@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { initKeySetup } from '../keySetup.js';
+import { keySetupStatus } from '../keySetupCore.mjs';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from '../voice/cloudVoiceAuth.js';
 import { turns, until } from '../testSupport/until.mjs';
 import { useProviderSettingsStore } from './stores/providerSettings.js';
@@ -219,13 +220,16 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
     [...openai.children].map((child) => child.className),
     [
       'key-setup-row-head',
+      openai.querySelector('.key-setup-get').className,
       'key-setup-unlocks',
       'key-setup-fields',
-      'key-setup-actions',
+      openai.querySelector('.key-setup-remove').className,
       'key-setup-cloud-auth',
     ],
+    'the link comes before the field, as it is drawn',
   );
-  const [get, remove] = openai.querySelector('.key-setup-actions').children;
+  const get = openai.querySelector('.key-setup-get');
+  const remove = openai.querySelector('.key-setup-remove');
   assert.equal(get.tagName, 'A');
   assert.ok(has(get, 'ui-chip', 'key-setup-get'), 'a chip that is a link');
   assert.ok(
@@ -245,7 +249,7 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
   );
 });
 
-test('on a phone the dialog fits the screen and a row stacks, its actions on a line that wraps', () => {
+test('on a phone the dialog fits the screen and its labels wrap', () => {
   const css = readFileSync(
     new URL('./styles/provider-settings.css', import.meta.url),
     'utf8',
@@ -255,34 +259,54 @@ test('on a phone the dialog fits the screen and a row stacks, its actions on a l
     phone,
     /#key-setup \{\s*width: calc\(\s*100vw - max\(0\.75rem, env\(safe-area-inset-left\)\) -\s*max\(0\.75rem, env\(safe-area-inset-right\)\)\s*\);/,
   );
+  // Nothing is cut short: a label wraps inside its link and its button.
+  assert.match(phone, /\.key-setup-get \{\s*white-space: normal;/);
   assert.match(
     phone,
-    /\.key-setup-row \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}/,
+    /#key-setup \.ui-button:where\([^{]*\) \{[^}]*white-space: normal;/,
   );
-  assert.match(
-    phone,
-    /\.key-setup-actions \{\s*display: flex;\s*flex-wrap: wrap;/,
-  );
-  // Nothing is cut short: a label wraps inside its button.
-  assert.match(phone, /white-space: normal;/);
   assert.doesNotMatch(css, /text-overflow:\s*ellipsis/);
   // The rows scroll; the header and the footer do not.
   assert.match(css, /\.key-setup-note \{[^}]*flex: none;/);
   assert.match(css, /\.key-setup-rows \{[^}]*overflow-y: auto;/);
+  // On a screen too short for that the whole dialog scrolls, Save included.
+  assert.match(
+    css,
+    /@media \(max-height: 400px\) \{\s*#key-setup \{\s*overflow-y: auto;/,
+  );
   // A touch screen: every control's tap area is the kit's (a button's and a
-  // link chip's `::after`, a field at the regular height). The only rule here
-  // for a coarse pointer hides the Esc hint.
+  // link chip's `::after`, a field at the regular height). The rules here for a
+  // coarse pointer hide the Esc hint and keep stacked buttons' areas apart.
   const coarse = [
     ...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g),
   ];
   assert.deepEqual(
     coarse.map((match) => match[1].replace(/\s+/g, ' ').trim()),
-    ['.key-setup-hint { display: none; }'],
+    [
+      '.key-setup-hint { display: none; }',
+      '.key-setup-row { row-gap: 0.5rem; }',
+    ],
   );
   assert.match(
     css,
     /\.key-setup-fields \.gev-field \{[^}]*min-height: var\(--button-height-regular\);/,
   );
+});
+
+test('a provider closed to new keys has no free-key tooltip and no sign-up link', async (t) => {
+  const { $ } = await fixture(t, { status: keySetupStatus({}) });
+  const closed = $('[data-key-id="aisstream"]');
+  assert.equal(closed.querySelector('.key-setup-get') === null, true);
+  const tier = closed.querySelector('.key-setup-tier');
+  assert.equal(tier.textContent, '');
+  assert.equal(tier.title, '');
+  assert.equal(
+    closed.querySelector('input[data-env-var="AISSTREAM_API_KEY"]') !== null,
+    true,
+  );
+  const notice = closed.querySelector('.key-setup-unlocks').textContent;
+  assert.match(notice, /closed to new keys/);
+  assert.match(notice, /31 Dec 2026/);
 });
 
 test('the chip opens the dialog onto its first field; closing fades it and restores the status line', async (t) => {

@@ -68,8 +68,8 @@
   height: 16px;
   flex: none;
 }
-/* A view's main action here (Stories on the map, Browse stories, Share,
-   Play story) is the kit's primary button, which fills it with the accent
+/* A view's main action here (Browse stories, Play story) is the kit's
+   primary button, which fills it with the accent
    (action-button.css); this class only shapes it. */
 #gev-stories .h-pop {
   position: absolute;
@@ -240,7 +240,7 @@ body.mobile-shell #gev-stories .gs-pop {
   top: auto !important;
   right: 12px !important;
   bottom: calc(
-    var(--omnibar-dock-raised, var(--mobile-tab-space)) + 56px + 12px
+    var(--mobile-tab-space) + 100px + var(--world-timeline-lift, 0px)
   );
   left: 12px !important;
   width: auto;

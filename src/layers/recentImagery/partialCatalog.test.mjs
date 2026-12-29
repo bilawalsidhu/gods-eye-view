@@ -73,3 +73,46 @@ test('PARTIAL: 10 m tier shows unavailable banner beside a usable S2 day', async
   );
   assert.notEqual(s.error, 'Imagery catalog unavailable');
 });
+
+// The catalog is read newest first, so a capped read leaves out older days.
+test('a capped read says older days may be missing and from which day', async () => {
+  const f = fixture({ detail: '30m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [
+      candidate('S30', '2026-09-18', 3),
+      candidate('S30', '2026-09-12', 3),
+      candidate('L30', '2026-09-16', 3),
+      candidate('L30', '2026-09-08', 3),
+    ],
+    truncated: true,
+    truncatedProducts: ['S30', 'L30'],
+    errors: [],
+  });
+  await settle();
+  // Before Sep 12 the S30 read may hold no days at all.
+  assert.ok(
+    f.snap().notes.includes(
+      'Catalog truncated · days before Sep 12 may be missing',
+    ),
+    f.snap().notes.join(' | '),
+  );
+  assert.ok(!f.snap().notes.some((note) => /newer|clear/.test(note)));
+});
+
+test('a capped read without its day still says older days may be missing', async () => {
+  const f = fixture({ detail: '30m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('S30', '2026-09-18', 3)],
+    truncated: true,
+    errors: [],
+  });
+  await settle();
+  assert.ok(
+    f.snap().notes.includes('Catalog truncated · older days may be missing'),
+    f.snap().notes.join(' | '),
+  );
+});

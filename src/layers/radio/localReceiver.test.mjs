@@ -5,6 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DataLayerManager } from '../../testSupport/dataLayerManager.mjs';
+import { inLocale } from '../../testSupport/inLocale.mjs';
+import { t as translate } from '../../i18n/index.js';
 import { createRadioLayer } from './index.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
@@ -231,6 +233,41 @@ test('with Local receiver chosen no internet station plays, pinned or resumed, u
   assert.equal(ui.playingStationId, ID_B);
 });
 
+function radioSubtitle(manager) {
+  return manager._buildMetaText(
+    manager.getAll().find(({ id }) => id === 'radio'),
+  );
+}
+
+test('restoring Local receiver while Radio is off shows Radio off before first enable', async (t) => {
+  const { manager, reads } = await radio(t);
+  await manager.setLayerParams(
+    'radio',
+    { source: 'local' },
+    { origin: 'local-restore' },
+  );
+  assert.equal(manager.getLayerParams('radio').source, 'local');
+  assert.equal(manager.isEnabled('radio'), false);
+  assert.equal(radioSubtitle(manager), 'Local receiver · Radio off');
+  assert.equal(manager.layers.get('radio').initialized, false);
+  assert.equal(reads.length, 0);
+});
+
+test('choosing Local receiver without connecting shows Selected while Radio is on and Radio off when disabled', async (t) => {
+  const { manager, choose } = await radio(t);
+  await manager.setEnabled('radio', true, { origin: 'user' });
+  await choose('local');
+  assert.equal(radioSubtitle(manager), 'Local receiver · Selected');
+  inLocale('de', () => {
+    assert.equal(
+      radioSubtitle(manager),
+      `${translate('Local receiver')} · Ausgewählt`,
+    );
+  });
+  await manager.setEnabled('radio', false, { origin: 'user' });
+  assert.equal(radioSubtitle(manager), 'Local receiver · Radio off');
+});
+
 test('local receiver stats omit a cached internet directory failure', async (t) => {
   const { layer, manager, choose, source } = await radio(t);
   await manager.setEnabled('radio', true, { origin: 'user' });
@@ -244,6 +281,8 @@ test('local receiver stats omit a cached internet directory failure', async (t) 
   assert.ok(directory.lastUpdate);
   choose('local');
   const local = layer.getStats();
+  assert.equal(local.source, 'Local receiver');
+  assert.equal(local.loadingLabel, 'Selected');
   assert.equal(local.error, null);
   assert.equal(local.lastUpdate, null);
   assert.equal(local.stale, false);

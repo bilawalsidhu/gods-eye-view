@@ -1,7 +1,55 @@
-/** Camera work runs on moveEnd/data arrival only. Measures remain observable
- * through PerformanceObserver while clearing entries prevents a long session
- * accumulating one timing record for every pan and streamed tile. */
+/** Camera work runs on moveEnd/data arrival only. Its phases are measured
+ * only once switched on (`useWildlifeTimeline(performance)`, for a
+ * performance trace), and off again with `useWildlifeTimeline(null)`; off, a
+ * phase costs one check and allocates nothing. On, measures remain observable
+ * through PerformanceObserver (and a trace) while clearing entries prevents a
+ * long session accumulating one timing record for every pan and streamed
+ * tile. */
 const measureSpans = new Map();
+
+/** The timeline measured into, or null (off, the default). */
+let _clock = null;
+/** When measuring stops, on `_clock.now()`; Infinity: not by itself. */
+let _until = Infinity;
+/** Counts switches, so a span whose timeline was switched under it is not
+ * measured. */
+let _generation = 0;
+
+/**
+ * Measure into `next` (a page's `performance`; tests: a stand-in), or nothing
+ * (null, the default), until `until` on `next.now()` (then off by itself);
+ * returns the one used before. Our marks and measures in the one used before
+ * are cleared. The same timeline again only moves its end.
+ * @param {Performance|null} next
+ * @param {number} [until]
+ */
+export function useWildlifeTimeline(next, until = Infinity) {
+  const before = _clock;
+  const valid =
+    typeof next?.mark === 'function' && typeof next?.measure === 'function';
+  if (valid && next === _clock) {
+    _until = until;
+    return before;
+  }
+  if (_clock) {
+    for (const span of measureSpans.values()) {
+      for (const frame of span.frames) _clock.clearMarks?.(frame.start);
+      _clock.clearMeasures?.(span.name);
+    }
+  }
+  _clock = valid ? next : null;
+  _until = valid ? until : Infinity;
+  _generation++;
+  return before;
+}
+
+/** Whether measuring is past its end (switched off as it is). */
+function pastUntil(clock) {
+  if (_until === Infinity || typeof clock.now !== 'function') return false;
+  if (clock.now() < _until) return false;
+  useWildlifeTimeline(null);
+  return true;
+}
 
 function measureSpan(stage) {
   let span = measureSpans.get(stage);
@@ -17,22 +65,34 @@ function measureSpan(stage) {
   return span;
 }
 
-/** Measure a render phase without accumulating performance entries. */
-export function wildlifeMeasure(stage, work) {
-  const clock = globalThis.performance;
-  if (typeof clock?.mark !== 'function' || typeof clock?.measure !== 'function')
-    return work();
+/**
+ * Measure a render phase without accumulating performance entries: returns
+ * `work(arg)`. Off, it is the call alone; callers hand a function made once
+ * (and its argument) so nothing is made per call either.
+ */
+export function wildlifeMeasure(stage, work, arg) {
+  const clock = _clock;
+  if (clock === null || pastUntil(clock)) return work(arg);
   // Reuse names/options; nesting depth distinguishes simultaneous spans.
+  const generation = _generation;
   const span = measureSpan(stage);
   const frame = span.frames[span.depth - 1];
-  clock.mark(frame.start);
   try {
-    return work();
+    clock.mark(frame.start);
+    return work(arg);
   } finally {
-    clock.measure(span.name, frame.options);
-    clock.clearMarks?.(frame.start);
-    clock.clearMeasures?.(span.name);
     span.depth--;
+    // Switched during the work: its start mark is gone with that timeline.
+    // Past its end as the work ends: switched off (and cleared) here.
+    if (generation === _generation && !pastUntil(clock)) {
+      try {
+        clock.measure(span.name, frame.options);
+      } catch {
+        // A timeline that refuses a measure only loses that one.
+      }
+      clock.clearMarks?.(frame.start);
+      clock.clearMeasures?.(span.name);
+    }
   }
 }
 
@@ -43,8 +103,16 @@ const WILDLIFE_WORK_SLICE_MS = 1;
 export const WILDLIFE_SYNC_CELL_LIMIT = 256;
 
 function wildlifeWorkStep(work, stage = 'bucket') {
-  return wildlifeMeasure(stage, () => work.next());
+  // The closure lives in its own function: a function whose closure captures
+  // `work` makes that capture's context on every call, measured or not.
+  return _clock === null ? work.next() : measuredWorkStep(work, stage);
 }
+
+function measuredWorkStep(work, stage) {
+  return wildlifeMeasure(stage, nextStep, work);
+}
+
+const nextStep = (work) => work.next();
 
 /** Run bounded work synchronously for a small population. */
 export function drainWildlifeWork(work) {
@@ -75,32 +143,40 @@ export function createWildlifeWorkQueue({
   }
   function start(work, complete) {
     cancel();
-    const job = { work, handle: null, stage: 'bucket' };
+    const job = { work, handle: null, stage: 'bucket', done: false, units: 0 };
     active = job;
     function schedule() {
       job.handle = requestIdle
         ? requestIdle(run, { timeout: 32 })
         : setTimeout(run, 0);
     }
-    function run() {
-      if (active !== job) return;
+    function slice() {
       const began = now();
       let units = 0;
       let result;
-      wildlifeMeasure('moveEnd:slice', () => {
-        do {
-          result = wildlifeWorkStep(work, job.stage);
-          units++;
-          if (result.done) {
-            active = null;
-            complete(result.value);
-            break;
-          }
-          job.stage = result.value || job.stage;
-        } while (units < 8 && now() - began < WILDLIFE_WORK_SLICE_MS);
+      do {
+        result = wildlifeWorkStep(work, job.stage);
+        units++;
+        if (result.done) {
+          active = null;
+          complete(result.value);
+          break;
+        }
+        job.stage = result.value || job.stage;
+      } while (units < 8 && now() - began < WILDLIFE_WORK_SLICE_MS);
+      job.done = result.done;
+      job.units = units;
+      return began;
+    }
+    function run() {
+      if (active !== job) return;
+      const began = wildlifeMeasure('moveEnd:slice', slice);
+      onSlice({
+        startTimeMs: began,
+        durationMs: now() - began,
+        units: job.units,
       });
-      onSlice({ startTimeMs: began, durationMs: now() - began, units });
-      if (!result.done && active === job) schedule();
+      if (!job.done && active === job) schedule();
     }
     schedule();
   }

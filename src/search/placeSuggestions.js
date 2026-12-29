@@ -81,11 +81,24 @@ export function houseAddress({ houseNumber, street, countryCode }) {
     : `${street} ${houseNumber}`;
 }
 
+const DEFAULT_SUPPORTED_LANGUAGES = Object.freeze(['en', 'de', 'fr', 'it']);
+
+function allowsLanguage(supportedLanguages, language) {
+  if (!language) return false;
+  if (supportedLanguages === null) return true;
+  if (supportedLanguages instanceof Set)
+    return supportedLanguages.has(language);
+  return Array.isArray(supportedLanguages)
+    ? supportedLanguages.includes(language)
+    : false;
+}
+
 /** List Photon candidates while typing. The submitted search owns navigation. */
 export function createPlaceSuggester({
   endpoint,
   fetchImpl = (...args) => globalThis.fetch(...args),
   limit = 4,
+  supportedLanguages = DEFAULT_SUPPORTED_LANGUAGES,
 } = {}) {
   const enabled = endpoint === undefined || Boolean(endpoint);
   const { cache } = shared;
@@ -110,7 +123,9 @@ export function createPlaceSuggester({
       const language = (globalThis.document?.documentElement?.lang || 'en')
         .slice(0, 2)
         .toLowerCase();
-      const key = `${endpoint ?? ''}|${limit}|${language}|${text.toLowerCase()}`;
+      const sendLanguage = allowsLanguage(supportedLanguages, language);
+      const langKey = sendLanguage ? language : '';
+      const key = `${endpoint ?? ''}|${limit}|${langKey}|${text.toLowerCase()}`;
       if (cache.has(key)) return cache.get(key);
 
       // The same text already on its way is that request's answer, unless
@@ -139,9 +154,17 @@ export function createPlaceSuggester({
         // The same text asked again while this one waited is answered now.
         if (cache.has(key)) return cache.get(key);
         if (Date.now() < shared.pausedUntil) return [];
-        const url = new URL(photonSearchUrl(text, { endpoint, limit }));
-        if (['en', 'de', 'fr', 'it'].includes(language))
-          url.searchParams.set('lang', language);
+        const resolvedEndpoint =
+          typeof endpoint === 'string' &&
+          endpoint.startsWith('/') &&
+          globalThis.location?.origin &&
+          globalThis.location.origin !== 'null'
+            ? new URL(endpoint, globalThis.location.origin).href
+            : endpoint;
+        const url = new URL(
+          photonSearchUrl(text, { endpoint: resolvedEndpoint, limit }),
+        );
+        if (sendLanguage) url.searchParams.set('lang', language);
 
         shared.nextRequestAt = Date.now() + MIN_GAP_MS;
         let features;

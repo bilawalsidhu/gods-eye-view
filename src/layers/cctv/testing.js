@@ -128,6 +128,8 @@ export function createTesting({ state: layerState, services, parts, source }) {
     layerState._healthById = healthById;
     layerState._viewRecords = [];
     layerState._coverageVisibleIds = new Set();
+    layerState._coverageVisibleCache = null;
+    layerState._cameraPositionRevision = 0;
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;
     // A real book (over a set that draws nothing): every record gets its

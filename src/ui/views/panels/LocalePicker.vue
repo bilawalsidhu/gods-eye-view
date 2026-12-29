@@ -35,6 +35,8 @@ const props = defineProps({
   searchThreshold: { type: Number, default: LOCALE_SEARCH_THRESHOLD },
 });
 
+const emit = defineEmits(['open-change']);
+
 const model = createLocalePickerModel({
   locales: props.locales,
   current: props.current,
@@ -101,6 +103,7 @@ let swallowSpaceKeyup = false;
 function close({ restoreFocus = false } = {}) {
   if (!model.open) return;
   model.closeList();
+  emit('open-change', false);
   render();
   globalThis.removeEventListener('keydown', onWindowKeyDown, true);
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
@@ -119,6 +122,7 @@ async function choose(code) {
 async function open() {
   if (model.open) return;
   model.openList();
+  emit('open-change', true);
   query.value = '';
   render();
   // Window capture runs before the document-level shortcut handlers
@@ -134,6 +138,14 @@ function onWindowKeyDown(event) {
   if (!model.open || event.isComposing) return;
   const inside = root.value?.contains(event.target);
   if (!inside && event.key !== 'Escape') return;
+  // The search's clear button takes its own press; it chooses no language.
+  if (
+    (event.key === 'Enter' || event.key === ' ') &&
+    event.target.closest?.('.ui-search-field__clear')
+  ) {
+    event.stopImmediatePropagation();
+    return;
+  }
   const result = model.keydown(event);
   if (!result.handled) return;
   event.preventDefault();

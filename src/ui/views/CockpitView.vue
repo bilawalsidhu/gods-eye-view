@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { t } from '../../i18n/index.js';
 import {
   createInstrumentState,
@@ -8,6 +8,7 @@ import {
 } from '../cockpitInstrumentState.js';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useCockpitStore } from '../stores/cockpit.js';
+import { STYLE_PRESET_BUTTONS } from '../visualPresets.js';
 import { useGlobeActionsStore } from '../stores/globeActions.js';
 import CockpitBriefing from './panels/CockpitBriefing.vue';
 import CockpitContext from './panels/CockpitContext.vue';
@@ -31,9 +32,20 @@ const {
   instruments,
   route,
   utilityLayout,
+  vision,
   orbital: orbitalView,
 } = storeToRefs(useCockpitStore());
 const active = computed(() => Boolean(presence.value?.active));
+// Says the look's name when it changes during a view (the keys 1–6 work with
+// the Visual panel closed); entering one says nothing.
+const lookStatus = ref('');
+watch([active, () => vision.value?.style], ([on, style], [was, previous]) => {
+  if (!on || !was) lookStatus.value = '';
+  else if (style !== previous) {
+    const look = STYLE_PRESET_BUTTONS.find(({ name }) => name === style);
+    lookStatus.value = look ? t(look.label) : '';
+  }
+});
 // A vessel subject swaps the aviation readouts for bridge ones.
 const bridge = computed(() => presence.value?.subjectKind === 'vessel');
 // A satellite subject keeps only its orbital HUD over the nadir picture.
@@ -251,11 +263,12 @@ const tickStyle = (tick) =>
       <CockpitRadar />
     </div>
     <CockpitUtilityControls />
+    <span class="cockpit-look-status" role="status">{{ lookStatus }}</span>
     <!-- The keys of the view, each in a key box. A ride with no keys of its own shows none (Esc is on the exit button). -->
     <div class="cockpit-help">
-      <span v-if="orbital" class="cockpit-help__hint"><UiKbd translate="no">+</UiKbd><UiKbd translate="no">−</UiKbd><bdi>{{ t('ZOOM', { context: 'key hint' }) }}</bdi></span>
+      <span v-if="orbital" class="cockpit-help__hint"><span class="cockpit-help__keys" dir="ltr"><UiKbd translate="no">+</UiKbd><UiKbd translate="no">−</UiKbd></span><bdi>{{ t('ZOOM', { context: 'key hint' }) }}</bdi></span>
       <template v-if="looks || orbital">
-        <span class="cockpit-help__hint"><UiKbd translate="no">←</UiKbd><UiKbd translate="no">↑</UiKbd><UiKbd translate="no">↓</UiKbd><UiKbd translate="no">→</UiKbd><bdi>{{ tilts ? t('TILT', { context: 'key hint' }) : t('LOOK', { context: 'key hint' }) }}</bdi></span>
+        <span class="cockpit-help__hint"><span class="cockpit-help__keys" dir="ltr"><UiKbd translate="no">←</UiKbd><UiKbd translate="no">↑</UiKbd><UiKbd translate="no">↓</UiKbd><UiKbd translate="no">→</UiKbd></span><bdi>{{ tilts ? t('TILT', { context: 'key hint' }) : t('LOOK', { context: 'key hint' }) }}</bdi></span>
         <span class="cockpit-help__hint"><UiKbd>{{ t('Home', { context: 'key' }) }}</UiKbd><bdi>{{ tilts ? t('NADIR', { context: 'key hint' }) : t('RESET', { context: 'key hint' }) }}</bdi></span>
       </template>
     </div>

@@ -50,6 +50,15 @@
   color: var(--selected-text);
   box-shadow: inset 0 0 0 1px var(--selected-border);
 }
+/* Forced colours drop the tint and the inset outline: the system's own
+   selected colours say which segment is checked. */
+@media (forced-colors: active) {
+  :is(.ui-segmented__item, .gev-segment)[aria-checked='true'] {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
 .ui-segmented__item:focus-visible,
 .gev-segment:focus-visible {
   position: relative;

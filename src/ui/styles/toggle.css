@@ -12,6 +12,7 @@
    The rules load before the feature stylesheets, so a feature class still
    places the toggle in its row. */
 .ui-toggle {
+  position: relative;
   flex: none;
   min-width: 38px;
   padding-inline: 8px;
@@ -62,4 +63,16 @@
 /* An inset ring stays visible inside a scrolling list and a clipped card. */
 .ui-toggle:focus-visible {
   outline-offset: -3px;
+}
+
+/* A finger gets the kit's tap area (tap-area.css), taller in a phone's tall
+   rows; on a desktop-sized touch screen the button itself is 24px high. */
+@media (pointer: coarse) {
+  body.mobile-shell .ui-toggle {
+    --tap-area-tall: var(--tap-area-roomy);
+  }
+
+  body:not(.mobile-shell) .ui-toggle {
+    min-height: 24px;
+  }
 }

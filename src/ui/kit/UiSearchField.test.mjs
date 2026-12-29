@@ -96,7 +96,53 @@ test('Escape is emitted with its event and stops at a field whose caller listens
   wrapper.unmount();
 });
 
-test('Escape goes on past a field whose caller does not listen for it', async () => {
+test('with no listener, Escape empties a field with text and stops there', async () => {
+  const wrapper = bound({ modelValue: 'rain' });
+  let bubbled = 0;
+  wrapper.element.addEventListener('keydown', () => bubbled++);
+  await wrapper.get('input').trigger('keydown', { key: 'Escape' });
+  assert.equal(wrapper.props('modelValue'), '');
+  assert.equal(wrapper.get('input').element.value, '');
+  assert.equal(bubbled, 0);
+  // Empty now: the next one goes on.
+  await wrapper.get('input').trigger('keydown', { key: 'Escape' });
+  assert.equal(bubbled, 1);
+  wrapper.unmount();
+});
+
+test('an Escape a key handler took is left to it; a composition keeps its own', async () => {
+  let bubbled = 0;
+  const handled = bound({
+    modelValue: 'rain',
+    inputAttrs: { onKeydown: (event) => event.preventDefault() },
+  });
+  handled.element.addEventListener('keydown', () => bubbled++);
+  await handled.get('input').trigger('keydown', { key: 'Escape' });
+  assert.equal(handled.props('modelValue'), 'rain');
+  assert.equal(bubbled, 1);
+  handled.unmount();
+  const composing = bound({ modelValue: 'rain' });
+  composing.element.addEventListener('keydown', () => bubbled++);
+  await composing
+    .get('input')
+    .trigger('keydown', { key: 'Escape', isComposing: true });
+  assert.equal(composing.props('modelValue'), 'rain');
+  assert.equal(bubbled, 1);
+  composing.unmount();
+});
+
+test('text being composed updates the value as it is typed', async () => {
+  const wrapper = bound();
+  const input = wrapper.get('input');
+  await input.trigger('compositionstart');
+  input.element.value = 'に';
+  await input.trigger('input');
+  assert.equal(wrapper.props('modelValue'), 'に');
+  assert.equal(input.element.value, 'に');
+  wrapper.unmount();
+});
+
+test('Escape goes on past an empty field whose caller does not listen for it', async () => {
   const wrapper = bound();
   let bubbled = 0;
   wrapper.element.addEventListener('keydown', () => bubbled++);

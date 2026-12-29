@@ -1,4 +1,4 @@
-import { rhumbLine } from '../../geo/rhumb.js';
+import { rhumbDistance, rhumbPointAtInto } from '../../geo/rhumb.js';
 
 const RADIANS = Math.PI / 180;
 
@@ -30,7 +30,7 @@ export function featureReference(feature) {
   }
 
   if (geometry.type === 'LineString' || geometry.type === 'MultiLineString') {
-    const onLine = lineMiddle(geometryParts(geometry).lines);
+    const onLine = lineMiddleOf(geometry);
     if (onLine) return onLine;
   }
 
@@ -51,42 +51,95 @@ export function featureReference(feature) {
 }
 
 /**
+ * `lineMiddle` of a line geometry, worked out once a geometry: each load
+ * makes its features anew, but they share the source's geometry objects, and
+ * a cable's line is walked vertex by vertex to find it. Null when it has no
+ * length (kept too).
+ */
+function lineMiddleOf(geometry) {
+  if (middles.has(geometry)) return middles.get(geometry);
+  const middle = lineMiddle(geometryParts(geometry).lines);
+  middles.set(geometry, middle);
+  return middle;
+}
+
+/** Each line geometry's middle (`lineMiddleOf`), kept while the geometry is. */
+const middles = new WeakMap();
+
+/**
  * The point halfway along the longest of `lines` (`[lon, lat]` degrees, each
  * leg a rhumb line), or null when none has length.
  */
 function lineMiddle(lines) {
-  let best = null;
+  // Each part measured leg by leg on numbers, the longest kept by index.
+  let bestPart = -1;
   let bestLength = 0;
-  for (const line of lines) {
-    const points = [];
-    for (const coordinate of line) {
-      const pair = lonLatPair(coordinate);
-      if (pair) points.push({ lon: pair[0] * RADIANS, lat: pair[1] * RADIANS });
-    }
-    const legs = [];
+  for (let part = 0; part < lines.length; part++) {
     let length = 0;
-    for (let i = 1; i < points.length; i++) {
-      const leg = rhumbLine(points[i - 1], points[i]);
-      legs.push(leg);
-      length += leg.distance;
+    let have = false;
+    let lon0 = 0;
+    let lat0 = 0;
+    for (const coordinate of lines[part]) {
+      const pair = lonLatPair(coordinate);
+      if (!pair) continue;
+      const lon = pair[0] * RADIANS;
+      const lat = pair[1] * RADIANS;
+      if (have) length += rhumbDistance(lon0, lat0, lon, lat);
+      lon0 = lon;
+      lat0 = lat;
+      have = true;
     }
     if (length > bestLength) {
       bestLength = length;
-      best = legs;
+      bestPart = part;
     }
   }
-  if (!best) return null;
+  if (bestPart < 0) return null;
+  // Halfway along it: the leg holding that point, and the point on it.
   let left = bestLength / 2;
-  for (const leg of best) {
-    if (left <= leg.distance) {
-      const point = leg.at(left);
-      return { lon: point.lon / RADIANS, lat: point.lat / RADIANS };
+  let have = false;
+  let lon0 = 0;
+  let lat0 = 0;
+  let lastLon0 = 0;
+  let lastLat0 = 0;
+  let lastLon1 = 0;
+  let lastLat1 = 0;
+  let lastDistance = 0;
+  for (const coordinate of lines[bestPart]) {
+    const pair = lonLatPair(coordinate);
+    if (!pair) continue;
+    const lon = pair[0] * RADIANS;
+    const lat = pair[1] * RADIANS;
+    if (have) {
+      const distance = rhumbDistance(lon0, lat0, lon, lat);
+      if (left <= distance) {
+        rhumbPointAtInto(lon0, lat0, lon, lat, left, middle);
+        return { lon: middle.lon / RADIANS, lat: middle.lat / RADIANS };
+      }
+      left -= distance;
+      lastLon0 = lon0;
+      lastLat0 = lat0;
+      lastLon1 = lon;
+      lastLat1 = lat;
+      lastDistance = distance;
     }
-    left -= leg.distance;
+    lon0 = lon;
+    lat0 = lat;
+    have = true;
   }
-  const point = best[best.length - 1].at(best[best.length - 1].distance);
-  return { lon: point.lon / RADIANS, lat: point.lat / RADIANS };
+  rhumbPointAtInto(
+    lastLon0,
+    lastLat0,
+    lastLon1,
+    lastLat1,
+    lastDistance,
+    middle,
+  );
+  return { lon: middle.lon / RADIANS, lat: middle.lat / RADIANS };
 }
+
+/** `lineMiddle`'s point, in radians. */
+const middle = { lon: 0, lat: 0 };
 
 function lonLatPair(value) {
   if (!Array.isArray(value) || value.length < 2) return null;

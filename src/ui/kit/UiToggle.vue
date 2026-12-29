@@ -2,8 +2,10 @@
 import { t } from '../../i18n/index.js';
 import UiButton from './UiButton.vue';
 
-// The kit's one on/off control: a compact text button that reads ON or OFF
-// and nothing else, with the state in `aria-pressed`. It is a UiButton at the
+// The kit's on/off button, for something the map or the screen shows, or that
+// plays: a compact text button that reads ON or OFF and nothing else, with the
+// state in `aria-pressed`. A setting that changes how the app behaves is a
+// UiSwitch. It is a UiButton at the
 // `compact` size (20px, button-size.css) wearing `ui-toggle` (toggle.css),
 // which draws its three looks: on (the accent), off (a bright border and
 // label, so it reads as pressable) and disabled (dimmed, a not-allowed
@@ -41,13 +43,13 @@ function press(event) {
 <template>
   <UiButton
     class="ui-toggle"
-    size="compact"
     :pressed="props.pressed"
     :pressed-class="props.pressedClass"
     :label="props.label"
     :native-title="false"
     :disabled="props.disabled"
     v-bind="$attrs"
+    size="compact"
     @click="press"
     >{{ props.pressed ? t('ON') : t('OFF') }}</UiButton
   >

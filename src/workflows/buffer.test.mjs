@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { multiPolygonAreaKm2 } from '../data/areaGeometry.js';
-import { bufferOutline, bufferedScope } from './buffer.js';
+import { bufferOutline, bufferedScope, TooManyPointsError } from './buffer.js';
 
 const KM_PER_DEG = 111.32;
 
@@ -189,7 +189,7 @@ test('a point becomes a disc, and cannot be shrunk', async () => {
   await assert.rejects(bufferOutline(point, -1), TypeError);
 });
 
-test("bufferedScope grows a dropped pin into an area round it", async () => {
+test('bufferedScope grows a dropped pin into an area round it', async () => {
   const pin = {
     kind: 'aoi',
     geometry: 'point',
@@ -212,7 +212,10 @@ function covers(geo, [lon, lat]) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       const [xi, yi] = ring[i];
       const [xj, yj] = ring[j];
-      if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)
+      if (
+        yi > lat !== yj > lat &&
+        lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi
+      )
         inside = !inside;
     }
     return inside;
@@ -223,8 +226,14 @@ test('a track in two pieces grows round each piece and keeps the gap', async () 
   const track = {
     type: 'MultiLineString',
     coordinates: [
-      [[10, 0], [10.05, 0]],
-      [[10.15, 0], [10.2, 0]],
+      [
+        [10, 0],
+        [10.05, 0],
+      ],
+      [
+        [10.15, 0],
+        [10.2, 0],
+      ],
     ],
   };
   const grown = await bufferedScope(
@@ -237,7 +246,13 @@ test('a track in two pieces grows round each piece and keeps the gap', async () 
 });
 
 test('several points each grow into a disc', async () => {
-  const pins = { type: 'MultiPoint', coordinates: [[10, 0], [10.09, 0]] };
+  const pins = {
+    type: 'MultiPoint',
+    coordinates: [
+      [10, 0],
+      [10.09, 0],
+    ],
+  };
   const grown = await bufferedScope(
     {
       kind: 'aoi',
@@ -267,3 +282,140 @@ test('a drawn pin by ±180° keeps a short box once buffered', async () => {
   const width = (((bbox.east - bbox.west) % 360) + 360) % 360;
   assert.ok(width < 1, `the box is ${width.toFixed(2)}° wide`);
 });
+
+/** A 20 km round outline of `n` points, its shore wavy by some 100 m. */
+function shore(n) {
+  const cos = Math.cos((39 * Math.PI) / 180);
+  const ring = Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI;
+    const r = 20 + 0.1 * Math.sin(97 * a) + 0.02 * Math.sin(1009 * a);
+    return [
+      -120 + (r * Math.cos(a)) / (KM_PER_DEG * cos),
+      39 + (r * Math.sin(a)) / KM_PER_DEG,
+    ];
+  });
+  return polygon([...ring, ring[0]]);
+}
+
+// Far above what these take (well under a second each), far below the
+// minutes they took before.
+const SOON = { timeout: 30_000 };
+
+test(
+  'an outline of 250,000 points is thinned, not worked on for minutes',
+  SOON,
+  async () => {
+    const fine = shore(250_000);
+    const coarse = shore(4000);
+    for (const km of [-1, 1, 50])
+      near(
+        areaOf(await bufferOutline(fine, km)),
+        areaOf(await bufferOutline(coarse, km)),
+        0.002,
+        `${km} km`,
+      );
+  },
+);
+
+test('2,000 islets that all come to overlap grow as fast', SOON, async () => {
+  const islets = Array.from({ length: 2000 }, (_, i) => [
+    squareRing(38 + (i % 40) / 20, -121 + Math.floor(i / 40) / 25, 0.2),
+  ]);
+  const grown = await bufferOutline(
+    { type: 'MultiPolygon', coordinates: islets },
+    50,
+  );
+  assert.equal(grown.type, 'Polygon');
+  assert.equal(grown.coordinates.length, 1, 'no gaps left');
+});
+
+test(
+  'an outline still too detailed once thinned is refused',
+  SOON,
+  async () => {
+    const teeth = Array.from({ length: 200_000 }, (_, i) => [
+      i / 200_000,
+      i % 2 ? 1 : 0.1,
+    ]);
+    await assert.rejects(
+      bufferOutline(polygon([[0, 0], ...teeth, [1, 0], [0, 0]]), 1),
+      TooManyPointsError,
+    );
+  },
+);
+
+/** A line from `a` to `b` in `2 ** depth` steps, rough at every scale. */
+function roughLine(a, b, depth) {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let line = [a, b];
+  for (let d = 0; d < depth; d += 1)
+    line = line.flatMap(([x, y], i) => {
+      if (!i) return [[x, y]];
+      const [x0, y0] = line[i - 1];
+      const t = (random() - 0.5) * 0.6;
+      return [
+        [(x0 + x) / 2 - (y - y0) * t, (y0 + y) / 2 + (x - x0) * t],
+        [x, y],
+      ];
+    });
+  return line;
+}
+
+test(
+  'parts that share a detailed border stay one when shrunk',
+  SOON,
+  async () => {
+    // Three across, so each border is thinned from different starts.
+    const borders = [10, 10.3].map((x) => roughLine([x, 40], [x, 40.4], 13));
+    const [one, two] = borders;
+    const parts = {
+      type: 'MultiPolygon',
+      coordinates: [
+        [[[9.7, 40], ...one, [9.7, 40.4], [9.7, 40]]],
+        [[...two, ...one.toReversed(), two[0]]],
+        [[[10.6, 40], [10.6, 40.4], ...two.toReversed(), [10.6, 40]]],
+      ],
+    };
+    const whole = polygon([
+      [9.7, 40],
+      [10.6, 40],
+      [10.6, 40.4],
+      [9.7, 40.4],
+      [9.7, 40],
+    ]);
+    for (const km of [-1, -5]) {
+      const shrunk = await bufferOutline(parts, km);
+      assert.equal(shrunk?.type, 'Polygon', `${km} km`);
+      near(
+        areaOf(shrunk),
+        areaOf(await bufferOutline(whole, km)),
+        0.002,
+        `${km} km`,
+      );
+    }
+  },
+);
+
+test(
+  'a rough coast of 32,768 points and 5,500 islets take a 1 km buffer',
+  SOON,
+  async () => {
+    const corners = [
+      [10, 40],
+      [13, 40],
+      [13, 43],
+      [10, 43],
+    ];
+    const coast = corners.flatMap((corner, i) =>
+      roughLine(corner, corners[(i + 1) % 4], 13).slice(0, -1),
+    );
+    assert.ok(await bufferOutline(polygon([...coast, coast[0]]), 1));
+    const islets = Array.from({ length: 5500 }, (_, i) => [
+      squareRing(60 + (i % 100) / 20, 10 + Math.floor(i / 100) / 11, 0.2),
+    ]);
+    assert.ok(
+      await bufferOutline({ type: 'MultiPolygon', coordinates: islets }, 1),
+    );
+  },
+);

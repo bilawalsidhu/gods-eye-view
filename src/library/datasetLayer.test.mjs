@@ -8,6 +8,7 @@ import {
 } from '../data/contextStore.js';
 import { describeEntity, findRecord } from '../data/entityContext.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
+import { boundLibraryFeatures } from './formats.js';
 import { createLibraryDatasetLayer } from './layers.js';
 
 const entry = {
@@ -388,4 +389,87 @@ test('library card lines reach the label copy, the first two only', async () => 
     ),
     { title: 'Dam', details: ['River: Nile'] },
   );
+});
+
+/**
+ * An unranked dataset: a row of 200 points along the equator, a tenth of a
+ * degree apart, the camera above `eye`. Returns what the layer draws as the
+ * feed index of each marker.
+ */
+async function unrankedRow(t, eye) {
+  const previousWindow = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  const viewer = {};
+  const fake = bindFakeGroundRenderer(viewer, { eye });
+  const candidates = Array.from({ length: 200 }, (_, index) => ({
+    type: 'Feature',
+    properties: { name: `site ${index}` },
+    geometry: { type: 'Point', coordinates: [index / 10, 0] },
+  }));
+  const layer = createLibraryDatasetLayer(entry, {
+    services: {
+      ...localGeoJsonServices,
+      overlayHost: { setVisible() {}, setEntries() {}, clearSource() {} },
+    },
+    source: {
+      loadDataset: async () =>
+        boundLibraryFeatures(candidates, { maxFeatures: 1000, display: {} }),
+    },
+    inputFor: () => ({ onClick: () => () => {}, onPointer: () => () => {} }),
+  });
+  t.after(() => {
+    layer.destroy(viewer);
+    fake.unbind();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  await layer.enable(viewer);
+  fake.preRender.raise();
+  const drawn = () =>
+    [...fake.set('dots').items.values()]
+      .filter((dot) => dot.show !== false)
+      .map((dot) =>
+        Number(dot.meta.record.properties.name.slice('site '.length)),
+      )
+      .sort((a, b) => a - b);
+  return { fake, layer, drawn };
+}
+
+test('an unranked dataset seen from afar draws the features that come first, not the ones under the camera', async (t) => {
+  // The camera is above the last of the row, high enough that the level of
+  // detail draws only some of them.
+  const { layer, drawn } = await unrankedRow(t, {
+    lon: 19.9,
+    lat: 0,
+    height: 5_000_000,
+  });
+  const { budgetLimit } = layer.getLodDiagnostics();
+  assert.ok(budgetLimit < 200);
+  assert.deepEqual(
+    drawn(),
+    Array.from({ length: budgetLimit }, (_, index) => index),
+  );
+});
+
+test('zooming out from a close view over the end of an unranked row draws the features that come first', async (t) => {
+  // 50 km up, the horizon takes in the last 72 features, all of them drawn.
+  const { fake, layer, drawn } = await unrankedRow(t, {
+    lon: 19.9,
+    lat: 0,
+    height: 50_000,
+  });
+  assert.deepEqual(
+    drawn(),
+    Array.from({ length: 72 }, (_, index) => 128 + index),
+  );
+  fake.setEye(19.9, 0, 5_000_000);
+  fake.moveEnd.raise();
+  fake.preRender.raise();
+  const { budgetLimit } = layer.getLodDiagnostics();
+  const afterZoomOut = drawn();
+  assert.equal(afterZoomOut.length, budgetLimit);
+  // The features the close view drew keep an incumbency bonus, so some of
+  // them can still hold a place. The features that come first are all there.
+  for (let index = 0; index < 50; index += 1)
+    assert.ok(afterZoomOut.includes(index), `feature ${index} is drawn`);
 });

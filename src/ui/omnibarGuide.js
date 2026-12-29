@@ -20,7 +20,7 @@ import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
 import {
   CAMERA_SETTINGS_EVENT,
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
 } from './contextEvents.js';
 import OmnibarGuide from './views/panels/OmnibarGuide.vue';
 
@@ -71,6 +71,8 @@ function cameraAltitude() {
 
 const pressed = (selector) =>
   $(selector)?.getAttribute('aria-pressed') === 'true';
+const switchedOn = (selector) =>
+  $(selector)?.getAttribute('aria-checked') === 'true';
 
 /** Steps that open a side panel from its rail, unless it is already open. */
 function openPanelSteps(rail, item, label) {
@@ -125,8 +127,11 @@ export function layerSettingsGuide(layer) {
   const chipNames = () =>
     [...(globalThis.document?.querySelectorAll(`${controls} button`) || [])]
       .map((chip) => {
-        const name = chip.textContent.trim();
         const what = chip.getAttribute('title');
+        // An icon chip's text is its glyph's name; its label says what it is.
+        if (chip.hasAttribute('data-chip-icon'))
+          return what || chip.getAttribute('aria-label') || '';
+        const name = chip.textContent.trim();
         // The title as translated: lowering its first letter is wrong in
         // German and other languages.
         return what ? `${name}: ${what}` : name;
@@ -380,7 +385,7 @@ export const FEATURE_GUIDES = Object.freeze({
         $('.visual-presets__grid')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('.visual-presets__grid')],
       text: () =>
-        t('Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)'),
+        t('Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)'),
     },
   ],
   'map-source': () => [
@@ -537,8 +542,8 @@ export const FEATURE_GUIDES = Object.freeze({
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],
       text: () => t('Press Draw to start drawing on the map'),
-      skip: () => pressed('#draw-toggle'),
-      done: () => pressed('#draw-toggle'),
+      skip: () => switchedOn('#draw-toggle'),
+      done: () => switchedOn('#draw-toggle'),
     },
     {
       targets: () => [$('#draw-mode-row')],
@@ -740,7 +745,7 @@ export function startGuide(steps, { title = '' } = {}) {
     if (event.key !== 'Escape' || event.isComposing) return;
     // A dialog that keeps its own Esc (a camera's enlarged view) takes it:
     // one Esc closes that, and the walk goes on.
-    if (doc.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();
     stop();

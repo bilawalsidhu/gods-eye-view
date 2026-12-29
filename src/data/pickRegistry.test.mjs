@@ -278,3 +278,45 @@ test('a click claim is the card on top only where no card or label is painted', 
     setClickCardHitTest(null);
   }
 });
+
+test('fallback click claims run only after normal foreground claims', () => {
+  const event = (x) => ({ screenPosition: { x, y: 5 } });
+  const order = [];
+  registerClickClaim(
+    'traffic',
+    () => {
+      order.push('traffic');
+      return { sourceId: 'traffic', entryId: 'seg-1' };
+    },
+    { priority: 'fallback' },
+  );
+  registerClickClaim('cctv', (click) => {
+    order.push('cctv');
+    return click.screenPosition.x === 4
+      ? { sourceId: 'cctv', entryId: 'cam-1' }
+      : null;
+  });
+  try {
+    // Foreground claim wins even though fallback registered first.
+    assert.deepEqual(clickCard(event(4)), {
+      sourceId: 'cctv',
+      entryId: 'cam-1',
+    });
+    assert.deepEqual(order, ['cctv']);
+
+    // When foreground returns null, fallback claims the click.
+    order.length = 0;
+    assert.deepEqual(clickCard(event(9)), {
+      sourceId: 'traffic',
+      entryId: 'seg-1',
+    });
+    assert.deepEqual(order, ['cctv', 'traffic']);
+
+    // Unregister removes fallback claim cleanly.
+    unregisterClickClaim('traffic');
+    assert.equal(clickCard(event(9)), null);
+  } finally {
+    unregisterClickClaim('traffic');
+    unregisterClickClaim('cctv');
+  }
+});

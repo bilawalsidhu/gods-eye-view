@@ -202,6 +202,22 @@ test('the phone corner clears expanded assistant panels and returns on minimize'
   assert.ok(!on('assistant-panel-open'));
 });
 
+test('the dock holds chat-panel-open while the chat is open and not minimized', async (t) => {
+  const { pinia, unmount } = mount(t, CommandDockView);
+  const ui = createTestVoiceUi({ panel: true, pinia });
+  const shown = async (chat) => {
+    ui.update('chat', chat);
+    await settle();
+    return on('chat-panel-open');
+  };
+  assert.equal(await shown({ open: false, minimized: false }), false);
+  assert.equal(await shown({ open: true, minimized: false }), true);
+  assert.equal(await shown({ open: true, minimized: true }), false);
+  assert.equal(await shown({ open: true, minimized: false }), true);
+  unmount();
+  assert.ok(!on('chat-panel-open'));
+});
+
 test('the HUD holds only the root class for its active layout', async (t) => {
   const { pinia, unmount } = mount(t, IntelHudView);
   const store = useHudStore(pinia);
@@ -469,6 +485,7 @@ const ROOT_CLASSES = Object.freeze({
   'omnibar-focus-within': '#gev-omnibar:focus-within',
   'omnibar-has-results': '#gev-omnibar.has-results',
   'assistant-voice-mode': "#gev-voice-control[data-assistant-mode='voice']",
+  'chat-panel-open': "#gev-chat-panel:not([hidden], [data-minimized='true'])",
   'left-panel-open': '#left-panel-stack > .panel-collapsible:not(.collapsed)',
   'launcher-shown': '#first-run-launcher',
   'loading-screen-shown': '#loading-screen:not(.hidden)',

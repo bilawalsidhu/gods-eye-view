@@ -350,13 +350,49 @@ test('UiCheckbox owns the centred row and the one drawn box', () => {
   }
 });
 
-test('UiToggle owns the on/off look; the switch and its drawings are gone', () => {
+test('UiSwitch owns the switch look: its track and knob, on and off', () => {
+  const track = ruleWith('.ui-switch');
+  assert.deepEqual(track.selectors, ['.ui-switch']);
+  for (const declaration of [
+    /width:\s*30px;/,
+    /height:\s*16px;/,
+    /border-radius:\s*999px;/,
+  ])
+    assert.match(track.body, declaration);
+  // Its hit area: 26px tall for a mouse, 32px for a finger, 44px on a phone.
+  assert.deepEqual(
+    all
+      .filter((rule) =>
+        rule.selectors.some((selector) =>
+          selector.endsWith('.ui-switch::before'),
+        ),
+      )
+      .map((rule) => rule.body.match(/inset:\s*([^;]+);/)?.[1]),
+    ['-6px -2px', '-9px -4px', '-15px -4px'],
+  );
+  assert.match(ruleWith('.ui-switch__knob').body, /border-radius:\s*50%;/);
+  assert.match(
+    ruleWith(".ui-switch[aria-checked='true'] .ui-switch__knob").body,
+    /transform:\s*translateX\(14px\);/,
+  );
+  assert.match(
+    ruleWith("html[dir='rtl'] .ui-switch[aria-checked='true'] .ui-switch__knob")
+      .body,
+    /transform:\s*translateX\(-14px\);/,
+  );
+  // The look lives once, in the kit: the rail card's switch rules moved
+  // there rather than being copied.
+  assert.ok(
+    !all.some((rule) =>
+      rule.selectors.some((s) => s.includes('.rail-card-switch')),
+    ),
+  );
+});
+
+test('UiToggle owns the on/off button; no pill or drawn knob shows it another way', () => {
   // One rule draws the toggle at rest (toggles.test.mjs pins its states).
   assert.deepEqual(ruleWith('.ui-toggle').selectors, ['.ui-toggle']);
-  // No switch, pill or drawn knob is left to show on/off another way.
   for (const gone of [
-    '.ui-switch',
-    '.rail-card-switch',
     '.gev-tool-toggle__switch',
     '.pp-toggle-btn',
     '.pp-scope-toggle',
@@ -391,7 +427,8 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
     ['.ui-checkbox {', '.first-run-suppress {'],
     ['.ui-toggle {', '.rail-card-toggle {'],
     ['.ui-toggle {', '.pp-row {'],
-    ['.ui-toggle {', '.data-toggle-status {'],
+    ['.ui-switch {', '.pp-row {'],
+    ['.ui-switch {', '#smart-layers-row {'],
   ]) {
     assert.ok(
       at(kit) >= 0 && at(feature) > at(kit),

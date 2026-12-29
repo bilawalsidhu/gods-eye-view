@@ -129,7 +129,8 @@ test('before RadioControls presents, both popovers are closed and the controls s
   );
   const enable = $('cockpit-radio-enable-btn');
   assert.equal(enable.textContent, 'OFF');
-  assert.equal(enable.getAttribute('aria-label'), 'Enable Radio');
+  assert.equal(enable.getAttribute('aria-label'), 'Radio');
+  assert.equal(enable.title, 'Enable Radio');
   assert.equal(enable.getAttribute('aria-pressed'), 'false');
   assert.equal(enable.hasAttribute('aria-busy'), false);
   assert.equal($('cockpit-radio-status'), null);
@@ -138,7 +139,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
     [...document.querySelectorAll('[data-cockpit-display-slot]')].map(
       (slot) => slot.dataset.cockpitDisplaySlot,
     ),
-    ['look', 'hud', 'detection', 'parameters', 'models3d'],
+    ['look', 'parameters', 'hud', 'detection', 'models3d'],
   );
 });
 
@@ -205,7 +206,8 @@ test('the Cockpit Radio panel presents power and hosts the shared controls', asy
   assert.equal(enable.classList.contains('ui-toggle'), true);
   assert.equal($('cockpit-radio-status'), null);
   assert.equal(enable.getAttribute('aria-pressed'), 'true');
-  assert.equal(enable.getAttribute('aria-label'), 'Disable Radio');
+  assert.equal(enable.getAttribute('aria-label'), 'Radio');
+  assert.equal(enable.title, 'Disable Radio');
   assert.equal(enable.getAttribute('aria-busy'), 'false');
   assert.equal(enable.disabled, false);
   assert.equal($('cockpit-radio-mini').parentElement, $('cockpit-radio-panel'));

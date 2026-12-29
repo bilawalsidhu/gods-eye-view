@@ -45,28 +45,30 @@
   --color-accent-muted: rgb(var(--color-accent-muted-rgb));
   --color-accent-pale: rgb(var(--color-accent-pale-rgb));
 
-  /* Warnings and amber feed states. */
+  /* Warnings and ambers. */
   --color-warning-rgb: 255 181 71;
-  --color-feed-stale-rgb: 255 210 122;
-  --color-feed-degraded-rgb: 255 173 114;
+  --color-amber-pale-rgb: 255 210 122;
+  --color-orange-pale-rgb: 255 173 114;
+  --color-orange-rgb: 255 122 69;
   --color-amber-strong-rgb: 255 179 0;
   --color-amber-deep-rgb: 158 134 95;
   --color-amber-muted-rgb: 213 168 99;
   --color-warning: rgb(var(--color-warning-rgb));
-  --color-feed-stale: rgb(var(--color-feed-stale-rgb));
-  --color-feed-degraded: rgb(var(--color-feed-degraded-rgb));
+  --color-amber-pale: rgb(var(--color-amber-pale-rgb));
+  --color-orange-pale: rgb(var(--color-orange-pale-rgb));
+  --color-orange: rgb(var(--color-orange-rgb));
   --color-amber-strong: rgb(var(--color-amber-strong-rgb));
   --color-amber-deep: rgb(var(--color-amber-deep-rgb));
   --color-amber-muted: rgb(var(--color-amber-muted-rgb));
 
-  /* Danger and unavailable feed. */
+  /* Danger and reds. */
   --color-danger-rgb: 255 92 108;
-  --color-feed-unavailable-rgb: 255 133 133;
+  --color-red-pale-rgb: 255 133 133;
   --color-red-strong-rgb: 255 69 58;
   --color-coral-rgb: 255 155 126;
   --color-red-soft-rgb: 255 196 203;
   --color-danger: rgb(var(--color-danger-rgb));
-  --color-feed-unavailable: rgb(var(--color-feed-unavailable-rgb));
+  --color-red-pale: rgb(var(--color-red-pale-rgb));
   --color-red-strong: rgb(var(--color-red-strong-rgb));
   --color-coral: rgb(var(--color-coral-rgb));
   --color-red-soft: rgb(var(--color-red-soft-rgb));
@@ -101,9 +103,9 @@
 
   /* Semantic roles with shared colors and opacity. */
   --color-accent-ink: var(--color-surface-blue);
-  --color-on: var(--color-accent-bright);
-  --color-on-glow: rgb(var(--color-accent-bright-rgb) / 0.15);
-  --color-on-hover: rgb(var(--color-accent-bright-rgb) / 0.24);
+  --color-on: var(--color-accent);
+  --color-on-glow: rgb(var(--color-accent-rgb) / 0.15);
+  --color-on-hover: rgb(var(--color-accent-rgb) / 0.24);
   --color-off-text: rgb(var(--color-text-primary-rgb) / 0.88);
   --color-off-fill: rgb(var(--color-white-rgb) / 0.06);
   --color-off-border: rgb(var(--color-white-rgb) / 0.5);
@@ -111,10 +113,15 @@
   --color-border-rest: rgb(var(--color-white-rgb) / 0.08);
   --color-border-hover: rgb(var(--color-white-rgb) / 0.15);
   --color-accent-wash: rgb(var(--color-accent-rgb) / 0.15);
-  --color-on-fill: rgb(var(--color-accent-bright-rgb) / 0.15);
+  --color-on-fill: rgb(var(--color-accent-rgb) / 0.15);
   --color-accent-tint: var(--color-accent-pale);
   --color-action-hover: var(--color-accent-pale);
   --color-text-secondary: rgb(var(--color-text-primary-rgb) / 0.5);
   --color-text-dim: rgb(var(--color-text-primary-rgb) / 0.3);
   --color-selected-tint: rgb(var(--color-accent-rgb) / 0.12);
+
+  /* A data feed's state, apart from warnings and dangers that share a tone. */
+  --color-feed-stale: var(--color-amber-pale);
+  --color-feed-degraded: var(--color-orange-pale);
+  --color-feed-unavailable: var(--color-red-pale);
 }

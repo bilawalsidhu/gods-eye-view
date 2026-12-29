@@ -43,9 +43,9 @@
 /* MINI engaged — amber, distinct from the cyan default so the cheaper tier
    is legible at a glance without reading the label. */
 .gev-voice-tier-btn[aria-pressed='true'] {
-  color: var(--color-feed-stale);
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.55);
-  background: rgb(var(--color-feed-stale-rgb) / 0.12);
+  color: var(--color-amber-pale);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.55);
+  background: rgb(var(--color-amber-pale-rgb) / 0.12);
 }
 
 .gev-voice-cost-value {
@@ -59,7 +59,7 @@
 }
 
 .gev-voice-cost-value[data-level='warn'] {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 .gev-voice-cost-warning {
@@ -68,7 +68,7 @@
 }
 
 .gev-voice-cost-warning[data-level='unknown'] {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 .gev-voice-cost-value[data-level='cap'] {

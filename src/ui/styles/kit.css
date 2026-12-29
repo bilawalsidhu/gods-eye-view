@@ -84,13 +84,25 @@ html:is([data-icons-pending], [data-icons-missing])
   user-select: none;
 }
 
-html[data-icons-missing]
-  :is(.material-symbols-outlined, .celestial-marker) {
+html[data-icons-missing] :is(.material-symbols-outlined, .celestial-marker) {
   background-image: radial-gradient(
     circle at center,
     rgb(var(--color-text-cool-rgb) / 0.6) 0 0.14em,
     transparent 0.16em
   );
+}
+
+/* A shape the icon font lacks (drawnIcons.js) fills the same box. */
+.ui-icon > svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
+/* A back or forward arrow follows the reading direction. */
+html[dir='rtl'] .ui-icon--directional {
+  transform: scaleX(-1);
 }
 
 .ui-tooltip {

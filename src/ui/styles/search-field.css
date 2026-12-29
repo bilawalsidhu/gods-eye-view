@@ -86,12 +86,41 @@ body.mobile-shell .ui-search-field__input {
   box-shadow: none;
 }
 
+/* High contrast drops the ring and repaints the border: there the frame
+ * wears an outline of the system's. */
 @media (forced-colors: active) {
-  .ui-search-field:focus-within,
-  .omnibar-field:focus-within {
+  .ui-search-field:focus-within {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
+}
+
+/* A UiCloseButton (close-button.css), bare: the field's own frame is its box. */
+.ui-search-field__clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+}
+
+.ui-search-field--small .ui-search-field__clear {
+  width: 20px;
+  height: 20px;
+}
+
+.ui-search-field__clear:hover,
+.ui-search-field__clear:focus-visible {
+  color: var(--text-primary);
+  background: rgb(var(--color-white-rgb) / 0.08);
+}
+
+.ui-search-field__clear .material-symbols-outlined {
+  font-size: 16px;
 }
 
 /* The key that focuses a search box is the kit's key box (kbd.css). The hint

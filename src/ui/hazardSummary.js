@@ -1,3 +1,4 @@
+import { upperFirst } from '../data/sentenceCase.js';
 import { formatNumber, formatUtcStamp, t } from '../i18n/index.js';
 import { contextAgeText, frpNumber } from './contextTime.js';
 import { cardFactText, factLabel, factValue } from './stores/entityCard.js';
@@ -129,7 +130,8 @@ function fireSummary(card, facts, module) {
     lead: {
       value,
       unit: 'MW',
-      chip: shown.confidenceWord,
+      // Alone on a chip the word starts a sentence; in the row it follows one.
+      chip: shown.confidenceWord && upperFirst(shown.confidenceWord),
       meta: { text: joined(ago(at), source) },
     },
     bar: Number.isFinite(shown.frpAt)

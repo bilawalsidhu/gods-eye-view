@@ -43,6 +43,10 @@
   --text-primary: var(--color-text-primary);
   --text-secondary: var(--color-text-secondary);
   --text-dim: var(--color-text-dim);
+  /* The glyph of a small square button (close, collapse, search) at rest. */
+  --text-icon: rgb(var(--color-text-primary-rgb) / 0.72);
+  /* The ground a control needs over a photo. */
+  --control-on-photo: rgb(var(--color-surface-recessed-rgb) / 0.72);
   /* Opaque surface for browser-painted menus, which cannot use --glass-bg. */
   --menu-bg: var(--color-surface-raised);
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
@@ -361,7 +365,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 /* The application's unified attribution line (src/ui/creditsView.js), shared
    by every renderer (Cesium and WorldFX). Quiet, predictable single-line width
    with unmodified provider marks, ellipsized supplier tail + hover popover,
-   and a bottom-left split "Map & Data Sources" drawer. */
+   and a bottom-left "Data attribution" modal dialog. */
 #gev-credits {
   position: fixed;
   bottom: 36px;
@@ -372,12 +376,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: 90vw;
   white-space: nowrap;
   pointer-events: none;
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 400;
   line-height: 1.35;
@@ -511,13 +510,17 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   line-height: 1.4;
   color: rgb(var(--color-text-primary-rgb) / 0.88);
 }
-/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
-   so it never dims or blocks the globe, above every panel and player. */
+/* Keep the native modal above embedded players without dimming the globe. */
+.gev-credits-panel::backdrop {
+  background: transparent;
+}
 .gev-credits-panel {
   position: fixed;
-  bottom: 44px;
-  inset-inline-start: 1.5rem;
+  /* For engines without showModal()'s top layer. */
   z-index: 9000;
+  inset: auto;
+  bottom: 44px;
+  height: auto;
   display: flex;
   flex-direction: column;
   width: 440px;
@@ -528,13 +531,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   backdrop-filter: blur(16px);
   box-shadow: 0 18px 48px rgb(var(--color-black-rgb) / 0.65);
   color: rgb(var(--color-text-primary-rgb) / 0.88);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 12px;
+}
+/* Only from here up: the build writes a logical side as a rule stronger than
+   the phone's `inset: 0`, which then pushed the panel off the screen's edge. */
+@media (min-width: 576px) {
+  .gev-credits-panel {
+    inset-inline-start: 1.5rem;
+  }
 }
 .gev-credits-panel[hidden] {
   display: none;
@@ -802,11 +807,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 
 #gev-voice-control[data-status='executing'] {
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.55);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.55);
 }
 
 #gev-voice-control[data-status='executing'] #gev-voice-status {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 #gev-voice-control[data-status='error'] {

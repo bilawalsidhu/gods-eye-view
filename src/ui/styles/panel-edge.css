@@ -7,7 +7,7 @@
   flex: none;
   place-items: center;
   padding: 0;
-  color: rgb(var(--color-text-primary-rgb) / 0.6);
+  color: var(--text-icon);
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   cursor: pointer;

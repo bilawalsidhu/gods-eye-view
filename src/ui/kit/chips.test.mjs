@@ -76,11 +76,11 @@ function chipNames(selector) {
 }
 
 // What makes a chip's look, which only chip.css sets. A feature rule may
-// still pin a chip to one of the two heights, or let one that wraps grow.
+// still pin a chip to one of the three heights, or let one that wraps grow.
 const LOOK = ['font', 'font-family', 'font-size', 'text-transform'];
 const CORNERS = ['border-radius'];
 const HEIGHT = ['height', 'min-height', 'block-size', 'min-block-size'];
-const HEIGHTS = ['20px', '24px', 'auto'];
+const HEIGHTS = ['16px', '20px', '24px', 'auto'];
 function ownsLook([property, value]) {
   if (HEIGHT.includes(property)) return !HEIGHTS.includes(value);
   return LOOK.includes(property) || CORNERS.includes(property);
@@ -116,7 +116,7 @@ function oneOffs(css, file) {
 }
 
 // Surfaces named "chip" that HAL-1378 left as they were: status readouts and
-// buttons that are not the small rounded label this file is about. A chip
+// buttons that are not the small squared label this file is about. A chip
 // that joins the family leaves this list, which the last test keeps honest.
 const NOT_IN_THE_FAMILY = [
   '#key-setup-chip', // the dock's keys button
@@ -126,7 +126,8 @@ const NOT_IN_THE_FAMILY = [
   '.omnibar-strip__chip', // the Omnibar's place shortcuts
   '.tchip', // Stories' timestamp links
 ];
-// The Radio and Cameras filter strips use a 36px touch target.
+// The one height a chip takes beyond the three sizes: a 36px target on a touch
+// screen, for the filter strip of Radio and Cameras.
 const TOUCH_TARGET = /\.city-filter__chip\)? \{ min-block-size: 36px \}$/;
 
 const styleSources = () => [
@@ -189,7 +190,7 @@ test('only the coarse Imagery targets may use the kit tap height', () => {
   }
 });
 
-test('the two kinds of chip share one shape and type, in two sizes', () => {
+test('the two kinds of chip share one shape and type, in three sizes', () => {
   const kit = rules(read(KIT_CSS));
   const value = (rule, property) =>
     rule.declarations.find(([name]) => name === property)?.[1];
@@ -201,11 +202,11 @@ test('the two kinds of chip share one shape and type, in two sizes', () => {
     '.ui-button--chip',
     '.data-toggle-chip',
   ]);
-  assert.equal(value(base[0], 'min-height'), '20px');
-  assert.equal(value(base[0], 'border-radius'), '999px');
-  assert.equal(value(base[0], 'font'), '500 9px/1.2 var(--font-mono)');
-  assert.equal(value(base[0], 'text-transform'), 'none');
-  // The second size, and the only other rule that sets a height or a font.
+  assert.equal(value(base[0], 'min-height'), '16px');
+  assert.equal(value(base[0], 'border-radius'), '3px');
+  assert.equal(value(base[0], 'font'), '400 8px/1.2 var(--font-mono)');
+  assert.equal(value(base[0], 'text-transform'), 'uppercase');
+  // The other two sizes, and the only other rules that set a height or a font.
   const sized = kit.filter((rule) =>
     rule.declarations.some(([name]) =>
       [...HEIGHT, ...LOOK, ...CORNERS].includes(name),
@@ -213,10 +214,23 @@ test('the two kinds of chip share one shape and type, in two sizes', () => {
   );
   assert.deepEqual(
     sized.map((rule) => rule.selectors),
-    [base[0].selectors, ['.ui-button--chip:where(:not(.ui-button--compact))']],
+    [
+      base[0].selectors,
+      ['.ui-button--chip', '.data-toggle-chip'],
+      ['.data-toggle-controls .data-toggle-chip:where(:not(.chip-icon))'],
+      ['.ui-button--chip:where(:not(.ui-button--compact))'],
+    ],
   );
-  assert.equal(value(sized[1], 'min-height'), '24px');
-  assert.equal(value(sized[1], 'font-size'), '10px');
+  assert.deepEqual(
+    sized
+      .slice(1)
+      .map((rule) => [value(rule, 'min-height'), value(rule, 'font-size')]),
+    [
+      ['20px', '9px'],
+      ['16px', '8px'],
+      ['24px', '10px'],
+    ],
+  );
 });
 
 test('a chip has one selected look: the kit’s cyan outline with a tint', () => {
@@ -280,7 +294,7 @@ const GROUPS = [
     'src/ui/views/LayerPanelsView.vue',
     'scene-tag-chip"',
     1,
-    PRESSABLE,
+    COMPACT,
   ],
   [
     'radio and camera filters',
@@ -346,6 +360,27 @@ const GROUPS = [
     'hazard severity',
     'src/ui/views/panels/HazardSummary.vue',
     'quake-summary__class',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'live run',
+    'src/ui/views/panels/RunDetail.vue',
+    'run-detail__live',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'live run',
+    'src/ui/views/panels/RunsPanel.vue',
+    'workflow-runs__live',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'live run',
+    'src/ui/views/panels/AreaPage.vue',
+    'workflow-runs__live',
     1,
     READ_ONLY,
   ],

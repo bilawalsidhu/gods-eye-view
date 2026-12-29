@@ -32,7 +32,7 @@
 }
 
 .visual-presets__status.warn {
-  color: var(--color-feed-degraded);
+  color: var(--color-orange-pale);
 }
 
 /* The look picker (VisualLooks): its heading and six tiles, here and in
@@ -94,12 +94,6 @@
   position: absolute;
   top: 3px;
   inset-inline-end: 3px;
-}
-
-@media (pointer: coarse) {
-  .visual-presets__key {
-    display: none;
-  }
 }
 
 .visual-presets__chips {
@@ -254,4 +248,15 @@
 /* A map layer row under Map Source (`publishMapLayer`). */
 .visual-presets__layer {
   width: 100%;
+}
+
+/* Shown via overlays.css while desktop windows are 640px tall or less. */
+.pp-hud-short-note {
+  display: none;
+  margin: 0;
+  padding: 0 12px 8px;
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  line-height: 1.35;
 }

@@ -1,5 +1,5 @@
 /**
- * Show the existing Display groups in Cockpit's Display popover while Cockpit
+ * Show the existing Display groups in Cockpit's Visual panel while Cockpit
  * is on. The portal publishes the popover's slots; the Display panel
  * teleports its groups into them and back. The portal keeps each surface's
  * scroll position and puts back focus the move dropped.

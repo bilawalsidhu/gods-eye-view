@@ -431,7 +431,7 @@ test("Google waiting for the viewer's permission puts its notice, Load and Alway
   const google = provider({
     id: 'google',
     name: 'Google Street View',
-    label: 'GOOGLE STREET VIEW',
+    label: 'Google Street View',
     groundClick: true,
     consentRequired: true,
   });
@@ -474,7 +474,7 @@ test('a host that cannot remember gets no Always allow chip on the Street Level 
   const google = provider({
     id: 'google',
     name: 'Google Street View',
-    label: 'GOOGLE STREET VIEW',
+    label: 'Google Street View',
     groundClick: true,
     consentRequired: true,
   });

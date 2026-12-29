@@ -120,7 +120,8 @@
   text-decoration: none;
   background: rgb(var(--color-white-rgb) / 0.035);
   border: 1px solid rgb(var(--color-white-rgb) / 0.06);
-  border-left: 2px solid var(--hazard-tone, rgb(var(--color-accent-bright-rgb) / 0.5));
+  border-left: 2px solid
+    var(--hazard-tone, rgb(var(--color-accent-bright-rgb) / 0.5));
   border-radius: 7px;
   cursor: pointer;
 }
@@ -140,14 +141,14 @@
 }
 
 .spot-conditions__hazard--quake {
-  --hazard-tone: var(--color-feed-stale);
+  --hazard-tone: var(--color-amber-pale);
 }
 .spot-conditions__hazard--storm {
   --hazard-tone: var(--color-violet);
 }
 .spot-conditions__hazard--wildfire,
 .spot-conditions__hazard--hotspots {
-  --hazard-tone: var(--color-coral);
+  --hazard-tone: var(--color-orange);
 }
 .spot-conditions__hazard--alert {
   --hazard-tone: var(--color-danger);

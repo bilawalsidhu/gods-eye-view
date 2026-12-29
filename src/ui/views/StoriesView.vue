@@ -18,9 +18,9 @@ import {
   entryPlacement,
   popPlacement,
 } from '../../stories/format.js';
-import { guardStoriesKeyboard } from '../../stories/keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
-import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
+import { dialogOpen, followOpenDialogs, OPEN_DIALOG } from '../openDialogs.js';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 
 // The screens, their styles and the story data load with Stories (see
@@ -61,14 +61,21 @@ const POP_OBSTACLES = [
   '.gev-panel-rail .ui-rail__label',
   '#top-center-actions',
 ].join(', ');
+// Right to left the corner is the top left one: boxes are mirrored, and the
+// placement counts from the line's end (`inset-inline-end`) either way.
+function boxOf(el) {
+  const box = el?.getBoundingClientRect();
+  if (!box || document.documentElement.dir !== 'rtl') return box ?? null;
+  const { top, bottom, width, height } = box;
+  return { top, bottom, width, height, left: innerWidth - box.right, right: innerWidth - box.left };
+}
 function placeEntry() {
-  const rtl = document.documentElement.dir === 'rtl';
   const buttonWidth = rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110;
   entry.value = entryPlacement(
-    cornerControls(document).map((el) => el.getBoundingClientRect()),
+    cornerControls(document).map(boxOf),
     innerWidth,
-    document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
-    rtl, buttonWidth,
+    boxOf(document.getElementById(COLUMN)),
+    buttonWidth,
   );
   const card = rootEl.value?.querySelector('#hPop');
   if (!card) return;
@@ -80,17 +87,17 @@ function placeEntry() {
     pop.value = {top: 0, right: 12, blocked: Boolean(blocked)};
     return;
   }
-  const clock = document.querySelector(HUD_READOUT)?.getBoundingClientRect();
+  const clock = document.querySelector(HUD_READOUT);
   const obstacles = [...document.querySelectorAll(POP_OBSTACLES)]
     .filter(el => !el.classList.contains('collapsed') &&
-      el.checkVisibility?.({ visibilityProperty: true }) !== false)
-    .map(el => el.getBoundingClientRect());
+      el.checkVisibility?.({ visibilityProperty: true }) !== false);
   if (clock) obstacles.push(clock);
   pop.value = popPlacement(
     entry.value,
     buttonWidth,
-    rtl ? null : clock,
-    innerWidth, rtl, {size: box.width || 300, height: box.height, obstacles},
+    boxOf(clock),
+    innerWidth,
+    { size: box.width || 300, height: box.height, obstacles: obstacles.map(boxOf) },
   );
 }
 let entryTries = 0;
@@ -242,6 +249,8 @@ function onFocusIn(event) {
   const target = event.target;
   if (!pop || !(target instanceof Element) || pop.contains(target)) return;
   if (target.closest('#first-run-launcher')) return;
+  // A dialog taking focus closes the card for this visit only (dialogOpen).
+  if (target.closest(OPEN_DIALOG)) return;
   const shown = pop.checkVisibility
     ? pop.checkVisibility({ visibilityProperty: true })
     : getComputedStyle(pop).visibility !== 'hidden';
@@ -357,6 +366,8 @@ async function backFromStory() {
 // ── Escape closes the topmost open layer, then steps back ──
 function onKey(e) {
   if (e.key !== 'Escape' || mode.value === 'closed' || e.defaultPrevented) return;
+  // An open dialog outside Stories (the map credits' list) closes first.
+  if (modalOutsideStories(rootEl.value)) return;
   const target = e.target;
   if (target?.type === 'search' && target.value) return;
   const q = (sel) => document.querySelector(`#gev-stories ${sel}`);
@@ -448,7 +459,6 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        variant="primary"
         class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"

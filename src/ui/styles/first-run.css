@@ -615,7 +615,15 @@
   color: var(--fr-accent);
 }
 
-/* ── Primary action icon ── */
+/* ── Primary action: the kit's button, its words and arrow on one line ── */
+.first-run-enter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
 }
