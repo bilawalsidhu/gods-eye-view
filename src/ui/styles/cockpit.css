@@ -2101,8 +2101,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
       max-height: none;
     }
     /* Beside the rail, where a wide enough screen shows one. */
-    body.cockpit-mode:not(.mobile-shell)
-      .cockpit-utility-control.is-expanded {
+    body.cockpit-mode:not(.mobile-shell) .cockpit-utility-control.is-expanded {
       right: 92px;
     }
   }
