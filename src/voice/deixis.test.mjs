@@ -370,3 +370,130 @@ test('show_street_level: "street view of this" opens photos at the pointed groun
     { query: 'Eiffel Tower' },
   );
 });
+
+function hospitals() {
+  const referents = createReferentRegistry();
+  referents.recordResult('osm_query', {
+    ok: true,
+    count: 2,
+    kind: 'hospitals',
+    referents: [
+      {
+        n: 1,
+        id: 'way/11',
+        label: 'Hospital de São José',
+        layerId: 'osm-places',
+        lat: 38.7174,
+        lon: -9.1371,
+      },
+      {
+        n: 2,
+        id: 'node/12',
+        label: 'unnamed hospital',
+        layerId: 'osm-places',
+        lat: 38.75,
+        lon: -9.18,
+      },
+    ],
+  });
+  return referents;
+}
+
+test('annotate_map: "referent:n" and an OpenStreetMap id mark that very place', () => {
+  const referents = hospitals();
+  const mark = (spec, extra = {}) =>
+    resolveDeicticArgs(
+      'annotate_map',
+      { annotations: [spec] },
+      { referents, ...extra },
+    );
+  const byNumber = mark({
+    type: 'area',
+    target: 'referent:1',
+    label: 'Hospital de São José · 189 m',
+  });
+  assert.deepEqual(byNumber.args.annotations, [
+    {
+      type: 'area',
+      latitude: 38.7174,
+      longitude: -9.1371,
+      osmId: 'way/11',
+      label: 'Hospital de São José · 189 m',
+    },
+  ]);
+  assert.equal(byNumber.used.source, 'referent');
+  const last = mark({ type: 'area', target: ' Referent:-1 ' });
+  assert.equal(last.args.annotations[0].osmId, 'node/12');
+  assert.equal(last.args.annotations[0].label, 'unnamed hospital');
+  assert.equal(
+    mark({ type: 'area', target: 'way/11' }).args.annotations[0].latitude,
+    38.7174,
+  );
+  // Still on the map, though a later answer numbered other places.
+  const place = (id) =>
+    id === 'way/77'
+      ? { id, name: 'Santa Maria', lat: 38.74, lon: -9.16 }
+      : null;
+  assert.deepEqual(
+    mark({ type: 'area', target: 'way/77' }, { place }).args.annotations[0],
+    {
+      type: 'area',
+      latitude: 38.74,
+      longitude: -9.16,
+      osmId: 'way/77',
+      label: 'Santa Maria',
+    },
+  );
+  const arrow = mark({
+    type: 'arrow',
+    target: 'referent:1',
+    toTarget: 'referent:2',
+  });
+  assert.deepEqual(
+    [arrow.args.annotations[0].latitude, arrow.args.annotations[0].toLatitude],
+    [38.7174, 38.75],
+  );
+  assert.equal(
+    mark({ type: 'route', points: [{ target: 'referent:2' }, { target: 'X' }] })
+      .args.annotations[0].points[0].longitude,
+    -9.18,
+  );
+});
+
+test('annotate_map: a number or id from a replaced list is an error, never a guess', () => {
+  const referents = hospitals();
+  const error = (target) =>
+    resolveDeicticArgs(
+      'annotate_map',
+      { annotations: [{ type: 'area', target }] },
+      { referents, place: () => null },
+    ).error;
+  assert.equal(error('referent:3'), 'There is no item 3 in the last list.');
+  assert.match(error('way/99'), /way\/99 is not in the last list/);
+  referents.clear();
+  assert.equal(error('referent:1'), 'There is no item 1 in the last list.');
+  assert.equal(error('Referent Hall, Austin'), null, 'names pass through');
+});
+
+test('marking items of a list keeps that list', () => {
+  const referents = hospitals();
+  const result = attachVoiceResult('annotate_map', {
+    ok: true,
+    action: 'annotate_map',
+    drawn: 1,
+    resolvedFrom: { source: 'referent', label: 'Hospital de São José' },
+    items: [
+      {
+        ok: true,
+        id: 'anno-1',
+        label: 'Hospital de São José · 189 m',
+        latitude: 38.7174,
+        longitude: -9.1371,
+      },
+    ],
+  });
+  assert.equal(result.referents, undefined);
+  assert.deepEqual(result.display.lines, ['Hospital de São José · 189 m']);
+  referents.recordResult('annotate_map', result);
+  assert.equal(referents.get(2).id, 'node/12');
+});

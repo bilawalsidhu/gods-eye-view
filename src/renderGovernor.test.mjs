@@ -531,7 +531,7 @@ test("pointer and wheel input leave a followed scene at the user's frame rate", 
 
 test('the follow hold asks for no frame rate of its own', () => {
   const tools = readFileSync(
-    new URL('./app/tools.js', import.meta.url),
+    new URL('./app/toolsCore.js', import.meta.url),
     'utf8',
   );
   const holds = tools.match(/holdContinuousRender\('tracked-entity'[^)]*\)/g);

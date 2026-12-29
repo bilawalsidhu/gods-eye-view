@@ -1,6 +1,6 @@
 import { stitchRing } from './featureGeometry.js';
 
-function elementCoordinates(element) {
+function elementCoordinates(element, near) {
   if (Array.isArray(element.geometry)) {
     return element.geometry.filter(
       (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon),
@@ -18,7 +18,7 @@ function elementCoordinates(element) {
       ),
     )
     .filter((w) => w.length >= 2);
-  return stitchRing(outerWays);
+  return stitchRing(outerWays, { near });
 }
 
 function buildingHeightFromTags(tags) {
@@ -38,7 +38,10 @@ function parseMeters(value) {
 }
 
 /** Normalize backend tags and member geometry before feature selection. */
-export function normalizeOverpassFeatures(elements, { focus = false } = {}) {
+export function normalizeOverpassFeatures(
+  elements,
+  { focus = false, near = null } = {},
+) {
   return elements.map((element) => {
     const tags = element.tags || {};
     const coordinates =
@@ -49,7 +52,7 @@ export function normalizeOverpassFeatures(elements, { focus = false } = {}) {
                 (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon),
               ),
           )
-        : elementCoordinates(element);
+        : elementCoordinates(element, near);
     return {
       id: element.id,
       category: element.type === 'area' ? 'administrative' : 'feature',

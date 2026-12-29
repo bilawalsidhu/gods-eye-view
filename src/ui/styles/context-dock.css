@@ -5,33 +5,101 @@
   /* The column starts below the top-right row (the Stories button and the
      ACTIVE STYLE readout, both 32px down and up to about 40px tall), so
      neither ever draws over its header. contextDockLayout.test.mjs pins it
-     against those two. */
+     against those two. Where the globe actions or the readout sit lower
+     over the column, contextDockTop.js lowers it on the body. */
   --context-dock-top: 84px;
 }
 
-/* End level with the desktop Tactical readout when it is shown. */
-:where(:root.hud-tactical-active)
-  body.context-docked:not(
+/* The corner chips sit 0.9rem up. Their 0.95rem icons, 0.45rem padding
+   on each side and two borders leave an 8px gap at the usual font size. */
+body.context-docked:not(
     .cockpit-mode,
     .mobile-shell,
     .scene-playback-mode,
     .ui-clean-view,
     .recording-mode
   ) {
-  --context-dock-bottom: var(--tactical-hud-bottom);
+  --context-dock-corner-clear: var(--context-dock-corner-stack, 3.375rem);
 }
 
-/* The column runs from below the top row to the readout or the viewport floor. */
+/* The two chips stack here, even just above the phone breakpoint. */
+@media (max-width: 767.98px) {
+  :root {
+    --context-dock-corner-stack: 6rem;
+  }
+}
+
+/* Reserve the Tactical inset until Context measures the visible readout.
+   Desktop hides the HUD at 640px tall and below (overlays.css). */
+@media not all and (max-height: 640px) {
+  :where(:root.hud-tactical-active)
+    body.context-docked:not(
+      .cockpit-mode,
+      .mobile-shell,
+      .scene-playback-mode,
+      .ui-clean-view,
+      .recording-mode
+    ) {
+    --context-dock-bottom: var(
+      --context-dock-readout,
+      var(--tactical-hud-bottom)
+    );
+  }
+}
+
+body.context-docked:not(
+    .cockpit-mode,
+    .mobile-shell,
+    .scene-playback-mode,
+    .ui-clean-view,
+    .recording-mode
+  ):is(.has-world-timeline *, #world-timeline):not(
+    :where(.has-omnibar.dock-has-voice *)
+  ) {
+  --context-dock-timeline-clear: calc(74px + var(--world-timeline-lift, 0px));
+}
+
+/* The Omnibar dock and the bar under it (omnibar-dock.css) pass beside the
+   column from 1120px. Narrower, the column ends above the dock, as the
+   Tactical readout does there; that inset already counts the bar's lift. */
+@media (max-width: 1119px) {
+  body.context-docked:not(
+      .cockpit-mode,
+      .mobile-shell,
+      .scene-playback-mode,
+      .ui-clean-view,
+      .recording-mode
+    ):where(.has-omnibar.dock-has-voice *) {
+    --context-dock-timeline-clear: calc(
+      var(--omnibar-dock-raised) + 56px + 4px
+    );
+  }
+}
+
+/* End above the highest of the readout, timeline, dock and corner chips. */
 body.context-docked #right-context-rail {
+  --context-dock-floor: max(
+    var(--context-dock-bottom, 0px),
+    var(--context-dock-timeline-clear, 0px),
+    var(--context-dock-corner-clear, 0px)
+  );
   z-index: 170;
   top: var(--context-dock-top) !important;
   right: 0 !important;
-  bottom: var(--context-dock-bottom, 0px) !important;
+  bottom: var(--context-dock-floor) !important;
   width: var(--context-dock-width) !important;
+  /* When the insets cannot both fit, keep one 28px control reachable
+     with 4px padding and a 1px border on each side (contextDockTop.js). */
+  min-height: 38px !important;
   max-height: none !important;
   height: calc(
-    100vh - var(--context-dock-top) - var(--context-dock-bottom, 0px)
+    100vh - var(--context-dock-top) - var(--context-dock-floor)
   ) !important;
+}
+
+/* Keep the open language picker usable over the expanded column. */
+body.context-docked #corner-actions[data-locale-picker-open] {
+  z-index: 171;
 }
 
 /* The map credits stay readable beside the column: their row ends short of
@@ -85,57 +153,18 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   flex-direction: column;
 }
 
-/* The expand button sits beside the collapse button in the header. */
-.context-dock-btn {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-inline-end: 6px;
-  padding: 0;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--btn-radius);
-  cursor: pointer;
-}
-
-.context-dock-btn .material-symbols-outlined {
-  font-size: 16px;
-}
-
-/* Hover lifts the icon to white as the Data Layers buttons do; only a
-   pressed button (search open, expanded) is lit. */
-.context-dock-btn:hover,
-.context-dock-btn:focus-visible {
-  color: var(--text-primary, #fff);
-  border-color: rgba(255, 255, 255, 0.24);
-}
-
-.context-dock-btn[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent-dim);
-  background: var(--accent-dim);
-}
-
 #global-context-panel {
-  --context-head-height: 28px;
+  --context-head-height: var(--button-height-regular);
 }
 
-/* Context's header buttons are one size on one line: search, expand, the
-   edge switch and the ▶ that folds it. The header stays at the top while the
-   cards scroll under it, painted like the radio foot at the bottom; the
-   shadow covers the panel's top padding (14 px, 22 px expanded), where cards
+/* Context stays above the cards as they scroll. The shadow covers the panel's top padding (14 px, 22 px expanded), where cards
    would show above it. */
 #global-context-panel:not(.collapsed) .panel-header {
   position: sticky;
   top: 0;
   z-index: 3;
-  min-height: var(--context-head-height);
-  align-items: center;
-  background: rgba(12, 12, 20, 0.96);
-  box-shadow: 0 -24px 0 24px rgba(12, 12, 20, 0.96);
+  background: rgb(var(--color-surface-rgb) / 0.96);
+  box-shadow: 0 -24px 0 24px rgb(var(--color-surface-rgb) / 0.96);
 }
 
 /* A card the keyboard scrolls into view stops below the header (its 7 px
@@ -149,107 +178,28 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   scroll-padding-top: calc(var(--context-head-height) + 14px + 34px + 1rem);
 }
 
-#global-context-panel:not(.collapsed)
-  .panel-header
-  :is(.ui-panel-edge, .panel-collapse-btn) {
-  display: grid;
-  place-items: center;
-  width: var(--context-head-height);
-  height: var(--context-head-height);
-  margin-block: 0;
-  padding: 0;
-  border-radius: var(--btn-radius);
-  align-self: center;
-}
-
 /* Phones keep their sheets; the dock is a desktop layout. */
 body.mobile-shell .context-dock-btn {
   display: none;
 }
 
 /* Context's own search field, under the header: narrows what the panel shows.
-   Sized and framed like the tab bar beneath it. */
-/* A UiSearchField (search-field.css). */
+   A UiSearchField (search-field.css), which stays in view as the panel
+   scrolls, over an opaque surface. */
 .context-search {
   position: sticky;
   top: var(--context-head-height);
   z-index: 2;
   flex: none;
-  box-sizing: border-box;
-  gap: 8px;
-  min-height: 34px;
   margin: 0 0 0.5rem;
-  padding: 0 6px 0 10px;
-  color: rgba(199, 214, 222, 0.65);
-  background: rgba(16, 22, 28, 0.94);
-  border: 1px solid rgba(54, 220, 255, 0.35);
-  border-radius: 10px;
+  background: rgb(var(--color-surface-raised-rgb) / 0.94);
   backdrop-filter: blur(8px);
-}
-
-.context-search:focus-within {
-  color: #7af0ff;
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
-}
-
-.context-search .material-symbols-outlined {
-  font-size: 17px;
-}
-
-.context-search__input::placeholder {
-  color: rgba(199, 214, 222, 0.45);
-}
-
-.context-search__input {
-  flex: 1;
-  height: 100%;
-  padding: 0;
-  color: var(--text-primary, #e8eaed);
-  font: inherit;
-  font-size: 0.74rem;
-  line-height: 32px;
-  outline: 0;
-}
-
-.context-search__input::-webkit-search-cancel-button {
-  display: none;
-}
-
-/* A UiCloseButton (close-button.css). */
-.context-search__clear {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: rgba(199, 214, 222, 0.65);
-  border-radius: 50%;
-}
-
-.context-search__clear:hover,
-.context-search__clear:focus-visible {
-  color: var(--accent);
 }
 
 .entity-card__no-match {
   margin: 0 0 0.7rem;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.66rem;
-}
-
-/* Use the containing field's focus ring instead of the global input outline. */
-.context-search__input:focus,
-.context-search__input:focus-visible {
-  outline: none !important;
-  box-shadow: none;
-}
-
-@media (forced-colors: active) {
-  .context-search:focus-within {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
 }
 
 /* During a search, keep the radius and matching rows in view. A layer card
@@ -345,7 +295,7 @@ html[dir='rtl'] body.context-docked #right-context-rail {
   /* At the column's bottom however short the content above is. */
   margin-top: auto;
   padding-block: 0.6rem 0.2rem;
-  background: rgba(12, 12, 20, 0.96);
+  background: rgb(var(--color-surface-rgb) / 0.96);
   border-top: 1px solid var(--glass-border);
 }
 
@@ -375,6 +325,26 @@ body.context-docked
   scroll-padding-bottom: 4rem;
 }
 
+/* If the fixed controls would fill the column, scroll them with the cards. */
+#right-context-rail.context-dock-compact
+  #global-context-panel
+  .global-context-panel-inner {
+  padding: 4px 24px;
+  scroll-padding-block: 0 !important;
+}
+
+#right-context-rail.context-dock-compact #global-context-panel .panel-header,
+#right-context-rail.context-dock-compact #global-context-panel .context-search,
+#right-context-rail.context-dock-compact
+  #global-context-panel
+  .context-mini-foot {
+  position: static;
+}
+
+#right-context-rail.context-dock-compact #global-context-panel .panel-header {
+  box-shadow: none;
+}
+
 /* Worldwide counts: an even two-column grid of same-height tiles, icon and
    name on top, the number below, the age quieter under it. */
 .view-context__tiles--counts {
@@ -401,7 +371,7 @@ body.context-docked
   width: 1rem;
   font-size: 0.95rem;
   text-align: center;
-  color: var(--accent, #4fd1e8);
+  color: var(--accent, var(--color-accent-mid));
 }
 
 .view-context__tiles--counts .view-context__tile strong {
@@ -422,8 +392,8 @@ body.context-docked
 
 .view-context__tiles--counts button.view-context__tile:hover,
 .view-context__tiles--counts button.view-context__tile:focus-visible {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: rgb(var(--color-white-rgb) / 0.24);
+  background: rgb(var(--color-white-rgb) / 0.07);
 }
 
 .view-context__tile-on {
@@ -432,8 +402,8 @@ body.context-docked
   align-self: flex-start;
   padding: 0.05rem 0.3rem;
   border-radius: 0.25rem;
-  background: rgba(79, 209, 232, 0.16);
-  color: #4fd1e8;
+  background: rgb(var(--color-accent-mid-rgb) / 0.16);
+  color: var(--color-accent-mid);
   font-size: 0.5rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -441,8 +411,8 @@ body.context-docked
 }
 
 .view-context__tile-on[data-on='false'] {
-  background: rgba(199, 214, 222, 0.08);
-  color: rgba(199, 214, 222, 0.55);
+  background: rgb(var(--color-text-cool-rgb) / 0.08);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
 }
 
 .view-context__tiles--counts .view-context__tile--blank {
@@ -478,7 +448,7 @@ body.context-docked
   width: 0.4rem;
   height: 0.4rem;
   border-radius: 999px;
-  background: rgba(199, 214, 222, 0.28);
+  background: rgb(var(--color-text-cool-rgb) / 0.28);
   transition:
     width 0.2s ease,
     background 0.2s ease;
@@ -486,21 +456,21 @@ body.context-docked
 
 .view-context__tile-page[aria-current='page']::before {
   width: 1.1rem;
-  background: #4fd1e8;
+  background: var(--color-accent-mid);
 }
 
 .view-context__tile-page:focus-visible {
-  outline: 2px solid #4fd1e8;
+  outline: 2px solid var(--color-accent-mid);
   outline-offset: 2px;
 }
 
 .view-context__tiles--counts .view-context__tile--pending strong {
-  color: rgba(199, 214, 222, 0.35);
+  color: rgb(var(--color-text-cool-rgb) / 0.35);
 }
 
 .view-context__tiles--counts .view-context__tile-age {
   margin-top: auto;
-  color: rgba(199, 214, 222, 0.62);
+  color: rgb(var(--color-text-cool-rgb) / 0.62);
   font-size: 0.6rem;
 }
 
@@ -518,15 +488,15 @@ body.context-docked
   width: 1.25rem;
   height: 1.25rem;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 4px;
   background: transparent;
   font-size: 0.95rem;
-  color: rgba(225, 236, 242, 0.75);
+  color: rgb(var(--color-text-primary-rgb) / 0.75);
 }
 
 .view-context__tile-step:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
 }
 
 .view-context__tile-step:disabled {

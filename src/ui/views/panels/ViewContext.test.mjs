@@ -6,9 +6,10 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
-import { createPinia } from 'pinia';
+import { createPinia, disposePinia } from 'pinia';
 import { readFileSync } from 'node:fs';
 import { INSPECTOR_PULSE_MS, useEntityCardStore } from '../../stores/entityCard.js';
+import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
 import { COUNT_TILE_FIELDS, LAYER_CARD_FIELDS } from '../../keepShown.js';
 import ViewContext from './ViewContext.vue';
@@ -100,6 +101,7 @@ function fixture(t, build, { heightM = 40_000 } = {}) {
   t.after(() => {
     for (const app of apps) app.unmount();
     cards.connect(null);
+    disposePinia(pinia);
   });
   return {
     cards,
@@ -438,12 +440,15 @@ test('every layer card field the panel reads is compared', () => {
 });
 
 // A kept tile shows what it showed: every field the count tiles' template
-// reads must be compared.
+// and caption helper read must be compared.
 test('every count tile field the template reads is compared', () => {
   const source = readFileSync(new URL('./ViewContext.vue', import.meta.url), 'utf8');
   const start = source.indexOf('v-for="tile in shownTiles"');
   const block = source.slice(source.lastIndexOf('<component', start), source.indexOf('</component>', start));
-  const read = new Set([...block.matchAll(/\btile\.(\w+)/g)].map((match) => match[1]));
+  const captionStart = source.indexOf('function countCaptionLead(tile)');
+  assert.ok(captionStart >= 0, 'the caption helper was found');
+  const caption = source.slice(captionStart, source.indexOf('\n}', captionStart) + 2);
+  const read = new Set([...`${block}\n${caption}`.matchAll(/\btile\.(\w+)/g)].map((match) => match[1]));
   assert.ok(read.size >= 8, 'the block was found');
   for (const field of read) assert.ok(COUNT_TILE_FIELDS.includes(field), `${field} is compared`);
 });
@@ -503,4 +508,21 @@ test('while the camera moves, cards take their new rows on the next frames; once
   assert.match(quakes(cardText(scene.view.host)), /· 3$/);
   assert.equal(frames.pending, 0);
   assert.equal(scene.view.host.innerHTML, await scene.fresh());
+});
+
+test('replay minute updates redraw HeaderClock without re-rendering ViewContext or LayerCard', async (t) => {
+  const scene = fixture(t, () => layersOf(SIX));
+  t.after(() => worldClock.goLive());
+  worldClock.pause();
+  worldClock.seek(Date.UTC(2026, 2, 20, 13, 25));
+  await settle();
+  const header = () => scene.view.host.querySelector('.view-context__region');
+  assert.match(header().textContent, /13:25 UTC/);
+  scene.view.updates = 0;
+  scene.view.children = {};
+  worldClock.seek(Date.UTC(2026, 2, 20, 13, 26));
+  await settle();
+  assert.match(header().textContent, /13:26 UTC/);
+  assert.equal(scene.view.updates, 0);
+  assert.equal(scene.view.children.LayerCard ?? 0, 0);
 });
