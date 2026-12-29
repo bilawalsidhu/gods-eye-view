@@ -906,7 +906,7 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
   line-height: 1.3;
   color: var(--color-text-primary);
   text-shadow:
-    0 0 9px rgb(var(--color-feed-stale-rgb) / 0.38),
+    0 0 9px rgb(var(--color-amber-pale-rgb) / 0.38),
     0 0 1px rgb(var(--color-black-rgb) / 0.5);
 }
 

@@ -41,7 +41,7 @@
   background: linear-gradient(
     to top,
     var(--color-amber-muted),
-    var(--color-feed-stale)
+    var(--color-amber-pale)
   );
   box-shadow: 0 0 0.35rem rgb(var(--color-warning-rgb) / 0.32);
 }

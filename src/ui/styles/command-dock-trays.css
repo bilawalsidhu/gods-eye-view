@@ -192,7 +192,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   font-weight: 600;
@@ -203,7 +203,7 @@
   padding: 0.25rem 0.42rem;
   color: rgb(var(--color-red-soft-rgb) / 0.72);
   background: rgb(var(--color-white-rgb) / 0.04);
-  border: 1px solid rgb(var(--color-feed-unavailable-rgb) / 0.32);
+  border: 1px solid rgb(var(--color-red-pale-rgb) / 0.32);
   border-radius: 0.2rem;
   font-family: var(--font-mono);
   font-size: 0.43rem;

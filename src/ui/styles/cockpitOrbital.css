@@ -328,7 +328,7 @@
   border-inline-start: 1px solid var(--orbital-faint);
 }
 .cockpit-orbital-landfall > span {
-  color: rgb(var(--color-feed-stale-rgb) / 0.92);
+  color: rgb(var(--color-amber-pale-rgb) / 0.92);
 }
 .cockpit-orbital-landfall em {
   min-width: 0;
@@ -639,7 +639,7 @@ body.cockpit-orbit #view-switcher button {
   align-items: center;
   gap: 4px;
   translate: -50% -5px;
-  color: rgb(var(--color-feed-stale-rgb) / 0.9);
+  color: rgb(var(--color-amber-pale-rgb) / 0.9);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -648,7 +648,7 @@ body.cockpit-orbit #view-switcher button {
   content: '';
   width: 7px;
   height: 7px;
-  border: 1px solid rgb(var(--color-feed-stale-rgb) / 0.9);
+  border: 1px solid rgb(var(--color-amber-pale-rgb) / 0.9);
   transform: rotate(45deg);
 }
 @keyframes cockpit-orbital-geo-in {

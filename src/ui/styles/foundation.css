@@ -825,11 +825,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 
 #gev-voice-control[data-status='executing'] {
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.55);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.55);
 }
 
 #gev-voice-control[data-status='executing'] #gev-voice-status {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 #gev-voice-control[data-status='error'] {

@@ -167,10 +167,23 @@ function inspectPalette(css) {
     else
       violations.push(`unexpected palette rule ${node.selector ?? node.name}`);
   });
+  const themes = new Set();
+  const known = new Map();
   for (const [block, theme] of blocks) {
+    if (themes.has(block.selector))
+      violations.push(`${block.selector} has more than one block`);
+    themes.add(block.selector);
     const defined = new Set();
     const aliases = [];
-    block.walkDecls(({ prop, value }) => {
+    const targets = new Map(theme ? known : []);
+    block.walk((node) => {
+      if (node.type === 'comment') return;
+      if (node.type !== 'decl') {
+        violations.push(`${block.selector} holds a rule of its own`);
+        return;
+      }
+      if (node.parent !== block) return;
+      const { prop, value } = node;
       if (defined.has(prop))
         violations.push(`duplicate palette property ${prop}`);
       defined.add(prop);
@@ -201,13 +214,25 @@ function inspectPalette(css) {
       const alias = value.match(/^var\((--color-[\w-]+)\)$/)?.[1];
       if (!bases.has(target) && !roles.has(alias))
         violations.push(`${prop} must reference a base color or role`);
+      targets.set(prop, alias);
     }
+    // Each role ends at a base colour: `--color-a: var(--color-a)` is none.
+    for (const [prop] of aliases) {
+      const seen = new Set();
+      let at = prop;
+      while (at && !seen.has(at)) {
+        seen.add(at);
+        at = targets.get(at);
+      }
+      if (at) violations.push(`${prop} refers back to itself`);
+    }
+    if (!theme) for (const entry of targets) known.set(...entry);
   }
   if (bases.size > maxBaseColors)
     violations.push(
       `${bases.size} base colors exceeds the ceiling of ${maxBaseColors}`,
     );
-  return { bases, violations };
+  return { bases, names: new Set([...bases.keys(), ...roles]), violations };
 }
 
 const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
@@ -273,6 +298,11 @@ function inspect(file, css, allowed, startLine = 0) {
   if (file === PALETTE) return found;
   const root = postcss.parse(css, { from: fileURLToPath(new URL(file, ROOT)) });
   function check(node, rule, property, value) {
+    for (const [, name] of value.matchAll(/var\(\s*(--color-[\w-]+)/g))
+      if (!palette.names.has(name))
+        found.push(
+          `${file}:${startLine + node.source.start.line} ${property}: ${name} is not in the palette`,
+        );
     for (const { color, embedded } of rawColors(value)) {
       const permitted = allowed.indexOf(
         signature(file, rule, property, color, embedded),
@@ -305,6 +335,22 @@ function inspectVue(file, source, allowed) {
   );
 }
 
+/** Colours in quotes in a view's script and template: style objects, `style`. */
+function inspectVueCode(file, source) {
+  const { descriptor } = parse(source, { filename: file });
+  const code = [descriptor.script, descriptor.scriptSetup, descriptor.template]
+    .map((block) => block?.content ?? '')
+    .join('\n');
+  return [...code.matchAll(/(["'`])((?:(?!\1)[^\n])*)\1/g)].flatMap(
+    ([, , text]) =>
+      [
+        ...text.matchAll(
+          /(?<![\w&/-])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3})(?![\w-])|\b(?:rgb|hsl)a?\(\s*[\d.][^)]*\)/gi,
+        ),
+      ].map(([color]) => `${file}: ${color}`),
+  );
+}
+
 test('the palette stays within 40 base colors', () => {
   assert.deepEqual(palette.violations, []);
   const excess = Array.from(
@@ -334,6 +380,17 @@ test('a theme is one block that overrides colours the palette has', () => {
       ":root[data-theme='ember'] adds --color-b-rgb to the palette",
       '--color-a-rgb must contain one sRGB triplet',
       '--color-a must reference a base color or role',
+    ],
+  );
+  const ember = ":root[data-theme='ember']";
+  assert.deepEqual(
+    inspected(
+      `${ember} { --color-a: var(--color-a); } ${ember} { .x { --color-a: red } }`,
+    ).violations,
+    [
+      '--color-a refers back to itself',
+      `${ember} has more than one block`,
+      `${ember} holds a rule of its own`,
     ],
   );
 });
@@ -382,5 +439,31 @@ test('the color guard detects one-offs and accepts palette variants', () => {
       [],
     ),
     ['Sample.vue:3 border-color: orange'],
+  );
+  assert.deepEqual(
+    inspect('sample.css', '.a { color: var(--color-dnager) }', []),
+    ['sample.css:1 color: --color-dnager is not in the palette'],
+  );
+  assert.deepEqual(
+    inspectVueCode(
+      'Sample.vue',
+      `<script setup>
+const style = { color: '#e3faff', background: 'var(--color-surface)' };
+const id = '#account';
+</script>
+<template><a style="color: rgb(1, 2, 3)">#123456</a></template>`,
+    ),
+    ['Sample.vue: #e3faff', 'Sample.vue: rgb(1, 2, 3)'],
+  );
+});
+
+test('a Vue view writes no colour in its script or an inline style', () => {
+  // The wind marker is drawn on the globe, in the map's own colours.
+  const drawn = new Set(['src/ui/views/panels/WindInspectionMarker.vue']);
+  assert.deepEqual(
+    files('src', '.vue')
+      .filter((file) => !drawn.has(file))
+      .flatMap((file) => inspectVueCode(file, read(file))),
+    [],
   );
 });

@@ -743,7 +743,7 @@
   border-color: rgb(var(--color-text-muted-rgb) / 0.4);
   background: linear-gradient(
     145deg,
-    var(--color-surface-overlay),
+    var(--color-accent-deep),
     var(--color-surface-overlay)
   );
   box-shadow:
@@ -1064,7 +1064,7 @@
   span {
   background: linear-gradient(
     180deg,
-    var(--color-feed-stale),
+    var(--color-amber-pale),
     var(--color-amber-muted)
   );
 }
@@ -1606,7 +1606,7 @@
 }
 /* Counting has not finished: the title says Loading, in the busy colour. */
 .gev-chat-result[data-coverage='loading'] .gev-chat-result-title {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 .gev-chat-result-chips {
   display: flex;

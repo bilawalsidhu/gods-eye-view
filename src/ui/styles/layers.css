@@ -432,7 +432,7 @@ body.recording-mode .gev-panel-rail {
   height: 168px;
   background: radial-gradient(
     ellipse 55% 60% at 50% 55%,
-    rgb(var(--color-feed-degraded-rgb) / 0.12),
+    color-mix(in srgb, var(--color-feed-degraded) 12%, transparent),
     rgb(var(--color-white-rgb) / 0.02) 70%
   );
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);

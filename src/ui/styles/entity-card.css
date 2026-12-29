@@ -1257,7 +1257,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 }
 
 .view-context__problem {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 /* Data that only stopped updating: what it holds, in the usual colour. */
@@ -1902,7 +1902,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   order: 1;
   flex-basis: 100%;
   padding-inline-start: calc(1.05rem + 0.9rem + 12px);
-  color: rgb(var(--color-feed-stale-rgb) / 0.85);
+  color: rgb(var(--color-amber-pale-rgb) / 0.85);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 400;
@@ -4087,13 +4087,13 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 #cctv-quality-chip[data-cal-badge='curated'] {
-  color: var(--color-feed-stale);
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.35);
-  background: rgb(var(--color-feed-stale-rgb) / 0.1);
+  color: var(--color-amber-pale);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.35);
+  background: rgb(var(--color-amber-pale-rgb) / 0.1);
 }
 
 #cctv-quality-chip[data-cal-badge='edited'] {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
   border-color: rgb(var(--color-warning-rgb) / 0.5);
   background: rgb(var(--color-warning-rgb) / 0.14);
 }
@@ -4475,7 +4475,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .altitude-graph[data-trend='down'] .altitude-graph__change {
-  color: var(--color-feed-degraded);
+  color: var(--color-orange-pale);
 }
 
 .altitude-graph__scale--low {
@@ -5000,7 +5000,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 .satellite-ground__land {
   fill: var(--color-text-steel);
-  stroke: var(--color-text-muted);
+  stroke: rgb(var(--color-text-muted-rgb) / 0.45);
   stroke-width: 0.7;
   paint-order: stroke fill;
 }
@@ -5034,7 +5034,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   opacity: 0.23;
 }
 .satellite-ground__point {
-  fill: var(--color-feed-stale);
+  fill: var(--color-white);
   stroke: var(--track-gold);
   stroke-width: 0.9;
 }
@@ -6017,7 +6017,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   max-width: calc(100% - 2.6rem);
   padding: 0.1rem 0.4rem;
   overflow: hidden;
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
   font-family: var(--font-mono);
   font-size: 0.5rem;
   letter-spacing: 0.06rem;
@@ -6293,7 +6293,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 /* The local receiver in Context (LocalReceiverPlayer.vue): its status line
    and volume, in the Now playing box. */
 .local-receiver__status.is-error {
-  color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
 }
 
 .local-receiver__volume {
@@ -6316,7 +6316,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 .radio-stations__error,
 .radio-stations__miss {
   margin: 0.2rem 0 0.35rem;
-  color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
   font-size: 0.66rem;
 }
 
@@ -6842,7 +6842,7 @@ body.recording-mode .context-corner {
 }
 
 .entity-card__source-line--lost {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 .entity-hero__ufo:not(.is-on) {
@@ -7809,7 +7809,7 @@ button.airport-link:focus-visible {
 .quake-summary__class {
   justify-self: start;
   border-color: rgb(var(--color-warning-rgb) / 0.6);
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 .quake-summary__ago {
@@ -7911,7 +7911,7 @@ button.airport-link:focus-visible {
 }
 
 .item-charts__scale circle.is-last {
-  fill: var(--color-feed-degraded);
+  fill: var(--color-orange-pale);
   stroke: rgb(var(--color-white-rgb) / 0.85);
   stroke-width: 1;
 }

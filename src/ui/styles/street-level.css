@@ -74,7 +74,7 @@
   font-family: var(--font-sans);
   font-size: 0.72rem;
   line-height: 1.4;
-  color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
 }
 
 /* ── Embedded viewer ─────────────────────────────────────────────────────── */

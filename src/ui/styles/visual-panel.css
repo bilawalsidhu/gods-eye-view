@@ -32,7 +32,7 @@
 }
 
 .visual-presets__status.warn {
-  color: var(--color-feed-degraded);
+  color: var(--color-orange-pale);
 }
 
 /* The look picker (VisualLooks): its heading and six tiles, here and in

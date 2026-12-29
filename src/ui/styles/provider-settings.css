@@ -212,11 +212,11 @@
 
 .key-setup-exposed {
   padding: 0.05rem 0.3rem;
-  color: rgb(var(--color-feed-stale-rgb) / 0.75);
+  color: rgb(var(--color-amber-pale-rgb) / 0.75);
   font-size: 0.5rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
-  border: 1px solid rgb(var(--color-feed-stale-rgb) / 0.3);
+  border: 1px solid rgb(var(--color-amber-pale-rgb) / 0.3);
   border-radius: 0.3rem;
 }
 

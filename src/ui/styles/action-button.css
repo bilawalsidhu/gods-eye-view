@@ -55,8 +55,8 @@
 .ui-button--action.ui-button--danger.ui-button--pressed:not(:disabled),
 .gev-action-button--danger:hover:not(:disabled),
 .scene-btn-danger:hover:not(:disabled) {
-  color: var(--color-feed-unavailable);
-  border-color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
+  border-color: var(--color-red-pale);
   background: rgb(var(--color-danger-rgb) / 0.15);
 }
 
@@ -109,8 +109,8 @@
     :disabled
   ),
 .gev-action-button--compact.gev-action-button--danger:hover:not(:disabled) {
-  color: var(--color-feed-unavailable);
-  border-color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
+  border-color: var(--color-red-pale);
 }
 
 /* Shared by Context cards, Camera tools, Pinned tabs and the Radio mini

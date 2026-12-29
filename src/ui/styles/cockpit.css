@@ -31,9 +31,9 @@
   perspective: 920px;
 }
 #cockpit-hud[data-layer='military'] {
-  --cockpit-label-color: var(--color-feed-stale);
+  --cockpit-label-color: var(--color-amber-pale);
   --cockpit-direction-color: var(--color-text-muted);
-  --cockpit-direction-stroke: var(--color-feed-stale);
+  --cockpit-direction-stroke: var(--color-amber-pale);
   --cockpit-heading-color: rgb(var(--color-amber-strong-rgb) / 0.8272);
   --cockpit-signal-hover: rgb(var(--color-surface-warm-rgb) / 0.46);
   --cockpit-news-color: rgb(var(--color-amber-strong-rgb) / 0.797);
@@ -1482,7 +1482,7 @@ html:not([lang='en']) .cockpit-brief-actions > * {
   cursor: pointer;
 }
 .cockpit-signal-list li.military .cockpit-signal-target {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 .cockpit-signal-target-label {
   overflow: hidden;

@@ -98,7 +98,7 @@
   border-color: var(--accent);
 }
 .recent-imagery-readout .ri-notice.warn {
-  color: rgb(var(--color-feed-stale-rgb) / 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-notice.info {
   color: var(--accent);
@@ -236,7 +236,7 @@
 .recent-imagery-readout .ri-card-start {
   right: 3px;
   bottom: 3px;
-  color: rgb(var(--color-feed-stale-rgb) / 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-card-date,
 .recent-imagery-readout .ri-card-sensor,
@@ -294,7 +294,7 @@
 }
 /* "12 of 18 shown · Max cloud 20%": days the cloud limit hides, in amber. */
 .recent-imagery-readout .ri-label__filtered {
-  color: rgb(var(--color-feed-stale-rgb) / 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 /* Each part stays whole; a narrow panel breaks only at the dot. */
 .recent-imagery-readout .ri-label__part {
