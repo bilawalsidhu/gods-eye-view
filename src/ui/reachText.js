@@ -3,13 +3,14 @@
  * the map, its page in Context ▸ Areas and the answer card.
  */
 import { formatNumber, isolate, msg, t } from '../i18n/index.js';
-import { formatDistanceText } from '../data/distanceFormat.js';
+import { distanceParts } from '../data/distanceFormat.js';
 import {
   REACH_DEFAULT,
   REACH_SPEEDS_KMH,
   reachRadiusKm,
 } from '../data/reachArea.js';
 import { durationText } from './contextTime.js';
+import { formatQuantity } from './unitLabels.js';
 
 const AIRCRAFT = Object.freeze({
   jetliner: msg('Jetliner'),
@@ -43,6 +44,14 @@ export const reachTitle = (reach) =>
     .filter(Boolean)
     .join(' · ');
 
+function reachRadiusText(reach) {
+  const { value, unit, digits } = distanceParts(reachRadiusKm(reach) * 1000);
+  return formatQuantity(value, unit, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
 /** A reach as an area's page shows it. */
 export const reachView = (reach) => ({
   place: reach.place,
@@ -57,5 +66,5 @@ export const reachView = (reach) => ({
   speed: isolate(
     t('{n} km/h', { n: formatNumber(REACH_SPEEDS_KMH[reach.by]) }),
   ),
-  radius: isolate(formatDistanceText(reachRadiusKm(reach) * 1000)),
+  radius: reachRadiusText(reach),
 });

@@ -1158,7 +1158,7 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   assert.equal($('[data-area-reach-time]').textContent, '1 h');
   assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850 km\/h · assumed$/);
   assert.match($('[data-area-reach-note]').textContent, /^Estimate: no wind/);
-  assert.match(document.body.textContent, /850 km around/);
+  assert.match(document.body.textContent, /850\skm around/);
   assert.equal($$('[data-area-reach-by]').length, 3);
   $('[data-area-reach-by="helicopter"]').click();
   await settle();
