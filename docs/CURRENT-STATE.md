@@ -2224,17 +2224,28 @@ Cyclone advisories always has a card under Layers, never a weather row. Air
 Quality with stations to list has a card there too; at globe it has only that
 card.
 
-Layer cards are ordered by what they hold: cards with items in scope, then
-cards with only closest rows, then empty cards, a layer that cannot be read
-among them. A card still loading stands with the first. Within each group
-Flights, Satellites and Cameras lead, then Data Layers order. Overhead aircraft
-do not count here: a Flights card with only those stands with the closest rows
-if it lists any, else with the empty cards. The order therefore changes as the
-view or the data changes. A layer opened from its count tile leads until the
-view leaves the panel: an item's card or a mission opens, another tab is
-picked, or Context is folded. A camera opened in the list keeps the view, so
-the layer still leads. With three or more cards, they start folded, except a
-card with only closest rows.
+Layer cards stand in three groups: first those with items in scope, then those
+with only closest rows, then those with neither. Within each group Flights,
+Satellites and Cameras lead, then Data Layers order. What puts a card in its
+group:
+
+- Satellites is read by overhead range and always stands in the first group
+  below globe. With no satellites, or with the layer unavailable, its card can
+  therefore stand above layers with items in view.
+- A card with no list, because it is still loading or the read failed, stands
+  in the first group too. A layer that reads as an empty list stands last,
+  whatever its feed says.
+- Overhead aircraft do not count. A Flights card with only those stands with
+  the closest rows if it lists any, else last.
+- Rows remembered from earlier views do not count. A card with only those
+  stands last.
+- At globe and during a search every card is in the first group.
+
+Below globe the order therefore changes as the view or the data changes. A
+layer opened from its count tile leads until the view leaves the panel: an
+item's card or a mission opens, another tab is picked, or Context is folded. A
+camera opened in the list keeps the view, so the layer still leads. With three
+or more cards, they start folded, except a card with only closest rows.
 
 **A selected item.**
 
