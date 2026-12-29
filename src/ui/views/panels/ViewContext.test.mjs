@@ -11,6 +11,8 @@ import { createPinia, disposePinia } from 'pinia';
 import { readFileSync } from 'node:fs';
 import { INSPECTOR_PULSE_MS, useEntityCardStore } from '../../stores/entityCard.js';
 import { useSmartLayersStore } from '../../stores/smartLayers.js';
+import { createSmartLayersPresenter } from '../../smartLayersPresenter.js';
+import { createSmartLayersController } from '../../../smartLayers/controller.js';
 import { loadCities } from '../../../data/wikidataCities.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { resetListCardMemory } from '../../kit/ContextListCard.vue';
@@ -109,6 +111,7 @@ function fixture(t, build, { heightM = 40_000, slots } = {}) {
   });
   return {
     cards,
+    manager,
     smart: useSmartLayersStore(pinia),
     view,
     remount() {
@@ -187,6 +190,41 @@ test('count tiles keep their places when the other layer refreshes', async (t) =
   scene.smart.publish({ enabled: true, autoActiveIds: ['earthquakes'] });
   await nextTick();
   assert.deepEqual(ids(), ['volcanoes', 'earthquakes']);
+});
+
+test('a Cameras probe leaves the four manual tiles on page one through confirmation', async (t) => {
+  const manual = SIX.slice(0, 4);
+  let near = null;
+  const { manager, publish, smart, view } = fixture(t, () => [
+    ...layersOf(manual),
+    { ...itemsLayer('cctv', 1, 0, { hasCamerasNear: () => near }), enabled: false },
+  ]);
+  const ready = Promise.withResolvers();
+  manager.setEnabled = (id, enabled) => {
+    publish(manager.getAll().map((row) => row.id === id ? { ...row, enabled } : row));
+    return ready.promise;
+  };
+  const controller = createSmartLayersController({
+    manager,
+    camera: { pose: () => ({ ...HERE, height: 5_000 }) },
+    host: { policy: { limits: { settleMs: 0, longDwellMs: 0 } } },
+  });
+  const presenter = createSmartLayersPresenter({ controller, store: smart });
+  t.after(() => {
+    presenter.destroy();
+    controller.destroy();
+  });
+  const ids = () => tileText(view.host).map(([id]) => id);
+  assert.deepEqual(ids(), manual);
+  await settle();
+  assert.equal(manager.isEnabled('cctv'), true);
+  assert.equal(view.host.querySelectorAll('.view-context__tile-page').length, 2);
+  assert.deepEqual(ids(), manual);
+  near = true;
+  ready.resolve(true);
+  await settle();
+  assert.ok(smart.autoIds.has('cctv'));
+  assert.deepEqual(ids(), manual);
 });
 
 test('a change on another page of tiles does not measure the page shown', async (t) => {

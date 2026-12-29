@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, shallowRef } from 'vue';
+import { ref, shallowReactive, shallowRef } from 'vue';
 
 /**
  * Smart Layers UI state for the Data Layers panel switch and `AUTO` chips.
@@ -10,9 +10,9 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
   const enabled = ref(false);
   const autoIds = shallowRef(new Set());
 
-  const arrival = new Map();
+  const arrival = shallowReactive(new Map());
   let seq = 0;
-  const autoRank = (id) => (autoIds.value.has(id) ? (arrival.get(id) ?? 0) : 0);
+  const autoRank = (id) => arrival.get(id) ?? 0;
 
   let actions = null;
   let token = 0;
@@ -38,11 +38,16 @@ export const useSmartLayersStore = defineStore('gev-smart-layers', () => {
     autoIds.value = new Set();
   }
 
-  function publish({ enabled: nextEnabled, autoActiveIds }) {
+  function publish({
+    enabled: nextEnabled,
+    autoActiveIds,
+    pendingAutoIds = [],
+  }) {
     enabled.value = Boolean(nextEnabled);
     const next = new Set(autoActiveIds || []);
-    for (const id of arrival.keys()) if (!next.has(id)) arrival.delete(id);
-    for (const id of next) if (!arrival.has(id)) arrival.set(id, ++seq);
+    const ranked = new Set([...next, ...pendingAutoIds]);
+    for (const id of arrival.keys()) if (!ranked.has(id)) arrival.delete(id);
+    for (const id of ranked) if (!arrival.has(id)) arrival.set(id, ++seq);
     autoIds.value = next;
   }
 
