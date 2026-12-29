@@ -1260,3 +1260,53 @@ test('a typed chat that fails to connect adds no assistant message', async (t) =
   await send('Hello');
   assert.deepEqual(ui.chatMessages, []);
 });
+
+for (const [from, to, dir] of [
+  ['en', 'ar', 'ltr'],
+  ['ar', 'en', 'rtl'],
+])
+  test(`a chat card made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const { session, control, send, reply } = chat(t, { pinia });
+    await send('How far is 45 minutes by helicopter from Arusha?');
+    session.emit({
+      type: 'action-call',
+      callId: 'call-1',
+      name: 'resolve_area',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId: 'call-1',
+      name: 'resolve_area',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+        items: [{ ok: true, id: 'a1', label: 'Arusha', outlinePending: true }],
+        outlinePending: true,
+      },
+    });
+    await reply('Done.', { final: true });
+    await settle();
+    const directions = () => [
+      ...new Set(
+        [
+          ...document.querySelectorAll(
+            '.gev-chat-result :is(.gev-chat-result-title, .ui-chip, li)',
+          ),
+        ].map((el) => el.getAttribute('dir')),
+      ),
+    ];
+    assert.deepEqual(directions(), [dir]);
+    await setLocale(to);
+    // An outline that ends later words the card again.
+    control.outline({ id: 'a1', status: 'failed' });
+    await settle();
+    assert.deepEqual(directions(), [dir]);
+    assert.equal($('.gev-chat-result').getAttribute('dir'), null);
+  });

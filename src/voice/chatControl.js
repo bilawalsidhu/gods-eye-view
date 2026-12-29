@@ -5,7 +5,8 @@ import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 import { presentResult } from './resultDisplay.js';
 import { isStoppable } from './session.js';
 import { formatResultCardView } from './voiceCardPresentation.js';
-import { t } from '../i18n/index.js';
+import { getLocale, t } from '../i18n/index.js';
+import { isRtlLocale } from '../i18n/locale.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
 
 /** The longest command, including the message and attached data, sent to the model. */
@@ -383,7 +384,13 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         const shown = presentResult(event.name, event.result, callArgs);
         if (shown) {
           const card = resultCard(
-            { seq, tool: event.name, callId: event.callId || null },
+            {
+              seq,
+              tool: event.name,
+              callId: event.callId || null,
+              // The card keeps the language it was made in after a switch.
+              dir: isRtlLocale(getLocale()) ? 'rtl' : 'ltr',
+            },
             {
               ...shown,
               wholeLines: event.result?.ok === false,
