@@ -124,6 +124,58 @@ test('get_earthquakes excludes a USGS explosion from counts and strongest-event 
   assert.match(result.summary, /strongest M2\.6 near the test site/);
 });
 
+test('get_earthquakes reads the USGS feed that covers the days asked', async () => {
+  const now = Date.UTC(2026, 0, 31);
+  const quake = (id, mag, daysAgo) => ({
+    id,
+    geometry: { type: 'Point', coordinates: [10, 20, 5] },
+    properties: {
+      type: 'earthquake',
+      mag,
+      place: id,
+      time: now - daysAgo * 86_400_000,
+    },
+  });
+  const asked = [];
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      earthquakes: createUsgsEarthquakeSource({
+        now: () => now,
+        fetchImpl: async (url) => {
+          asked.push(url.split('/').at(-1));
+          return Response.json({
+            features: [quake('near', 5.4, 0.5), quake('older', 6.1, 5)],
+          });
+        },
+      }),
+    },
+  });
+  const week = await catalog.call('get_earthquakes', {
+    days: 7,
+    min_magnitude: 5,
+  });
+  assert.equal(
+    week.summary,
+    '2 earthquakes of M5+ in the last 7 days worldwide; strongest M6.1 older.',
+  );
+  // A week's feed read for fewer days keeps only those days.
+  const three = await catalog.call('get_earthquakes', { days: 3 });
+  assert.deepEqual(
+    three.data.rows.map((row) => row.id),
+    ['near'],
+  );
+  await catalog.call('get_earthquakes', { days: 30 });
+  await catalog.call('get_earthquakes', {});
+  assert.deepEqual(asked, [
+    '2.5_week.geojson',
+    '2.5_week.geojson',
+    '2.5_month.geojson',
+    'all_day.geojson',
+  ]);
+  await assert.rejects(catalog.call('get_earthquakes', { days: 31 }));
+});
+
 test('fires need an area and report a missing key as unavailable', async () => {
   const snapshot = {
     fires: [
