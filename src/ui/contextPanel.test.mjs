@@ -19587,6 +19587,62 @@ test('layer cards keep the priority layers first, then panel order, whatever the
   );
 });
 
+test('Inspect and the assistant keep overhead-only, empty and remembered-only cards in layer order', async (t) => {
+  const { $, cards } = fixture(t, [
+    { id: 'volcanoes', name: 'Volcanoes', enabled: true, records: [] },
+    rememberedSites('earthquakes', [siteNorth('q1', 2)]),
+    {
+      id: 'dams',
+      name: 'Dams',
+      enabled: true,
+      records: [{ id: 'd1', name: 'Local dam', ...HERE }],
+    },
+    flightsOn([
+      {
+        ...flight('above', HERE.lat, HERE.lon),
+        altitudeM: 9000,
+        onGround: false,
+      },
+    ]),
+  ]);
+  cards.setView({ ...localView(), heightM: 60_000 });
+  await settleInspectorIndex();
+
+  const [flights, quakes] = cards.inspectorGroups(['flights', 'earthquakes'], {
+    list: true,
+    overheadRadius: overheadRangeKm.value,
+  });
+  assert.equal(flights.items.length, 0);
+  assert.equal(flights.beyond.length, 0);
+  assert.equal(flights.overhead.count, 1);
+  assert.equal(quakes.items.length, 0);
+  assert.equal(quakes.beyond.length, 0);
+  const card = $('.layer-card[data-layer="earthquakes"]');
+  assert.equal(
+    card.querySelector('.layer-card__divider').textContent,
+    'Beyond the view',
+  );
+  assert.ok(card.querySelector('[data-row-key="earthquakes:q1"]'));
+  assert.ok($('.layer-card--empty[data-layer="volcanoes"]'));
+
+  const { view } = await readPanelContext(cards, panelReadOptions());
+  const list = (id) => view.layers.find((layer) => layer.layerId === id);
+  assert.equal(list('flights').scope, 'overhead');
+  assert.equal(list('earthquakes').beyond.length, 1);
+  assert.equal(list('dams').scope, 'view');
+  assert.equal(list('dams').items.length, 1);
+  const expected = ['flights', 'volcanoes', 'earthquakes', 'dams'];
+  const order = [
+    ...document.querySelectorAll('.view-context .layer-card[data-layer]'),
+  ].map((card) => card.dataset.layer);
+  assert.deepEqual(order, expected, 'Inspect');
+  assert.deepEqual(
+    view.layers.map((layer) => layer.layerId),
+    expected,
+    'assistant',
+  );
+});
+
 test('worldwide versus loaded: the headline keeps its Total label beside a Loaded breakdown', async (t) => {
   const ten = Array.from({ length: 10 }, (_, i) =>
     flight(`f${i}`, HERE.lat + i * 0.01, HERE.lon),
