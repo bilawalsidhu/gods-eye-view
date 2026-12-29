@@ -7,7 +7,7 @@ import { mountVoiceView } from '../testSupport/voiceView.mjs';
 import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 import { attachVoiceResult } from './speech.js';
 import { VoiceCardControls } from './voiceCard.js';
-import { getLocale, setLocale } from '../i18n/index.js';
+import { getLocale, setLocale, t as t18n } from '../i18n/index.js';
 import {
   initialVoiceCardState,
   reduceVoiceCard,
@@ -814,3 +814,60 @@ test('a typed command does not extend the card idle deadline', () => {
   advance(14000);
   assert.equal(card.state.visible, false, 'hides at the original deadline');
 });
+
+for (const [from, to, made, now] of [
+  ['en', 'ar', 'ltr', 'rtl'],
+  ['ar', 'en', 'rtl', 'ltr'],
+])
+  test(`a voice card's result made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const card = new VoiceCardControls({
+      ui: createTestVoiceUi({ pinia }),
+      idleMs: null,
+    });
+    t.after(() => card.destroy());
+    card.handle({ type: 'interruption' });
+    card.handle({
+      type: 'action-call',
+      name: 'resolve_area',
+      callId: 'c1',
+      arguments: {},
+    });
+    card.handle({
+      type: 'action-result',
+      name: 'resolve_area',
+      callId: 'c1',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+      },
+    });
+    const directions = (selector) => [
+      ...new Set(
+        [...document.querySelectorAll(selector)].map((el) =>
+          el.getAttribute('dir'),
+        ),
+      ),
+    ];
+    const own =
+      '#gev-voice-card-result-title, #gev-voice-card-chips .ui-chip, #gev-voice-card-lines li';
+    const note = () => document.querySelector('#gev-voice-card-note-list li');
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    assert.equal(note().getAttribute('dir'), made);
+    await setLocale(to);
+    card.render();
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    // The source note is worded again with the card's labels.
+    assert.equal(
+      note().textContent,
+      t18n('Source: {label}', { label: 'OpenStreetMap' }),
+    );
+    assert.equal(note().getAttribute('dir'), now);
+  });

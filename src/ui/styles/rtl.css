@@ -132,6 +132,12 @@ html[dir='rtl'] .areas-group__fold .areas-group__title {
   text-align: right;
 }
 
+/* A result card's texts stand at the page's side, also those made in a
+   left-to-right language before a switch (ai-chat.css, voice-card.css). */
+html[dir='rtl'] :is(.gev-chat-result, .gev-voice-card-result) {
+  text-align: right;
+}
+
 /* Clock readouts (~0:05 / 5:19) are numbers, not prose. */
 html[dir='rtl'] #bhote-koshi-event-panel [data-role='time'] {
   direction: ltr;

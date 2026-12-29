@@ -89,6 +89,25 @@ test('names and sizes in the Areas list and the outline bar keep their own order
   );
 });
 
+test('the texts of a result card stand at the side of the page, whatever their own direction', () => {
+  // A start value would follow each text's own dir, and only wrapped texts show it.
+  assert.match(
+    ruleBody(sheet('ai-chat.css'), '.gev-chat-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(sheet('voice-card.css'), '.gev-voice-card-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] :is(.gev-chat-result, .gev-voice-card-result)",
+    ),
+    /text-align: right;/,
+  );
+});
+
 test('select chevrons and legend ranges follow the field and the ramp in right-to-left', () => {
   const field = sheet('form-field.css');
   assert.match(ruleBody(field, '.ui-select'), /padding-inline-end: 24px;/);

@@ -1597,7 +1597,9 @@
   background: rgb(var(--color-surface-blue-rgb) / 0.62);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.24);
   border-radius: 0.5rem;
-  text-align: start;
+  /* The page's side (right in rtl.css), also for a text whose own `dir` is
+     the other way. */
+  text-align: left;
 }
 .gev-chat-result [hidden] {
   display: none;
@@ -1606,12 +1608,6 @@
   color: var(--text-primary);
   font: 600 0.74rem/1.35 var(--font-sans);
   overflow-wrap: break-word;
-}
-/* Text made in a language that reads the other way than the page (`dir`)
-   keeps its own order at the page's side of the card. */
-.gev-chat-result :is(.gev-chat-result-title, .gev-chat-result-lines li) {
-  width: fit-content;
-  max-width: 100%;
 }
 /* Counting has not finished: the title says Loading, in the busy colour. */
 .gev-chat-result[data-coverage='loading'] .gev-chat-result-title {

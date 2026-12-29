@@ -10,6 +10,7 @@ import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
 import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 
 import { getLocale, msg, t } from '../i18n/index.js';
+import { isRtlLocale } from '../i18n/locale.js';
 /**
  * Pure presentation of the voice card nested in the voice control: captions,
  * the current plan, the latest result and its numbered referents.
@@ -31,6 +32,9 @@ const MAX_TRANSLATED_TITLE = 120;
 
 const titleMax = () =>
   getLocale() === 'en' ? MAX_TITLE : MAX_TRANSLATED_TITLE;
+
+/** The direction of the language texts are worded in now. */
+export const textDirection = () => (isRtlLocale(getLocale()) ? 'rtl' : 'ltr');
 
 const STATUS_TEXT = Object.freeze({
   running: msg('in progress'),
@@ -291,6 +295,8 @@ export function reduceVoiceCard(state, event) {
         ...next,
         result: {
           display: shown.display,
+          // Its text keeps the language it was made in after a switch.
+          dir: textDirection(),
           // A failed result's lines are its error: shown whole, wrapped.
           wholeLines: result.ok === false,
           referents: normalizeReferents(
@@ -376,6 +382,12 @@ export function formatResultCardView(resultState) {
         ]
       : completeNotes
     : allNotes.map((note) => cardLine(note, 96)).slice(0, MAX_NOTES);
+  // The result's own notes come first, in the language it was made in; the
+  // outline and source notes after them are worded now.
+  const ownNotes = display?.notes?.length ?? 0;
+  const noteDirs = notes.map((_, index) =>
+    index < ownNotes ? resultState.dir : textDirection(),
+  );
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
@@ -399,8 +411,10 @@ export function formatResultCardView(resultState) {
         cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
       )
       .slice(0, MAX_LINES),
+    dir: resultState?.dir,
     referents,
     notes,
+    noteDirs,
     totalCount:
       resultState?.totalCount !== undefined ? resultState.totalCount : null,
     shownCount: referents.length,

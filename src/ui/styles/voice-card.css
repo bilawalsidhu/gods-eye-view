@@ -202,6 +202,8 @@
   gap: 0.3rem;
   padding-top: 0.42rem;
   border-top: 1px solid var(--glass-border);
+  /* As .gev-chat-result: the page's side, whatever a text's own `dir`. */
+  text-align: left;
 }
 
 .gev-voice-card-result-title {
