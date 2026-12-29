@@ -10,7 +10,7 @@ export function createCabaTrafficLayer({ source, services }) {
       id: 'caba-traffic-enforcement',
       name: 'CABA Traffic Enforcement',
       color: '#ffb347',
-      icon: '◉',
+      icon: 'photo_camera',
       source: 'Buenos Aires Data · location inventory',
       loadFeatures: (options) => source.getFeatures(options),
       osmDerived: false,
