@@ -307,8 +307,9 @@
   font-size: 0.66rem;
 }
 
+/* Dim enough that an empty field does not read as a filled one. */
 .key-setup-fields .gev-field::placeholder {
-  color: rgb(var(--color-text-cool-rgb) / 0.82);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   opacity: 1;
 }
 
