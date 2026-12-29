@@ -1,7 +1,8 @@
 /**
  * The satellites whose images Recent Imagery's open archives hold: the id a
  * granule carries, the name shown, the NORAD catalog number their passes go
- * by, and the products their images come in (src/layers/recentImagery/model.js).
+ * by, the mission that heads them in the satellite dropdown, and the products
+ * their images come in (src/layers/recentImagery/model.js).
  * Sentinel-2 days come as `S2` (10 m, boxes to 200 km) or `S30` (HLS, 30 m);
  * Landsat as `L30`; NOAA-21 is the VIIRS daily overview.
  */
@@ -11,32 +12,42 @@ export const ARCHIVE_SATELLITES = {
     short: 'S-2A',
     norad: 40697,
     family: 's2',
+    mission: 'Sentinel-2',
   }),
   S2B: Object.freeze({
     name: 'Sentinel-2B',
     short: 'S-2B',
     norad: 42063,
     family: 's2',
+    mission: 'Sentinel-2',
   }),
   S2C: Object.freeze({
     name: 'Sentinel-2C',
     short: 'S-2C',
     norad: 60989,
     family: 's2',
+    mission: 'Sentinel-2',
   }),
   L8: Object.freeze({
     name: 'Landsat 8',
     short: 'L8',
     norad: 39084,
     family: 'landsat',
+    mission: 'Landsat',
   }),
   L9: Object.freeze({
     name: 'Landsat 9',
     short: 'L9',
     norad: 49260,
     family: 'landsat',
+    mission: 'Landsat',
   }),
-  N21: Object.freeze({ name: 'NOAA-21', norad: 54234, family: 'viirs' }),
+  N21: Object.freeze({
+    name: 'NOAA-21',
+    norad: 54234,
+    family: 'viirs',
+    mission: 'JPSS',
+  }),
 };
 const BUILT_IN_IDS = Object.freeze(Object.keys(ARCHIVE_SATELLITES));
 
@@ -63,15 +74,19 @@ export function isBuiltInArchiveSatellite(id) {
  * Adds satellites an app registered (src/layers/recentImagery/extensions.js
  * validates them first): their names and NORAD numbers are then found like
  * Core's own.
- * @param {Record<string, {name: string, short?: string, norad: number, family: string}>} satellites
+ * @param {Record<string, {name: string, short?: string, norad: number, family: string, mission?: string}>} satellites
  */
 export function addArchiveSatellites(satellites) {
-  for (const [id, { name, short, norad, family }] of Object.entries(
+  for (const [id, { name, short, norad, family, mission }] of Object.entries(
     satellites,
   )) {
-    ARCHIVE_SATELLITES[id] = Object.freeze(
-      short ? { name, short, norad, family } : { name, norad, family },
-    );
+    ARCHIVE_SATELLITES[id] = Object.freeze({
+      name,
+      ...(short ? { short } : {}),
+      norad,
+      family,
+      ...(mission ? { mission } : {}),
+    });
     ARCHIVE_SATELLITE_IDS.push(id);
     BY_PLATFORM.set(platformKey(name), id);
     BY_NORAD.set(norad, id);

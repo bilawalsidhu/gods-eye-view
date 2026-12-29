@@ -13,9 +13,9 @@ import { useDisplayStore } from '../../stores/display.js';
 // sits at the top of the Visual panel, and Cockpit shows the same tiles in
 // its Visual panel: they teleport to the slot the Cockpit display portal
 // publishes, as the panel's other shared groups do.
-// A pick goes to the Display store's owner, which sets the map's look, or in
-// Cockpit the Cockpit's own look (VisualSettings.pickLook); the tiles show
-// whichever is on the screen.
+// A pick goes to the Display store's owner, which sets the look
+// (VisualSettings.setStyle), in Cockpit the look on the screen too. The tiles
+// show the one on the screen.
 const display = useDisplayStore();
 const { style, cockpitPortal } = storeToRefs(display);
 const { presence, vision } = storeToRefs(useCockpitStore());
@@ -25,7 +25,6 @@ const current = computed(() =>
     ? vision.value.style
     : (style.value?.name ?? 'normal'),
 );
-
 </script>
 
 <template>

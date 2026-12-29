@@ -139,6 +139,20 @@ test('clearDayNote: an older clear day says how old', () => {
   );
 });
 
+test('clearDayNote: one day and one look-back day take the singular', () => {
+  setLocale('en');
+  assert.equal(
+    clearDayNote(
+      noteSnapshot({ reason: 'clear', day: '2026-12-05', older: true }),
+    ),
+    'newest clear day · 1 day ago',
+  );
+  assert.equal(
+    clearDayNote(noteSnapshot({ lookback: { state: 'done', days: 1 } })),
+    'no clear day in 1 day · newest shown, 43% cloud',
+  );
+});
+
 test('clearDayNote: nothing clear after the look-back', () => {
   setLocale('en');
   assert.equal(

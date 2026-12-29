@@ -7,6 +7,12 @@ import {
 } from './globePanel.js';
 import { panelRuntime } from '../app/globePanelRuntime.js';
 import { composeCatalog, coreTools } from './index.js';
+import { searchHls } from '../layers/recentImagery/catalog.js';
+import {
+  PRODUCTS,
+  gibsTemplate,
+  wvsSnapshotUrl,
+} from '../layers/recentImagery/model.js';
 import { MAPILLARY_GRAPH_HOST } from '../layers/streetLevel/providers/mapillary/policy.js';
 
 /** Whether a CSP source list allows a URL (exact origin or `https://*.host`). */
@@ -79,6 +85,49 @@ test('the panel lets Street Level reach Mapillary from inside the embed', () => 
     allows(csp.connectDomains, 'https://fbcdn.net.evil.example/'),
     false,
   );
+});
+
+test('the panel lets Recent Imagery reach its keyless sources, host by host', async () => {
+  const { csp } = createGlobePanelResource({
+    runtime: panelRuntime,
+    panelKey: 'test-key',
+  })._meta.ui;
+  const box = { west: -97.9, south: 30.1, east: -97.5, north: 30.5 };
+  const day = '2026-09-28';
+  const { stac } = PRODUCTS.S2;
+  // What the layer asks for: its catalogs, day pictures, tiles and scenes.
+  const urls = [stac.endpoint, `${stac.assetOrigin}/a/b/c/TCI.tif`];
+  await searchHls({
+    box,
+    now: new Date(`${day}T12:00:00Z`),
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ feed: { entry: [] } }));
+    },
+  });
+  for (const product of ['S30', 'L30', 'VIIRS']) {
+    urls.push(wvsSnapshotUrl({ product, day, box, width: 64, height: 64 }));
+    for (const subdomain of ['a', 'b', 'c'])
+      urls.push(
+        gibsTemplate(product, day)
+          .replace('{s}', subdomain)
+          .replace(/\{[zyx]\}/g, '0'),
+      );
+  }
+  assert.ok(new Set(urls.map((url) => new URL(url).origin)).size >= 7);
+  for (const url of urls) {
+    assert.ok(allows(csp.connectDomains, url), `connect-src allows ${url}`);
+    assert.ok(allows(csp.resourceDomains, url), `img-src allows ${url}`);
+  }
+  // Named hosts only: no neighbour of theirs comes along.
+  for (const url of [
+    'https://gibs-d.earthdata.nasa.gov/x',
+    'https://urs.earthdata.nasa.gov/x',
+    'https://other-bucket.s3.us-west-2.amazonaws.com/x',
+    'https://s3.us-west-2.amazonaws.com/x',
+    'https://other.aws.element84.com/x',
+  ])
+    assert.equal(allows(csp.connectDomains, url), false, url);
 });
 
 test('the globe panel needs a request key', () => {

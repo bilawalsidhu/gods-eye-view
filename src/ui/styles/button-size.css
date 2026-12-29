@@ -15,7 +15,7 @@
 
    Corners: 6px for the two heights up to 24px, 8px for the two above. A
    button joined to others in one frame (a segment, a row of a card) has no
-   corners of its own; a chip is a pill (chip.css).
+   corners of its own; a chip has its own (chip.css).
 
    No other stylesheet gives a button in the four side panels a height, a
    corner or a font of its own (src/ui/kit/buttons.test.mjs). */
@@ -28,6 +28,7 @@
   --button-radius: 8px;
   --button-font-small: 9px;
   --button-font: 10px;
+  --button-font-words: 0.72rem;
 }
 
 /* Every size: the label face, and a little room above and below so two
@@ -52,6 +53,14 @@
   font-size: var(--button-font-small);
 }
 
+/* A compact action outside Authoring's shot rows (Context's results and "Back
+   to" buttons) stands alone, so it keeps the small height to press. */
+.ui-button--compact:where(.ui-button--action):where(:not(#scene-panel *)) {
+  min-height: var(--button-height-small);
+  padding-block: 4px;
+  font-size: 8px;
+}
+
 .ui-button--small {
   min-height: var(--button-height-small);
   border-radius: var(--button-radius-small);
@@ -65,6 +74,13 @@
 .ui-button--large {
   min-height: var(--button-height-large);
   border-radius: var(--button-radius);
+}
+
+/* A menu's options are words, not labels: the reading face, as the layer names
+   beside it wear. */
+.layer-finder__menu .ui-button--small {
+  font-family: var(--font-sans);
+  font-size: var(--button-font-words);
 }
 
 /* The square glyph buttons are the small size on both sides: UiButton
@@ -86,11 +102,9 @@
   line-height: 1;
 }
 
-/* A control in the four side panels takes the app's type from its panel,
-   never the browser's own (Arial): the Data Layers finder's field and menu,
-   the section markers, the glyph buttons. :where keeps this under every rule
-   that names a font. */
-:where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel)
-  :where(button, input, select, textarea) {
+/* A control takes the app's type from what it sits in, never the browser's
+   own (Arial), so a theme that names other faces reaches every one. :where
+   keeps this under every rule that names a font. */
+:where(button, input, select, textarea) {
   font-family: inherit;
 }

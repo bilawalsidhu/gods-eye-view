@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import {
   GeoImportError,
   repairKmlRootNamespaces,
@@ -24,6 +25,7 @@ import {
   resolveKmzPath,
 } from './geoFileImport.js';
 import { readKmlFeatures } from './geoImportFeatures.js';
+import { settleImportedDrawing } from './geoImportPins.js';
 import { bindFakeGroundRenderer } from '../testSupport/fakeGroundRenderer.mjs';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 
@@ -166,6 +168,25 @@ test('real loader refuses empty files and malformed nested geometry before alloc
       }),
       GeoImportError,
     );
+});
+
+test('the import QA gate matches the refusal the loader gives a file that is not geodata', async () => {
+  const script = readFileSync(
+    new URL('../../scripts/qa-geo-import.mjs', import.meta.url),
+    'utf8',
+  );
+  const source =
+    /\/(notes\\\.txt: [^/]+)\/\.test\(\s*refused\.hint,?\s*\)/.exec(
+      script,
+    )?.[1];
+  assert.ok(source, 'the QA gate checks the refusal of notes.txt');
+  const refusal = await loadGeoFile(
+    new File(['just some notes'], 'notes.txt'),
+    { viewer: {} },
+  ).catch((error) => error);
+  assert.ok(refusal instanceof GeoImportError);
+  assert.match(`notes.txt: ${refusal.message}`, new RegExp(source));
+  assert.match(script, /refused\.files\.length === 5 &&\s+\/notes/);
 });
 
 test('KML tracks retain their explicit altitude and ground lines are tessellated', () => {
@@ -826,6 +847,52 @@ test('GPX past the point limit is refused while reading, before anything is draw
   );
 });
 
+test('a point-limit refusal words its feature count with its plural', async () => {
+  // Four-point rings: nothing to simplify, and the first shape alone is over
+  // the limit, so nothing can fit and the file is refused.
+  const cloud = (length) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: Array.from({ length: Math.ceil(length / 4) }, () => [
+        [0, 0],
+        [0.001, 0],
+        [0, 0.001],
+        [0, 0],
+      ]),
+    },
+  });
+  const refusal = async (features) => {
+    try {
+      await loadGeoFile(
+        new File(
+          [JSON.stringify({ type: 'FeatureCollection', features })],
+          'big.geojson',
+        ),
+        { viewer: {} },
+      );
+    } catch (error) {
+      return error;
+    }
+    assert.fail('no refusal');
+  };
+  for (const [features, count, shown] of [
+    [[cloud(MAX_IMPORT_POSITIONS + 1)], 1, 'feature'],
+    [[cloud(MAX_IMPORT_POSITIONS + 1), cloud(4)], 2, 'features'],
+  ]) {
+    const error = await refusal(features);
+    assert.ok(error instanceof GeoImportError);
+    assert.deepEqual(error.values, {
+      limit: MAX_IMPORT_POSITIONS,
+      features: count,
+    });
+    assert.equal(
+      error.template(error.values),
+      `That file has more than ${MAX_IMPORT_POSITIONS} points (the limit) across ${count} ${shown}.`,
+    );
+  }
+});
+
 test('GeoJSON features and vertices are counted before loading, without recursion', () => {
   const line = Array.from({ length: 50 }, (_, i) => [i / 10, 1]);
   const fc = {
@@ -896,6 +963,25 @@ test('multipart GeoJSON is refused before loading when it expands past the entit
     const size = countGeoJsonGeometry({ type: 'Feature', geometry });
     assert.equal(size.over, 'entities');
   }
+});
+
+test('a file over the map-object cap is refused with its count worded as a plural', async () => {
+  const entityCount = MAX_IMPORT_ENTITIES + 1;
+  await assert.rejects(
+    settleImportedDrawing({ features: [], entityCount, drawable: true }, {}),
+    (error) => {
+      assert.ok(error instanceof GeoImportError);
+      assert.deepEqual(error.values, {
+        count: entityCount,
+        limit: MAX_IMPORT_ENTITIES,
+      });
+      assert.equal(
+        error.template({ count: '20,001', limit: '20,000' }),
+        'That file has 20,001 map objects; the limit is 20,000.',
+      );
+      return true;
+    },
+  );
 });
 
 test('GPX points with missing or blank coordinates are skipped rather than placed at zero', () => {

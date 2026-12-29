@@ -57,9 +57,14 @@ export function createSelection({ state, parts }) {
         : null;
     const windowRoute = resolve(windowId);
     const route = windowRoute ?? resolve(contactId);
-    // Not ours: the ground handler decides whether it is the map itself.
+    // Not ours: the ground handler decides whether it is the map itself, but
+    // only when nothing else was touched either. A coarse touch reaches farther
+    // than our window: another layer's item under it is that layer's click.
     if (!route) {
-      parts.openAtGround?.({ surface: hit.surface, ground: groundOf(event) });
+      parts.openAtGround?.({
+        surface: hit.surface && !(contact && !contact.surface),
+        ground: groundOf(event),
+      });
       return;
     }
     if (route.city) {

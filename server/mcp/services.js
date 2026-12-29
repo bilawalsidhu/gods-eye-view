@@ -72,6 +72,15 @@ export function createLocalToolServices({
     appUrl: options.apiBase ?? DEFAULT_API_BASE,
     panelKey: options.panelKey,
     keylessGeocoder:
-      endpoint === null ? null : createPhotonGeocoder({ fetchImpl, endpoint }),
+      endpoint === null
+        ? null
+        : createPhotonGeocoder({
+            // A browser names its language; Node does not, and Photon then
+            // ranks "Sweden" (Sverige) and "Gothenburg" (Göteborg) by local
+            // names, where the towns of that name in America match better.
+            fetchImpl: (url, init) =>
+              fetchImpl(url, { ...init, headers: { 'Accept-Language': 'en' } }),
+            endpoint,
+          }),
   });
 }

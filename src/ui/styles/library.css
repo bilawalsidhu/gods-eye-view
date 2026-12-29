@@ -207,6 +207,7 @@
 }
 
 .data-library-icon {
+  align-self: center;
   width: 14px;
   color: var(--accent);
   font-size: 14px;

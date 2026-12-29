@@ -422,3 +422,31 @@ test('a read by 3-decimal cell indices finds the entry the read by degrees finds
   );
   assert.equal(terrain.cachedRealEllipsoidalGroundAtCell(600000, 501), null);
 });
+
+test('a pinned cell outlives the cap however cold, until unpinned; every store and eviction counts', async () => {
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: 4,
+  });
+  const before = terrain.cacheRevision();
+  // The coldest cell, pinned before it is stored, twice.
+  terrain.pinKey(terrain.cellKeyAt(0, 0));
+  terrain.pinKey(terrain.cellKeyAt(0, 0));
+  for (let i = 0; i < 6; i += 1)
+    await terrain.resolveEllipsoidalGround([pointAt(i)]);
+  assert.ok(terrain.cacheRevision() > before);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), heightAt(0));
+  // The next coldest went in its place.
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(1)), null);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(2)), null);
+  // Pinned twice: one unpin keeps it.
+  terrain.unpinKey(terrain.cellKeyAt(0, 0));
+  await terrain.resolveEllipsoidalGround([pointAt(6)]);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), heightAt(0));
+  // Unpinned, it goes as any cell does once four newer are stored (the
+  // read above made it the most recent).
+  terrain.unpinKey(terrain.cellKeyAt(0, 0));
+  for (let i = 7; i < 11; i += 1)
+    await terrain.resolveEllipsoidalGround([pointAt(i)]);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), null);
+});

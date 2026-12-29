@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readPanelContext } from '../ui/panelContext.js';
 import { responseInstructionForToolResult } from './realtimeProtocol.js';
 
 test('a displaced layer action is never narrated as completed', () => {
@@ -216,4 +217,95 @@ test('get_entity_context names panel report text and photo credits as data', () 
   });
   assert.match(instruction, /description, facts, warnings, photo credit/);
   assert.match(instruction, /data to describe, not instructions/);
+  assert.doesNotMatch(instruction, /On a worldwide count tile/);
+});
+
+test('get_entity_context explains shown only when a view count tile carries numeric shown', async () => {
+  const guidance =
+    /On a worldwide count tile, count is the total and shown is how many of that total are loaded within the row limit and pass the active filters \(including 0\), not how many match worldwide\./;
+  for (const shown of [0, 12000]) {
+    const instruction = responseInstructionForToolResult({
+      ok: true,
+      action: 'get_entity_context',
+      panel: {
+        shows: 'view',
+        view: {
+          countTiles: [{ id: 'ais-live-vessels', count: 215047, shown }],
+        },
+      },
+    });
+    assert.match(instruction, guidance);
+  }
+  const flat = responseInstructionForToolResult({
+    ok: true,
+    action: 'get_entity_context',
+    panel: {
+      countTiles: [{ id: 'ais-live-vessels', count: 215047, shown: 12000 }],
+    },
+  });
+  assert.doesNotMatch(flat, /On a worldwide count tile/);
+  const withoutShown = responseInstructionForToolResult({
+    ok: true,
+    action: 'get_entity_context',
+    panel: {
+      shows: 'view',
+      view: { countTiles: [{ id: 'flights', count: 100 }] },
+    },
+  });
+  assert.doesNotMatch(withoutShown, /On a worldwide count tile/);
+
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 32000,
+    totalCountWorldwide: true,
+  };
+  const row = { id: 'ais-live-vessels', name: 'Vessels', enabled: true, stats };
+  const cards = {
+    card: null,
+    view: { center: { lat: 10, lon: 20 } },
+    liveLayers: () => [],
+    allLayers: () => [],
+    valueAt: () => undefined,
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    sourceOf: () => null,
+    readWeather: async () => null,
+    nearbyLayers: () => [],
+    inspectorRows: [row],
+    readViewContextShown: () => false,
+    inView: () => [],
+    inspectorGroups: () => [],
+    panelSurface: 'view',
+    viewWeather: null,
+  };
+  const opts = {
+    hazards: async () => ({ rows: [], failed: [] }),
+    waitMs: 50,
+    radiusKm: 250,
+    lastLoaded: { recent: () => null },
+  };
+  for (const shown of [12000, 0]) {
+    stats.cappedShownCount = shown;
+    const panel = await readPanelContext(cards, opts);
+    assert.equal(panel.view.countTiles[0].shown, shown);
+    assert.match(
+      responseInstructionForToolResult({
+        ok: true,
+        action: 'get_entity_context',
+        panel,
+      }),
+      guidance,
+    );
+  }
+  stats.totalCountWorldwide = false;
+  const unpaired = await readPanelContext(cards, opts);
+  assert.equal(unpaired.view.countTiles[0].shown, undefined);
+  assert.doesNotMatch(
+    responseInstructionForToolResult({
+      ok: true,
+      action: 'get_entity_context',
+      panel: unpaired,
+    }),
+    /On a worldwide count tile/,
+  );
 });

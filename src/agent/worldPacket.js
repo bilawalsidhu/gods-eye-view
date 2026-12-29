@@ -157,6 +157,10 @@ export function getWorldPacket(options = {}) {
         feedState: snapshot.feedState,
         source: snapshot.source,
         lastUpdate: snapshot.lastUpdate,
+        // How old data that stopped updating is, for the spoken answer.
+        ...(snapshot.feedState === 'stale' && Number.isFinite(snapshot.ageSec)
+          ? { ageSec: snapshot.ageSec }
+          : {}),
       };
     }),
     feedProvenance: feedProvenanceEnvelope(

@@ -446,6 +446,38 @@ test('a coarse touch contact beyond our window is ours to open, unless a card is
   }
 });
 
+// A coarse tap whose touch contact lands on another layer's item, beyond our
+// window, is that layer's tap: the ground handler is told it is not the map.
+test("a coarse touch on another layer's item is not a click on the map", (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const h = harness({
+    services: { picking: pickRegistry, overlayHit: () => null },
+    sceneExtras: {
+      pick: () => null,
+      drillPick: () => [{ id: 'flight:abc' }],
+    },
+  });
+  pickRegistry.registerPickOwner('flights-test', (id) =>
+    String(id).startsWith('flight:'),
+  );
+  try {
+    h.click();
+    assert.deepEqual(
+      h.groundClicks.map(({ surface }) => surface),
+      [false],
+    );
+    assert.deepEqual(h.opened, []);
+  } finally {
+    pickRegistry.unregisterPickOwner('flights-test');
+    h.restore();
+  }
+});
+
 // The exact hit or the touch contact on our line part under another layer's
 // card is that card's click; on open map it selects the sequence its part
 // picks as.

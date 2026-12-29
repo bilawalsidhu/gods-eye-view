@@ -1315,6 +1315,10 @@ body.cockpit-mode #view-switcher button {
   gap: 6px;
   min-width: 0;
 }
+/* Always there, so a screen reader hears the status when it comes. */
+.cockpit-radio-live:empty {
+  display: contents;
+}
 .cockpit-radio-station {
   flex: 1 1 auto;
   min-width: 0;

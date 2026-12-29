@@ -30,7 +30,10 @@ const orbitParts = {
   rendering: { _rendererPositions: (positions) => positions },
 };
 
-function ingestionFor(catalogText, { source: sourceExtras = {} } = {}) {
+function ingestionFor(
+  catalogText,
+  { source: sourceExtras = {}, services = {} } = {},
+) {
   const state = {
     _trackingRefreshEpoch: 0,
     _activeUpdateControllers: new Set(),
@@ -92,8 +95,8 @@ function ingestionFor(catalogText, { source: sourceExtras = {} } = {}) {
     },
     ...sourceExtras,
   };
-  const { methods } = createIngestion({ state, services: {}, parts, source });
-  return { state, update: () => methods.update({}) };
+  const { methods } = createIngestion({ state, services, parts, source });
+  return { state, parts, update: () => methods.update({}) };
 }
 
 test('every Alpha-5 satellite keeps its own catalog entry through dedupe', async (t) => {
@@ -540,7 +543,11 @@ test('partial CelesTrak outage stays degraded without LOAD FAILED while total ou
   // Total outage retains existing points and sets unavailable error.
   mode = 'all-fail';
   await update();
-  assert.equal(state._points.size, 1, 'retained last-good points on total outage');
+  assert.equal(
+    state._points.size,
+    1,
+    'retained last-good points on total outage',
+  );
   const outageStats = controls.methods.getStats();
   assert.equal(outageStats.status, 'unavailable');
   assert.ok(outageStats.error);
@@ -711,7 +718,10 @@ test('extraGroups with satcat:false never query SATCAT, 404 SATCAT suppresses re
   assert.equal(oneweb.constellation, 'oneweb');
   assert.equal(oneweb.countryCode, 'GB');
   assert.equal(oneweb.satelliteClass, 'telecom');
-  assert.deepEqual(state._coreIds.slice().sort((a, b) => a - b), [43001, 47258]);
+  assert.deepEqual(
+    state._coreIds.slice().sort((a, b) => a - b),
+    [43001, 47258],
+  );
 });
 
 test('the classified group is read without SATCAT and its satellites name their source', async (t) => {
@@ -847,4 +857,228 @@ test('where a CelesTrak set wins, the classified group neither joins its groups 
   assert.deepEqual(sat.groups, ['geo']);
   assert.equal(sat.satelliteClass, 'telecom', 'not imaging');
   assert.equal(sat.source, undefined);
+});
+
+test('a poll marks each element-set parse and the take, in order, when a stage service is given', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const marks = [];
+  let reads = 0;
+  const { state, update } = ingestionFor(() => tleSet('FIRST', 'A0000'), {
+    services: {
+      stage(name, edge) {
+        marks.push(`${name} ${edge}`);
+        // The take ends once the poll's outcome is written.
+        if (name === 'satellites.poll.take')
+          marks.push(
+            `  outcome ${state._lastTrackingRefreshOutcome?.status ?? 'none'}`,
+          );
+      },
+    },
+    source: {
+      async readGroup() {
+        reads++;
+        return { ok: true, text: tleSet('FIRST', 'A0000') };
+      },
+    },
+  });
+  await update();
+  assert.ok(reads > 1, 'several groups read');
+  assert.deepEqual(marks, [
+    ...Array.from({ length: reads }, () => [
+      'satellites.poll.read start',
+      'satellites.poll.read end',
+    ]).flat(),
+    'satellites.poll.take start',
+    '  outcome none',
+    'satellites.poll.take end',
+    '  outcome accepted',
+  ]);
+  assert.equal(state._catalog.size, 1);
+});
+
+test('a failed group read is not marked, and a poll with nothing to take marks no take', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const marks = [];
+  let answered = 0;
+  let refused = 0;
+  const { state, update } = ingestionFor('', {
+    services: { stage: (name, edge) => marks.push(`${name} ${edge}`) },
+    source: {
+      async readGroup(path) {
+        if (path.includes('stations')) {
+          refused++;
+          return { ok: false, text: '' };
+        }
+        answered++;
+        return { ok: true, text: 'not an element set' };
+      },
+    },
+  });
+  await update();
+  assert.equal(state._lastTrackingRefreshOutcome.status, 'source-unavailable');
+  assert.ok(refused > 0 && answered > 0);
+  assert.deepEqual(
+    marks,
+    Array.from({ length: answered }, () => [
+      'satellites.poll.read start',
+      'satellites.poll.read end',
+    ]).flat(),
+  );
+});
+
+test('without a stage service a poll takes the same catalog', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const text = [tleSet('FIRST', 'A0000'), tleSet('SECOND', 'B0001')].join('\n');
+  const plain = ingestionFor(text);
+  const marked = ingestionFor(text, { services: { stage() {} } });
+  await plain.update();
+  await marked.update();
+  assert.deepEqual(
+    [...marked.state._catalog.keys()],
+    [...plain.state._catalog.keys()],
+  );
+  assert.equal(marked.state._count, plain.state._count);
+  assert.equal(
+    marked.state._lastTrackingRefreshOutcome.status,
+    plain.state._lastTrackingRefreshOutcome.status,
+  );
+});
+
+/** Whether every start mark has its end, in order, with none left open. */
+function balanced(marks) {
+  const open = new Set();
+  for (const mark of marks) {
+    const [name, edge] = mark.split(' ');
+    if (edge === 'start') {
+      if (open.has(name)) return false;
+      open.add(name);
+    } else if (!open.delete(name)) return false;
+  }
+  return open.size === 0;
+}
+
+/** A poll's result, as a later reader of the layer sees it. */
+const pollResult = (state) => ({
+  catalog: [...state._catalog.keys()],
+  count: state._count,
+  outcome: state._lastTrackingRefreshOutcome?.status,
+});
+
+test('a group whose parse throws still ends its read mark, and the poll goes on as without marks', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const text = tleSet('FIRST', 'A0000');
+  const throwOnce = (h) => {
+    const parse = h.parts.orbits.parseTLE;
+    let calls = 0;
+    h.parts.orbits.parseTLE = (body) => {
+      if (calls++ === 0) throw new Error('bad element set');
+      return parse(body);
+    };
+    return h;
+  };
+  const marks = [];
+  const plain = throwOnce(ingestionFor(text));
+  const marked = throwOnce(
+    ingestionFor(text, {
+      services: { stage: (name, edge) => marks.push(`${name} ${edge}`) },
+    }),
+  );
+  await plain.update();
+  await marked.update();
+  assert.equal(marks[0], 'satellites.poll.read start');
+  assert.equal(marks[1], 'satellites.poll.read end', 'ended as it threw');
+  assert.ok(balanced(marks), marks.join('\n'));
+  assert.ok(marks.includes('satellites.poll.take end'));
+  assert.deepEqual(pollResult(marked.state), pollResult(plain.state));
+});
+
+test('a take that throws still ends its mark, and the poll fails as without marks', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const text = tleSet('FIRST', 'A0000');
+  const throwInTake = (h) => {
+    h.parts.tracking._reconcileTrackedMarks = () => {
+      throw new Error('tracking failed');
+    };
+    return h;
+  };
+  const marks = [];
+  const plain = throwInTake(ingestionFor(text));
+  const marked = throwInTake(
+    ingestionFor(text, {
+      services: { stage: (name, edge) => marks.push(`${name} ${edge}`) },
+    }),
+  );
+  await plain.update();
+  await marked.update();
+  assert.deepEqual(marks.slice(-2), [
+    'satellites.poll.take start',
+    'satellites.poll.take end',
+  ]);
+  assert.ok(balanced(marks), marks.join('\n'));
+  assert.equal(
+    marked.state._lastTrackingRefreshOutcome.status,
+    'source-unavailable',
+  );
+  assert.deepEqual(pollResult(marked.state), pollResult(plain.state));
+});
+
+/** A poll's result, with what it does after the take, as a reader sees it. */
+async function pollWith(services) {
+  const h = ingestionFor(tleSet('FIRST', 'A0000'), { services });
+  let coverage = 0;
+  let reconciled = 0;
+  h.state.coverageChanged = () => coverage++;
+  h.parts.stationModels = [{ _reconcileCompanions: () => reconciled++ }];
+  h.parts.catalog._loadDenseCatalog = async () => ({ status: 'loaded' });
+  h.state._params.catalog = 'dense';
+  await h.update();
+  return {
+    ...pollResult(h.state),
+    failed: h.state._lastTrackingRefreshOutcome?.failedGroups,
+    dense: await h.state._denseLoadPromise,
+    coverage,
+    reconciled,
+  };
+}
+
+for (const name of ['satellites.poll.read', 'satellites.poll.take'])
+  for (const edge of ['start', 'end'])
+    test(`a stage service that throws on ${name} ${edge} changes nothing in the poll`, async (t) => {
+      t.mock.method(console, 'log', () => {});
+      t.mock.method(console, 'warn', () => {});
+      const marks = [];
+      const throwing = await pollWith({
+        stage(markName, markEdge) {
+          marks.push(`${markName} ${markEdge}`);
+          if (markName === name && markEdge === edge)
+            throw new Error('stage failed');
+        },
+      });
+      assert.deepEqual(throwing, await pollWith({}));
+      assert.equal(throwing.outcome, 'accepted');
+      assert.equal(throwing.coverage, 1);
+      // A start that threw is still ended.
+      assert.ok(balanced(marks), marks.join('\n'));
+      assert.ok(marks.includes(`${name} ${edge}`));
+    });
+
+test('a stage service whose getter throws changes nothing in the poll', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  let reads = 0;
+  const services = {
+    get stage() {
+      reads++;
+      throw new Error('stage getter failed');
+    },
+  };
+  const throwing = await pollWith(services);
+  assert.ok(reads > 0, 'the getter was read');
+  assert.deepEqual(throwing, await pollWith({}));
+  assert.equal(throwing.outcome, 'accepted');
 });

@@ -226,7 +226,9 @@ function pastTrails(hits) {
  *   click's `position` is). With a lease, runs only while that lease is current;
  *   without one, only while the pointer is free (`move` and `up` always run).
  *   Only unmodified presses and moves arrive; with `modified`, a `move`
- *   subscriber also hears moves made with Shift, Ctrl or Alt held.
+ *   subscriber also hears moves made with Shift, Ctrl or Alt held, and an
+ *   `up` subscriber left-button releases made with one held (a drag that
+ *   must end on its release, whatever keys are down by then).
  * @property {(reason: string) => () => void} suspendCamera Hold camera input
  *   off; returns this hold's release.
  * @property {() => () => void} suppressStockClicks Take the renderer's stock
@@ -437,8 +439,12 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       });
     },
     up: (ev) => {
-      if (!unmodifiedLeft(ev)) return;
-      run(pointerSubscribers.up, true, { position: xy(ev.position) });
+      if (ev.button !== 0) return;
+      const list = unmodified(ev)
+        ? pointerSubscribers.up
+        : pointerSubscribers.up.filter((entry) => entry.modified);
+      if (!list.length) return;
+      run(list, true, { position: xy(ev.position) });
     },
     click: (ev) => {
       if (!unmodifiedLeft(ev)) return;
@@ -499,7 +505,7 @@ function createDispatcher(viewer, { query: givenQuery, ...portOptions } = {}) {
       return subscribe(list, {
         fn,
         lease,
-        modified: type === 'move' && modified,
+        modified: (type === 'move' || type === 'up') && modified,
       });
     },
 

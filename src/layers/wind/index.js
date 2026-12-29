@@ -15,6 +15,15 @@ import { createWindInspectionMarker } from './inspectionMarker.js';
 import { canvasOf, findQuery } from '../../render/rendererOf.js';
 import { t, msg, translateKnown } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
+import { dataAgeText } from '../../ui/dataAge.js';
+
+/** How old a cached forecast's run is ("8 h ago"), Cached when not known. */
+function cachedRunAge(manifest) {
+  const runMs = Date.parse(manifest?.cycle?.runIso);
+  return Number.isFinite(runMs)
+    ? dataAgeText(Math.max(0, Date.now() - runMs))
+    : t('Cached');
+}
 
 /** Format a forecast timestamp explicitly in UTC. */
 export function formatWindValidTime(value) {
@@ -109,7 +118,7 @@ export function createWindLayer({
         ? 'Loading forecast'
         : error ||
           manifest?.reason ||
-          (manifest?.stale ? 'Cached forecast · stale' : 'Model forecast'),
+          (manifest?.stale ? 'Cached forecast' : 'Model forecast'),
     });
     sampledPosition = reading.position || position || null;
     inspectionMarker?.show(sampledPosition);
@@ -360,7 +369,7 @@ export function createWindLayer({
                 reasonText(manifest?.reason) ||
                 imageryError ||
                 (scalarMissing ? t('Selected field unavailable') : null) ||
-                (manifest?.stale ? t('Cached forecast · stale') : null),
+                (manifest?.stale ? t('Cached forecast') : null),
           units: legendUnit,
         },
         chips: [
@@ -430,7 +439,7 @@ export function createWindLayer({
           model: model === 'ifs' ? 'ECMWF IFS' : 'GFS',
           field: label,
           unit: unitLabel(legendUnit),
-        })}${historyStatus ? `\n${historyStatus}` : ''}\n${t('Valid: {time}', { time: valid || t('Unavailable') })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}\n${t('Issued: {time}', { time: run || t('Unavailable') })}${manifest?.stale ? ` · ${t('STALE')}` : ''}${error ? `\n${presentWindProblem(error)}` : ''}${scalarMissing ? `\n${t('Selected field unavailable · wind remains visible')}` : ''}${imageryError && !scalarMissing ? `\n${t('{error} · wind remains visible', { error: imageryError })}` : ''}`,
+        })}${historyStatus ? `\n${historyStatus}` : ''}\n${t('Valid: {time}', { time: valid || t('Unavailable') })}${loading ? ` · ${t('loading')}` : preparing ? ` · ${t('preparing')}` : ''}\n${t('Issued: {time}', { time: run || t('Unavailable') })}${manifest?.stale ? ` · ${cachedRunAge(manifest)}` : ''}${error ? `\n${presentWindProblem(error)}` : ''}${scalarMissing ? `\n${t('Selected field unavailable · wind remains visible')}` : ''}${imageryError && !scalarMissing ? `\n${t('{error} · wind remains visible', { error: imageryError })}` : ''}`,
         infoTitle: t(
           'Surface wind at 10 m. Approximately 1° global grid. Curves follow the 10 m wind field, lifted 12 km for visibility; display height is not weather altitude. View lighting is for readability. Animation shows flow through one fixed forecast; it does not advance time. Color fields drape the globe basemap or the active photorealistic 3D Tiles.',
         ),

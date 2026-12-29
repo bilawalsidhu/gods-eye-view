@@ -287,3 +287,166 @@ test('a pick of the helper is a pick of the target’s drawn entity', () => {
   assert.equal(pickThroughFollowHelper(undefined), undefined);
   h.dispose();
 });
+
+/** A tracking host whose controller runs `input` on the camera each frame. */
+function liftHost(options) {
+  const h = trackingHost(options);
+  let input = null;
+  const controller = h.scene.screenSpaceCameraController;
+  const ownUpdate = function () {
+    input?.(h.camera);
+    input = null;
+  };
+  controller.update = ownUpdate;
+  return {
+    ...h,
+    controller,
+    ownUpdate,
+    /** One frame in Cesium's order: input, then the scene's updates. */
+    frame(onInput = null) {
+      input = onInput;
+      controller.update();
+      h.scene.preUpdate.raiseEvent(h.scene);
+      h.scene.postUpdate.raiseEvent(h.scene);
+    },
+    /** How far above the middle the target is, in canvas heights. */
+    shownLift() {
+      const eye = h.camera;
+      const to = Cesium.Cartesian3.subtract(
+        AUSTIN,
+        eye.positionWC,
+        new Cesium.Cartesian3(),
+      );
+      return (
+        Cesium.Cartesian3.dot(to, eye.upWC) /
+        Cesium.Cartesian3.dot(to, eye.directionWC) /
+        Math.tan(eye.frustum.fovy / 2) /
+        2
+      );
+    },
+  };
+}
+const nearly = (actual, expected, tolerance, what) =>
+  assert.ok(
+    Math.abs(actual - expected) <= tolerance,
+    `${what}: ${actual}, not ${expected}`,
+  );
+const nearlyVec = (a, b, tolerance, what) =>
+  nearly(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), 0, tolerance, what);
+
+test('a lift shows the target above the middle from the eye the user has', () => {
+  const h = liftHost();
+  h.port.follow(target('a'));
+  h.frame();
+  nearly(h.shownLift(), 0, 1e-9, 'in the middle');
+  const eye = Cesium.Cartesian3.clone(h.camera.positionWC);
+  const offset = h.port.followOffset.get();
+  h.port.followLift = 0.3;
+  for (let i = 0; i < 3; i++) {
+    h.frame();
+    nearly(h.shownLift(), 0.3, 1e-9, `lifted, frame ${i}`);
+  }
+  nearlyVec(h.camera.positionWC, eye, 1e-6, 'the eye');
+  nearlyVec(h.port.followOffset.get(), offset, 1e-9, 'the offset');
+  h.port.followLift = 0;
+  h.frame();
+  nearly(h.shownLift(), 0, 1e-9, 'back in the middle');
+  for (const bad of [-0.1, 0.5, Number.NaN])
+    assert.throws(() => (h.port.followLift = bad), RangeError);
+  h.dispose();
+});
+
+test('the user zooms and orbits a lifted follow as one without a lift', () => {
+  const plain = liftHost();
+  const lifted = liftHost();
+  for (const h of [plain, lifted]) {
+    h.port.follow(target('a', { minRange: 150 }));
+    h.frame();
+  }
+  lifted.port.followLift = 0.3;
+  const gestures = [
+    (camera) => camera.zoomIn(200),
+    (camera) => camera.rotateRight(0.4),
+    (camera) => camera.rotateUp(-0.3),
+    (camera) => camera.zoomOut(500),
+    // In to the close-range limit and past it, over several frames.
+    ...Array(6).fill((camera) => camera.zoomIn(250)),
+    null,
+  ];
+  for (const [i, gesture] of gestures.entries()) {
+    plain.frame(gesture);
+    lifted.frame(gesture);
+    nearlyVec(
+      lifted.port.followOffset.get(),
+      plain.port.followOffset.get(),
+      1e-6,
+      `offset after gesture ${i}`,
+    );
+    nearly(lifted.shownLift(), 0.3, 1e-9, `lift after gesture ${i}`);
+  }
+  plain.dispose();
+  lifted.dispose();
+});
+
+test('close up, code that only reads the camera between frames leaves the lift alone', () => {
+  const h = liftHost();
+  h.port.follow(target('a', { viewFrom: { x: 90, y: -310, z: 170 } }));
+  h.port.followLift = 0.3;
+  h.frame();
+  const offset = h.port.followOffset.get();
+  for (let i = 0; i < 60; i++) {
+    // Cesium reads its heading and pitch by moving the camera into the eye's
+    // own frame and back, which can change the last bits of where it is.
+    assert.ok(Number.isFinite(h.camera.heading + h.camera.pitch));
+    // An orbit frame's axes are not quite square: there the eye comes back
+    // further off than rounding puts it.
+    h.camera.position.x += 2e-3;
+    h.camera.direction.x += 2e-9;
+    h.frame();
+    nearly(h.shownLift(), 0.3, 1e-6, `frame ${i}`);
+  }
+  nearlyVec(h.port.followOffset.get(), offset, 1e-4, 'the offset');
+  h.dispose();
+});
+
+test('an offset set between frames holds, and a followed thing let go stays on screen', () => {
+  const h = liftHost();
+  h.port.follow(target('a'));
+  h.port.followLift = 0.3;
+  h.frame();
+  h.port.followOffset.set({ x: 0, y: -2000, z: 1000 });
+  h.frame();
+  nearlyVec(
+    h.port.followOffset.get(),
+    { x: 0, y: -2000, z: 1000 },
+    1e-6,
+    'the offset',
+  );
+  nearly(h.shownLift(), 0.3, 1e-9, 'lifted from there');
+  // Let go before the lift of a frame is drawn, and between frames.
+  h.controller.update();
+  h.port.follow(null);
+  nearly(h.shownLift(), 0.3, 1e-9, 'let go during a frame');
+  h.frame();
+  nearly(h.shownLift(), 0.3, 1e-9, 'and the frame after');
+  h.dispose();
+  assert.equal(h.controller.update, h.ownUpdate, 'the controller as it was');
+});
+
+test('a transition brings the target to the lifted place without a jump', () => {
+  let at = 0;
+  const h = liftHost({ now: () => at });
+  h.port.followLift = 0.3;
+  h.port.follow(target('a', { transitionS: 1 }));
+  let last = null;
+  for (; at <= 1100; at += 50) {
+    h.frame();
+    const shown = h.shownLift();
+    if (at >= 900 && last !== null)
+      nearly(shown, last, 0.02, `the step at ${at} ms`);
+    last = shown;
+  }
+  assert.equal(h.port.followFramed, true);
+  nearly(last, 0.3, 1e-9, 'arrived');
+  h.dispose();
+});

@@ -1,3 +1,4 @@
+import { isSpotlightActive, subscribeSpotlight } from '../data/spotlight.js';
 import { useContextStore } from '../ui/stores/context.js';
 import { useFirstRunStore } from '../ui/stores/firstRun.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
@@ -19,6 +20,7 @@ export function isCoreSmartLayersPaused({
   isEmbeddedInline = () => false,
   initialSharePending = () => false,
 } = {}) {
+  if (isSpotlightActive()) return true;
   if (openingPlaying?.()) return true;
   if (!doc) return false;
   const loadingEl = doc.getElementById?.('loading-screen');
@@ -78,6 +80,7 @@ export function observeCoreSmartLayersPause({
     const stop = subscribeOpeningState(fire);
     if (typeof stop === 'function') cleanups.push(stop);
   }
+  cleanups.push(subscribeSpotlight(fire));
 
   if (pinia) {
     cleanups.push(useContextStore(pinia).$subscribe(fire));
