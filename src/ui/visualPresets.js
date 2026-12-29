@@ -28,13 +28,13 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
   [
     {
       name: 'normal',
-      icon: '◯',
+      icon: 'circle',
       label: msg('Normal'),
       title: msg('Show the globe without a visual filter.'),
     },
     {
       name: 'thermal',
-      icon: '◈',
+      icon: 'thermostat',
       label: msg('FLIR'),
       title: msg(
         'Simulate FLIR-style thermal contrast. Turn up Ironbow for color.',
@@ -42,7 +42,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
     },
     {
       name: 'surveillance',
-      icon: '☾',
+      icon: 'nightlight',
       label: msg('NVG'),
       title: msg(
         'Simulate night-vision goggles with green intensification and a tube vignette.',
@@ -50,7 +50,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
     },
     {
       name: 'retro',
-      icon: '▦',
+      icon: 'tv',
       label: msg('CRT'),
       title: msg(
         'Emulate a green phosphor CRT with scanlines and screen curvature.',
@@ -58,13 +58,13 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
     },
     {
       name: 'noir',
-      icon: '◐',
+      icon: 'contrast',
       label: msg('Noir'),
       title: msg('Apply high-contrast monochrome film-noir grading.'),
     },
     {
       name: 'anime',
-      icon: '✦',
+      icon: 'brush',
       label: msg('Anime'),
       title: msg('Apply bright cel-shaded color and illustrated outlines.'),
     },
@@ -80,7 +80,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
 
 /**
  * A style's canonical parameters: its shader's defaults. Every way into a
- * style (the Look panel, the 1-6 keys, Cockpit's vision selector) starts
+ * style (the Look panel, the 1-6 keys, Cockpit's look tiles) starts
  * from these, so the picture never depends on how it was entered.
  * @param {string} styleName
  * @returns {Record<string, number>}

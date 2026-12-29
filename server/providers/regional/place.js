@@ -208,6 +208,8 @@ export function createNominatimSearchProvider({
       'accept-language':
         ACCEPT_LANGUAGE[lang] || (lang && lang !== 'en' ? `${lang},en` : 'en'),
     });
+    // The place's names, for the English one beside the page's.
+    if (params.get('accept-language') !== 'en') params.set('namedetails', '1');
     const viewbox = nominatimViewboxFromBounds(coarse);
     if (viewbox) params.set('viewbox', viewbox);
     const gateNow = currentGate();

@@ -1,6 +1,7 @@
 import { bindChatAttachments } from './chatAttachments.js';
 import { bindChatPreferences } from './chatPreferences.js';
 import { readStoredCloudVoiceAuthMode } from './cloudVoiceAuth.js';
+import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 import { presentResult } from './resultDisplay.js';
 import { isStoppable } from './session.js';
 import { formatResultCardView } from './voiceCardPresentation.js';
@@ -124,7 +125,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       !draftReference &&
       !attachments.hasDraftAttachments
     )
-      setDraft(unsentQuestion);
+      setDraft(unsentQuestion.text, { reference: unsentQuestion.reference });
     unsentQuestion = null;
   }
   function leaveChatSettings() {
@@ -169,12 +170,20 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     void ui.focus(['chatButton']);
   }
   const publishMessages = () => ui.setChatMessages([...messages]);
+  /** Add a message to the log; `extra` carries results or attachment names. */
   function message(role, text, extra = null) {
+    const fields = Array.isArray(extra)
+      ? extra.length
+        ? { attachments: extra }
+        : null
+      : extra && typeof extra === 'object'
+        ? extra
+        : null;
     const entry = {
       id: ++nextId,
       role,
       text,
-      ...(extra && typeof extra === 'object' ? extra : {}),
+      ...(fields || {}),
     };
     // Keep this transient conversation bounded; no browser persistence.
     messages = [...messages, entry].slice(-60);
@@ -208,6 +217,40 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }
     if (card) pendingTurnResults = [...pendingTurnResults, card];
     if (toolResult) pendingToolResults = bySeq(pendingToolResults, toolResult);
+  }
+  // Cards whose marks' outlines can still change, with what each was made of.
+  let outlinedCards = [];
+  function resultCard(identity, shown) {
+    const card = { ...identity, ...formatResultCardView(shown) };
+    if (shown.outlines.length)
+      outlinedCards = [...outlinedCards, { card, identity, shown }].slice(-60);
+    return card;
+  }
+  /** An outline ended: word the cards that list its mark again. */
+  function outline(outcome) {
+    if (disposed) return;
+    const replaced = new Map();
+    const kept = [];
+    for (const record of outlinedCards) {
+      const outlines = settleOutline(record.shown.outlines, outcome);
+      if (outlines === record.shown.outlines) {
+        kept.push(record);
+        continue;
+      }
+      const shown = { ...record.shown, outlines };
+      const card = { ...record.identity, ...formatResultCardView(shown) };
+      replaced.set(record.card, card);
+      if (outlines.some((mark) => mark.status !== 'resolved'))
+        kept.push({ ...record, card, shown });
+    }
+    if (!replaced.size) return;
+    outlinedCards = kept;
+    const swap = (cards) => cards.map((card) => replaced.get(card) ?? card);
+    pendingTurnResults = swap(pendingTurnResults);
+    for (const entry of messages)
+      if (entry.results?.some((card) => replaced.has(card)))
+        entry.results = swap(entry.results);
+    publishMessages();
   }
   const preview = (text) => ui.update('chat', { miniReply: text });
   // The reveal writes only the message list each frame. The minimized bar's
@@ -339,15 +382,14 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
             });
         const shown = presentResult(event.name, event.result, callArgs);
         if (shown) {
-          const card = {
-            seq,
-            tool: event.name,
-            callId: event.callId || null,
-            ...formatResultCardView({
+          const card = resultCard(
+            { seq, tool: event.name, callId: event.callId || null },
+            {
               ...shown,
               wholeLines: event.result?.ok === false,
-            }),
-          };
+              outlines: outlineMarksOf(event.result),
+            },
+          );
           attachTurnResult(card, toolResult);
         } else attachTurnResult(null, toolResult);
       }
@@ -447,10 +489,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       aborts.add(abort);
     });
   }
-  async function submit(asked = null, { callerKeepsDraft = false } = {}) {
+  const heldFrom = ({ reference, resolveReference }) =>
+    reference ? { data: reference, resolve: resolveReference } : null;
+  // The draft's own reference is never sent with a question asked elsewhere.
+  async function submit(
+    asked = null,
+    { callerKeepsDraft = false, reference = null } = {},
+  ) {
     const fromDraft = asked === null;
     const sent = asked ?? draft;
-    const heldReference = fromDraft ? draftReference : null;
+    const heldReference = fromDraft ? draftReference : reference;
     const text = sent.trim();
     if (!text || busy || (fromDraft && attachments.reading)) return false;
     const draftAttachments = fromDraft ? attachments.snapshot() : [];
@@ -475,7 +523,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }
     if (session.isActive() && !isTyped()) session.stop();
     const attempt = ++revision;
-    unsentQuestion = callerKeepsDraft ? null : asked;
+    unsentQuestion =
+      callerKeepsDraft || fromDraft ? null : { text: asked, reference };
     busy = true;
     connecting = true;
     stopping = false;
@@ -507,14 +556,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       if (accepted === false || session.state === 'error')
         throw new Error(t('Message was not sent. Try again.'));
       unsentQuestion = null;
-      message(
-        'user',
-        [
-          text,
-          ...(selectedMapItem?.name ? [`📎 ${selectedMapItem.name}`] : []),
-          ...attached.map((item) => `📎 ${item.name}`),
-        ].join('\n'),
-      );
+      message('user', text, [
+        ...(selectedMapItem?.name ? [selectedMapItem.name] : []),
+        ...attached.map((item) => item.name),
+      ]);
       if (fromDraft) {
         attachments.clear();
         if (draft === sent && draftReference === heldReference) setDraft('');
@@ -576,10 +621,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       }
     }),
     ui.on('chat-submit', () => void submit()),
-    ui.on('chat-ask', (text, acknowledge) => {
-      if (typeof text !== 'string') return;
-      const submission = submit(text, {
+    // A question alone, or with its reference as `chat-prompt` takes one.
+    ui.on('chat-ask', (asked, acknowledge) => {
+      const question = typeof asked === 'string' ? { text: asked } : asked;
+      if (typeof question?.text !== 'string') {
+        acknowledge?.(false);
+        return;
+      }
+      const submission = submit(question.text, {
         callerKeepsDraft: Boolean(acknowledge),
+        reference: heldFrom(question),
       });
       acknowledge?.(submission);
     }),
@@ -601,12 +652,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     }),
     ui.on('chat-prompt', (prompt) => {
       if (typeof prompt === 'string') setDraft(prompt);
-      else
-        setDraft(prompt.text, {
-          reference: prompt.reference
-            ? { data: prompt.reference, resolve: prompt.resolveReference }
-            : null,
-        });
+      else setDraft(prompt.text, { reference: heldFrom(prompt) });
       preferences.render();
       void ui.focus(['chatInput']);
     }),
@@ -669,6 +715,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   return {
     close,
     minimize,
+    outline,
     restore: open,
     presentation,
     restorePresentation,

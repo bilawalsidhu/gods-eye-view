@@ -86,7 +86,7 @@ export class VoiceCardControls {
     this.state = { ...this.state, dismissed: false };
   }
 
-  /** An annotation outline resolved or failed after its tool result. */
+  /** An outline a result left pending ended: drawn, not found, or its mark removed. */
   outline(event) {
     this.handle({ type: 'outline', id: event?.id, status: event?.status });
   }

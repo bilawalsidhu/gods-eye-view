@@ -6,6 +6,7 @@ import {
   scopeFits,
   workflowApplies,
 } from '../../workflows/registry.js';
+import { outlineKey, runnableScope } from '../../workflows/placeScope.js';
 import { useDisplayStore } from './display.js';
 
 /**
@@ -33,10 +34,6 @@ export const NEW_AREA_SHAPES = Object.freeze([
 ]);
 
 const going = (run) => run?.status === 'queued' || run?.status === 'running';
-
-/** A drawn shape's outline as a key that changes when the shape does. */
-const outlineKey = (scope) =>
-  scope?.outline ? JSON.stringify(scope.outline) : null;
 
 export const useRunsStore = defineStore('gev-runs', () => {
   const display = useDisplayStore();
@@ -333,8 +330,8 @@ ${place?.label ?? ''}`;
       const now =
         places.find((option) => option.key === setupScopeKey.value) ??
         places[0];
-      const fit = places.find((option) => scopeFits(def, option.scope));
-      if (now && fit && !scopeFits(def, now.scope)) {
+      const fit = places.find((option) => runnableScope(def, option.scope));
+      if (now && fit && !runnableScope(def, now.scope)) {
         publishScopes(places);
         scopeKey = fit.key;
       }

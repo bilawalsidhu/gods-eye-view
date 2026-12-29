@@ -5,7 +5,7 @@
   "title": "Oakland County, Michigan Ortho Imagery",
   "provider": "Oakland County GIS",
   "description": "Aerial orthophotos: Oakland County, Michigan jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

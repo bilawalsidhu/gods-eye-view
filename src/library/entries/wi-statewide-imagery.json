@@ -5,7 +5,7 @@
   "title": "Wisconsin Statewide Imagery (2020)",
   "provider": "Wisconsin DOT / WisconsinView",
   "description": "Aerial orthophotos: Statewide coverage of Wisconsin.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

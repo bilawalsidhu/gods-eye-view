@@ -45,6 +45,9 @@ import { pointInto } from './pointInto.js';
  * @property {string} label The station's name, for log lines.
  * @property {number} norad The catalog entry the model stands at.
  * @property {string} modelUrl Asset path, resolved with `resolveAsset`.
+ * @property {string} [farModelUrl] The same model with small textures, drawn
+ *   while the station is not tracked and `STATION_FULL_MODEL_M` or more away,
+ *   and always on a phone.
  * @property {number} scale The file's units to meters.
  * @property {number} minPx The model is never drawn smaller than this.
  * @property {number} maxDistanceM Within this camera distance the model
@@ -88,6 +91,23 @@ import { pointInto } from './pointInto.js';
  * @property {number} [retryAfterMs] How long after a failed load the model
  *   is released and asked for again. Default 30 s.
  */
+
+/**
+ * Within this camera distance (or tracked) a station draws its full model,
+ * where it has a far one: far outside what makes the station larger than its
+ * least size on screen, so the full textures are in before they can be seen.
+ */
+export const STATION_FULL_MODEL_M = 50_000;
+/** The full model is kept until this far, so a camera at the edge swaps once. */
+const STATION_FULL_MODEL_KEEP_M = 75_000;
+
+/** Whether this is a phone or another touch-only screen. */
+function onPhone() {
+  return Boolean(
+    globalThis.document?.body?.classList?.contains('mobile-shell') ||
+    globalThis.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches,
+  );
+}
 
 /** Default `unloadAfterMs`: a minute undrawn releases the model. */
 const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
@@ -376,11 +396,12 @@ export function createNodePoses() {
 /**
  * One station's model part.
  * @param {StationModelSpec} spec
- * @param {{state: object, parts: object, resolveAsset?: (url: string) => string}} context
+ * @param {{state: object, parts: object, resolveAsset?: (url: string) => string,
+ *   isPhone?: () => boolean}} context
  */
 export function createStationModel(
   spec,
-  { state: layerState, parts, resolveAsset },
+  { state: layerState, parts, resolveAsset, isPhone = onPhone },
 ) {
   const { norad } = spec;
   /** The `models` draw set the station is an item of, once asked for. */
@@ -537,28 +558,38 @@ export function createStationModel(
    * station as its one item, hidden until posed. On a renderer that draws
    * no models the dot keeps drawing at every distance.
    * @param {{x:number,y:number,z:number}} at Where the station is now.
+   * @param {number} cameraDistance
    */
-  function _load(at) {
+  function _load(at, cameraDistance) {
     const draw = drawOf(layerState._viewer);
     if (typeof draw?.models !== 'function') {
       failed = true;
       return;
     }
     loading = true;
+    fullUrl ??= resolveAsset(spec.modelUrl);
+    phone = isPhone();
+    farUrl ??= spec.farModelUrl ? resolveAsset(spec.farModelUrl) : fullUrl;
     set = draw.models({ id: `satellites:${itemId}`, show: true });
     offReady = set.on('ready', (id) => {
       if (id !== itemId) return;
       ready = true;
+      drawnUrl = item.url;
       loading = false;
       failed = false;
+      failedAt = null;
     });
     offFailed = set.on('loadFailed', (id, message) => {
       if (id !== itemId) return;
       // The dots keep drawing at every distance (the model is never ready);
       // after `retryAfterMs` the model is released and asked for again.
-      failed = true;
-      failedAt = Date.now();
-      loading = false;
+      // A swap that failed leaves the model it was to replace drawn: that one
+      // is kept, and the renderer tries the swap again itself.
+      if (!ready) {
+        failed = true;
+        failedAt = Date.now();
+        loading = false;
+      }
       console.warn(
         `[Data:Satellites] ${spec.label} model failed to load:`,
         message,
@@ -567,7 +598,7 @@ export function createStationModel(
     item = {
       id: itemId,
       pos: { x: at.x, y: at.y, z: at.z },
-      url: resolveAsset(spec.modelUrl),
+      url: _modelUrl(cameraDistance),
       orientation: { heading: 0, pitch: 0, roll: 0 },
       scale: spec.scale,
       minPixelSize: spec.minPx,
@@ -580,6 +611,42 @@ export function createStationModel(
     };
     itemList[0] = item;
     set.upsert(itemList);
+  }
+
+  /** Whether the full model is the one asked for. */
+  let full = false;
+  /** The URL of the model the renderer has, once it has one. */
+  let drawnUrl = null;
+  /** The two models' resolved URLs, worked out with the first load. */
+  let fullUrl = null;
+  let farUrl = null;
+  /** Whether this is a phone, as of the last load: it draws the far model only. */
+  let phone = false;
+
+  /**
+   * The model to draw from `cameraDistance`. The renderer keeps the one it
+   * has until the other is loaded.
+   */
+  function _modelUrl(cameraDistance) {
+    full =
+      !phone &&
+      (_trackedOnStation() ||
+        cameraDistance <
+          (full ? STATION_FULL_MODEL_KEEP_M : STATION_FULL_MODEL_M));
+    return full ? fullUrl : farUrl;
+  }
+
+  /**
+   * Ask for `url` in place of the model asked for now. A load of the other
+   * that failed counts no more.
+   */
+  function _ask(url) {
+    if (item.url === url) return;
+    item.url = url;
+    full = url === fullUrl;
+    failed = false;
+    failedAt = null;
+    _send();
   }
 
   /** Send the item as it stands. */
@@ -1119,7 +1186,7 @@ export function createStationModel(
         dotPosition &&
         cameraDistance <= spec.maxDistanceM * 1.5
       )
-        _load(dotPosition);
+        _load(dotPosition, cameraDistance);
       return;
     }
     // Out of range the model would not draw anyway: no SGP4 sample is taken.
@@ -1132,6 +1199,7 @@ export function createStationModel(
     // under the station dot unless the station's own orbit cannot propagate.
     if (!ready || (inRange && !date)) {
       _hide();
+      if (!ready && inRange) _ask(_modelUrl(cameraDistance));
       _releaseDots();
       if (ready && inRange && !date && handedCompanions.size)
         _releaseCompanions();
@@ -1157,13 +1225,16 @@ export function createStationModel(
     _handOverDots(cameraDistance);
     _syncOrbitCloseUp(cameraDistance);
     if (!date) {
-      // Out of range: not drawn, and beyond its range the dots draw.
+      // Out of range: not drawn, and beyond its range the dots draw. A swap
+      // under way is given up for the model the renderer has.
       _hide();
+      _ask(drawnUrl);
       _undrawn();
       return;
     }
     undrawnSince = null;
     const axes = frameAxes;
+    item.url = _modelUrl(cameraDistance);
     copyInto(scratchPosition, visualPosition);
     copyInto(scratchPosition, item.pos);
     const handoff = parts.stationHandoff?.(norad) ?? null;
@@ -1266,6 +1337,8 @@ export function createStationModel(
     set?.dispose();
     set = null;
     item = null;
+    full = false;
+    drawnUrl = null;
     itemList[0] = null;
   }
 

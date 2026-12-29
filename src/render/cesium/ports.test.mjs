@@ -3,6 +3,7 @@ import * as Cesium from 'cesium';
 import test from 'node:test';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
+import { canvasSizeOf } from './canvasSize.js';
 import {
   cesiumCapabilities,
   createCesiumPorts,
@@ -526,6 +527,50 @@ function tickingWidget() {
   };
   return { widget, scene, raise, requests: () => requested };
 }
+
+test('the canvas size is read once a tick, drawn or not, and afresh between ticks', () => {
+  const { widget, scene, raise } = tickingWidget();
+  let reads = 0;
+  let width = 200;
+  scene.canvas = {
+    get clientWidth() {
+      reads += 1;
+      return width;
+    },
+    get clientHeight() {
+      reads += 1;
+      return 100;
+    },
+  };
+  const ports = createCesiumPorts(widget, { capabilities: all });
+  const seen = [];
+  const look = () => {
+    for (let i = 0; i < 50; i++) seen.push(canvasSizeOf(scene).clientWidth);
+  };
+  const stop = ports.frame.on('postRender', look);
+  const tick = (drawn) => {
+    raise('preUpdate');
+    look();
+    if (drawn) raise('preRender');
+    raise('end');
+    if (drawn) raise('postRender');
+  };
+  reads = 0;
+  tick(true);
+  assert.equal(reads, 2, 'one read of each, postRender listeners included');
+  assert.deepEqual([...new Set(seen)], [200]);
+  // Between ticks a resize shows at once, after a drawn tick and an undrawn.
+  width = 300;
+  assert.equal(canvasSizeOf(scene).clientWidth, 300);
+  tick(false);
+  width = 400;
+  assert.equal(canvasSizeOf(scene).clientWidth, 400);
+  seen.length = 0;
+  tick(true);
+  assert.deepEqual([...new Set(seen)], [400]);
+  stop();
+  ports.dispose?.();
+});
 
 test('preUpdate says whether the tick draws, as Cesium decides it', () => {
   const { widget, scene, raise } = tickingWidget();

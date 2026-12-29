@@ -5,7 +5,7 @@
   "title": "North Dakota Statewide Imagery (2013)",
   "provider": "North Dakota GIS Hub",
   "description": "Aerial orthophotos: Statewide coverage of North Dakota.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

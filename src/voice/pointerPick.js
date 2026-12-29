@@ -64,3 +64,16 @@ export function createPointerPicker({
     };
   };
 }
+
+/**
+ * Whether typed chat may still use an entity it picked earlier: only while its
+ * layer is on, as for a new pick. A wildlife sighting is always picked again,
+ * because its source may have withdrawn or coarsened its position since.
+ * @param {object|null} dataManager Layer lifecycle.
+ * @returns {(entity: {layerId: string}) => boolean}
+ */
+export function createPickKeeper(dataManager) {
+  return ({ layerId }) =>
+    layerId !== 'wildlife-sightings' &&
+    (!dataManager?.isEnabled || dataManager.isEnabled(layerId));
+}

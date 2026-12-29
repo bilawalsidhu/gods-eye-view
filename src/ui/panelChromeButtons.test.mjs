@@ -68,29 +68,32 @@ test('a collapse button follows its markup until presented, then the panel', asy
       h(PanelCollapseButton, {
         target: 'cctv-panel',
         name: 'CCTV',
-        sideways: true,
         startCollapsed: true,
       }),
     ],
   });
   const [data, cctv] = document.querySelectorAll('.panel-collapse-btn');
-  assert.equal(data.textContent, '+');
+  // One pair of glyphs on every panel: a minus while it shows, a plus where a
+  // layout still shows it collapsed.
+  assert.equal(data.textContent, 'add');
+  assert.ok(data.classList.contains('ui-collapse-button'));
+  assert.equal(data.getAttribute('aria-controls'), 'data-panel');
   assert.equal(data.getAttribute('aria-expanded'), 'false');
   assert.equal(data.getAttribute('aria-label'), 'Expand DATA LAYERS');
   assert.equal(data.dataset.collapseTarget, 'data-panel');
-  assert.equal(cctv.textContent, '◀');
+  assert.equal(cctv.textContent, 'add');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'cctv-panel', { collapsed: false });
   await nextTick();
-  assert.equal(cctv.textContent, '▶');
+  assert.equal(cctv.textContent, 'remove');
   assert.equal(cctv.getAttribute('aria-expanded'), 'true');
   assert.equal(cctv.title, 'Collapse CCTV');
 
   store.publish(token, 'data-panel', { collapsed: false });
   await nextTick();
-  assert.equal(data.textContent, '−');
+  assert.equal(data.textContent, 'remove');
   assert.equal(data.getAttribute('aria-label'), 'Collapse DATA LAYERS');
   data.click();
   assert.deepEqual(toggled, ['data-panel']);
@@ -192,14 +195,14 @@ test('RailPanel follows the store, forwards clicks, and never restores a class i
   assert.equal(panel.hidden, true);
   assert.ok(document.getElementById('radio-body'));
   const toggle = panel.querySelector('.panel-collapse-btn');
-  assert.equal(toggle.textContent, '+');
+  assert.equal(toggle.textContent, 'add');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'radio-panel', { collapsed: false });
   assert.equal(panel.classList.contains('collapsed'), false, 'written at once');
   await nextTick();
-  assert.equal(toggle.textContent, '−');
+  assert.equal(toggle.textContent, 'remove');
   // The re-render above left the class as written.
   assert.equal(panel.classList.contains('collapsed'), false);
   toggle.click();
@@ -247,7 +250,7 @@ test("Radio's collapse button keeps its own wording", async (t) => {
   assert.equal(button.getAttribute('aria-label'), 'Expand Radio section');
   store.publish(store.connect({}), 'radio-panel', { collapsed: false });
   await nextTick();
-  assert.equal(button.textContent, '−');
+  assert.equal(button.textContent, 'remove');
   assert.equal(button.title, 'Collapse Radio');
   assert.equal(button.getAttribute('aria-label'), 'Collapse Radio section');
 });
@@ -380,6 +383,20 @@ test('destroying the chrome inside Cockpit puts back the panels its entry closed
   assert.equal(data.classList.contains('collapsed'), false);
   chrome.exitCockpit();
   assert.equal(data.classList.contains('collapsed'), false);
+});
+
+test('a panel folded for want of room is open again after Cockpit', () => {
+  document.body.innerHTML = `<div id="data-panel"></div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  const data = document.getElementById('data-panel');
+  followPanelState(store, 'data-panel', data);
+  chrome._panelLayout._panelRoom.held = { panel: data, extent: 388 };
+  chrome._presentPanel(data, { collapsed: true, auto: 'accordion' });
+  chrome.enterCockpit();
+  chrome.exitCockpit();
+  assert.equal(data.classList.contains('collapsed'), false);
+  chrome.destroy();
 });
 
 test('Cockpit entry folds Context, which holds the Space Missions list, away and exit brings it back', () => {

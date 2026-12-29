@@ -17,7 +17,7 @@ import {
   cockpitVisionModeForStyle,
   cockpitVisionTargetStyle,
 } from '../cockpitVisionPolicy.js';
-import { cycleVisionMode, setVisionMode } from './cockpitInstruments.js';
+import { setVisionMode } from './cockpitInstruments.js';
 import { createVisionState } from './cockpitInstrumentState.js';
 import { GEV_ACTION_SCHEMAS } from '../voice/actionSchemas.js';
 import {
@@ -47,10 +47,10 @@ test('the Look panel buttons follow the order and show their 1-6 key', () => {
     'Noir',
   );
   const vue = fs.readFileSync(
-    new URL('./views/panels/VisualPresets.vue', import.meta.url),
+    new URL('./views/panels/VisualLooks.vue', import.meta.url),
     'utf8',
   );
-  assert.match(vue, /const STYLES = STYLE_PRESET_BUTTONS;/);
+  assert.match(vue, /preset in STYLE_PRESET_BUTTONS/);
 });
 
 test('keys 1-6 select the styles in the same order', () => {
@@ -85,7 +85,7 @@ test('keys 1-6 select the styles in the same order', () => {
   binding.destroy();
 });
 
-test('Cockpit < PREV | NEXT > steps through the same order', () => {
+test('Cockpit highlights the same tile in every vision mode', () => {
   assert.deepEqual(
     COCKPIT_VISION_MODES.map(
       (mode) => cockpitVisionTargetStyle(mode) ?? 'normal',
@@ -97,20 +97,10 @@ test('Cockpit < PREV | NEXT > steps through the same order', () => {
       cockpitVisionTargetStyle(cockpitVisionModeForStyle(style)) ?? 'normal',
       style,
     );
-  const seen = [];
-  const cockpit = {
-    visionMode: 'optical',
-    setVisionMode(mode) {
-      this.visionMode = mode;
-      seen.push(mode);
-    },
-  };
-  for (let i = 0; i < 6; i++) cycleVisionMode.call(cockpit, 1);
-  assert.deepEqual(seen, [...COCKPIT_VISION_MODES.slice(1), 'optical']);
-  seen.length = 0;
-  cycleVisionMode.call(cockpit, -1);
-  assert.deepEqual(seen, ['anime'], 'PREV from Normal wraps to the last');
-  assert.equal(createVisionState('noir').label, 'NOIR');
+  assert.deepEqual(
+    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).style),
+    ORDER,
+  );
 });
 
 test("the serialized ids stay as they were: 'noir' links and voice keep working", () => {
@@ -329,8 +319,8 @@ test('Cockpit vision follows style keys 1–6', async (t) => {
     );
   }
   for (const key of ['3', '4', '5', '6', '1']) press(key);
-  // NEXT changes Cockpit vision while the map stays on Normal.
-  cycleVisionMode.call(cockpit, 1);
+  // Cockpit's own vision can differ from the map's Normal.
+  cockpit.setVisionMode('thermal');
   assert.equal(cockpit.visionMode, 'thermal');
   assert.equal(owner.activeStyle, 'normal');
   press('1');
@@ -340,8 +330,7 @@ for (const mapStyle of ['thermal', 'normal']) {
   test(`a FLIR share over ${mapStyle} leaves Cockpit on NVG until exit`, async (t) => {
     const { owner, cockpit } = await cockpitSettings(t);
     owner.setStyle(mapStyle);
-    if (mapStyle === 'normal') cycleVisionMode.call(cockpit, 1);
-    cycleVisionMode.call(cockpit, 1);
+    cockpit.setVisionMode('nvg');
     assert.equal(cockpit.visionMode, 'nvg');
     const beforeShare = owner._detectionStyles.length;
     await owner.restoreShareState({
@@ -371,8 +360,7 @@ for (const mapStyle of ['thermal', 'normal']) {
 
 test('a scene shot changes the map style without replacing active Cockpit vision', async (t) => {
   const { owner, cockpit } = await cockpitSettings(t);
-  cycleVisionMode.call(cockpit, 1);
-  cycleVisionMode.call(cockpit, 1);
+  cockpit.setVisionMode('nvg');
   assert.equal(cockpit.visionMode, 'nvg');
   const beforeScene = owner._detectionStyles.length;
 
@@ -400,8 +388,7 @@ test('a scene shot changes the map style without replacing active Cockpit vision
 
 test('pressing the matching key after a deferred scene shot updates Cockpit vision and detection style', async (t) => {
   const { owner, cockpit } = await cockpitSettings(t);
-  cycleVisionMode.call(cockpit, 1);
-  cycleVisionMode.call(cockpit, 1);
+  cockpit.setVisionMode('nvg');
   assert.equal(cockpit.visionMode, 'nvg');
 
   const beforeScene = owner._detectionStyles.length;

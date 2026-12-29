@@ -5,7 +5,7 @@
   "title": "US nautical charts (NOAA)",
   "provider": "NOAA",
   "description": "NOAA's official nautical charts of US coastal and navigable waters, drawn from its Electronic Navigational Charts and refreshed weekly. Not for navigation.",
-  "icon": "⚓",
+  "icon": "anchor",
   "maintainer": "github:daikaginza",
   "coverage": {
     "countries": ["US"],

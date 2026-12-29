@@ -16,6 +16,10 @@
  * within {@link POINTER_FRESH_MS}. A cursor parked in a corner or left behind
  * on the mic button is not "this".
  *
+ * Typed chat is the exception: writing a message takes the cursor off the map,
+ * so {@link createPointerTracker}'s `beginChatTurn` also accepts the last place
+ * it rested on or pressed, for as long as the view has not moved.
+ *
  * Provider-neutral and Cesium-free: the pick is injected.
  */
 import { findCamera } from '../render/rendererOf.js';
@@ -244,6 +248,8 @@ export function pointerAnnouncement(snapshot, announced) {
  * @param {() => number} [options.now] Monotonic clock (ms).
  * @param {() => string|null} [options.cameraKey] Camera identity; a dwell
  *   pick taken under another camera pose is never reused.
+ * @param {(entity: object) => boolean} [options.keepsEntity] May typed chat
+ *   still use this entity from an earlier pick? If not, it picks again.
  * @param {Function} [options.setTimer]
  * @param {Function} [options.clearTimer]
  */
@@ -252,6 +258,7 @@ export function createPointerTracker({
   pick,
   now = () => performance.now(),
   cameraKey = () => null,
+  keepsEntity = () => true,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
 }) {
@@ -265,6 +272,13 @@ export function createPointerTracker({
   let held = null;
   let active = null;
   let destroyed = false;
+  // For typed chat only: the spot within the current dwell where the pointer
+  // last rested or pressed, `{x, y, view, pick}`; such a spot it has left; and
+  // the view a chat turn read the resting pointer under, undefined once the
+  // user points or zooms again.
+  let rest = null;
+  let leftSpot = null;
+  let turnView;
   const listeners = new AbortController();
 
   function size() {
@@ -272,6 +286,34 @@ export function createPointerTracker({
       width: element?.clientWidth || element?.width || 0,
       height: element?.clientHeight || element?.height || 0,
     };
+  }
+
+  /** What a canvas pixel stands for depends on: camera pose and canvas size. */
+  function viewKey() {
+    const camera = cameraKey();
+    if (camera === null) return null;
+    const { width, height } = size();
+    return `${camera}|${width}x${height}`;
+  }
+
+  /** Has the view stayed since a chat turn read the resting pointer? */
+  function viewKept() {
+    return turnView === undefined || turnView === viewKey();
+  }
+
+  /** The pointer moves on: keep the spot it rested on or pressed. */
+  function keepSpot() {
+    if (rest && awayFromEdge(rest.x, rest.y) && viewKept()) {
+      const view = viewKey();
+      leftSpot = {
+        x: rest.x,
+        y: rest.y,
+        view,
+        pick: rest.view === view ? rest.pick : null,
+      };
+    }
+    rest = null;
+    turnView = undefined;
   }
 
   function safePick(px, py) {
@@ -288,21 +330,43 @@ export function createPointerTracker({
     dwellTimer = null;
   }
 
-  function moveTo(px, py) {
-    inside = true;
-    x = px;
-    y = py;
-    lastMoveAt = now();
-    if (anchor && Math.hypot(px - anchor.x, py - anchor.y) < POINTER_DWELL_PX)
-      return;
-    anchor = { x: px, y: py };
-    dwell = null;
+  /** Once the pointer has been still long enough, pick what it rests on. */
+  function settle() {
     cancelDwell();
     dwellTimer = setTimer(() => {
       dwellTimer = null;
       if (destroyed || !inside || !anchor) return;
-      dwell = { x, y, at: now(), camera: cameraKey(), pick: safePick(x, y) };
+      rest = {
+        x,
+        y,
+        at: now(),
+        camera: cameraKey(),
+        view: viewKey(),
+        pick: safePick(x, y),
+      };
+      dwell ??= rest;
     }, POINTER_DWELL_MS);
+  }
+
+  function moveTo(px, py) {
+    const moved = px !== x || py !== y;
+    inside = true;
+    x = px;
+    y = py;
+    lastMoveAt = now();
+    if (
+      anchor &&
+      Math.hypot(px - anchor.x, py - anchor.y) < POINTER_DWELL_PX &&
+      viewKept()
+    ) {
+      // Voice keeps the dwell; typed chat follows the pointer within it.
+      if (dwell && moved) settle();
+      return;
+    }
+    keepSpot();
+    anchor = { x: px, y: py };
+    dwell = null;
+    settle();
   }
 
   function onMove(event) {
@@ -310,7 +374,18 @@ export function createPointerTracker({
     moveTo(event.clientX - rect.left, event.clientY - rect.top);
   }
 
+  function onPress(event) {
+    onMove(event);
+    if (rest?.x !== x || rest.y !== y) rest = { x, y, view: null, pick: null };
+  }
+
+  /** Zooming at a spot is pointing at it under the view the zoom ends on. */
+  function onWheel() {
+    turnView = undefined;
+  }
+
   function onLeave() {
+    keepSpot();
     inside = false;
     anchor = null;
     dwell = null;
@@ -320,22 +395,48 @@ export function createPointerTracker({
   if (element?.addEventListener) {
     const options = { passive: true, signal: listeners.signal };
     element.addEventListener('pointermove', onMove, options);
-    element.addEventListener('pointerdown', onMove, options);
+    element.addEventListener('pointerdown', onPress, options);
+    element.addEventListener('wheel', onWheel, options);
     element.addEventListener('pointerleave', onLeave, options);
+  }
+
+  /** A cursor parked at the canvas edge points at nothing. */
+  function awayFromEdge(px, py) {
+    const { width, height } = size();
+    if (!width || !height) return false;
+    return (
+      px >= POINTER_EDGE_PX &&
+      py >= POINTER_EDGE_PX &&
+      px <= width - POINTER_EDGE_PX &&
+      py <= height - POINTER_EDGE_PX
+    );
+  }
+
+  /** Is the pointer on the map, away from its edge? */
+  function isOnMap() {
+    return !destroyed && inside && awayFromEdge(x, y);
   }
 
   /** Is the pointer a referent right now? */
   function isFresh(recentMs = POINTER_FRESH_MS) {
-    if (destroyed || !inside) return false;
     if (now() - lastMoveAt > Math.min(recentMs, POINTER_FRESH_MS)) return false;
-    const { width, height } = size();
-    if (!width || !height) return false;
-    return (
-      x >= POINTER_EDGE_PX &&
-      y >= POINTER_EDGE_PX &&
-      x <= width - POINTER_EDGE_PX &&
-      y <= height - POINTER_EDGE_PX
-    );
+    return isOnMap();
+  }
+
+  /** The spot a chat message means, or null. */
+  function chatSpot() {
+    if (destroyed) return null;
+    const view = viewKey();
+    if (isOnMap()) {
+      if (turnView === undefined) turnView = view;
+      if (turnView !== view) return null;
+      return rest?.view === view && rest.x === x && rest.y === y
+        ? rest
+        : { x, y, pick: null };
+    }
+    return leftSpot && view !== null && leftSpot.view === view
+      ? leftSpot
+      : null;
   }
 
   function capture(at, { recentMs = POINTER_FRESH_MS } = {}) {
@@ -396,6 +497,35 @@ export function createPointerTracker({
       const snapshot = reuse ? held.snapshot : capture(at, { recentMs });
       if (!reuse && at !== 'text') held = null;
       active = snapshot?.fresh ? snapshot : null;
+      return snapshot;
+    },
+    /**
+     * Start a typed chat turn. The pointer counts where it is on the map, or
+     * where it last rested or pressed before it left, however long ago, until
+     * the view moves. What it pointed at then is kept while `keepsEntity`
+     * allows: a contact may have flown on since, so the snapshot is
+     * `remembered`. Otherwise the same pixel is picked again.
+     */
+    beginChatTurn() {
+      const spot = chatSpot();
+      const entity = spot?.pick?.entity;
+      const remembered = Boolean(
+        spot?.pick && (!entity || keepsEntity(entity)),
+      );
+      if (spot && !remembered) spot.pick = safePick(spot.x, spot.y);
+      const snapshot = spot
+        ? {
+            ...buildPointerSnapshot({
+              at: 'text',
+              x: spot.x,
+              y: spot.y,
+              ...size(),
+              pick: spot.pick,
+            }),
+            remembered,
+          }
+        : { fresh: false, at: 'text' };
+      active = snapshot.fresh ? snapshot : null;
       return snapshot;
     },
     /** The current turn's referent, or null. */
