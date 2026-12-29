@@ -20,7 +20,7 @@ export const useOmnibarStore = defineStore('gev-omnibar', () => {
   const [controls, connect] = presented();
 
   /**
-   * The voice action runner, `(name, args) → Promise<result>`: the same
+   * The voice action runner, `(name, args, {signal, onArea}) → Promise<result>`: the same
    * actions voice and chat call, run directly without a model. Null while no
    * voice runtime is up.
    */

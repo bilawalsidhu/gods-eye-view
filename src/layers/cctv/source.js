@@ -3,6 +3,10 @@ import {
   FRAME_ENDPOINT,
   MEDIA_ENDPOINT,
 } from './sourcePolicy.js';
+import {
+  CCTV_FRAME_TIME_HEADER,
+  cctvFrameTimeMs,
+} from '../../data/cctvFrameTime.js';
 const FRAME_SOURCE_KINDS = new Set([
   'upstream-image',
   'hls-pull',
@@ -38,14 +42,18 @@ function frameUrlFor(
   if (snapshotOnly) params.set('snapshotOnly', '1');
   return `${FRAME_ENDPOINT}/${encodeURIComponent(camera.id)}?${params.toString()}`;
 }
-function mediaUrlFor(camera) {
+function mediaUrlFor(camera, grant = '') {
   if (camera.feedType === 'embed') return null;
-  return `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
+  const url = `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
+  return grant ? `${url}&grant=${encodeURIComponent(grant)}` : url;
 }
 /** Supply catalog/health records and the existing registered camera URL families. */
 export function createCctvSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
 } = {}) {
+  // The server needs this to open a live HLS session; it arrives with the
+  // catalog, which a foreign page can request but not read.
+  let hlsGrant = '';
   async function read(path, key, { signal } = {}) {
     signal?.throwIfAborted();
     const response = await fetchImpl(path, { cache: 'no-store', signal });
@@ -56,16 +64,28 @@ export function createCctvSource({
       throw new Error('Malformed camera ' + key + ' snapshot');
     return payload;
   }
+  async function getCatalog(options) {
+    const payload = await read('/api/cctv/sources', 'sources', options);
+    if (typeof payload.hlsGrant === 'string') hlsGrant = payload.hlsGrant;
+    return payload;
+  }
   return {
-    getCatalog(options) {
-      return read('/api/cctv/sources', 'sources', options);
-    },
+    getCatalog,
     getHealth(options) {
       return read('/api/cctv/health', 'cameras', options);
     },
     getFrameUrl: frameUrlFor,
-    getMediaUrl: mediaUrlFor,
-    /** Read a registered frame and its provenance, including fallback frames. */
+    getMediaUrl: (camera) => mediaUrlFor(camera, hlsGrant),
+    /** Re-read the catalog for the current grant, then build the media URL. */
+    async refreshMediaUrl(camera, options) {
+      await getCatalog(options);
+      return mediaUrlFor(camera, hlsGrant);
+    },
+    /**
+     * Read a registered frame and its provenance, including fallback frames.
+     * `capturedAt` is when the camera took it, in milliseconds since the
+     * epoch, or null when the response does not say.
+     */
     async getFrame(
       camera,
       { signal, refreshMs, snapshotOnly = false, liveOnly = false } = {},
@@ -89,6 +109,9 @@ export function createCctvSource({
         contentType: type.split(';')[0].trim().toLowerCase(),
         bytes,
         sourceKind: FRAME_SOURCE_KINDS.has(sourceKind) ? sourceKind : null,
+        capturedAt: cctvFrameTimeMs(
+          response.headers.get(CCTV_FRAME_TIME_HEADER),
+        ),
       };
     },
   };

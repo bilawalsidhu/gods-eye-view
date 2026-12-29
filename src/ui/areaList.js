@@ -29,6 +29,8 @@ const LATEST_CHARS = 40;
 const FEATURE_KINDS = { polygon: 'area', line: 'line', point: 'point' };
 
 const drawnId = (markId) => `drawn:${markId}`;
+/** The Areas id of a picture's page. */
+export const pictureAreaId = (fileId) => `picture:${fileId}`;
 
 /**
  * An imported feature's name: its own, else its layer (the file's name
@@ -221,7 +223,8 @@ function groupOf(fields, rows, sort) {
  * "Not in a group" last when there is. "Group: kind" (`sort: 'kind'`,
  * rows by last used): Areas, Lines and Points, drawn and imported together.
  * Each keeps its whole `count` and how many match the search (`matched`);
- * its rows are the matches, sorted.
+ * its rows are the matches, sorted. `pictures` are the rows of the pictures an
+ * application places, in import order.
  * @param {{marks?: object[], files?: object[], runs?: object[],
  *   query?: string, sort?: 'used'|'name'|'size'|'kind',
  *   folders?: {id: string, name: string}[],
@@ -229,13 +232,14 @@ function groupOf(fields, rows, sort) {
  */
 export function areaGroups({
   marks = [],
-  files = [],
+  files: given = [],
   runs = [],
   query = '',
   sort = 'used',
   folders = [],
   members = {},
 } = {}) {
+  const files = given.filter((file) => !file.picture);
   const needle = String(query ?? '')
     .trim()
     .toLowerCase();
@@ -308,6 +312,17 @@ export function areaGroups({
       );
     });
   });
+  // Pictures an application places have rows of their own, not a group.
+  const pictures = given
+    .filter((file) => file.picture)
+    .map((file) => ({
+      id: file.id,
+      areaId: pictureAreaId(file.id),
+      name: file.name,
+      hidden: !file.visible,
+      hasPlace: file.picture.drawing.points().length > 0,
+      ...file.row,
+    }));
   const groups = [];
   const fileGroup = (file, rows) =>
     groupOf(
@@ -399,6 +414,8 @@ export function areaGroups({
     fileCount: files.length,
     featureCount,
     folderCount: folders.length,
+    pictureCount: pictures.length,
+    pictures: pictures.filter(({ name }) => matchesNeedle(needle, name)),
     groups,
   };
 }

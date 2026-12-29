@@ -8,14 +8,14 @@
   gap: 5px;
   padding: 8px;
   overflow: hidden;
-  border: 1px solid rgba(65, 220, 231, 0.22);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
   border-radius: 7px;
   background: linear-gradient(
     180deg,
-    rgba(1, 9, 13, 0.92),
-    rgba(4, 24, 30, 0.72)
+    rgb(var(--color-surface-recessed-rgb) / 0.92),
+    rgb(var(--color-surface-blue-rgb) / 0.72)
   );
-  box-shadow: inset 0 0 18px rgba(0, 212, 255, 0.045);
+  box-shadow: inset 0 0 18px rgb(var(--color-accent-rgb) / 0.045);
 }
 .radio-tuner[hidden] {
   display: none;
@@ -25,13 +25,13 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  color: #6daeb5;
+  color: var(--color-accent-mid);
   font: 7px/1.2 var(--font-mono);
   letter-spacing: 0.1em;
 }
 #radio-tuner-value {
   min-width: 0;
-  color: #a8f7ff;
+  color: var(--color-accent-pale);
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
@@ -45,20 +45,20 @@
   height: 51px;
   overflow: hidden;
   contain: paint;
-  border-block: 1px solid rgba(72, 225, 237, 0.3);
+  border-block: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
   background:
     linear-gradient(
       180deg,
       transparent 23px,
-      rgba(65, 220, 231, 0.8) 24px,
+      rgb(var(--color-accent-bright-rgb) / 0.8) 24px,
       transparent 25px,
       transparent 28px,
-      rgba(65, 220, 231, 0.6) 29px,
+      rgb(var(--color-accent-bright-rgb) / 0.6) 29px,
       transparent 30px
     ),
     radial-gradient(
       ellipse at center,
-      rgba(39, 177, 191, 0.12),
+      rgb(var(--color-accent-mid-rgb) / 0.12),
       transparent 70%
     );
 }
@@ -66,9 +66,9 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  color: #58cbd6;
+  color: var(--color-accent-mid);
   font: 9px/1 var(--font-mono);
-  text-shadow: 0 0 7px rgba(65, 220, 231, 0.5);
+  text-shadow: 0 0 7px rgb(var(--color-accent-bright-rgb) / 0.5);
   pointer-events: none;
 }
 .radio-tuner-tick {
@@ -76,16 +76,16 @@
   top: 6px;
   bottom: 0;
   min-width: 1px;
-  border-left: 1px solid rgba(85, 224, 235, 0.38);
-  color: #58cbd6;
+  border-left: 1px solid rgb(var(--color-accent-bright-rgb) / 0.38);
+  color: var(--color-accent-mid);
   padding-left: 3px;
   white-space: nowrap;
   transform: translateX(-50%);
   transition: left 80ms linear;
 }
 .radio-tuner-tick.is-current {
-  border-left-color: rgba(168, 247, 255, 0.9);
-  color: #a8f7ff;
+  border-left-color: rgb(var(--color-accent-pale-rgb) / 0.9);
+  color: var(--color-accent-pale);
 }
 .radio-tuner-needle {
   position: absolute;
@@ -95,10 +95,10 @@
   left: calc(7px + (100% - 14px) * var(--radio-tuner-ratio, 0));
   width: 3px;
   border-radius: 1px;
-  background: #ff6f4f;
+  background: var(--color-orange);
   box-shadow:
-    0 0 4px #ff6f4f,
-    0 0 10px rgba(255, 77, 50, 0.65);
+    0 0 4px var(--color-orange),
+    0 0 10px rgb(var(--color-red-strong-rgb) / 0.65);
   pointer-events: none;
   transform: translateX(-50%);
   transition: left 0.18s ease-out;
@@ -150,21 +150,21 @@
   box-shadow: none;
 }
 .radio-tuner.is-static .radio-tuner-dial {
-  box-shadow: inset 0 0 14px rgba(255, 111, 79, 0.1);
+  box-shadow: inset 0 0 14px rgb(var(--color-coral-rgb) / 0.1);
 }
 .radio-tuner.is-static #radio-tuner-station {
-  color: #ff9b7e;
+  color: var(--color-coral);
 }
 .radio-tuner-readout span:first-child {
   min-width: 0;
-  color: #7fe6ef;
+  color: var(--color-accent-pale);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .radio-tuner-readout span:last-child {
   flex: 0 0 auto;
-  color: #517f84;
+  color: var(--color-accent-muted);
 }
 .radio-transport {
   display: grid;
@@ -174,10 +174,10 @@
 .radio-transport button {
   min-height: 30px;
   padding: 6px 3px;
-  border: 1px solid rgba(65, 220, 231, 0.28);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.28);
   border-radius: 5px;
-  color: #8feaf2;
-  background: rgba(14, 69, 78, 0.14);
+  color: var(--color-accent-pale);
+  background: rgb(var(--color-accent-deep-rgb) / 0.14);
   font: 8px/1 var(--font-mono);
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -191,8 +191,8 @@ html:not([lang='en']) .radio-transport button {
 }
 .radio-transport button:hover:not(:disabled),
 .radio-transport button:focus-visible:not(:disabled) {
-  border-color: #65f7ff;
-  color: #fff;
+  border-color: var(--color-accent-pale);
+  color: var(--color-white);
   outline: none;
 }
 .radio-transport button:disabled {
@@ -201,10 +201,9 @@ html:not([lang='en']) .radio-transport button {
 }
 
 #radio-play-btn.active {
-  color: #fff;
-  border-color: rgba(101, 247, 255, 0.8);
-  background: rgba(65, 220, 231, 0.18);
-  box-shadow: 0 0 12px rgba(65, 220, 231, 0.12);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 .radio-volume-row {
   display: grid;
@@ -220,11 +219,11 @@ html:not([lang='en']) .radio-transport button {
 }
 .radio-playback-state {
   min-height: 12px;
-  color: #79d7df;
+  color: var(--color-accent-bright);
   font: 8px/1.35 var(--font-mono);
 }
 .radio-playback-state.error {
-  color: #ff9d8f;
+  color: var(--color-coral);
 }
 .radio-links {
   display: flex;
@@ -233,14 +232,14 @@ html:not([lang='en']) .radio-transport button {
   gap: 5px 10px;
 }
 .radio-links a {
-  color: #64cbd5;
+  color: var(--color-accent-mid);
   font: 7px/1.3 var(--font-mono);
   letter-spacing: 0.06em;
   text-decoration: none;
 }
 .radio-links a:hover,
 .radio-links a:focus-visible {
-  color: #fff;
+  color: var(--color-white);
 }
 
 #military-awareness-direction-overlay {
@@ -257,14 +256,14 @@ html:not([lang='en']) .radio-transport button {
   --compass-rotation: 0deg;
   position: absolute;
   box-sizing: border-box;
-  border: 1px solid rgba(111, 196, 255, 0.2);
-  outline: 1px dashed rgba(111, 196, 255, 0.28);
+  border: 1px solid rgb(var(--color-info-rgb) / 0.2);
+  outline: 1px dashed rgb(var(--color-info-rgb) / 0.28);
   outline-offset: -5px;
   border-radius: 50%;
   box-shadow:
-    inset 0 0 0 5px rgba(34, 128, 196, 0.018),
-    inset 0 0 24px rgba(34, 128, 196, 0.035),
-    0 0 14px rgba(34, 128, 196, 0.05);
+    inset 0 0 0 5px rgb(var(--color-blue-deep-rgb) / 0.018),
+    inset 0 0 24px rgb(var(--color-blue-deep-rgb) / 0.035),
+    0 0 14px rgb(var(--color-blue-deep-rgb) / 0.05);
 }
 .military-awareness-compass-ring::before {
   content: '';
@@ -275,9 +274,9 @@ html:not([lang='en']) .radio-transport button {
   height: 0;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-bottom: 8px solid rgba(127, 200, 255, 0.88);
+  border-bottom: 8px solid rgb(var(--color-info-rgb) / 0.88);
   transform: translateX(-50%);
-  filter: drop-shadow(0 0 5px rgba(87, 184, 255, 0.7));
+  filter: drop-shadow(0 0 5px rgb(var(--color-info-rgb) / 0.7));
 }
 .military-awareness-compass-ring::after {
   content: '';
@@ -286,19 +285,19 @@ html:not([lang='en']) .radio-transport button {
   border-radius: 50%;
   background: repeating-conic-gradient(
     from 0deg,
-    rgba(125, 205, 255, 0.38) 0deg 0.7deg,
+    rgb(var(--color-accent-bright-rgb) / 0.38) 0deg 0.7deg,
     transparent 0.7deg 15deg
   );
   -webkit-mask: radial-gradient(
     circle,
     transparent calc(100% - 8px),
-    #000 calc(100% - 8px) calc(100% - 4px),
+    var(--color-black) calc(100% - 8px) calc(100% - 4px),
     transparent calc(100% - 4px)
   );
   mask: radial-gradient(
     circle,
     transparent calc(100% - 8px),
-    #000 calc(100% - 8px) calc(100% - 4px),
+    var(--color-black) calc(100% - 8px) calc(100% - 4px),
     transparent calc(100% - 4px)
   );
   transform: rotate(var(--compass-rotation));
@@ -308,20 +307,20 @@ html:not([lang='en']) .radio-transport button {
 .military-awareness-compass-heading {
   position: absolute;
   transform: translate(-50%, -50%);
-  color: rgba(156, 213, 255, 0.7);
+  color: rgb(var(--color-info-rgb) / 0.7);
   font:
     9px/1 ui-monospace,
     SFMono-Regular,
     Menlo,
     monospace;
   letter-spacing: 0.08em;
-  text-shadow: 0 0 7px rgba(53, 161, 235, 0.55);
+  text-shadow: 0 0 7px rgb(var(--color-info-rgb) / 0.55);
 }
 .military-awareness-compass-label.cardinal-n {
-  color: rgba(255, 188, 87, 0.92);
+  color: rgb(var(--color-warning-rgb) / 0.92);
 }
 .military-awareness-compass-heading {
-  color: rgba(190, 225, 249, 0.76);
+  color: rgb(var(--color-text-cool-rgb) / 0.76);
   font-size: 8px;
 }
 .military-awareness-direction-marker {
@@ -338,22 +337,22 @@ html:not([lang='en']) .radio-transport button {
   position: absolute;
   left: 50%;
   top: 50%;
-  color: #74dbff;
+  color: var(--color-accent-bright);
   font: 23px/1 sans-serif;
   transform-origin: 50% 50%;
   text-shadow:
-    0 0 5px rgba(87, 223, 255, 0.9),
-    0 0 13px rgba(87, 223, 255, 0.35);
+    0 0 5px rgb(var(--color-accent-bright-rgb) / 0.9),
+    0 0 13px rgb(var(--color-accent-bright-rgb) / 0.35);
 }
 .military-awareness-direction-label {
   position: absolute;
   left: 50%;
   top: 50%;
   padding: 3px 6px;
-  border: 1px solid rgba(116, 219, 255, 0.24);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.24);
   border-radius: 3px;
-  color: #bceeff;
-  background: rgba(5, 12, 20, 0.68);
+  color: var(--color-accent-pale);
+  background: rgb(var(--color-surface-rgb) / 0.68);
   font:
     8px/1.3 ui-monospace,
     SFMono-Regular,
@@ -361,14 +360,33 @@ html:not([lang='en']) .radio-transport button {
     monospace;
   text-align: center;
   white-space: pre;
-  text-shadow: 0 0 5px rgba(116, 219, 255, 0.38);
+  text-shadow: 0 0 5px rgb(var(--color-accent-bright-rgb) / 0.38);
 }
 
 .data-toggle-row.gev-voice-focus {
-  background: rgba(92, 255, 198, 0.1);
+  background: rgb(var(--color-green-pale-rgb) / 0.1);
   box-shadow:
-    inset 0 0 0 1px rgba(92, 255, 198, 0.72),
-    0 0 18px rgba(92, 255, 198, 0.18);
+    inset 0 0 0 1px rgb(var(--color-green-pale-rgb) / 0.72),
+    0 0 18px rgb(var(--color-green-pale-rgb) / 0.18);
+}
+
+/* The row's head: the layer's icon in its own column, centred on the name
+   line and the status line beside it, which share the second column. */
+.data-toggle-head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 6px;
+}
+
+.data-toggle-head > .data-icon {
+  grid-row: 1 / span 2;
+  justify-self: center;
+}
+
+.data-toggle-head > .data-toggle-top,
+.data-toggle-head > .data-toggle-meta {
+  grid-column: 2;
 }
 
 .data-toggle-top {
@@ -382,11 +400,37 @@ html:not([lang='en']) .radio-transport button {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
-.data-icon {
-  font-size: 16px;
+/* A layer's icon says whether the layer is on: white, as its name, while it
+   is off, the colour of its ON button while it is on (the accent, or the
+   button's amber, orange or red while the feed is partial, degraded or unavailable; data that
+   is only old keeps the accent on both). Context's
+   layer cards use the same rule (weather.css). */
+/* The doubled class outranks the icon font's own 24px (Google's stylesheet). */
+.data-icon.ui-icon {
+  font-size: 20px;
   line-height: 1;
+  color: var(--text-primary);
+  transition: color var(--transition-fast);
+}
+
+.data-toggle-row:has(.data-toggle-btn.active) .data-icon {
+  color: var(--accent);
+}
+
+.data-toggle-row:has(.data-toggle-btn.active:is(.feed-partial, .feed-fallback))
+  .data-icon {
+  color: var(--color-feed-stale);
+}
+
+.data-toggle-row:has(.data-toggle-btn.active.feed-degraded) .data-icon {
+  color: var(--color-feed-degraded);
+}
+
+.data-toggle-row:has(.data-toggle-btn.active.feed-unavailable) .data-icon {
+  color: var(--color-feed-unavailable);
 }
 
 /* A fixed icon box, so every name (and the meta line under it, 26px in)
@@ -479,125 +523,24 @@ html:not([lang='en']) .data-toggle-row--count-line .data-toggle-left {
 html:not([lang='en']) .data-toggle-row--count-line .data-count {
   order: 1;
   flex: 1 0 100%;
-  padding-left: 26px;
   font-size: 10px;
-  text-align: left;
+  text-align: start;
 }
 
-/* The "—" placeholder gives way to a wide status chip, so the name keeps the
-   room it needs. */
-html:not([lang='en'])
-  .data-toggle-right:has(
-    .data-toggle-btn:is(
-      .transitioning,
-      .feed-loading,
-      .feed-degraded,
-      .feed-stale,
-      .feed-partial,
-      .feed-fallback,
-      .feed-unavailable
-    )
-  )
-  .data-count-empty {
-  display: none;
+/* The word under a layer's name that says what its feed is doing, in the
+   icon's colour: amber while the data is partial or a fallback, orange while
+   it is degraded, red while its source is unavailable. Loading, switching and
+   an age ("Updated 3 min ago") are no fault and keep the line's grey. */
+.data-toggle-status:is([data-status='partial'], [data-status='fallback']) {
+  color: var(--color-feed-stale);
 }
 
-.data-toggle-btn {
-  padding: 3px 10px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  color: var(--text-dim);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    color var(--transition-fast),
-    min-width var(--transition-fast),
-    letter-spacing var(--transition-fast);
-  outline: none;
-  min-width: 38px;
-  text-align: center;
+.data-toggle-status[data-status='degraded'] {
+  color: var(--color-feed-degraded);
 }
 
-html:not([lang='en']) .data-toggle-btn {
-  flex: none;
-  white-space: nowrap;
-}
-
-/* An inset ring stays visible inside the scrolling layer list. */
-.data-toggle-btn:focus-visible {
-  outline: 2px solid var(--text-primary);
-  outline-offset: -3px;
-}
-
-.data-toggle-btn.feed-loading,
-.data-toggle-btn.feed-degraded,
-.data-toggle-btn.feed-stale,
-.data-toggle-btn.feed-partial,
-.data-toggle-btn.feed-fallback,
-.data-toggle-btn.feed-unavailable {
-  min-width: 82px;
-  letter-spacing: 0.8px;
-}
-
-/* An age ("23H AGO") is one token: it never breaks onto a second line. */
-.data-toggle-btn.feed-stale {
-  white-space: nowrap;
-}
-
-/* Status chips up to eight characters share one width; a longer word grows
-   its own chip rather than widening every chip and squeezing every name. */
-html:not([lang='en'])
-  .data-toggle-btn:is(
-    .feed-loading,
-    .feed-degraded,
-    .feed-stale,
-    .feed-partial,
-    .feed-fallback,
-    .feed-unavailable
-  ) {
-  min-width: 72px;
-}
-
-.data-toggle-btn:hover {
-  border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.data-toggle-btn.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
-  box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
-}
-
-/* Data that stopped updating shows its age ("3M AGO") in the chip's usual
-   colour: an age is not a fault. */
-.data-toggle-btn.active.feed-partial,
-.data-toggle-btn.active.feed-fallback {
-  color: #ffd27a;
-  border-color: rgba(255, 190, 82, 0.75);
-  background: rgba(255, 174, 51, 0.1);
-  box-shadow: 0 0 10px rgba(255, 174, 51, 0.12);
-}
-
-.data-toggle-btn.active.feed-degraded {
-  color: #ffad72;
-  border-color: rgba(255, 137, 72, 0.78);
-  background: rgba(255, 112, 48, 0.1);
-  box-shadow: 0 0 10px rgba(255, 112, 48, 0.12);
-}
-
-.data-toggle-btn.active.feed-unavailable {
-  color: #ff8585;
-  border-color: rgba(255, 92, 92, 0.78);
-  background: rgba(255, 60, 60, 0.1);
-  box-shadow: 0 0 10px rgba(255, 60, 60, 0.12);
+.data-toggle-status[data-status='unavailable'] {
+  color: var(--color-feed-unavailable);
 }
 
 .data-toggle-meta {
@@ -605,7 +548,6 @@ html:not([lang='en'])
   font-size: 9px;
   letter-spacing: 0.5px;
   color: var(--text-dim);
-  padding-left: 26px;
   margin-top: 2px;
 }
 
@@ -621,26 +563,15 @@ html:not([lang='en'])
   margin-top: 5px;
 }
 
-.data-toggle-controls[hidden] {
-  display: none;
+/* Wrapped rows of 16px chips sit clear of each other's tap areas. */
+@media (pointer: coarse) {
+  .data-toggle-controls {
+    row-gap: 8px;
+  }
 }
 
-.data-toggle-chip {
-  padding: 2px 7px;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 1.2px;
-  color: var(--text-dim);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-  cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast),
-    color var(--transition-fast),
-    opacity var(--transition-fast);
-  outline: none;
+.data-toggle-controls[hidden] {
+  display: none;
 }
 
 .data-toggle-chip-group {
@@ -661,52 +592,16 @@ html:not([lang='en'])
   gap: 4px 8px;
 }
 
-/* An icon action chip (RailChips.vue `icon`): a square button sized to the
-   text chips beside it. */
+/* The layer rows' chips wear the compact pressable chip (chip.css). An icon
+   action chip (RailChips.vue `icon`) is that chip around a glyph. */
 .data-toggle-chip.chip-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   min-width: 24px;
-  height: 20px;
   padding: 0 4px;
-  letter-spacing: 0;
-  /* A glyph alone needs more contrast than a text chip to read. */
-  color: var(--text-secondary);
-}
-
-.data-toggle-chip.chip-icon:hover,
-.data-toggle-chip.chip-icon:focus-visible {
-  color: var(--text-primary);
 }
 
 .data-toggle-chip.chip-icon .material-symbols-outlined {
   font-size: 15px;
   line-height: 1;
-}
-
-.data-toggle-chip:hover,
-.data-toggle-chip:focus-visible {
-  border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-secondary);
-}
-
-.data-toggle-chip.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
-}
-
-/* A keyed chip (RailChips.vue `swatch`): the colour of what it turns on before
-   its label and the count after it, while it is on, in the chip's own type.
-   Off, it is a plain chip. */
-.data-toggle-chip.chip-keyed {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  letter-spacing: 0.8px;
 }
 
 /* Async sub-controls: a chip must never read ACTIVE before the data it turns
@@ -718,13 +613,13 @@ html:not([lang='en'])
 
 .data-toggle-chip.chip-loading {
   color: var(--text-secondary);
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgb(var(--color-white-rgb) / 0.18);
 }
 
 .data-toggle-chip.chip-error {
-  color: #ff8585;
-  border-color: rgba(255, 92, 92, 0.6);
-  background: rgba(255, 60, 60, 0.08);
+  color: var(--color-feed-unavailable);
+  border-color: rgb(var(--color-danger-rgb) / 0.6);
+  background: rgb(var(--color-red-strong-rgb) / 0.08);
 }
 
 .data-toggle-legend-item {
@@ -762,7 +657,7 @@ html:not([lang='en'])
   border-radius: 50%;
   /* The swatch IS the datum — keep it exactly the point color, with only a
      hairline ring so a near-black class still reads on the panel glass. */
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 0 1px rgb(var(--color-white-rgb) / 0.18);
   flex: none;
 }
 
@@ -817,21 +712,21 @@ html:not([lang='en'])
 .data-row-list-item:hover,
 .data-row-list-item:focus-visible {
   border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
   color: var(--text-secondary);
 }
 
 .data-row-list-item.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 /* The step the camera is on during FLY: the same accent, plus a rail on the
    leading edge so it reads as "here", not "chosen". */
 .data-row-list-item.current {
-  border-left-color: var(--accent);
-  border-left-width: 2px;
+  border-inline-start-color: var(--selected-border);
+  border-inline-start-width: 2px;
 }
 
 .data-row-list-lead {
@@ -975,8 +870,6 @@ html:not([lang='en']) .data-row-list-text {
 .data-toggle-range-select {
   flex: 1;
   min-width: 0;
-  min-height: 24px;
-  font: 10px/1 var(--font-mono);
 }
 
 /* Optional per-layer quantitative slider (Active Fires minimum FRP). The
@@ -1015,15 +908,15 @@ html:not([lang='en']) .data-row-list-text {
 .data-toggle-slider-input::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 3px;
-  background: var(--slider-track, rgba(255, 255, 255, 0.08));
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  background: var(--slider-track, rgb(var(--color-white-rgb) / 0.08));
+  box-shadow: inset 0 0 0 1px rgb(var(--color-black-rgb) / 0.35);
 }
 
 .data-toggle-slider-input::-moz-range-track,
 .data-toggle-slider-input::-moz-range-progress {
   height: 5px;
   border-radius: 3px;
-  background: var(--slider-track, rgba(255, 255, 255, 0.08));
+  background: var(--slider-track, rgb(var(--color-white-rgb) / 0.08));
 }
 
 .data-toggle-slider-input::-webkit-slider-thumb {
@@ -1032,8 +925,8 @@ html:not([lang='en']) .data-row-list-text {
   margin-top: -3px;
   background: var(--text-primary);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.6),
-    0 0 6px rgba(255, 255, 255, 0.35);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.6),
+    0 0 6px rgb(var(--color-white-rgb) / 0.35);
 }
 
 .data-toggle-slider-input::-moz-range-thumb {
@@ -1041,8 +934,8 @@ html:not([lang='en']) .data-row-list-text {
   height: 11px;
   background: var(--text-primary);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.6),
-    0 0 6px rgba(255, 255, 255, 0.35);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.6),
+    0 0 6px rgb(var(--color-white-rgb) / 0.35);
 }
 
 .data-toggle-slider-ticks {
@@ -1069,20 +962,16 @@ html:not([lang='en']) .data-row-list-text {
 /* ── Local SDR card (FM + Local ADS-B receiver) ── */
 .sdr-radio-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   margin-top: 3px;
   padding: 9px;
-  border: 1px solid rgba(255, 170, 60, 0.28);
-  border-radius: 7px;
-  background: linear-gradient(
-    180deg,
-    rgba(31, 18, 4, 0.58),
-    rgba(4, 20, 24, 0.72)
-  );
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 .sdr-radio-heading,
 .sdr-radio-actions,
-.sdr-mode-row,
 .sdr-gain-row,
 .sdr-frequency-row,
 .sdr-seek-row {
@@ -1094,82 +983,64 @@ html:not([lang='en']) .data-row-list-text {
   justify-content: space-between;
 }
 .sdr-radio-heading strong {
-  color: #ffd38a;
-  font: 9px/1 var(--font-mono);
+  color: var(--text-primary);
+  font: 10px/1 var(--font-mono);
   letter-spacing: 0.1em;
 }
 #sdr-connection-state {
-  color: #9e865f;
-  font: 7px/1 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1 var(--font-mono);
   letter-spacing: 0.1em;
 }
 #sdr-connection-state.active {
-  color: #74f7c4;
+  color: var(--color-success);
 }
 .sdr-radio-card > p {
   margin: 0;
-  color: rgba(213, 230, 225, 0.58);
-  font: 7px/1.4 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.4 var(--font-mono);
 }
-.sdr-radio-card button,
-.sdr-radio-card select,
+/* The shared field and the kit dropdown paint the surface from these. */
 .sdr-radio-card input[type='number'] {
-  min-height: 28px;
-  border-radius: 5px;
-  font: 8px/1 var(--font-mono);
-  /* The shared field paints the surface (and the select's chevron). */
-  --gev-field-border-color: rgba(255, 183, 82, 0.28);
-  --gev-field-color: #ffd79a;
-  --gev-field-background: rgba(38, 25, 8, 0.52);
+  min-height: 24px;
+  font: 10px/1 var(--font-mono);
 }
-.sdr-radio-card button {
-  padding: 6px 8px;
-  cursor: pointer;
-}
-.sdr-radio-card button:hover:not(:disabled),
-.sdr-radio-card button:focus-visible:not(:disabled),
-.sdr-radio-card button.active {
-  border-color: #ffd38a;
-  color: #fff;
-  outline: none;
-  background: rgba(130, 83, 18, 0.28);
-}
-.sdr-radio-card button:disabled,
-.sdr-radio-card select:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.sdr-radio-actions {
+  flex-wrap: wrap;
 }
 .sdr-radio-actions > *,
-.sdr-mode-row > *,
 .sdr-seek-row > * {
-  flex: 1;
+  flex: 1 1 auto;
+}
+.sdr-seek-row > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .sdr-gain-row label,
 .sdr-frequency-row label {
-  color: #9e865f;
-  font: 7px/1 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1 var(--font-mono);
   letter-spacing: 0.08em;
 }
 .sdr-gain-row select {
   flex: 1;
   min-width: 0;
-  padding-block: 5px;
-  padding-inline: 7px 22px;
 }
 .sdr-adsb-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 8px;
-  color: #9e865f;
-  font: 7px/1.3 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.3 var(--font-mono);
   letter-spacing: 0.08em;
 }
 .sdr-adsb-stats[hidden] {
   display: none;
 }
 .sdr-adsb-stats output {
-  color: #ffd79a;
-  font: 9px/1 var(--font-mono);
+  color: var(--text-primary);
+  font: 10px/1 var(--font-mono);
 }
 .sdr-frequency-row input[type='number'] {
   width: 78px;
@@ -1180,17 +1051,17 @@ html:not([lang='en']) .data-row-list-text {
   margin-left: auto;
 }
 .sdr-radio-card .radio-volume-row {
-  color: #9e865f;
+  color: var(--text-secondary);
 }
 .sdr-radio-card .radio-playback-state {
-  color: #ddbe86;
+  color: var(--text-secondary);
 }
 .sdr-radio-card .radio-playback-state.error {
-  color: #ff9d8f;
+  color: var(--color-coral);
 }
 .sdr-feed-status {
-  color: #9e865f;
-  font: 8px/1.3 var(--font-mono);
+  color: var(--text-secondary);
+  font: 9px/1.3 var(--font-mono);
   letter-spacing: 0.08em;
   overflow-wrap: anywhere;
 }
@@ -1220,15 +1091,35 @@ html:not([lang='en']) .data-row-list.is-single-line .data-row-list-text {
 /* ── The fold under Context's station list: tuner, transport, volume, SDR ── */
 .radio-fold {
   margin-top: 0.7rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
+/* The disclosure's mark is a chevron at the end of the line, not the
+   browser's triangle: it points down, and up once the fold is open. */
 .radio-fold__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
   padding: 0.55rem 0 0.2rem;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font: 8px/1.2 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   cursor: pointer;
+}
+.radio-fold__summary::-webkit-details-marker {
+  display: none;
+}
+.radio-fold__chevron {
+  transition: transform 160ms ease;
+}
+.radio-fold[open] > summary > .radio-fold__chevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .radio-fold__chevron {
+    transition: none;
+  }
 }
 .radio-fold[open] > :not(summary) + :not(summary) {
   margin-top: 9px;

@@ -10,7 +10,7 @@ import {
   MILITARY_DETECTION_PRESET,
 } from './visualPresets.js';
 
-function fixture() {
+function fixture({ getMilkyWay } = {}) {
   let time = 0;
   let next = 0;
   const frames = new Map();
@@ -81,6 +81,7 @@ function fixture() {
     effects: renderer.port,
     viewer,
     sky: () => globe.sky,
+    ...(getMilkyWay && { getMilkyWay }),
     requestRender: (reason) => requests.push(reason),
     holdRender: (reason) => holds.add(reason),
     releaseRender: (reason) => holds.delete(reason),
@@ -106,6 +107,7 @@ function fixture() {
   return {
     effects,
     renderer,
+    sky: globe.sky,
     frames,
     stages,
     stage,
@@ -434,4 +436,18 @@ test('existing baseline and military presets keep one detection default', () => 
     );
   }
   assert.equal(STYLE_PRESET_DEFAULTS.normal, undefined);
+});
+
+test('Anime scales the chosen Milky Way brightness and re-applies it on sync', () => {
+  let chosen = 0.2;
+  const f = fixture({ getMilkyWay: () => chosen });
+  f.effects.initStyles();
+  f.effects.setStageIntensity(f.effects.stages.anime, 0.5);
+  assert.equal(f.sky.get().milkyWay, 0.1);
+  // Resetting sky restores the boot brightness before syncing stages again.
+  chosen = 0.5;
+  f.sky.set({ milkyWay: chosen });
+  f.effects.syncStagesEnabledFromIntensity();
+  assert.equal(f.sky.get().milkyWay, 0.25);
+  f.effects.destroy();
 });

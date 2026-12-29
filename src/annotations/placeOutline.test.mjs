@@ -718,3 +718,88 @@ test('configured OSM geometry retains its origin through inline, deferred and ca
   }
   assert.equal(calls, 1, 'cached geometry retains its original provider');
 });
+
+/** A resolver over Hamburg's areas: the borough, and a small place inside it with a word of its name. */
+function hamburgResolver({ place, relationName = 'Hamburg-Mitte' }) {
+  const box = (west, south, east, north) =>
+    [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+      [west, south],
+    ].map(([lon, lat]) => ({ lat, lon }));
+  const featureSource = {};
+  for (const method of FEATURE_SOURCE_METHODS)
+    featureSource[method] = async () => null;
+  featureSource.getAdministrativeAreas = async () => [
+    {
+      id: 3600028971,
+      category: 'administrative',
+      level: 9,
+      names: { primary: relationName },
+    },
+  ];
+  // About 26 x 11 km, past the size a neighborhood may have.
+  featureSource.getAreaGeometry = async () => [
+    { coordinates: box(9.77, 53.45, 10.17, 53.55) },
+  ];
+  featureSource.getNeighborhoodAreas = async () => [
+    {
+      coordinates: box(9.978, 53.543, 9.982, 53.544),
+      names: { primary: 'Hamburg' },
+    },
+  ];
+  const { resolveAnnotationTarget } = createAnnotationResolver({
+    featureSource,
+    outlineRungs: { resolve: async (ctx, { base }) => base() },
+  });
+  return (target) =>
+    resolveAnnotationTarget({
+      placeSearch: {
+        geocode: async () => ({ place, answered: true }),
+        textSearch: async () => [],
+      },
+      viewer: viewerAt(53.5, 9.98, 60_000),
+      target,
+      footprint: true,
+    });
+}
+
+const HAMBURG_MITTE = {
+  lat: 53.52938,
+  lng: 9.98683,
+  name: 'Hamburg-Mitte',
+  label: 'Hamburg-Mitte, Hamburg, Germany',
+  types: ['neighborhood', 'political'],
+  osm: { type: 'relation', id: 28971 },
+};
+
+test('a district larger than a neighborhood keeps the boundary the geocoder named', async () => {
+  const resolved = await hamburgResolver({ place: HAMBURG_MITTE })(
+    'Hamburg-Mitte',
+  );
+  const lons = resolved.ring.map(([lon]) => lon);
+  assert.ok(Math.max(...lons) - Math.min(...lons) > 0.3, 'the whole borough');
+  // The city standing in for its downtown is still too large.
+  const downtown = await hamburgResolver({
+    place: { ...HAMBURG_MITTE, name: 'Downtown Hamburg' },
+    relationName: 'Hamburg',
+  })('Downtown Hamburg');
+  const width = downtown?.ring?.map(([lon]) => lon) ?? [0];
+  assert.ok(Math.max(...width) - Math.min(...width) < 0.3, 'never the city');
+});
+
+test('a place found only by its address is not outlined as the place asked for', async () => {
+  const resolved = await hamburgResolver({
+    place: {
+      lat: 53.548,
+      lng: 9.979,
+      name: 'Church of St. Michael',
+      label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+      types: ['place_of_worship'],
+      partial_match: true,
+    },
+  })('Port of Hamburg');
+  assert.equal(resolved, null);
+});

@@ -31,7 +31,7 @@
  *   (`src/render/cesium/cardPreviews.js`); without it the card shows its
  *   photo and figures only.
  * - `terrainFloor(floor)`: the application's terrain floor
- *   (`src/data/groundFloor.js`), by which the renderer bounds the ground
+ *   (`src/services/groundFloor.js`), by which the renderer bounds the ground
  *   under its camera and spares reading its 3D tiles there
  *   (`src/render/cesium/eyeGroundHeight.js`); returns its removal.
  *

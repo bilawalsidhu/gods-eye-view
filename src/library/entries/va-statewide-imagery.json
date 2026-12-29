@@ -5,7 +5,7 @@
   "title": "Virginia Statewide Imagery",
   "provider": "VGIN / VDEM",
   "description": "Aerial orthophotos: Statewide coverage of Virginia.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

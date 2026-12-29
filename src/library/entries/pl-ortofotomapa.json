@@ -5,7 +5,7 @@
   "title": "Ortofotomapa Polski (GUGiK)",
   "provider": "GUGiK / geoportal.gov.pl",
   "description": "Aerial orthophotos: 100% of Poland (rolling; cities at 5 cm).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["PL"],

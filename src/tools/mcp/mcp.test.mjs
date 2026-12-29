@@ -129,7 +129,7 @@ test('tool results carry text and structured content; failures stay generic', as
         { type: 'text', text: '3 things.' },
         { type: 'text', text: '{"n":3}' },
       ],
-      structuredContent: { n: 3 },
+      structuredContent: { summary: '3 things.', n: 3 },
       isError: false,
     },
   );
@@ -288,6 +288,29 @@ test('resources are listed and read, and tools name their UI resource', async ()
       }),
     /visibility/,
   );
+});
+
+test("a summary the tool's own data carries is not replaced", async () => {
+  const report = tool('report', async () => ({
+    summary: 'One report.',
+    data: { summary: 'What the report itself says.' },
+  }));
+  const reports = createMcpServer({
+    catalog: composeCatalog({ tools: [report] }),
+    name: 'fixture',
+    version: '1',
+  });
+  const { result } = await reports.handle({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'report', arguments: {} },
+  });
+  assert.equal(
+    result.structuredContent.summary,
+    'What the report itself says.',
+  );
+  assert.equal(result.content[0].text, 'One report.');
 });
 
 test('a tool only an app may call says so, and answers it without JSON text', async () => {

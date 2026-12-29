@@ -215,7 +215,7 @@ export function createControls({
 
     name: 'CCTV',
 
-    icon: '📹',
+    icon: 'videocam',
 
     /** The row's swatch: one presentation accent when set, else feed colours. */
     getMapSwatch: () =>
@@ -493,7 +493,7 @@ export function createControls({
      * video without the parameters that change on every ask (see
      * `mediaUrlKey`): a source with a new key is another video.
      * @param {string} cameraId
-     * @returns {?{url: string, feedType: string, key: string}}
+     * @returns {?{url: string, feedType: string, key: string, refreshUrl: ?(() => Promise<?string>)}}
      */
     streamSourceForCamera(cameraId) {
       const camera = layerState._recordById.get(String(cameraId))?.camera;
@@ -501,7 +501,16 @@ export function createControls({
       const feedType = parts.model.normalizeFeedType(camera.feedType);
       if (!parts.model.isVideoFeedType(feedType)) return null;
       const url = source.getMediaUrl(camera);
-      return url ? { url, feedType, key: mediaUrlKey(url) } : null;
+      if (!url) return null;
+      return {
+        url,
+        feedType,
+        key: mediaUrlKey(url),
+        refreshUrl:
+          typeof source.refreshMediaUrl === 'function'
+            ? () => source.refreshMediaUrl(camera)
+            : null,
+      };
     },
 
     /**
@@ -532,6 +541,7 @@ export function createControls({
           onStills,
           onVideo,
           paused: layerState._streamsPaused,
+          refreshUrl: stream.refreshUrl,
         }),
       );
     },
@@ -810,7 +820,7 @@ export function createControls({
         const specs = [
           {
             kind: 'video',
-            label: t('VIDEO'),
+            label: t('Video'),
             title: t('Toggle live video camera feeds'),
             swatch: atlasAccent ?? CCTV_VIDEO_HEX,
             swatchHollow: false,
@@ -818,7 +828,7 @@ export function createControls({
           },
           {
             kind: 'still',
-            label: t('STILL'),
+            label: t('Still', { context: 'camera feed' }),
             title: t('Toggle periodic still-image camera feeds'),
             swatch: atlasAccent ? `${atlasAccent}8c` : CCTV_STILL_HEX,
             swatchHollow: false,
@@ -826,7 +836,7 @@ export function createControls({
           },
           {
             kind: 'unknown',
-            label: t('UNKNOWN'),
+            label: t('Unknown'),
             title: t('Toggle cameras with unverified feed type'),
             swatch: atlasAccent ?? CCTV_UNKNOWN_HEX,
             swatchHollow: true,

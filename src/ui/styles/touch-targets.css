@@ -1,0 +1,79 @@
+/* Text fields keep a 16px floor on every coarse-pointer touch screen so
+   focusing does not zoom (phones included). On tablets (desktop layout,
+   without body.mobile-shell), the category ticks get a 24px press area
+   and the attribution link the kit's tap area (tap-area.css). */
+@media (pointer: coarse) {
+  textarea,
+  select,
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='button'],
+    [type='submit'],
+    [type='reset'],
+    [type='image'],
+    [type='hidden']
+  ) {
+    /* Override smaller class and ID rules on search and chat fields. */
+    font-size: max(16px, 1em) !important;
+  }
+
+  /* Keep the tick marks at the edge. Scroll the index if its 24px
+     buttons cannot all fit without overlapping. */
+  body:not(.mobile-shell) .layer-section-index {
+    width: 24px;
+    gap: 0;
+    justify-content: flex-start;
+    overflow-y: auto;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+
+  body:not(.mobile-shell) .layer-section-index::-webkit-scrollbar {
+    display: none;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick {
+    /* One right under the next: no taller, so none takes the next's taps. */
+    --tap-area-tall: 100%;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    pointer-events: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick:first-child {
+    margin-block-start: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick:last-of-type {
+    margin-block-end: auto;
+  }
+
+  body:not(.mobile-shell) .layer-section-index__tick::before {
+    top: 6px;
+    bottom: 6px;
+    inset-inline: auto 4px;
+  }
+
+  /* The footer's Data attribution link: the tap area around the text
+     (phones fill their footer band instead, mobile-shell.css). */
+  body:not(.mobile-shell) #gev-credits .gev-credits-expand {
+    position: relative;
+  }
+
+  body:not(.mobile-shell) #gev-credits .gev-credits-expand::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    min-width: var(--tap-area);
+    height: 100%;
+    min-height: var(--tap-area);
+    transform: translate(-50%, -50%);
+    content: '';
+  }
+}

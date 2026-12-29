@@ -150,7 +150,7 @@ test('an hour card names its hour in UTC and the heading says the last hours', a
   assert.equal(card.querySelector('.ri-card-sensor').textContent.trim(), '');
   assert.match($('.ri-days-head').textContent, /Last 6 hours · today/);
   assert.equal(
-    $('.ri-satellites .run-setup__picks').textContent.trim(),
+    $('.ri-satellites .run-setup__picks-text').textContent.trim(),
     'Geo-1',
     'the satellite dropdown names it',
   );

@@ -41,6 +41,7 @@ function setup(
       );
     },
     changed: new Cesium.Event(),
+    moveStart: new Cesium.Event(),
     moveEnd: new Cesium.Event(),
     percentageChanged: 0.5,
     computeViewRectangle() {
@@ -421,6 +422,133 @@ test('moveEnd starts the destination request without another gesture debounce', 
   move(-0.1276, 51.5072);
   await tick(0);
   assert.ok(calls > before, 'arrival loads in the next task, before 320 ms');
+});
+
+/** A loaded layer whose camera starts moving, and a way to step it on. */
+async function movingLayer(t) {
+  const centers = [];
+  const kit = setup(t, async (bounds) => {
+    centers.push((bounds.west + bounds.east) / 2);
+    return roads(bounds);
+  });
+  const { layer, viewer, tick, until } = kit;
+  const { camera } = viewer;
+  layer.enable(viewer);
+  await tick(400);
+  assert.ok(await until(() => layer.getStats().count > 0), 'roads are drawn');
+  await tick(2000);
+  let lon = -97.744;
+  // One slow step of a moving view: far enough for new roads, and longer than
+  // the debounce before the next.
+  const step = async (ms = 200) => {
+    lon += 0.03;
+    camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+      lon,
+      30.267,
+      3200,
+    );
+    camera.changed.raiseEvent();
+    await tick(ms);
+  };
+  centers.length = 0;
+  return { ...kit, camera, centers, step, lon: () => lon };
+}
+
+test('a slow stretch of a drag loads nothing; coming to rest loads the final view at once', async (t) => {
+  const { camera, centers, step, tick, lon } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  for (let i = 0; i < 10; i++) await step();
+  assert.deepEqual(centers, [], 'the view is still moving');
+  camera.moveEnd.raiseEvent();
+  await tick(0);
+  assert.ok(centers.length > 0, 'the final view loads');
+  assert.ok(centers.every((center) => Math.abs(center - lon()) < 0.01));
+});
+
+test('a view that never comes to rest still loads roads every few seconds', async (t) => {
+  const { camera, centers, step } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  // 20 seconds behind a moving target.
+  for (let i = 0; i < 100; i++) await step();
+  const places = new Set(centers.map((center) => center.toFixed(2)));
+  assert.ok(places.size >= 3 && places.size <= 4, `${places.size} loads`);
+});
+
+test('a view that changes too often to settle still loads roads', async (t) => {
+  const { camera, centers, step } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  // 12 seconds with no gap as long as the debounce.
+  for (let i = 0; i < 120; i++) await step(100);
+  assert.equal(new Set(centers.map((center) => center.toFixed(2))).size, 2);
+});
+
+test('a followed view that stands still does not load again', async (t) => {
+  const { camera, centers, tick, step } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  await step();
+  await tick(5000);
+  assert.ok(centers.length > 0, 'the change loads once its wait is over');
+  centers.length = 0;
+  // It drifts by less than the changed event reports, and never rests.
+  for (let i = 0; i < 4; i++) {
+    camera.positionCartographic.longitude += 1e-6;
+    await tick(5000);
+  }
+  assert.deepEqual(centers, []);
+});
+
+test('a view moving with no roads drawn loads as soon as it slows', async (t) => {
+  const { layer, viewer, camera, centers, step } = await movingLayer(t);
+  layer.disable(viewer);
+  camera.positionCartographic = Cesium.Cartographic.fromDegrees(0, 0, 1e6);
+  layer.enable(viewer);
+  camera.moveStart.raiseEvent();
+  centers.length = 0;
+  await step();
+  assert.ok(centers.length > 0);
+});
+
+test('the change that starts a move loads though nothing after it is large enough to report', async (t) => {
+  const { camera, centers, step, tick } = await movingLayer(t);
+  // The renderer reports the change first, then the start of the move.
+  await step(0);
+  camera.moveStart.raiseEvent();
+  await tick(200);
+  assert.deepEqual(centers, [], 'the view is still moving');
+  await tick(5000);
+  assert.ok(centers.length > 0);
+});
+
+test('a fast move with no roads drawn waits for a slow stretch', async (t) => {
+  const { layer, viewer, camera, centers, step } = await movingLayer(t);
+  layer.disable(viewer);
+  camera.positionCartographic = Cesium.Cartographic.fromDegrees(0, 0, 1e6);
+  layer.enable(viewer);
+  camera.moveStart.raiseEvent();
+  centers.length = 0;
+  for (let i = 0; i < 20; i++) await step(100);
+  assert.deepEqual(centers, []);
+  await step();
+  assert.ok(centers.length > 0);
+});
+
+test('turning the layer off drops a load that waits for the view to rest', async (t) => {
+  const { layer, viewer, camera, centers, step, tick } = await movingLayer(t);
+  camera.moveStart.raiseEvent();
+  await step();
+  layer.disable(viewer);
+  camera.moveStart.raiseEvent();
+  layer.enable(viewer);
+  await tick(400);
+  centers.length = 0;
+  // Nothing of the move before is left: a timer would load this view.
+  camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+    -97.5,
+    30.267,
+    3200,
+  );
+  await tick(20000);
+  assert.deepEqual(centers, []);
 });
 
 test('traffic surface observers belong to enable and leave no listener after disable or destroy', async (t) => {
