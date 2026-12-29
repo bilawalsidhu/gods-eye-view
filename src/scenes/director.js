@@ -1354,7 +1354,9 @@ export class SceneDirector {
 
     const index = scene.shots.indexOf(shot);
     scene.shots = scene.shots.filter((item) => item.id !== shot.id);
-    this._selectedShotId = scene.shots[0]?.id || null;
+    if (this._selectedSceneId === sceneId) {
+      this._selectedShotId = scene.shots[0]?.id || null;
+    }
     if (
       !this._running &&
       this._activeSceneId === sceneId &&
@@ -1502,7 +1504,7 @@ export class SceneDirector {
       this._setLoadedScene(null);
     }
 
-    if (this._findScene(sceneId) !== scene) {
+    if (this._findScene(sceneId) !== scene || !scene.shots.includes(shot)) {
       if (this._loadAbort === controller) this._loadAbort = null;
       return { started: false, reason: 'superseded' };
     }
@@ -2019,6 +2021,8 @@ export class SceneDirector {
     if (!applied) return null;
     if (this._destroyed || seekGeneration !== this._sceneSeekGeneration)
       return false;
+    this._activeSceneId = scene.id;
+    this._activeShotId = shot.id;
     this._setCameraView(
       seekState.camera || resolveCameraPose(scene, shot.camera),
     );
@@ -2323,8 +2327,12 @@ export class SceneDirector {
     ];
     const scene =
       candidates.find((item) => item.id === query) ||
-      candidates.find((item) => item.title.toLowerCase() === q) ||
-      candidates.find((item) => item.title.toLowerCase().includes(q));
+      candidates.find((item) => String(item.title ?? '').toLowerCase() === q) ||
+      candidates.find((item) =>
+        String(item.title ?? '')
+          .toLowerCase()
+          .includes(q),
+      );
     return scene
       ? { id: scene.id, title: scene.title, shots: scene.shots.length }
       : null;

@@ -3460,6 +3460,90 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
     const deletedSceneId = firstScene.id;
     director._deleteSelectedScene();
     assert.notEqual(director.getPlaybackStatus().activeSceneId, deletedSceneId);
+
+    // Titleless transient scenes must not throw in findSceneByQuery.
+    const untitledId = 'transient-no-title';
+    assert.equal(
+      director.setTransientScene(untitledId, {
+        id: untitledId,
+        shots: [
+          {
+            id: 'ut-1',
+            title: 'U1',
+            durationSec: 0.01,
+            holdSec: 0,
+            camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          },
+        ],
+      }),
+      true,
+    );
+    assert.equal(director.findSceneByQuery(untitledId)?.id, untitledId);
+    assert.equal(director.findSceneByQuery('nonexistent-title'), null);
+
+    // Deleting a shot from an unselected scene must not overwrite the selected scene's shot ID,
+    // and deleting the target shot during loadShot release await refuses as superseded.
+    const currentScene = director._project.scenes[0];
+    const otherScene = {
+      id: 'scene-unselected',
+      title: 'Unselected',
+      releaseLayerIds: ['flights'],
+      shots: [
+        {
+          id: 'us-1',
+          title: 'US1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 5, lon: 6, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+        {
+          id: 'us-2',
+          title: 'US2',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 7, lon: 8, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    director._project.scenes.push(otherScene);
+    const beforeSelectedShot = director.getPlaybackStatus().selectedShotId;
+    director.deleteShot(otherScene.id, 'us-1');
+    assert.equal(
+      director.getPlaybackStatus().selectedShotId,
+      beforeSelectedShot,
+    );
+    currentScene.releaseLayerIds = ['flights'];
+    await director.loadShot(currentScene.id, currentScene.shots[0].id, {
+      flyDuration: 0,
+    });
+    const origRel = director._releaseSceneLayers.bind(director);
+    let deletedInRelease = false;
+    director._releaseSceneLayers = async (...args) => {
+      if (!deletedInRelease) {
+        deletedInRelease = true;
+        director.deleteShot(otherScene.id, 'us-2');
+      }
+      return origRel(...args);
+    };
+    const deletedShotRace = await director.loadShot(otherScene.id, 'us-2', {
+      flyDuration: 0,
+    });
+    director._releaseSceneLayers = origRel;
+    assert.deepEqual(deletedShotRace, { started: false, reason: 'superseded' });
+
+    // Same-shot seeking after panel shot selection updates activeShotId to the seeked shot.
+    if (currentScene.shots.length >= 2) {
+      await director.loadShot(currentScene.id, currentScene.shots[0].id, {
+        flyDuration: 0,
+      });
+      director.selectShot(currentScene.id, currentScene.shots[1].id);
+      const ok = await director.seekScene(currentScene.id, 0.99);
+      assert.equal(ok, true);
+      assert.equal(
+        director.getPlaybackStatus().activeShotId,
+        currentScene.shots.at(-1).id,
+      );
+    }
   } finally {
     restore();
   }
