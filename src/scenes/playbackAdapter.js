@@ -25,7 +25,11 @@ export function createScenePlaybackAdapter(
         token,
         releaseAuthority,
       );
-      if (!token || released) director._loadedSceneId = null;
+      if (!token || released) {
+        if (typeof director._setLoadedScene === 'function')
+          director._setLoadedScene(null);
+        else director._loadedSceneId = null;
+      }
       return released;
     },
     selectShot({ scene, shot, index, total }) {
@@ -77,7 +81,9 @@ export function createScenePlaybackAdapter(
       return result;
     },
     travel({ scene, shot, token, resume }) {
-      director._loadedSceneId = scene.id;
+      if (typeof director._setLoadedScene === 'function')
+        director._setLoadedScene(scene);
+      else director._loadedSceneId = scene.id;
       const duration = shot.durationSec || defaultShotDurationSec;
       const cameraProgress = resume?.cameraProgress ?? 0;
       timing = director._startSceneClockTicker(

@@ -206,6 +206,10 @@ export class SceneDirector {
     this._activeShotId = null;
     /** @type {string|null} Scene whose layer state most recently landed. */
     this._loadedSceneId = null;
+    /** @type {Object|null} Snapshot of the loaded scene so release still works if a transient scene is cleared. */
+    this._loadedScene = null;
+    /** @type {Map<string, Object>} Scenes queued in the active run (survives transient-scene removal mid-run). */
+    this._activeRunScenes = new Map();
 
     const readError = this._storageReadError;
     this._presentation = {
@@ -265,7 +269,9 @@ export class SceneDirector {
         )
           return;
         const scene =
-          this._findScene(this._activeSceneId) || this._getSelectedScene();
+          this._activeRunScenes.get(this._activeSceneId) ||
+          this._findScene(this._activeSceneId) ||
+          this._getSelectedScene();
         if (!scene?.releaseLayerIds?.includes(change.layerId)) return;
         this.stopScene(msg('Scene layer turned off'));
       });
@@ -547,16 +553,30 @@ export class SceneDirector {
   }
 
   /**
-   * Look up a scene by ID across transient scenes and the persisted project.
+   * Look up a scene by ID across the persisted project first, then transient scenes.
    * @param {string|null|undefined} sceneId
    * @returns {Object|null}
    */
   _findScene(sceneId) {
     if (!sceneId) return null;
-    if (this._transientScenes.has(sceneId)) {
-      return this._transientScenes.get(sceneId);
-    }
-    return this._project.scenes.find((item) => item.id === sceneId) || null;
+    const persisted = this._project.scenes.find((item) => item.id === sceneId);
+    if (persisted) return persisted;
+    return this._transientScenes.get(sceneId) || null;
+  }
+
+  /** Record which scene's layer state most recently landed. */
+  _setLoadedScene(scene) {
+    this._loadedSceneId = scene?.id ?? null;
+    this._loadedScene = scene ?? null;
+  }
+
+  /** Resolve the currently loaded scene, keeping release metadata even if a transient scene was cleared. */
+  _resolveLoadedScene() {
+    if (!this._loadedSceneId) return null;
+    return (
+      this._findScene(this._loadedSceneId) ||
+      (this._loadedScene?.id === this._loadedSceneId ? this._loadedScene : null)
+    );
   }
 
   /**
@@ -571,17 +591,15 @@ export class SceneDirector {
   setTransientScene(sceneId, scene) {
     if (typeof sceneId !== 'string' || !sceneId) return false;
     if (scene == null) {
-      this._transientScenes.delete(sceneId);
-      if (this._activeSceneId === sceneId) {
+      if (!this._transientScenes.delete(sceneId)) {
+        return !this._project.scenes.some((item) => item.id === sceneId);
+      }
+      if (this._activeSceneId === sceneId && !this._running) {
         this._activeSceneId =
           this._loadedSceneId && this._loadedSceneId !== sceneId
             ? this._loadedSceneId
             : null;
         if (!this._activeSceneId) this._activeShotId = null;
-      }
-      if (this._selectedSceneId === sceneId) {
-        this._selectedSceneId = this._project.scenes[0]?.id || null;
-        this._selectedShotId = this._project.scenes[0]?.shots[0]?.id || null;
       }
       return true;
     }
@@ -594,7 +612,7 @@ export class SceneDirector {
   }
 
   /**
-   * Look up a scene (transient or persisted) by ID.
+   * Look up a scene (persisted or transient) by ID.
    * @param {string} sceneId
    * @returns {Object|null}
    */
@@ -602,7 +620,7 @@ export class SceneDirector {
     return this._findScene(sceneId);
   }
 
-  /** Whether telemetry from a completed run is available for download. */
+  /** Whether run metadata from a completed run is available for download. */
   get hasRun() {
     return !!this._lastRunJson;
   }
@@ -625,7 +643,7 @@ export class SceneDirector {
   _selectPlaybackShot(scene, shot) {
     this._activeSceneId = scene.id;
     this._activeShotId = shot.id;
-    if (this._transientScenes.has(scene.id)) return;
+    if (!this._project.scenes.includes(scene)) return;
     this._selectedSceneId = scene.id;
     this._selectedShotId = shot.id;
     this._renderSceneSelect();
@@ -1310,7 +1328,8 @@ export class SceneDirector {
    * @param {string} shotId
    */
   deleteShot(sceneId, shotId) {
-    const { scene, shot } = this._getShot(sceneId, shotId);
+    const scene = this._project.scenes.find((item) => item.id === sceneId);
+    const shot = scene?.shots.find((item) => item.id === shotId);
     if (!scene || !shot) return;
 
     const index = scene.shots.indexOf(shot);
@@ -1335,7 +1354,8 @@ export class SceneDirector {
    */
   moveShot(sceneId, shotId, index) {
     if (this._running || !Number.isInteger(index)) return false;
-    const { scene, shot } = this._getShot(sceneId, shotId);
+    const scene = this._project.scenes.find((item) => item.id === sceneId);
+    const shot = scene?.shots.find((item) => item.id === shotId);
     if (!scene || !shot) return false;
     const from = scene.shots.indexOf(shot);
     const to = Math.max(0, Math.min(scene.shots.length - 1, index));
@@ -1410,7 +1430,7 @@ export class SceneDirector {
     if (!scene || !shot) return { started: false, reason: 'shot-not-found' };
     flyDuration ??= shot.move ? shot.durationSec : 2.2;
     const releaseAuthority = this._releaseAuthority();
-    const previousScene = this._findScene(this._loadedSceneId);
+    const previousScene = this._resolveLoadedScene();
 
     if (!this._claimCameraOwnership())
       return { started: false, reason: 'camera-unavailable' };
@@ -1446,7 +1466,7 @@ export class SceneDirector {
           );
         return;
       }
-      this._loadedSceneId = null;
+      this._setLoadedScene(null);
     }
 
     this._selectPlaybackShot(scene, shot);
@@ -1472,7 +1492,7 @@ export class SceneDirector {
     // Layer state is already user-visible before the camera flight settles.
     // Record its owner now so a newer cross-scene LOAD can release it even if
     // it supersedes this request during the flight.
-    this._loadedSceneId = scene.id;
+    this._setLoadedScene(scene);
     if (layerResult.refused.length) {
       if (this._loadAbort === controller) this._loadAbort = null;
       return { started: false, reason: 'layers-refused' };
@@ -1858,13 +1878,16 @@ export class SceneDirector {
   ) {
     if (this._destroyed) return null;
     const shot = seekState?.shot;
+    const currentShotId = this._project.scenes.includes(scene)
+      ? this._selectedShotId
+      : this._activeShotId;
     if (
       !scene ||
       !shot ||
       shot.dataPackIds?.length ||
       shot.interactions?.length ||
       this._loadedSceneId !== scene.id ||
-      this._selectedShotId !== shot.id
+      currentShotId !== shot.id
     )
       return null;
     if (this._destroyed || seekGeneration !== this._sceneSeekGeneration)
@@ -2378,6 +2401,9 @@ export class SceneDirector {
     const releaseAuthority = this._releaseAuthority();
     // Transition to running state
     this._activeSceneId = startSceneId;
+    this._activeRunScenes = new Map(
+      queue.map(({ scene }) => [scene.id, scene]),
+    );
     this._running = true;
     this._previewRun = preview;
     if (preview) this._setPlaybackActive(true);
@@ -2432,7 +2458,7 @@ export class SceneDirector {
         adapter: createScenePlaybackAdapter(this, DEFAULT_SHOT_DURATION_SEC, {
           releaseAuthority,
         }),
-        previousScene: this._findScene(this._loadedSceneId),
+        previousScene: this._resolveLoadedScene(),
         releaseOnFinish: preview,
       });
     } catch (error) {
@@ -2732,6 +2758,9 @@ export class SceneDirector {
       )
         return false;
       this._project = project;
+      for (const scene of project.scenes) {
+        this._transientScenes.delete(scene.id);
+      }
       const retainedPaths = new Set(
         project.scenes.flatMap((scene) =>
           (scene.dataPacks || [])
@@ -2759,7 +2788,7 @@ export class SceneDirector {
           ?.id ||
         selected?.shots[0]?.id ||
         null;
-      this._loadedSceneId = null;
+      this._setLoadedScene(null);
       const saved = this._saveProject();
       this._publish({ type: 'project-imported', project });
       this._publish({ type: 'stories-changed' });
@@ -3198,13 +3227,17 @@ export class SceneDirector {
       this._activeRun = null;
     }
 
+    const runScenes = this._activeRunScenes;
+    this._activeRunScenes = new Map();
     this._runToken = null;
     this._activeSceneId = this._loadedSceneId;
     if (!this._loadedSceneId) this._activeShotId = null;
     this._setButtons(false);
     const clockSnapshot = this._clock.snapshot;
     if (clockSnapshot) {
-      const scene = this._findScene(clockSnapshot.sceneId);
+      const scene =
+        runScenes.get(clockSnapshot.sceneId) ||
+        this._findScene(clockSnapshot.sceneId);
       const shot = scene?.shots?.find(({ id }) => id === clockSnapshot.shotId);
       if (scene && shot) {
         this._publishSceneClock(scene, shot, clockSnapshot.sceneElapsedSec, {

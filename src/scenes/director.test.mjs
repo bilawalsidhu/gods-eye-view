@@ -3003,6 +3003,15 @@ test('setTransientScene plays, seeks, and updates status without persisting or p
     director.setStatus('Loading story...');
     assert.equal(director._presentation.status, 'Loading story...');
 
+    // Clearing a persisted scene ID returns false and leaves panel selection untouched.
+    assert.equal(director.setTransientScene(originalSceneId, null), false);
+    assert.equal(director._selectedSceneId, originalSceneId);
+
+    // Project-editing operations stay project-scoped and ignore transient scenes.
+    director.deleteShot(transientId, 't-shot-1');
+    assert.equal(director.moveShot(transientId, 't-shot-2', 0), false);
+    assert.equal(director.getScene(transientId)?.shots.length, 2);
+
     // Clearing the transient scene removes it cleanly.
     assert.equal(director.setTransientScene(transientId, null), true);
     assert.equal(director.getScene(transientId), null);
@@ -3010,6 +3019,121 @@ test('setTransientScene plays, seeks, and updates status without persisting or p
     director.destroy();
     director.setStatus('Ignored after destroy');
     assert.equal(director._presentation.status, 'Loading story...');
+  } finally {
+    restore();
+  }
+});
+
+test('transient scene lifecycle: release after clear, mid-run clear, same-shot seek, and import precedence', async () => {
+  const { director, styleManager, dataManager, restore } = makeDirector();
+  try {
+    const originalSceneId = director._selectedSceneId;
+    const transientId = 'transient-lifecycle-scene';
+    const transientScene = {
+      id: transientId,
+      title: 'Transient Lifecycle',
+      releaseLayerIds: ['flights'],
+      shots: [
+        {
+          id: 'tl-shot-1',
+          title: 'First',
+          durationSec: 0.2,
+          holdSec: 0.3,
+          camera: {
+            lon: -122.4,
+            lat: 37.8,
+            alt: 12000,
+            heading: 0,
+            pitch: -45,
+            roll: 0,
+          },
+          visual: { style: 'normal' },
+          layers: { flights: { enabled: true } },
+        },
+        {
+          id: 'tl-shot-2',
+          title: 'Second',
+          durationSec: 0.2,
+          holdSec: 0.3,
+          camera: {
+            lon: -74.0,
+            lat: 40.7,
+            alt: 12000,
+            heading: 0,
+            pitch: -45,
+            roll: 0,
+          },
+          visual: { style: 'normal' },
+          layers: { flights: { enabled: true } },
+        },
+      ],
+    };
+
+    assert.equal(director.setTransientScene(transientId, transientScene), true);
+    assert.equal((await director.loadShot(transientId, 'tl-shot-1')).started, true);
+
+    // Same-shot transient seek reuses the loaded shot without reapplying visual state.
+    let visualApplies = 0;
+    const applyVisual = styleManager.applyVisualState.bind(styleManager);
+    styleManager.applyVisualState = async (...args) => {
+      visualApplies++;
+      return applyVisual(...args);
+    };
+    assert.equal(await director.seekScene(transientId, 0.35), true);
+    assert.equal(visualApplies, 0);
+
+    // Clearing the loaded transient scene before switching to a project scene
+    // must still release its releaseLayerIds layers.
+    const disabled = [];
+    const origSetEnabled = dataManager.setEnabled.bind(dataManager);
+    dataManager.setEnabled = async (id, enabled, opts) => {
+      if (!enabled) disabled.push(id);
+      return origSetEnabled(id, enabled, opts);
+    };
+    assert.equal(director.setTransientScene(transientId, null), true);
+    const projectScene = director._project.scenes[0];
+    assert.equal(
+      (await director.loadShot(projectScene.id, projectScene.shots[0].id)).started,
+      true,
+    );
+    assert.ok(disabled.includes('flights'), 'loaded transient scene layers released');
+
+    // Clearing a running transient scene mid-run preserves panel selection and
+    // still publishes running: false on the scene clock when finished.
+    assert.equal(director.setTransientScene(transientId, transientScene), true);
+    const clockEvents = [];
+    director.subscribeSceneClock((snap) => clockEvents.push(snap));
+    let clearedMidRun = false;
+    const origSleep = director._sleep.bind(director);
+    director._sleep = async (ms, token) => {
+      if (!clearedMidRun) {
+        clearedMidRun = true;
+        director.setTransientScene(transientId, null);
+      }
+      return origSleep(ms, token);
+    };
+    const midRunResult = await director.startScene(transientId, {
+      single: true,
+      preview: false,
+    });
+    assert.equal(midRunResult.started, true);
+    assert.equal(director._selectedSceneId, originalSceneId);
+    assert.equal(clockEvents.at(-1)?.running, false);
+
+    // Importing a project containing a scene with the same ID as an active transient
+    // scene clears the transient entry and resolves the imported scene.
+    assert.equal(director.setTransientScene(transientId, transientScene), true);
+    const importedProject = structuredClone(PROJECT_FIXTURE);
+    importedProject.scenes[0].id = transientId;
+    importedProject.scenes[0].shots[0].id = 'imported-shot-1';
+    await director.importProjectFile({
+      name: 'collision.json',
+      text: async () => JSON.stringify(importedProject),
+    });
+    assert.equal(
+      (await director.loadShot(transientId, 'imported-shot-1')).started,
+      true,
+    );
   } finally {
     restore();
   }
