@@ -1,5 +1,5 @@
-- Answers in chat and voice that count aircraft or ships over a named place say
-  what area the count covers, in the language of the answer: "over Sweden" is
-  inside the outline of Sweden, "over Stockholm" is in a box around the city.
-  The model was asked for this only in the tool's description and often left it
-  out (German Khokhlov, #2748).
+- In chat and voice, the model is told to say what area a count over a named
+  place covers, in the language of the answer. In the live feed, aircraft over
+  Sweden are counted inside its outline and aircraft over Stockholm in a box
+  around the city; ships are counted in a box around any place (German
+  Khokhlov, #2748).
