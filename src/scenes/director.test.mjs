@@ -3578,6 +3578,98 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
         seekTarget.id,
       );
     }
+
+    // Deleting the sole shot of an upcoming scene during playback must not leave that
+    // deleted shot in selectedShotId/activeShotId after the run finishes.
+    const upcoming = {
+      id: 'scene-upcoming-deleted',
+      title: 'Upcoming',
+      shots: [
+        {
+          id: 'upcoming-sole-shot',
+          title: 'Only Shot',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    director._project.scenes.push(upcoming);
+    const origSleep = director._sleep.bind(director);
+    const origHold = director._holdShot.bind(director);
+    let deletedUpcoming = false;
+    director._sleep = async () => {};
+    director._holdShot = async (...args) => {
+      if (!deletedUpcoming) {
+        deletedUpcoming = true;
+        director.deleteShot(upcoming.id, 'upcoming-sole-shot');
+      }
+      return origHold(...args);
+    };
+    await director.startScene(currentScene.id, { preview: true });
+    director._holdShot = origHold;
+    director._sleep = origSleep;
+    assert.notEqual(
+      director.getPlaybackStatus().selectedShotId,
+      'upcoming-sole-shot',
+    );
+    assert.notEqual(
+      director.getPlaybackStatus().activeShotId,
+      'upcoming-sole-shot',
+    );
+
+    // If loadShot releases a previous transient scene and then bails as superseded because
+    // the target shot disappeared, the released transient scene must not stay active.
+    const transientPrev = 'transient-released-before-superseded';
+    assert.equal(
+      director.setTransientScene(transientPrev, {
+        id: transientPrev,
+        title: 'Released Transient',
+        releaseLayerIds: ['flights'],
+        shots: [
+          {
+            id: 'tr-1',
+            title: 'TR1',
+            durationSec: 0.01,
+            holdSec: 0,
+            camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          },
+        ],
+      }),
+      true,
+    );
+    await director.loadShot(transientPrev, 'tr-1', { flyDuration: 0 });
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientPrev);
+    const ephemeralTarget = {
+      id: 'scene-ephemeral-target',
+      title: 'Ephemeral',
+      shots: [
+        {
+          id: 'ep-1',
+          title: 'EP1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 2, lon: 3, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    director._project.scenes.push(ephemeralTarget);
+    const origRel2 = director._releaseSceneLayers.bind(director);
+    director._releaseSceneLayers = async (...args) => {
+      director.deleteShot(ephemeralTarget.id, 'ep-1');
+      return origRel2(...args);
+    };
+    const supersededAfterRelease = await director.loadShot(
+      ephemeralTarget.id,
+      'ep-1',
+      { flyDuration: 0 },
+    );
+    director._releaseSceneLayers = origRel2;
+    assert.deepEqual(supersededAfterRelease, {
+      started: false,
+      reason: 'superseded',
+    });
+    assert.notEqual(director.getPlaybackStatus().activeSceneId, transientPrev);
   } finally {
     restore();
   }

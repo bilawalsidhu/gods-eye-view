@@ -661,7 +661,9 @@ export class SceneDirector {
     this._activeShotId = shot.id;
     if (!this._project.scenes.includes(scene)) return;
     this._selectedSceneId = scene.id;
-    this._selectedShotId = shot.id;
+    this._selectedShotId = scene.shots.includes(shot)
+      ? shot.id
+      : scene.shots[0]?.id || null;
     this._renderSceneSelect();
     this._renderShotList();
   }
@@ -1502,6 +1504,10 @@ export class SceneDirector {
         return;
       }
       this._setLoadedScene(null);
+      if (this._activeSceneId === previousScene.id) {
+        this._activeSceneId = null;
+        this._activeShotId = null;
+      }
     }
 
     if (this._findScene(sceneId) !== scene || !scene.shots.includes(shot)) {
