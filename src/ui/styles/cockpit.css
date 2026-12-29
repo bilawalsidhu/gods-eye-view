@@ -2100,6 +2100,11 @@ body.cockpit-orbit #intel-hud .hud-summary {
     body.cockpit-mode #cockpit-display-panel {
       max-height: none;
     }
+    /* Beside the rail, where a wide enough screen shows one. */
+    body.cockpit-mode:not(.mobile-shell)
+      .cockpit-utility-control.is-expanded {
+      right: 92px;
+    }
   }
   body.cockpit-mode
     .cockpit-utility-controls:has(.cockpit-utility-control.is-expanded)
