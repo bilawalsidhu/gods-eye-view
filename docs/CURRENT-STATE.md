@@ -1218,6 +1218,10 @@ those behind Show more too; `{ component }` draws the row itself
 with `{ records, geometry, area, layerId }`; null lists the items by name,
 five at a time. An item opens its card on Inspect, through its layer's own
 `openAreaRecord(record, pin)` where it has one (News), else as a Nearby row.
+A layer that holds only some of the items inside says so through
+`getAreaRecordsState()`: 'loading' while the rest come, 'partial' when they
+cannot be had. Its row and bars then read "23+", and with none of them inside
+it reads Loading or Unavailable; null is a whole count.
 
 What's inside opens the shape's own card in Context ▸ Inspect
 (`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
