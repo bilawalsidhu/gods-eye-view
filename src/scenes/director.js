@@ -603,7 +603,7 @@ export class SceneDirector {
           this._loadedSceneId && this._loadedSceneId !== sceneId
             ? this._loadedSceneId
             : null;
-        if (!this._activeSceneId) this._activeShotId = null;
+        this._activeShotId = null;
       }
       return true;
     }
@@ -2309,6 +2309,10 @@ export class SceneDirector {
       running: this._running,
       selectedSceneId: this._selectedSceneId,
       selectedShotId: this._selectedShotId,
+      activeSceneId: this._activeSceneId ?? this._selectedSceneId,
+      activeShotId: this._activeSceneId
+        ? this._activeShotId
+        : this._selectedShotId,
       elapsedMs: this._activeRun
         ? Math.max(0, Date.now() - Date.parse(this._activeRun.startedAt))
         : null,
@@ -2424,6 +2428,7 @@ export class SceneDirector {
     const releaseAuthority = this._releaseAuthority();
     // Transition to running state
     this._activeSceneId = startSceneId;
+    this._activeShotId = queue[0]?.shot?.id ?? null;
     this._activeRunScenes = new Map(
       queue.map(({ scene }) => [scene.id, scene]),
     );
@@ -2471,7 +2476,11 @@ export class SceneDirector {
     };
 
     this._startProgressTicker(estimatedDurationSec || 1);
-    this._logEvent('scene_run_start', { count: queue.length });
+    this._logEvent('scene_run_start', {
+      count: queue.length,
+      sceneId: startSceneId,
+      shotId: queue[0]?.shot?.id ?? null,
+    });
     this._setPlaybackKeyboardEnabled(true);
 
     let runResult = { started: true, shots: queue.length };
@@ -2556,7 +2565,11 @@ export class SceneDirector {
     this._runToken.cancelled = true;
     this._runAbort?.abort();
     this._updateStatus(() => t(reason));
-    this._logEvent('scene_stopped', { reason });
+    this._logEvent('scene_stopped', {
+      reason,
+      sceneId: this._activeSceneId ?? this._selectedSceneId,
+      shotId: this._activeSceneId ? this._activeShotId : this._selectedShotId,
+    });
   }
 
   /** Apply only the shot's declared packs through registered sources. */
@@ -3259,8 +3272,11 @@ export class SceneDirector {
     const runScenes = this._activeRunScenes;
     this._activeRunScenes = new Map();
     this._runToken = null;
+    const prevActiveSceneId = this._activeSceneId;
     this._activeSceneId = this._loadedSceneId;
-    if (!this._loadedSceneId) this._activeShotId = null;
+    if (!this._loadedSceneId || this._loadedSceneId !== prevActiveSceneId) {
+      this._activeShotId = null;
+    }
     this._setButtons(false);
     const clockSnapshot = this._clock.snapshot;
     if (clockSnapshot) {

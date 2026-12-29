@@ -135,7 +135,12 @@ export function createScenePlaybackAdapter(
     complete() {
       director._setProgress(1);
       director._updateStatus(() => t('Scene run complete'));
-      director._logEvent('scene_run_complete', {});
+      director._logEvent('scene_run_complete', {
+        sceneId: director._activeSceneId ?? director._selectedSceneId,
+        shotId: director._activeSceneId
+          ? director._activeShotId
+          : director._selectedShotId,
+      });
     },
   };
 }

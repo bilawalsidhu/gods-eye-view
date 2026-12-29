@@ -2988,8 +2988,13 @@ test('setTransientScene plays, seeks, and updates status without persisting or p
     assert.equal(seekOk, true);
 
     // Running the transient scene (including fromProgress) completes, sets hasRun,
-    // and preserves panel selection.
+    // attributes run events and playback status to the transient scene, and preserves
+    // panel selection.
     assert.equal(director.hasRun, false);
+    const runEvents = [];
+    const unsubEvents = director.subscribe(({ change }) => {
+      if (change?.type === 'run-event') runEvents.push(change);
+    });
     const runResult = await director.startScene(transientId, {
       single: true,
       fromProgress: 0.35,
@@ -2998,6 +3003,36 @@ test('setTransientScene plays, seeks, and updates status without persisting or p
     assert.equal(runResult.started, true, JSON.stringify(runResult));
     assert.equal(director.hasRun, true);
     assert.equal(director._selectedSceneId, originalSceneId);
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, 't-shot-2');
+    assert.equal(
+      runEvents.find((e) => e.event === 'scene_run_start')?.detail?.sceneId,
+      transientId,
+    );
+    assert.equal(
+      runEvents.find((e) => e.event === 'scene_run_start')?.detail?.shotId,
+      't-shot-1',
+    );
+    assert.equal(
+      runEvents.find((e) => e.event === 'scene_run_complete')?.detail?.sceneId,
+      transientId,
+    );
+    assert.equal(
+      runEvents.find((e) => e.event === 'scene_run_complete')?.detail?.shotId,
+      't-shot-2',
+    );
+
+    // Stopping a transient run mid-flight attributes scene_stopped to the transient scene.
+    const pendingStop = director.startScene(transientId, {
+      single: true,
+      preview: false,
+    });
+    director.stopScene('Stopped for test');
+    await pendingStop;
+    unsubEvents();
+    const stoppedEvent = runEvents.find((e) => e.event === 'scene_stopped');
+    assert.equal(stoppedEvent?.detail?.sceneId, transientId);
+    assert.equal(stoppedEvent?.detail?.shotId, 't-shot-1');
 
     // Public setStatus updates presentation status and becomes a no-op after destroy.
     director.setStatus('Loading story...');
