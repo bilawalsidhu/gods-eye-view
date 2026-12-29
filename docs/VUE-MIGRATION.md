@@ -54,9 +54,10 @@ It names the categorical data swatches, provider hues and embedded SVG paints
 that have their own colors. An SVG loaded as an image has its own document and
 cannot inherit these custom properties.
 
-A second theme can override the palette's base channels and semantic roles in
-one root theme block. Put the theme selector on the root so derived roles and
-existing aliases resolve together. Check the contrast of the resulting states
+A second theme overrides the palette's base channels and semantic roles in one
+block of `tokens.css`, `:root[data-theme='name']`. The selector is on the root
+so derived roles and existing aliases resolve together, and the guard allows
+only names the palette already has. Check the contrast of the resulting states
 and the native control color scheme when adding a theme.
 
 ## Component kit
