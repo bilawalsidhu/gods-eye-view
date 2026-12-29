@@ -3376,3 +3376,91 @@ test('activeSceneId and activeShotId stay consistent across cross-scene starts, 
     restore();
   }
 });
+
+test('transient scenes work with runNextScene and findSceneByQuery, and active IDs survive LOAD races and deletions', async () => {
+  const { director, restore } = makeDirector();
+  try {
+    const transientId = 'transient-voice-scene';
+    const transientScene = {
+      id: transientId,
+      title: 'Coastal Flood Walkthrough',
+      releaseLayerIds: ['flights'],
+      shots: [
+        {
+          id: 'tv-shot-1',
+          title: 'First Beat',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+        {
+          id: 'tv-shot-2',
+          title: 'Second Beat',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 3, lon: 4, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    assert.equal(director.setTransientScene(transientId, transientScene), true);
+
+    // findSceneByQuery resolves transient scenes by id and title while listScenes stays project-only.
+    assert.equal(director.findSceneByQuery(transientId)?.id, transientId);
+    assert.equal(
+      director.findSceneByQuery('coastal flood')?.id,
+      transientId,
+    );
+    assert.equal(
+      director.listScenes().some((scene) => scene.id === transientId),
+      false,
+    );
+
+    // runNextScene advances within the active transient scene and wraps back to its first shot.
+    await director.loadShot(transientId, 'tv-shot-1', { flyDuration: 0 });
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, 'tv-shot-1');
+    await director.runNextScene();
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, 'tv-shot-2');
+    await director.runNextScene();
+    assert.equal(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.equal(director.getPlaybackStatus().activeShotId, 'tv-shot-1');
+
+    // Clearing a transient scene while loadShot awaits previous-scene release must not set stale active IDs.
+    const firstScene = director._project.scenes[0];
+    firstScene.releaseLayerIds = ['flights'];
+    await director.loadShot(firstScene.id, firstScene.shots[0].id, {
+      flyDuration: 0,
+    });
+    const origRelease = director._releaseSceneLayers.bind(director);
+    let raced = false;
+    director._releaseSceneLayers = async (...args) => {
+      if (!raced) {
+        raced = true;
+        director.setTransientScene(transientId, null);
+      }
+      return origRelease(...args);
+    };
+    const raceResult = await director.loadShot(transientId, 'tv-shot-1', {
+      flyDuration: 0,
+    });
+    director._releaseSceneLayers = origRelease;
+    assert.deepEqual(raceResult, { started: false, reason: 'superseded' });
+    assert.notEqual(director.getPlaybackStatus().activeSceneId, transientId);
+    assert.notEqual(director.getPlaybackStatus().activeShotId, 'tv-shot-1');
+
+    // Deleting an active loaded persisted shot updates activeShotId so it never points to a deleted shot.
+    const loadedShotId = firstScene.shots[0].id;
+    await director.loadShot(firstScene.id, loadedShotId, { flyDuration: 0 });
+    assert.equal(director.getPlaybackStatus().activeShotId, loadedShotId);
+    director.deleteShot(firstScene.id, loadedShotId);
+    assert.notEqual(director.getPlaybackStatus().activeShotId, loadedShotId);
+
+    // Deleting the active persisted scene clears activeSceneId so status reflects the new selection.
+    const deletedSceneId = firstScene.id;
+    director._deleteSelectedScene();
+    assert.notEqual(director.getPlaybackStatus().activeSceneId, deletedSceneId);
+  } finally {
+    restore();
+  }
+});

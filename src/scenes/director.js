@@ -711,6 +711,10 @@ export class SceneDirector {
 
     this._selectedSceneId = this._project.scenes[0]?.id || null;
     this._selectedShotId = this._project.scenes[0]?.shots[0]?.id || null;
+    if (!this._running && this._activeSceneId === scene.id) {
+      this._activeSceneId = null;
+      this._activeShotId = null;
+    }
     this._saveProject();
     this._publish({ type: 'scene-deleted', scene });
     if (scene.stories) this._publish({ type: 'stories-changed' });
@@ -1351,6 +1355,14 @@ export class SceneDirector {
     const index = scene.shots.indexOf(shot);
     scene.shots = scene.shots.filter((item) => item.id !== shot.id);
     this._selectedShotId = scene.shots[0]?.id || null;
+    if (
+      !this._running &&
+      this._activeSceneId === sceneId &&
+      this._activeShotId === shotId
+    ) {
+      this._activeShotId =
+        sceneId === this._selectedSceneId ? this._selectedShotId : null;
+    }
     const inStories = !!scene.stories;
     // A scene without shots has nothing to show in Stories.
     if (!scene.shots.length) delete scene.stories;
@@ -1488,6 +1500,11 @@ export class SceneDirector {
         return;
       }
       this._setLoadedScene(null);
+    }
+
+    if (this._findScene(sceneId) !== scene) {
+      if (this._loadAbort === controller) this._loadAbort = null;
+      return { started: false, reason: 'superseded' };
     }
 
     this._selectPlaybackShot(scene, shot);
@@ -2300,10 +2317,14 @@ export class SceneDirector {
       .trim()
       .toLowerCase();
     if (!q) return null;
+    const candidates = [
+      ...this._project.scenes,
+      ...this._transientScenes.values(),
+    ];
     const scene =
-      this._project.scenes.find((item) => item.id === query) ||
-      this._project.scenes.find((item) => item.title.toLowerCase() === q) ||
-      this._project.scenes.find((item) => item.title.toLowerCase().includes(q));
+      candidates.find((item) => item.id === query) ||
+      candidates.find((item) => item.title.toLowerCase() === q) ||
+      candidates.find((item) => item.title.toLowerCase().includes(q));
     return scene
       ? { id: scene.id, title: scene.title, shots: scene.shots.length }
       : null;
@@ -2527,17 +2548,24 @@ export class SceneDirector {
   async runNextScene() {
     if (this._destroyed || this._running) return;
 
-    const queue = this._buildPlaybackQueue(
-      this._selectedSceneId || this._project.scenes[0]?.id,
-    );
+    const activeTransient =
+      this._activeSceneId && this._transientScenes.has(this._activeSceneId)
+        ? this._activeSceneId
+        : null;
+    const startSceneId =
+      activeTransient || this._selectedSceneId || this._project.scenes[0]?.id;
+    const currentShotId = activeTransient
+      ? this._activeShotId
+      : this._selectedShotId;
+    const queue = this._buildPlaybackQueue(startSceneId, {
+      single: Boolean(activeTransient),
+    });
     if (!queue.length) return;
 
     // Find the shot after the current selection, wrapping to the start
     let next = queue[0];
-    if (this._selectedShotId) {
-      const idx = queue.findIndex(
-        (item) => item.shot.id === this._selectedShotId,
-      );
+    if (currentShotId) {
+      const idx = queue.findIndex((item) => item.shot.id === currentShotId);
       if (idx >= 0) next = queue[(idx + 1) % queue.length];
     }
 
@@ -2842,6 +2870,14 @@ export class SceneDirector {
         selected?.shots[0]?.id ||
         null;
       this._setLoadedScene(null);
+      if (
+        !this._running &&
+        (!this._activeSceneId ||
+          !this._transientScenes.has(this._activeSceneId))
+      ) {
+        this._activeSceneId = null;
+        this._activeShotId = null;
+      }
       const saved = this._saveProject();
       this._publish({ type: 'project-imported', project });
       this._publish({ type: 'stories-changed' });
