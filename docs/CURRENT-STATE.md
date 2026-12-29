@@ -4542,7 +4542,11 @@ is stood on the ground under it when it is on the ground, and raised onto it whe
 its barometric altitude is below it, as one rolling out that still reports itself
 in the air is on a high-pressure day.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
-ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
+ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead). At a high
+rate it passes over the steps between, so its loads are about 5 seconds of play
+apart (at 60x every fifth minute; at 10x and slower every minute): contacts are
+drawn from the fixes of the snapshots either side, and one that left between them
+goes with the next. Stopped, the snapshot of the very step is asked for. Play
 holds only a minute short of where the newest snapshot's fixes end (as far as
 nine in ten of its records' fixes reach, at most the declared span; the minute
 at most half of it), not at the step still loading. An aircraft keeps the fixes it holds
