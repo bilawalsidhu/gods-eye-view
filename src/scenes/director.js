@@ -486,6 +486,13 @@ export class SceneDirector {
         selectScene: (id) => this.selectShot(id),
         selectShot: (id) => {
           this._selectedShotId = id;
+          if (
+            !this._running &&
+            this._transientScenes.has(this._activeSceneId)
+          ) {
+            this._activeSceneId = null;
+            this._activeShotId = null;
+          }
           this._publish({ type: 'selection-changed' });
         },
         renameShot: (sceneId, shotId, title) => {
@@ -1509,8 +1516,18 @@ export class SceneDirector {
       }
     }
 
-    const targetValid = () =>
-      this._findScene(sceneId) === scene && scene.shots.includes(shot);
+    const isPersisted = this._project.scenes.includes(scene);
+    const targetValid = () => {
+      const live = this._findScene(sceneId);
+      if (!live) return false;
+      if (isPersisted) {
+        return live === scene && live.shots.includes(shot);
+      }
+      return (
+        this._transientScenes.get(sceneId) === live &&
+        live.shots.some((item) => item.id === shotId)
+      );
+    };
     const abortSuperseded = () => {
       this._clock.stopShot();
       this._setSceneMediaPlayback();
@@ -1540,11 +1557,11 @@ export class SceneDirector {
       token,
     );
     if (token.cancelled) return;
-    if (!targetValid()) return abortSuperseded();
     // Layer state is already user-visible before the camera flight settles.
     // Record its owner now so a newer cross-scene LOAD can release it even if
-    // it supersedes this request during the flight.
+    // it supersedes this request during the flight or is invalidated mid-reconcile.
     this._setLoadedScene(scene);
+    if (!targetValid()) return abortSuperseded();
     if (layerResult.refused.length) {
       if (this._loadAbort === controller) this._loadAbort = null;
       return { started: false, reason: 'layers-refused' };
@@ -2033,11 +2050,18 @@ export class SceneDirector {
       }
     }
     if (!applied) return null;
+    const liveSeekScene = this._findScene(scene.id);
+    const seekTargetValid = isPersisted
+      ? liveSeekScene === scene && liveSeekScene.shots.includes(shot)
+      : Boolean(
+          liveSeekScene &&
+          this._transientScenes.get(scene.id) === liveSeekScene &&
+          liveSeekScene.shots.some((item) => item.id === shot.id),
+        );
     if (
       this._destroyed ||
       seekGeneration !== this._sceneSeekGeneration ||
-      this._findScene(scene.id) !== scene ||
-      !scene.shots.includes(shot)
+      !seekTargetValid
     )
       return false;
     this._activeSceneId = scene.id;
@@ -2235,6 +2259,10 @@ export class SceneDirector {
     this._selectedShotId = scene.shots.some(({ id }) => id === shotId)
       ? shotId
       : (scene.shots[0]?.id ?? null);
+    if (!this._running && this._transientScenes.has(this._activeSceneId)) {
+      this._activeSceneId = null;
+      this._activeShotId = null;
+    }
     this._renderSceneSelect();
     this._renderShotList();
     return true;

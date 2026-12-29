@@ -3732,6 +3732,96 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
     mutScene.shots.shift();
     assert.equal(director.setTransientScene(mutScene.id, mutScene), true);
     assert.equal(director.getPlaybackStatus().activeShotId, null);
+
+    // Clearing a transient scene mid-layer-reconcile still records _loadedScene so the
+    // next cross-scene load releases its already-enabled releaseLayerIds.
+    const orphanScene = {
+      id: 'transient-orphan-layers',
+      title: 'Orphan Check',
+      releaseLayerIds: ['flights'],
+      shots: [
+        {
+          id: 'or-1',
+          title: 'OR1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+          layers: { flights: { enabled: true } },
+        },
+      ],
+    };
+    assert.equal(director.setTransientScene(orphanScene.id, orphanScene), true);
+    const origSetEnabled = director.dataManager.setEnabled.bind(
+      director.dataManager,
+    );
+    let clearedMidEnable = false;
+    director.dataManager.setEnabled = async (...args) => {
+      const res = await origSetEnabled(...args);
+      if (!clearedMidEnable && args[0] === 'flights' && args[1] === true) {
+        clearedMidEnable = true;
+        director.setTransientScene(orphanScene.id, null);
+      }
+      return res;
+    };
+    const orphanRes = await director.loadShot(orphanScene.id, 'or-1', {
+      flyDuration: 0,
+    });
+    director.dataManager.setEnabled = origSetEnabled;
+    assert.deepEqual(orphanRes, { started: false, reason: 'superseded' });
+    assert.equal(director._loadedSceneId, orphanScene.id);
+    const nextPersisted = director._project.scenes[0];
+    nextPersisted.shots[0].layers = {};
+    await director.loadShot(nextPersisted.id, nextPersisted.shots[0].id, {
+      flyDuration: 0,
+    });
+    assert.equal(director.dataManager.isEffectivelyEnabled('flights'), false);
+
+    // Updating a transient scene with a new object keeping the same shot ID during a LOAD
+    // finishes the valid LOAD rather than aborting as superseded.
+    const editableId = 'transient-mid-load-edit';
+    const editableV1 = {
+      id: editableId,
+      title: 'Draft v1',
+      shots: [
+        {
+          id: 'ed-1',
+          title: 'ED1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    assert.equal(director.setTransientScene(editableId, editableV1), true);
+    const origApplyVisual2 = director.styleManager.applyVisualState.bind(
+      director.styleManager,
+    );
+    let editedMidLoad = false;
+    director.styleManager.applyVisualState = async (...args) => {
+      if (!editedMidLoad) {
+        editedMidLoad = true;
+        director.setTransientScene(editableId, {
+          ...structuredClone(editableV1),
+          title: 'Draft v2',
+        });
+      }
+      return origApplyVisual2(...args);
+    };
+    const editedRes = await director.loadShot(editableId, 'ed-1', {
+      flyDuration: 0,
+    });
+    director.styleManager.applyVisualState = origApplyVisual2;
+    assert.equal(editedRes.started, true);
+
+    // Explicitly selecting a persisted scene via selectShot yields transient active precedence
+    // so runNextScene advances the selected persisted scene.
+    const persistedForNext = director._project.scenes[0];
+    director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    await director.runNextScene();
+    assert.equal(
+      director.getPlaybackStatus().activeSceneId,
+      persistedForNext.id,
+    );
   } finally {
     restore();
   }
