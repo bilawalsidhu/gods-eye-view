@@ -46,6 +46,13 @@
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
+/* For a finger the choices sit clear of each other's tap areas. */
+@media (pointer: coarse) {
+  .layer-finder__menu {
+    row-gap: 8px;
+  }
+}
+
 .layer-finder__menu button {
   display: flex;
   align-items: center;

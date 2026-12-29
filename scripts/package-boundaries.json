@@ -601,7 +601,8 @@
       "src/ui/worldAgeWatch.js",
       "src/app/applicationCore.js",
       "src/ui/views/mount.js",
-      "src/ui/views/SceneChromeBase.vue"
+      "src/ui/views/SceneChromeBase.vue",
+      "src/ui/openDialogs.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -7271,7 +7272,8 @@
       "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
       "src/workflows/runText.js",
-      "src/workflows/runs.js"
+      "src/workflows/runs.js",
+      "src/ui/openDialogs.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -11886,6 +11888,7 @@
       "./ui/views/scene-chrome"
     ],
     "modules": [
+      "src/ui/openDialogs.js",
       "src/cockpitVisionPolicy.js",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",

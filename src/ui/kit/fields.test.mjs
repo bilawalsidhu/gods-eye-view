@@ -24,6 +24,9 @@ const KIT_COMPONENTS = [
 const KIT_CSS = [
   'src/ui/styles/search-field.css',
   'src/ui/styles/kbd.css',
+  // For a coarse pointer a dropdown and a search box are the tap area's
+  // height (taps.test.mjs).
+  'src/ui/styles/tap-area.css',
   'src/ui/styles/form-field.css',
   'src/ui/styles/checkbox.css',
 ];
@@ -312,8 +315,6 @@ const ALLOWED = {
   // the small dropdown grows with.
   'src/ui/styles/touch-targets.css': [
     'select { font-size: max(16px, 1em) !important }',
-    'body:not(.mobile-shell) .ui-select--small { height: auto }',
-    'body:not(.mobile-shell) .ui-select--small { min-height: 24px }',
   ],
 };
 

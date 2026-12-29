@@ -47,7 +47,11 @@ function declared(selector, axis) {
   const names = [selector, `${selector}::before`, `${selector}::after`];
   for (const rule of rules) {
     if (!rule.selectors.some((s) => names.includes(s))) continue;
-    for (const [, value] of rule.declarations.matchAll(
+    const declarations = rule.declarations.replaceAll(
+      'var(--tap-area)',
+      '32px',
+    );
+    for (const [, value] of declarations.matchAll(
       new RegExp(`(?:^|[;\\s])(?:min-)?${axis}:\\s*(\\d+(?:\\.\\d+)?)px`, 'g'),
     ))
       size = Math.max(size, Number(value));
@@ -58,12 +62,9 @@ function declared(selector, axis) {
 const TARGETS = [
   // Every on/off control.
   ['body:not(.mobile-shell) .ui-toggle', ['height']],
-  // Data Layers' category jump ticks, its filter buttons and chips.
+  // Data Layers' category jump ticks; its filter buttons, chips and Visual's
+  // sliders take the kit's area (kit/taps.test.mjs).
   ['body:not(.mobile-shell) .layer-section-index__tick', ['width', 'height']],
-  ['body:not(.mobile-shell) .layer-finder__btn', ['width', 'height']],
-  ['body:not(.mobile-shell) .layer-finder__chip', ['width', 'height']],
-  // Visual's sliders (detection and the rest).
-  ['body:not(.mobile-shell) #pp-toggles .pp-slider', ['height']],
   // Data attribution's link.
   [
     'body:not(.mobile-shell) #gev-credits .gev-credits-expand',
@@ -80,28 +81,7 @@ test('every compact desktop control answers a 24px press on a touch screen', () 
   assert.deepEqual(short, []);
 });
 
-test('the kit’s small square buttons are 24px with a target around them', () => {
-  assert.match(css, /--button-height-small:\s*24px;/);
-  const ring = rules.find(({ selectors }) =>
-    selectors.some((s) => s.includes('.ui-close-button')),
-  );
-  assert.ok(ring, 'a coarse pointer rule draws the ring');
-  const ringed = rules
-    .filter(({ declarations }) => /inset:\s*-10px -4px;/.test(declarations))
-    .flatMap(({ selectors }) => selectors)
-    .join(' ');
-  for (const name of [
-    '.ui-close-button',
-    '.ui-collapse-button',
-    '.ui-panel-edge',
-    '.ui-panel-header .ui-button--icon',
-    '.gev-panel-layout .ui-button--icon',
-    '.cockpit-card-actions .ui-button--icon',
-  ])
-    assert.ok(ringed.includes(name), name);
-});
-
-test('touch text fields use at least 16px and small dropdowns can grow', () => {
+test('touch text fields use at least 16px', () => {
   const fieldRule = rules.find(({ declarations }) =>
     /font-size:\s*max\(16px,\s*1em\)\s*!important;/.test(declarations),
   );
@@ -112,11 +92,6 @@ test('touch text fields use at least 16px and small dropdowns can grow', () => {
     fieldRule.selectors.some((s) => s.startsWith('input:not(')),
     'text inputs are covered',
   );
-  const compact = rules.find(({ selectors }) =>
-    selectors.includes('body:not(.mobile-shell) .ui-select--small'),
-  )?.declarations;
-  assert.match(compact, /height:\s*auto;/);
-  assert.match(compact, /min-height:\s*24px;/);
 });
 
 test('touch targets keep the wider on/off control', () => {

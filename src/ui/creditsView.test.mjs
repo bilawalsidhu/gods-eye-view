@@ -561,13 +561,12 @@ test('Data attribution Close has a 44px tall touch target', (t) => {
     close.matches('.ui-close-button.ui-button--icon'),
     'the kit’s 24px',
   );
-  // The kit's ring around it, on every touch screen: 10px above and below.
-  const css = readStylesheet(
-    new URL('./styles/close-button.css', import.meta.url),
-  );
+  // The kit's area around it on every touch screen (tap-area.css).
+  const css = readStylesheet(new URL('./styles/tap-area.css', import.meta.url));
+  assert.match(css, /--tap-area-roomy: 44px;/);
   assert.match(
     css,
-    /@media \(pointer: coarse\) \{[\s\S]*\.ui-close-button[^{}]*::after \{[^}]*inset: -10px -4px;/,
+    /:where\(\s*\.ui-close-button,[^{}]*\{\s*--tap-area-tall: var\(--tap-area-roomy\);/,
   );
   close.click();
   assert.equal(panel.open, false);

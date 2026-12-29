@@ -938,6 +938,13 @@
   #gev-stories .feed-grip:focus-visible {
     outline-offset: -2px;
   }
+  /* Touch: the grip answers over the kit's tap area (tap-area.css); its bar
+     stays where it is. */
+  @media (pointer: coarse) {
+    #gev-stories .feed-grip {
+      height: var(--tap-area);
+    }
+  }
   #gev-stories .ex-feed,
   #gev-stories .ex-body[data-side='right'] .ex-feed {
     border: 0;
@@ -1299,6 +1306,19 @@
 #gev-stories .pg-dots button[aria-current='true'] {
   width: 16px;
   background: var(--accent);
+}
+/* For a finger the dots stand 24px apart, each area ending at the next. */
+@media (pointer: coarse) {
+  #gev-stories .pg-dots {
+    gap: 18px;
+  }
+  #gev-stories .pg-dots button {
+    overflow: clip;
+    overflow-clip-margin: 16px;
+  }
+  #gev-stories .pg-dots button::after {
+    width: calc(100% + 18px);
+  }
 }
 #gev-stories .pg-legend {
   display: grid;
@@ -1863,6 +1883,15 @@
   pointer-events: auto;
   cursor: pointer;
   z-index: 2;
+}
+/* A finger's area grows up from the moment's dot: down, it would take the
+   scrub bar and its knob, and sideways the next moment's dot. */
+@media (pointer: coarse) {
+  #gev-stories .tl-pip::after {
+    inset: auto 0 0;
+    width: auto;
+    transform: none;
+  }
 }
 #gev-stories .tl-pip i {
   width: 6px;
@@ -2683,6 +2712,14 @@
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
 }
+/* Touch: the scroller clips, so it gives each chip's tap area (tap-area.css)
+   room above and below without moving the row. */
+@media (pointer: coarse) {
+  #gev-stories .fh-chips {
+    margin-block: -4px;
+    padding-block: 4px;
+  }
+}
 /* The topics are pressable chips (chip.css), one line that scrolls. */
 #gev-stories .fh-chips > * {
   flex: none;
@@ -2769,12 +2806,7 @@
     row-gap: 20px;
   }
   #gev-stories .fopt {
-    position: relative;
-  }
-  #gev-stories .fopt::after {
-    position: absolute;
-    inset: -11px -4px;
-    content: '';
+    --tap-area-tall: var(--tap-area-roomy);
   }
 }
 #gev-stories .ex-filter .fact {
