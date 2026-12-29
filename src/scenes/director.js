@@ -1968,13 +1968,11 @@ export class SceneDirector {
     const isPersisted =
       Array.isArray(this._project?.scenes) &&
       this._project.scenes.includes(scene);
-    const currentShotId = isPersisted
-      ? this._selectedShotId
-      : this._activeShotId;
-    if (
-      (!isPersisted && this._loadedScene !== scene) ||
-      currentShotId !== shot.id
-    )
+    const hasActiveTracking = this._activeSceneId !== undefined;
+    const matchesLoadedShot = hasActiveTracking
+      ? this._activeSceneId === scene.id && this._activeShotId === shot.id
+      : this._selectedShotId === shot.id;
+    if ((!isPersisted && this._loadedScene !== scene) || !matchesLoadedShot)
       return null;
     if (this._destroyed || seekGeneration !== this._sceneSeekGeneration)
       return false;

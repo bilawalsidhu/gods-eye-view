@@ -3894,29 +3894,51 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
       persistedForNext.id,
     );
 
-    if (persistedForNext.shots.length >= 2) {
-      await director.loadShot(persistedForNext.id, persistedForNext.shots[0].id, {
-        flyDuration: 0,
-      });
-      const pendingPersistedSeek = director.seekScene(persistedForNext.id, 0.99);
-      director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
-      assert.equal(await pendingPersistedSeek, true);
-      assert.equal(
-        director.getPlaybackStatus().selectedShotId,
-        persistedForNext.shots[0].id,
-      );
-      await director.runNextScene();
-      assert.equal(
-        director.getPlaybackStatus().activeShotId,
-        persistedForNext.shots[1].id,
-      );
-    }
+    assert.ok(persistedForNext.shots.length >= 2);
+    await director.loadShot(persistedForNext.id, persistedForNext.shots[0].id, {
+      flyDuration: 0,
+    });
+    const pendingPersistedSeek = director.seekScene(persistedForNext.id, 0.99);
+    director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    assert.equal(await pendingPersistedSeek, true);
+    assert.equal(
+      director.getPlaybackStatus().selectedShotId,
+      persistedForNext.shots[0].id,
+    );
+    assert.equal(
+      director.getPlaybackStatus().activeShotId,
+      persistedForNext.shots.at(-1).id,
+    );
+    // Seeking back to shot 0 when shot N is actually loaded (even though panel selection
+    // stayed on shot 0) must NOT take the same-shot fast path; it must reapply visual state.
+    const visualCountBefore = director.styleManager.visualStates.length;
+    assert.equal(await director.seekScene(persistedForNext.id, 0), true);
+    assert.ok(
+      director.styleManager.visualStates.length > visualCountBefore,
+      'seek back to selected-but-unloaded shot must reapply visual state',
+    );
+    assert.equal(
+      director.getPlaybackStatus().activeShotId,
+      persistedForNext.shots[0].id,
+    );
 
-    // A refused seek (e.g. camera unavailable) must not clear runNextScene selection precedence.
+    // Re-verify runNextScene advances from preserved selection after a pending persisted seek.
+    const pendingPersistedSeek2 = director.seekScene(persistedForNext.id, 0.99);
+    director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    assert.equal(await pendingPersistedSeek2, true);
+    await director.runNextScene();
+    assert.equal(
+      director.getPlaybackStatus().activeShotId,
+      persistedForNext.shots[1].id,
+    );
+
+    // Refused seeks (both in-shot _seekLoadedShot at 0 and cross-shot _loadShot at 0.5)
+    // must not clear runNextScene selection precedence.
     await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
     director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
     const origNav = director.styleManager.runImmediateNavigation;
     director.styleManager.runImmediateNavigation = () => false;
+    assert.equal(await director.seekScene(nextTransient.id, 0), false);
     assert.equal(await director.seekScene(nextTransient.id, 0.5), false);
     director.styleManager.runImmediateNavigation = origNav;
     await director.runNextScene();
