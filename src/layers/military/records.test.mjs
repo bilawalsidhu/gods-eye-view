@@ -668,3 +668,54 @@ test("military records ask for a flying contact's floor only near the camera, it
     1,
   );
 });
+
+test('military records keep emitter-category class when a later poll omits category', () => {
+  const records = store();
+  const base = { id: 'aaa301', typeCode: '' };
+  const first = records.receive(
+    observation({ ...base, category: 'A7' }),
+    context(),
+  ).meta;
+  assert.deepEqual(
+    { category: first.category, klass: first.klass },
+    { category: 'A7', klass: 'helicopter' },
+  );
+  // A poll with null or blank category keeps both category and helicopter class.
+  for (const dropped of [null, '', '   ']) {
+    const next = records.receive(
+      observation({ ...base, category: dropped }),
+      context(),
+    ).meta;
+    assert.deepEqual(
+      { category: next.category, klass: next.klass },
+      { category: 'A7', klass: 'helicopter' },
+    );
+  }
+  // A newer non-empty category updates both fields.
+  const changed = records.receive(
+    observation({ ...base, category: 'B6' }),
+    context(),
+  ).meta;
+  assert.deepEqual(
+    { category: changed.category, klass: changed.klass },
+    { category: 'B6', klass: 'uav' },
+  );
+  // An unlisted type code also keeps its emitter-category class across omissions.
+  const unlisted = records.receive(
+    observation({ id: 'aaa302', typeCode: 'KODI', category: 'A7' }),
+    context(),
+  ).meta;
+  assert.equal(unlisted.klass, 'helicopter');
+  const unlistedNext = records.receive(
+    observation({ id: 'aaa302', typeCode: '', category: null }),
+    context(),
+  ).meta;
+  assert.deepEqual(
+    {
+      type: unlistedNext.type,
+      category: unlistedNext.category,
+      klass: unlistedNext.klass,
+    },
+    { type: 'KODI', category: 'A7', klass: 'helicopter' },
+  );
+});
