@@ -210,11 +210,12 @@ test('the line and its list are the last of the body, and its close button is th
   assert.equal(close.type, 'button');
   assert.equal(close.textContent, 'close');
   assert.equal(close.hasAttribute('title'), false, 'no tip');
-  assert.equal(
-    close.classList.contains('ui-close-button'),
-    false,
-    'bare: it keeps the browser’s padding',
+  assert.ok(
+    close.classList.contains('ui-close-button') &&
+      close.classList.contains('ui-button--icon'),
+    'the kit’s one close: the small glyph button',
   );
+  assert.equal(close.hasAttribute('bare'), false, 'no stray attribute');
   off();
   assert.deepEqual(
     [...document.body.children].map((element) => element.tagName),
@@ -551,35 +552,26 @@ test('the Data attribution list owns Escape only while open', (t) => {
   assert.equal(escapeOwningDialogOpen(document), true);
 });
 
-for (const [width, height, minimum] of [
-  [768, 1024, 24],
-  [390, 844, 32],
-]) {
-  test(`Data attribution Close has a ${minimum}px touch target at ${width}px`, (t) => {
-    const { innerWidth, innerHeight } = window;
-    t.mock.getter(window.navigator, 'maxTouchPoints', () => 1);
-    window.happyDOM.setViewport({ width, height });
-    t.after(() =>
-      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
-    );
-    const style = document.createElement('style');
-    style.textContent = readStylesheet(
-      new URL('../../style.css', import.meta.url),
-    );
-    document.head.append(style);
-    t.after(() => style.remove());
-    const { off, panel, expand } = openCredits();
-    t.after(off);
-    expand.click();
-    assert.ok(panel.open);
-    const close = panel.querySelector('.gev-credits-close');
-    const { minWidth, minHeight } = getComputedStyle(close);
-    assert.ok(parseFloat(minWidth) >= minimum, `min-width: ${minWidth}`);
-    assert.ok(parseFloat(minHeight) >= minimum, `min-height: ${minHeight}`);
-    close.click();
-    assert.equal(panel.open, false);
-  });
-}
+test('Data attribution Close has a 44px tall touch target', (t) => {
+  const { off, panel, expand } = openCredits();
+  t.after(off);
+  expand.click();
+  const close = panel.querySelector('.gev-credits-close');
+  assert.ok(
+    close.matches('.ui-close-button.ui-button--icon'),
+    'the kit’s 24px',
+  );
+  // The kit's ring around it, on every touch screen: 10px above and below.
+  const css = readStylesheet(
+    new URL('./styles/close-button.css', import.meta.url),
+  );
+  assert.match(
+    css,
+    /@media \(pointer: coarse\) \{[\s\S]*\.ui-close-button[^{}]*::after \{[^}]*inset: -10px -4px;/,
+  );
+  close.click();
+  assert.equal(panel.open, false);
+});
 
 test('Data attribution opens a native modal and dismisses on its backdrop', (t) => {
   const { off, panel, expand } = openCredits();

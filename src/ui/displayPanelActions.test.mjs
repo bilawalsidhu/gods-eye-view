@@ -412,6 +412,22 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['adoptDetection'],
     ['share'],
   ]);
+  // A look tile and its key ask for the same look.
+  calls.length = 0;
+  const order = ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'];
+  for (const [index, style] of order.entries()) {
+    document.querySelector(`#pp-toggles [data-style="${style}"]`).click();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: String(index + 1), bubbles: true }),
+    );
+  }
+  assert.deepEqual(
+    calls,
+    order.flatMap((style) => [
+      ['style', style, undefined],
+      ['style', style, undefined],
+    ]),
+  );
 });
 
 test('Visual reset persists Auto and 60 even if another tab changed storage', (t) => {

@@ -40,6 +40,7 @@ import {
 } from '../../../data/spotlight.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiKbd from '../../kit/UiKbd.vue';
 import { vRootClass } from '../../rail/rootClass.js';
 
 // One field for places, layers and questions. Places run through the location
@@ -1624,7 +1625,7 @@ watch(
       <span class="omnibar-spotlight-pill__dot" aria-hidden="true"></span>
       <span class="omnibar-spotlight-pill__label">{{ sayWords(spotlightState.labelWords, spotlightState.label) }}</span>
       <span v-if="Number.isFinite(spotlightState.matchCount)" class="omnibar-spotlight-pill__count">{{ spotlightState.matchCount }}</span>
-      <UiCloseButton class="omnibar-spotlight-pill__clear" bare :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
+      <UiCloseButton class="omnibar-spotlight-pill__clear" :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
     </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
@@ -1655,7 +1656,7 @@ watch(
         @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
         @blur="focused = false"
       />
-      <kbd class="ui-kbd omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
+      <UiKbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</UiKbd>
       <UiButton class="omnibar-mic" :pressed="voiceOn" pressed-class="active" :disabled="!voice.controls" :label="t('Talk to GEV')" @click="onMic(true)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
       </UiButton>
@@ -1763,20 +1764,9 @@ watch(
   color: #7eeeff;
   font-size: 0.66rem;
 }
+/* The kit's close button (close-button.css); the pill only places it. */
 .omnibar-spotlight-pill__clear {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  color: rgba(199, 235, 245, 0.85);
-  font-size: 0.9rem;
-  line-height: 1;
-}
-.omnibar-spotlight-pill__clear:hover {
-  color: #041018;
-  background: #36dcff;
+  flex: none;
 }
 .omnibar-field {
   position: relative;
@@ -1806,7 +1796,7 @@ watch(
   color: rgba(199, 225, 231, 0.65);
   pointer-events: none;
 }
-button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
+button:where(:not(.ui-button--icon)) { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
 .omnibar-mic {

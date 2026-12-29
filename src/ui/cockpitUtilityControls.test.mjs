@@ -121,7 +121,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
   }
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Expand Cockpit display options',
+    'Expand VISUAL',
   );
   assert.equal(
     $('cockpit-radio-toggle-btn').title,
@@ -134,9 +134,12 @@ test('before RadioControls presents, both popovers are closed and the controls s
   assert.equal(enable.getAttribute('aria-pressed'), 'false');
   assert.equal(enable.hasAttribute('aria-busy'), false);
   assert.equal($('cockpit-radio-status'), null);
-  assert.equal(
-    document.querySelectorAll('[data-cockpit-display-slot]').length,
-    4,
+  // The Visual panel's shared groups, the look tiles first.
+  assert.deepEqual(
+    [...document.querySelectorAll('[data-cockpit-display-slot]')].map(
+      (slot) => slot.dataset.cockpitDisplaySlot,
+    ),
+    ['look', 'parameters', 'hud', 'detection', 'models3d'],
   );
 });
 
@@ -150,7 +153,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
   assert.equal($('cockpit-display-toggle-btn').textContent, 'arrow_right');
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Collapse Cockpit display options',
+    'Collapse VISUAL',
   );
   assert.equal(
     control($('cockpit-display-toggle-btn')).classList.contains('is-expanded'),
@@ -427,7 +430,11 @@ test('collapsing an open panel hands focus to the rail when its toggle is hidden
   $('cockpit-radio-toggle-btn').getClientRects = () => [];
   controls._setCockpitDisclosure('radio', true);
   await nextTick();
-  document.querySelector('.cockpit-utility-collapse').click();
+  const collapse = document.querySelector('.cockpit-utility-collapse');
+  assert.ok(collapse.classList.contains('ui-collapse-button'));
+  assert.equal(collapse.getAttribute('aria-controls'), 'cockpit-radio-panel');
+  assert.equal(collapse.getAttribute('aria-expanded'), 'true');
+  collapse.click();
   await nextTick();
   assert.equal($('cockpit-radio-panel').hidden, true);
   assert.equal(document.activeElement, railItem);

@@ -93,7 +93,7 @@ body.mobile-shell .ui-search-field__input {
   }
 }
 
-/* A UiCloseButton (close-button.css). */
+/* A UiCloseButton (close-button.css), bare: the field's own frame is its box. */
 .ui-search-field__clear {
   display: grid;
   flex: none;
@@ -101,8 +101,9 @@ body.mobile-shell .ui-search-field__input {
   position: relative;
   width: 24px;
   height: 24px;
+  border: 0;
   border-radius: 4px;
-  color: rgba(199, 214, 222, 0.7);
+  background: none;
 }
 
 .ui-search-field--small .ui-search-field__clear {
@@ -132,26 +133,8 @@ body.mobile-shell .ui-search-field__input {
   font-size: 16px;
 }
 
-/* A key cap: the shortcut that focuses a search box, wherever one has it. */
-.ui-kbd {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary);
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-/* The hint is for reaching the field; inside it, it gives way. */
+/* The key that focuses a search box is the kit's key box (kbd.css). The hint
+   is for reaching the field; inside it, it gives way. */
 :is(.ui-search-field, .omnibar-field):focus-within > .ui-kbd {
   display: none;
 }

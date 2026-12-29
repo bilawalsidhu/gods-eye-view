@@ -383,7 +383,7 @@ html:not([lang='en'])
 /* 4. The selection bar: the 36px mode tray, then two stable rows. */
 .recent-imagery-readout .ri-selection {
   display: grid;
-  grid-template-rows: 36px 20px 20px;
+  grid-template-rows: 36px 24px 24px;
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
@@ -623,10 +623,10 @@ html:not([lang='en'])
 }
 .recent-imagery-readout .ri-slot {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 22px;
+  grid-template-columns: 44px minmax(0, 1fr) 24px;
   align-items: center;
   column-gap: 6px;
-  height: 20px;
+  height: 24px;
 }
 .recent-imagery-readout .ri-slot-tag {
   height: 16px;
@@ -661,7 +661,7 @@ html:not([lang='en'])
    the longest tag and both rows align; a long slot line (date · source ·
    resolution · state) takes a second line instead of losing the state. */
 html:not([lang='en']) .recent-imagery-readout .ri-selection {
-  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 24px;
   column-gap: 6px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-mode {
@@ -671,7 +671,7 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   height: auto;
-  min-height: 20px;
+  min-height: 24px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
   padding: 0 3px;
@@ -679,11 +679,10 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
 html:not([lang='en']) .recent-imagery-readout .ri-slot-value {
   white-space: normal;
 }
-.recent-imagery-readout .ri-unpin {
-  width: 22px;
-  padding: 0;
-  font-size: 12px;
-  letter-spacing: 0;
+/* A slot's unpin is the kit's close (UiCloseButton). The rows are close
+   together, so its touch target stays inside its own. */
+.recent-imagery-readout .ri-unpin::after {
+  inset: -2px -4px;
 }
 
 /* 5. Opacity (both images), SWAP and export, one row. SWAP keeps its slot

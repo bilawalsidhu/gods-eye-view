@@ -1,20 +1,48 @@
-/* Core's close, dismiss and clear buttons draw a bare glyph: no padding,
- * border or background of their own, and a pointer. The kit's
- * UiCloseButton wears it as .ui-close-button, and the guide's close (a
- * UiCloseButton too) shares the rule by its feature class. It selects one
- * class and loads before the feature stylesheets, so each feature rule still
- * sets its size, colour, hover and any surface (a border, a chip, a tinted
- * square). */
-.ui-close-button,
-.gev-guide-close {
+/* The one close button (UiCloseButton): the kit's small square glyph button
+   (button-size.css, controls.css) with the close symbol. Its size, corners,
+   box and colours are the kit's alone; a feature rule places it. Over a
+   picture (a pinned tile, a popup's frame) the hairline box needs a ground of
+   its own to be seen. */
+.ui-close-button {
+  display: inline-grid;
+  place-items: center;
   padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
+  line-height: 1;
 }
 
-/* The close symbol where the caller sets no icon size: it follows the
-   button's font size, a little larger so it reads as the × it replaced. */
-.ui-close-button__glyph {
-  font-size: 1.25em;
+:is(.pinned-grid__tile, .cctv-popup, .wildlife-sighting-card) .ui-close-button {
+  background: var(--control-on-photo);
+}
+
+/* Under the pointer too, where the kit's hover would thin it. */
+:is(.pinned-grid__tile, .cctv-popup, .wildlife-sighting-card)
+  .ui-close-button:hover:not(:disabled) {
+  background: var(--control-on-photo);
+}
+
+/* On a touch screen the kit's glyph buttons keep their size and take a
+   larger target around it. :where leaves a feature's own position alone. */
+@media (pointer: coarse) {
+  :where(
+    .ui-close-button,
+    .ui-collapse-button,
+    .ui-panel-edge,
+    .ui-panel-header .ui-button--icon,
+    .gev-panel-layout .ui-button--icon,
+    .cockpit-card-actions .ui-button--icon
+  ) {
+    position: relative;
+  }
+
+  .ui-close-button::after,
+  .ui-collapse-button::after,
+  .ui-panel-edge::after,
+  .ui-panel-header .ui-button--icon::after,
+  .gev-panel-layout .ui-button--icon::after,
+  .cockpit-card-actions .ui-button--icon::after {
+    /* 44px up and down, 32px across: neighbours in a header do not overlap. */
+    position: absolute;
+    inset: -10px -4px;
+    content: '';
+  }
 }

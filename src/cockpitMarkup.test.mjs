@@ -85,12 +85,17 @@ test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
   assert.doesNotMatch(html, /cockpit-compass-label|>TRACK<\/span>/);
 });
 
-test('Cockpit vision cycle exposes every map preset exactly once', () => {
+test('each Cockpit vision mode lights one look tile, and the HUD has no switcher of its own', () => {
   assert.deepEqual(
-    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).label),
-    ['NORMAL', 'FLIR', 'NVG', 'CRT', 'NOIR', 'ANIME'],
+    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).style),
+    ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'],
   );
-  assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
+  assert.doesNotMatch(html, /cockpit-vision-/);
+  // The look tiles go first in Cockpit's Visual panel.
+  assert.match(
+    html,
+    /id="cockpit-display-panel"[^>]*>\s*<div[^>]*data-cockpit-display-slot="look"/,
+  );
 });
 
 test('Cockpit owns a focused shared Display portal and compact Radio controls', () => {
@@ -109,7 +114,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
   assert.match(html, /data-cockpit-display-slot="hud"/);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
   assert.doesNotMatch(html, /data-cockpit-display-slot="presets"/);
   assert.match(
@@ -184,7 +189,7 @@ test('Cockpit Display portals shared HUD, Detection, Parameters, and 3D controls
   assert.equal((html.match(/id="param-slider-panel"/g) || []).length, 1);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
 });
 
@@ -388,11 +393,11 @@ test('Cockpit holds back routine loading lines but never a failure, retry or mis
   );
   assert.ok(orbitRule, 'orbit moves it down');
   const banner = css.match(
-    /\.cockpit-orbital-over \{[^}]*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);/,
+    /\.cockpit-orbital-over \{[^}]*top: clamp\(18px, 3vh, 34px\);/,
   );
-  assert.ok(banner);
+  assert.ok(banner, 'CURRENTLY OVER sits level with the topline');
   // The banner is one 12px line with 4px padding and a border: under 30px.
-  assert.ok(Number(orbitRule[1]) >= Number(banner[1]) + 30);
+  assert.ok(Number(orbitRule[1]) >= 30);
 });
 
 test('in orbit the Intel HUD corners read at full size; other cockpits keep the visor scale', () => {

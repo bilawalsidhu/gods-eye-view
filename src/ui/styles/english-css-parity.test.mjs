@@ -168,10 +168,10 @@ test('Recent Imagery readout keeps its English layout', () => {
   const slot = one('.recent-imagery-readout .ri-slot');
   assert.equal(
     declaration(slot, 'grid-template-columns'),
-    '44px minmax(0, 1fr) 22px',
+    '44px minmax(0, 1fr) 24px',
   );
   assert.equal(declaration(slot, 'grid-column'), undefined);
-  assert.equal(declaration(slot, 'height'), '20px');
+  assert.equal(declaration(slot, 'height'), '24px');
   assert.equal(
     declaration(one('.recent-imagery-readout .ri-slot-tag'), 'padding'),
     undefined,

@@ -488,19 +488,19 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         mode.parentNode.children[0] === mode ? mode.parentNode : null,
         'ri-selection',
         readout('.ri-selection'),
-        /grid-template-rows: 36px 20px 20px/,
+        /grid-template-rows: 36px 24px 24px/,
       ],
       'ri-slot-a': [
         f.byId('ri-slot-a'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-slot-b': [
         f.byId('ri-slot-b'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-controls': [
         f.byId('ri-controls'),
