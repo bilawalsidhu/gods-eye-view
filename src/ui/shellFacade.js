@@ -588,6 +588,16 @@ export class ShellFacade {
   }
 
   /**
+   * Updates a single visual style parameter (e.g. shader gain or pixelation).
+   * @param {string} name
+   * @param {*} value
+   * @returns {void}
+   */
+  setStyleParameter(name, value) {
+    return this._visualSettings.setStyleParameter(name, value);
+  }
+
+  /**
    * Snapshots the full visual state (active style, bloom, sharpen, HUD, detection,
    * per-style shader uniform values) for serialization or scene recipe capture.
    * @returns {object} Serializable visual state object.
@@ -700,6 +710,15 @@ export class ShellFacade {
    * @param {string} message - Text to show in the toast.
    * @returns {void}
    */
+  showToast(message) {
+    return this._feedback._showToast(message);
+  }
+
+  /**
+   * Displays a temporary toast notification for 2 seconds.
+   * @param {string} message - Text to show in the toast.
+   * @returns {void}
+   */
   _showToast(message) {
     return this._feedback._showToast(message);
   }
@@ -789,5 +808,10 @@ export class ShellFacade {
   /** Whether a share link was used to load the page */
   get hasShareState() {
     return !!this._hasShareState;
+  }
+
+  /** The parsed initial share state, or null when no share state was loaded. */
+  get initialShareState() {
+    return this._shareRestoration._initialShareState;
   }
 }

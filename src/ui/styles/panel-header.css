@@ -23,7 +23,7 @@
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 3px;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   text-transform: uppercase;
   white-space: nowrap;
 }

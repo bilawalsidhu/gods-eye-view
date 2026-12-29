@@ -9,14 +9,14 @@ const emit = defineEmits(['action']);
   <fieldset class="gev-chat-account-settings">
     <legend>{{ t('Chat connection') }}</legend>
     <label for="gev-chat-connection">{{ t('Chat connection') }}</label>
-    <UiSelect id="gev-chat-connection" class="gev-field" :model-value="settings.provider" @update:model-value="emit('action', 'chat-connection', $event)">
+    <UiSelect id="gev-chat-connection" :model-value="settings.provider" @update:model-value="emit('action', 'chat-connection', $event)">
       <option value="">{{ t('Choose a chat connection') }}</option>
       <option value="chatgpt">{{ t('ChatGPT account') }}</option>
       <option value="api">{{ t('Voice provider API key · API charges apply') }}</option>
     </UiSelect>
     <template v-if="settings.provider === 'chatgpt'">
       <label for="gev-chat-account">{{ t('ChatGPT account') }}</label>
-      <UiSelect id="gev-chat-account" class="gev-field" :model-value="settings.account" :disabled="settings.updating || settings.pending" @update:model-value="emit('action', 'chat-account', $event)">
+      <UiSelect id="gev-chat-account" :model-value="settings.account" :disabled="settings.updating || settings.pending" @update:model-value="emit('action', 'chat-account', $event)">
         <option value="">{{ t('No signed-in account') }}</option>
         <option v-for="account in settings.accounts" :key="account.id" :value="account.id" :disabled="!account.signedIn">{{ account.label }}</option>
       </UiSelect>
@@ -25,7 +25,7 @@ const emit = defineEmits(['action']);
       <UiButton id="gev-chat-logout" type="button" :disabled="settings.updating" @click="emit('action', 'chat-logout')">{{ t('Sign out / cancel sign-in') }}</UiButton>
       <a v-if="settings.signInPath" :href="settings.signInPath" target="_blank" rel="noopener noreferrer">{{ t('Continue with ChatGPT') }}</a>
       <label for="gev-chat-model">{{ t('Choose an authorized model') }}</label>
-      <UiSelect id="gev-chat-model" class="gev-field" :model-value="settings.model" :disabled="settings.updating || settings.loading || !settings.connected || settings.pending" @update:model-value="emit('action', 'chat-model', $event)">
+      <UiSelect id="gev-chat-model" :model-value="settings.model" :disabled="settings.updating || settings.loading || !settings.connected || settings.pending" @update:model-value="emit('action', 'chat-model', $event)">
         <option value="">{{ t('Choose an authorized model') }}</option>
         <option v-for="model in settings.models" :key="model.id" :value="model.id">{{ model.label || model.id }}</option>
       </UiSelect>

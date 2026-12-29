@@ -385,6 +385,9 @@ test('a view has one main action', () => {
   for (const file of [
     'src/ui/views/LayerPanelsView.vue',
     'src/ui/views/panels/ChatPanel.vue',
+    // The two dialogs with a footer: Save keys, and the welcome's Enter Keyhole.
+    'src/ui/views/ProviderSettingsView.vue',
+    'src/ui/views/WelcomeView.vue',
   ])
     assert.equal(primaries(read(file)), 1, file);
 });

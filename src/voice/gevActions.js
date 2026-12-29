@@ -80,6 +80,7 @@ import {
 } from '../ui/streetLevelEvents.js';
 import {
   distance as chordM,
+  fromDegrees,
   fromRadians,
   toCartographicRadians,
   toDegrees,
@@ -6126,6 +6127,13 @@ function extractTargetFromRegion(region) {
   return null;
 }
 
+/**
+ * A camera this many times higher than a place is framed from shows too little
+ * of it: a layer loaded by view holds only a few of its contacts from there.
+ */
+const TOO_HIGH_TO_SHOW = 4;
+
+/** Whether the view does not show `target`: it is off to a side, or far below. */
 function isTargetOutsideView(viewer, target) {
   if (
     !viewer ||
@@ -6159,6 +6167,8 @@ function isTargetOutsideView(viewer, target) {
         { lat: target.lat, lon: target.lon },
       );
       if (distKm > viewRadiusKm) return true;
+      const rangeM = computeAutoFlyRangeM(target);
+      if (rangeM && pose.height > TOO_HIGH_TO_SHOW * rangeM) return true;
     }
   } catch {
     /* Minimal test viewer without camera pose */
@@ -8842,6 +8852,7 @@ async function getEntityContext(
     selected: selected || null,
     visible,
     count: visible.length,
+    ...(selected ? {} : aircraftInViewFields(viewer, dataManager)),
     visibleScanSkipped: !shouldScanVisibleEntities(cameraHeightM),
     panel,
   };
@@ -9270,6 +9281,7 @@ async function getTargetContext(
       : {}),
     visible,
     count: visible.length,
+    ...aircraftInViewFields(viewer, dataManager),
   };
 }
 
@@ -9632,6 +9644,82 @@ function visibleEntityContexts(
     .sort((a, b) => a.distancePx - b.distancePx)
     .slice(0, limit)
     .map((item) => item.summary);
+}
+
+/** Aircraft an in-view answer lists, and how far from the camera they are looked for. */
+const IN_VIEW_AIRCRAFT = 3;
+const IN_VIEW_AIRCRAFT_KM = 300;
+/** The types a feed gives airport vehicles and ground stations, and their emitter categories. */
+const GROUND_TYPES = new Set(['ZVEH', 'GRND', 'TWR', 'GND']);
+const GROUND_CATEGORY = /^(C[1-5]|1[6-9]|20)$/i;
+
+/** Whether a Flights record is an airport vehicle or a transmitter, not an aircraft. */
+const isGroundContact = (row) =>
+  row.transmitter === true ||
+  Boolean(row.stationType) ||
+  GROUND_TYPES.has(String(row.typeCode ?? '').toUpperCase()) ||
+  GROUND_CATEGORY.test(String(row.category ?? ''));
+
+/**
+ * The aircraft on screen nearest its middle, first the nearest: what "this
+ * plane" means when none is selected or pointed at. The scan of visible
+ * entities holds no aircraft. Empty from as high as that scan is skipped.
+ */
+function aircraftInView(viewer, dataManager) {
+  const query = findQuery(viewer);
+  const camera = cameraOf(viewer).pose();
+  if (!query || !shouldScanVisibleEntities(camera.height)) return [];
+  const canvas = canvasOf(viewer);
+  const width = canvas.clientWidth || canvas.width || 0;
+  const height = canvas.clientHeight || canvas.height || 0;
+  // Not the point looked at: a view tilted up to an aircraft may have none.
+  const center = { lat: camera.lat, lon: camera.lon };
+  const nearest = new Map();
+  for (const layerId of AIRCRAFT_LAYERS) {
+    if (!dataManager.isEnabled?.(layerId)) continue;
+    const module = dataManager.layers?.get(layerId)?.module;
+    for (const row of module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || []) {
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
+      if (isGroundContact(row)) continue;
+      if (greatCircleKm(center, row) > IN_VIEW_AIRCRAFT_KM) continue;
+      const screen = query.project(
+        fromDegrees(row.lon, row.lat, Number(row.altitudeM) || 0),
+      );
+      if (
+        !screen ||
+        screen.x < 0 ||
+        screen.y < 0 ||
+        screen.x > width ||
+        screen.y > height
+      )
+        continue;
+      const distancePx = Math.hypot(
+        screen.x - width / 2,
+        screen.y - height / 2,
+      );
+      const id = String(row.icao24 ?? row.id);
+      // One in both feeds is listed once.
+      if (!(nearest.get(id)?.distancePx <= distancePx))
+        nearest.set(id, { layerId, id, label: row.callsign, distancePx });
+    }
+  }
+  return [...nearest.values()]
+    .sort((a, b) => a.distancePx - b.distancePx)
+    .slice(0, IN_VIEW_AIRCRAFT)
+    .map((item) => describeTargetEntity(dataManager, item))
+    .filter(Boolean);
+}
+
+/** `aircraftInView` as an answer's fields; none without an aircraft. */
+function aircraftInViewFields(viewer, dataManager) {
+  const aircraft = aircraftInView(viewer, dataManager);
+  return aircraft.length
+    ? {
+        aircraft,
+        aircraftNote:
+          'Nearest the middle of the screen first. "This plane" with none selected is the first: name it and say it is the one nearest the middle.',
+      }
+    : {};
 }
 
 function insertNearestRecord(records, candidate, limit) {
@@ -11226,6 +11314,7 @@ const NUMERIC_FILTER_UNITS = Object.freeze({
   speedKts: 'kt',
   speedMps: 'm/s',
   altitudeM: 'm',
+  lengthM: 'm',
   ageHours: 'h',
   depthKm: 'km',
 });
