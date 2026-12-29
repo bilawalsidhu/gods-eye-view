@@ -16,6 +16,12 @@ export const SNAPSHOT_HOLD_MARGIN_MS = 60_000;
  * at a high rate it asks several steps before the time needs them.
  */
 export const SNAPSHOT_PREFETCH_MS = 4_000;
+/**
+ * The least real time between the snapshots play asks for when their records
+ * carry fixes: at a high rate it passes over the steps between, whose
+ * contacts the fixes either side of them place.
+ */
+export const SNAPSHOT_EVERY_MS = 5_000;
 
 /**
  * What a layer's `load` answers once it applied `snapshot`: `{ reachMs }`,
@@ -51,6 +57,7 @@ export function snapshotAnswer(snapshot) {
  *   fixes from `spanMs` before a snapshot's time to `spanMs` after it, and
  *   the layer places each contact on them by the clock. Playing on, it asks
  *   for the next step SNAPSHOT_PREFETCH_MS of play ahead (at least a step),
+ *   at a high rate one SNAPSHOT_EVERY_MS of play past the newest (`strideMs`),
  *   and play holds only SNAPSHOT_HOLD_MARGIN_MS short of the end of the
  *   newest snapshot's fixes, not at the step still loading. A seek or a move
  *   back that stays within the fixes the loaded snapshots carry is then no
@@ -457,7 +464,7 @@ export function createSnapshotTimeline({
     }
     const next = Math.min(
       covered.end,
-      Math.max(lead + step, stepAtOrBefore(timeMs) + step),
+      Math.max(lead + strideMs(state), stepAtOrBefore(timeMs) + step),
     );
     if (next <= lead) {
       setGate(null);
@@ -497,6 +504,22 @@ export function createSnapshotTimeline({
     return Math.max(
       step,
       Math.min(reach - margin, rate * SNAPSHOT_PREFETCH_MS),
+    );
+  }
+
+  // How far past the newest snapshot play asks for the next: a step, or with
+  // fixes past each snapshot, the whole steps SNAPSHOT_EVERY_MS of play covers
+  // at the clock's rate, at most half of how far it may play on the newest.
+  function strideMs(state) {
+    const step = timeline.stepMs;
+    const reach = timeline.spanMs || 0;
+    if (reach <= 0) return step;
+    const rate = Number.isFinite(state.rate) ? Math.abs(state.rate) : 1;
+    const margin = Math.min(SNAPSHOT_HOLD_MARGIN_MS, reach / 2);
+    const most = Math.floor((reach - margin) / 2 / step);
+    return (
+      step *
+      Math.max(1, Math.min(most, Math.ceil((rate * SNAPSHOT_EVERY_MS) / step)))
     );
   }
 
