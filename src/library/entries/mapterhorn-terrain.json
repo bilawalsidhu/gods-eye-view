@@ -5,7 +5,7 @@
   "title": "Global terrain shaded relief (Mapterhorn)",
   "provider": "Mapterhorn",
   "description": "Elevation of the whole land surface from Mapterhorn's open terrain tiles (Copernicus and national elevation models), coloured by height and hill-shaded.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": { "global": true },
   "source": {

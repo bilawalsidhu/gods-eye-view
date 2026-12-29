@@ -3,8 +3,11 @@ import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
-/** Longest a vessel request may take before it is given up. */
-const REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * Longest a vessel request may take before it is given up: time for a slow
+ * connection to download every vessel, and well inside the 60 s between polls.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 // A portable export (package.json): no i18n here. The text stays English data
 // and the layer panel shows it translated.

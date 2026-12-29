@@ -18,7 +18,7 @@ const OSM_FEATURES_TTL_MS = 86_400_000;
 /** Upstream searches at once, across all clients (one per client). */
 const OSM_MAX_RUNNING = 2;
 /** Cache-key version; nothing cached under another version is reused. */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 
 /** Never simplify: these answers are points and counts, not drawings. */
 const keepBody = (body) => body;

@@ -72,6 +72,7 @@ function specOf(mark) {
       ...(mark.drawnAs ? { drawnAs: mark.drawnAs } : {}),
       ...(mark.synthesized ? { approximate: true } : {}),
       ...(typeof mark.areaId === 'string' ? { areaId: mark.areaId } : {}),
+      ...(mark.reach ? { reach: { ...mark.reach } } : {}),
     };
   }
   return null;
@@ -177,11 +178,25 @@ export function installKeepHost({
   const signatures = {
     marks: () =>
       JSON.stringify(
-        marks().map((m) => [m.id, m.name, m.color, m.hidden, m.type]),
+        marks().map((m) => [
+          m.id,
+          m.name,
+          m.color,
+          m.hidden,
+          m.type,
+          m.reach?.by ?? null,
+        ]),
       ),
     files: () =>
       JSON.stringify(
-        files().map((f) => [f.id, f.name, f.color, f.visible, f.lines ?? []]),
+        files().map((f) => [
+          f.id,
+          f.name,
+          f.color,
+          f.visible,
+          f.lines ?? [],
+          f.state ?? null,
+        ]),
       ),
     groups: () => JSON.stringify([areas.folders, areas.members]),
     // A live run's readout moves its `readoutRev` (runs.js readoutChanged).
@@ -228,7 +243,7 @@ export function installKeepHost({
       savedAt: Date.now(),
       shapes,
       unkept,
-      files: files().map(({ id, name, color, visible, lines, fit }) => ({
+      files: files().map(({ id, name, color, visible, lines, fit, state }) => ({
         id,
         name,
         color,
@@ -236,6 +251,8 @@ export function installKeepHost({
         ...(lines?.length ? { lines: [...lines] } : {}),
         // How a file over the limits was fitted, so it comes back the same.
         ...(fit ? { fit } : {}),
+        // Where a picture was put (importPictures' own words for it).
+        ...(state ? { state } : {}),
       })),
       groups: {
         folders: areas.folders.map(({ id, name }) => ({ id, name })),
@@ -347,6 +364,7 @@ export function installKeepHost({
               visible: file.visible !== false,
               lines: file.lines,
               ...(isObject(file.fit) ? { fit: file.fit } : {}),
+              ...(isObject(file.state) ? { state: file.state } : {}),
             },
           ],
         });

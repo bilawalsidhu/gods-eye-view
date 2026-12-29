@@ -896,3 +896,48 @@ test('once the fields are disposed, a field asked for draws nothing and does not
   assert.equal(h.fields.has('late'), false);
   late.dispose();
 });
+
+test('a raster shell tells onRead once each image is in its texture, and keeps drawing it emptied', () => {
+  const cesium = createShellCesium();
+  const scene = createShellScene();
+  const told = [];
+  const ref = (key) => {
+    const canvas = { width: 4096, height: 2048 };
+    return {
+      canvas,
+      key,
+      onRead() {
+        told.push(key);
+        canvas.width = 0;
+        canvas.height = 0;
+      },
+    };
+  };
+  const rectangle = { west: -100, south: 30, east: -98, north: 31 };
+  const field = createCesiumFields({ scene, cesium }).field({
+    kind: 'rasterShell',
+    id: 'shell',
+    image: ref('image'),
+    rectangle,
+    heightM: 8000,
+    detail: { image: ref('detail'), rectangle },
+  });
+  let drawn = 0;
+  field.on('drawn', () => (drawn += 1));
+  assert.deepEqual(told, []);
+  renderShells(cesium, scene, 6);
+  assert.deepEqual(told, ['image', 'detail']);
+  assert.equal(drawn, 1);
+  field.update({ alpha: 0.5 });
+  renderShells(cesium, scene, 6);
+  assert.equal(drawn, 2, 'an emptied image still counts as drawn');
+  assert.equal(scene.postRender.size, 0);
+
+  // Queued by Cesium but not uploaded: not read yet.
+  field.update({ image: ref('next') });
+  const material = scene.primitives.items[0].appearance.material;
+  material._loadedImages.push({});
+  renderShells(cesium, scene, 6);
+  assert.deepEqual(told, ['image', 'detail']);
+  field.dispose();
+});

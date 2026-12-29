@@ -108,26 +108,37 @@ test('registered Ibarra /media handles a DVR playlist larger than the shared cap
       },
     },
   });
-  const response = new EventEmitter();
-  response.setHeader = () => {};
-  response.writeHead = (status, headers) => {
-    response.status = status;
-    response.headers = headers;
-  };
-  response.end = (body) => {
-    response.body = body;
-    response.writableEnded = true;
-    response.emit('finish');
-  };
-  await middleware(
-    {
-      url: '/media/paraguay-ibarra-cam1?lease=11111111-1111-4111-8111-111111111111',
-      method: 'GET',
-      headers: { host: 'localhost:4173' },
-      socket: { remoteAddress: '192.0.2.1' },
-    },
-    response,
-  );
+  async function request(url) {
+    const response = new EventEmitter();
+    response.setHeader = () => {};
+    response.writeHead = (status, headers) => {
+      response.status = status;
+      response.headers = headers;
+    };
+    response.end = (body) => {
+      response.body = body;
+      response.writableEnded = true;
+      response.emit('finish');
+    };
+    await middleware(
+      {
+        url,
+        method: 'GET',
+        headers: { host: 'localhost:4173' },
+        socket: { remoteAddress: '192.0.2.1' },
+      },
+      response,
+    );
+    return response;
+  }
+  const catalog = await request('/sources');
+  assert.equal(catalog.status, 200);
+  const grant = JSON.parse(String(catalog.body)).hlsGrant;
+  assert.ok(grant);
+  const media =
+    '/media/paraguay-ibarra-cam1?lease=11111111-1111-4111-8111-111111111111';
+  assert.equal((await request(media)).status, 403);
+  const response = await request(media + '&grant=' + encodeURIComponent(grant));
   assert.equal(response.status, 200);
   assert.equal(
     response.headers['Content-Type'],

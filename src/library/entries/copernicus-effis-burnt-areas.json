@@ -5,7 +5,7 @@
   "title": "Wildfire burnt areas (Copernicus EFFIS)",
   "provider": "Copernicus EFFIS",
   "description": "Near-real-time wildfire burnt-area perimeters mapped across Europe, the Mediterranean and North Africa by the European Forest Fire Information System.",
-  "icon": "🔥",
+  "icon": "local_fire_department",
   "maintainer": "github:Sartor87",
   "coverage": {
     "bbox": [-25.0, 25.0, 50.0, 72.0]

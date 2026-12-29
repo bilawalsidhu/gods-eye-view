@@ -24,7 +24,9 @@
  *      (row 0 kept as it is).
  *   3. Zigzag (0, -1, 1, -2, 2, … → 0, 1, 2, 3, 4, …), as 16-bit.
  *   4. All the high bytes, then all the low bytes.
- *   5. gzip, level 9.
+ *   5. gzip, level 9. The header's operating-system byte, where zlib writes
+ *      the system it runs on, is set to 3 (Unix), so the file is the same
+ *      wherever it is built.
  * All of it wraps at 16 bits, so decoding undoes it exactly.
  *
  * Usage:
@@ -101,7 +103,11 @@ export function encodeGrid(bigEndian) {
     planes[i] = z >>> 8;
     planes[n + i] = z & 0xff;
   }
-  return zlib.gzipSync(planes, { level: 9 });
+  const file = zlib.gzipSync(planes, { level: 9 });
+  // Byte 9 of a gzip header (RFC 1952's OS): zlib writes 3 on Linux and 19 on
+  // macOS. Nothing reads it back, and no header checksum covers it.
+  file[9] = 3;
+  return file;
 }
 
 const invoked = process.argv[1] ? path.resolve(process.argv[1]) : '';

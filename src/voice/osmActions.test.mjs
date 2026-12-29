@@ -8,6 +8,7 @@ import { boxDeg2, osmQuery } from './osmActions.js';
 import { matchOsmPreset, OSM_PRESET_IDS } from '../data/osmPresets.js';
 import { createAreaStore } from '../data/areaStore.js';
 import { dedupeOsmRecords, mapOsmFeature } from '../layers/osmPlaces/model.js';
+import { presentResult } from './resultDisplay.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
 
 const square = (w, s, e, n) => [
@@ -168,7 +169,7 @@ test('hospitals inside an area: exact inside the outline, duplicates merged, sho
     preset: 'hospital',
     bbox: [85.2, 27.6, 85.3, 27.8],
     mode: 'features',
-    limit: 500,
+    limit: 1000,
   });
   assert.match(result.display.merged, /1 duplicate/);
   assert.deepEqual(
@@ -348,13 +349,73 @@ test('a truncated list reports at least N', async () => {
   assert.match(result.say, /^At least 1 hospital in Kathmandu/);
 });
 
+/** Answers with the first `limit` places, as the server's search does. */
+const cutAt =
+  (features) =>
+  async ({ limit }) => ({
+    ok: true,
+    features: features.slice(0, limit),
+    truncated: features.length >= limit,
+  });
+
+test('a limit caps the list, never the count: places outside the outline take none of it', async () => {
+  const { value, calls } = deps();
+  // The first place of the box lies outside the area; the area holds two.
+  value.search = cutAt([FEATURES[3], ...FEATURES.slice(0, 3)]);
+  const result = await osmQuery(value, {
+    what: 'hospitals',
+    areaId: 'osm:r1',
+    limit: 1,
+  });
+  assert.equal(result.count, 2);
+  assert.equal(result.complete, true);
+  assert.equal(result.say, '2 hospitals in Kathmandu, per OpenStreetMap');
+  assert.equal(result.referents.length, 1);
+  assert.equal(calls.results.records.length, 1);
+  assert.equal(result.display.caveat, 'listed the first 1; there are more');
+});
+
+test('a search cut before it reached the area says so, not "at least 0"', async () => {
+  const outside = Array.from({ length: 1000 }, (_, i) => ({
+    ...FEATURES[3],
+    id: `node/${i + 10}`,
+  }));
+  const { value, calls } = deps();
+  value.search = cutAt(outside);
+  for (const args of [
+    {},
+    { conditions: [{ field: 'beds', op: 'gt', value: 5 }] },
+  ]) {
+    const result = await osmQuery(value, {
+      what: 'hospitals',
+      areaId: 'osm:r1',
+      ...args,
+    });
+    assert.equal(result.count, null);
+    assert.equal(result.complete, false);
+    assert.equal(calls.memory.at(-1), null, 'nothing for a follow-up to count');
+    assert.match(
+      result.say,
+      /^Unknown number of hospitals in Kathmandu.*; only the first 1,000 hospitals were checked, and they give no match$/,
+    );
+    assert.equal(
+      presentResult('osm_query', result).display.title,
+      'Unknown number of hospitals',
+    );
+  }
+});
+
 test('a capped list stays incomplete through analyst follow-ups', async () => {
   const area = kathmanduArea({ level: 'city' });
   // Wired as gevActions wires it: the listed places become the last answer.
   const run = async (truncated) => {
     const { value } = deps({
       area,
-      answer: { ok: true, features: FEATURES.slice(2, 3), truncated },
+      answer: {
+        ok: true,
+        features: truncated ? [FEATURES[2], FEATURES[0]] : [FEATURES[2]],
+        truncated,
+      },
     });
     const records = [];
     const engine = createAnalystEngine({
@@ -505,6 +566,38 @@ test('neighbouring same-name places stay distinct; one site mapped twice merges'
       .records.length,
     2,
   );
+});
+
+test('a merged site keeps its first mapping and gains only what that lacks', () => {
+  const [node, way] = [
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'First',
+      start_date: 'C18',
+    },
+    {
+      amenity: 'school',
+      name: 'Condessa',
+      operator: 'Second',
+      'operator:type': 'public',
+      start_date: '1760',
+    },
+  ].map((tags, i) =>
+    mapOsmFeature(
+      { id: i ? 'way/2' : 'node/1', lat: 38.7, lon: -9.1, tags },
+      { id: 'school' },
+    ),
+  );
+  const { records, twins } = dedupeOsmRecords([node, way]);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].id, 'node/1');
+  assert.equal(records[0].sector, 'public');
+  assert.equal(records[0].operator, 'First');
+  assert.equal(records[0].startDate, 'C18');
+  assert.equal(records[0].startYear, null, 'no year beside another date');
+  assert.deepEqual([...twins], [['node/1', ['way/2']]]);
+  assert.equal(node.sector, null, 'the input is left alone');
 });
 
 test('osm_query counts two neighbouring branches as two', async () => {

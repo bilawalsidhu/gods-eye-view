@@ -13,6 +13,7 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
 import * as picking from '../../data/pickRegistry.js';
+import { _setFollowClickClockForTest } from '../../data/inputOwnership.js';
 import {
   CLICK_CENTER_S,
   _resetSelectionForTest,
@@ -39,6 +40,7 @@ import {
   dragOnMap,
   slideClock,
   slidingQuery,
+  separateClick,
 } from '../../testSupport/clickCamera.mjs';
 import { CLICK_REACH_PX } from '../../data/selectionSlide.js';
 
@@ -157,26 +159,38 @@ function satellitesLayer(
     camera,
     input,
     viewer,
-    click(hit, at = { x: 10, y: 10 }, windowHit = null) {
+    click(hit, at = separateClick(), windowHit = null) {
       picked = hit ? { id: hit } : null;
       nearby = windowHit ? { id: windowHit } : null;
       input.tap(at);
       picked = null;
       nearby = null;
     },
+    /** A drag that goes out and ends where it began, `at`, over `hit`. */
+    dragBack(hit, at) {
+      const out = { x: at.x + 200, y: at.y };
+      picked = hit ? { id: hit } : null;
+      input.down(at);
+      input.move(at, out);
+      input.move(out, at);
+      input.up(at);
+      // The renderer calls it a click: only the path tells the drag.
+      input.click(at);
+      picked = null;
+    },
     /** A click on `hit` with a trail drawn over it. */
     clickUnderTrail(hit) {
       const trail = { id: { set: 'trail:1', id: 'gev-trail:1:head' } };
       picked = trail;
       drilled = [trail, { id: hit }];
-      input.tap({ x: 10, y: 10 });
+      input.tap(separateClick());
       picked = null;
       drilled = [];
     },
     /** A tap whose exact pick finds only the map, with `hit` in reach. */
     touch(hit) {
       drilled = [{ id: hit }];
-      input.tap({ x: 10, y: 10 });
+      input.tap(separateClick());
       drilled = [];
     },
   };
@@ -218,14 +232,20 @@ for (const height of [20_000, 20_000_000]) {
     const arrival = fromDegrees(p.longitude, p.latitude, p.altitude);
     const { destination, options } = app.camera.flights[0];
     const look = normalize(sub(arrival, destination));
-    assert.ok(distance(look, normalize(pose.direction)) < 1e-9, 'centred');
-    assert.deepEqual(options.orientation.direction, pose.direction);
-    assert.ok(
-      Math.abs(
-        distance(destination, arrival) - distance(pose.position, arrival),
-      ) < 1e-3,
-      'from the same distance',
-    );
+    const { direction } = options.orientation;
+    assert.ok(distance(look, normalize(direction)) < 1e-9, 'centred');
+    if (height === 20_000) {
+      assert.deepEqual(direction, pose.direction);
+      assert.ok(
+        Math.abs(
+          distance(destination, arrival) - distance(pose.position, arrival),
+        ) < 1e-3,
+        'from the same distance',
+      );
+    } else {
+      const eye = toLonLatH(destination);
+      assert.ok(Math.abs(eye.height - height) < 500, 'from the same height');
+    }
     assert.equal(currentSelection().layerId, 'satellites');
     assert.equal(currentSelection().subject, app.state._followTarget);
   });
@@ -366,44 +386,35 @@ test('a geostationary satellite seen from near the ground is framed from above, 
   );
 });
 
-test('a view a click centred on a satellite far out is not swung back to the planet', async (t) => {
-  // From 20,000 km over Austin, a geostationary satellite 80° east: centred,
-  // the planet leaves the frame.
+test('a satellite far out is centred with the planet behind it, and letting go moves nothing', async (t) => {
+  // From 20,000 km over Austin, a geostationary satellite 80° east.
   const app = satellitesLayer(t, { height: 20_000_000 });
   const recovery = installGlobeInViewRecovery(app.viewer);
   t.after(recovery);
   app.click(DOT(GEO));
   app.camera.land();
-  assert.ok(
-    globeOutOfFrame(app.camera.port.pose()),
-    'the planet is out of the frame',
-  );
-  assert.deepEqual(app.camera.views, [], 'the view stays on the satellite');
-  // Let go, the view is corrected at once, with no move to end.
+  assert.equal(globeOutOfFrame(app.camera.port.pose()), false);
   app.click(null);
   await Promise.resolve();
-  assert.equal(app.camera.views.length, 1, 'turned back to the planet');
+  assert.equal(app.state._trackedNorad, null);
+  assert.deepEqual(app.camera.views, [], 'no jump');
+  assert.equal(app.camera.flights.length, 1);
 });
 
-test('switching from one far satellite to another leaves the view to the next centring', async (t) => {
+test('switching from one far satellite to another keeps the planet behind each', async (t) => {
   const app = satellitesLayer(t, { height: 20_000_000 });
   const recovery = installGlobeInViewRecovery(app.viewer);
   t.after(recovery);
   app.click(DOT(GEO));
   app.camera.land();
-  const centred = app.camera.port.pose();
-  assert.ok(globeOutOfFrame(centred), 'the planet is out of the frame');
   // The layer lets the first go and selects the second in one turn.
   app.click(DOT(GEO2));
   await Promise.resolve();
   assert.equal(app.state._trackedNorad, GEO2);
-  assert.deepEqual(app.camera.views, [], 'not swung to the planet between');
   assert.equal(app.camera.flights.length, 2);
-  assert.deepEqual(
-    app.camera.flights[1].options.orientation.direction,
-    centred.direction,
-    'the next centring starts from the view the first left',
-  );
+  app.camera.land();
+  assert.equal(globeOutOfFrame(app.camera.port.pose()), false);
+  assert.deepEqual(app.camera.views, [], 'never swung to the planet');
 });
 
 test('with the world paused, a satellite is centred where it is; at 60x where it will be', (t) => {
@@ -415,15 +426,12 @@ test('with the world paused, a satellite is centred where it is; at 60x where it
   });
   const app = satellitesLayer(t, { height: 20_000_000 });
   const centred = () => {
-    const { destination } = app.camera.flights.at(-1);
-    const pose = app.camera.port.pose();
+    const { destination, options } = app.camera.flights.at(-1);
+    const { direction } = options.orientation;
     return (ms) => {
       const p = geoAt(25544, ms);
       const at = fromDegrees(p.longitude, p.latitude, p.altitude);
-      return distance(
-        normalize(sub(at, destination)),
-        normalize(pose.direction),
-      );
+      return distance(normalize(sub(at, destination)), normalize(direction));
     };
   };
   app.click(DOT(25544));
@@ -472,7 +480,7 @@ function follow(app, norad) {
 test('a map click letting go of a followed satellite flies to the globe view over its ground point', (t) => {
   const app = satellitesLayer(t);
   const before = follow(app, 25544);
-  app.click(null);
+  app.click(null, { x: 500, y: 500 });
   assert.equal(app.state._trackedNorad, null);
   assert.equal(app.camera.followed, null, 'the follow ends');
   assert.equal(app.camera.flights.length, before + 1, 'one flight');
@@ -493,7 +501,7 @@ test('Escape letting go of a followed satellite flies to the globe view too', (t
 test('an eye farther out than the globe view keeps its height', (t) => {
   const app = satellitesLayer(t, { height: 60_000_000 });
   const before = follow(app, GEO);
-  app.click(null);
+  app.click(null, { x: 500, y: 500 });
   assert.equal(app.camera.flights.length, before + 1);
   assertGlobeViewOver(app.camera.flights.at(-1), GEO, 60_000_000);
 });
@@ -552,6 +560,23 @@ test('a second click where the satellite was, while its centring slides it away,
   assert.equal(app.camera.followed === app.state._followTarget, true);
 });
 
+test('a slow press where the satellite was, as its centring slides it away, follows it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 300;
+  // Held still past a short click's 400 ms.
+  const pressed = Date.now();
+  const time = t.mock.method(Date, 'now', () => pressed);
+  const perf = t.mock.method(performance, 'now', () => 1000);
+  app.input.down(SLIDE_START);
+  time.mock.mockImplementation(() => pressed + 450);
+  perf.mock.mockImplementation(() => 1450);
+  app.input.up(SLIDE_START);
+  app.input.click(SLIDE_START);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+});
+
 test('during the centring, a click on the map away from where the satellite was deselects it', (t) => {
   const { app, clock } = slidingSatellites(t);
   app.click(DOT(25544), SLIDE_START);
@@ -562,6 +587,41 @@ test('during the centring, a click on the map away from where the satellite was 
   });
   assert.equal(app.state._trackedNorad ?? null, null, 'deselected');
   assert.equal(app.camera.followed, null);
+});
+
+test('a double-click on a satellite already selected follows it: the second click, where it stood, keeps it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  _setFollowClickClockForTest(() => clock.ms);
+  t.after(() => _setFollowClickClockForTest());
+  app.click(DOT(25544), SLIDE_START);
+  // Long after its centring, somewhere else on screen.
+  clock.ms = 60_000;
+  const at = { x: SLIDE_START.x + 200, y: SLIDE_START.y };
+  app.click(DOT(25544), at);
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+  // The follow has framed it: another satellite is under the pointer now.
+  clock.ms += 300;
+  app.click(DOT(48274), at);
+  assert.equal(app.state._trackedNorad, 25544, 'still selected');
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+  clock.ms += 2000;
+  app.click(null, at);
+  assert.equal(app.state._trackedNorad ?? null, null, 'later, a click there');
+});
+
+test('a drag that ends where it began, over open map or another satellite, keeps the followed satellite; a click there lets it go', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  app.click(DOT(25544));
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+  const at = { x: 300, y: 300 };
+  for (const under of [null, DOT(48274)]) {
+    app.dragBack(under, at);
+    assert.equal(app.state._trackedNorad, 25544, 'still selected');
+    assert.equal(app.camera.followed === app.state._followTarget, true);
+  }
+  app.click(null, at);
+  assert.equal(app.state._trackedNorad ?? null, null, 'a click lets it go');
 });
 
 test('two fast satellite clicks select and follow; a new double-click enters the followed satellite', (t) => {

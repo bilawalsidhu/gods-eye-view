@@ -11,6 +11,7 @@ import {
   nonVesselSprite,
   vesselSprite,
 } from '../data/vesselSprites.js';
+import { entityKind } from '../data/entityContext.js';
 import { AID_MARK, markKind, markSprite } from './entityMark.js';
 
 let mount;
@@ -159,4 +160,15 @@ test('a sprite can override the size inherited from its row', () => {
     `url("${aircraftIcon('glider')}")`,
   );
   wrapper.unmount();
+});
+
+test('Context names these layers with the icon Data Layers gives them', () => {
+  for (const [layer, icon] of [
+    ['flights', 'flight'],
+    ['military', 'fighter_jet'],
+    ['ais-live-vessels', 'directions_boat'],
+    ['transit', 'airport_shuttle'],
+    ['rail', 'train'],
+  ])
+    assert.equal(entityKind(layer).icon, icon, layer);
 });
