@@ -5,7 +5,7 @@
   "title": "Oil and gas installations, European seas (EMODnet)",
   "provider": "EMODnet",
   "description": "About 1,560 oil and gas installations around European seas from EMODnet's 2024 revision: platforms, subsea structures and onshore terminals, working or decommissioned, mostly North Sea, with operator and product. Buoy categories left out.",
-  "icon": "⛽",
+  "icon": "factory",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": [

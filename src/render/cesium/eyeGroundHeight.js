@@ -33,7 +33,7 @@
  *   highest terrain height cached over the
  *   eye's coarse floor cell and the eight around it, where the application
  *   has handed its terrain floor (`useTerrainFloor`, from `blockFloorTopM`
- *   in `src/data/groundFloor.js`). The kept ground height is then that
+ *   in `src/services/groundFloor.js`). The kept ground height is then that
  *   terrain height, so a height kept from elsewhere cannot tell the eye
  *   underground. Until the cells come they are read as Cesium does; they
  *   are asked for only where the floor could spare a read, one patch around

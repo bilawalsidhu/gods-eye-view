@@ -722,3 +722,61 @@ test("packed columns read an object's magnitude and power again when its layer r
   fire.frp = 340;
   assert.deepEqual(pack(), [5.6, 340]);
 });
+
+test('glides and overrides take room from the first one given, in a source and its mirror, the slots before it reading as they did', () => {
+  const source = new DetectionSource();
+  const mirror = new DetectionSourceMirror();
+  const reader = new DetectionRowReader();
+  const xyz = new Float64Array(3);
+  const point = (i) => ({ x: 6_400_000 + i, y: i, z: 1 });
+  const slots = Array.from({ length: 300 }, (_, i) => {
+    const slot = source.slotFor(`c${i}`);
+    source.setPoint(slot, point(i));
+    source.setCourse(slot, i);
+    return slot;
+  });
+  source.setOrder(slots, slots.length);
+  const sent = () => {
+    source.beginFrame(2_000);
+    return source.writeMessage();
+  };
+  const reads = (cols) =>
+    slots.map((slot) => {
+      reader.position(cols, slot, xyz);
+      reader.course(cols, slot);
+      reader.bracket(cols, slot, xyz);
+      return [...xyz, ...reader.out.subarray(0, 4)];
+    });
+  mirror.apply(sent());
+  const before = reads(source);
+  assert.deepEqual(reads(mirror), before);
+  for (const cols of [source, mirror]) {
+    assert.equal(cols.glide.length, 0);
+    assert.equal(cols.override.length, 0);
+  }
+
+  // One glides: the rest are drawn as before.
+  source.setCourse(slots[7], 7, { fromCourseDeg: 90, t0: 1_000, rateDps: 3 });
+  mirror.apply(sent());
+  const glided = reads(source);
+  assert.deepEqual(reads(mirror), glided);
+  assert.equal(glided[7][5 + 1], 87);
+  glided[7] = before[7];
+  assert.deepEqual(glided, before);
+  // A new contact has none, however far the columns grow.
+  for (let i = 300; i < 900; i++) slots.push(source.slotFor(`c${i}`));
+  assert.ok(Number.isNaN(source.glide[slots.at(-1) * 3]));
+  assert.equal(source.glide.length, source.capacity * 3);
+
+  // One overridden, for its frame.
+  source.beginFrame(2_000);
+  source.setOverride(slots[9], { x: 7, y: 8, z: 9 }, 5, 6);
+  source.setOrder(slots, slots.length);
+  mirror.apply(source.writeMessage());
+  for (const cols of [source, mirror]) {
+    reader.position(cols, slots[9], xyz);
+    assert.deepEqual([...xyz], [7, 8, 9]);
+    reader.position(cols, slots[10], xyz);
+    assert.deepEqual([...xyz], [6_400_010, 10, 1]);
+  }
+});

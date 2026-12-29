@@ -1,4 +1,7 @@
-import { isUnavailableCapability } from '../sources/capability.js';
+import {
+  isUnavailableCapability,
+  sourceResponseError,
+} from '../sources/capability.js';
 import { createOverpassFeatureSource } from '../sources/overpassFeatures.js';
 import { readResponseJsonCapped } from '../sources/httpBody.js';
 
@@ -148,6 +151,13 @@ export function createApplicationRequestServices({
           (response.status === 503 && retry != null)
         )
           return { rateLimited: true, retryAfterMs: retryAfterMs(retry) };
+        // Refused as asked, unlike an outage: another wording may be taken.
+        if (response.status === 400)
+          throw sourceResponseError(
+            response.data,
+            response,
+            'Boundary query refused',
+          );
         if (!response.ok) return null;
         const remark = String(response.data?.remark || '').toLowerCase();
         if (/runtime error|timed out|out of memory/.test(remark)) return null;

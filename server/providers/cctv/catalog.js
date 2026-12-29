@@ -40,6 +40,7 @@ import {
   loadVegvesenSourcesFromOpenData,
   loadNycSourcesFromOpenData,
   loadTorontoSourcesFromOpenData,
+  loadAucklandSourcesFromOpenData,
   loadFloridaSourcesFromOpenData,
   loadHoustonSourcesFromOpenData,
   loadA22SourcesFromOpenDataHub,
@@ -172,6 +173,13 @@ const LIVE_PACKS = [
     name: 'vegvesen',
     enabled: () => envEnabled('CCTV_VEGVESEN_ENABLED'),
     load: loadVegvesenSourcesFromOpenData,
+  },
+  {
+    // NZTA API terms apply. Projection changes imagery presentation; operators
+    // need NZTA permission before enabling (see DATA_SOURCES.md).
+    name: 'auckland',
+    enabled: () => envOptIn('CCTV_AUCKLAND_ENABLED'),
+    load: loadAucklandSourcesFromOpenData,
   },
   {
     // NYC DOT requires a data-sharing agreement for this feed, so the pack is

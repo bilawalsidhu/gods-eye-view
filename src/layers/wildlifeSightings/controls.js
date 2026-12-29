@@ -107,7 +107,7 @@ export function createControls({ state, services, parts }) {
   const methods = {
     id: 'wildlife-sightings',
     name: 'Wildlife Sightings',
-    icon: '🦉',
+    icon: 'pets',
     source: 'iNaturalist',
     updateInterval: WILDLIFE_UPDATE_INTERVAL_MS,
 
@@ -165,7 +165,7 @@ export function createControls({ state, services, parts }) {
         chip({
           id: WILDLIFE_CONFIRMED_CHIP_ID,
           // The sightings, plural; a launch landing is CONFIRMED alone.
-          label: t('CONFIRMED', { context: 'sightings filter' }),
+          label: t('Confirmed', { context: 'sightings filter' }),
           title: t('Show only community-confirmed (research-grade) sightings'),
           params: {
             confirmed: confirmedFailed ? state.confirmed : !state.confirmed,
@@ -176,7 +176,12 @@ export function createControls({ state, services, parts }) {
         ...TAXA_PRESETS.map((preset) =>
           chip({
             id: preset.id,
-            label: translateKnown(preset.label),
+            // "All" agrees with the taxa it stands for in languages with
+            // gender, so it is not the "All" of other lists.
+            label:
+              preset.value === 'all'
+                ? t('All', { context: 'sightings filter' })
+                : translateKnown(preset.label),
             title: translateKnown(preset.title),
             params: { taxa: preset.value },
             key: 'taxa',

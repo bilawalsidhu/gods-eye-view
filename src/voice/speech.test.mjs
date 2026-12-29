@@ -896,12 +896,12 @@ test('street-level speech names the source and the place, and says which step fa
   });
   assert.equal(
     armed.say,
-    'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.',
+    'Google Street View is ready at 10th St, Sacramento: press Open to load it.',
   );
   assertSpeakable(armed.say);
   assert.deepEqual(armed.display.lines, [
     '10th St, Sacramento',
-    'Press OPEN to load the photo',
+    'Press Open to load the photo',
   ]);
   const unfound = envelope('show_street_level', {
     ok: false,

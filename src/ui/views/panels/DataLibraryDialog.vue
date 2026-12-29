@@ -7,6 +7,7 @@ import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiDialog from '../../kit/UiDialog.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import {
   libraryStatTiles,
   libraryThemeOptions,
@@ -95,7 +96,7 @@ const resetLabel = computed(() =>
         {{ t('DATA LIBRARY') }}
       </h2>
       <UiCloseButton
-        class="panel-surface-control data-library-close"
+        class="data-library-close"
         :label="t('Close data library')"
         @click="controls?.close()"
       />
@@ -125,20 +126,19 @@ const resetLabel = computed(() =>
       <div class="data-library-filters">
         <label class="data-library-field">
           <span>{{ t('Search') }}</span>
-          <input
+          <UiSearchField
             ref="search"
-            class="panel-surface-control"
-            type="search"
+            :label="t('Search')"
             autocomplete="off"
             :placeholder="t('Name, provider or country')"
-            :value="view.filter.query"
-            @input="controls?.setQuery($event.target.value)"
+            :clear-label="t('Clear search')"
+            :model-value="view.filter.query"
+            @update:model-value="controls?.setQuery($event)"
           />
         </label>
         <label class="data-library-field">
           <span>{{ t('Theme') }}</span>
           <UiSelect
-            class="panel-surface-control"
             :options="themes"
             :model-value="view.filter.family"
             @update:model-value="controls?.setFamily($event)"

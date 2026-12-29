@@ -1,20 +1,10 @@
 /**
  * @module render/cesium/memoryClass
- * @description Whether the device the app runs on is short of memory, for
- * the budgets that shrink on one.
+ * @description What tells whether this browser's device is short of memory,
+ * read directly for budgets set before a renderer exists.
  */
 
-/**
- * Whether a device is short of memory: a phone or tablet (touch only), or
- * one reporting 4 GB of memory or less.
- * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
- * @returns {boolean}
- */
-export function isConstrainedMemoryClass({ touchOnly, deviceMemory } = {}) {
-  return (
-    Boolean(touchOnly) || (Number.isFinite(deviceMemory) && deviceMemory <= 4)
-  );
-}
+export { isConstrainedMemoryClass } from '../memoryClass.js';
 
 /**
  * What `isConstrainedMemoryClass` reads of this browser: touch only as the

@@ -5,7 +5,7 @@
   "title": "TopPlusOpen basemap (BKG)",
   "provider": "BKG",
   "description": "Germany's federal topographic basemap, detailed for Germany and Europe and generalised worldwide.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

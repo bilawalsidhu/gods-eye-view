@@ -11,6 +11,7 @@ import { eciToGeodetic, gstime, propagate, twoline2satrec } from 'satellite.js';
 import { createOrbits } from './orbits.js';
 import { createRendering } from './rendering.js';
 import {
+  STATION_FULL_MODEL_M,
   createStationModel,
   STATION_DOT_FADE_NEAR_RATIO,
   STATION_DOT_MATCH_PX,
@@ -64,7 +65,7 @@ const MODEL_ITEM = 'station:test';
  * station and a companion share an orbit (docked); a stranger's dot sits
  * 500 km off. `showOrbits` is the layer's orbit toggle.
  */
-function fixture(t, { showOrbits = true } = {}) {
+function fixture(t, { showOrbits = true, phone = false } = {}, overrides = {}) {
   const stationPos = ecef(ISS, AT_MS);
   const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
   const camera = fakeCameraPort({
@@ -149,11 +150,13 @@ function fixture(t, { showOrbits = true } = {}) {
     createTelemetry: null,
     cockpitMount: null,
     syncOrbit: null,
+    ...overrides,
   };
   const model = createStationModel(spec, {
     state,
     parts,
     resolveAsset: (url) => `/assets${url}`,
+    isPhone: () => phone,
   });
   parts.stationModels = [model];
   parts.rendering._attach(viewer);
@@ -241,6 +244,99 @@ test('the model loads once the camera nears its range, measured from the dot as 
     null,
     'the card keeps the dot until the renderer has the model',
   );
+});
+
+test('a station with a far model draws it until the camera is close or tracks it', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  const FAR = '/assets/models/test-far.glb';
+  const FULL = '/assets/models/test.glb';
+  await f.load();
+  assert.equal(f.modelItem().url, FAR, 'asked for from afar');
+  const from = (metres) => {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true, 'drawn throughout');
+    return f.modelItem().url;
+  };
+  assert.equal(from(STATION_FULL_MODEL_M + 1_000), FAR);
+  assert.equal(from(STATION_FULL_MODEL_M - 1_000), FULL);
+  assert.equal(
+    from(STATION_FULL_MODEL_M + 1_000),
+    FULL,
+    'one swap at the edge',
+  );
+  assert.equal(from(MAX_M * 0.5), FAR, 'far again');
+  f.track(STATION, f.stationPos);
+  assert.equal(from(MAX_M * 0.5), FULL, 'tracked, from any distance');
+});
+
+test('a phone draws the far model at every distance, tracked too', async (t) => {
+  const f = fixture(
+    t,
+    { phone: true },
+    { farModelUrl: '/models/test-far.glb' },
+  );
+  await f.load();
+  f.track(STATION, f.stationPos);
+  for (const metres of [MAX_M * 0.5, STATION_FULL_MODEL_M - 1_000, 100]) {
+    f.cameraAt(metres);
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  }
+});
+
+test('a far model that fails or stalls does not hold back the full one', async (t) => {
+  for (const fails of [true, false]) {
+    const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+    f.cameraAt(MAX_M * 0.5);
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+    if (fails) f.failModel();
+    f.track(STATION, f.stationPos);
+    const { writes } = f.modelSet();
+    f.tick();
+    assert.equal(f.modelItem().url, '/assets/models/test.glb');
+    assert.equal(f.modelSet().writes, writes + 1, 'and is asked for');
+    f.readyModel();
+    f.tick();
+    assert.equal(f.modelItem().show, true);
+  }
+});
+
+test('a swap that failed does not release the model still drawn', async (t) => {
+  const f = fixture(
+    t,
+    {},
+    { farModelUrl: '/models/test-far.glb', retryAfterMs: 0 },
+  );
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  f.failModel();
+  const set = f.modelSet();
+  // No orbit to pose it on for a frame: hidden, and kept.
+  const { satrec } = f.state._catalog.get(STATION);
+  f.state._catalog.get(STATION).satrec = null;
+  f.tick();
+  assert.equal(f.modelSet(), set, 'kept');
+  f.state._catalog.get(STATION).satrec = satrec;
+  f.tick();
+  assert.equal(f.modelItem().show, true, 'drawn again at once');
+});
+
+test('leaving the range during a swap goes back to the model drawn', async (t) => {
+  const f = fixture(t, {}, { farModelUrl: '/models/test-far.glb' });
+  await f.load();
+  f.cameraAt(STATION_FULL_MODEL_M - 1_000);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test.glb', 'asked for');
+  f.cameraAt(MAX_M * 5);
+  f.tick();
+  assert.equal(f.modelItem().url, '/assets/models/test-far.glb');
+  const { writes } = f.modelSet();
+  f.tick();
+  assert.equal(f.modelSet().writes, writes, 'and nothing more is sent');
 });
 
 test('posed, the model sits on the station with its flight axes as heading, pitch and roll', async (t) => {

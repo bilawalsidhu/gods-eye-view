@@ -8,7 +8,9 @@
  *   fly_to_location   {query:'pointer'} | {referent:n}
  *   get_entity_context {scope:'pointer'} | {referent:n}
  *   analyst_query     {scope:{kind:'pointer', km?}}
- *   annotate_map      annotations[].target / toTarget / points[].target = 'pointer'
+ *   annotate_map      annotations[].target / toTarget / points[].target =
+ *                     'pointer' | 'referent:n' | an OpenStreetMap id
+ *                     ('way/123') from the last place search
  *   find_imagery      {area:'pointer'}
  *
  * The pointer is the current turn's snapshot (see pointerContext.js); the
@@ -17,7 +19,9 @@
  * from, or a plain error the model can say.
  */
 
+import { OSM_PRESETS } from '../data/osmPresets.js';
 import { finiteOrNull } from './pointerContext.js';
+import { OSM_PLACES_LAYER_ID } from '../layers/osmPlaces/model.js';
 
 const POINTER_SENTINEL = 'pointer';
 
@@ -32,6 +36,10 @@ const DEFAULT_POINTER_RADIUS_KM = 50;
 
 const NO_POINTER =
   'Nothing is under the pointer. Ask the user to point at it or name it.';
+
+/** `referent:2`: an item of the last list, -1 being the last one. */
+const REFERENT_WORD = /^referent:\s*(-?\d+)$/i;
+const OSM_ID = /^(?:node|way|relation)\/\d+$/;
 
 function isPointer(value) {
   return (
@@ -222,53 +230,92 @@ function resolveAnalyst(args, { pointer }) {
   };
 }
 
-function resolveAnnotate(args, { pointer }) {
+/**
+ * The positioned thing a mark's target stands for, `{target, source}`, or
+ * `{error}`; null for a place name, which the annotation engine looks up.
+ */
+function markTarget(value, { pointer, referents, place }) {
+  if (isPointer(value)) {
+    const target = pointerTarget(pointer);
+    return target && hasPosition(target)
+      ? { target, source: 'pointer' }
+      : { error: NO_POINTER };
+  }
+  const word = typeof value === 'string' ? value.trim() : '';
+  const numbered = REFERENT_WORD.exec(word);
+  if (numbered) {
+    const { ref, error } = lookupReferent(referents, Number(numbered[1]));
+    if (error) return { error };
+    return hasPosition(ref)
+      ? { target: ref, source: 'referent' }
+      : { error: `${ref.label} has no position to mark.` };
+  }
+  if (!OSM_ID.test(word)) return null;
+  const listed = referents
+    ?.list?.()
+    .find(({ id, layerId }) => id === word && layerId === OSM_PLACES_LAYER_ID);
+  const found = listed || place?.(word);
+  return found && hasPosition(found)
+    ? {
+        target: {
+          id: word,
+          layerId: OSM_PLACES_LAYER_ID,
+          label: found.label || found.name || null,
+          lat: found.lat,
+          lon: found.lon,
+        },
+        source: 'referent',
+      }
+    : {
+        error: `${word} is not in the last list. Search again, or use a number from that list.`,
+      };
+}
+
+function resolveAnnotate(args, context) {
   const list = Array.isArray(args.annotations) ? args.annotations : null;
   if (!list) return null;
-  const mentions = list.some(
-    (spec) =>
-      isPointer(spec?.target) ||
-      isPointer(spec?.toTarget) ||
-      (Array.isArray(spec?.points) &&
-        spec.points.some((point) => isPointer(point?.target))),
-  );
-  if (!mentions) return null;
-  const target = pointerTarget(pointer);
-  if (!target || !hasPosition(target)) return { error: NO_POINTER };
+  let error = null;
+  let used = null;
+  /** `holder` with `key` replaced by the position it stands for. */
+  const placed = (holder, key, latKey, lonKey) => {
+    const found = markTarget(holder?.[key], context);
+    if (!found) return { next: holder };
+    if (found.error) {
+      error ??= found.error;
+      return { next: holder };
+    }
+    const { target, source } = found;
+    if (used?.source !== 'referent')
+      used = { source, label: target.label || null };
+    const next = withoutKeys(holder, [key]);
+    next[latKey] = target.lat;
+    next[lonKey] = target.lon;
+    return { next, target };
+  };
   const annotations = list.map((spec) => {
     if (!spec || typeof spec !== 'object') return spec;
-    let next = spec;
-    if (isPointer(spec.target)) {
-      next = withoutKeys(next, ['target']);
-      next.latitude = target.lat;
-      next.longitude = target.lon;
+    let { next, target } = placed(spec, 'target', 'latitude', 'longitude');
+    if (target) {
       if (!next.label && target.label) next.label = target.label;
+      // Its own outline is drawn, never that of a neighbour or a namesake.
+      if (target.layerId === OSM_PLACES_LAYER_ID && OSM_ID.test(target.id)) {
+        next.osmId = target.id;
+        const kind = OSM_PRESETS[context.place?.(target.id)?.kind];
+        if (kind) next.osmTags = kind.tags;
+      }
     }
-    if (isPointer(spec.toTarget)) {
-      next = withoutKeys(next, ['toTarget']);
-      next.toLatitude = target.lat;
-      next.toLongitude = target.lon;
-    }
-    if (Array.isArray(spec.points)) {
+    ({ next } = placed(next, 'toTarget', 'toLatitude', 'toLongitude'));
+    if (Array.isArray(spec.points))
       next = {
         ...next,
-        points: spec.points.map((point) =>
-          isPointer(point?.target)
-            ? {
-                ...withoutKeys(point, ['target']),
-                latitude: target.lat,
-                longitude: target.lon,
-              }
-            : point,
+        points: spec.points.map(
+          (point) => placed(point, 'target', 'latitude', 'longitude').next,
         ),
       };
-    }
     return next;
   });
-  return {
-    args: { ...args, annotations },
-    used: { source: 'pointer', label: target.label || null },
-  };
+  if (error) return { error };
+  return used ? { args: { ...args, annotations }, used } : null;
 }
 
 function resolveImagery(args, { pointer }) {
@@ -362,6 +409,8 @@ const RESOLVERS = Object.freeze({
  * @param {object} context
  * @param {object|null} [context.pointer] Current turn's pointer snapshot.
  * @param {{get: Function}|null} [context.referents] Referent registry.
+ * @param {(id: string) => object|null} [context.place] An OpenStreetMap place
+ *   now on the map, by id.
  * @param {object|null} [context.imageFrame] What the retained image shows.
  * @param {string|null} [context.cameraKey] Current camera pose identity.
  * @returns {{args: object, used: object|null, error: string|null}}
@@ -372,6 +421,7 @@ export function resolveDeicticArgs(
   {
     pointer = null,
     referents = null,
+    place = null,
     imageFrame = null,
     cameraKey = null,
   } = {},
@@ -384,7 +434,7 @@ export function resolveDeicticArgs(
   }
   const resolver = RESOLVERS[name];
   if (!resolver) return { args: input, used: null, error: null };
-  const resolved = resolver(input, { pointer, referents });
+  const resolved = resolver(input, { pointer, referents, place });
   if (!resolved) return { args: input, used: null, error: null };
   if (resolved.error) return { args: input, used: null, error: resolved.error };
   return { args: resolved.args, used: resolved.used || null, error: null };

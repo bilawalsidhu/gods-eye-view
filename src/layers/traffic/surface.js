@@ -1,5 +1,6 @@
 import { phaseTiming } from '../../sources/phaseTiming.js';
 import { DOT_HEIGHT_OFFSET, MAX_WAYPOINTS_PER_ROAD } from './policy.js';
+import { nextSlice } from './slices.js';
 import { heightsOf } from '../../queries/heights.js';
 import { fromDegreesInto, toLonLatH } from '../../geo/ellipsoid.js';
 import { distanceSquared } from '../../geo/vector.js';
@@ -280,14 +281,6 @@ export function detailBand(cameraLon, cameraLat, cameraHeight, lon, lat) {
   const distance = Math.sqrt(dx * dx + dy * dy + cameraHeight * cameraHeight);
   return Math.max(0, Math.floor(Math.log2(distance / 100)));
 }
-// Yield across a paint boundary when visible so dense G6 road-clamping batches
-// never starve requestAnimationFrame / camera motion via continuation priority.
-const nextSlice = () =>
-  globalThis.document?.visibilityState === 'visible' &&
-  typeof globalThis.requestAnimationFrame === 'function'
-    ? new Promise((resolve) => globalThis.requestAnimationFrame(resolve))
-    : new Promise((resolve) => setTimeout(resolve, 0));
-
 /** Each camera's eye as `eyeMoved` last saw it: position x, y, z, then direction x, y, z. */
 const lastEyes = new WeakMap();
 /** How often the eye is looked at while heights are measured or wait, ms. */
