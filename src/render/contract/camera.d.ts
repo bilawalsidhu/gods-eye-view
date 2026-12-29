@@ -68,8 +68,7 @@ export interface CameraPose {
 }
 
 export type Orientation =
-  | Partial<HeadingPitchRoll>
-  | { direction: Vec3; up: Vec3 };
+  Partial<HeadingPitchRoll> | { direction: Vec3; up: Vec3 };
 
 /**
  * A position, or a rectangle. For a rectangle the eye stands on the surface
@@ -268,11 +267,7 @@ export interface ZoomAnchor {
 }
 
 export type CameraEvent =
-  | 'changed'
-  | 'moveStart'
-  | 'moveEnd'
-  | 'followChanged'
-  | 'flightEnd';
+  'changed' | 'moveStart' | 'moveEnd' | 'followChanged' | 'flightEnd';
 
 export interface CameraPort {
   /**
