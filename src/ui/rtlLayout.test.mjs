@@ -80,11 +80,12 @@ test('names and sizes in the Areas list and the outline bar keep their own order
   ])
     assert.ok(rule[1].includes(name), name);
   assert.match(rule[2], /unicode-bidi: plaintext;/);
-  assert.match(rule[2], /text-align: right;/);
-  // Aligned right, a two-line English name loses its ellipsis.
   assert.match(
-    ruleBody(sheet('rtl.css'), "html[dir='rtl'] .areas-row__name"),
-    /text-align: start;/,
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] .areas-group__fold .areas-group__title",
+    ),
+    /text-align: right;/,
   );
 });
 
