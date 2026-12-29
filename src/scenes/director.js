@@ -2019,7 +2019,12 @@ export class SceneDirector {
       }
     }
     if (!applied) return null;
-    if (this._destroyed || seekGeneration !== this._sceneSeekGeneration)
+    if (
+      this._destroyed ||
+      seekGeneration !== this._sceneSeekGeneration ||
+      this._findScene(scene.id) !== scene ||
+      !scene.shots.includes(shot)
+    )
       return false;
     this._activeSceneId = scene.id;
     this._activeShotId = shot.id;

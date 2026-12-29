@@ -3543,6 +3543,40 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
         director.getPlaybackStatus().activeShotId,
         currentScene.shots.at(-1).id,
       );
+
+      // Deleting the seeked shot while _seekLoadedShot awaits layer reconciliation must not
+      // restore the deleted shot into activeShotId.
+      const seekTarget = currentScene.shots[0];
+      await director.loadShot(currentScene.id, seekTarget.id, {
+        flyDuration: 0,
+      });
+      const origIsEff = director.dataManager.isEffectivelyEnabled?.bind(
+        director.dataManager,
+      );
+      const origLifecycle = director.dataManager.getLayerLifecycleState.bind(
+        director.dataManager,
+      );
+      const origApply = director._applyLayerStates.bind(director);
+      seekTarget.layers = { flights: { enabled: true } };
+      director.dataManager.getLayerLifecycleState = (id) =>
+        id === 'flights'
+          ? { enabled: false, lifecycleState: 'idle', uncertain: false }
+          : origLifecycle(id);
+      director.dataManager.isEffectivelyEnabled = (id) =>
+        id === 'flights' ? false : (origIsEff?.(id) ?? false);
+      director._applyLayerStates = async (...args) => {
+        director.deleteShot(currentScene.id, seekTarget.id);
+        return origApply(...args);
+      };
+      const deletedSeekOk = await director.seekScene(currentScene.id, 0);
+      director._applyLayerStates = origApply;
+      director.dataManager.getLayerLifecycleState = origLifecycle;
+      if (origIsEff) director.dataManager.isEffectivelyEnabled = origIsEff;
+      assert.equal(deletedSeekOk, false);
+      assert.notEqual(
+        director.getPlaybackStatus().activeShotId,
+        seekTarget.id,
+      );
     }
   } finally {
     restore();
