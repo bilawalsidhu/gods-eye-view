@@ -169,7 +169,7 @@ test('the line and its list follow the locale', () => {
   renderer.credits.addStatic({ text: 'NOAA' });
   const off = mountCreditsView(viewer);
   const expand = document.querySelector('.gev-credits-expand');
-  const close = document.querySelector('.gev-credits-close');
+  const close = document.querySelector('#gev-credits-panel .ui-dialog-close');
   try {
     setLocale('fr');
     assert.equal(expand.textContent, 'Attribution des données');
@@ -194,7 +194,7 @@ test('the line and its list follow the locale', () => {
   off();
 });
 
-test('the line and its list are the last of the body, and its close button is the kit’s', () => {
+test('the line and its list are the last of the body, and its header is the shared dialog header', () => {
   const { viewer, renderer } = scene();
   document.body.append(document.createElement('main'));
   renderer.credits.addStatic({ text: 'NOAA' });
@@ -205,17 +205,21 @@ test('the line and its list are the last of the body, and its close button is th
     ['gev-credits', 'gev-credits-panel'],
     'the page’s rules select them as children of the body',
   );
-  const close = document.querySelector('.gev-credits-close');
-  assert.ok(close.classList.contains('ui-button'), 'a UiCloseButton');
+  const panel = document.getElementById('gev-credits-panel');
+  assert.ok(panel.classList.contains('ui-dialog-frame'), 'the shared border');
+  const header = panel.querySelector('.ui-dialog-header');
+  assert.equal(header.querySelector('h2').id, 'gev-credits-panel-title');
+  const close = header.querySelector('.ui-dialog-close');
+  assert.ok(close.classList.contains('ui-close-button'), 'a UiCloseButton');
   assert.equal(close.type, 'button');
   assert.equal(close.textContent, 'close');
   assert.equal(close.hasAttribute('title'), false, 'no tip');
   assert.ok(
-    close.classList.contains('ui-close-button') &&
-      close.classList.contains('ui-button--icon'),
+    close.classList.contains('ui-button--icon'),
     'the kit’s one close: the small glyph button',
   );
   assert.equal(close.hasAttribute('bare'), false, 'no stray attribute');
+  assert.equal(close.className.includes('gev-credits'), false, 'no own look');
   off();
   assert.deepEqual(
     [...document.body.children].map((element) => element.tagName),
@@ -556,7 +560,7 @@ test('Data attribution Close has a 44px tall touch target', (t) => {
   const { off, panel, expand } = openCredits();
   t.after(off);
   expand.click();
-  const close = panel.querySelector('.gev-credits-close');
+  const close = panel.querySelector('.ui-dialog-close');
   assert.ok(
     close.matches('.ui-close-button.ui-button--icon'),
     'the kit’s 24px',
@@ -608,7 +612,7 @@ test('the open Data attribution list holds focus and suppresses page shortcuts',
   });
   t.after(() => shortcuts.destroy());
   expand.click();
-  const close = panel.querySelector('.gev-credits-close');
+  const close = panel.querySelector('.ui-dialog-close');
   assert.equal(key(close, { key: 'o' }).defaultPrevented, false);
   elsewhere.focus();
   assert.ok(document.activeElement === close);
@@ -630,7 +634,7 @@ test('Tab and Shift+Tab cycle inside the open Data attribution list', (t) => {
   t.after(off);
   expand.focus();
   expand.click();
-  const close = panel.querySelector('.gev-credits-close');
+  const close = panel.querySelector('.ui-dialog-close');
   const links = [...panel.querySelectorAll('a[href]')];
   const last = links.at(-1);
   assert.ok(document.activeElement === close, 'it opens on its close button');
@@ -671,7 +675,7 @@ test('closing the Data attribution list returns focus to where it was before it 
   elsewhere.focus();
   expand.click();
   assert.ok(panel.contains(document.activeElement));
-  panel.querySelector('.gev-credits-close').click();
+  panel.querySelector('.ui-dialog-close').click();
   assert.equal(panel.hidden, true);
   assert.ok(
     document.activeElement === elsewhere,
@@ -692,7 +696,7 @@ test('slash leaves focus in the open Data attribution list above Stories', (t) =
   });
 
   expand.click();
-  const close = panel.querySelector('.gev-credits-close');
+  const close = panel.querySelector('.ui-dialog-close');
   const search = stories.querySelector('#exQm');
   const onSearchFocus = t.mock.fn();
   search.addEventListener('focus', onSearchFocus);
@@ -722,7 +726,7 @@ test('with Stories open underneath, the open Data attribution list keeps Tab and
 
   expand.focus();
   expand.click();
-  const close = panel.querySelector('.gev-credits-close');
+  const close = panel.querySelector('.ui-dialog-close');
   const last = [...panel.querySelectorAll('a[href]')].at(-1);
   assert.ok(document.activeElement === close);
   last.focus();

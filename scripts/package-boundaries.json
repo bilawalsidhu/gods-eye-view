@@ -602,7 +602,8 @@
       "src/app/applicationCore.js",
       "src/ui/views/mount.js",
       "src/ui/views/SceneChromeBase.vue",
-      "src/ui/openDialogs.js"
+      "src/ui/openDialogs.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -7285,7 +7286,8 @@
       "src/ui/kit/UiToggle.vue",
       "src/workflows/runText.js",
       "src/workflows/runs.js",
-      "src/ui/openDialogs.js"
+      "src/ui/openDialogs.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": [
       "@jtarrio/signals",
@@ -12100,6 +12102,7 @@
       "src/ui/kit/UiCheckbox.vue",
       "src/ui/kit/UiChip.vue",
       "src/ui/kit/UiCloseButton.vue",
+      "src/ui/kit/UiDialogHeader.vue",
       "src/ui/kit/UiCollapseButton.vue",
       "src/ui/kit/UiDialog.vue",
       "src/ui/kit/UiEmpty.vue",
