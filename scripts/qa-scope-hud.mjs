@@ -49,7 +49,9 @@ const readScope = () =>
         1,
         1,
       ).data[3],
-      checked: document.getElementById('scope-toggle').checked,
+      checked:
+        document.getElementById('scope-toggle').getAttribute('aria-pressed') ===
+        'true',
       disabled: document.getElementById('scope-feather-slider').disabled,
       value: Number(document.getElementById('scope-feather-slider').value),
       readout: document.getElementById('scope-feather-value').textContent,
@@ -276,12 +278,13 @@ try {
     initial,
   );
   const name = await page.$eval('#scope-toggle', (el) => ({
-    type: el.type,
+    toggle: el.classList.contains('ui-toggle'),
+    text: el.textContent.trim(),
     label: el.labels?.[0]?.textContent.trim(),
   }));
   check(
-    'Scope uses a native checkbox with a visible label',
-    name.type === 'checkbox' && name.label?.includes('Scope'),
+    'Scope uses the kit toggle with a visible label',
+    name.toggle && name.text === 'ON' && name.label?.includes('Scope'),
     name,
   );
   await page.click('#scope-toggle');
@@ -299,7 +302,7 @@ try {
   await page.keyboard.press('Space');
   const on = await readScope();
   check(
-    'Space re-enables the native checkbox without losing feather',
+    'Space re-enables the toggle without losing feather',
     on.enabled &&
       on.checked &&
       !on.disabled &&
@@ -507,8 +510,13 @@ try {
         )
           missing.push(node.textContent.trim());
       }
+      // A readout kept in place but hidden (the cursor line with the mouse
+      // off the ground) shows neither text nor backing.
       const wrapped = [...hud.querySelectorAll('.hud-readout')].filter(
-        (el) => el.offsetWidth > 0 && el.offsetHeight > 0,
+        (el) =>
+          el.offsetWidth > 0 &&
+          el.offsetHeight > 0 &&
+          getComputedStyle(el).visibility === 'visible',
       );
       const empty = wrapped.filter((el) => !el.innerText.trim()).length;
       const overlaps = [];

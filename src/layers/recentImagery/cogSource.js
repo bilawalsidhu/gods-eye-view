@@ -40,10 +40,11 @@ export function createByteCache(maxBytes) {
 
 /**
  * Runs at most `limit` operations at once, in arrival order, except that a
- * lane (one read) with `laneLimit` running yields to a later lane. A free
- * slot is never left idle while operations wait.
+ * lane (one read) with `laneLimit` running yields to a later lane, and an
+ * `urgent` operation queues ahead of every one that is not. A free slot is
+ * never left idle while operations wait.
  * @returns {(operation: () => Promise<unknown>, signal?: AbortSignal,
- *   lane?: unknown) => Promise<unknown>}
+ *   lane?: unknown, options?: { urgent?: boolean }) => Promise<unknown>}
  */
 export function createRangeLimiter(
   limit = MAX_RANGE_REQUESTS,
@@ -60,7 +61,7 @@ export function createRangeLimiter(
       queue.splice(Math.max(0, index), 1)[0].start();
     }
   }
-  return (operation, signal, lane = {}) =>
+  return (operation, signal, lane = {}, { urgent = false } = {}) =>
     new Promise((resolve, reject) => {
       signal?.throwIfAborted();
       const entry = { lane, start };
@@ -84,7 +85,12 @@ export function createRangeLimiter(
             startNext();
           });
       }
-      queue.push(entry);
+      // An urgent read (a small cloud-mask block) waits only for other urgent ones.
+      entry.urgent = urgent;
+      if (urgent) {
+        const after = queue.findIndex((queued) => !queued.urgent);
+        queue.splice(after < 0 ? queue.length : after, 0, entry);
+      } else queue.push(entry);
       signal?.addEventListener('abort', abort, { once: true });
       startNext();
     });
@@ -151,6 +157,7 @@ export function createRangeSource(
     pending = new Map(),
     blockSize = 65536,
     partBytes = PART_BYTES,
+    urgent = false,
   },
 ) {
   let fileSize = null;
@@ -215,7 +222,8 @@ export function createRangeSource(
       for (let start = first; start <= last; start += size) {
         const end = Math.min(last, start + size - 1);
         const flight = createFlight(
-          (own) => limiter(() => download(start, end, own), own, lane),
+          (own) =>
+            limiter(() => download(start, end, own), own, lane, { urgent }),
           () => {
             for (let id = start; id <= end; id++) {
               const key = keyOf(id);

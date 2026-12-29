@@ -5,7 +5,7 @@
   "title": "Idaho Statewide Imagery (2023)",
   "provider": "INSIDE Idaho",
   "description": "Aerial orthophotos: Statewide coverage of Idaho.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

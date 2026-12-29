@@ -9,6 +9,10 @@ import {
 } from '../i18n/index.js';
 import { keyGuidanceText, keyRequirementText } from './keyGuidance.js';
 import { roundHeadingDegrees } from '../data/headingDegrees.js';
+import {
+  externalMediaProviderName,
+  externalMediaRemembers,
+} from '../privacy/externalMedia.js';
 
 const DAY_MS = 86_400_000;
 
@@ -179,17 +183,41 @@ function presentViewer(state) {
     captionRight: right.join(' · '),
     captionDate: date,
     link: street.externalUrl || null,
-    linkLabel: street.providerLabel
-      ? `${translateKnown(street.providerLabel)} ↗`
-      : '',
+    linkLabel: street.providerLabel ? translateKnown(street.providerLabel) : '',
   };
 }
 
-/** OPEN STREET VIEW: the keyboard path to providers with no coverage to click. */
+/**
+ * A switched-on provider whose media waits for the viewer's permission
+ * (src/privacy/externalMedia.js): the row shows its notice with Load, and
+ * Always allow when the host can remember it. Null when none waits.
+ */
+function presentConsent(state) {
+  if (state.enabled !== true) return null;
+  const waiting = (state.providers || []).some(
+    (provider) => provider.on && provider.consentRequired === true,
+  );
+  if (!waiting) return null;
+  // Google Street View is the one provider whose media comes from a third
+  // party's script.
+  return {
+    provider: 'google',
+    text: t(
+      'Street View is from {provider}. Loading it lets {provider} set cookies.',
+      { provider: externalMediaProviderName('google') },
+    ),
+    always: externalMediaRemembers(),
+  };
+}
+
+/** Open Street View: the keyboard path to providers with no coverage to click. */
 function presentNearest(state) {
   const targets = (state.providers || []).filter(
     (provider) =>
-      provider.on && provider.groundClick && provider.keyRequired !== true,
+      provider.on &&
+      provider.groundClick &&
+      provider.keyRequired !== true &&
+      provider.consentRequired !== true,
   );
   if (state.enabled !== true || !targets.length)
     return {
@@ -208,7 +236,7 @@ function presentNearest(state) {
   const ready = state.groundClickReady === true;
   return {
     visible: true,
-    label: t('OPEN {labels}', { labels }),
+    label: t('Open {labels}', { labels }),
     title: ready
       ? t('Open {names} at the centre of the view', { names })
       : t('Zoom in to a street to open {names} here', { names }),
@@ -328,5 +356,6 @@ export function presentStreetLevel(state, { now = Date.now() } = {}) {
     viewer: presentViewer(state),
     meta: presentMeta(state),
     nearest: presentNearest(state),
+    consent: presentConsent(state),
   };
 }

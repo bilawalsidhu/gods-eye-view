@@ -88,7 +88,7 @@ function fixture({ modulation = true, lists = true } = {}) {
   };
   const root = { dataset: { cyberSonar: 'on' } };
   const status = { textContent: '' };
-  const state = { cockpit: false, reducedMotion: false };
+  const state = { cockpit: false, reducedMotion: false, shortWindow: false };
   globalThis.document = {
     documentElement: root,
     body: { classList: { contains: () => state.cockpit } },
@@ -97,7 +97,11 @@ function fixture({ modulation = true, lists = true } = {}) {
         ? status
         : { classList: { contains: () => true } },
   };
-  globalThis.matchMedia = () => ({ matches: state.reducedMotion });
+  globalThis.matchMedia = (query) => ({
+    matches: String(query).includes('max-height')
+      ? state.shortWindow
+      : state.reducedMotion,
+  });
   const ticks = new Set();
   const changes = new Set();
   const sets = [];
@@ -262,14 +266,20 @@ test('the sweep sets its sector on drawing ticks and at the cadence, and changes
     f.root.dataset.cyberSonar = 'on';
     f.tick(false);
     assert.ok(f.sets[9]?.radius > 0, 'back on, it sweeps at once');
+    f.state.shortWindow = true;
+    f.tick(false);
+    assert.equal(f.sets[10], null, 'short desktop window clears it');
+    f.state.shortWindow = false;
+    f.tick(false);
+    assert.ok(f.sets[11]?.radius > 0, 'taller window sweeps again');
     assert.deepEqual(f.requests, [], 'the scene itself never asks for frames');
     dispose();
-    assert.equal(f.sets[10], null, 'disposal clears it');
+    assert.equal(f.sets[12], null, 'disposal clears it');
     assert.equal(f.ticks.size, 0);
     assert.equal(f.changes.size, 0);
     assert.equal(f.root.dataset.cyberSonarGpu, undefined);
     dispose();
-    assert.equal(f.sets.length, 11);
+    assert.equal(f.sets.length, 13);
   } finally {
     performance.now = now;
     f.restore();

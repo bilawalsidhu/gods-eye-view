@@ -11,6 +11,7 @@ import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import { countryName } from '../../../data/wikidataCities.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
 // The orbital view's HUD: a nadir reticle over the picture, the satellite's
@@ -248,6 +249,30 @@ const placeText = computed(() => {
     : region;
 });
 
+// Over water, the first land along the ground track: its country in the
+// reader's language (an island it names first), how far and how soon.
+const landfallText = computed(() => {
+  const landfall = orbital.value?.landfall;
+  if (!landfall || !finite(landfall.distanceKm)) return '';
+  const country =
+    (landfall.countryCode &&
+      countryName(landfall.countryCode, getLocale(), null)) ||
+    landfall.name ||
+    '';
+  const where = landfall.island
+    ? t('{division}, {country}', { division: landfall.island, country })
+    : country;
+  return [
+    where,
+    t('{value} KM', {
+      value: formatNumber(Math.round(landfall.distanceKm)),
+    }),
+    landfall.eta || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+});
+
 const shownMark = useShownOwnerMark(() => orbital.value?.owner, () => orbital.value?.noradId);
 
 // NORAD · COSPAR · TLE epoch, and the two element lines on request.
@@ -312,6 +337,9 @@ const lensStyle = computed(() => {
   <section id="cockpit-orbital" class="cockpit-orbital" :class="{ 'cockpit-orbital-focusing': transition.active }" :style="lensStyle" :aria-label="t('Orbital view')" :hidden="!orbital">
     <template v-if="orbital">
       <div class="cockpit-orbital-lens" aria-hidden="true"></div>
+      <!-- The map overlay: outlines and callouts the Cockpit paints after each frame (src/ui/cockpitOrbitalGeoOverlay.js). -->
+      <canvas v-if="mount === null" id="cockpit-orbital-geo" class="cockpit-orbital-geo" aria-hidden="true"></canvas>
+      <div v-if="mount === null" id="cockpit-orbital-geo-labels" class="cockpit-orbital-geo-labels" aria-hidden="true"></div>
       <!-- The nadir reticle and its north pointer; a view from the station has no ground point at its centre. -->
       <div v-if="mount === null" class="cockpit-orbital-reticle" :class="{ 'cockpit-orbital-reticle-lock': transition.lockTick }" aria-hidden="true">
         <span class="cockpit-orbital-bracket cockpit-orbital-bracket-tl"></span>
@@ -326,20 +354,18 @@ const lensStyle = computed(() => {
         </span>
       </div>
       <!-- Under the vision selector: where the ground track is. -->
-      <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
+      <p v-if="placeText || landfallText" id="cockpit-orbital-over" class="cockpit-orbital-over"><template v-if="placeText"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></template> <span v-if="landfallText" class="cockpit-orbital-landfall"><span>{{ t('LAND AHEAD') }}</span> <em>{{ landfallText }}</em></span></p>
       <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Satellite')" :data-collapsed="String(readoutCollapsed)">
         <header class="cockpit-card-header cockpit-orbital-summary">
           <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
           <nav class="cockpit-card-actions" :aria-label="t('Step between satellites')">
-            <UiButton ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
-              <UiIcon name="skip_previous" :size="null" />
+            <UiButton variant="icon" ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
+              <UiIcon name="skip_previous" :size="16" />
             </UiButton>
-            <UiButton ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
-              <UiIcon name="skip_next" :size="null" />
+            <UiButton variant="icon" ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
+              <UiIcon name="skip_next" :size="16" />
             </UiButton>
-            <UiButton ref="readoutToggle" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
-              <UiIcon :name="readoutCollapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
-            </UiButton>
+            <UiCollapseButton ref="readoutToggle" :expanded="!readoutCollapsed" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed" />
           </nav>
         </header>
         <div v-show="!readoutCollapsed" id="cockpit-orbital-details">
@@ -396,9 +422,9 @@ const lensStyle = computed(() => {
         </div>
       </aside>
       <div class="cockpit-orbital-optics">
-        <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _">−</UiButton>
+        <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _"><UiIcon name="remove" :size="16" /></UiButton>
         <span class="cockpit-orbital-zoom" aria-live="polite">{{ zoomText }}</span>
-        <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ =">+</UiButton>
+        <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ ="><UiIcon name="add" :size="16" /></UiButton>
         <span v-if="swathText" class="cockpit-orbital-swath">{{ swathText }}</span>
         <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath" :title="swathTitle">{{ sensorText }}</span>
         <span v-if="reachText" class="cockpit-orbital-swath cockpit-orbital-sensor-reach" :title="t('Reach: where it can point')">{{ reachText }}</span>

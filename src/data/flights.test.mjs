@@ -3,7 +3,13 @@
 // Pure function — no viewer/DOM needed; imported directly.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followedOf } from './followed.js';
+import { followedOf, stopFollowing } from './followed.js';
+import {
+  getContextStore,
+  getSelectedEntityContext,
+  registerEntityContext,
+  selectEntityContext,
+} from './contextStore.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import * as Cesium from 'cesium';
 import flightsLayer, { mapAnalystRecord } from './flights.js';
@@ -14,6 +20,7 @@ import {
 } from './militaryRegistry.js';
 import {
   GROUND_FLOOR_LIFT_M,
+  cachedGroundFloor,
   reportMeshFloorCell,
   reportValidatedMeshFloorCell,
   setMeshFloorPreferred,
@@ -86,11 +93,13 @@ const FULL_INFO = {
   rawLat: 30.1945,
   rawLon: -97.6699,
   altitude: 1234.5,
+  renderAltitudeM: 1270.5,
   velocity: 210.2,
   true_track: 187.4,
   verticalRate: -4.5,
   onGround: false,
   klass: 'airliner',
+  typeName: 'Boeing 737-800',
   typeCode: 'B738',
   category: 'A3',
   originCountry: 'United States',
@@ -107,16 +116,19 @@ test('flights analyst record: full record maps every contract field', () => {
     id: 'SWA696',
     icao24: 'a1b2c3',
     callsign: 'SWA696',
+    registration: null,
     lat: 30.1945,
     lon: -97.6699,
     altitudeM: 1234.5,
-    measuredHeightM: null,
+    measuredHeightM: 1270.5,
+    renderAltitudeM: 1270.5,
     speedMps: 210.2,
     heading: 187.4,
     verticalRateMps: -4.5,
     onGround: false,
     military: false,
     aircraftClass: 'airliner',
+    typeName: 'Boeing 737-800',
     typeCode: 'B738',
     category: 'A3',
     transmitter: false,
@@ -356,7 +368,7 @@ test('a newly seen aircraft appears at its delayed position, not ahead of it', a
   }
 });
 
-test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STALE', async () => {
+test('flights poll refreshes tracked callsign/FL/kts and shows the report age after a missed poll', async () => {
   const icao24 = 'a1b2c3';
   const entity = withEntityRecord(
     {},
@@ -443,7 +455,12 @@ test('flights poll refreshes tracked callsign/FL/kts and marks a missed poll STA
     );
 
     await flightsLayer.update(viewer);
+    // The status chip says how old the newest report is.
     assert.match(
+      readEntityRecord(entity)?.labelModel.status,
+      /^\d+[SMHD] AGO$/,
+    );
+    assert.doesNotMatch(
       [
         readEntityRecord(entity)?.labelModel.title,
         ...readEntityRecord(entity)?.labelModel.details,
@@ -675,6 +692,7 @@ test('real civil track path creates no native label and publishes every cached h
       },
     });
 
+    assert.equal(flightsLayer.publishTrackedSelection('user'), false);
     assert.equal(
       flightsLayer.trackById(icao24, { origin: 'programmatic' }),
       true,
@@ -765,6 +783,28 @@ test('real civil track path creates no native label and publishes every cached h
       'host must reuse the exact cached display Cartesian',
     );
 
+    const otherEntity = {};
+    registerEntityContext(otherEntity, {
+      id: 'base-1',
+      layerId: 'military-installations',
+      label: 'Base 1',
+    });
+    selectEntityContext(otherEntity);
+    stopFollowing(viewer);
+    assert.equal(followedOf(viewer), null);
+    assert.equal(getSelectedEntityContext()?.id, 'base-1');
+    const publishedCount = selectionEvents.length;
+    assert.equal(flightsLayer.publishTrackedSelection('user'), true);
+    assert.equal(selectionEvents.length, publishedCount + 1);
+    assert.equal(selectionEvents.at(-1)?.origin, 'user');
+    assert.equal(getSelectedEntityContext()?.id, icao24);
+    assert.equal(followedOf(viewer), null);
+    const contextStore = getContextStore();
+    contextStore.entities.delete('base-1');
+    contextStore.entities.delete(icao24);
+    contextStore.selectedEntityId = null;
+    contextStore.selectedAt = null;
+
     flightsLayer.setParams(
       { selectedFlightsTrackingId: 'late001' },
       { origin: 'share-restore' },
@@ -789,6 +829,7 @@ test('real civil track path creates no native label and publishes every cached h
     assert.equal(flightsLayer.getParams().selectedFlightsTrackingId, icao24);
 
     flightsLayer.stopTracking();
+    assert.equal(flightsLayer.publishTrackedSelection('user'), false);
     flightsLayer.setParams(
       { selectedFlightsTrackingId: 'late002' },
       { origin: 'local-restore' },
@@ -876,6 +917,50 @@ test('real civil track path creates no native label and publishes every cached h
     });
     assert.equal(_applyPendingFlightTrackingRestoreForTest(), true);
     assert.equal(flightsLayer.getParams().selectedFlightsTrackingId, 'late005');
+
+    // A low aircraft selected far from the view: the ground under it is
+    // asked for at once, not when the next poll comes in.
+    const asked = [];
+    globalThis.fetch = async (...request) => {
+      asked.push(JSON.stringify(request));
+      return String(request[0]).includes('/api/flights/track')
+        ? { ok: false }
+        : new Response(JSON.stringify({ results: [{ ellipsoid: 12 }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+    };
+    _addFlightTrackingCandidateForTest({
+      icao24: 'low001',
+      icon: {
+        ...billboard,
+        position: Cesium.Cartesian3.fromDegrees(-80.123, 25.456, 30),
+      },
+      meta: {
+        ...FULL_INFO,
+        callsign: 'LOW1',
+        rawLat: 25.456,
+        rawLon: -80.123,
+        renderAltitudeM: 30,
+      },
+      history: [],
+    });
+    assert.equal(flightsLayer.trackById('low001', { origin: 'user' }), true);
+    assert.ok(
+      asked.some((request) => /25\.456/.test(request)),
+      `the ground under a low selected aircraft is asked for: ${asked}`,
+    );
+    // And known as soon as it answers, with no poll in between.
+    for (let i = 0; i < 20 && cachedGroundFloor(25.456, -80.123) == null; i++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(cachedGroundFloor(25.456, -80.123), 12);
+    // One high in the air needs none.
+    asked.length = 0;
+    assert.equal(flightsLayer.trackById(icao24, { origin: 'user' }), true);
+    assert.deepEqual(
+      asked.filter((request) => !request.includes('/api/flights/track')),
+      [],
+    );
   } finally {
     flightsLayer.stopTracking();
     viewer.scene.preUpdate.raiseEvent();

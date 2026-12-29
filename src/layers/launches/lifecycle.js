@@ -8,6 +8,7 @@ import {
   ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_ID,
   cockpitActive,
 } from './policy.js';
+import { hypot3 } from '../../geo/vector.js';
 
 const HOVER_PICK_INTERVAL_MS = 120;
 
@@ -136,7 +137,7 @@ function captureCameraView(viewer) {
 function sameCameraView(pose, view) {
   const { x, y, z } = view.destination;
   return (
-    Math.hypot(pose.position.x - x, pose.position.y - y, pose.position.z - z) <=
+    hypot3(pose.position.x - x, pose.position.y - y, pose.position.z - z) <=
       1 &&
     ['heading', 'pitch', 'roll'].every(
       (key) => Math.abs(pose[key] - view.orientation[key]) <= 1e-6,
@@ -166,7 +167,35 @@ function markerLaunchId(hit) {
 }
 
 export function createLifecycle({ state: layerState, services, parts }) {
-  const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const {
+    holdContinuousRender,
+    releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+  } = services.render;
+  // The mission's own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('rocket-launches')
+    : () => true;
+  let renderHeld = false;
+  const missionAnimating = () => {
+    if (!layerState._enabled) return false;
+    if (layerState._replayCameraLaunchId) return true;
+    return Boolean(
+      layerState._selectedLaunchId &&
+      layerState._satelliteTelemetry?.has?.(layerState._selectedLaunchId),
+    );
+  };
+  const syncRenderHold = () => {
+    const want = missionAnimating();
+    if (want && !renderHeld) {
+      // The mission moves on every frame drawn, at the Display Frame rate.
+      holdContinuousRender('rocket-launches');
+      renderHeld = true;
+    } else if (!want && renderHeld) {
+      releaseContinuousRender('rocket-launches');
+      renderHeld = false;
+    }
+  };
   const overlayAt = (position) =>
     services.overlays?.hitTestWorldOverlay?.(position?.x, position?.y);
   const missionsShown = () =>
@@ -277,9 +306,18 @@ export function createLifecycle({ state: layerState, services, parts }) {
       // A postRender write is one frame late and can remain visibly stale when
       // request-on-demand rendering stops after a globe camera move.
       layerState._declutterHandler =
-        findFrame(viewer)?.on('preRender', () =>
-          parts.rendering.updateMissionFrame(),
-        ) ?? null;
+        findFrame(viewer)?.on('preRender', (t) => {
+          // The map draws every frame; the mission moves on update frames
+          // only (renderGovernor.js isUpdateFrame), its orbit rings turned to
+          // the scene time of the last (`missionSceneMs`).
+          if (isUpdateFrame()) {
+            layerState._missionSceneMs = Number.isFinite(t?.time)
+              ? t.time
+              : Number.NaN;
+            parts.rendering.updateMissionFrame();
+          }
+          syncRenderHold();
+        }) ?? null;
       parts.launchPad.initLaunchPadZonePrimitive();
     },
 
@@ -295,7 +333,6 @@ export function createLifecycle({ state: layerState, services, parts }) {
       layerState._sourceController.abort();
       layerState._sourceController = new AbortController();
       layerState._enabled = true;
-      holdContinuousRender('rocket-launches'); // per-frame animator
       layerState._lifecycleToken++;
       layerState._postTleRetryCount = 0;
       try {
@@ -311,6 +348,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
         }
         throw error;
       }
+      syncRenderHold();
       layerState.coverageChanged();
     },
 
@@ -367,6 +405,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
           entryView,
           layerState._entryLandedView,
         );
+      renderHeld = false;
       releaseContinuousRender('rocket-launches');
       layerState._lifecycleToken++;
       layerState._updateDirty = false;
@@ -395,6 +434,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
       uncover = null;
       hover = null;
       layerState._sourceController.abort();
+      renderHeld = false;
       releaseContinuousRender('rocket-launches'); // direct-destroy path
       layerState._enabled = false;
       layerState._lifecycleToken++;

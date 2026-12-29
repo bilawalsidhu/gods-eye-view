@@ -69,8 +69,25 @@ export const MARKER_ICON_SIZE = 38;
 export const MARKER_SCALE_BY_DISTANCE = Object.freeze([
   500, 1.15, 40_000, 0.45,
 ]);
+/** Native badge opacity attenuation by camera distance (near m, alpha, far m, alpha). */
+export const MARKER_FADE_BY_DISTANCE = Object.freeze([2_500, 1.0, 40_000, 0.6]);
+/** Drawn CSS size (px) above which GPU icons switch from micro-dot to full ALPR badge. */
+export const MARKER_LOD_SWITCH_PX = 30;
+/** Minimum pick target size (CSS px) so distant micro-dots stay effortless to select. */
+export const MARKER_PICK_PROXY_SIZE = 22;
 export const SELECTED_MARKER_ICON_SIZE = 60;
 export const MAX_CANVAS_FRUSTUMS = 64;
+
+/**
+ * Maximum eye-to-marker 3D distance (m) for bounded Cesium depth-pass
+ * refinement. Beyond this range markers sit on cached groundFloor
+ * (Mapterhorn / Re:Earth Terrain) with zero depth passes.
+ */
+export const DEPTH_SAMPLE_MAX_DISTANCE_M = 2_500;
+/** Eye-to-marker slant distance (m) where bearing wedges begin fading out. */
+export const OVERLAY_WEDGE_FADE_START_M = 2_400;
+/** Eye-to-marker slant distance (m) beyond which bearing wedges and overlay badges hand back to native GPU icons. */
+export const OVERLAY_WEDGE_MAX_DISTANCE_M = 4_000;
 
 /** Metres a marker sits above its floor cell or the sampled surface. */
 export const MARKER_FLOOR_LIFT_M = 1.5;

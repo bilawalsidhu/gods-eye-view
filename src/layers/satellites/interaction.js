@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { modelHitNorad } from './stationModels.js';
 import { onFollowChanged } from '../../data/followed.js';
@@ -5,7 +6,17 @@ import {
   followOnSecondClick,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { WGS84 } from '../../geo/ellipsoid.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
+import {
+  isTrackingClickGesture,
+  isTrackingSelectionGesture,
+} from '../../data/trackingClickGesture.js';
+import { hypot3 } from '../../geo/vector.js';
+
+// On a surface miss, give tiny dots above low Earth orbit the same reach as a touch pick.
+const DOT_PICK_WINDOW_PX = 14;
+const LEO_OUTER_RADIUS_M = WGS84.radii.x + 2_000_000;
 
 export function createInteraction({
   state: layerState,
@@ -17,8 +28,8 @@ export function createInteraction({
     services.picking;
 
   function _onKeyDown(e) {
-    // The Cockpit owns Escape while it rides the tracked satellite.
-    if (parts.cockpit._cockpitHeld()) return;
+    // The active cockpit owns Escape.
+    if (parts.cockpit._cockpitHeld() || cockpitHoldsCamera()) return;
     if (layerState._enabled && e.key === 'Escape' && layerState._trackedNorad) {
       parts.tracking._cancelPendingTrackingRestore();
       parts.tracking._clearTracking(false, { origin: 'user', globeView: true });
@@ -34,10 +45,12 @@ export function createInteraction({
     // new owner controls it). Guarded so our OWN switch (viewer.trackedEntity
     // briefly undefined mid-_trackSatellite) doesn't self-clear.
     if (!layerState._trackedEntityChangedRemove) {
+      const canYield = () =>
+        Boolean(layerState._trackedNorad) && !parts.cockpit._cockpitHeld();
       const offFollow = onFollowChanged(viewer, (followed) => {
         if (!layerState._enabled) return;
         if (
-          layerState._trackedNorad &&
+          canYield() &&
           layerState._viewer &&
           followed &&
           followed !== layerState._followTarget
@@ -52,7 +65,7 @@ export function createInteraction({
       // follows our satellite.
       const offSelection = yieldSelectionToOthers(
         'satellites',
-        () => Boolean(layerState._trackedNorad),
+        canYield,
         (selection) =>
           parts.tracking._clearTracking(!parts.tracking._trackedIsFollowed(), {
             origin: selection.origin,
@@ -66,22 +79,31 @@ export function createInteraction({
 
     layerState._clickSubscription = inputFor(viewer).onClick((event) => {
       if (!layerState._enabled) return;
+      // A drag never selects or deselects, wherever it ends (a drag round the
+      // followed satellite may end over another's dot).
+      if (!isTrackingSelectionGesture(event.gesture)) return;
       // The Cockpit camera rides the tracked satellite: a click on the
       // picture below must not untrack it or switch satellites.
-      if (parts.cockpit._cockpitHeld()) return;
+      if (parts.cockpit._cockpitHeld() || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard?.(event)) return;
       const picked = event.topHit;
       // `hit`, as the aircraft layers read it: on a touch screen the dot
       // under the finger's reach, where the exact pick found only the map.
-      const hit = event.hit?.set ? event.hit : null;
+      const exact = event.hit;
+      const nearby =
+        !exact && !picked && layerState._catalog.size
+          ? event.windowHit(DOT_PICK_WINDOW_PX, DOT_PICK_WINDOW_PX).drawHit
+          : null;
+      const hit = exact ?? nearby;
 
       // A second click on the selected satellite (its tracked dot, or its
       // station's model) follows it, as the card's Follow does; a click on
       // the followed satellite keeps the follow (src/data/clickSelect.js).
       const followSelected = () => {
         followOnSecondClick('satellites', layerState._trackedNorad, {
+          at: event.position,
           isFollowed: parts.tracking._trackedIsFollowed,
           follow: () => {
             parts.tracking._cancelPendingTrackingRestore();
@@ -91,39 +113,20 @@ export function createInteraction({
       };
       if (parts.rendering._hitIsTracked(hit)) return followSelected();
 
-      // A satellite dot or view-sheet sprite (item id is the NORAD catalog
-      // number). Clicking the tracked satellite's sprite follows on second
-      // click; clicking another selects and centres it once.
-      const spriteNorad = parts.viewSprites?._hitSpriteId?.(hit) ?? null;
-      if (spriteNorad !== null) {
-        if (spriteNorad === layerState._trackedNorad) return followSelected();
-        if (layerState._catalog.has(spriteNorad)) {
-          parts.tracking._cancelPendingTrackingRestore();
-          parts.tracking._trackSatellite(spriteNorad, {
-            origin: 'user',
-            follow: false,
-          });
-          return;
-        }
-      }
-      const noradId = parts.rendering._hitPointId(hit);
+      // The dot can still be in the pick buffer when its selected sprite or station takes over.
+      const noradId =
+        parts.viewSprites?._hitSpriteId?.(hit) ??
+        parts.rendering._hitPointId(hit) ??
+        modelHitNorad(parts, hit);
       if (noradId !== null && layerState._catalog.has(noradId)) {
-        parts.tracking._cancelPendingTrackingRestore();
-        parts.tracking._trackSatellite(noradId, {
-          origin: 'user',
-          follow: false,
-        });
-        return;
-      }
-      // A station's 3D model (stationModel.js) names its station: the
-      // tracked station's own model is the selected satellite; another
-      // station's model selects that one.
-      const modelNorad = modelHitNorad(parts, hit);
-      if (modelNorad !== null) {
-        if (modelNorad === layerState._trackedNorad) return followSelected();
-        if (layerState._catalog.has(modelNorad)) {
+        if (noradId === layerState._trackedNorad) return followSelected();
+        const pos = nearby && parts.rendering._pointPosition(noradId);
+        if (
+          !nearby ||
+          (pos && hypot3(pos.x, pos.y, pos.z) > LEO_OUTER_RADIUS_M)
+        ) {
           parts.tracking._cancelPendingTrackingRestore();
-          parts.tracking._trackSatellite(modelNorad, {
+          parts.tracking._trackSatellite(noradId, {
             origin: 'user',
             follow: false,
           });
@@ -140,7 +143,8 @@ export function createInteraction({
       }
 
       // Clicked empty space — deselect, back to the globe view when the
-      // camera was following it. Where its slide began, a second click on it.
+      // camera was following it, only for a clean, short click. Where its
+      // slide began, a second click on it.
       if (layerState._trackedNorad) {
         if (
           isOnSlidingSelection(
@@ -150,6 +154,7 @@ export function createInteraction({
           )
         )
           return followSelected();
+        if (!isTrackingClickGesture(event.gesture)) return;
         parts.tracking._cancelPendingTrackingRestore();
         parts.tracking._clearTracking(false, {
           origin: 'user',

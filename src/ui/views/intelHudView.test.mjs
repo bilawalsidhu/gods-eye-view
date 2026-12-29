@@ -12,6 +12,8 @@ import { presentSelectedVessel } from '../../hudReadouts.js';
 import { useHudStore } from '../stores/hud.js';
 import { setLocale } from '../../i18n/index.js';
 import IntelHudView from './IntelHudView.vue';
+import { StyleManager } from '../applicationShell.js';
+import { readStylesheet } from '../../testSupport/readStylesheet.mjs';
 import {
   bindFakeCesiumCamera,
   fakeCameraPort,
@@ -90,7 +92,10 @@ test('the corners are in the document from mount, before IntelHUD presents them'
   assert.equal(root.hasAttribute('data-variant'), false);
   assert.equal(root.getAttribute('style'), null);
   assert.equal(document.getElementById('hud-summary').textContent, '');
-  assert.equal(root.querySelector('.hud-rec').textContent, '●');
+  assert.equal(
+    root.querySelector('.hud-rec').textContent,
+    'fiber_manual_record',
+  );
 });
 
 test('the first view renders strictly 2 top-left lines with universal amber clearance and zero fake props', async (t) => {
@@ -143,7 +148,7 @@ test('the first view renders strictly 2 top-left lines with universal amber clea
   );
   assert.equal(
     root.querySelector('.hud-rec').textContent,
-    '● LIVE  2026-01-01 00:00:00Z',
+    'fiber_manual_record LIVE  2026-01-01 00:00:00Z',
   );
   // No fake ORB: 47xxx or BAND: PAN / BITS: 11 / LVL: 1A props.
   assert.equal(root.querySelector('.hud-orbital'), null);
@@ -722,4 +727,41 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   await nextTick();
   assert.equal(root.hasAttribute('data-recording'), false);
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
+});
+
+test('getControlState reports hud.displayed accurately on synchronous OFF to ON transition', async (t) => {
+  const style = document.createElement('style');
+  style.textContent = readStylesheet(
+    new URL('../styles/overlays.css', import.meta.url),
+  );
+  document.head.append(style);
+  t.after(() => {
+    style.remove();
+    document.body.classList.remove('stories-mode');
+  });
+  const { hud, root } = mount(t);
+  hud.setMode('off');
+  await nextTick();
+  assert.equal(root.classList.contains('active'), false);
+  assert.equal(getComputedStyle(root).visibility, 'hidden');
+
+  const owner = {
+    activeStyle: 'normal',
+    hud,
+    _recording: { _recordingMode: false },
+    _visualSettings: { bloomIntensityPct: 0, sharpenIntensityPct: 0 },
+    getDetectionState: () => ({ enabled: false, mode: 'OFF' }),
+    readCelestialRing: () => null,
+  };
+  hud.setMode('on');
+  // Before Vue flushes .active, desktop outside Stories is still displayed.
+  assert.equal(
+    StyleManager.prototype.getControlState.call(owner).hud.displayed,
+    true,
+  );
+  document.body.classList.add('stories-mode');
+  assert.equal(
+    StyleManager.prototype.getControlState.call(owner).hud.displayed,
+    false,
+  );
 });

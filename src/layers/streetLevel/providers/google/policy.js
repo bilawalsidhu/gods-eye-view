@@ -5,7 +5,7 @@ export { NEAREST_RADIUS_M } from '../../policy.js';
 
 export const GOOGLE_PROVIDER_ID = 'google';
 export const GOOGLE_NAME = msg('Google Street View');
-export const GOOGLE_LABEL = msg('GOOGLE STREET VIEW');
+export const GOOGLE_LABEL = msg('Google Street View');
 /** The browser Maps key; Street View also needs the Maps JavaScript API on it. */
 export const GOOGLE_KEY_ID = 'google-maps';
 
@@ -30,6 +30,11 @@ export const OPEN_TIMEOUT_MS = 20_000;
 export const DETAILS_TIMEOUT_MS = 10_000;
 /** Pause after a failed details lookup before a view event can retry. */
 export const DETAILS_RETRY_COOLDOWN_MS = 5_000;
+
+/** Google's script waits for the viewer's permission (src/privacy/externalMedia.js). */
+export const CONSENT_REQUIRED_MESSAGE = msg(
+  'Google Street View loads only after you allow Google',
+);
 
 export const NO_ANSWER_MESSAGE = msg(
   'Street View did not answer — check the network, and that the Maps JavaScript API is enabled for GOOGLE_MAPS_API_KEY',

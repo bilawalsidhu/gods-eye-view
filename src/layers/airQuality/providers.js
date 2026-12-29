@@ -22,6 +22,8 @@ function withQuery(endpoint, fields) {
  * national snapshot is reused for `reuseMs` across views. `atMs` asks a past
  * time instead of now (the route's `at`): a route that answers it says so
  * with that time as `at` in its answer, and the coverage then carries `atMs`.
+ * An optional `onCoverage(coverage)` receives this answer's coverage before
+ * it resolves, for callers running parallel requests.
  * A snapshot holds at most 50,000 readings. Requests reject redirects.
  * Set keyed to false for a keyless route to report authorization failures as unavailable.
  * Account changes require a new source so cached answers and coverage belong to that account.
@@ -153,7 +155,14 @@ export function createAirQualitySnapshotSource({
   }
   return {
     getCoverage: () => coverage,
-    async getSnapshot({ parameter = 'PM2.5', mode, signal, view, atMs } = {}) {
+    async getSnapshot({
+      parameter = 'PM2.5',
+      mode,
+      signal,
+      view,
+      atMs,
+      onCoverage,
+    } = {}) {
       const allPollutants = mode === 'aqi';
       signal?.throwIfAborted();
       const past = Number.isSafeInteger(atMs);
@@ -205,6 +214,7 @@ export function createAirQualitySnapshotSource({
         // answered for that time; null for now.
         atMs: past && payload.at === atMs ? atMs : null,
       };
+      onCoverage?.(coverage);
       return readings;
     },
   };
@@ -254,6 +264,9 @@ export function createDefaultAirQualityProviders({ fetchImpl, now } = {}) {
  * `{id, provider, stationId, name, lat, lon, observedMs, parameter, units,
  * value, kind: 'observation', averagingMinutes, coveragePercent?,
  * qualityFlagged?, monitor?}`
+ *
+ * A provider may call `request.onCoverage(coverage)` with this answer's
+ * coverage. Otherwise the source reads it from the provider's `getCoverage()`.
  *
  * The US AQI view (`mode: 'aqi'`) rates each pollutant only on its EPA
  * averaging period, read from `averagingMinutes` (`usAqi.js`):
@@ -329,12 +342,23 @@ export function createAirQualitySource(options = {}) {
   return {
     definitions: Object.freeze([...registry.values()]),
     getCoverage: (provider) => coverageByProvider.get(provider) ?? null,
-    async getSnapshot({ provider, ...request } = {}) {
+    async getSnapshot({ provider, onCoverage, ...request } = {}) {
       const entry = registry.get(provider);
       if (!entry) throw new Error(msg('Unknown air quality provider'));
-      const readings = await entry.source.getSnapshot(request);
+      let answered;
+      const readings = await entry.source.getSnapshot({
+        ...request,
+        onCoverage: (value) => {
+          answered = value;
+        },
+      });
       request.signal?.throwIfAborted();
-      coverageByProvider.set(provider, entry.source.getCoverage?.() ?? null);
+      const coverage =
+        answered !== undefined
+          ? answered
+          : (entry.source.getCoverage?.() ?? null);
+      coverageByProvider.set(provider, coverage);
+      onCoverage?.(coverage);
       return readings;
     },
   };

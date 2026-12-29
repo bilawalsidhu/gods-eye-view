@@ -24,12 +24,12 @@ const tilted = computed(() => Boolean(camera.value?.tilted));
     <UiIcon name="layers_clear" :size="null" />
   </UiButton>
   <UiButton id="share-btn" :aria-label="t('Copy share link')" :title="t('Copy share link')" @click="act('share')">
-    <span class="share-icon" aria-hidden="true">&#x1F517;</span>
+    <UiIcon name="link" :size="null" />
   </UiButton>
   <UiButton id="tilt-map-view" :aria-label="tilted ? t('Return map to straight-down view') : t('Tilt map to oblique view')" :pressed="tilted" :title="t('Toggle straight-down and tilted map views')" @click="act('tilt')">
     <UiIcon name="view_in_ar" :size="null" />
   </UiButton>
-  <GlobeCompass @click="act('northUp')" />
+  <GlobeCompass @click="act(globe.answers('toggleNorthLock') ? 'toggleNorthLock' : 'northUp')" />
   <UiButton id="reset-globe-view" :aria-label="resetBusy ? t('Resetting to full globe view') : t('Reset to full globe view')" :title="t('Reset camera and return to full globe view')" @click="act('reset')">
     <UiIcon name="public" :size="null" />
   </UiButton>

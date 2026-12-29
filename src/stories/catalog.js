@@ -47,6 +47,11 @@ const LAYER_FACTS = {
         msg('Satellite operators, owners and purposes'),
         'https://www.ucsusa.org/satellite_database',
       ],
+      [
+        'Amateur Optical Tracking (SeeSat-L)',
+        msg('Classified satellites from amateur visual observations'),
+        'https://www.mmccants.org/',
+      ],
     ],
   },
   earthquakes: {

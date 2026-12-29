@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -35,6 +36,7 @@ export function createSelection({
     if (layerState._clickSubscription || !layerState._viewer) return;
     const input = inputFor(layerState._viewer);
     layerState._clickSubscription = input.onClick((event) => {
+      if (cockpitHoldsCamera()) return;
       // The card or label painted on top takes the click, read once per
       // click so every layer agrees: ours acts whatever is drawn under it;
       // another layer's is that layer's click.

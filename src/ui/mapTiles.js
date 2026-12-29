@@ -114,11 +114,11 @@ const DEFAULT_CARD_IMAGERY = Object.freeze({
 });
 // Every running application's card imagery, newest last: the newest is drawn.
 const owners = [];
-/** What a hazard's close-up and a satellite's ground view draw, or null for no imagery. */
+/** The imagery a hazard's close-up draws, or null for no imagery. */
 export const cardImagery = () =>
   owners.length ? owners.at(-1).look : DEFAULT_CARD_IMAGERY;
 /**
- * Draw `next` on hazard close-ups and satellite ground views (fields in
+ * Draw `next` on hazard close-ups (fields in
  * docs/CODE-BOUNDARIES.md); null for no imagery, undefined for Esri's.
  * Returns a function that stops drawing it.
  */

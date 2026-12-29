@@ -6,7 +6,7 @@
 import { unwrapRing } from '../../data/areaGeometry.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
 import { metresPerPixel } from '../../library/relief.js';
-import { RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
+import { hypot2, RADIANS_PER_DEGREE as DEG } from '../../geo/vector.js';
 import { pointInPolygon, boxSideKm, ringBounds } from './model.js';
 import {
   centralMeridian,
@@ -224,7 +224,7 @@ function previewMesh(unit, box, east, size) {
           f = y0 - (b * u + d * v);
         pieces.push({ rect: [x0, y0, x1, y1], transform: [a, b, c, d, e, f] });
         const error = (x, y, [u, v]) =>
-          Math.hypot(a * u + c * v + e - x, b * u + d * v + f - y);
+          hypot2(a * u + c * v + e - x, b * u + d * v + f - y);
         worst = Math.max(
           worst,
           error(x1, y1, corners.subarray(se, se + 2)),
@@ -403,8 +403,10 @@ function firstCover(lons, lats, ringsByScene) {
  *
  * `readWindow(scene, { overview, window: [x0, y0, x1, y1], width, height,
  * signal })` reads level `overview` pixels x0..x1-1, y0..y1-1 at native
- * resolution and resolves `{ bands, width, height }`, one row-major array per
- * band; a scene whose result is not the window's size is skipped.
+ * resolution and resolves `{ bands, width, height, paint? }`, one row-major
+ * array per band; a scene whose result is not the window's size is skipped.
+ * `paint(bands, k, rgba, o)` writes sample k at rgba[o] and says whether it
+ * had data; without one, the bands are TCI bytes, black being no data.
  *
  * `openScene(scene, signal)`, resolves the full Scene of a listed
  * one (its footprints are read first) or null to skip it. The scenes that
@@ -620,24 +622,25 @@ async function paintScenes({
     signal?.throwIfAborted();
     if (
       !result?.bands ||
-      result.bands.length < 3 ||
+      // Three TCI bytes, or the bands a painter reads (two for an index).
+      result.bands.length < (result.paint ? 1 : 3) ||
       result.width !== x1 - x0 ||
       result.height !== y1 - y0
     )
       return null;
-    return { plan, bands: result.bands };
+    return { plan, bands: result.bands, paintPixel: result.paint ?? paintTci };
   }
 
   function paint(job) {
     if (!job) return;
-    const { plan, bands } = job;
+    const { plan, bands, paintPixel } = job;
     const [x0, y0, x1] = plan.window;
     const windowWidth = x1 - x0;
     for (let k = 0; k < plan.n; k++) {
       const p = plan.pixels[k];
       if (filled[p]) continue;
       const sample = (plan.rows[k] - y0) * windowWidth + (plan.cols[k] - x0);
-      if (paintTci(bands, sample, rgba, p * 4)) {
+      if (paintPixel(bands, sample, rgba, p * 4)) {
         filled[p] = 1;
         empty--;
       }

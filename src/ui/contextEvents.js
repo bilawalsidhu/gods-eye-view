@@ -20,6 +20,12 @@ export const CONTEXT_MISSIONS_EVENT = 'gev:context-missions';
 export const PLACE_PICK_EVENT = 'gev:place-pick';
 
 /**
+ * Sent on the document when Draw asks Context for a drawn shape's card (its
+ * row's details button). `detail: {id}`, the shape's annotation id.
+ */
+export const DRAW_MARK_DETAILS_EVENT = 'gev:draw-mark-details';
+
+/**
  * Sent on the document when a request asks for a camera's settings (voice or
  * search naming the camera tools or the retired CCTV panel): with a camera's
  * card open, Context shows its Camera settings tab.
@@ -31,5 +37,28 @@ export const CAMERA_SETTINGS_EVENT = 'gev:camera-settings';
  * the map leave Esc alone. A popup that takes its own Esc is marked
  * data-owns-escape (a camera's enlarged view, CctvPreview.vue).
  */
-export const ESCAPE_OWNING_DIALOGS =
+const ESCAPE_OWNING_DIALOGS =
   'dialog[open], [aria-modal="true"], [role="dialog"][data-owns-escape]';
+
+/** Whether an element is rendered on screen without relying on checkVisibility. */
+export function isVisibleDialogElement(element) {
+  if (!element || element.closest?.('[hidden]')) return false;
+  const style = element.ownerDocument?.defaultView?.getComputedStyle?.(element);
+  if (
+    style?.display === 'none' ||
+    style?.visibility === 'hidden' ||
+    style?.visibility === 'collapse'
+  )
+    return false;
+  return element.getClientRects ? element.getClientRects().length > 0 : true;
+}
+
+/**
+ * Whether a visible dialog handles Escape ahead of Context or a guide.
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+export function escapeOwningDialogOpen(doc) {
+  const dialogs = doc?.querySelectorAll?.(ESCAPE_OWNING_DIALOGS) ?? [];
+  return [...dialogs].some(isVisibleDialogElement);
+}

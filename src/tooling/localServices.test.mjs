@@ -22,6 +22,7 @@ import { keySetupEndpoint } from 'gods-eye-view/server/standalone/key-setup';
 import { realtimeInstructions } from '../../server/providers/openai/instructions.js';
 import { GEV_REALTIME_TOOLS } from '../../server/providers/openai/tools.js';
 import { createDebugLogHandler } from '../../server/providers/openai/debug-log.js';
+import { OPENAI_DEFAULT_PER_MIN } from '../../server/providers/openai/rate-limit.js';
 import { realtimeSessionTools } from '../../server/providers/openai/realtime.js';
 import { attachVoiceResult } from '../voice/speech.js';
 import { sanitizeDebugValue } from '../voice/realtimeDiagnostics.js';
@@ -45,6 +46,7 @@ function request(
     body = '',
     origin = 'http://localhost:4173',
     remoteAddress = '127.0.0.1',
+    headers: extraHeaders = {},
   } = {},
 ) {
   return new Promise((resolve, reject) => {
@@ -56,6 +58,7 @@ function request(
         host: 'localhost:4173',
         origin,
         'content-type': 'application/json',
+        ...extraHeaders,
       },
       socket: { remoteAddress },
     });
@@ -200,6 +203,8 @@ test('the Inspector weather service separates exact points across a zone border 
 });
 
 test('exact weather reads are not cached and do not evict coarse weather', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ current: { temperature_2m: 20 } }),
   );
@@ -327,7 +332,13 @@ test('a Codex OAuth pin refuses API-key minting without silently switching modes
   assert.deepEqual(authorizations, ['Bearer fixture-oauth-token']);
 });
 
-test('OAuth status and token minting never expose local OAuth to remote clients', async () => {
+const PROXIED = {
+  origin: 'https://localhost:4173',
+  headers: { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https' },
+};
+
+test('OAuth status, sign-in and token minting refuse remote clients and a listed proxy', async (t) => {
+  env(t, 'GEV_TRUSTED_PROXY_IPS', '127.0.0.1');
   let oauthReads = 0;
   const routes = install(
     openAiRealtimeProxy({
@@ -336,26 +347,67 @@ test('OAuth status and token minting never expose local OAuth to remote clients'
           oauthReads += 1;
           return 'must-not-be-read-remotely';
         },
+        startOAuthLogin: () =>
+          assert.fail('a remote request must not start a sign-in'),
         fetchImpl: () =>
           assert.fail('remote OAuth request must not reach OpenAI'),
       },
     }),
   );
-  const remote = { remoteAddress: '192.168.1.20' };
-  assert.equal(
-    (await request(routes.get('/api/realtime/oauth-status'), remote)).status,
-    403,
-  );
-  assert.equal(
-    (
-      await request(routes.get('/api/realtime/token'), {
-        ...remote,
-        url: '/?auth=oauth',
-      })
-    ).status,
-    403,
-  );
+  for (const peer of [{ remoteAddress: '192.168.1.20' }, PROXIED]) {
+    for (const [route, options] of [
+      ['/api/realtime/oauth-status', {}],
+      ['/api/realtime/oauth-login', { method: 'POST' }],
+      ['/api/realtime/token', { url: '/?auth=oauth' }],
+    ]) {
+      const response = await request(routes.get(route), {
+        ...peer,
+        ...options,
+      });
+      assert.equal(response.status, 403, route);
+      assert.match(response.json().error, /only from this machine/, route);
+    }
+  }
   assert.equal(oauthReads, 0);
+});
+
+test('a listed loopback proxy spends its own OpenAI bucket, and refused OAuth spends none', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
+  env(t, 'GEV_RATELIMIT_OPENAI_PER_MIN', undefined);
+  env(t, 'GEV_TRUSTED_PROXY_IPS', '127.0.0.1');
+  const token = install(
+    openAiRealtimeProxy({
+      realtime: {
+        environment: {},
+        resolveApiKey: () => undefined, // 503 after the limiter, no upstream call
+        resolveOAuthAccessToken: () =>
+          assert.fail('a proxied request must not read OAuth'),
+        fetchImpl: () => assert.fail('unexpected upstream call'),
+      },
+    }),
+  ).get('/api/realtime/token');
+  for (let n = 0; n < OPENAI_DEFAULT_PER_MIN; n += 1)
+    assert.equal(
+      (await request(token, { ...PROXIED, url: '/?auth=oauth' })).status,
+      403,
+    );
+  for (let n = 0; n < OPENAI_DEFAULT_PER_MIN; n += 1)
+    assert.equal(
+      (await request(token, PROXIED)).status,
+      503,
+      `proxied request ${n + 1} is within the cap`,
+    );
+  assert.equal(
+    (await request(token, PROXIED)).status,
+    429,
+    'the proxy bucket is now full',
+  );
+  assert.equal(
+    (await request(token)).status,
+    503,
+    "the owner's direct bucket is its own",
+  );
 });
 
 test('OAuth status reports local sign-in availability without returning the token', async () => {
@@ -1224,6 +1276,8 @@ test('debug logs omit structured and serialized tool results unless content logg
 });
 
 test('the debug-log sink stays bounded, rate limited, and quiet about failures', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const sourceRoot = root(t);
   const handler = install(openAiRealtimeProxy({ sourceRoot })).get(
     '/api/realtime/debug-log',
@@ -1269,7 +1323,8 @@ test('a debug-log record cannot supply its own timestamp', async (t) => {
   const handler = install(openAiRealtimeProxy({ sourceRoot })).get(
     '/api/realtime/debug-log',
   );
-  const before = Date.now();
+  const now = Date.UTC(2026, 10, 30, 17, 30);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const response = await request(handler, {
     method: 'POST',
     body: JSON.stringify({ loggedAt: '1999-01-01T00:00:00.000Z', note: 'x' }),
@@ -1279,7 +1334,7 @@ test('a debug-log record cannot supply its own timestamp', async (t) => {
   const [line] = readFileSync(file, 'utf8').split('\n').filter(Boolean);
   const record = JSON.parse(line);
   assert.equal(record.note, 'x');
-  assert.ok(Date.parse(record.loggedAt) >= before - 1000);
+  assert.equal(record.loggedAt, new Date(now).toISOString());
 });
 
 test('an oversized debug-log request receives the fixed error response', async (t) => {

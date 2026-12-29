@@ -4,12 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCogHandler } from './cogWorker.js';
 import { fakeImage, fakeTiff, tileAt, utmScene } from './testDoubles.mjs';
+import { turns, until } from '../../testSupport/until.mjs';
 
 const LON = 51.5;
 const LAT = 25.3;
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('a tile sharing two decodes of a cancelled tile still draws', async () => {
+test('a tile sharing two decodes of a cancelled tile still draws', async (t) => {
+  // The reads' answer and abort delays below run on a controlled clock.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { origin, ring } = utmScene({
     epsg: 32639,
     lon: LON,
@@ -41,7 +43,9 @@ test('a tile sharing two decodes of a cancelled tile still draws', async () => {
         60,
       );
     });
+  let reads = 0;
   image.readRasters = async ({ window: [x0, y0, x1, y1], signal }) => {
+    reads += 1;
     await Promise.all([
       image.getTileOrStrip(0, 0, 0, null, signal),
       image.getTileOrStrip(1, 0, 0, null, signal),
@@ -74,15 +78,23 @@ test('a tile sharing two decodes of a cancelled tile still draws', async () => {
     tile,
     scenes: [granule],
   });
-  await wait(5);
+  await until(() => reads === 1);
   const second = handler.handle({
     id: 2,
     type: 'tile',
     tile,
     scenes: [granule],
   });
-  await wait(5);
+  // Both tiles' reads have joined the same two decodes.
+  await until(() => reads === 2);
   await handler.handle({ id: 1, type: 'cancel' });
+  // Tile 0's read rejects at once, tile 1's 30 ms on, the unaborted reads
+  // answer at 60 ms; each step's in-process work runs before the next.
+  t.mock.timers.tick(0);
+  await turns();
+  t.mock.timers.tick(30);
+  await turns();
+  t.mock.timers.tick(30);
   await Promise.all([first, second]);
   const survivor = posts.find((message) => message.id === 2);
   assert.equal(posts.find((message) => message.id === 1)?.cancelled, true);

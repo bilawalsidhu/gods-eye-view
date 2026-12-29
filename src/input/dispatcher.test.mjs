@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 
 import { inputFor, pickAt } from './dispatcher.js';
 import { bindRenderer, findInput } from '../render/rendererOf.js';
@@ -10,7 +11,12 @@ import {
 } from './testDoubles.mjs';
 import { sensorPickPosition } from './sensorPick.js';
 import { registerStyleStages } from '../styles/styleStages.js';
-import { claimPointer, releasePointer } from '../data/inputOwnership.js';
+import {
+  _setFollowClickClockForTest,
+  claimPointer,
+  noteFollowClick,
+  releasePointer,
+} from '../data/inputOwnership.js';
 import {
   registerPickOwner,
   unregisterPickOwner,
@@ -232,6 +238,42 @@ test('the gesture carries summed travel and press time', (t) => {
   h.handler.fire(TYPES.LEFT_UP, { position: { x: 0, y: 0 } });
   h.handler.fire(TYPES.LEFT_CLICK, { position: { x: 0, y: 0 } });
   assert.deepEqual(gesture, { travelPx: 8, durationMs: 250 });
+});
+
+test('the second click of a double-click whose first started a follow reaches no layer; the third does', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  let ms = 0;
+  _setFollowClickClockForTest(() => ms);
+  t.after(() => _setFollowClickClockForTest());
+  const heard = [];
+  h.input.onClick((event) => {
+    heard.push(ms);
+    if (ms === 0) noteFollowClick(event.position);
+  });
+  h.click(100, 100);
+  ms = 700;
+  h.click(103, 98);
+  ms = 800;
+  h.click(100, 100);
+  assert.deepEqual(heard, [0, 800]);
+});
+
+test('a click elsewhere, or a second later, just after a follow started is its own', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  let ms = 0;
+  _setFollowClickClockForTest(() => ms);
+  t.after(() => _setFollowClickClockForTest());
+  let heard = 0;
+  h.input.onClick(() => (heard += 1));
+  noteFollowClick({ x: 100, y: 100 });
+  h.click(140, 100);
+  assert.equal(heard, 1, 'elsewhere');
+  noteFollowClick({ x: 100, y: 100 });
+  ms = 1001;
+  h.click(100, 100);
+  assert.equal(heard, 2, 'later');
 });
 
 test('a held pointer goes to its tool, not to ambient selection', (t) => {
@@ -682,6 +724,55 @@ test('a move carries its pick-buffer position, sensor-corrected as a click is', 
     [expected.x, expected.y],
   );
   assert.deepEqual([seen[0].endPosition.x, seen[0].endPosition.y], [300, 50]);
+});
+
+test('a move with a modifier held reaches only the subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('move', (event) => plain.push(event.endPosition.x));
+  h.input.onPointer('move', (event) => all.push(event.endPosition.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.MOUSE_MOVE, { endPosition: { x: 1, y: 0 } });
+  h.handler.getInputAction(
+    TYPES.MOUSE_MOVE,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )({ endPosition: { x: 2, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2]);
+});
+
+test('a left release with a modifier held reaches only the up subscribers that asked for one', (t) => {
+  const h = harness();
+  t.after(() => h.input.destroy());
+  const plain = [];
+  const all = [];
+  h.input.onPointer('up', (event) => plain.push(event.position.x));
+  h.input.onPointer('up', (event) => all.push(event.position.x), {
+    modified: true,
+  });
+  h.handler.fire(TYPES.LEFT_UP, { position: { x: 1, y: 0 } });
+  for (const modifier of [
+    Cesium.KeyboardEventModifier.SHIFT,
+    Cesium.KeyboardEventModifier.CTRL,
+    Cesium.KeyboardEventModifier.ALT,
+  ])
+    h.handler.getInputAction(
+      TYPES.LEFT_UP,
+      modifier,
+    )({
+      position: { x: 2, y: 0 },
+    });
+  // Another button's release, modified or not, is no left release.
+  h.handler.getInputAction(
+    TYPES.RIGHT_UP,
+    Cesium.KeyboardEventModifier.SHIFT,
+  )?.({ position: { x: 3, y: 0 } });
+  h.handler.fire(TYPES.RIGHT_UP, { position: { x: 3, y: 0 } });
+  assert.deepEqual(plain, [1]);
+  assert.deepEqual(all, [1, 2, 2, 2]);
 });
 
 test('the dispatcher is the package input export', async () => {

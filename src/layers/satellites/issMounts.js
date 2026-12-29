@@ -1,4 +1,5 @@
 import { msg } from '../../i18n/index.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /**
  * Where the Cockpit camera sits when it rides the station. The ISS has
@@ -213,7 +214,7 @@ export function issMountLabel(name) {
 const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (v) => {
-  const length = Math.hypot(v[0], v[1], v[2]);
+  const length = hypot3(v[0], v[1], v[2]);
   return [v[0] / length, v[1] / length, v[2] / length];
 };
 const cross = (a, b) => [

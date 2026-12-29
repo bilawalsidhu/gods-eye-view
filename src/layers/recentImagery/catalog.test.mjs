@@ -108,6 +108,7 @@ test('umm_json granules carry id, times, scene cloud and a footprint ring', () =
     timeStart: '2026-09-18T17:12:01.000Z',
     timeEnd: '2026-09-18T17:12:31.000Z',
     cloud: 12,
+    satellite: null,
     footprint: [
       [-98, 30],
       [-97, 30],
@@ -420,4 +421,52 @@ test('malformed rows discarded under the cap leave a fully examined result untru
   assert.equal(calls, 2);
   assert.equal(result.granules.length, 250);
   assert.equal(result.truncated, false);
+});
+
+test('an HLS granule keeps the satellite that took it, as CMR names it', () => {
+  const withPlatform = (ShortName) => {
+    const raw = ummItem();
+    raw.umm.Platforms = [{ ShortName, Instruments: [{ ShortName: 'OLI' }] }];
+    return raw;
+  };
+  const { granules } = parseCmrUmm(
+    {
+      items: [
+        withPlatform('LANDSAT-9'),
+        withPlatform('Sentinel-2A'),
+        ummItem(),
+      ],
+    },
+    'L30',
+  );
+  assert.deepEqual(
+    granules.map((granule) => granule.satellite),
+    ['L9', 'S2A', null],
+  );
+});
+
+test('every CMR page names the app in a Client-Id header, as CMR asks', async () => {
+  const sent = [];
+  await fetchCmrPages({
+    product: 'S30',
+    url: 'https://cmr/x',
+    fetchImpl: async (url, init) => {
+      sent.push(init.headers);
+      return response({
+        headers: sent.length < 2 ? { 'CMR-Search-After': 'next' } : {},
+        json: {
+          hits: 400,
+          items: Array.from({ length: 200 }, (_, i) =>
+            ummItem({ conceptId: `G-${sent.length}-${i}` }),
+          ),
+        },
+      });
+    },
+  });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], { 'Client-Id': 'gods-eye-view' });
+  assert.deepEqual(sent[1], {
+    'Client-Id': 'gods-eye-view',
+    'CMR-Search-After': 'next',
+  });
 });

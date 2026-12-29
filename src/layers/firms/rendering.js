@@ -1,6 +1,10 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { poseProjector } from '../../geo/frustum.js';
+import { distance } from '../../geo/vector.js';
 import {
+  canvasOf,
   drawOf,
+  findCamera,
   findFrame,
   findGlobe,
   findQuery,
@@ -11,11 +15,21 @@ import {
 } from '../../data/firmsLabels.js';
 import { buildHeatRaster } from '../../data/firmsHeatRaster.js';
 import {
+  advanceSpriteFocus,
+  focusNowMs,
+  focusTargetMayReach,
+  forgetSpriteFocus,
+  getFocusDeemphasisParams,
+  getFocusTarget,
+  spriteFocusAtRest,
+} from '../../data/focusDeemphasis.js';
+import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
   beginSpotlightReconcile,
   clearSpotlightLayerCount,
   endSpotlightReconcile,
+  getSpotlightClock,
   getSpotlightMode,
   getSpotlightRevision,
   hasReconciledSpotlight,
@@ -26,6 +40,8 @@ import {
   layerMatchesSpotlightTarget,
   spotlightVisit,
 } from '../../data/spotlight.js';
+import { MINUTE_MS } from '../../ui/ageTick.js';
+import { worldClock } from '../../time/worldClock.js';
 import {
   LOD_LEVELS,
   CONTEXT_TOP_N,
@@ -48,6 +64,9 @@ const SPOTLIGHT_FIRE_STOP = Object.freeze({
   name: 'spotlight-match',
   color: SPOTLIGHT_MATCH_RGBA,
 });
+
+/** What `getShownFires()` answers while nothing is shown. */
+const NONE_SHOWN = Object.freeze([]);
 
 /** Icon sets made so far, by every fire layer: set ids unique to each. */
 let iconSets = 0;
@@ -90,6 +109,16 @@ export function createRendering({
     if (!isFirmsSpotlightActive()) return false;
     const mode = getSpotlightMode();
     return mode === 'isolate' || mode === 'exclude';
+  }
+
+  /** Whether Spotlight hides `fire` (isolate, exclude). */
+  const spotlightHides = (fire) =>
+    isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire);
+
+  /** The minute of the clock a Spotlight reads ages against, or -1 when it reads none. */
+  function spotlightMinute() {
+    const clock = getSpotlightClock();
+    return clock ? Math.floor(clock() / MINUTE_MS) : -1;
   }
 
   function reconcileFirmsSpotlight() {
@@ -143,14 +172,151 @@ export function createRendering({
     notifiedAllFires = allFires;
     notifiedSpotlightRev = spotlightRev;
     const visibleFires = hiding
-      ? allFires.filter(
-          (fire) =>
-            !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
-        )
+      ? allFires.filter((fire) => !spotlightHides(fire))
       : allFires;
     // With the snapshot they were adapted from: a stand-in pairs them with
     // that, never with whatever its feed holds when this arrives.
     standIn.onFires(visibleFires, layerState._allFiresPayload ?? null);
+  }
+
+  const fireListeners = new Set();
+  /** What the listeners last heard of, to tell them only of a change. */
+  let announced = [];
+  /** While set, an ingestion is under way: listeners hear once it ends. */
+  let fireNewsHeld = false;
+  let spotlightClock = null;
+  let offWorldClock = null;
+  let worldJumps = 0;
+  /**
+   * The last `shownFires()` list, for the fires and Spotlight key (revision,
+   * and the minute of the clock it reads ages against) it was made for.
+   */
+  const shownMemo = { fires: null, spotlightKey: null, list: NONE_SHOWN };
+
+  const sameFires = (a, b) =>
+    a.length === b.length && a.every((fire, i) => fire === b[i]);
+
+  /**
+   * The fires the layer shows: those the filter leaves and those held past
+   * it (`_fires`), less those Spotlight hides (isolate, exclude). A frozen
+   * array, the same one until that set changes; empty while the layer is off.
+   * While a Spotlight hides fires by their age, the set follows the clock
+   * that Spotlight reads (`getSpotlightClock()`).
+   * The records are the layer's own: read them, never change them.
+   */
+  function shownFires() {
+    if (!layerState._enabled) return NONE_SHOWN;
+    const fires = layerState._fires;
+    const hiding = isFirmsSpotlightHiding();
+    const spotlightKey = hiding
+      ? `${getSpotlightRevision()}:${spotlightMinute()}`
+      : '';
+    if (shownMemo.fires === fires && shownMemo.spotlightKey === spotlightKey)
+      return shownMemo.list;
+    shownMemo.fires = fires;
+    shownMemo.spotlightKey = spotlightKey;
+    const list = hiding ? fires.filter((fire) => !spotlightHides(fire)) : fires;
+    if (!sameFires(list, shownMemo.list))
+      shownMemo.list = list.length
+        ? Object.freeze(list === fires ? [...fires] : list)
+        : NONE_SHOWN;
+    return shownMemo.list;
+  }
+
+  /** What listeners hear a change of (see `subscribeFires`). */
+  const fireNews = () => [
+    layerState._allFiresPayload,
+    shownFires(),
+    layerState._keyRequired,
+  ];
+
+  /** Start or stop the Spotlight clock, then tell listeners if `fireNews()` changed. */
+  function announceFires() {
+    syncSpotlightClock();
+    if (fireNewsHeld || !fireListeners.size) return;
+    const now = fireNews();
+    if (now.every((value, i) => value === announced[i])) return;
+    announced = now;
+    for (const listener of [...fireListeners])
+      try {
+        listener();
+      } catch (error) {
+        console.warn(
+          `[Data:${config.id}] a subscribeFires listener failed:`,
+          error,
+        );
+      }
+  }
+
+  /** Hold announcements while an ingestion changes the fires in several steps. */
+  function holdFireNews() {
+    fireNewsHeld = true;
+  }
+
+  /** Let announcements go again, and announce what changed meanwhile. */
+  function releaseFireNews() {
+    fireNewsHeld = false;
+    announceFires();
+  }
+
+  /** The Spotlight's clock moved: redraw if that changed the fires shown. */
+  function spotlightTimeMoved() {
+    // A getShownFires() read may have updated the cache before this tick.
+    const [, lastShown] = announced;
+    if (shownFires() !== lastShown) renderCurrentLod(true);
+  }
+
+  /**
+   * A playing world clock moves each frame: the minute interval checks
+   * then. A seek, pause or return to live is checked at once.
+   */
+  function worldClockMoved(state) {
+    if (state.playing && state.jumps === worldJumps) return;
+    worldJumps = state.jumps;
+    spotlightTimeMoved();
+  }
+
+  /**
+   * Run the Spotlight clock while someone listens and the shown fires
+   * follow a clock (see `shownFires`).
+   */
+  function syncSpotlightClock() {
+    const wanted =
+      fireListeners.size > 0 &&
+      layerState._enabled &&
+      isFirmsSpotlightHiding() &&
+      getSpotlightClock() !== null;
+    if (wanted === (spotlightClock !== null)) return;
+    if (wanted) {
+      spotlightClock = setInterval(spotlightTimeMoved, MINUTE_MS);
+      worldJumps = worldClock.getState().jumps;
+      offWorldClock = worldClock.subscribe(worldClockMoved);
+    } else {
+      clearInterval(spotlightClock);
+      spotlightClock = null;
+      offWorldClock();
+      offWorldClock = null;
+    }
+  }
+
+  /**
+   * Call `listener` after the snapshot the layer holds, the fires it shows
+   * (filter, held fires, Spotlight, and the clock a Spotlight on fire age
+   * reads) or its key-required state changed. A read that fails is not
+   * announced: `getStats().error` reports it.
+   * @param {() => void} listener
+   * @returns {() => void} Stop listening.
+   */
+  function subscribeFires(listener) {
+    if (!fireListeners.size) announced = fireNews();
+    fireListeners.add(listener);
+    syncSpotlightClock();
+    return () => {
+      fireListeners.delete(listener);
+      // Nobody listens: keep no snapshot alive for them (releaseMemory).
+      if (!fireListeners.size) announced = [];
+      syncSpotlightClock();
+    };
   }
 
   /**
@@ -164,6 +330,7 @@ export function createRendering({
   function renderCurrentLod(force = false) {
     reconcileFirmsSpotlight();
     notifyStandInFires();
+    announceFires();
     if (!layerState._initialized || !layerState._viewer) return false;
     if (!layerState._fires.length) {
       // A filter that leaves nothing shown must not leave the old heat behind.
@@ -220,6 +387,91 @@ export function createRendering({
 
   /** The opacity the drawn glows were last written with. */
   let glowAlpha = 1;
+  let lastGlowFocusMs = -Infinity;
+  let glowsDimmed = false;
+  let glowsTransitioning = false;
+  const standInFocus = {};
+  const targetCenter = { x: 0, y: 0 };
+  let lastTarget = null;
+
+  // A stand-in shades a continuous field. Give it one eased value for the
+  // target footprint and retain the last footprint through the release.
+  function updateStandInFocus(standIn, target) {
+    if (!standIn.setFocus || (!target && !lastTarget)) return;
+    if (target) {
+      lastTarget = target;
+      const { left, right, top, bottom } = target.screenRect;
+      targetCenter.x = (left + right) / 2;
+      targetCenter.y = (top + bottom) / 2;
+    }
+    const { factor, desired } = advanceSpriteFocus(standInFocus, {
+      target,
+      screenPosition: targetCenter,
+      // The stand-in tests the actual distance at each shaded fragment.
+      cameraDistance: Number.NaN,
+      nowMs: focusNowMs(performance.now()),
+    });
+    standIn.setFocus(lastTarget, factor, getFocusDeemphasisParams());
+    if (factor !== desired)
+      services.render.governorRequestRender('firms-focus');
+    if (!target && factor === 1) lastTarget = null;
+  }
+
+  function updateGlowFocus(target) {
+    if (!drawnGlows.size || (!target && !glowsDimmed)) return;
+    const nowMs = focusNowMs(performance.now());
+    if (nowMs >= lastGlowFocusMs && nowMs - lastGlowFocusMs < 80) {
+      if (glowsTransitioning || !target)
+        services.render.governorRequestRender('firms-focus');
+      return;
+    }
+    lastGlowFocusMs = nowMs;
+    const viewer = layerState._viewer;
+    const pose = findCamera(viewer)?.pose();
+    const canvas = canvasOf(viewer);
+    const query = findQuery(viewer);
+    const project =
+      pose?.direction &&
+      pose.up &&
+      canvas?.clientWidth &&
+      canvas.clientHeight &&
+      Number.isFinite(pose.fovy) &&
+      Number.isFinite(pose.aspectRatio)
+        ? poseProjector(pose, canvas.clientWidth, canvas.clientHeight)
+        : (pos) => query?.project(pos);
+    const writes = [];
+    glowsDimmed = glowsTransitioning = false;
+    for (const drawn of drawnGlows.values()) {
+      const { position, glow } = drawn;
+      const resting = spriteFocusAtRest(drawn);
+      if (!target && resting) continue;
+      const screen = target ? project(position) : null;
+      const extent = (glow.size[0] * glow.scale) / 2;
+      if (
+        resting &&
+        (!screen ||
+          !focusTargetMayReach(target, screen.x, screen.y, extent, extent))
+      )
+        continue;
+      const { factor, desired } = advanceSpriteFocus(drawn, {
+        target,
+        nowMs,
+        screenPosition: screen,
+        spriteHalfWidthPx: extent,
+        cameraDistance: pose?.position
+          ? distance(pose.position, position)
+          : Number.NaN,
+      });
+      glowsTransitioning ||= factor !== desired;
+      glowsDimmed ||= factor < 1 || desired < 1;
+      if (factor === (glow.focus ?? 1)) continue;
+      drawn.glow = { ...glow, focus: factor };
+      writes.push(drawn.glow);
+    }
+    if (writes.length) layerState._icons.upsert(writes);
+    if (glowsTransitioning)
+      services.render.governorRequestRender('firms-focus');
+  }
 
   /**
    * Cross-fade between markers and heatmap by camera height (HANDOFF_FADE),
@@ -229,11 +481,17 @@ export function createRendering({
    */
 
   function applyHandoffFade(force = false) {
+    const target = getFocusTarget();
     if (layerState._standIn) {
+      updateStandInFocus(layerState._standIn, target);
       notifyStandInFires();
       layerState._heatImagery?.setShow(false);
       if (layerState._icons) layerState._icons.show = false;
       return;
+    }
+    if (lastTarget) {
+      lastTarget = null;
+      forgetSpriteFocus(standInFocus);
     }
     if (
       standInSkipped &&
@@ -257,6 +515,9 @@ export function createRendering({
     const heat = spotlightMarkers
       ? 0
       : Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
+    // The full-extent heat imagery has only a global opacity. Keep its zoom
+    // hand-off independent of the local focus treatment of individual glows.
+    if (heat < 1) updateGlowFocus(target);
     if (!force && heat === layerState._handoffHeat) return;
     layerState._handoffHeat = heat;
     if (spotlightMarkers) layerState._heatImagery?.setShow(false);
@@ -334,11 +595,7 @@ export function createRendering({
       const cells = new Map();
       const hiding = isFirmsSpotlightHiding();
       for (const fire of layerState._fires) {
-        if (
-          hiding &&
-          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
-        )
-          continue;
+        if (hiding && spotlightHides(fire)) continue;
         const latCell = Math.floor(fire.lat / gridDegrees) * gridDegrees;
         const lonCell = Math.floor(fire.lon / gridDegrees) * gridDegrees;
         const key = `${latCell.toFixed(3)}:${lonCell.toFixed(3)}`;
@@ -594,19 +851,14 @@ export function createRendering({
       for (const fire of layerState._firesByFrp) {
         if (!components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
           continue;
-        if (
-          spotlightHiding &&
-          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
-        )
-          continue;
+        if (spotlightHiding && spotlightHides(fire)) continue;
         candidates.push(fire);
         if (candidates.length >= lod.maxDetections) break;
       }
     } else if (spotlightHiding) {
       candidates = [];
       for (const fire of layerState._firesByFrp) {
-        if (isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire))
-          continue;
+        if (spotlightHides(fire)) continue;
         candidates.push(fire);
         if (candidates.length >= lod.maxDetections) break;
       }
@@ -620,6 +872,7 @@ export function createRendering({
     for (const fire of layerState._heldFires)
       if (
         !candidates.includes(fire) &&
+        !(spotlightHiding && spotlightHides(fire)) &&
         (!bounds ||
           components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
       )
@@ -668,8 +921,12 @@ export function createRendering({
     if (gone.length) set.remove(gone);
     if (writes.length) {
       set.upsert(writes.map((write) => write.glow));
-      for (const { glow, fire, position, spotDim, highlighted } of writes)
-        drawnGlows.set(glow.id, { fire, position, glow, spotDim, highlighted });
+      for (const write of writes) {
+        const drawn = drawnGlows.get(write.glow.id);
+        // Terrain refinement and restyling keep the same fire's focus transition.
+        if (drawn?.fire === write.fire) Object.assign(drawn, write);
+        else drawnGlows.set(write.glow.id, write);
+      }
     }
     return markers;
   }
@@ -715,6 +972,7 @@ export function createRendering({
         ((corePx * 2) / GLOW_SPRITE_PX) *
         (highlighted ? SPOTLIGHT_MATCH_SCALE_FACTOR : 1),
       alpha: glowAlpha * spotDim,
+      focus: drawn?.fire === fire ? drawn.glow.focus : 1,
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },
       meta: { layer: 'firms', id: pickId },
@@ -765,6 +1023,23 @@ export function createRendering({
     return { query: findQuery(viewer), frame: findFrame(viewer) };
   }
 
+  function resetShownMemo() {
+    shownMemo.fires = null;
+    shownMemo.list = NONE_SHOWN;
+  }
+
+  function resetCaches() {
+    resetShownMemo();
+    standInSkipped = false;
+    notifiedStandIn = null;
+    notifiedAllFires = null;
+    notifiedSpotlightRev = 0;
+    spotlightReconciled = false;
+    reconciledSpotlightRev = -1;
+    reconciledFiresRef = null;
+    drawnGlows.clear();
+  }
+
   return {
     scenePorts,
     // Brackets follow the actual LOD set. The global FRP index can contain
@@ -775,6 +1050,12 @@ export function createRendering({
         visit(fire, glow.pos, Math.ceil((glow.size[0] * glow.scale) / 2) + 2);
     },
     renderCurrentLod,
+    shownFires,
+    resetShownMemo,
+    announceFires,
+    holdFireNews,
+    releaseFireNews,
+    subscribeFires,
     renderBand,
     aggregateFires,
     renderHeat,
@@ -783,5 +1064,6 @@ export function createRendering({
     setLayerOpacity,
     ensureDetectionCollections,
     removeDetectionCollections,
+    resetCaches,
   };
 }

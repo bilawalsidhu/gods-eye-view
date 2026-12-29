@@ -89,9 +89,14 @@ function assertTrail(sim, maxOffPathM) {
   }
 }
 
-/** Register the feed-latency tests for one aircraft layer. */
+/**
+ * Register the feed-latency tests for one aircraft layer: `'flights'`,
+ * `'military'`, or the parts of a layer built elsewhere with its `name`
+ * (`runAircraftFeedSim`'s `layer`).
+ */
 export function feedLatencyTests(layer, floorSec) {
-  test(`${layer}: a feed 90 s late every 30 s is drawn about two minutes behind, every contact between real reports, with no jump or stall`, () => {
+  const name = typeof layer === 'object' ? layer.name : layer;
+  test(`${name}: a feed 90 s late every 30 s is drawn about two minutes behind, every contact between real reports, with no jump or stall`, () => {
     const sim = run(layer);
     assertSmoothMotion(sim);
     for (const f of sim.frames) {
@@ -105,7 +110,7 @@ export function feedLatencyTests(layer, floorSec) {
     assertTrail(sim, 60);
   });
 
-  test(`${layer}: reports that give a speed of 0 still draw the tracked aircraft along its path, with no jump or stall`, () => {
+  test(`${name}: reports that give a speed of 0 still draw the tracked aircraft along its path, with no jump or stall`, () => {
     // The drawn motion is minutes behind the newest report, whose speed may
     // be stale or 0: a jump is judged by the path, not by that speed.
     // At 10 fps a frame moves 13 m, more than a speed of 0 allows.
@@ -114,7 +119,7 @@ export function feedLatencyTests(layer, floorSec) {
     assert.ok(placementError(sim, sim.frames, 'tracked', 0) < 100);
   });
 
-  test(`${layer}: a fresh fallback feed for four polls and reports that do not move on: no jump, no stall, no kink`, () => {
+  test(`${name}: a fresh fallback feed for four polls and reports that do not move on: no jump, no stall, no kink`, () => {
     const sim = run(layer, {
       fallback: [12, 13, 14, 15],
       repeats: [
@@ -131,7 +136,7 @@ export function feedLatencyTests(layer, floorSec) {
     assertTrail(sim, 600);
   });
 
-  test(`${layer}: a two-minute outage on a straight leg: contacts coast on at their speed and carry on along their reports`, () => {
+  test(`${name}: a two-minute outage on a straight leg: contacts coast on at their speed and carry on along their reports`, () => {
     // Polls 9 to 12 never come: the newest reports are from the straight leg
     // after the first turn, and the display passes them a minute in.
     const sim = run(layer, {}, { drop: [9, 10, 11, 12] });
@@ -142,7 +147,7 @@ export function feedLatencyTests(layer, floorSec) {
     assertTrail(sim, 60);
   });
 
-  test(`${layer}: an outage through a turn no report showed: off by more than 5 km it jumps once onto its reports, as a break; nothing else jumps`, () => {
+  test(`${name}: an outage through a turn no report showed: off by more than 5 km it jumps once onto its reports, as a break; nothing else jumps`, () => {
     // Polls 14 to 17 never come; the second turn starts after the newest
     // report, so the coast flies straight on while the plane turns.
     const sim = run(layer, {}, { drop: [14, 15, 16, 17] });
@@ -158,7 +163,7 @@ export function feedLatencyTests(layer, floorSec) {
     assertTrail(sim, 1_500);
   });
 
-  test(`${layer}: a fresh feed is drawn a poll and a few seconds behind, never under the ${floorSec} s floor`, () => {
+  test(`${name}: a fresh feed is drawn a poll and a few seconds behind, never under the ${floorSec} s floor`, () => {
     const count = 30;
     const intervalSec = floorSec >= 30 ? 30 : 15;
     const sim = run(layer, {
@@ -176,7 +181,7 @@ export function feedLatencyTests(layer, floorSec) {
     assertSmoothMotion(sim);
   });
 
-  test(`${layer}: following the world clock, contacts draw at the world's time and deliveries leave the delay alone`, () => {
+  test(`${name}: following the world clock, contacts draw at the world's time and deliveries leave the delay alone`, () => {
     const polls = slowFeedPolls({ startMs: T0, count: 4, contacts: 2 });
     const sim = runAircraftFeedSim({
       layer,

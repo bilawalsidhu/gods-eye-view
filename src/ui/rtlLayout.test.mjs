@@ -7,14 +7,15 @@ import test from 'node:test';
 const sheet = (name) =>
   readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
 
-/** The declarations of the first rule whose selector is exactly `selector`. */
+/** The declarations of the first standalone rule whose selector is exactly `selector`. */
 function ruleBody(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(
-    css,
-  );
-  assert.ok(match, `no rule for ${selector}`);
-  return match[1];
+  const pattern = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
+  for (const match of css.matchAll(pattern)) {
+    const before = css.slice(0, match.index).trimEnd();
+    if (!before.endsWith(',')) return match[1];
+  }
+  assert.fail(`no rule for ${selector}`);
 }
 
 test('the panel rails stay on the outer side of their stacks in right-to-left', () => {
@@ -68,30 +69,24 @@ test('position counters read as a number pair in right-to-left', () => {
 
 test('select chevrons and legend ranges follow the field and the ramp in right-to-left', () => {
   const field = sheet('form-field.css');
+  assert.match(ruleBody(field, '.ui-select'), /padding-inline-end: 24px;/);
   assert.match(
-    ruleBody(field, 'select.gev-field'),
-    /padding-inline-end: 22px;/,
+    ruleBody(field, '.ui-select--small'),
+    /padding-inline: 6px 20px;/,
   );
-  assert.match(
-    ruleBody(field, 'select.gev-field--compact'),
-    /padding-inline-end: 18px;/,
-  );
-  // Selects that set their own padding keep the chevron's room at the end.
-  for (const [name, selector, inline] of [
-    ['radio.css', '.sdr-gain-row select', '7px 22px'],
-    ['voice-card.css', '#gev-voice-timeout-select', '0.45rem 22px'],
-  ]) {
-    const body = ruleBody(sheet(name), selector);
-    assert.match(body, new RegExp(`padding-inline: ${inline};`));
-    assert.doesNotMatch(body, /(?:^|\s)padding(?:-right)?:/);
-  }
+  // No dropdown sets its own padding, so the chevron's room is the kit's.
+  for (const [name, selector] of [
+    ['radio.css', '.sdr-gain-row select'],
+    ['voice-card.css', '#gev-voice-timeout-select'],
+  ])
+    assert.doesNotMatch(ruleBody(sheet(name), selector), /padding/);
   const rtl = sheet('rtl.css');
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select"),
     /background-position: left 8px center;/,
   );
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field--compact"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select--small"),
     /background-position: left 6px center;/,
   );
   assert.match(
@@ -143,4 +138,25 @@ test('Radio and camera controls in Context keep their sense in right-to-left', (
   assert.match(expand, /inset-inline-end: 6px;/);
   assert.doesNotMatch(expand, /(^|\s)(left|right):/);
   assert.match(ruleBody(card, '.paused-chip'), /inset-inline-start:/);
+});
+
+test('a Data Layers row slider keeps its ticks over their values in right-to-left', () => {
+  // The ticks sit at a physical left: --at; a native range runs right to
+  // left under dir=rtl, so both run left to right instead.
+  assert.match(
+    ruleBody(sheet('radio.css'), '.data-toggle-slider-tick'),
+    /(?:^|\s)left: var\(--at\);/,
+  );
+  assert.match(
+    sheet('rtl.css'),
+    /html\[dir='rtl'\]\s+\.data-toggle-slider\s+:is\(\.data-toggle-slider-input, \.data-toggle-slider-ticks\) \{\s*direction: ltr;\s*\}/,
+  );
+});
+
+test("the back arrows of 'All runs' and 'All areas' point back in right-to-left", () => {
+  const css = sheet('entity-card.css');
+  assert.match(
+    css,
+    /:root\[dir='rtl'\]\s+:is\(\.run-detail__back, \.area-page__back\)\s+\.material-symbols-outlined\s*\{\s*transform: scaleX\(-1\);/,
+  );
 });

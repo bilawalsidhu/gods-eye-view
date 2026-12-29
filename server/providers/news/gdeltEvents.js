@@ -13,10 +13,8 @@
 // runs to 6 MB), else the words of its address. All of it is rules over
 // GDELT's own fields; nothing reads the articles.
 
-import { promisify } from 'node:util';
-import { inflateRaw } from 'node:zlib';
-
 import { readResponseBytesCapped } from '../common/http.js';
+import { readZipEntry, ZipError } from '../common/zip.js';
 import { categorizeText, relevanceOf, severityByRules } from './categorize.js';
 import { UpstreamError, unescapeHtml, webLink } from './upstream.js';
 
@@ -28,7 +26,6 @@ const MAX_ZIP_BYTES = 8 * 1024 * 1024;
 const MAX_TABLE_BYTES = 8 * 1024 * 1024;
 const MAX_GKG_ZIP_BYTES = 32 * 1024 * 1024;
 const MAX_GKG_TABLE_BYTES = 32 * 1024 * 1024;
-const inflate = promisify(inflateRaw);
 // The most words an address's words make a title of.
 const MAX_ADDRESS_WORDS = 24;
 const TIMEOUT_MS = 30_000;
@@ -136,46 +133,11 @@ export function exportsOfDay(now, hours = 24) {
 
 /** The one table inside an export's zip, as text, up to `maxBytes`. */
 export async function unzipExport(bytes, maxBytes = MAX_TABLE_BYTES) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const fail = () => {
-    throw new UpstreamError('GDELT export unreadable', { unreadable: true });
-  };
-  if (bytes.length < 30 || view.getUint32(0, true) !== 0x04034b50) fail();
-  // The central directory has the sizes; a local header may leave them 0.
-  let eocd = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 0x10015); i--)
-    if (view.getUint32(i, true) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  if (eocd < 0) fail();
-  const dir = view.getUint32(eocd + 16, true);
-  if (dir + 46 > bytes.length || view.getUint32(dir, true) !== 0x02014b50)
-    fail();
-  const method = view.getUint16(dir + 10, true);
-  const compressed = view.getUint32(dir + 20, true);
-  const local = view.getUint32(dir + 42, true);
-  if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50)
-    fail();
-  const start =
-    local +
-    30 +
-    view.getUint16(local + 26, true) +
-    view.getUint16(local + 28, true);
-  if (start + compressed > bytes.length) fail();
-  const data = bytes.subarray(start, start + compressed);
   try {
-    if (method === 0 && data.length > maxBytes) fail();
-    const table =
-      method === 0
-        ? data
-        : method === 8
-          ? await inflate(data, { maxOutputLength: maxBytes })
-          : fail();
-    return new TextDecoder().decode(table);
+    return new TextDecoder().decode(await readZipEntry(bytes, { maxBytes }));
   } catch (error) {
-    if (error instanceof UpstreamError) throw error;
-    return fail();
+    if (!(error instanceof ZipError)) throw error;
+    throw new UpstreamError('GDELT export unreadable', { unreadable: true });
   }
 }
 

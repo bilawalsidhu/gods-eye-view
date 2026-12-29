@@ -1,5 +1,5 @@
 import { rangeForBoundingSphere } from './data/cameraFraming.js';
-import { wrapLongitude } from './geo/vector.js';
+import { hypot2, hypot3, wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
@@ -322,10 +322,16 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
   const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
   // An explicit bias (a named city the place belongs to) replaces the view's.
-  const outcome = await placeSearch.geocode(query, {
+  const geocoded = await placeSearch.geocode(query, {
     bias: options.bias || viewportBias(viewer),
     signal,
   });
+  // A caller may screen the answer (a voice fly-to refuses a partial match
+  // that names another place); recovery still asks the service itself.
+  const outcome =
+    typeof options.screenGeocode === 'function'
+      ? options.screenGeocode(geocoded) || geocoded
+      : geocoded;
   signal?.throwIfAborted();
   if (options.beforeRecover?.() === false) return CANCELLED_SEARCH;
   const result = outcome.place;
@@ -456,7 +462,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
         options.signal,
       )
     : null;
-  const range = requestedRange || defaultRangeForNavigationMode(navigationMode);
+  const range =
+    requestedRange ||
+    defaultRangeForNavigationMode(navigationMode, options.forceClose);
   // Resolve the real ground height before framing, for the same reason as the
   // coordinate branch: with no detailed outline, a searched place on elevated
   // ground would otherwise be framed against sea level. Resolved before the
@@ -530,6 +538,9 @@ export function geocodeNavigationMode(types) {
   const values = new Set(types);
   if (
     values.has('country') ||
+    values.has('continent') ||
+    values.has('macro_region') ||
+    values.has('maritime_basin') ||
     values.has('administrative_area_level_1') ||
     values.has('administrative_area_level_2')
   ) {
@@ -602,11 +613,14 @@ function viewportMetrics(viewport) {
   }
 
   const latSpanDeg = northeast.lat - southwest.lat;
+  const rawLonDiff = northeast.lng - southwest.lng;
   // Longitude span measured the short way round so an antimeridian-crossing box
-  // (Pacific features) doesn't read as ~340° wide.
-  const lonSpanDeg = (((northeast.lng - southwest.lng) % 360) + 360) % 360;
+  // (Pacific features) doesn't read as ~340° wide, while preserving full 360°
+  // polar/global bands ([-180, 180]) instead of collapsing them modulo 360 to 0°.
+  const lonSpanDeg =
+    rawLonDiff >= 360 - 1e-6 ? 360 : ((rawLonDiff % 360) + 360) % 360;
   const centerLat = (southwest.lat + northeast.lat) / 2;
-  let centerLng = southwest.lng + lonSpanDeg / 2;
+  let centerLng = lonSpanDeg >= 360 - 1e-6 ? 0 : southwest.lng + lonSpanDeg / 2;
   if (centerLng > 180) centerLng -= 360;
 
   const latSpanKm = Math.abs(latSpanDeg) * KM_PER_DEGREE;
@@ -616,7 +630,7 @@ function viewportMetrics(viewport) {
     lonSpanDeg,
     latSpanKm,
     lonSpanKm,
-    spanKm: Math.hypot(latSpanKm, lonSpanKm),
+    spanKm: hypot2(latSpanKm, lonSpanKm),
     centerLat,
     centerLng,
   };
@@ -690,7 +704,14 @@ export function placeFramingViewport(
   anchorLng,
   types = [],
 ) {
-  if (Array.isArray(types) && types.includes('country')) return viewport;
+  if (
+    Array.isArray(types) &&
+    (types.includes('country') ||
+      types.includes('continent') ||
+      types.includes('macro_region') ||
+      types.includes('maritime_basin'))
+  )
+    return viewport;
   const metrics = viewportMetrics(viewport);
   if (!metrics || metrics.spanKm <= PLACE_VIEWPORT_MAX_SPAN_KM) return viewport;
   if (!Number.isFinite(anchorLat) || !Number.isFinite(anchorLng))
@@ -750,10 +771,12 @@ export function regionFramingPlan(viewport) {
   };
 }
 
-function defaultRangeForNavigationMode(mode) {
+function defaultRangeForNavigationMode(mode, forceClose) {
   // Fallback ranges when the geocode has no usable viewport to frame.
   if (mode === 'area-overview') return 1400;
   if (mode === 'street-corridor') return 900;
+  if (!forceClose && (mode === 'city-overview' || mode === 'region-overview'))
+    return PICKED_PLACE_RANGE_M[mode];
   return 250;
 }
 
@@ -761,7 +784,8 @@ function defaultRangeForNavigationMode(mode) {
  * Ranges for a place picked from the search box's suggestions that has no
  * extent to frame, or is better seen close than whole (an airport's extent,
  * padded as a city's is, would be seen from over 10 km up). A picked house or
- * shop keeps the 250 m a typed coordinate gets.
+ * shop keeps the 250 m a typed coordinate gets. A searched city or region
+ * without bounds takes its range from here too.
  */
 const PICKED_PLACE_RANGE_M = Object.freeze({
   'region-overview': 400000,
@@ -1004,7 +1028,7 @@ function buildingBoundingRadius(bounds) {
   const halfHeight = bounds.height / 2;
   const halfWidth = bounds.width / 2;
   const halfDepth = bounds.depth / 2;
-  return Math.hypot(halfHeight, halfWidth, halfDepth) * 1.18;
+  return hypot3(halfHeight, halfWidth, halfDepth) * 1.18;
 }
 
 function buildingPitch(bounds) {

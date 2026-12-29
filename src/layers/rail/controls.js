@@ -84,6 +84,11 @@ export function createControls({ state, parts }) {
   const detectPool = [];
 
   const methods = {
+    /** Coverage markers fly over a feed; only a train opens a card. */
+    recordIdForPick(pickId) {
+      return state._coverage?.feedOf(pickId) ? null : pickId;
+    },
+
     /**
      * Detection-overlay seam: exposes visible drawn trains as pooled records
      * (`tier: 'transit_rail'`), keeping selection coordinated with the rail
@@ -203,7 +208,7 @@ export function createControls({ state, parts }) {
         const label = t(RAIL_CATEGORY_LABELS[category]);
         return {
           id: `rail-${category}`,
-          label: label.toUpperCase(),
+          label,
           title: on
             ? t('Hide {category}', { category: label })
             : t('Show {category}', { category: label }),
@@ -329,5 +334,15 @@ export function createControls({ state, parts }) {
     },
   };
 
-  return { methods, notify };
+  /**
+   * Let go of what is kept for detection (the last list handed it and the
+   * pooled objects it is made from, each holding a train's marker position):
+   * off, the layer is never asked.
+   */
+  function forgetDetection() {
+    detectResult.length = 0;
+    detectPool.length = 0;
+  }
+
+  return { methods, notify, forgetDetection };
 }

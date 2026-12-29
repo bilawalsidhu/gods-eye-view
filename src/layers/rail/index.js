@@ -33,6 +33,10 @@ function createState() {
     _cameraFirstTickOff: null,
     _cameraDebounceTimer: null,
     _altitudeGateOpen: false,
+    /** The covered feeds' markers (coverageMarkers.js), or null. */
+    _coverage: null,
+    /** The shell's camera action for a marker's flight, or null. */
+    _runNavigation: null,
     _preRenderRemove: null,
     _renderHeld: false,
     /** Unsubscribes the train-selection click. */

@@ -1,0 +1,1 @@
+- Context's Flights count follows each poll: a layer that is on and whose snapshot covers the whole world shows its own count and time instead of the worldwide summary fetched every half hour, whichever is newer (Sameh Khamis, #2315).

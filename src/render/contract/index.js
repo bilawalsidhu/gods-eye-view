@@ -41,12 +41,15 @@ export const CAPABILITIES = Object.freeze([
   'meshes',
   'fields',
   'courseGlide',
+  'iconMoves',
   'viewSheets',
   'iconTrueSize',
   'lineAgeFade',
   'lineTimeWindow',
   'lineBreaks',
   'setDrawn',
+  'backgroundLines',
+  'flooredItems',
   'cluster',
   'styles',
   'bloom',
@@ -57,7 +60,11 @@ export const CAPABILITIES = Object.freeze([
   'cameraChangeThreshold',
   'occlusionTest',
   'pointVisibility',
+  'eyeHeight',
   'keepEarthFramed',
+  'northLock',
+  'zoomAnchor',
+  'followLift',
   'holdChanges',
 ]);
 
@@ -207,8 +214,12 @@ export const PORTS = deepFreeze({
       'matrices',
     ),
     ['followFrame', 'followFrame'],
+    ['followLift', 'followLift'],
     ['visiblePoints', 'pointVisibility'],
+    ['eyeHeight', 'eyeHeight'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
+    ['controls.northLocked', 'northLock'],
+    ['controls.zoomAnchor', 'zoomAnchor'],
   ]),
   query: Object.fromEntries([
     ...required(
@@ -227,6 +238,7 @@ export const PORTS = deepFreeze({
       'rayCast',
     ),
     ['occlusionTest', 'occlusionTest'],
+    ['pickPositionsAsync', 'pickPosition'],
   ]),
   input: Object.fromEntries(
     required(
@@ -284,6 +296,9 @@ export const PORTS = deepFreeze({
       'dispose',
     ),
     ['setColumns', 'columns'],
+    ['moveIcons', 'iconMoves'],
+    ['flooredHeight', 'flooredItems'],
+    ['ready', 'backgroundLines'],
   ]),
   imageryLayer: Object.fromEntries([
     ...required(

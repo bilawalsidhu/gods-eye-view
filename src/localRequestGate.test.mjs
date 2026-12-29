@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { admitSameSiteRequest } from './localRequestGate.mjs';
+import { admitSameSiteRequest, PROXY_SIGNALS } from './localRequestGate.mjs';
+import { admitKeySetupRequest } from './keySetupCore.mjs';
 
 const same = {
   hostHeader: 'localhost:4173',
@@ -104,4 +105,123 @@ test('a missing Host with a present Origin is refused (no authority to match)', 
 
 test('a foreign Host is refused when an Origin is present', () => {
   assert.equal(admitSameSiteRequest({ ...same, hostHeader: 'evil.example:4173' }).ok, false, 'foreign Host does not match local Origin');
+});
+
+test('a trusted proxy may forward http, but not an X-Forwarded-For chain or any other forwarding header', () => {
+  function admit(proxyHeaders, protocol = 'https:') {
+    return admitSameSiteRequest({
+      hostHeader: 'example.com',
+      protocol,
+      origin: protocol + '//example.com',
+      secFetchSite: 'same-origin',
+      proxyHeaders,
+      isTrustedProxy: true,
+    });
+  }
+  assert.equal(admit({ 'x-forwarded-proto': 'http' }, 'http:').ok, true);
+  assert.equal(admit({ 'x-forwarded-for': '6.6.6.6, 153.66.23.223' }).error, 'Proxied requests are not accepted');
+  for (const header of PROXY_SIGNALS.filter((h) => h !== 'x-forwarded-for' && h !== 'x-forwarded-proto')) {
+    assert.equal(admit({ [header]: 'value' }).error, 'Proxied requests are not accepted', header);
+  }
+});
+
+// The pinned acceptance cases of #978.
+
+test('Acceptance Case 1: Untrusted peer with X-Forwarded-Proto is refused with 403', () => {
+  const r = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    origin: 'https://example.com',
+    secFetchSite: 'same-origin',
+    proxyHeaders: { 'x-forwarded-proto': 'https' },
+    isTrustedProxy: false,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 403);
+  assert.equal(r.error, 'Proxied requests are not accepted');
+});
+
+test('Acceptance Case 2: Trusted peer with proto=https and matching Origin passes', () => {
+  const r = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    protocol: 'https:',
+    origin: 'https://example.com',
+    secFetchSite: 'same-origin',
+    proxyHeaders: {
+      'x-forwarded-proto': 'https',
+      'x-forwarded-for': '203.0.113.195',
+    },
+    isTrustedProxy: true,
+  });
+  assert.equal(r.ok, true);
+});
+
+test('Acceptance Case 3: Trusted peer with foreign Origin is refused with 403', () => {
+  const r = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    protocol: 'https:',
+    origin: 'https://evil.example',
+    secFetchSite: 'same-origin',
+    proxyHeaders: { 'x-forwarded-proto': 'https' },
+    isTrustedProxy: true,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 403);
+  assert.equal(r.error, 'Cross-origin requests are not accepted');
+});
+
+test('Acceptance Case 4: Trusted peer with Sec-Fetch-Site=cross-site is refused with 403', () => {
+  const r = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    protocol: 'https:',
+    origin: 'https://example.com',
+    secFetchSite: 'cross-site',
+    proxyHeaders: { 'x-forwarded-proto': 'https' },
+    isTrustedProxy: true,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 403);
+  assert.equal(r.error, 'Cross-site requests are not accepted');
+});
+
+test('Acceptance Case 5: Trusted peer with malformed/multi proto is refused with 403', () => {
+  const multi = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    origin: 'https://example.com',
+    secFetchSite: 'same-origin',
+    proxyHeaders: { 'x-forwarded-proto': 'https, http' },
+    isTrustedProxy: true,
+  });
+  assert.equal(multi.ok, false);
+  assert.equal(multi.status, 403);
+  assert.equal(multi.error, 'Proxied requests are not accepted');
+
+  const invalid = admitSameSiteRequest({
+    hostHeader: 'example.com',
+    origin: 'https://example.com',
+    secFetchSite: 'same-origin',
+    proxyHeaders: { 'x-forwarded-proto': 'ws' },
+    isTrustedProxy: true,
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.status, 403);
+  assert.equal(invalid.error, 'Proxied requests are not accepted');
+});
+
+test('Acceptance Case 6: Direct same-origin request is admitted unchanged', () => {
+  assert.equal(admitSameSiteRequest(same).ok, true);
+});
+
+test('Acceptance Case 7: Provider Settings has no trusted-proxy input and refuses a proxied request', () => {
+  const r = admitKeySetupRequest({
+    method: 'GET',
+    remoteAddress: '127.0.0.1',
+    hostHeader: 'localhost:4173',
+    proxyHeaders: {
+      'x-forwarded-for': '203.0.113.9',
+      'x-forwarded-proto': 'https',
+    },
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 403);
+  assert.equal(r.error, 'Provider Settings does not answer proxied requests');
 });

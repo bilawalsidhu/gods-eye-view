@@ -4,6 +4,7 @@ import {
   aircraftCategory,
 } from '../../data/aircraftClass.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { isSimulated } from './recordPolicy.js';
 
 /** Default visibility: every category on. */
 export const DEFAULT_FLIGHT_CATEGORIES = Object.freeze(
@@ -295,7 +296,8 @@ export function createCategories({ flightState, services, parts, layer }) {
     const from = categoryOf(icao24, { klass: previousKlass });
     const to = categoryOf(icao24, meta);
     const counts = flightState._categoryCounts;
-    if (from !== to && counts.get(from) > 0) {
+    // A simulated contact is in no tally.
+    if (from !== to && !isSimulated(meta) && counts.get(from) > 0) {
       const next = new Map(counts);
       if (next.get(from) === 1) next.delete(from);
       else next.set(from, next.get(from) - 1);
@@ -403,7 +405,7 @@ export function createCategories({ flightState, services, parts, layer }) {
       const label = categoryLabel(category);
       const chip = {
         id: `flights-${category}`,
-        label: label.toUpperCase(),
+        label,
         title: on
           ? t('Hide {category}', { category: label })
           : t('Show {category}', { category: label }),
@@ -424,7 +426,7 @@ export function createCategories({ flightState, services, parts, layer }) {
     const label = t('All airlines and types');
     chips.push({
       id: 'flights-filter-clear',
-      label: label.toUpperCase(),
+      label,
       title: label,
       active: false,
       busy: false,

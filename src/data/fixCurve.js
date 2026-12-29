@@ -23,7 +23,7 @@
  */
 import { eastNorthUp } from '../geo/frames.js';
 import { motionPosition } from '../render/motion/iconMotion.js';
-import { norm180, norm360 } from '../geo/vector.js';
+import { hypot2, norm180, norm360 } from '../geo/vector.js';
 
 /** @constant {number} Pairs slower than this (m/s) are joined straight. */
 const CURVE_MIN_SPEED_MPS = 10;
@@ -69,7 +69,7 @@ function arcThrough(from, frame, t0, t1, courseDeg, to) {
   const n = dot3(d, frame.y);
   const u = dot3(d, frame.z);
   const seconds = (t1 - t0) / 1000;
-  const chord = Math.hypot(e, n);
+  const chord = hypot2(e, n);
   const bearing = Math.atan2(e, n) / DEG;
   let turn = 2 * norm180(bearing - courseDeg);
   let track = courseDeg;
@@ -134,7 +134,7 @@ export function fixCurve(
   const e = dot3(d, frame.x);
   const n = dot3(d, frame.y);
   const u = dot3(d, frame.z);
-  const chord = Math.hypot(e, n);
+  const chord = hypot2(e, n);
   if (!(chord / seconds >= CURVE_MIN_SPEED_MPS)) return null;
   const toFrame = eastNorthUp(toPos);
   const startDeg = fromTrackDeg;
@@ -167,7 +167,7 @@ export function fixCurve(
 
   // Each arc's length from its chord and turn, to share the time by.
   const arcLength = (cx, cy, courseDeg) => {
-    const c = Math.hypot(cx, cy);
+    const c = hypot2(cx, cy);
     const turn = 2 * norm180(Math.atan2(cx, cy) / DEG - courseDeg);
     return { length: c / sinc((turn * DEG) / 2), turn };
   };

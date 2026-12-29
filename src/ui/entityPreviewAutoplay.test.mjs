@@ -727,6 +727,48 @@ test('picking Cockpit immediately follows new positions and suspends motion when
   assert.equal(lat, 34);
 });
 
+test('the cockpit preview takes the drawn height of an aircraft with no reported altitude', async (t) => {
+  const { useEntityCardStore } = await import('./stores/entityCard.js');
+  mockVisibility(t);
+  const pinia = createPinia();
+  const poses = [];
+  let ready;
+  useEntityCardStore(pinia).connect({
+    previews: () => ({
+      cockpit: (_host, initial, events) => {
+        ready = events.onReady;
+        poses.push(initial);
+        return {
+          setActive() {},
+          update(pose) {
+            poses.push(pose);
+          },
+          destroy() {},
+        };
+      },
+    }),
+  });
+  const unknown = (renderAltitudeM) =>
+    flight('flight-1', { altitudeM: null, renderAltitudeM });
+  const wrapper = mountPreview(unknown(3000), pinia, {
+    ...STUBS,
+    FlightCockpitView: false,
+  });
+  t.after(() => wrapper.unmount());
+  await wrapper.get('button[aria-label="Cockpit view"]').trigger('click');
+  assert.equal(poses[0].altitudeM, null);
+  assert.equal(poses[0].renderAltitudeM, 3000);
+  assert.equal(wrapper.find('.flight-cockpit__tape--alt').exists(), false);
+  ready();
+  await settle(wrapper);
+  // Only the drawn height changes: the view still moves the camera.
+  await wrapper.setProps({ card: unknown(3200) });
+  assert.equal(poses.length, 2);
+  assert.equal(poses.at(-1).altitudeM, null);
+  assert.equal(poses.at(-1).renderAltitudeM, 3200);
+  assert.equal(wrapper.find('.flight-cockpit__tape--alt').exists(), false);
+});
+
 // Flights do not dock for now: the cockpit view stays in the card, with no
 // dock control on its image.
 test('a flight card’s cockpit view has no Dock control', async () => {
@@ -849,4 +891,139 @@ test('a lookup without a photo never changes the top image: a mapped vessel or a
       wrapper.unmount();
     }
   }
+});
+
+// The 3D view is see-through around the model: the view it replaces must not
+// stay shown under it once it is on show, or it shows through (a photo or a
+// map behind the ship for a quarter of a second).
+test('a picked 3D view that has drawn shows nothing of the view it replaced', async (t) => {
+  const { loadFleetModelSet, resetFleetModelSet } =
+    await import('../data/fleetModels.js');
+  const { fetchPublicFile } = await import('../testSupport/fleetGlb.mjs');
+  await loadFleetModelSet({ fetchImpl: fetchPublicFile });
+  t.after(resetFleetModelSet);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { useEntityCardStore } = await import('./stores/entityCard.js');
+  const pinia = createPinia();
+  let ready;
+  useEntityCardStore(pinia).connect({
+    previews: () => ({
+      model(_host, _spec, events) {
+        ready = events.onReady;
+        return { setActive() {}, destroy() {} };
+      },
+    }),
+  });
+  const wrapper = mountPreview(
+    flight('ghost-card', {
+      route: null,
+      modelSubject: { fleet: 'aircraft', typeCode: 'B738' },
+    }),
+    pinia,
+    { ...STUBS, AircraftModelHero: false },
+  );
+  t.after(() => wrapper.unmount());
+  await settle(wrapper);
+  await photoLoads(wrapper);
+  // Draw the model once, so a later pick of 3D is revealed at once.
+  await wrapper.get('button[title="3D model"]').trigger('click');
+  await settle(wrapper);
+  ready?.();
+  await settle(wrapper);
+  t.mock.timers.tick(1000);
+  await wrapper.get('button[aria-label="Photos"]').trigger('click');
+  await settle(wrapper);
+  t.mock.timers.tick(1000);
+  await settle(wrapper);
+  const photoLayer = () => wrapper.get('.entity-hero__photo').classes();
+  assert.ok(photoLayer().includes('is-shown'), 'photo on show before the pick');
+
+  await wrapper.get('button[title="3D model"]').trigger('click');
+  await settle(wrapper);
+  assert.deepEqual(shown(wrapper), ['3D']);
+  assert.ok(
+    !wrapper.get('.aircraft-hero').element.closest('.is-waiting'),
+    'the drawn model is revealed at once',
+  );
+  assert.ok(
+    !photoLayer().includes('is-shown'),
+    `photo still shown under the see-through model: ${photoLayer().join(' ')}`,
+  );
+});
+
+// The Route globe is see-through round the globe too.
+test('a picked Route view that has drawn shows nothing of the view it replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const wrapper = mountPreview(flight('route-ghost'));
+  t.after(() => wrapper.unmount());
+  await settle(wrapper);
+  await photoLoads(wrapper);
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  await settle(wrapper);
+  wrapper.findComponent({ name: 'RouteGlobe' }).vm.$emit('ready');
+  await settle(wrapper);
+  t.mock.timers.tick(1000);
+  await wrapper.get('button[aria-label="Photos"]').trigger('click');
+  await settle(wrapper);
+  t.mock.timers.tick(1000);
+  await settle(wrapper);
+  const photoLayer = () => wrapper.get('.entity-hero__photo').classes();
+  assert.ok(photoLayer().includes('is-shown'), 'photo on show before the pick');
+
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  await settle(wrapper);
+  assert.deepEqual(shown(wrapper), ['Route']);
+  assert.ok(
+    !photoLayer().includes('is-shown'),
+    `photo still shown under the see-through globe: ${photoLayer().join(' ')}`,
+  );
+});
+
+// A see-through view that has not drawn yet is revealed by the fallback timer;
+// the view it replaces goes then too, not 260 ms later.
+test('a see-through view revealed before it draws shows nothing of the view it replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const wrapper = mountPreview(flight('route-fallback'));
+  t.after(() => wrapper.unmount());
+  await settle(wrapper);
+  await photoLoads(wrapper);
+  const photoLayer = () => wrapper.get('.entity-hero__photo').classes();
+  assert.ok(photoLayer().includes('is-shown'), 'photo on show before the pick');
+
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  await settle(wrapper);
+  assert.ok(
+    photoLayer().includes('is-behind'),
+    'the photo holds while the globe draws',
+  );
+  t.mock.timers.tick(350);
+  await settle(wrapper);
+  assert.deepEqual(shown(wrapper), ['Route']);
+  assert.ok(
+    !photoLayer().includes('is-shown'),
+    `photo still shown under the undrawn globe: ${photoLayer().join(' ')}`,
+  );
+});
+
+// An opaque view keeps the crossfade: the old view stays under it until the
+// new one has faded in, so the tile is never empty.
+test('a picked Photos view still fades in over the view it replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const wrapper = mountPreview(flight('photo-fade'));
+  t.after(() => wrapper.unmount());
+  await settle(wrapper);
+  await photoLoads(wrapper);
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  await settle(wrapper);
+  wrapper.findComponent({ name: 'RouteGlobe' }).vm.$emit('ready');
+  await settle(wrapper);
+  t.mock.timers.tick(1000);
+  await settle(wrapper);
+  await wrapper.get('button[aria-label="Photos"]').trigger('click');
+  await settle(wrapper);
+  const route = () => wrapper.findComponent({ name: 'RouteGlobe' }).classes();
+  assert.ok(route().includes('is-behind'), 'the globe stays under the photo');
+  t.mock.timers.tick(300);
+  await settle(wrapper);
+  assert.ok(!route().includes('is-shown'), 'then goes');
 });

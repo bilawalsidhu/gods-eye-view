@@ -35,9 +35,9 @@
   --panel-surface-font: var(--font-sans);
   --panel-surface-detail: none;
   --panel-surface-frame: none;
-  --panel-surface-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --panel-surface-shadow: var(--glass-elevation);
   --panel-surface-title: var(--text-secondary);
-  --panel-surface-error: #ff9b8e;
+  --panel-surface-error: var(--color-coral);
   --panel-surface-width: 300px;
   --panel-surface-collapsed-width: var(--left-collapsed-width);
 }
@@ -136,8 +136,8 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
-  /* Keep an inset focus ring inside the intentional scrolling boundary. */
-  padding: 3px;
+  /* Reserve the 2px outline and its 2px offset inside the scroller. */
+  padding: 4px;
 }
 
 .panel-surface-control {

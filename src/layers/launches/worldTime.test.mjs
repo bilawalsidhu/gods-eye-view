@@ -127,12 +127,18 @@ test('the selected mission stays whenever it flies', (t) => {
   assert.deepEqual(shown(), { marker: true, path: true });
 });
 
-test('the live orbit rings turn at the frame time, not the wall clock', (t) => {
-  const { draw } = scene(t);
+test("the live orbit rings turn at the frame time, not the wall clock: the last update frame's", (t) => {
+  const { draw, state } = scene(t);
   const orbits = [...draw.sets.values()].find((record) =>
     record.spec.id.endsWith(':orbits'),
   );
-  assert.deepEqual(orbits.spec.motionClock, { kind: 'scene' });
+  assert.equal(orbits.spec.motionClock.kind, 'scene');
+  assert.ok(
+    Number.isNaN(orbits.spec.motionClock.at()),
+    "before any frame: the frame's own time",
+  );
+  state._missionSceneMs = 1_234;
+  assert.equal(orbits.spec.motionClock.at(), 1_234);
 });
 
 test('in the cockpit a chosen mission is not flown to', (t) => {

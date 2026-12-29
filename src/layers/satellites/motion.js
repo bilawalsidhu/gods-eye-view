@@ -1,4 +1,5 @@
 import { propagate } from 'satellite.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** The Earth's gravitational parameter, km³/s², as SGP4's WGS72 constants. */
 const MU_KM3_S2 = 398600.8;
@@ -32,7 +33,7 @@ export function sampleOrbit(
   const p = state?.position;
   const v = state?.velocity;
   if (!p || typeof p === 'boolean' || !v || typeof v === 'boolean') return null;
-  const r = Math.hypot(p.x, p.y, p.z);
+  const r = hypot3(p.x, p.y, p.z);
   if (!(r > 0) || !Number.isFinite(v.x + v.y + v.z)) return null;
   const k = -MU_KM3_S2 / (r * r * r);
   // d/dt of -μ r/|r|³: -μ (v/|r|³ - 3 (r·v) r/|r|⁵).

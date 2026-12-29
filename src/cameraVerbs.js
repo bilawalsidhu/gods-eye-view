@@ -76,6 +76,7 @@ import {
   findFrame,
 } from './render/rendererOf.js';
 import { prefersReducedMotion } from './reducedMotion.js';
+import { hypot2 } from './geo/vector.js';
 
 let _isCockpitActive = null;
 /** °/s by speed word — orbit; pan uses fractions of view height/s. */
@@ -1568,7 +1569,7 @@ function tiltPivot(pose, target) {
   // Near straight overhead the offset's heading is float noise (it flipped a
   // north-up London view to south); keep the camera's own.
   const heading =
-    Math.hypot(local.x, local.y) > range * 0.01
+    hypot2(local.x, local.y) > range * 0.01
       ? Math.atan2(-local.x, -local.y)
       : pose.heading;
   return {
@@ -1658,7 +1659,7 @@ function globeRotationFitsKeyhole(view) {
     )
       return null;
     const halfAngle = Math.asin(sphereRadius / distanceM);
-    const centerAngle = Math.atan2(Math.hypot(right, up), depth);
+    const centerAngle = Math.atan2(hypot2(right, up), depth);
     const keyholeAngle = Math.atan(keyhole.radius / Math.max(focalX, focalY));
     // No overlay visibility hysteresis: a fully contained smaller globe needs no reset.
     const framed = centerAngle + halfAngle <= keyholeAngle;

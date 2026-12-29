@@ -1,7 +1,11 @@
 import { openAqProxy } from './openAq.js';
 import { airQualityFieldProxy } from './airQualityField.js';
 import { openSkyProxy } from './aircraft/opensky.js';
-import { celestrakProxy, rocketLaunchesProxy } from './space.js';
+import {
+  amateurSatellitesProxy,
+  celestrakProxy,
+  rocketLaunchesProxy,
+} from './space.js';
 import { issTelemetryProxy } from './space/issTelemetry.js';
 import { tomtomProxy } from './traffic.js';
 import { firmsProxy } from './firms.js';
@@ -34,6 +38,7 @@ import { gnssIntegrityProxy } from './gnssIntegrity.js';
 import { ghostMapsProxy } from './ghostMaps.js';
 import { shipwrecksProxy } from './shipwrecks.js';
 import { droneAirspaceProxy } from './droneAirspace.js';
+import { usTfrProxy } from './usTfr.js';
 import { newsProxy } from './news.js';
 import { inaturalistProxy } from './inaturalist/observations.js';
 import { acartiaProxy } from './acartia.js';
@@ -64,6 +69,7 @@ function localProviderPlugins({
   return [
     withCount('flights', openSkyProxy()),
     withCount('satellites', celestrakProxy()),
+    amateurSatellitesProxy(),
     issTelemetryProxy(),
     tomtomProxy(),
     withCount('local-firms', firmsProxy()),
@@ -100,6 +106,7 @@ function localProviderPlugins({
     ghostMapsProxy(),
     shipwrecksProxy(),
     droneAirspaceProxy(),
+    usTfrProxy(),
     newsProxy(),
     inaturalistProxy(),
     acartiaProxy(),

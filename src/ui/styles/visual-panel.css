@@ -32,7 +32,14 @@
 }
 
 .visual-presets__status.warn {
-  color: #ff9f43;
+  color: var(--color-orange-pale);
+}
+
+/* The look picker (VisualLooks): its heading and six tiles, here and in
+   Cockpit's Visual panel. */
+.visual-looks {
+  display: grid;
+  gap: 8px;
 }
 
 .visual-presets__grid {
@@ -45,28 +52,35 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 9px 4px 7px;
-  color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.03);
+  align-content: center;
+  gap: 3px;
+  padding-inline: 4px;
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
+  background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid var(--glass-border);
-  border-radius: var(--btn-radius);
   cursor: pointer;
 }
 
 .visual-presets__style:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 
 .visual-presets__style.active {
-  color: var(--accent);
-  background: var(--accent-dim);
-  border-color: var(--accent-dim);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
+}
+
+/* Selection remains visible when keyboard focus moves to another tile. */
+@media (forced-colors: active) {
+  .visual-presets__style.active {
+    border-block-end: 3px double Highlight;
+  }
 }
 
 .visual-presets__icon {
-  font-size: 15px;
+  font-size: 18px;
   line-height: 1;
 }
 
@@ -74,13 +88,12 @@
   font: 500 11px/1 var(--font-sans);
 }
 
+/* A tile's key (1–6) is the kit's key box, in the tile's corner; a touch
+   screen has no keys to hint at. */
 .visual-presets__key {
   position: absolute;
-  top: 4px;
-  inset-inline-end: 5px;
-  color: var(--text-secondary);
-  font: 9px/1 var(--font-mono);
-  opacity: 0.6;
+  top: 3px;
+  inset-inline-end: 3px;
 }
 
 .visual-presets__chips {
@@ -89,33 +102,19 @@
   gap: 5px;
 }
 
-.visual-presets__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  color: var(--text-secondary);
-  font: 500 11px/1.2 var(--font-sans);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  cursor: pointer;
+/* Touch: the rows of chips sit far enough apart for each chip's tap area
+   (tap-area.css). */
+@media (pointer: coarse) {
+  .visual-presets__chips {
+    row-gap: 8px;
+  }
 }
 
+/* The map sources are pressable chips (chip.css); a source's requirement
+   follows its name, quieter. */
 .visual-presets__chip small {
-  font-size: 9px;
+  font-size: inherit;
   opacity: 0.6;
-}
-
-.visual-presets__chip:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.visual-presets__chip.active {
-  color: var(--accent);
-  background: var(--accent-dim);
-  border-color: var(--accent-dim);
 }
 
 .visual-presets__chip.unavailable {
@@ -132,15 +131,15 @@
 }
 
 #pp-toggles .pp-panel-body > .pp-toggle-group,
-#pp-toggles .pp-panel-body > .pp-toggle-btn {
+#pp-toggles .pp-panel-body > .pp-row {
   margin-bottom: 0.4rem !important;
 }
 
 #pp-toggles .pp-section-heading,
-#pp-toggles .visual-presets__heading {
+:is(#pp-toggles, #cockpit-display-panel) .visual-presets__heading {
   margin: 0.7rem 2px 0.35rem;
   text-align: start;
-  color: rgba(199, 214, 222, 0.55);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -148,7 +147,7 @@
   text-transform: uppercase;
 }
 
-#pp-toggles .visual-presets__heading:first-child {
+:is(#pp-toggles, #cockpit-display-panel) .visual-presets__heading:first-child {
   margin-top: 0.2rem;
 }
 
@@ -156,91 +155,53 @@
 :root #pp-toggles .pp-toggle-group {
   width: 100%;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
   border-radius: 10px;
 }
 
-/* The header row of a card, and the lone Clean UI button. */
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn,
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn {
-  position: relative;
-  box-sizing: border-box;
+/* The header row of a card, and the lone Clean UI row. The kit's toggle at
+   its end shows the state (toggle.css); the row adds nothing to it. */
+:root #pp-toggles .pp-toggle-group > .pp-row,
+:root #pp-toggles .pp-panel-body > .pp-row {
   width: 100%;
-  min-height: 38px;
   padding: 0 12px;
   gap: 10px;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn {
-  background: rgba(255, 255, 255, 0.03) !important;
-  border: 1px solid rgba(255, 255, 255, 0.07) !important;
-  border-radius: 10px !important;
+:root #pp-toggles .pp-panel-body > .pp-row {
+  background: rgb(var(--color-white-rgb) / 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
+  border-radius: var(--button-radius);
 }
 
-:root #pp-toggles .pp-toggle-btn .pp-icon {
+:root #pp-toggles .pp-row .pp-icon {
   width: 18px;
   font-size: 15px;
   text-align: center;
-  color: rgba(199, 214, 222, 0.75);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
 }
 
-:root #pp-toggles .pp-toggle-btn .pp-label {
-  color: rgba(236, 244, 248, 0.9);
+:root #pp-toggles .pp-row .pp-label {
+  color: rgb(var(--color-text-tint-rgb) / 0.9);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.12rem;
   text-transform: uppercase;
 }
 
-/* An on/off pill at the right of every button header (Scope keeps its
-   checkbox, which already says it). */
-:root #pp-toggles .pp-toggle-group > button.pp-toggle-btn::after,
-:root #pp-toggles .pp-panel-body > button.pp-toggle-btn::after {
-  /* The state is the button's own (aria-pressed); the pill only shows it. */
-  content: var(--pp-pill-off, 'OFF') / '';
-  margin-inline-start: auto;
-  padding: 2px 8px;
-  color: rgba(199, 214, 222, 0.5);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.12rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
+:root #pp-toggles .pp-row:has(> .ui-toggle[aria-pressed='true']) .pp-icon {
+  color: var(--accent);
 }
 
-:root #pp-toggles .pp-toggle-group > button.pp-toggle-btn.active::after,
-:root
-  #pp-toggles
-  .pp-toggle-group
-  > button.pp-toggle-btn[aria-pressed='true']::after,
-:root #pp-toggles .pp-panel-body > button.pp-toggle-btn.active::after {
-  content: var(--pp-pill-on, 'ON') / '';
-  color: #7af0ff;
-  border-color: rgba(54, 220, 255, 0.5);
-  background: rgba(54, 220, 255, 0.1);
-}
-
-:root #pp-toggles .pp-toggle-btn.active .pp-icon,
-:root #pp-toggles .pp-toggle-btn[aria-pressed='true'] .pp-icon,
-:root #pp-toggles .pp-toggle-btn.active .pp-label,
-:root #pp-toggles .pp-toggle-btn[aria-pressed='true'] .pp-label {
-  color: #7af0ff;
-}
-
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn:hover,
-:root #pp-toggles .pp-panel-body > .pp-toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.04) !important;
-}
-
-:root #pp-toggles .pp-scope-toggle input[type='checkbox'] {
-  margin-inline-start: auto;
+:root #pp-toggles .pp-toggle-group > .pp-row:hover,
+:root #pp-toggles .pp-panel-body > .pp-row:hover {
+  background: rgb(var(--color-white-rgb) / 0.04);
 }
 
 /* Settings inside a card: separated by hairlines, no boxes of their own. */
@@ -253,14 +214,8 @@
   padding: 7px 12px;
   background: transparent;
   border: 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.05);
   border-radius: 0;
-}
-
-/* The Dense button lights green elsewhere; in a card it uses the shared pill. */
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn.panoptic,
-:root #pp-toggles .pp-toggle-group > .pp-toggle-btn.active {
-  color: inherit;
 }
 
 /* Reset to default, at the foot of the Visual panel. */
@@ -270,15 +225,12 @@
   justify-content: center;
   gap: 0.4rem;
   margin: 0.6rem 0 0.2rem !important;
-  padding: 0.55rem;
-  color: rgba(225, 236, 242, 0.85);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
+  padding-inline: 0.55rem;
+  color: rgb(var(--color-text-primary-rgb) / 0.85);
   letter-spacing: 0.12rem;
   text-transform: uppercase;
   background: transparent;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 10px;
+  border: 1px dashed rgb(var(--color-white-rgb) / 0.18);
   cursor: pointer;
 }
 
@@ -288,17 +240,23 @@
 
 #pp-toggles .pp-reset-btn:hover,
 #pp-toggles .pp-reset-btn:focus-visible {
-  color: #fff;
-  border-color: rgba(54, 220, 255, 0.5);
-  background: rgba(54, 220, 255, 0.06);
-}
-
-/* Clean UI is an action, not a setting, so it has no on/off pill. */
-#pp-toggles #clean-view-toggle::after {
-  content: none;
+  color: var(--color-white);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.5);
+  background: rgb(var(--color-accent-bright-rgb) / 0.06);
 }
 
 /* A map layer row under Map Source (`publishMapLayer`). */
 .visual-presets__layer {
   width: 100%;
+}
+
+/* Shown via overlays.css while desktop windows are 640px tall or less. */
+.pp-hud-short-note {
+  display: none;
+  margin: 0;
+  padding: 0 12px 8px;
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  line-height: 1.35;
 }

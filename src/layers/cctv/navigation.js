@@ -372,11 +372,21 @@ export function createNavigation({
   }
 
   function focusCamera(cameraId, duration = 2.2) {
-    return focusCctvRecord(
-      layerState._viewer,
-      layerState._recordById.get(cameraId),
-      duration,
-    );
+    const record = layerState._recordById.get(cameraId);
+    if (!layerState._viewer || !record)
+      return CCTV_FOCUS_RESULT.NO_ACTIVE_CAMERA;
+    const held = viewHeldBy(layerState._viewer);
+    if (held) return focusCctvRecord(layerState._viewer, record, duration);
+    if (
+      parts.rendering.atlasSelectionAnimating?.() &&
+      parts.rendering.attachAtlasHandoff?.(cameraId, () => {
+        focusCctvRecord(layerState._viewer, record, duration);
+      })
+    ) {
+      services.render.governorRequestRender?.('atlas-select');
+      return CCTV_FOCUS_RESULT.FOCUSED;
+    }
+    return focusCctvRecord(layerState._viewer, record, duration);
   }
 
   /**

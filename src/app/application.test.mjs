@@ -395,6 +395,26 @@ test('trackpad pinch relays pixel deltas once with bounded amplification', () =>
   f.container.emit(large);
   assert.equal(f.relayed.length, 2);
   assert.equal(f.relayed[1].deltaY, -120);
+  // The other keys held go with it: Ctrl+Shift+wheel stays Shift's.
+  assert.equal(f.relayed[1].shiftKey, false);
+  f.container.emit(
+    f.createEvent({
+      ctrlKey: true,
+      shiftKey: true,
+      altKey: true,
+      metaKey: true,
+      deltaY: 2,
+    }),
+  );
+  assert.deepEqual(
+    [
+      f.relayed[2].ctrlKey,
+      f.relayed[2].shiftKey,
+      f.relayed[2].altKey,
+      f.relayed[2].metaKey,
+    ],
+    [true, true, true, true],
+  );
 });
 
 test('trackpad pinch falls back to the original event when relay construction fails', () => {

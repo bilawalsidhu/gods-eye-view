@@ -90,11 +90,22 @@ function element(
       right: left + width,
       bottom: top + height,
     },
+    // As in the DOM, add() and remove() rewrite the class attribute (a
+    // mutation record) every time; toggle() with a force only on a change.
+    classWrites: 0,
     classList: {
       contains: (name) => classes.has(name),
-      add: (...names) => names.forEach((name) => classes.add(name)),
-      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      add: (...names) => {
+        node.classWrites += 1;
+        names.forEach((name) => classes.add(name));
+      },
+      remove: (...names) => {
+        node.classWrites += 1;
+        names.forEach((name) => classes.delete(name));
+      },
       toggle(name, value) {
+        if (Boolean(value) === classes.has(name)) return;
+        node.classWrites += 1;
         if (value) classes.add(name);
         else classes.delete(name);
       },
@@ -353,6 +364,19 @@ for (const side of ['left', 'right']) {
     );
     assert.equal(f.first.getAttribute('aria-hidden'), undefined);
   });
+  test(`${side} phone layout writes no class on a pass that changes nothing`, () => {
+    // The stack's MutationObserver lays the rail out again on any class
+    // write in it, so a rewrite of an unchanged class would lay it out on
+    // every frame.
+    const f = fixture(side, { mobile: true });
+    f.expand(f.first, 250);
+    f.run();
+    const writes = () =>
+      [f.stack, f.first, f.second].reduce((sum, n) => sum + n.classWrites, 0);
+    const before = writes();
+    f.run();
+    assert.equal(writes(), before);
+  });
   test(`${side} constrained layout keeps the preferred panel without another pass`, () => {
     const f = fixture(side);
     f.expand(f.first, 900);
@@ -545,6 +569,22 @@ test('natural height includes visible content, margins and wrapper chrome, exclu
   assert.equal(
     measurePanelNaturalHeight(panel, (node) => node.computed),
     100,
+  );
+});
+
+test('natural height of a header and a scrolling body counts what the body hides', () => {
+  const panel = element('panel');
+  const header = element('header');
+  const body = element('body');
+  panel.scrollHeight = 400;
+  body.scrollHeight = 900;
+  body.clientHeight = 340;
+  panel.computed.borderTopWidth = '1px';
+  panel.computed.borderBottomWidth = '1px';
+  panel.children = [header, body];
+  assert.equal(
+    measurePanelNaturalHeight(panel, (node) => node.computed),
+    962,
   );
 });
 
@@ -1031,4 +1071,68 @@ test('showing the first-visit Stories card leaves the Context top and height alo
   assert.deepEqual(bounds(), closed);
   shown = false;
   assert.deepEqual(bounds(), closed);
+});
+
+// 1280x575 with the Tactical HUD: the title, the HUD's top-left readout under
+// it and its bottom-left readout leave Data Layers about one row of list.
+function shortDataLayers({ innerHeight = 575, hudDisplay = 'block' } = {}) {
+  const f = fixture('left');
+  f.options.windowRef.innerHeight = innerHeight;
+  f.first.id = 'data-panel';
+  const dock = { id: 'command-dock' };
+  f.options.documentRef.getElementById = (id) =>
+    id === 'gev-omnibar'
+      ? {}
+      : id === 'gev-voice-control'
+        ? { parentElement: dock }
+        : null;
+  const title = element('title-bar', { top: 32, height: 49 });
+  // overlays.css takes the HUD out of display at 640px tall or less.
+  const hud = element('intel-hud');
+  hud.computed.display = hudDisplay;
+  const topLeft = element('hud-top-left', { top: 110, height: 72 });
+  topLeft.classList.add('hud-corner', 'hud-top-left');
+  const bottomLeft = element('hud-bottom-left', {
+    top: innerHeight - 106,
+    height: 52,
+  });
+  bottomLeft.classList.add('hud-corner', 'hud-bottom-left');
+  topLeft.parentElement = hud;
+  bottomLeft.parentElement = hud;
+  f.options.obstacles = [title, topLeft, bottomLeft];
+  return { f, title, topLeft, bottomLeft };
+}
+
+function openDataLayers(f, innerHeight) {
+  f.expand(f.first, 900);
+  f.run();
+  const pct = (name) => (Number(f.stack.dataset[name]) * innerHeight) / 100;
+  return {
+    top: pct('safeTopPct'),
+    bottom: pct('safeBottomPct'),
+    allocated: parseFloat(
+      f.first.style.getPropertyValue('--left-panel-allocated-height'),
+    ),
+  };
+}
+
+test('in a short window with the HUD not displayed an open Data Layers shows about four rows', () => {
+  const { f, title } = shortDataLayers({ hudDisplay: 'none' });
+  const { top, allocated } = openDataLayers(f, 575);
+  assert.equal(f.stack.dataset.layoutMode, 'focus');
+  // Room for its header, filters and footer and about four rows between.
+  assert.ok(allocated >= 340, `allocated ${allocated}`);
+  assert.ok(top >= title.rect.bottom, `top ${top}`);
+});
+
+test('an open Data Layers never covers a displayed HUD readout, however short the window', () => {
+  for (const innerHeight of [575, 900]) {
+    const { f, topLeft, bottomLeft } = shortDataLayers({ innerHeight });
+    const { top, bottom } = openDataLayers(f, innerHeight);
+    assert.ok(top >= topLeft.rect.bottom, `${innerHeight}: top ${top}`);
+    assert.ok(
+      bottom <= bottomLeft.rect.top,
+      `${innerHeight}: bottom ${bottom}`,
+    );
+  }
 });

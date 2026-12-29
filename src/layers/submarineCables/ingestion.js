@@ -50,8 +50,7 @@ export function createIngestion({ state, parts, source }) {
       const cableFeatures = normalizeFeatures(cableJson, 'cable');
       const landingFeatures = normalizeFeatures(landingJson, 'landing');
 
-      // Await-free from here, so this load still owns the lifecycle. Landing
-      // pins go into their set over the next frames (revealLandingMarkers).
+      // Await-free from here, so this load still owns the lifecycle.
       parts.rendering.attach(viewer);
       parts.rendering.drawFeatures(cableFeatures, landingFeatures);
 

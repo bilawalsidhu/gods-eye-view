@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
+import UiIcon from '../kit/UiIcon.vue';
 import { useHudStore } from '../stores/hud.js';
 import { vRootClass } from '../rail/rootClass.js';
 import { vTextData } from '../rail/textData.js';
@@ -10,7 +11,9 @@ const hudStore = useHudStore();
 const { hud } = storeToRefs(hudStore);
 // The corners and edges render from mount, before IntelHUD presents them:
 // the panel layout controllers register them as obstacles synchronously,
-// right after IntelHUD is built.
+// right after IntelHUD is built. The cursor line sits over the camera's
+// lines and keeps its place and width while the mouse is off the ground,
+// hidden, so the corner does not change size.
 const EMPTY = Object.freeze({ vessel: {}, sensor: [], recShown: null });
 const view = computed(() => hud.value ?? EMPTY);
 // Whether the HUD is on screen: a stylesheet can give #intel-hud or a parent
@@ -81,7 +84,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="hud-corner hud-top-right">
       <div class="hud-content" style="text-align: right">
-        <div class="hud-readout"><div class="hud-rec"><span id="hud-rec-dot" :style="view.recShown === null ? undefined : { visibility: view.recShown ? 'visible' : 'hidden' }">●</span><template v-if="view.rec">{{ ' ' }}<span class="hud-rec-label">{{ view.rec }}</span>{{ '  ' }}</template><span id="hud-timestamp" v-text-data="view.timestamp"></span></div></div>
+        <div class="hud-readout"><div class="hud-rec"><span id="hud-rec-dot" :style="view.recShown === null ? undefined : { visibility: view.recShown ? 'visible' : 'hidden' }"><UiIcon name="fiber_manual_record" :size="null" /></span><template v-if="view.rec">{{ ' ' }}<span class="hud-rec-label">{{ view.rec }}</span>{{ '  ' }}</template><span id="hud-timestamp" v-text-data="view.timestamp"></span></div></div>
         <div v-if="view.orbital" class="hud-readout"><div class="hud-orbital">{{ view.orbital }}</div></div>
       </div>
       <div class="hud-bracket">┐</div>
@@ -89,6 +92,7 @@ onBeforeUnmount(() => {
     <div class="hud-corner hud-bottom-left">
       <div class="hud-bracket">└</div>
       <div class="hud-content">
+        <div class="hud-readout" :class="{ 'hud-cursor-off': !view.cursorOn }"><div id="hud-cursor" v-text-data="view.cursor"></div></div>
         <div class="hud-readout"><div id="hud-mgrs" v-text-data="view.mgrs"></div></div>
         <div class="hud-readout"><div id="hud-latlon" v-text-data="view.latlon"></div></div>
       </div>

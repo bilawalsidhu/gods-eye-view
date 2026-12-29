@@ -62,6 +62,42 @@ test("an aircraft's fixes join its history in order, each at the render height m
   );
 });
 
+test("in the air, a fix is moved by the geoid's change from the record's place to its own", () => {
+  // Sea level 30 m over the ellipsoid at latitude 0, 70 m at latitude 1.
+  const geoidHeight = (lat) => 30 + lat * 40;
+  const height = (entry) =>
+    Cesium.Cartographic.fromCartesian(entry.position).height;
+  const observation = {
+    baroAltitudeM: 1_000,
+    fixes: [fix(60_000, 0, 1_000), fix(120_000, 1, 1_000)],
+  };
+  const history = mergeAircraftTimelineFixes(
+    [],
+    observation,
+    { ...META, rawLat: 0, rawLon: 0 },
+    100,
+    60_000,
+    { geoidHeight },
+  );
+  assert.ok(Math.abs(height(history[0]) - 3_000) < 1e-3);
+  assert.ok(Math.abs(height(history[1]) - 3_040) < 1e-3);
+  // Without the record's place, or the geoid, the fixes keep its sea level.
+  for (const [meta, options] of [
+    [META, { geoidHeight }],
+    [{ ...META, rawLat: 0, rawLon: 0 }, {}],
+  ]) {
+    const kept = mergeAircraftTimelineFixes(
+      [],
+      observation,
+      meta,
+      100,
+      60_000,
+      options,
+    );
+    assert.ok(Math.abs(height(kept[1]) - 3_000) < 1e-3);
+  }
+});
+
 test('the bracketing entry is the first at or after the time, else the last', () => {
   const history = [1_000, 2_000, 3_000].map((ms) => ({
     time: Cesium.JulianDate.fromDate(new Date(ms)),

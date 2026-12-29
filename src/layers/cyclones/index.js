@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import {
   clickCard,
@@ -22,6 +23,7 @@ import {
 } from '../../i18n/index.js';
 import { formatQuantity } from '../../ui/unitLabels.js';
 import { cameraOf, canvasOf } from '../../render/rendererOf.js';
+import { dataAgeText } from '../../ui/dataAge.js';
 
 // "10-12 15:00 UTC" never breaks across lines: no-break spaces, and a word
 // joiner after the hyphen (JetBrains Mono has no U+2011 non-breaking hyphen).
@@ -88,11 +90,17 @@ const intensityText = (storm) => {
   return '';
 };
 
-/** Advisory status and coherent forecast geometry; selected through the shared row list. */
+/**
+ * Advisory status and coherent forecast geometry; selected through the shared row list.
+ * `groundFloor` (the application's ground floor) stands the storm and forecast points on
+ * their places' floors seen from afar, clamped up close (`createCycloneRendering`); without it
+ * they clamp to the drawn ground.
+ */
 export function createCyclonesLayer({
   feed,
   overlayHost,
   context = null,
+  groundFloor = null,
   createRendering = createCycloneRendering,
   matchMedia = globalThis.matchMedia?.bind(globalThis),
   openLink = (url) => globalThis.open?.(url, '_blank', 'noopener,noreferrer'),
@@ -214,7 +222,13 @@ export function createCyclonesLayer({
       // skips a held pointer); it never claims the pointer, camera, or
       // tracking state.
       const position = event.screenPosition;
-      if (!enabled || destroyed || selectionOwner !== owner || !position)
+      if (
+        !enabled ||
+        destroyed ||
+        selectionOwner !== owner ||
+        !position ||
+        cockpitHoldsCamera()
+      )
         return;
       // The card or label painted on top, as it was when the click landed.
       const card = clickCard(event);
@@ -244,14 +258,16 @@ export function createCyclonesLayer({
   const layer = {
     id: 'weather-cyclones',
     name: 'Cyclone advisories',
-    icon: '◉',
+    icon: 'cyclone',
     source: SOURCE,
     updateInterval: 300_000,
+    /** `disable` drops the advisories and their drawing: nothing is held while off. */
+    releasesMemoryOnDisable: true,
     init(nextViewer, { panel = null } = {}) {
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;
       viewer = nextViewer;
-      rendering = createRendering({ viewer, overlayHost });
+      rendering = createRendering({ viewer, overlayHost, groundFloor });
     },
     attachShellServices(services) {
       runNavigation =
@@ -428,7 +444,11 @@ export function createCyclonesLayer({
       const status =
         errorText(error) ||
         (snapshot?.stale
-          ? t('Cached advisory · stale source')
+          ? Number.isFinite(snapshot.fetchedAt)
+            ? t('Cached advisory · {age}', {
+                age: dataAgeText(Math.max(0, Date.now() - snapshot.fetchedAt)),
+              })
+            : t('Cached advisory')
           : loading
             ? t('Loading advisories…')
             : storm && !coherentCycloneGeometry(storm)

@@ -7,6 +7,7 @@ import {
   earthquakeRippleRings,
   EARTHQUAKE_RIPPLE_PERIOD_MS,
 } from '../../layers/earthquakes/model.js';
+import { hypot2 } from '../../geo/vector.js';
 
 /** Points around each contour line: smooth at the largest disc on screen. */
 export const RIPPLE_RING_SEGMENTS = 96;
@@ -218,8 +219,8 @@ export function createEarthquakeRipples({
   function discOnScreen(frame, c, e, n) {
     if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) return false;
     const pad = Math.max(
-      Math.hypot(e.x - c.x, e.y - c.y) || 0,
-      Math.hypot(n.x - c.x, n.y - c.y) || 0,
+      hypot2(e.x - c.x, e.y - c.y) || 0,
+      hypot2(n.x - c.x, n.y - c.y) || 0,
     );
     return (
       c.x + pad >= 0 &&

@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { installVueDom } from '../../testSupport/vueDom.mjs';
 
 let mount;
@@ -130,5 +131,31 @@ test("an option's own tip wins; an icon option without one is titled by its labe
     .findAll('button')
     .map((b) => b.attributes('title') ?? null);
   assert.deepEqual(titles, ['Alpha tip', 'Beta', null]);
+  wrapper.unmount();
+});
+
+test('Recent Imagery sizes the day-view icons by the class the glyphs really carry', () => {
+  // The Days header's cards/list toggle is 24 × 20 px; a rule on a class the
+  // glyph does not carry leaves it at the icon font's 24 px, overflowing.
+  const wrapper = mountGroup({
+    options: [
+      { value: 'cards', label: 'Pictures', icon: 'grid_view' },
+      { value: 'list', label: 'List', icon: 'view_list' },
+    ],
+    modelValue: 'cards',
+  });
+  const glyph = wrapper.get('button span');
+  const glyphClass = glyph
+    .classes()
+    .find((name) => name.startsWith('ui-segmented__'));
+  assert.ok(glyphClass, 'the glyph carries a segmented-control class');
+  const css = readFileSync(
+    new URL('../styles/recent-imagery.css', import.meta.url),
+    'utf8',
+  );
+  const selector = `.recent-imagery-readout .ri-day-view .${glyphClass} {`;
+  const start = css.indexOf(selector);
+  assert.ok(start >= 0, `recent-imagery.css sizes ${glyphClass}`);
+  assert.match(css.slice(start, css.indexOf('}', start)), /font-size: 14px;/);
   wrapper.unmount();
 });

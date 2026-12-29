@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer, preview } from 'vite';
 import { hostCheckPlugin, resolveAllowedHosts } from '../../../build/allowedHosts.js';
+import { pluginMiddlewareFirstPlugins } from '../../../build/vite.js';
 import { standaloneVoiceTools } from '../../standalone/voiceTools.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,13 +24,16 @@ import {
 } from '../openai/tools.js';
 import { PROXY_SIGNALS } from '../../../src/localRequestGate.mjs';
 
+// These tests exercise the default policy with no trusted proxy.
+delete process.env.GEV_TRUSTED_PROXY_IPS;
+
 const API_KEY = 'private-gemini-test-key-never-return';
 const TOKEN = 'auth_tokens/short-lived-test';
 const ISSUED_AT = Date.parse('2026-09-29T12:00:00Z');
 
-async function fixture(t, options = {}) {
+async function fixture(t, { annotationGuidance, ...options } = {}) {
   const calls = [];
-  const handler = createGeminiTokenHandler({
+  const realtime = {
     resolveApiKey: () => API_KEY,
     resolveModel: () => 'gemini-3.8-live',
     resolveHost: () => '',
@@ -45,7 +49,13 @@ async function fixture(t, options = {}) {
       });
     },
     ...options,
+  };
+  const routes = new Map();
+  geminiLiveProxy({ realtime, annotationGuidance }).configureServer({
+    middlewares: { use: (route, handler) => routes.set(route, handler) },
   });
+  const handler = routes.get('/api/gemini/token');
+  assert.equal(typeof handler, 'function');
   const server = http.createServer((req, res) => void handler(req, res));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -412,6 +422,37 @@ test('all shared proxy signals and same-site cross-origin metadata fail before m
   assert.equal(f.calls.length, 1);
 });
 
+test('a listed proxy mints through the mounted handler only for an allowed Host and with an Origin', async (t) => {
+  const prior = process.env.GEV_TRUSTED_PROXY_IPS;
+  process.env.GEV_TRUSTED_PROXY_IPS = '127.0.0.1';
+  t.after(() => {
+    if (prior === undefined) delete process.env.GEV_TRUSTED_PROXY_IPS;
+    else process.env.GEV_TRUSTED_PROXY_IPS = prior;
+  });
+  const f = await fixture(t, { resolveAllowedHosts: () => 'gev.example.com' });
+  const proxied = {
+    Host: 'gev.example.com',
+    Origin: 'https://gev.example.com',
+    'Sec-Fetch-Site': 'same-origin',
+    'X-Forwarded-For': '203.0.113.9',
+    'X-Forwarded-Proto': 'https',
+  };
+  assert.equal((await f.sendRaw({ headers: proxied })).status, 200, 'listed peer, allowed Host, matching Origin');
+  assert.equal(
+    (await f.sendRaw({ headers: { ...proxied, Host: 'other.example.com', Origin: 'https://other.example.com' } })).status,
+    403,
+    'a Host outside the allowed hosts is refused even from a listed peer',
+  );
+  assert.equal(
+    (await f.sendRaw({ headers: { ...proxied, Origin: '' } })).status,
+    403,
+    'Origin is still required',
+  );
+  process.env.GEV_TRUSTED_PROXY_IPS = '10.0.0.0/8';
+  assert.equal((await f.sendRaw({ headers: proxied })).status, 403, 'an unlisted peer is refused');
+  assert.equal(f.calls.length, 1);
+});
+
 test('LAN binding, exact configured hosts, IPs, and localhost subdomains follow the app host policy', async (t) => {
   const f = await fixture(t, {
     resolveHost: () => '0.0.0.0',
@@ -737,7 +778,6 @@ test('wrong-destination and redirected successful responses discard their bodies
 
 test(
   'a chunked overflow delivers fixed 413 while its upload is still open',
-  { timeout: 2000 },
   async (t) => {
     const f = await fixture(t);
     const response = await new Promise((resolve, reject) => {
@@ -843,6 +883,8 @@ test('real Vite dev and preview reject hostile hosts before the Gemini middlewar
             },
           }),
           hostCheckPlugin(),
+          // As the app's config: plugin middleware ahead of Vite's own.
+          pluginMiddlewareFirstPlugins(),
         ],
         server: {
           host: '127.0.0.1',

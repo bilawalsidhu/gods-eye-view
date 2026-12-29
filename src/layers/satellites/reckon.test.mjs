@@ -11,6 +11,13 @@ import { createOrbits } from './orbits.js';
 import { createRendering } from './rendering.js';
 import { sampleOrbit } from './motion.js';
 import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+} from '../../data/spotlight.js';
+import {
+  CORE_REFRESH_FRAMES,
+  CORE_ROUND_ROBIN_THRESHOLD,
+  CORE_SAMPLES_PER_FRAME_MAX,
   DENSE_REFRESH_FRAMES,
   DENSE_SAMPLES_PER_FRAME_MAX,
   ORBIT_RECKON_LIMIT_MS,
@@ -160,4 +167,232 @@ test('the dense slice grows with how fast the world time moves, up to its cap', 
   // A seek, or the first frame: as many as the cap allows.
   assert.equal(sampled(3000, Number.NaN), DENSE_SAMPLES_PER_FRAME_MAX);
   assert.equal(sampled(1000, -ORBIT_SAMPLE_HORIZON_MS * 5), 1000);
+});
+
+test('expanded core catalogs round-robin SGP4 samples when playing, do zero work when paused, and still honor seeks', () => {
+  const sampled = (count, worldStepMs) => {
+    const state = {
+      _coreIds: [],
+      _coreCursor: 0,
+      _points: new Map(),
+      _catalog: new Map(),
+      _trackedNorad: null,
+      now: () => AT_MS,
+    };
+    for (let i = 0; i < count; i++) {
+      state._coreIds.push(i);
+      state._points.set(i, point(true));
+      state._catalog.set(i, { satrec: ISS, group: 'oneweb' });
+    }
+    const rendering = createRendering({
+      state,
+      services: { focus: {} },
+      parts: {},
+    });
+    rendering._propagateCoreChunk(worldStepMs);
+    return [...state._catalog.values()].filter((sat) => sat.orbitSample).length;
+  };
+  // Paused (worldStepMs === 0): zero SGP4 samples.
+  assert.equal(sampled(3000, 0), 0);
+  // Playing real time above threshold: bounded round-robin slice.
+  assert.ok(3000 > CORE_ROUND_ROBIN_THRESHOLD);
+  assert.equal(sampled(3000, 16), Math.ceil(3000 / CORE_REFRESH_FRAMES));
+  // Fast playback / seek scales up to CORE_SAMPLES_PER_FRAME_MAX.
+  assert.equal(
+    sampled(3000, ORBIT_SAMPLE_HORIZON_MS * 2),
+    CORE_SAMPLES_PER_FRAME_MAX,
+  );
+
+  // Full-tick seek regression: with 3,500 visible core satellites, a 1-hour seek
+  // followed by pause must cap total SGP4 samples across BOTH _propagateCoreChunk
+  // and _reckonPoints({ roundRobinCore: true }) to CORE_SAMPLES_PER_FRAME_MAX per
+  // tick, converge every visible dot over subsequent paused ticks, and then drop
+  // back to 0 samples once converged.
+  const seekAt = AT_MS + 3_600_000;
+  let nowMs = AT_MS;
+  const count = 3500;
+  const state = {
+    _coreIds: [],
+    _coreCursor: 0,
+    _points: new Map(),
+    _catalog: new Map(),
+    _trackedNorad: null,
+    now: () => nowMs,
+  };
+  for (let i = 0; i < count; i++) {
+    state._coreIds.push(i);
+    state._points.set(i, point(true));
+    state._catalog.set(i, {
+      satrec: ISS,
+      group: 'oneweb',
+      orbitSample: sampleOrbit(ISS, AT_MS),
+    });
+  }
+  const rendering = createRendering({
+    state,
+    services: { focus: {} },
+    parts: {},
+  });
+  nowMs = seekAt;
+  const tick1Sampled = rendering._propagateCoreChunk(3_600_000);
+  rendering._reckonPoints(seekAt, { roundRobinCore: true });
+  const totalAtSeekAfterTick1 = [...state._catalog.values()].filter(
+    (sat) => sat.orbitSample[0] === seekAt,
+  ).length;
+  assert.equal(tick1Sampled, CORE_SAMPLES_PER_FRAME_MAX);
+  assert.equal(
+    totalAtSeekAfterTick1,
+    CORE_SAMPLES_PER_FRAME_MAX,
+    '_reckonPoints must not bypass the 400-sample budget on seek',
+  );
+
+  // Subsequent paused ticks (worldStepMs === 0) finish converging all 3,500 dots.
+  let pausedTicks = 0;
+  while (pausedTicks < 20) {
+    const n = rendering._propagateCoreChunk(0);
+    rendering._reckonPoints(seekAt, { roundRobinCore: true });
+    if (n === 0) break;
+    assert.ok(n <= CORE_SAMPLES_PER_FRAME_MAX);
+    pausedTicks++;
+  }
+  assert.equal(
+    pausedTicks,
+    Math.ceil(
+      (count - CORE_SAMPLES_PER_FRAME_MAX) / CORE_SAMPLES_PER_FRAME_MAX,
+    ),
+  );
+  const expectedPos = sgp4At(seekAt);
+  for (const [id, p] of state._points) {
+    assert.equal(
+      state._catalog.get(id).orbitSample[0],
+      seekAt,
+      `satellite ${id} converged to sought epoch`,
+    );
+    assert.ok(
+      Cesium.Cartesian3.distance(p.position, expectedPos) < 1,
+      `satellite ${id} dot positioned at sought epoch`,
+    );
+  }
+  // Once converged, paused ticks do 0 SGP4 samples.
+  assert.equal(rendering._propagateCoreChunk(0), 0);
+});
+
+test('selecting a GNSS satellite emphasizes visible same-constellation siblings while yielding to Spotlight and hidden states', () => {
+  const makePt = (show = true) => ({
+    show,
+    pixelSize: 4,
+    _basePixelSize: 4,
+    color: [0.3, 0.7, 1, 1],
+    _baseColor: [0.3, 0.7, 1, 1],
+    outlineColor: [0, 0, 0, 0.5],
+    _baseOutline: [0, 0, 0, 0.5],
+    outlineWidth: 0,
+    _baseOutlineWidth: 0,
+    _focusAlpha: 0.4,
+    _spotlightHighlighted: false,
+  });
+  const gps1 = makePt(true);
+  const gps2 = makePt(true);
+  const gpsHidden = makePt(false);
+  const gpsSpotlight = makePt(true);
+  gpsSpotlight._spotlightHighlighted = true;
+  const beidou1 = makePt(true);
+  const beidou2 = makePt(true);
+  const starlink1 = makePt(true);
+  const state = {
+    _points: new Map([
+      [1, gps1],
+      [2, gps2],
+      [3, gpsHidden],
+      [4, gpsSpotlight],
+      [5, beidou1],
+      [6, beidou2],
+      [7, starlink1],
+    ]),
+    _catalog: new Map([
+      [1, { satrec: ISS, constellation: 'gps' }],
+      [2, { satrec: ISS, constellation: 'gps' }],
+      [3, { satrec: ISS, constellation: 'gps' }],
+      [4, { satrec: ISS, constellation: 'gps' }],
+      [5, { satrec: ISS, constellation: 'beidou' }],
+      [6, { satrec: ISS, constellation: 'beidou' }],
+      [7, { satrec: ISS, constellation: 'starlink' }],
+    ]),
+    _trackedNorad: 1,
+    _constellationHighlight: null,
+  };
+  const rendering = createRendering({
+    state,
+    services: { focus: {} },
+    parts: {},
+  });
+
+  // Track GPS #1 -> GPS #2 highlighted (bold scale + luminous halo), non-constellation
+  // satellites gently dimmed (~0.28 alpha), tracked #1 excluded, hidden stays hidden,
+  // Spotlight retains precedence.
+  rendering._setConstellationHighlight('gps');
+  assert.equal(state._constellationHighlight, 'gps');
+  assert.equal(Boolean(gps1._constellationHighlighted), false);
+  assert.equal(gps2._constellationHighlighted, true);
+  assert.ok(gps2.pixelSize >= 4 * 1.8, 'sibling dot scales prominently');
+  assert.equal(gps2.color[3], 1, 'sibling shines at full alpha');
+  assert.ok(gps2.outlineWidth >= 2.5, 'sibling gains crisp halo outline');
+  assert.equal(gpsHidden.show, false, 'hidden sibling stays hidden');
+  assert.equal(
+    gpsSpotlight.pixelSize,
+    4 * SPOTLIGHT_MATCH_SCALE_FACTOR,
+    'Spotlight highlight keeps its own scale over GNSS sibling emphasis',
+  );
+  assert.equal(
+    gpsSpotlight.outlineWidth,
+    0,
+    'Spotlight highlight is not given GNSS sibling outline',
+  );
+  assert.equal(
+    gpsSpotlight.color[0],
+    SPOTLIGHT_MATCH_RGBA[0],
+    'Spotlight highlight keeps its gold color over GNSS sibling emphasis',
+  );
+  assert.equal(Boolean(beidou1._constellationHighlighted), false);
+  assert.ok(
+    starlink1.color[3] <= 0.35 && starlink1.color[3] >= 0.2,
+    `non-constellation satellite gently dimmed while GNSS active (got ${starlink1.color[3]})`,
+  );
+  assert.ok(
+    beidou1.color[3] <= 0.35 && beidou1.color[3] >= 0.2,
+    'other GNSS constellations dim while GPS is selected',
+  );
+
+  // Switch to BeiDou #5 -> GPS #2 dims, BeiDou #6 highlights.
+  state._trackedNorad = 5;
+  rendering._setConstellationHighlight('beidou');
+  assert.equal(Boolean(gps2._constellationHighlighted), false);
+  assert.equal(gps2.pixelSize, 4);
+  assert.equal(gps2.outlineWidth, 0);
+  assert.ok(
+    gps2.color[3] <= 0.35,
+    'former GPS sibling dims when switching to BeiDou',
+  );
+  assert.equal(Boolean(beidou1._constellationHighlighted), false);
+  assert.equal(beidou2._constellationHighlighted, true);
+  assert.ok(beidou2.pixelSize >= 4 * 1.8);
+  assert.equal(beidou2.color[3], 1);
+
+  // Switch to non-GNSS (Starlink #7) -> clears completely and restores full alpha on all points.
+  state._trackedNorad = 7;
+  rendering._setConstellationHighlight('starlink');
+  assert.equal(state._constellationHighlight, null);
+  assert.equal(Boolean(beidou2._constellationHighlighted), false);
+  assert.equal(beidou2.pixelSize, 4);
+  assert.equal(beidou2.outlineWidth, 0);
+  assert.equal(
+    beidou2.color[3],
+    0.4,
+    'restores point to its exact prior focus alpha on deselect',
+  );
+  assert.equal(
+    starlink1.color[3],
+    0.4,
+    'non-constellation satellites restore cleanly on deselect',
+  );
 });

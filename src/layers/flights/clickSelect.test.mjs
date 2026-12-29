@@ -12,6 +12,7 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
 import * as picking from '../../data/pickRegistry.js';
+import { _setFollowClickClockForTest } from '../../data/inputOwnership.js';
 import {
   CLICK_CENTER_S,
   _resetSelectionForTest,
@@ -27,6 +28,7 @@ import {
   dragOnMap,
   slideClock,
   slidingQuery,
+  separateClick,
 } from '../../testSupport/clickCamera.mjs';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
 import {
@@ -177,7 +179,7 @@ function aircraftLayer(
     input,
     viewer,
     /** A click (at `at`) whose pick names `id`'s icon, or the map. */
-    click(id, at = { x: 10, y: 10 }) {
+    click(id, at = separateClick()) {
       picked = id ? { id: { set: 'icons', id } } : null;
       input.tap(at);
       picked = null;
@@ -187,7 +189,7 @@ function aircraftLayer(
       const trail = { id: { set: 'trail:1', id: 'gev-trail:1:head' } };
       picked = trail;
       drilled = [trail, { id: { set: 'icons', id } }];
-      input.tap({ x: 10, y: 10 });
+      input.tap(separateClick());
       picked = null;
       drilled = [];
     },
@@ -205,7 +207,7 @@ function slidingLayer(t, kind) {
 }
 
 for (const kind of AIRCRAFT_LAYERS) {
-  test(`${kind.layerId}: a fast double-click where the aircraft was, as its centring slides it away, follows it and enters Cockpit once`, (t) => {
+  test(`${kind.layerId}: a fast double-click where the aircraft was, as its centring slides it away, follows it; a new double-click enters Cockpit once`, (t) => {
     const clock = slideClock(t);
     const app = slidingLayer(t, kind);
     const cockpit = cockpitDouble(t, app.viewer, {
@@ -224,9 +226,32 @@ for (const kind of AIRCRAFT_LAYERS) {
       'followed',
     );
     app.input.dblclick(SLIDE_START);
-    assert.equal(cockpit.entered, 1, 'Cockpit, once');
+    assert.equal(cockpit.entered, 0, 'the pair that follows stays on the map');
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+    app.click('abc123', SLIDE_END);
+    app.click('abc123', SLIDE_END);
+    app.input.dblclick(SLIDE_END);
+    assert.equal(cockpit.entered, 1, 'a pair on the followed aircraft enters');
     assert.equal(app.camera.followed, app.flightState._followTarget);
     assert.equal(currentSelection()?.id, 'abc123');
+  });
+
+  test(`${kind.layerId}: a double-click on an aircraft already selected follows it: the second click, where it stood, keeps it`, (t) => {
+    const clock = slideClock(t);
+    _setFollowClickClockForTest(() => clock.ms);
+    t.after(() => _setFollowClickClockForTest());
+    const app = slidingLayer(t, kind);
+    app.click('abc123', SLIDE_START);
+    // Long after its centring, somewhere else on screen.
+    clock.ms = 60_000;
+    const at = { x: SLIDE_START.x + 200, y: SLIDE_START.y };
+    app.click('abc123', at);
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+    // The follow has framed it: another aircraft is under the pointer now.
+    clock.ms += 300;
+    app.click('def456', at);
+    assert.equal(app.flightState._trackedIcao, 'abc123', 'still selected');
+    assert.equal(app.camera.followed, app.flightState._followTarget);
   });
 
   test(`${kind.layerId}: a slow second click where the aircraft was follows it; nothing enters Cockpit`, (t) => {
@@ -426,5 +451,72 @@ for (const kind of AIRCRAFT_LAYERS) {
       app.flightState._followTarget,
       'followed',
     );
+  });
+}
+
+test('flights: a follow frames an aircraft with no reported altitude by the height it is drawn at', (t) => {
+  const app = aircraftLayer(t, AIRCRAFT_LAYERS[0]);
+  app.flightState.records.data.set('abc123', {
+    callsign: 'ABC123',
+    altitude: null,
+    renderAltitudeM: 3000,
+  });
+  app.click('abc123');
+  // At 3,000 m the follow range is 3,000 × 1.1 + 2,500 = 5,800 m.
+  const { viewFrom } = app.flightState._followTarget;
+  assert.equal(viewFrom.y, -5800 * 0.8);
+  assert.equal(viewFrom.z, 5800 * 0.55);
+});
+
+for (const kind of AIRCRAFT_LAYERS) {
+  test(`${kind.layerId}: releaseCameraOwnership stops follow and pending restore while keeping selection and trail intact`, (t) => {
+    const app = aircraftLayer(t, kind);
+    // Single pick: selected, not followed.
+    app.click('abc123');
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.equal(app.camera.followed, null);
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.equal(currentSelection()?.layerId, kind.layerId);
+    assert.equal(currentSelection()?.id, 'abc123');
+
+    // Follow + pending tracking restore: camera releases while selection,
+    // follow target, and tracked state remain intact and re-followable.
+    app.click('abc123');
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+    app.flightState._pendingTrackingRestore = {
+      id: 'def456',
+      origin: 'share-restore',
+    };
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.camera.followed, null);
+    assert.equal(app.flightState._pendingTrackingRestore, null);
+    assert.equal(app.flightState._trackedIcao, 'abc123');
+    assert.ok(app.flightState._followTarget);
+    assert.equal(currentSelection()?.id, 'abc123');
+
+    // Repeated camera release is idempotent and Follow can resume cleanly.
+    assert.equal(app.tracking._releaseCameraOwnership(), true);
+    assert.equal(app.tracking._followTracked(), true);
+    assert.equal(app.camera.followed, app.flightState._followTarget);
+  });
+}
+
+for (const kind of AIRCRAFT_LAYERS) {
+  test(`${kind.layerId}: the selected aircraft is a wheel-zoom anchor: where it is shown, and its reported speed`, (t) => {
+    const app = aircraftLayer(t, kind);
+    // The civil feed reports `velocity`, the military one `speedMps`: each
+    // layer reads its own.
+    Object.assign(app.flightState.records.data.get('abc123'), {
+      velocity: 230,
+      speedMps: 170,
+    });
+    app.click('abc123');
+    const anchor = currentSelection()?.zoomAnchor?.();
+    assert.ok(anchor, 'the selection carries an anchor');
+    assert.ok(distance(anchor.position, app.at('abc123', 0)) < 1);
+    assert.equal(anchor.speedMps, kind.layerId === 'military' ? 170 : 230);
+    assert.equal(anchor.minRangeM, 150);
+    assert.equal(anchor.clockId, kind.layerId);
   });
 }

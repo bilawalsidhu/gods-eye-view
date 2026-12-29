@@ -383,6 +383,7 @@ function resolve(candidates, prop, width, label) {
   let winner = null;
   for (const rule of RULES) {
     if (!rule.parts.some((part) => candidates.includes(part))) continue;
+    if (!rule.decls.some((decl) => decl.prop === prop)) continue;
     if (!appliesAt(rule, width, label)) continue;
     for (const part of rule.parts) {
       if (!candidates.includes(part)) continue;
@@ -726,7 +727,11 @@ test('the full-width rail cannot inherit a height that overrides its floor', () 
     gate,
     rail.indexOf("layoutMode = 'mobile'", gate) + 40,
   );
-  assert.match(mobileBranch, /stack\.classList\.remove\('layout-focus'\)/);
+  // remove(), or toggle(…, false), which writes only on a change.
+  assert.match(
+    mobileBranch,
+    /stack\.classList\.(remove\('layout-focus'\)|toggle\('layout-focus', false\))/,
+  );
   assert.match(
     mobileBranch,
     /stack\.style\.removeProperty\('--right-stack-max-height'\)/,

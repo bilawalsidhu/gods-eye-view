@@ -1,0 +1,4 @@
+- The detection objects of flights, military, vessels and satellites are now each made with every field a pass writes on them, in order, followed by the fields detection itself writes (`declareDetectionFields`, `src/data/detectionFields.js`). Each layer's objects keep one shape. Detection used to add its fields as it first needed them, so a layer's objects ended up in many shapes, and every number written into them (`lon` and `lat`, the bracket) was boxed into a new heap number.
+- These four layers fill their detection list by index and cut it to length at the end. Emptying it first dropped its storage, which then grew back on every pass.
+- `toLonLatInto` computes `hypot2` itself, bit for bit, because a number a call returns is boxed when the call is not inlined.
+- In a Node bench of 5,000 flights that includes detection's own writes, a pass now allocates 0.1 KB, down from 310 KB (Sameh Khamis, #2383).

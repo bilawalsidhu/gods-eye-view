@@ -20,7 +20,12 @@ import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 
 const HERE = { lat: 30.27, lon: -97.74 };
-const issuedAt = new Date(Date.now() - 3600_000).toISOString();
+// The feeds are dated from when this file loaded; a test reading their ages
+// holds the clock there (`holdLoadTime`).
+const LOADED_AT = Date.now();
+const holdLoadTime = (t) =>
+  t.mock.timers.enable({ apis: ['Date'], now: LOADED_AT });
+const issuedAt = new Date(LOADED_AT - 3600_000).toISOString();
 const FEEDS = {
   'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson': {
     type: 'FeatureCollection',
@@ -31,7 +36,7 @@ const FEEDS = {
         properties: {
           mag: 4.6,
           place: '10 km N of Austin',
-          time: Date.now() - 3 * 3600_000,
+          time: LOADED_AT - 3 * 3600_000,
         },
         geometry: { type: 'Point', coordinates: [-97.7, 30.35, 5] },
       },
@@ -42,7 +47,7 @@ const FEEDS = {
     source: 'NOAA NHC / CPHC',
     attribution: 'NOAA/NWS',
     coverage: 'Atlantic',
-    fetchedAt: Date.now(),
+    fetchedAt: LOADED_AT,
     stale: false,
     unavailable: false,
     reason: null,
@@ -88,7 +93,7 @@ const FEEDS = {
       },
     ],
     stale: false,
-    fetchedAt: Date.now(),
+    fetchedAt: LOADED_AT,
   },
   '/api/firms': {
     fires: [{ lat: 30.3, lon: -97.6 }],
@@ -331,6 +336,7 @@ test('satellite Nearby fills five satellite rows even when flights already fill 
 });
 
 test('with the hazard layers off, a picked card still lists the quake, storm and fire perimeter near it, and asks nothing of FIRMS', async (t) => {
+  holdLoadTime(t);
   const { asked } = fixture(t, { firmsOn: false });
   await settle();
   const detail = (kind) =>
@@ -713,7 +719,8 @@ for (const move of ['camera move', 'fly-only hazard pick']) {
       assert.equal(flown.length, 1);
     }
     notifyLayers();
-    await new Promise((resolve) => setTimeout(resolve, 520));
+    // The pick retries on the layer update, in Vue's next flush.
+    await settle();
     assert.equal(calls, 1);
   });
 }

@@ -7,6 +7,8 @@ export const setMilitaryLayerActive = registry.setMilitaryLayerActive;
 export const onMilitaryLayerActiveChange = registry.onMilitaryLayerActiveChange;
 export const registerMilitaryIcaos = registry.registerMilitaryIcaos;
 export const isMilitaryIcao = registry.isMilitaryIcao;
+export const militaryIcaoVersion = registry.militaryIcaoVersion;
+export const militaryIcaoList = registry.militaryIcaoList;
 export const refreshMilitaryRegistryIfStale =
   registry.refreshMilitaryRegistryIfStale;
 

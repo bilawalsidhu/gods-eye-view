@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
 import { createRequire } from 'node:module';
 
 import { windProxy } from '../wind.js';
@@ -532,24 +531,14 @@ test('closing the server that mounts the wind proxy, or its bundle, stops its de
     };
     await handler({ url: '/', method: 'GET' }, res);
     assert.equal(JSON.parse(res.body).unavailable, false);
-    const timeout = new AbortController();
-    const within = (promise) =>
-      Promise.race([
-        promise,
-        delay(5000, 'timed out', { signal: timeout.signal }).catch(() => {}),
-      ]);
-    try {
-      const worker = await within(created);
-      assert.notEqual(worker, 'timed out', 'the proxy started its own worker');
-      const exited = new Promise((resolve) =>
-        worker.once('exit', () => resolve('exited')),
-      );
-      if (closer === 'httpServer') httpServer.emit('close');
-      else plugin.closeBundle();
-      assert.equal(await within(exited), 'exited', closer);
-    } finally {
-      timeout.abort();
-    }
+    // The proxy started its own worker, and closing it ends that worker.
+    const worker = await created;
+    const exited = new Promise((resolve) =>
+      worker.once('exit', () => resolve('exited')),
+    );
+    if (closer === 'httpServer') httpServer.emit('close');
+    else plugin.closeBundle();
+    assert.equal(await exited, 'exited', closer);
   }
 });
 
@@ -565,9 +554,10 @@ test('an idle decode worker does not keep the process alive', () => {
       console.log('decoded', field.samples.length);
     });
   `;
+  // No deadline: a worker that kept the child alive would hang it, which
+  // CI's job limit reports, rather than a slow machine failing it.
   const child = spawnSync(process.execPath, ['-e', script], {
     encoding: 'utf8',
-    timeout: 20_000,
   });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout.trim(), 'decoded 65160');

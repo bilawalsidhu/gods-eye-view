@@ -23,18 +23,49 @@ export const HERO_AUTOPLAY_MS = 6000;
 export const HERO_READY_WAIT_MS = 15000;
 
 /**
- * Whether an item's fleet model can be drawn: its model's bytes are in the
- * loaded set, or the set is still loading (the model view waits for it).
- * @param {{fleet: string}|null} subject What picks the model (`card.modelSubject`).
- * @param {{set?: object|null, loading?: Promise<object>|null}} fleet
+ * The model an item's turning preview draws: the model it brings of its own
+ * (`own`, a contact model's spec as its layer gives it for
+ * `subject.model`), with its clip, exactly as the globe draws it; else its
+ * fleet model's bytes from the loaded set.
+ * @param {{fleet: string, model?: string|null}|null} subject What picks the
+ *   model (`card.modelSubject`).
+ * @param {{set?: object|null, own?: {gltf?: Uint8Array, url?: string,
+ *   animation?: string|null}|null}} [models]
+ * @returns {{gltf: Uint8Array, basePath: string, animation: string|null}|null}
+ */
+export function heroModel(subject, { set = null, own = null } = {}) {
+  if (!subject) return null;
+  if (own?.gltf)
+    return {
+      gltf: own.gltf,
+      basePath: own.url,
+      animation: own.animation ?? null,
+    };
+  if (!set) return null;
+  const spec = subjectModelSpec(set, subject);
+  const gltf = spec && set.bytes?.get(spec.model);
+  return gltf ? { gltf, basePath: spec.url, animation: null } : null;
+}
+
+/**
+ * Whether an item's model can be drawn: it brings a model of its own
+ * (`own`, {@link heroModel}), its fleet model's bytes are in the loaded set,
+ * or the set is still loading (the model view waits for it).
+ * @param {{fleet: string, model?: string|null}|null} subject What picks the
+ *   model (`card.modelSubject`).
+ * @param {{set?: object|null, loading?: Promise<object>|null,
+ *   own?: object|null}} fleet
  * @returns {boolean}
  */
-export function heroModelReady(subject, { set = null, loading = null } = {}) {
+export function heroModelReady(
+  subject,
+  { set = null, loading = null, own = null } = {},
+) {
   if (!subject) return false;
+  if (own?.gltf) return true;
   if (!set) return Boolean(loading);
   try {
-    const spec = subjectModelSpec(set, subject);
-    return Boolean(spec && set.bytes?.has(spec.model));
+    return Boolean(heroModel(subject, { set }));
   } catch {
     return false;
   }

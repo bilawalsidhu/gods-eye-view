@@ -5,8 +5,10 @@ import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import { isContextRailModeCovered } from '../mobileSheets.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import StreetLevelViewer from './panels/StreetLevelViewer.vue';
+import StreetLevelConsentNotice from './panels/StreetLevelConsentNotice.vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../i18n/index.js';
+import { waitForSignal } from '../../sources/requestDeadline.js';
 import RailPanel from '../rail/RailPanel.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useBhoteKoshiPanelStore } from '../stores/bhoteKoshiPanel.js';
@@ -19,11 +21,16 @@ import { useContextStore } from '../stores/context.js';
 import { useDisplayStore } from '../stores/display.js';
 import { useCockpitStore } from '../stores/cockpit.js';
 import { useRadioStore } from '../stores/radio.js';
+import { useRunsStore } from '../stores/runs.js';
+import { useAreasStore } from '../stores/areas.js';
+import { useDrawnShapeCards } from '../drawnShapeCards.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
 import MissionDetail from './panels/MissionDetail.vue';
 import PinnedGrid from './panels/PinnedGrid.vue';
+import RunsPanel from './panels/RunsPanel.vue';
+import AreasPanel from './panels/AreasPanel.vue';
 import PinUndoNotice from './panels/PinUndoNotice.vue';
 import RadioStations from './panels/RadioStations.vue';
 import RadioMiniPlayer from './panels/RadioMiniPlayer.vue';
@@ -31,11 +38,12 @@ import LocalReceiverPlayer from './panels/LocalReceiverPlayer.vue';
 import DockedView from './panels/DockedView.vue';
 import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
-import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
+import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, escapeOwningDialogOpen } from '../contextEvents.js';
 import { missionCardControl } from '../cardFocus.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
+import { runImageryHost } from '../imageryHost.js';
 import { cockpitLauncherFocusTarget } from '../cockpitLauncherFocus.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
@@ -58,6 +66,7 @@ import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiSearchField from '../kit/UiSearchField.vue';
 import { closeContextSearch, contextNeedle, contextSearchOpen, contextSearchText } from '../contextSearch.js';
+import { clearContextDockTop, placeContextDockTop } from '../contextDockTop.js';
 
 // While the Bhote Koshi event is on, its panel is the rail's only content.
 const { visiblePanel: bhotePanel } = storeToRefs(useBhoteKoshiPanelStore());
@@ -70,8 +79,8 @@ const entityCards = useEntityCardStore();
 const { card: entityCard } = storeToRefs(entityCards);
 const cameraListHost = ref(null);
 // Recent Imagery's readout shows in Inspect's section while it is mounted.
-const imageryListHost = ref(null);
 const cameraListMatches = ref(false);
+const cameraListScope = ref(null);
 const radioListMatches = ref(false);
 const radioStations = ref(null);
 const cockpitRadioStations = ref(null);
@@ -270,6 +279,8 @@ watch(() => entityCards.isFollowing(), (following) => {
 });
 // A nonempty grid adds the Pinned tab.
 const pinned = usePinnedStore();
+// A drawn shape's card: from Draw's details button or a shape just finished.
+onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
 // Weather, News, Recent Imagery add a list while they are on.
 // Their bodies stay mounted while another tab shows. Space Missions
@@ -290,8 +301,37 @@ const { settingsCameraId } = storeToRefs(cctvState);
 const cameraSettingsShown = computed(() => cameraSettingsAvailable.value &&
   Boolean(settingsCameraId.value) && settingsCameraId.value === entityCard.value.identity.id &&
   settingsCameraId.value === cctvState.view?.activeCameraId);
+// Analysis runs (src/workflows/): their tab shows while the session has
+// runs, a workflow's Setup is open or the host has a note for them (one
+// saying no saved run came back has no run to show it with), and is the
+// active one from a run started, a Setup opened or a press on it until
+// something else is shown.
+const runsStore = useRunsStore();
+const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId, hostNote: runsHostNote } = storeToRefs(runsStore);
+const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value) || Boolean(runsHostNote.value));
+const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
+const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
+// Areas: drawn shapes and imported files' features. The tab shows while
+// there is one, or an imported file (one with only a ground overlay is
+// hidden and removed there), or while Draw is on (a new shape has a home);
+// with none, it stays out of the way of people who never draw or import.
+const areasStore = useAreasStore();
+const { shown: areasWanted, revealRevision: areasRevealRevision, attention: areasAttention } = storeToRefs(areasStore);
+const { draw: drawShown, geoImport: geoImportShown } = storeToRefs(useDisplayStore());
+const areaCount = computed(() =>
+  (drawShown.value?.marks?.length ?? 0) +
+  (geoImportShown.value?.files ?? []).reduce((n, file) => n + (file.count ?? 0), 0),
+);
+const areasTabAvailable = computed(
+  () => areaCount.value > 0 || (geoImportShown.value?.files?.length ?? 0) > 0 || drawShown.value?.active === true,
+);
+const areasShown = computed(() => areasWanted.value && areasTabAvailable.value);
+const areasTabLabel = computed(() => (areaCount.value ? t('Areas · {n}', { n: formatNumber(areaCount.value) }) : t('Areas')));
+// An application's "something new here" (areas.setAttention): a dot on the
+// tab, and said in its name for a screen reader.
+const areasTabName = computed(() => (areasAttention.value ? t('{name}, with something new', { name: areasTabLabel.value }) : undefined));
 const tab = computed(() =>
-  listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
+  runsShown.value ? 'runs' : areasShown.value ? 'areas' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
 );
 const showInspect = computed(() => tab.value === 'inspect');
 const searchAvailable = computed(() => showInspect.value || tab.value === 'camera');
@@ -302,6 +342,8 @@ const tabIds = computed(() => [
   'inspect',
   ...(cameraSettingsAvailable.value ? ['camera'] : []),
   ...(lists.value.length ? ['lists'] : []),
+  ...(areasTabAvailable.value ? ['areas'] : []),
+  ...(runsTabAvailable.value ? ['runs'] : []),
   ...(pins.value.length ? ['pinned'] : []),
 ]);
 // One rule for every list tab: its name and how many it holds, or, with
@@ -314,6 +356,10 @@ const listLabel = (list) =>
       : t(list.label);
 const listTabLabel = computed(() => (lists.value.length > 1 ? t('Lists') : lists.value[0] ? listLabel(lists.value[0]) : ''));
 function selectTab(id) {
+  if (id === 'runs') return showRuns();
+  runsStore.leave();
+  if (id === 'areas') return showAreas();
+  areasStore.leave();
   if (id === 'camera') return showCameraSettings();
   settingsCameraId.value = null;
   if (id === 'lists') showContextList(shownList(lists.value, contextListChoice.value));
@@ -331,7 +377,21 @@ async function showCameraSettings() {
   }
   pinned.show('inspect');
   leaveContextLists();
+  runsStore.leave();
+  areasStore.leave();
   settingsCameraId.value = card.identity.id;
+}
+function showRuns() {
+  settingsCameraId.value = null;
+  leaveContextLists();
+  areasStore.leave();
+  runsStore.show();
+}
+function showAreas() {
+  settingsCameraId.value = null;
+  leaveContextLists();
+  runsStore.leave();
+  areasStore.show();
 }
 function revealCameraSettings() {
   if (!cameraSettingsAvailable.value) return;
@@ -348,12 +408,18 @@ onBeforeUnmount(
   pinned.$onAction(({ name }) => {
     if (name !== 'show') return;
     leaveContextLists();
+    runsStore.leave();
+    areasStore.leave();
     settingsCameraId.value = null;
   }),
 );
 // A list shown (a layer turned on, voice) leaves Camera settings too.
 watch(listShown, (shown, previous) => {
-  if (shown) settingsCameraId.value = null;
+  if (shown) {
+    settingsCameraId.value = null;
+    runsStore.leave();
+    areasStore.leave();
+  }
   else if (previous && !lists.value.length) pinned.show('inspect');
 });
 // A list layer a person turned on directly shows its list; one a link or a
@@ -399,6 +465,8 @@ watch(tabIds, (ids, before) => {
     if (focused?.closest(`#context-tab-${id}`)) return true;
     if (id === 'camera') return focused?.closest('#cctv-tools-slot');
     if (id === 'lists') return focused?.closest('#context-lists');
+    if (id === 'runs') return focused?.closest('.workflow-runs');
+    if (id === 'areas') return focused?.closest('.areas-panel');
     return false;
   });
   if (!stripGone && !focusLeaving) return;
@@ -558,7 +626,7 @@ function onEscape(event) {
   // An open dialog keeps its Esc. A camera's enlarged view (CctvPreview)
   // takes it at the document, before this handler, and stops it; one still
   // open here is left alone all the same.
-  if (globalThis.document?.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+  if (escapeOwningDialogOpen(globalThis.document)) return;
   // On a phone, Esc (back) closes the sheet first, as every sheet does.
   if (globalThis.document?.body?.classList.contains('mobile-shell')) return;
   // Focus inside the card or the search goes with them; it moves to the
@@ -652,13 +720,42 @@ function setDocked(next) {
 }
 const railCovered = ref(isContextRailModeCovered());
 const pageVisible = ref(globalThis.document?.visibilityState !== 'hidden');
+function openContextPanel() {
+  if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
+  chrome.act('reveal', 'global-context-panel');
+}
+/** A camera list's place from an event: a name and a spot on the globe, or null. */
+function camerasNearPlace(near) {
+  const name = typeof near?.name === 'string' ? near.name.trim().slice(0, 200) : '';
+  const lat = near?.lat;
+  const lon = near?.lon;
+  if (!name || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
+  return { name, lat, lon };
+}
+const weatherNavigation = ref(0);
+function supersedeWeatherReveal() {
+  weatherNavigation.value++;
+}
 function showView(event) {
+  if (event?.detail?.camerasNear) {
+    const near = camerasNearPlace(event.detail.camerasNear);
+    if (!near) return;
+    cameraListScope.value = near;
+    showView({ detail: { inspect: true, overview: true } });
+    openContextPanel();
+    return;
+  }
   if (event?.detail?.list === 'news') {
     showContextList('news');
-    if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
-    chrome.act('reveal', 'global-context-panel');
+    openContextPanel();
   } else if (event?.detail?.inspect === true) {
+    // A tool whose settings live here (Draw) opens the panel too.
+    if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
+      // Record the switch to the unfiltered overview before a weather retry
+      // gives the user time to navigate elsewhere.
+      if (event.detail.section === 'weather')
+        event.detail.navigated = !viewContextPresent.value || Boolean(shownCameraId.value) || contextSearchOpen.value;
       const doc = globalThis.document;
       const focused = doc?.activeElement;
       const inPanel = focused?.closest?.('#global-context-panel');
@@ -677,23 +774,71 @@ function showView(event) {
     }
     // An explicit request for the card brings it back from the overview.
     if (event.detail.card === true) {
+      cameraListScope.value = null;
       overviewMissionId.value = null;
       overviewGeneration.value = null;
       missionFollowGeneration.value = null;
     }
     selectTab('inspect');
+    supersedeWeatherReveal();
     if (event.detail.overview === true) event.detail.shown = viewContextPresent.value;
-    if (event.detail.overview === true && event.detail.section)
-      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail.section));
+    if (event.detail.overview === true && event.detail.section) {
+      const navigation = weatherNavigation.value;
+      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail, navigation));
+    }
   }
 }
-// A section asked for by name, scrolled into the panel once Inspect has rendered.
-function revealSection(section) {
-  const target = contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
-  if (!target) return false;
+// Scroll a named overview section into view once Inspect renders it.
+// For Weather, wait for an async centre sample or due/active retry, stopping
+// if navigation, search, panel visibility, or the caller's signal supersedes it.
+async function revealSection({ section, isCurrent, signal }, navigation) {
+  const weather = section === 'weather';
+  const canRevealWeather = () =>
+    weatherNavigation.value === navigation &&
+    inspectorShown.value &&
+    !contextSearchOpen.value &&
+    !contextNeedle.value &&
+    !signal?.aborted &&
+    isCurrent?.() !== false;
+  if (weather && !canRevealWeather()) return false;
+  const findSection = () => contextScroller.value?.querySelector(
+    `${weather ? '#context-tab-view > .view-context ' : ''}[data-context-section="${section}"]`,
+  );
+  let target = findSection();
+  if (!target && weather) {
+    // Layer rows can also mount Weather while the point retry waits.
+    const retry = entityCards.refreshViewWeather();
+    let stop;
+    const rendered = new Promise((resolve) => {
+      stop = watch(
+        () => [weatherNavigation.value, inspectorShown.value, entityCards.inspectorRows, entityCards.viewWeather],
+        () => { if (!canRevealWeather() || findSection()) resolve(); },
+        { flush: 'post' },
+      );
+    });
+    try {
+      // Stop waiting on cancellation while Inspect keeps its shared retry.
+      await waitForSignal(Promise.race([rendered, retry]), signal);
+    } catch (error) {
+      if (signal?.aborted) return false;
+      throw error;
+    } finally {
+      stop();
+    }
+    await nextTick();
+    target = findSection();
+  }
+  if (!target || (weather && !canRevealWeather())) return false;
   target.scrollIntoView?.({ block: 'nearest' });
   return true;
 }
+watch(() => entityCards.view?.manualInputCount, () => { cameraListScope.value = null; });
+// A navigation (fly-to, voice, Omnibar) or Cameras turning off ends the scope.
+watch(() => entityCards.viewCommandRevision, () => { cameraListScope.value = null; });
+watch(() => entityCards.layerOff('cctv'), (off) => { if (off) cameraListScope.value = null; });
+watch(() => entityCard.value?.key, () => {
+  if (entityCard.value && entityCard.value.layerId !== 'cctv') cameraListScope.value = null;
+});
 onMounted(() => globalThis.addEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
 onBeforeUnmount(() => globalThis.removeEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
 function updatePageVisibility() {
@@ -704,6 +849,7 @@ const readInspectorVisibility = () =>
   !isContextRailModeCovered() && !bhotePanel.value && globalThis.document?.visibilityState !== 'hidden';
 // Only an open panel reads what is picked and in view; closed, it does no work.
 const contextOpen = computed(() => chromePanels.value['global-context-panel']?.collapsed === false);
+watch(contextOpen, (open) => { if (!open) cameraListScope.value = null; });
 const { presence: cockpit } = storeToRefs(useCockpitStore());
 const { utility: cockpitUtility } = storeToRefs(useRadioStore());
 const cockpitRadioOpen = computed(() => Boolean(cockpit.value?.active && cockpitUtility.value?.radio));
@@ -723,12 +869,31 @@ const contextSurfaceShown = computed(() =>
   !cockpit.value?.active,
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
+provide('contextVisible', computed(() => contextOpen.value && contextOnScreen.value));
 provide('contextViewShown', contextViewShown);
+provide('supersedeWeatherReveal', supersedeWeatherReveal);
 provide('missionSetAside', missionSetAside);
 provide('returnToSetAsideMission', returnToMission);
 watchEffect(() => entityCards.coverRadiusRing(railCovered.value));
 const inspectorShown = computed(() =>
   inspectorMount.value !== null && viewContextPresent.value && contextViewShown.value,
+);
+// A pending Weather reveal may only scroll the overview it opened.
+watch(
+  [
+    contextOpen,
+    tab,
+    cardSetAside,
+    missionSetAside,
+    cameraListScope,
+    shownCameraId,
+    () => entityCards.selectionGeneration(),
+    () => missions.mission?.id,
+    contextSearchOpen,
+    contextNeedle,
+  ],
+  supersedeWeatherReveal,
+  { flush: 'sync' },
 );
 const inspectorTab = ref(null);
 let keyboardOrigin = null;
@@ -781,6 +946,18 @@ function openContext(event) {
   if (event?.detail !== 0 || !contextOpen.value) return;
   void nextTick(() => globalThis.document?.querySelector('#global-context-panel .panel-collapse-btn')?.focus({ preventScroll: true }));
 }
+// A run started anywhere (TOOLS, the omnibar, voice) brings Context forward
+// on its detail; on phones the Context sheet opens.
+watch(runsRevealRevision, () => {
+  panelChrome.act('reveal', 'global-context-panel');
+  openContext();
+  showRuns();
+});
+watch(areasRevealRevision, () => {
+  panelChrome.act('reveal', 'global-context-panel');
+  openContext();
+  showAreas();
+});
 // Keyboard Close returns to Context when visible, or to the phone tab bar.
 function onMiniPlayerClosed(event) {
   if (event?.detail !== 0) return;
@@ -1025,6 +1202,7 @@ function alignCorner() {
 }
 function liftHudCorner() {
   liftFrame = 0;
+  placeContextDockTop();
   alignCorner();
 }
 // After the layout settles; a timer, not a frame, so a background tab
@@ -1050,8 +1228,6 @@ onMounted(() => {
   if (typeof ResizeObserver === 'function' && contextCorner.value) {
     cornerObserver = new ResizeObserver(queueLift);
     cornerObserver.observe(contextCorner.value);
-    const hud = globalThis.document?.querySelector('#intel-hud .hud-bottom-right');
-    if (hud) cornerObserver.observe(hud);
     const panel = globalThis.document?.getElementById('global-context-panel');
     if (panel) cornerObserver.observe(panel);
     const voiceBar = globalThis.document?.getElementById('command-dock');
@@ -1060,8 +1236,8 @@ onMounted(() => {
   if (typeof MutationObserver === 'function' && globalThis.document?.body) {
     layoutObserver = new MutationObserver(queueLift);
     layoutObserver.observe(globalThis.document.body, { attributes: true, attributeFilter: ['class'] });
-    const hudRoot = globalThis.document.getElementById('intel-hud');
-    if (hudRoot) layoutObserver.observe(hudRoot, { attributes: true });
+    // The World Timeline lifts the voice bar without resizing it, and marks <html>.
+    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class', 'dir', 'style'] });
     // The column moves Context without resizing it (its top rises or
     // settles): its own style changes say so, and the dock follows.
     const column = globalThis.document.getElementById('right-context-rail');
@@ -1071,16 +1247,25 @@ onMounted(() => {
       column.addEventListener('transitionend', queueLift);
     }
   }
+  // The HUD mounts after Context in the page's view order.
+  void nextTick(() => {
+    const hud = globalThis.document?.getElementById('intel-hud');
+    if (!hud) return;
+    layoutObserver?.observe(hud, { attributes: true });
+    for (const corner of hud.querySelectorAll('.hud-bottom-left, .hud-bottom-right')) cornerObserver?.observe(corner);
+  });
 });
 onBeforeUnmount(() => {
   cornerObserver?.disconnect();
   layoutObserver?.disconnect();
+  cornerObserver = layoutObserver = null;
   globalThis.document?.getElementById('right-context-rail')?.removeEventListener('transitionend', queueLift);
   globalThis.removeEventListener?.('resize', queueLift);
   clearTimeout(liftFrame);
   clearTimeout(settleTimer);
   clearTimeout(settlingTimer);
   if (contextCorner.value) clearColumn(contextCorner.value, globalThis.document?.getElementById('right-context-rail'));
+  clearContextDockTop();
 });
 
 // The selected tab is scrolled into view, and the row's fade measured again,
@@ -1099,18 +1284,18 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
-    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
-        <!-- Folded, the name opens the panel too, not only the ◀ button. -->
+    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" scroll rail-scroller>
+        <!-- Folded, the name opens the panel too, not only the collapse button. -->
         <template #title>
           <UiButton v-if="!contextOpen" class="ui-panel__title panel-title context-title-open" :label="t('Expand {name}', { name: t('CONTEXT') })" :native-title="false" @click="openContext">{{ t('CONTEXT') }}</UiButton>
           <span v-else class="ui-panel__title panel-title">{{ t('CONTEXT') }}</span>
         </template>
         <template #actions>
-          <UiButton v-if="searchAvailable" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
-            <UiIcon name="search" :size="null" />
+          <UiButton v-if="searchAvailable" variant="icon" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
+            <UiIcon name="search" :size="16" />
           </UiButton>
-          <UiButton class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
-            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="null" />
+          <UiButton variant="icon" class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
+            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="16" />
           </UiButton>
         </template>
         <div ref="contextScroller" class="cyber-panel-body ui-scroll" data-rail-scroller tabindex="-1">
@@ -1120,11 +1305,13 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <!-- Inspect holds the start of the row; the other tabs scroll
                  beside it on one line, the row's end fading while more are
                  out of view. -->
-            <UiButton id="context-tab-inspect" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
+            <UiButton id="context-tab-inspect" variant="chip" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
-            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
-            <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
-            <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
+            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" variant="chip" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
+            <UiButton v-if="lists.length" id="context-tab-lists" variant="chip" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
+            <UiButton v-if="areasTabAvailable" id="context-tab-areas" variant="chip" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
+            <UiButton v-if="runsTabAvailable" id="context-tab-runs" variant="chip" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
+            <UiButton v-if="pins.length" id="context-tab-pinned" variant="chip" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
             </UiButton>
             </div>
@@ -1152,11 +1339,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               </UiButton>
               <MissionDetail v-if="missionVisible" standalone :back-name="missionBack ? missionBack.title : entityCard && entityCard.layerId !== 'rocket-launches' && entityCard.place?.missionId !== missions.mission?.id ? entityCard.title : ''" @back="missionDetailBack" />
               <EntityCard v-else-if="!inlineCameraId && !cardSetAside && !missionSetAside" />
-              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection">
+              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>
-                <template #imagery><div ref="imageryListHost" class="view-context__imagery-host"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1165,6 +1351,8 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <div v-if="cctvToolsSlotShown" id="cctv-tools-slot" @vue:mounted="({ el }) => placeCctvTools(el)" @vue:before-unmount="returnCctvToolsHome"></div>
               <p v-else class="context-camera-settings__hint">{{ t('Clear the search to see the camera tools.') }}</p>
             </div>
+            <RunsPanel v-else-if="tab === 'runs'" />
+            <AreasPanel v-else-if="tab === 'areas'" />
             <PinnedGrid v-else :radio-on="Boolean(radioUi?.enabled)" />
           </div>
         </div>
@@ -1172,12 +1360,13 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
              tab: each readout renders into its own body. -->
         <div v-show="contextOpen && tab === 'lists'" id="context-lists" role="tabpanel" aria-labelledby="context-tab-lists">
           <div v-if="lists.length > 1" class="context-pin-tabs context-list-tabs" role="tablist" :aria-label="t('Lists')" @keydown="onListKey">
-            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
+            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" variant="chip" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
-            <!-- Recent Imagery's body moves into Inspect's section while it
-                 shows (the selector is only the page markup's target). -->
-            <Teleport v-if="id === 'recent-imagery'" :to="imageryListHost ?? `#context-list-${id}`" :disabled="!imageryListHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
+            <!-- Recent Imagery's body moves into its live run's panel in
+                 Runs while that shows (the selector is only the page
+                 markup's target). -->
+            <Teleport v-if="id === 'recent-imagery'" :to="runImageryHost ?? `#context-list-${id}`" :disabled="!runImageryHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
             <div v-else :id="`${id}-panel-body`" class="context-list__body ui-scroll" :data-news-hidden="id === 'news' && !(listShown === id && contextSurfaceShown) ? '' : null"></div>
           </div>
         </div>
@@ -1196,6 +1385,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
     <StreetLevelViewer />
     <StreetLevelPhotoViewer />
   </div>
+  <StreetLevelConsentNotice />
 
   <!-- alignCorner places the dock and mini player around the panel and HUD. -->
   <div ref="contextCorner" class="context-corner">
@@ -1229,7 +1419,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
   <!-- Keep the camera walk connected and release the previous Inspector host. -->
   <div ref="cameraListHome" hidden>
     <Teleport :to="cameraListHost ?? cameraListHome" :disabled="!cameraListHome">
-      <CameraList :shown="Boolean(cameraListHost && inspectorShown)" :selected="shownCameraId" :held="heldCameraId" @has-matches="cameraListMatches = $event" />
+      <CameraList :shown="Boolean(cameraListHost && inspectorShown)" :selected="shownCameraId" :held="heldCameraId" :near="cameraListScope" @has-matches="cameraListMatches = $event" />
     </Teleport>
   </div>
 </template>

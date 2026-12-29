@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { prefersCollapsed, readPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -17,7 +18,7 @@ const SHARE_PANEL_STATE_SPECS = Object.freeze([
   { id: 'param-slider-panel' },
 ]);
 /**
- * The left panels Cockpit keeps (Data Layers, and Utilities for Directions):
+ * The left panels Cockpit keeps (Data Layers, and Tools for Directions):
  * opening one there folds the Cockpit context rail away until it closes.
  */
 const COCKPIT_LEFT_PANEL_IDS = new Set(['data-panel', 'utilities-panel']);
@@ -96,6 +97,10 @@ export class PanelChrome {
         this._displayPortalScrollRestoreOwner === 'standard'
           ? this._standardDisplayScrollTop
           : this._ppToggles?.scrollTop || 0,
+      standFocus: (panelId) =>
+        void nextTick(() =>
+          this._railFocusStand(panelId)?.focus({ preventScroll: true }),
+        ),
     });
   }
   get hud() {
@@ -338,6 +343,14 @@ export class PanelChrome {
         }
       }
     }
+    if (
+      !restore &&
+      !nextCollapsed &&
+      sideStack &&
+      // The phone shell borrows panels for its sheets.
+      !document.body?.classList?.contains('mobile-shell')
+    )
+      this._panelLayout.latestStack = sideStack;
     const leftOwnerPanel = this._leftPanelStack?.contains(panelEl)
       ? panelEl
       : null;
@@ -444,13 +457,16 @@ export class PanelChrome {
     // panels once on entry; NEXT/PREVIOUS never reaches this callback, so
     // panels the operator opens while already inside remain untouched.
     this._cockpitPanelRestore = new Map();
+    this._cockpitLatestStack = this._panelLayout.latestStack;
     this._cockpitContextCollapsedForDataPanel = false;
     for (const panelId of COCKPIT_ENTRY_COLLAPSE_PANEL_IDS) {
       const panel = document.getElementById(panelId);
       if (panel) {
         this._cockpitPanelRestore.set(
           panelId,
-          this._shownPanel(panel).collapsed,
+          // One folded for want of room is still the person's open panel.
+          this._shownPanel(panel).collapsed &&
+            !this._panelLayout.foldedForRoom(panel),
         );
       }
       this.setPanelCollapsed(panelId, true, {
@@ -472,6 +488,7 @@ export class PanelChrome {
         syncShare: false,
       });
     }
+    this._panelLayout.latestStack = this._cockpitLatestStack;
   }
   destroy() {
     if (this._disposed) return;

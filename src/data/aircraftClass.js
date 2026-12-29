@@ -624,14 +624,19 @@ const GROUND_TYPE_CLASS = {
   GND: 'station',
 };
 
-/** The callsign of a fixed transmitter on an airfield (TXLU00, TXLU13). */
-const TRANSMITTER_CALLSIGN = /^TXLU\d+$/;
+/**
+ * The callsign of a fixed transmitter: TXLU and digits on an airfield (TXLU00,
+ * TXLU13), or TXP and five letters or digits (TXP1HAWK, TXP0EKRK, TXPCUZCO).
+ * A TXP callsign is eight characters, past the seven a flight plan's
+ * aircraft identification may have.
+ */
+const TRANSMITTER_CALLSIGN = /^(?:TXLU\d+|TXP[A-Z0-9]{5})$/;
 /** The callsign of a test transmitter (ADSTEST, TEST, TEST1). */
 const TEST_CALLSIGN = /^(?:ADS)?TEST\d*$/;
 
 /**
  * Whether a contact is a fixed ground transmitter, whatever type a feed or a
- * lookup gives it: a TXLU transmitter by its callsign, a test transmitter
+ * lookup gives it: a TXLU or TXP transmitter by its callsign, a test transmitter
  * (callsign ADSTEST or TEST, alone or with digits) on the ground, or a contact
  * its feed reports as a ground transmitter (`transmitter`: readsb's emitter
  * category C0 and message type `adsb_icao_nt` on the ground).

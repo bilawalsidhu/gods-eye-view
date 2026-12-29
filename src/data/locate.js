@@ -1,4 +1,5 @@
 import { fromDegreesInto } from '../geo/ellipsoid.js';
+import { hypot3 } from '../geo/vector.js';
 
 /**
  * Finding a selected vessel or aircraft again once it has left the screen or
@@ -96,7 +97,7 @@ export function onScreen(pose, lat, lon, heightM = 0) {
   if (Math.abs(dot(v, pose.up) / ahead) > tanY) return false;
   // Behind the globe: the camera is below the point's horizon plane. Judged
   // on a sphere through the point, which is close enough for a button.
-  const length = Math.hypot(p.x, p.y, p.z) || EARTH_RADIUS_M;
+  const length = hypot3(p.x, p.y, p.z) || EARTH_RADIUS_M;
   const normal = { x: p.x / length, y: p.y / length, z: p.z / length };
   return dot({ x: c.x - p.x, y: c.y - p.y, z: c.z - p.z }, normal) > 0;
 }

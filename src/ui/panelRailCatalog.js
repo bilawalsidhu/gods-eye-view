@@ -12,7 +12,7 @@ export const PANEL_RAIL_FALLBACK_ICON = 'more_horiz';
  */
 export const PANEL_RAIL_ITEMS = Object.freeze({
   'data-panel': { icon: 'layers', label: msg('DATA LAYERS') },
-  'utilities-panel': { icon: 'handyman', label: msg('UTILITIES') },
+  'utilities-panel': { icon: 'handyman', label: msg('TOOLS') },
   'scene-panel': { icon: 'movie', label: msg('AUTHORING') },
   // `context` keeps the panel's name apart from the satellite class of the
   // same English word.

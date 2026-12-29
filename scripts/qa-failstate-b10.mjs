@@ -105,8 +105,9 @@ async function readLayerControl(page, layerId, expectedLabel) {
   await openDataLayers(page);
   await page.waitForFunction(
     (id, label) => {
-      const button = document.querySelector(`[data-layer-id="${id}"] .data-toggle-btn`);
-      return button?.textContent?.trim() === label;
+      // The state word is the status word under the name (Unavailable).
+      const status = document.querySelector(`[data-layer-id="${id}"] .data-toggle-status`);
+      return status?.textContent?.trim().toUpperCase() === label;
     },
     { timeout: 5000 },
     layerId,
@@ -117,10 +118,15 @@ async function readLayerControl(page, layerId, expectedLabel) {
     const button = row?.querySelector('.data-toggle-btn');
     const meta = row?.querySelector('.data-toggle-meta');
     return {
-      label: button?.textContent?.trim() || '',
+      label:
+        row
+          ?.querySelector('.data-toggle-status')
+          ?.textContent?.trim()
+          .toUpperCase() || '',
       feedState: button?.dataset?.feedState || '',
       ariaLabel: button?.getAttribute('aria-label') || '',
       meta: meta?.textContent?.trim() || '',
+      rowText: row?.textContent?.trim() || '',
     };
   }, layerId);
 }
@@ -407,30 +413,37 @@ async function main() {
     } else {
       console.log('     Failing one CelesTrak group and verifying the visible degraded state...');
       mode.celestrak = 'partial';
-      const partialStats = await page.evaluate(async () => {
+      const partialSnapshot = await page.evaluate(async () => {
         const dm = window.__godsEyeView.dataManager;
         await dm.setEnabled('satellites', false);
         await new Promise((r) => setTimeout(r, 200));
         await dm.setEnabled('satellites', true);
         await new Promise((r) => setTimeout(r, 800));
-        return dm.layers.get('satellites').module.getStats();
+        const mod = dm.layers.get('satellites').module;
+        return {
+          stats: mod.getStats(),
+          rowControls: mod.getRowControls?.() || null,
+        };
       });
+      const partialStats = partialSnapshot.stats;
+      const partialInfo = partialSnapshot.rowControls?.info || '';
       const partialControl = await readLayerControl(page, 'satellites', 'DEGRADED');
       const partialChipHonest = partialStats.count > 0
-        && /1 CelesTrak group unavailable/i.test(partialStats.error || '')
+        && partialStats.degraded === true
+        && !partialStats.error
         && partialControl.feedState === 'degraded'
         && partialControl.ariaLabel === 'Satellites: DEGRADED';
-      const partialMetaHonest = /^DEGRADED · CelesTrak · /i.test(partialControl.meta)
-        && /1 CelesTrak group unavailable/i.test(partialControl.meta);
+      const partialMetaHonest = /1 CelesTrak group unavailable/i.test(partialInfo)
+        || /1 CelesTrak group unavailable/i.test(partialControl.rowText || '');
       record(
         'Satellites: partial outage renders a DEGRADED chip',
         partialChipHonest,
         JSON.stringify({ stats: partialStats, control: partialControl }),
       );
       record(
-        'Satellites: degraded metadata names partial coverage',
+        'Satellites: degraded row notice names partial coverage',
         partialMetaHonest,
-        `meta=${JSON.stringify(partialControl.meta)}`,
+        `info=${JSON.stringify(partialInfo)} rowText=${JSON.stringify(partialControl.rowText)}`,
       );
       if (!partialChipHonest || !partialMetaHonest) exitCode = 1;
       await captureLayerControl(page, 'satellites', 'failstate-satellites-degraded.png');

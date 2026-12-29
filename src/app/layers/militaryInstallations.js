@@ -7,11 +7,16 @@ import * as picking from '../../data/pickRegistry.js';
 import { subscribeMapStack } from '../mapStackEvents.js';
 
 /** Construct one layer using the application scene owners and a supplied source. */
-export function createApplicationInstallations({ surface, source }) {
+export function createApplicationInstallations({
+  surface,
+  source,
+  presentation = null,
+}) {
   const { groundFloor: ground, anchors } = surface;
   return createInstallationsLayer({
     source,
     overlayHost,
+    presentation,
     services: {
       credits,
       render,

@@ -10,6 +10,7 @@ import {
   ACTIVE_CAMERA_COLOR,
   IDLE_CAMERA_COLOR,
   LIVE_CAMERA_COLOR,
+  UNKNOWN_CAMERA_COLOR,
 } from './policy.js';
 import { isVideoFeedType } from '../../sources/cctvTypes.js';
 import * as Cesium from 'cesium';
@@ -25,12 +26,13 @@ function assertKeepsColor(icons, id, base, label) {
 }
 
 test('focus de-emphasis fades each icon from its own color', () => {
-  const record = (id, feedType) => ({
-    camera: { id, feedType },
+  const record = (id, feedType, feedKind) => ({
+    camera: { id, feedType, ...(feedKind ? { feedKind } : {}) },
     position: { x: 6378137, y: 0, z: 0 },
   });
   const idleVideo = record('idle-hls', 'hls');
-  const idleStill = record('idle-image', 'image');
+  const idleStill = record('idle-image', 'image', 'still');
+  const idleUnknown = record('idle-unknown', 'image');
   const activeVideo = record('active-hls', 'hls');
   const viewer = {};
   const camera = fakeCameraPort({
@@ -49,7 +51,7 @@ test('focus de-emphasis fades each icon from its own color', () => {
   const state = {
     _enabled: true,
     _viewer: viewer,
-    _records: [idleVideo, idleStill, activeVideo],
+    _records: [idleVideo, idleStill, idleUnknown, activeVideo],
     _activeCameraId: activeVideo.camera.id,
     _activeFocusStyleCount: 0,
     _lastFocusStyleAt: -Infinity,
@@ -87,10 +89,16 @@ test('focus de-emphasis fades each icon from its own color', () => {
     const icons = state._icons;
     assertKeepsColor(icons, 'idle-hls', LIVE_CAMERA_COLOR, 'idle video');
     assertKeepsColor(icons, 'idle-image', IDLE_CAMERA_COLOR, 'idle still');
+    assertKeepsColor(
+      icons,
+      'idle-unknown',
+      UNKNOWN_CAMERA_COLOR,
+      'idle unknown',
+    );
     assertKeepsColor(icons, 'active-hls', ACTIVE_CAMERA_COLOR, 'active video');
-    assert.equal(state._activeFocusStyleCount, 3);
-    assert.equal(projected.length, 3, 'each shown icon is projected');
-    assert.deepEqual(distances, [1000, 1000, 1000], 'from the eye');
+    assert.equal(state._activeFocusStyleCount, 4);
+    assert.equal(projected.length, 4, 'each shown icon is projected');
+    assert.deepEqual(distances, [1000, 1000, 1000, 1000], 'from the eye');
     // What the set draws: depth-test-free, held at the mount, shrinking
     // with distance as before.
     const drawn = draw.set(setId).items.get('idle-hls');
@@ -171,8 +179,8 @@ test('the icons go with the viewer that drew them, whichever tears down', () => 
   try {
     const old = createCameraIcons(first);
     assert.equal(one.draw.sets.size, 1);
-    assert.equal(lanes[0].name, 'ambient-label');
-    assert.equal(lanes[0].options.target, 'shared');
+    assert.equal(lanes[0].name, 'surface-marker');
+    assert.equal(lanes[0].options.target, 'surface');
     assert.equal(lanes[0].options.active, false);
     state._viewer = second;
     const current = createCameraIcons(second);

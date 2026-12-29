@@ -316,7 +316,6 @@ test('a filtered row dropped by a refresh hands focus to the row now in its plac
   assertSameNode(document.activeElement, row);
   dropKey('firms:1');
   await nextTick();
-  await new Promise((resolve) => setTimeout(resolve, 50));
   await nextTick();
   assert.ok(
     document.activeElement !== document.body,

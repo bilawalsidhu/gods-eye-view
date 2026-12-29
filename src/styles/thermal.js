@@ -1,9 +1,10 @@
 import { msg } from '../i18n/marker.js';
+import { SENSOR_WARP_GLSL } from './sensorWarp.js';
 
 /**
  * FLIR — Forward Looking Infrared
  * Military-grade thermal imaging with White-Hot/Black-Hot modes,
- * coherent temporal noise, hot-spot bloom, temperature banding,
+ * rising thermal haze, hot-spot bloom, temperature banding,
  * soft IR diffraction, and full HUD overlay rendered in GLSL.
  *
  * Exposed uniforms:
@@ -12,18 +13,69 @@ import { msg } from '../i18n/marker.js';
  *   mode (0-1)        — 0 = White-Hot, 1 = Black-Hot (step at 0.5)
  *   pixelation (1-6)  — sensor resolution pixelation grid size
  *   palette (0-1)     — 0 = monochrome FLIR, 1 = Ironbow "Predator" color ramp
+ *
+ * The round optics' aperture comes from `sensorWarp.js`, which the overlays
+ * and the click pick follow; FLIR's lens draws without barrel distortion.
  */
+
+/**
+ * The hot-spot bloom is a 9x9 Gaussian over samples three texels apart. Its
+ * weight is a row weight times a column weight and the stage reads its input
+ * with nearest sampling, so this pass sums the nine samples of each row once
+ * per texel and the main pass sums nine of those rows: 18 reads where one
+ * pass took 81, with the same result. The row sum is written across two 8-bit
+ * channels (whole 255ths in red, the remainder in green).
+ */
+const FLIR_BLOOM_ROWS_SHADER = /* glsl */ `
+    uniform sampler2D colorTexture;
+    uniform vec2 colorTextureDimensions;
+    uniform float sensitivity;
+    uniform float mode;
+    in vec2 v_textureCoordinates;
+
+    void main() {
+      vec2 texel = 1.0 / colorTextureDimensions;
+      float sens = mix(0.25, 1.0, sensitivity);
+      float isBlackHot = step(0.5, mode);
+      float rowSum = 0.0;
+      float rowW = 0.0;
+      for (int x = -4; x <= 4; x++) {
+        vec2 offset = vec2(float(x), 0.0) * texel * 3.0;
+        float sLuma = dot(texture(colorTexture, v_textureCoordinates + offset).rgb, vec3(0.299, 0.587, 0.114));
+        float sMapped = clamp((sLuma - (0.5 - sens * 0.5)) / sens, 0.0, 1.0);
+        float sFinal = mix(sMapped, 1.0 - sMapped, isBlackHot);
+        float w = exp(-0.5 * float(x * x) / 8.0);
+        rowSum += smoothstep(0.62, 1.0, sFinal) * w;
+        rowW += w;
+      }
+      float scaled = rowSum / rowW * 255.0;
+      out_FragColor = vec4(floor(scaled) / 255.0, fract(scaled), 0.0, 1.0);
+    }
+  `;
+
 export const thermalShader = {
   name: 'thermal',
+  // The drifting noise and the frame counter step at this rate, and an idle
+  // scene is redrawn at it while the style draws.
+  timeHz: 15,
+  passes: [
+    {
+      name: 'bloomRows',
+      texture: 'bloomRowsTexture',
+      uniforms: ['sensitivity', 'mode'],
+      fragmentShader: FLIR_BLOOM_ROWS_SHADER,
+    },
+  ],
   uniforms: {
-    sensitivity: { default: 0.75, min: 0, max: 1, label: msg('Sensitivity') },
-    bloom: { default: 0.65, min: 0, max: 1, label: msg('Bloom') },
-    mode: { default: 0.0, min: 0, max: 1, label: msg('WHOT/BHOT') },
-    pixelation: { default: 1.5, min: 1, max: 6, label: msg('Pixelation') },
+    sensitivity: { default: 0.78, min: 0, max: 1, label: msg('Sensitivity') },
+    bloom: { default: 0.18, min: 0, max: 1, label: msg('Bloom') },
+    mode: { default: 0.33, min: 0, max: 1, label: msg('WHOT/BHOT') },
+    pixelation: { default: 1.25, min: 1, max: 6, label: msg('Pixelation') },
     palette: { default: 0.0, min: 0, max: 1, label: msg('Ironbow') },
   },
   fragmentShader: /* glsl */ `
     uniform sampler2D colorTexture;
+    uniform sampler2D bloomRowsTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;
     uniform float time;
@@ -33,7 +85,7 @@ export const thermalShader = {
     uniform float pixelation;
     uniform float palette;
     in vec2 v_textureCoordinates;
-
+${SENSOR_WARP_GLSL}
     // ── Ironbow "Predator" thermal palette ────────────────
     // Maps a 0-1 temperature to the classic FLIR ironbow ramp:
     // black -> deep purple -> magenta -> red -> orange -> yellow -> white.
@@ -146,19 +198,15 @@ export const thermalShader = {
       vec2 texel = 1.0 / dims;
       vec2 hudUV = uv; // preserve original UV for HUD overlay
 
-      // ── Circular vignette mask (FLIR optics field of view) ──
-      vec2 centered = uv * 2.0 - 1.0;
-      float aspect = dims.x / dims.y;
-      centered.x *= aspect;
-      float radius = length(centered);
-      float lensMask = pow(1.0 - smoothstep(0.6, 1.05, radius), 0.7);
-      // Tube brightness falloff (center brightest)
-      float lensShading = 1.0 - radius * radius * 0.25;
-      lensShading = max(lensShading, 0.0);
+      // ── Circular optics field of view (sensorWarp.js aperture) ──
+      float radius = sensorApertureRadius(uv, dims);
+      float lensMask = sensorTubeMask(radius);
+      // Brightness falloff (center brightest)
+      float lensShading = max(1.0 - radius * radius * 0.14, 0.0);
 
-      // If outside lens, render black
-      if (lensMask < 0.001) {
-        out_FragColor = vec4(vec3(0.0), 1.0);
+      // Outside the optics the picture fades to black with the style.
+      if (lensMask <= 0.0) {
+        out_FragColor = vec4(texture(colorTexture, uv).rgb * (1.0 - intensity), 1.0);
         return;
       }
 
@@ -196,6 +244,14 @@ export const thermalShader = {
       float contour = smoothstep(0.04, 0.06, bandLine);
       temp *= mix(1.0, contour * 0.85 + 0.15, 0.3 * intensity);
 
+      // Slowly rising thermal haze affects the same temperature field in all palettes.
+      vec2 hp = vec2((uv.x - 0.5) * dims.x / dims.y, uv.y - 0.5) * 1.6;
+      hp += vec2(0.018, -0.05) * time;
+      hp += 0.6 * (fbm(hp * 0.7 + vec2(0.0, time * 0.03)) - 0.47);
+      float haze = fbm(hp) - 0.47;
+      float hotGuard = 1.0 - smoothstep(0.60, 0.88, temp);
+      temp = clamp(temp + haze * 0.18 * hotGuard * intensity, 0.0, 1.0);
+
       // ── White-Hot / Black-Hot mode ──────────────────────
       float isBlackHot = step(0.5, mode);
       float thermal = mix(temp, 1.0 - temp, isBlackHot);
@@ -207,35 +263,22 @@ export const thermalShader = {
       vec3 iron = ironbow(temp);
       vec3 thermalColor = mix(mono, iron, palette);
 
-      // ── Hot-spot bloom/bleed ────────────────────────────
-      // Sample a wider area for bloom on bright spots
+      // ── Hot-spot bloom/bleed: the rows pass summed each row, the columns
+      //    sum here ──
       float bloomSample = 0.0;
       float bloomWeight = 0.0;
       for (int y = -4; y <= 4; y++) {
-        for (int x = -4; x <= 4; x++) {
-          vec2 offset = vec2(float(x), float(y)) * texel * 3.0;
-          float sLuma = dot(texture(colorTexture, uv + offset).rgb, vec3(0.299, 0.587, 0.114));
-          float sMapped = clamp((sLuma - (0.5 - sens * 0.5)) / sens, 0.0, 1.0);
-          float sFinal = mix(sMapped, 1.0 - sMapped, isBlackHot);
-          float w = exp(-0.5 * float(x * x + y * y) / 8.0);
-          // Only bloom the "hot" pixels (bright in WHOT, dark values in BHOT...
-          // but since we already inverted, just bloom high values)
-          float hotness = smoothstep(0.6, 1.0, sFinal);
-          bloomSample += hotness * w;
-          bloomWeight += w;
-        }
+        vec2 rows = texture(bloomRowsTexture, uv + vec2(0.0, float(y)) * texel * 3.0).rg;
+        float w = exp(-0.5 * float(y * y) / 8.0);
+        bloomSample += (rows.r + rows.g / 255.0) * w;
+        bloomWeight += w;
       }
       bloomSample /= bloomWeight;
-      thermalColor += bloomSample * bloom * 0.48;
+      thermalColor += bloomSample * bloom * 0.55 * (1.0 - 0.5 * thermalColor);
 
-      // ── Coherent temporal noise (slowly drifting, cloud-like) ──
-      vec2 noiseCoord = uv * 80.0 + vec2(time * 0.3, time * 0.2);
-      float noise = fbm(noiseCoord);
-      noise = (noise - 0.5) * 0.08 * intensity;
-      thermalColor += noise;
-
-      // ── Subtle motion blur feel (slight blur) ───────────
-      // Already handled by the initial IR blur above
+      // Fixed-pattern sensor grain, re-rolled each clock step.
+      float frameStep = mod(floor(time * 15.0), 251.0);
+      thermalColor += (hash(floor(gl_FragCoord.xy) + frameStep * vec2(29.0, 61.0)) - 0.5) * 0.035 * intensity;
 
       // ── HUD Overlay ─────────────────────────────────────
       float hud = 0.0;
@@ -300,7 +343,7 @@ export const thermalShader = {
       hud += tempHud * 0.8;
 
       // Bottom-right: frame counter
-      int frame = int(mod(time * 30.0, 10000.0));
+      int frame = int(mod(time * 15.0, 10000.0));
       float framHud = 0.0;
       vec2 fOrigin = vec2(0.88, 0.04);
       for (int i = 0; i < 4; i++) {
@@ -332,11 +375,7 @@ export const thermalShader = {
       // Clamp final
       thermalColor = clamp(thermalColor, 0.0, 1.0);
 
-      // Blend with original based on intensity, then fade to black at lens edges
-      vec3 finalColor = mix(original.rgb, thermalColor, intensity);
-      finalColor *= mix(1.0, lensMask, intensity);
-
-      out_FragColor = vec4(finalColor, 1.0);
+      out_FragColor = vec4(mix(original.rgb, thermalColor, intensity), 1.0);
     }
   `,
 };

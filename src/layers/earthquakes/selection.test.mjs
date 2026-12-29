@@ -120,6 +120,7 @@ function harness(
     viewer,
     opened,
     cards,
+    labels,
     visible,
     focused,
     handlers,
@@ -1295,5 +1296,39 @@ test('a quake that ages out of the feed is cleared as evicted', async () => {
   h.clickDisc('ak2');
   h.click(null);
   assert.deepEqual(clears.at(-1), ['earthquakes', false], 'empty map');
+  h.layer.destroy();
+});
+
+test('earthquake spotlight tags matched compact labels with spotlight emphasis and dims non-matches via sourceAlpha', async (t) => {
+  const { applySpotlight, clearSpotlight, SPOTLIGHT_MATCH_COLOR_CSS } =
+    await import('../../data/spotlight.js');
+  t.after(() => clearSpotlight());
+
+  const h = harness([
+    quake('us6000ug01', { mag: 4.8, place: '42 km E of Honshu, Japan' }),
+    quake('us6000low1', { mag: 2.9, place: '12 km S of Alaska' }),
+  ]);
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+
+  applySpotlight({
+    layers: ['earthquakes'],
+    mode: 'spotlight',
+    filters: [
+      { field: 'magnitude', op: 'gte', value: 4 },
+      { field: 'magnitude', op: 'lte', value: 6 },
+    ],
+    label: 'M4–M6 earthquakes',
+  });
+
+  const latestLabels = h.labels.at(-1);
+  const matched = latestLabels.find((entry) => entry.id === 'us6000ug01');
+  const dimmed = latestLabels.find((entry) => entry.id === 'us6000low1');
+  assert.ok(matched && dimmed);
+  assert.equal(matched.emphasis, 'spotlight');
+  assert.equal(matched.accent, SPOTLIGHT_MATCH_COLOR_CSS);
+  assert.equal(dimmed.emphasis, undefined);
+  assert.equal(dimmed.sourceAlpha, 0.25);
+  assert.equal('opacity' in dimmed, false);
   h.layer.destroy();
 });

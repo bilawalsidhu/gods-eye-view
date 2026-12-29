@@ -41,8 +41,12 @@ test('a view row waits on its loading sheet even once its fallback is ready', ()
   assert.equal(record.host.viewsState(), 'loading', 'the sheet still loads');
   assert.equal(record.gpu.imageState(), 'loading');
   // Control: once the sheet fails for good, the ready fallback is final.
-  record.host._viewsFrom = record.host._views();
-  record.host._viewEntry = { state: 'failed', texture: null, listeners: new Set() };
+  record.host._viewsFrom[0] = record.host._views(0);
+  record.host._viewEntry[0] = {
+    state: 'failed',
+    texture: null,
+    listeners: new Set(),
+  };
   assert.equal(record.gpu.imageState(), 'settled');
   set.dispose();
 });

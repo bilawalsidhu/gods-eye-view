@@ -60,6 +60,10 @@ const AISSTREAM_TICK_MS = 15_000;
  * restart across a dev-server reload (see ais-stream-adapter.js ownership rules).
  */
 let _aisAdapter = null;
+/** Whether the subscription in use is the default world box. */
+let _aisSubscriptionWorldwide = false;
+/** When the subscription in use was sent (ms); a reconnect sends it again. */
+let _aisSubscribedAt = null;
 /** @type {{silenceWatch:boolean,reportMs:number,recycleMs:number,url:string}|null} */
 let _aisWatchdogPolicy = null;
 /** @type {number|null} */
@@ -68,6 +72,20 @@ let _aisStreamTickTimer = null;
 let _aisNeedsRearm = false;
 /** @type {Function|null|undefined} `ws` constructor; null = unavailable, undefined = not yet probed. */
 let _aisWebSocketImpl;
+
+/**
+ * The `countScope` of a vessels response. A count is certified only for the
+ * default world box, heard for the store's whole retention window (the store
+ * keeps AISSTREAM_STALE_MS of rows, so only that much listening fills it), and
+ * a response nothing was cut from.
+ * @param {{worldwide: boolean, truncated: boolean, listeningMs: number}} scope
+ * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'}
+ */
+export function aisCountScope({ worldwide, truncated, listeningMs }) {
+  if (!worldwide) return 'configured-region';
+  if (!(listeningMs >= AISSTREAM_STALE_MS)) return 'warming-up';
+  return truncated ? 'truncated' : 'worldwide';
+}
 
 /**
  * Vite plugin: AISStream live vessel cache.
@@ -121,7 +139,15 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
-        const rows = aisStreamRows(maxRows);
+        const now = Date.now();
+        const {
+          rows,
+          truncated,
+          worldwideVesselCount,
+          worldwideVesselCountAt,
+        } = aisStreamRows(maxRows);
+        const totalCount =
+          truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;
 
         const feed = aisStreamStatusSnapshot();
 
@@ -132,6 +158,16 @@ export function aisLiveProxy() {
           JSON.stringify({
             rows,
             source: 'AISStream',
+            truncated,
+            totalCount,
+            totalCountAt: totalCount ? worldwideVesselCountAt : null,
+            now,
+            countScope: aisCountScope({
+              worldwide: _aisSubscriptionWorldwide,
+              truncated,
+              listeningMs:
+                _aisSubscribedAt === null ? 0 : now - _aisSubscribedAt,
+            }),
             status: feed.status,
             error: feed.error,
             refreshing: feed.status !== 'live',
@@ -263,7 +299,6 @@ function aisWatchdogPolicy() {
  */
 function aisAdapter() {
   if (_aisAdapter) return _aisAdapter;
-  let worldwide = false;
   _aisAdapter = createAisStreamAdapter({
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
@@ -274,10 +309,14 @@ function aisAdapter() {
     buildSubscription: () => {
       const subscription = aisStreamSubscription();
       // A reload may change the box while earlier positions remain in the store.
-      worldwide = aisSubscriptionIsWorldwide(subscription.BoundingBoxes);
+      _aisSubscriptionWorldwide = aisSubscriptionIsWorldwide(
+        subscription.BoundingBoxes,
+      );
+      _aisSubscribedAt = Date.now();
       return subscription;
     },
-    ingestEnvelope: (envelope) => ingestAisStreamEnvelope(envelope, worldwide),
+    ingestEnvelope: (envelope) =>
+      ingestAisStreamEnvelope(envelope, _aisSubscriptionWorldwide),
     warn: (message) => console.warn(message),
   });
   _aisAdapter.setWatchdogOptions(aisWatchdogBudgets());
@@ -380,6 +419,8 @@ function disposeAisStream() {
     _aisStreamTickTimer = null;
   }
   if (_aisAdapter) _aisAdapter.dispose();
+  _aisSubscriptionWorldwide = false;
+  _aisSubscribedAt = null;
   // Drop the cached policy and re-arm LAZILY. Re-deriving budgets here would
   // read process.env before the restarted server's loadEnv() has repopulated
   // it, caching the outgoing configuration; the next ensure() runs after that.

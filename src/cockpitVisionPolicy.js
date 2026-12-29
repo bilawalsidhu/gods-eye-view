@@ -1,19 +1,4 @@
-export const COCKPIT_VISION_MODES = Object.freeze([
-  'optical',
-  'crt',
-  'nvg',
-  'thermal',
-  'anime',
-  'noir',
-]);
-
-const TARGET_STYLE_BY_MODE = Object.freeze({
-  crt: 'retro',
-  nvg: 'surveillance',
-  thermal: 'thermal',
-  anime: 'anime',
-  noir: 'noir',
-});
+import { STYLE_ORDER } from './ui/styleOrder.js';
 
 const COCKPIT_MODE_BY_STYLE = Object.freeze({
   normal: 'optical',
@@ -24,6 +9,22 @@ const COCKPIT_MODE_BY_STYLE = Object.freeze({
   noir: 'noir',
 });
 
+const TARGET_STYLE_BY_MODE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(COCKPIT_MODE_BY_STYLE)
+      .filter(([style]) => style !== 'normal')
+      .map(([style, mode]) => [mode, style]),
+  ),
+);
+
+/**
+ * Cockpit's vision modes in the map styles' one order (`STYLE_ORDER`), so
+ * its look tiles, the map's and the 1-6 keys all agree.
+ */
+export const COCKPIT_VISION_MODES = Object.freeze(
+  STYLE_ORDER.map((style) => COCKPIT_MODE_BY_STYLE[style]),
+);
+
 /** Normalize a requested Cockpit vision mode to the unfiltered Normal entry. */
 export function normalizeCockpitVisionMode(mode) {
   return COCKPIT_VISION_MODES.includes(mode) ? mode : 'optical';
@@ -32,6 +33,11 @@ export function normalizeCockpitVisionMode(mode) {
 /** Start Cockpit on the equivalent supported map preset. */
 export function cockpitVisionModeForStyle(style) {
   return COCKPIT_MODE_BY_STYLE[String(style || '').toLowerCase()] || 'optical';
+}
+
+/** The map look a Cockpit vision mode shows, as the look picker names it. */
+export function styleForCockpitVisionMode(mode) {
+  return TARGET_STYLE_BY_MODE[mode] || 'normal';
 }
 
 /** Settle pending map-style crossfades and return their intended final intensities. */
@@ -46,8 +52,14 @@ export function captureCockpitVisionBaseline(stages, transitions) {
   return baseline;
 }
 
+/** The map style a Cockpit vision mode draws, or null for Normal. */
+export function cockpitVisionTargetStyle(mode) {
+  return TARGET_STYLE_BY_MODE[normalizeCockpitVisionMode(mode)] || null;
+}
+
 /**
- * Apply Cockpit-only stage intensities without changing any shader parameters.
+ * Apply Cockpit-only stage intensities without changing any shader parameters
+ * (the caller applies the style's canonical ones, as the map styles do).
  * Returns the temporary style whose parameters should be shown, or null.
  */
 export function applyCockpitVisionStageIntensities(stages, mode) {

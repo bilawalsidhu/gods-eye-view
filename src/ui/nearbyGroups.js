@@ -1,11 +1,6 @@
-import { isOverheadAircraftLayer } from './inspectorOverhead.js';
 import { overheadRangeKm } from './contextRadius.js';
 import { SATELLITE_NEARBY_LAYERS } from './spotConditions.js';
-import { supportsLocalScopes } from './stores/entityCard.js';
-
-/** Whether a layer's Nearby comes from Inspect's local-scope reader. */
-export const readsLocalScope = (id) =>
-  supportsLocalScopes(id) || isOverheadAircraftLayer(id);
+import { readsLocalScope } from './stores/entityCard.js';
 
 /** Nearby groups with the item's own layer first, the rest in their order. */
 export const ownLayerFirst = (groups, ownLayer) => [

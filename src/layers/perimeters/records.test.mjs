@@ -293,6 +293,22 @@ test('a perimeter without its mapping time falls back to the last edit; a future
   assert.equal(skewed.pieces[0].born, NOW);
 });
 
+test("a fire's perimeter time is its polygon's own date, never its last edit", () => {
+  const [dated, edited] = firePerimeterSnapshot(
+    rowsOf(
+      fixture(1),
+      fixture(2, {
+        attr_UniqueFireIdentifier: 'edited',
+        poly_PolygonDateTime: null,
+      }),
+    ),
+    { now: NOW },
+  ).fires;
+  assert.equal(dated.perimeterTime, 1757940000000);
+  assert.equal(edited.lastGrowthTime, 1757950000000);
+  assert.equal(edited.perimeterTime, null);
+});
+
 test('the revision follows fire ids and update times, not feed order', () => {
   const a = feature();
   const b = fixture(2, { attr_UniqueFireIdentifier: 'b' });

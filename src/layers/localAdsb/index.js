@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { isStationClass, VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
 import {
@@ -137,7 +138,12 @@ export function createLocalAdsbLayer({
     governorRequestRender,
     holdContinuousRender = () => {},
     releaseContinuousRender = () => {},
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // Its own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf(RENDER_HOLD_ID)
+    : () => true;
   const {
     registerEntityContext,
     selectEntityContext,
@@ -575,6 +581,7 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
+    // The markers move on every frame drawn, at the Display Frame rate.
     if (want) holdContinuousRender(RENDER_HOLD_ID);
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
@@ -637,7 +644,9 @@ export function createLocalAdsbLayer({
 
   /** Per-frame pass: smooth positions and courses, then 3D models. */
   function frame() {
-    if (!enabled || !markers.size) return;
+    // The map draws every frame; the markers move on update frames only
+    // (renderGovernor.js isUpdateFrame).
+    if (!enabled || !markers.size || !isUpdateFrame()) return;
     const at = now();
     for (const marker of markers.values()) updateDisplay(marker, at);
     models?.frame(markers, displayPreferences(), at);
@@ -777,7 +786,7 @@ export function createLocalAdsbLayer({
       },
     );
     clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!enabled) return;
+      if (!enabled || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (services.picking.isUnderOtherCard?.(event)) return;
@@ -839,7 +848,7 @@ export function createLocalAdsbLayer({
   return {
     id: LAYER_ID,
     name: LAYER_NAME,
-    icon: '📡',
+    icon: 'settings_input_antenna',
     source: LAYER_SOURCE,
     updateInterval: 0,
     statsRefreshInterval: LOCAL_ADSB_TICK_MS,
@@ -973,6 +982,11 @@ export function createLocalAdsbLayer({
       return {
         count: positioned,
         lastUpdate,
+        receiverListening:
+          current.connected === true &&
+          current.mode === 'adsb' &&
+          current.status === 'streaming' &&
+          heard === 0,
         source: LAYER_SOURCE,
         // Fixes refused by the speed check: the browser decoder's own count
         // plus the layer's check on every merged record.

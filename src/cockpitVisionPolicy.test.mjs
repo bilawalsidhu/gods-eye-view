@@ -16,13 +16,14 @@ const createStages = () => ({
 });
 
 test('Cockpit vision order mirrors the unique map preset order', () => {
+  // Normal → FLIR → NVG → CRT → Noir → Anime, as the Look panel and 1-6.
   assert.deepEqual(COCKPIT_VISION_MODES, [
     'optical',
-    'crt',
-    'nvg',
     'thermal',
-    'anime',
+    'nvg',
+    'crt',
     'noir',
+    'anime',
   ]);
   assert.equal(normalizeCockpitVisionMode('none'), 'optical');
   assert.equal(normalizeCockpitVisionMode('unknown'), 'optical');

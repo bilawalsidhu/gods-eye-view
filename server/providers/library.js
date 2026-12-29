@@ -59,9 +59,9 @@ export function libraryProxy({
     if (route === 'catalog' || !entry) {
       if (admitSameSiteKeyless(req, res)) return undefined;
     } else {
-      // A keyed entry spends the operator's credential: refuse forwarded
-      // requests like the other cost-bearing routes. Keyless entries keep
-      // working behind a reverse proxy, like terrain heights.
+      // A keyed entry spends the operator's credential, so it uses the
+      // cost-route gate (forwarding only from GEV_TRUSTED_PROXY_IPS). Keyless
+      // entries keep working behind any reverse proxy, like terrain heights.
       if (
         entry.source?.key
           ? admitSameSite(req, res)

@@ -1,4 +1,5 @@
 import { EARTH_RADIUS_M } from '../../geoDistance.js';
+import { hypot2 } from '../../geo/vector.js';
 
 /**
  * Where a vessel is at world time `tMs` while the layer follows the world
@@ -164,7 +165,7 @@ export function greatCircleAt(lat1, lon1, lat2, lon2, fraction) {
   const y = a * y1 + b * y2;
   const z = a * z1 + b * z2;
   return {
-    lat: Math.atan2(z, Math.hypot(x, y)) / RAD,
+    lat: Math.atan2(z, hypot2(x, y)) / RAD,
     lon: Math.atan2(y, x) / RAD,
   };
 }

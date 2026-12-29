@@ -182,6 +182,8 @@ export function createFirePerimetersLayer({
   let _fireById = new Map();
   let _offLocale = null;
   let _offCamera = null;
+  /** Each fire's polygons, from all its pieces, for its card's outline. */
+  let _areaByFire = new Map();
   const shownAt = () => _at ?? Date.now();
   const _linkPublications = new Map();
   // Retry failed pages on reselection or when a read finds the card linkless.
@@ -491,7 +493,7 @@ export function createFirePerimetersLayer({
   const layer = {
     id: 'fire-perimeters',
     name: 'Fire Perimeters',
-    icon: '🔥',
+    icon: 'mode_heat',
     source: 'NIFC WFIGS',
     updateInterval: 300000,
 
@@ -504,7 +506,6 @@ export function createFirePerimetersLayer({
       _drawing = createPerimeterDrawing({
         draw: _draw,
         prefix: _setPrefix,
-        show: () => _enabled,
         gpuMarkers: capabilities.has('iconTrueSize'),
         setDrawn: capabilities.has('setDrawn'),
       });
@@ -516,11 +517,8 @@ export function createFirePerimetersLayer({
       console.log('[Data:FirePerimeters] Initialized');
     },
 
-    enable() {
+    enable(_viewerArg, { compensation = false } = {}) {
       _enabled = true;
-      _drawing?.eachSet((set) => {
-        set.show = true;
-      });
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
       if (_fireById.size) publishLabels();
@@ -535,21 +533,47 @@ export function createFirePerimetersLayer({
           if (_enabled && _fireById.size > MAX_SOURCE_COHORT_LIMIT)
             publishLabels();
         }) ?? null;
+      // A turn-off the data manager cancelled has let the drawing go already:
+      // read again. Not awaited, so a later turn-off or destroy aborts it.
+      if (compensation) void layer.update();
     },
 
     disable() {
       _request?.abort();
       _request = null;
       _enabled = false;
-      _drawing?.eachSet((set) => {
-        set.show = false;
-      });
+      // Hidden sets would keep their GPU buffers and primitives: let them
+      // go, and have the next read, when turned on, draw everything again.
+      _drawing?.dispose();
+      _byPieceId = null;
+      _drawnKey = null;
       removeClickHandler();
       _offLocale?.();
       _offLocale = null;
       _offCamera?.();
       _offCamera = null;
       clearSelection();
+    },
+
+    /**
+     * Reclaim cached perimeter polygons, draw sets, and lookup caches while
+     * the layer is disabled so constrained/mobile retirement frees GPU/JS
+     * memory while keeping the layer cleanly re-enableable.
+     */
+    releaseMemory() {
+      if (_enabled) return false;
+      _drawing?.dispose();
+      _fireById = new Map();
+      _areaByFire = new Map();
+      _byPieceId = null;
+      _drawnKey = null;
+      _at = null;
+      _note = null;
+      _inciwebIndex = [];
+      _indexFetchedAt = 0;
+      _linkPublications.clear();
+      _lastUpdate = null;
+      return true;
     },
 
     async update(_viewerArg, { signal } = {}) {
@@ -600,6 +624,13 @@ export function createFirePerimetersLayer({
         )
           keys = null;
         _fireById = fires;
+        _areaByFire = new Map();
+        for (const piece of pieces) {
+          if (!Array.isArray(piece.polygons)) continue;
+          const area = _areaByFire.get(piece.fireId);
+          if (area) area.push(...piece.polygons);
+          else _areaByFire.set(piece.fireId, [...piece.polygons]);
+        }
         try {
           if (keys) {
             _byPieceId = true;
@@ -657,26 +688,16 @@ export function createFirePerimetersLayer({
     },
 
     destroy() {
-      _request?.abort();
-      _request = null;
-      removeClickHandler();
-      _offLocale?.();
-      _offLocale = null;
-      _offCamera?.();
-      _offCamera = null;
-      clearSelection();
+      layer.disable();
       _fireById = new Map();
-      _drawing?.dispose();
       _drawing = null;
-      _byPieceId = null;
-      _drawnKey = null;
+      _areaByFire = new Map();
       _at = null;
       _note = null;
       _inciwebIndex = [];
       _indexFetchedAt = 0;
       _linkPublications.clear();
       _viewer = null;
-      _enabled = false;
       _draw = null;
       _lastUpdate = null;
       _lastError = null;
@@ -693,7 +714,7 @@ export function createFirePerimetersLayer({
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;
-        const { anchor, analystPoint, id, ...facts } = fire;
+        const { anchor, analystPoint, id, perimeterTime, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
@@ -707,6 +728,19 @@ export function createFirePerimetersLayer({
         });
       }
       return result;
+    },
+
+    /**
+     * A fire's outline for its card: its pieces' polygons and the date of
+     * its polygon, if the feed gave one; null for a fire not drawn.
+     * @param {{id: string}} record
+     * @returns {{area: Array, at: number|null} | null}
+     */
+    contextOutline(record) {
+      const area = _areaByFire.get(record?.id);
+      if (!area?.length) return null;
+      const at = knownAt(_fireById.get(record.id)?.perimeterTime, _at);
+      return { area, at: Number.isFinite(at) ? at : null };
     },
 
     /**

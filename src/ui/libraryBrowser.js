@@ -43,7 +43,8 @@ const STATUS_LABELS = Object.freeze({
   incubating: msg('INCUBATING'),
   community: msg('COMMUNITY'),
   verified: msg('VERIFIED'),
-  stale: msg('STALE'),
+  // A catalog entry past its review: a lifecycle status, not a data age.
+  stale: msg('OUTDATED'),
   archived: msg('ARCHIVED'),
 });
 

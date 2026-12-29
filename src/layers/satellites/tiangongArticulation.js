@@ -11,6 +11,7 @@ import {
   issSunInModelFrame,
 } from './issArticulation.js';
 import { tiangongJoint } from './tiangongJoints.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
 
 /**
  * Tiangong's moving parts, driven from the joint table (tiangongJoints.js):
@@ -160,7 +161,7 @@ export function tiangongOneAxisAngle(sun, { axis, normal }, previous = 0) {
   const across = cross(axis, normal);
   const u = dot(sun, normal);
   const v = dot(sun, across);
-  if (Math.hypot(u, v) < MIN_STEER) return previous;
+  if (hypot2(u, v) < MIN_STEER) return previous;
   return Math.atan2(v, u);
 }
 
@@ -186,7 +187,7 @@ export function tiangongTwoAxisAngles(
   const u = dot(sun, betaAxis);
   const v = dot(sun, across);
   const alpha =
-    Math.hypot(u, v) < MIN_STEER
+    hypot2(u, v) < MIN_STEER
       ? previousAlpha
       : nearestHalfTurn(Math.atan2(-u, v), previousAlpha);
   // The Sun as the wing sees it after the alpha turn.
@@ -295,7 +296,7 @@ export function createTiangongArticulation() {
 
   function sunEcef(date) {
     const sun = sunPositionFixed(date.getTime());
-    const length = Math.hypot(sun.x, sun.y, sun.z) || 1;
+    const length = hypot3(sun.x, sun.y, sun.z) || 1;
     return [sun.x / length, sun.y / length, sun.z / length];
   }
 

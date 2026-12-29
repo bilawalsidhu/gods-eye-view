@@ -160,8 +160,17 @@ test('TWR and GND are ground stations, as GRND is', () => {
 });
 
 test('ground and test transmitters are ground stations whatever their type', () => {
-  for (const callsign of ['TXLU00', 'TXLU13', ' txlu7 '])
-    for (const typeCode of [null, 'ZVEH', 'A320']) {
+  for (const callsign of [
+    'TXLU00',
+    'TXLU13',
+    ' txlu7 ',
+    'TXP1HAWK',
+    'TXP2RUAO',
+    'TXP0EKRK',
+    'TXPCUZCO',
+    'TXPEVA13',
+  ])
+    for (const typeCode of [null, 'ZVEH', 'GRND', 'A320']) {
       assert.equal(isGroundTransmitter({ callsign }), true, callsign);
       assert.equal(
         classifyAircraft({ typeCode, callsign }),
@@ -188,8 +197,19 @@ test('ground and test transmitters are ground stations whatever their type', () 
     classifyAircraft({ typeCode: 'ZVEH', transmitter: true }),
     'station',
   );
-  // Look-alikes are not transmitters.
-  for (const callsign of ['TXLU', 'TXLUX1', 'TESTA', 'ATEST', 'DLH400'])
+  // Look-alikes are not transmitters: a TXP callsign of seven characters or
+  // fewer is an airline's flight, of nine or more no TXP transmitter's.
+  for (const callsign of [
+    'TXLU',
+    'TXLUX1',
+    'TESTA',
+    'ATEST',
+    'DLH400',
+    'TXP123',
+    'TXP123A',
+    'TXP1HAWK2',
+    'ATXP1HAWK',
+  ])
     assert.equal(
       isGroundTransmitter({ callsign, onGround: true }),
       false,

@@ -4,7 +4,7 @@ import { isolate, t } from '../../i18n/index.js';
 import { formatScaleRange } from '../unitLabels.js';
 import UiButton from '../kit/UiButton.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
-import UiSwitch from '../kit/UiSwitch.vue';
+import UiToggle from '../kit/UiToggle.vue';
 import RailCardSetting from './RailCardSetting.vue';
 import RailChips from './RailChips.vue';
 import RailRowList from './RailRowList.vue';
@@ -130,7 +130,6 @@ function clearResult(block, event) {
             block.label
           }}</span
           ><UiCloseButton
-            class="data-toggle-chip"
             data-action-id="clear"
             :label="block.clear?.label || t('Clear reading')"
             :title="block.clear?.label || t('Clear reading')"
@@ -247,11 +246,11 @@ function clearResult(block, event) {
         ><span class="rail-card-setting-label panel-title">{{
           block.label
         }}</span
-        ><UiSwitch
-          :checked="Boolean(block.on)"
+        ><UiToggle
+          :pressed="Boolean(block.on)"
           :label="String(block.label ?? '')"
           :data-toggle-id="block.id"
-          @change="dispatch(block, block)" /></template
+          @click="dispatch(block, block)" /></template
       ><template v-else
         ><div
           v-for="line in lines(block)"

@@ -17,6 +17,7 @@ import {
   manualCameraInputCount,
 } from '../cameraVerbs.js';
 import { IntelHUD } from '../hud.js';
+import { trackHudCursor } from '../hudCursor.js';
 import { ShareLinkManager } from '../sharelink.js';
 import { OrbitController } from '../orbit.js';
 import {
@@ -99,6 +100,7 @@ export class StyleManager extends ApplicationShell {
         manualCameraInputCount,
         interruptGlobeRotation,
         IntelHUD,
+        trackHudCursor,
         ShareLinkManager,
         OrbitController,
         CelestialRing,

@@ -11,6 +11,7 @@ import {
   LAYER_COUNTS_REFETCH_MS,
   LAYER_COUNTS_WARM_RETRY_MS,
   selectCountTiles,
+  worldwideCountOf,
 } from './layerCounts.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 
@@ -627,6 +628,105 @@ test('first run with a layer on and no counts yet still fills the row to four', 
   );
 });
 
+test('a capped layer that is on shows the worldwide total and says how many it shows', () => {
+  const now = 2000;
+  const tile = (stats, worldwide) =>
+    selectCountTiles(
+      [
+        {
+          id: 'ais-live-vessels',
+          enabled: true,
+          stats: { lastUpdate: now, ...stats },
+        },
+      ],
+      {
+        worldwide: { 'ais-live-vessels': { count: worldwide, at: now } },
+        recent: () => null,
+        now,
+        toneOf: () => 'nominal',
+        kindOf: () => 'items',
+      },
+    ).find(({ id }) => id === 'ais-live-vessels');
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 215047,
+    totalCountWorldwide: true,
+  };
+  const capped = tile(stats, 200000);
+  assert.equal(capped.count, 215047);
+  assert.equal(capped.worldwide, true);
+  assert.equal(capped.shown, 12000);
+  const live = {
+    ...stats,
+    totalCount: 14500,
+    totalCountAt: now - 1000,
+    lastUpdate: now + 1,
+  };
+  const refill = tile(live, 11900);
+  assert.equal(refill.count, 14500);
+  assert.equal(refill.at, live.totalCountAt);
+  assert.equal(refill.shown, 12000);
+  const failed = tile({ ...live, error: 'timeout' }, 13000);
+  assert.equal(failed.count, 13000);
+  assert.equal(failed.shown, null);
+  assert.equal(
+    tile({ ...live, totalCountWorldwide: false }, 11900).count,
+    11900,
+  );
+  for (const clock of [{ atMs: 0 }, { appliedAtMs: 1 }]) {
+    const replay = tile({ ...live, ...clock, count: 10, totalCount: 20 }, 500);
+    assert.equal(replay.count, 500);
+    assert.equal(replay.shown, null);
+  }
+  assert.equal(tile({ ...stats, loading: true }, 200000).shown, 12000);
+  assert.equal(
+    tile({ ...stats, count: 100, totalCount: 300 }, 200000).shown,
+    100,
+  );
+  assert.equal(tile({ count: 12000 }, 215047).shown, null);
+  assert.equal(tile({ ...stats, totalCount: 12000 }, 200000).shown, null);
+});
+
+test('a capped snapshot without its own total keeps the summary unpaired', () => {
+  const now = Date.now();
+  const id = 'ais-live-vessels';
+  // A source confirms the shared feed, but the summary comes from another poll.
+  const stats = { count: 12000, capped: true, totalCountWorldwide: true };
+  const [tile] = selectCountTiles([{ id, enabled: true, stats }], {
+    worldwide: { [id]: { count: 17000, at: now - 360_000 } },
+    recent: () => null,
+    now,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  assert.equal(tile.count, 17000);
+  assert.equal(tile.at, now - 360_000);
+  assert.equal(tile.worldwide, true);
+  assert.equal(tile.shown, null);
+});
+
+test('a capped worldwide snapshot without totalCountAt falls back to lastUpdate', () => {
+  const now = 5_000;
+  const id = 'ais-live-vessels';
+  const tile = (stats) =>
+    selectCountTiles([{ id, enabled: true, stats }], {
+      worldwide: {},
+      recent: () => null,
+      now,
+      toneOf: () => 'nominal',
+      kindOf: () => 'items',
+    }).find((row) => row.id === id);
+  const base = {
+    count: 100,
+    capped: true,
+    totalCount: 500,
+    totalCountWorldwide: true,
+  };
+  assert.equal(tile({ ...base, lastUpdate: 4_200 }).at, 4_200);
+  assert.equal(tile(base).at, null);
+});
+
 test('pending tiles preserve the recency order of enabled nonpriority counts', () => {
   const tiles = selectCountTiles(
     [
@@ -655,6 +755,31 @@ test('pending tiles preserve the recency order of enabled nonpriority counts', (
     tiles.map(({ id }) => id),
     ['earthquakes', 'ais-live-vessels', 'flights', 'cctv'],
   );
+});
+
+test('an off Satellites layer shows its kept load over the summary; Flights keep the summary', () => {
+  const load = { count: 3200, at: 7000, seenAt: 9000, complete: true };
+  const tile = (id, recent = () => load) =>
+    selectCountTiles([{ id, enabled: false }], {
+      worldwide: { [id]: { count: 1303, at: 8000 } },
+      recent,
+      now: 10_000,
+      toneOf: () => 'fallback',
+      kindOf: () => 'items',
+    }).find((row) => row.id === id);
+  const shown = ({ count, at, worldwide }) => ({ count, at, worldwide });
+
+  assert.deepEqual(shown(tile('satellites')), {
+    count: 3200,
+    at: 7000,
+    worldwide: false,
+  });
+  assert.deepEqual(shown(tile('satellites', () => null)), {
+    count: 1303,
+    at: 8000,
+    worldwide: true,
+  });
+  assert.equal(tile('flights').count, 1303);
 });
 
 test('a layer the server answered with zero keeps its placeholder without pending', async () => {
@@ -688,4 +813,100 @@ test('a layer the server answered with zero keeps its placeholder without pendin
     cctv: false,
     'ais-live-vessels': false,
   });
+});
+
+test('a layer on whose snapshot covers the world counts with each poll, not the half-hourly summary', () => {
+  const summary = { flights: { count: 10_813, at: 1000 } };
+  const tile = (row, tone) =>
+    selectCountTiles([row], {
+      worldwide: summary,
+      recent: () => null,
+      now: 600_000,
+      toneOf: () => tone,
+      kindOf: () => 'items',
+    }).find(({ id }) => id === 'flights');
+  // A poll whose snapshot covers the world (loadedCountArea null).
+  // Drawn: 10,950 (a category hidden); in the snapshot: 11,227.
+  const polled = {
+    count: 10_950,
+    worldwideCount: 11_227,
+    lastUpdate: 590_000,
+    loadedCountArea: null,
+  };
+  // On, from a worldwide feed: the poll's count and time, still worldwide.
+  const on = tile({ id: 'flights', enabled: true, stats: polled }, 'nominal');
+  assert.equal(on.count, 11_227);
+  assert.equal(on.at, 590_000);
+  assert.equal(on.worldwide, true);
+  // Off: the summary.
+  const off = tile({ id: 'flights', enabled: false, stats: polled }, 'nominal');
+  assert.equal(off.count, 10_813);
+  // On, before its first poll: the summary.
+  const first = tile(
+    { id: 'flights', enabled: true, stats: { count: 0, lastUpdate: null } },
+    'loading',
+  );
+  assert.equal(first.count, 10_813);
+
+  // The globe view's layer list reads the same count.
+  const counts = { state: { counts: summary } };
+  assert.deepEqual(worldwideCountOf(counts, 'flights', 'nominal', polled), {
+    count: 11_227,
+    at: 590_000,
+  });
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal'),
+    summary.flights,
+  );
+  // A regional fallback counts what it loaded, never as the world's.
+  assert.equal(worldwideCountOf(counts, 'flights', 'fallback', polled), null);
+  // A summary newer than the layer's last poll (its feed failing since).
+  assert.deepEqual(
+    worldwideCountOf(
+      { state: { counts: { flights: { count: 10_900, at: 595_000 } } } },
+      'flights',
+      'stale',
+      polled,
+    ),
+    { count: 10_900, at: 595_000 },
+  );
+  // Following the world clock to another time: the summary.
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal', { ...polled, atMs: 5 }),
+    summary.flights,
+  );
+  // A snapshot of unknown time keeps its last known time for its age, but
+  // its count is of no known time: a dated summary, even an older one, wins.
+  const undated = { ...polled, dataAt: null };
+  assert.deepEqual(
+    worldwideCountOf(
+      { state: { counts: { flights: { count: 10_700, at: 100_000 } } } },
+      'flights',
+      'stale',
+      undated,
+    ),
+    { count: 10_700, at: 100_000 },
+  );
+  assert.deepEqual(
+    worldwideCountOf({ state: { counts: {} } }, 'flights', 'stale', undated),
+    { count: 11_227, at: null },
+  );
+  // A snapshot that does not say it covers the world: the summary.
+  assert.deepEqual(
+    worldwideCountOf(counts, 'flights', 'nominal', {
+      count: 11_227,
+      lastUpdate: 590_000,
+    }),
+    summary.flights,
+  );
+  // A layer that reports no world count (only what it draws) keeps its summary.
+  assert.equal(
+    worldwideCountOf(
+      { state: { counts: { 'ais-live-vessels': { count: 5, at: 1 } } } },
+      'ais-live-vessels',
+      'nominal',
+      { count: 9, lastUpdate: 2, loadedCountArea: null },
+    ).count,
+    5,
+  );
 });

@@ -1,0 +1,5 @@
+- Per-frame reads of icon positions see one object shape each:
+  - The icon book reads each icon's lerp or arc from a kept `MotionPath`, filled when its segment changes, bit for bit what `motionPositionAt` gives.
+  - `IconSizer.measure` and `toLonLatInto` read coordinates that each layer copies in.
+  - Military detection positions are `Vec3`s.
+- In Chrome, a line reading numbers from objects of mixed shapes boxed every number. Measured in Chrome, a pace reading of 20,000 icons now allocates 7.5 KB, down from 1,071 KB, and a detection pass of 6,000 icons 2.2 KB, down from 573 KB (Sameh Khamis, #2391).

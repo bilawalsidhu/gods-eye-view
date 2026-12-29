@@ -16,10 +16,12 @@ import PreviewHud from './PreviewHud.vue';
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
-  /** Height above the ellipsoid, metres. */
+  /** Reported altitude in metres, null when unknown. */
   altitudeM: { type: Number, default: null },
   /** On the ground, the tape reads 0 ft, as the Cockpit does. */
   onGround: { type: Boolean, default: false },
+  /** Ellipsoid height in metres for the camera when the altitude is unknown. */
+  renderAltitudeM: { type: Number, default: null },
   /** Degrees from north. */
   heading: { type: Number, default: null },
   /** Ground speed, metres a second. */
@@ -33,7 +35,7 @@ const store = useEntityCardStore();
 
 const host = ref(null);
 let preview = null;
-const craft = () => ({ lat: props.lat, lon: props.lon, altitudeM: props.altitudeM, onGround: props.onGround, heading: props.heading, speedMps: props.speedMps });
+const craft = () => ({ lat: props.lat, lon: props.lon, altitudeM: props.altitudeM, onGround: props.onGround, renderAltitudeM: props.renderAltitudeM, heading: props.heading, speedMps: props.speedMps });
 const pose = ref(craft());
 const firstDrawn = ref(false);
 const renderActive = computed(() => props.shown && (props.active || !firstDrawn.value));
@@ -54,7 +56,7 @@ onMounted(() => {
   preview.setActive(renderActive.value);
 });
 watch(
-  [() => props.active, () => props.lat, () => props.lon, () => props.altitudeM, () => props.onGround, () => props.heading, () => props.speedMps],
+  [() => props.active, () => props.lat, () => props.lon, () => props.altitudeM, () => props.onGround, () => props.renderAltitudeM, () => props.heading, () => props.speedMps],
   () => {
     if (!props.active) return;
     pose.value = craft();

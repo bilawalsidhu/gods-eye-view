@@ -12,10 +12,12 @@ import { appAssetUrl } from './overlayHost.js';
 export function createApplicationSatellites({
   source,
   resolveAsset = appAssetUrl,
+  extraGroups = null,
 }) {
   return createSatellitesLayer({
     source,
     resolveAsset,
+    extraGroups,
     services: {
       picking,
       focus,

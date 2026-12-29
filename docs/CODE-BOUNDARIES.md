@@ -97,7 +97,7 @@ The one exact standalone-import exception is `server/providers/local.js` to
 back-edges. Voice actions use plain `src/data/feedState.js`. Settings
 filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
 settings policy is unchanged.
-Test modules and the Node-only allocation benchmark are outside browser runtime.
+Test modules are outside browser runtime.
 
 ## Build and standalone server configuration
 
@@ -150,14 +150,16 @@ credited thumbnail; it has no fetch, DOM or Node dependency.
 ## Place-search and routing providers
 
 `gods-eye-view/server/providers/places` exports the Google nearby-place and
-text-search plugin, OSRM route registration, and their shared Node helpers.
+text-search plugin, Valhalla route registration, and their shared Node helpers.
 The existing Overpass plugin still mounts `/api/route` in its original order.
 Google credentials are resolved on each request; the default uses the existing
 server-key precedence, and callers may supply `resolveApiKey`.
 
 `gods-eye-view/sources/places` exports portable response projections for Google
-place results and OSRM route results/profile aliases, and the turn-by-turn
-steps (`normalizeOsrmSteps`) Core's `/api/route` serves with `steps=1`. These functions own no
+place results, route profile aliases, the Valhalla request and trip reading
+(`valhallaRequest`, `projectValhallaTrip`, `valhallaSteps`, `ROUTE_AVOID`) behind the
+routes and turn-by-turn steps Core's `/api/route` serves with `steps=1`, and
+the OSRM step reader (`normalizeOsrmSteps`) for hosts that still route through OSRM. These functions own no
 credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
@@ -173,15 +175,16 @@ service remain in their existing modules.
 
 ## Satellite and launch providers
 
-`gods-eye-view/server/providers/space` is a Node-only entry for the CelesTrak
-and Launch Library 2 middleware. Separate files under `server/providers/space/`
+`gods-eye-view/server/providers/space` is a Node-only entry for the CelesTrak,
+classified-satellite (Amateur Optical Tracking, SeeSat-L element sets at
+`/api/satellites/classified`) and Launch Library 2 middleware. Separate files under `server/providers/space/`
 own each feed's acquisition, memory/disk cache and error handling. The existing
 local composition mounts them in the same order. Importing the entry performs
 no acquisition; factory calls create independent cache state.
 
 `gods-eye-view/sources/space` owns only fixed upstream URL construction: the
-CelesTrak group/TLE and SATCAT record queries and Launch Library's recent
-30-day detailed feed.
+CelesTrak group/TLE and SATCAT record queries, the amateur observers' zipped
+element-set files and Launch Library's recent 30-day detailed feed.
 Callers supply the group or end date and own validation, credentials, transport,
 response limits and cache policy. The boundary gate checks this portable entry
 separately from the Node providers. Satellite rendering and launch replay remain
@@ -486,9 +489,23 @@ these components; initial state and action results retain their existing shape.
 
 `ui/context/card` lets a custom layer open and close the Context panel's item
 card, and hear when the map selection changes
-(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). It imports
+(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). An
+application can also add its own section to an item's card
+(`addContextCardSection(component)`, which returns its removal): under its
+actions, or with `{ place: 'head' }` under its name, above its figures. The
+component gets the card's `item` as `{layerId, id, label, lat, lon}`: `id` is
+null when the layer has none, and `lat`/`lon` are null while the card
+withholds or blurs the position. The section is not shown on a drawn shape's
+card (its workflows are on its Areas page), a mission's card, a camera shown
+in the Cameras list, or under a search needle. It imports
 nothing: the app's Context connects the card and the selection to it when it
 starts, and until then nothing opens and nothing is heard.
+
+An application can likewise add a section of its own to a Context list, under
+its filters (`addContextListSection(listId, component)`, which returns its
+removal); only the News list (`news`) shows them. The component gets `view`,
+the view the list renders (News: the layer's feed view), and `onParams`, which
+sets the list's layer params as the list's own controls do.
 
 ## Cockpit controls
 
@@ -567,21 +584,19 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
-The registry can set `cardImagery` for hazard close-ups and satellite ground
-views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+The registry can set `cardImagery` for hazard close-ups. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
 `credit` are required: without them the application fails to start. The optional
-`labels` template adds place names to the ground view. Hazard close-ups draw
-them too only with `closeUpLabels: true` (the default Esri look does). While they are drawn,
-the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+`labels` template adds place names with `closeUpLabels: true` (the default Esri look does). While they are drawn,
+the hazard close-up shows `labelsCredit` (expanded, `labelsCreditFull`) in place
 of `credit`, so it names the providers of both the imagery and the names.
 `creditFull` and `labelsCredit` default to `credit`. For the expanded label
 credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
 then `credit`. Each credit is shown as plain text, not as credit markup.
 The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
 `labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
-With `cardImagery: null`, hazard cards use the vector card map
-and the ground view shows only its label. Omitting `cardImagery` selects
-Esri World Imagery with Esri's place names on the ground view.
+With `cardImagery: null`, hazard cards use the vector card map. Omitting
+`cardImagery` selects Esri World Imagery with Esri's place names. Satellite
+cards draw their world map from the offline Natural Earth pack.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -832,17 +847,16 @@ DOM and platform middleware.
 ### Native form fields
 
 Native numeric inputs are rendered by the views that own them; the CCTV pose
-chip renders its inline input in `src/ui/cctv/CctvCalValue.vue`. Static
-selects and number inputs use the same `gev-field` surface, with explicit
-compact and inline densities. Feature owners retain
+chip renders its inline input in `src/ui/cctv/CctvCalValue.vue`. Dropdowns
+are the kit's `UiSelect` and number inputs the `gev-field` surface, with an
+inline density; both take the same field palette. Feature owners retain
 option identity/order, bounds, parsing, draft values, input/change timing and
 teardown. CCTV effective-pose conversion and tuner/device operations remain
 feature responsibilities.
 
 The shared stylesheet owns field surfaces and disabled opacity; feature and theme
 palettes use `--gev-field-background`, `--gev-field-border-color`,
-`--gev-field-color` and `--gev-field-disabled-opacity`. Radio retains its own
-compact density and arrow space. CCTV owns calibration editor width in
+`--gev-field-color` and `--gev-field-disabled-opacity`. CCTV owns calibration editor width in
 `cctv.css`; the shared inline density does not impose a feature-specific width.
 Radio's palette remains an intentional exception.
 

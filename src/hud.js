@@ -62,6 +62,7 @@ import { onLocaleChange, t } from './i18n/index.js';
 import { isEmbeddedInline } from './app/embed.js';
 import { subscribeMapStack } from './app/mapStackEvents.js';
 import { subscribeSelectedVessel } from './hudReadouts.js';
+import { CURSOR_LINE_BLANK, cursorReadout } from './hudCursor.js';
 
 // The HUD stamps its readouts with the world time; its sun is the sky's.
 const hudTime = worldTimeFor('hud');
@@ -70,24 +71,28 @@ const skyTime = worldTimeFor('sky');
 /** Color palettes keyed by shader mode; applied as CSS custom properties. */
 const HUD_COLORS = {
   surveillance: {
-    main: 'rgba(51, 255, 51, 0.8)',
-    glow: 'rgba(51, 255, 51, 0.5)',
-    border: 'rgba(51, 255, 51, 0.2)',
+    highlight: 'rgb(var(--color-green-signal-rgb) / 0.87)',
+    main: 'rgb(var(--color-green-signal-rgb) / 0.8)',
+    glow: 'rgb(var(--color-green-signal-rgb) / 0.5)',
+    border: 'rgb(var(--color-green-signal-rgb) / 0.2)',
   },
   thermal: {
-    main: 'rgba(255, 255, 255, 0.7)',
-    glow: 'rgba(255, 255, 255, 0.4)',
-    border: 'rgba(255, 255, 255, 0.15)',
+    highlight: 'rgb(var(--color-white-rgb) / 0.805)',
+    main: 'rgb(var(--color-white-rgb) / 0.7)',
+    glow: 'rgb(var(--color-white-rgb) / 0.4)',
+    border: 'rgb(var(--color-white-rgb) / 0.15)',
   },
   retro: {
-    main: 'rgba(255, 170, 0, 0.8)',
-    glow: 'rgba(255, 170, 0, 0.5)',
-    border: 'rgba(255, 170, 0, 0.2)',
+    highlight: 'rgb(var(--color-amber-pale-rgb) / 0.87)',
+    main: 'rgb(var(--color-amber-strong-rgb) / 0.8)',
+    glow: 'rgb(var(--color-amber-strong-rgb) / 0.5)',
+    border: 'rgb(var(--color-amber-strong-rgb) / 0.2)',
   },
   _default: {
-    main: 'rgba(0, 255, 255, 0.6)',
-    glow: 'rgba(0, 255, 255, 0.4)',
-    border: 'rgba(0, 255, 255, 0.15)',
+    highlight: 'rgb(var(--color-accent-bright-rgb) / 0.74)',
+    main: 'rgb(var(--color-accent-bright-rgb) / 0.6)',
+    glow: 'rgb(var(--color-accent-bright-rgb) / 0.4)',
+    border: 'rgb(var(--color-accent-bright-rgb) / 0.15)',
   },
 };
 
@@ -409,6 +414,8 @@ export class IntelHUD {
       ...this._timeViewPatch(),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
+      cursor: CURSOR_LINE_BLANK,
+      cursorOn: false,
       gsd: 'VIEW: ---',
       alt: 'ALT: --m   SUN: --° EL',
       vessel: { active: false, text: t('AIS: --') },
@@ -756,6 +763,21 @@ export class IntelHUD {
   }
 
   /**
+   * The ground point under the mouse, or null when the mouse is off the
+   * ground: the cursor line over the camera's own lines. Without a point
+   * the line keeps its place, hidden.
+   * @param {?{lat: number, lon: number}} point
+   */
+  setCursor(point) {
+    if (this._destroyed) return;
+    const line = cursorReadout(point)?.line;
+    this._present({
+      cursor: line ?? CURSOR_LINE_BLANK,
+      cursorOn: Boolean(line),
+    });
+  }
+
+  /**
    * Insert spaces into a raw MGRS string for human-readable display.
    * @param {string} mgrs - Raw MGRS string, e.g. `"18SUJ23370716"`.
    * @returns {string} Formatted string, e.g. `"18S UJ 2337 0716"`.
@@ -848,6 +870,7 @@ export class IntelHUD {
     const colors = HUD_COLORS[styleName] || HUD_COLORS._default;
     const patch = {
       colors: {
+        '--hud-highlight': colors.highlight,
         '--hud-color': colors.main,
         '--hud-glow': colors.glow,
         '--hud-border': colors.border,
@@ -1045,6 +1068,11 @@ export class IntelHUD {
   /** @returns {boolean} Whether the HUD is currently visible. */
   get visible() {
     return this._visible;
+  }
+
+  /** @returns {boolean} Whether the HUD view is currently on screen. */
+  get displayed() {
+    return this._displayed;
   }
 
   attachDataManager(dataManager) {

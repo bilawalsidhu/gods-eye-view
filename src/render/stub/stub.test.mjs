@@ -76,6 +76,13 @@ test('point visibility capability is optional and the stub reports unknown', () 
   assert.equal(withVisibility.camera.visiblePoints([], 200), null);
 });
 
+test('eye height capability is optional and the stub reads its pose', () => {
+  const without = createStubRenderer({ capabilities: [] });
+  const withHeight = createStubRenderer({ capabilities: ['eyeHeight'] });
+  assert.equal(without.camera.eyeHeight, undefined);
+  assert.equal(withHeight.camera.eyeHeight(), withHeight.camera.pose().height);
+});
+
 test('a frame runs the contract’s steps in order', () => {
   const r = createStubRenderer();
   r.frame.requestRender('test');
@@ -186,6 +193,34 @@ test('a draped rectangle across the antimeridian picks on both sides of it, turn
   shapes.set([rect(Math.PI / 2)]);
   assert.ok(picked(180, 0.75), 'a quarter turn stands it north to south');
   assert.ok(!picked(179.5, 0), 'and narrows it');
+  r.destroy();
+});
+
+test("the stub draws a set's motion at its clock's own time, when it gives one", () => {
+  const r = createStubRenderer();
+  const t0 = r.frame.time();
+  const from = toEcef({ lon: -97.74, lat: 30.27, height: 1000 });
+  const to = toEcef({ lon: -97.7, lat: 30.27, height: 1000 });
+  const set = r.draw.icons({
+    id: 'held',
+    motionClock: { kind: 'scene', at: () => t0 },
+  });
+  set.set([
+    {
+      id: 'm',
+      pos: from,
+      image: 'data:,',
+      size: [16, 16],
+      motion: { kind: 'lerp', from, to, t0, t1: t0 + 60000 },
+    },
+  ]);
+  r.frame.setTime(t0 + 30000);
+  const at = (p) => [p.x, p.y, p.z];
+  assert.deepEqual(
+    at(r.testing.drawnPosition({ set: 'held', id: 'm' })),
+    at(from),
+    'at its own time, not the scene time',
+  );
   r.destroy();
 });
 
@@ -447,5 +482,38 @@ test('the stub keeps a set’s `recede` as given and as changed', () => {
   assert.deepEqual(r.testing.setRecord('m').spec.recede, {});
   models.setOptions({ recede: null });
   assert.equal(r.testing.setRecord('m').spec.recede, null);
+  r.destroy();
+});
+
+test('an icon set draws views from at most two sheets: a write naming a third changes nothing', () => {
+  const r = createStubRenderer({ capabilities: ['viewSheets'] });
+  const sheet = (image, extra = {}) => ({
+    image,
+    cellPx: 16,
+    columns: 4,
+    rows: 2,
+    ringStepDeg: 60,
+    rings: [1, 2, 1],
+    ...extra,
+  });
+  r.draw.views('grey', sheet('grey.webp'));
+  r.draw.views('colour', sheet('colour.webp', { colour: true }));
+  r.draw.views('third', sheet('third.webp'));
+  const set = r.draw.icons({ id: 'views' });
+  const view = (id, views, extra = {}) => ({
+    id,
+    pos: { lon: 0, lat: 0 },
+    image: { views, first: 0, fallback: 'own.png', ...extra },
+    rotationMode: 'course',
+  });
+  set.set([view('a', 'grey'), view('b', 'colour', { upright: true })]);
+  assert.throws(() => set.upsert([view('c', 'third')]), /more than 2 sheets/);
+  assert.throws(
+    () => set.set([view('a', 'grey'), view('c', 'third')]),
+    /more than 2 sheets/,
+  );
+  assert.deepEqual([...r.testing.setRecord('views').items.keys()], ['a', 'b']);
+  set.upsert([view('c', 'colour')]);
+  assert.equal(r.testing.setRecord('views').items.size, 3);
   r.destroy();
 });

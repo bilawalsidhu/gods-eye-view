@@ -28,7 +28,7 @@ import {
   followedEntity,
 } from '../testSupport/fakeCameraPort.mjs';
 import { followedOf } from '../data/followed.js';
-import { findDraw } from '../render/rendererOf.js';
+import { cameraOf, findDraw } from '../render/rendererOf.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeInput } from '../input/testDoubles.mjs';
 
@@ -456,13 +456,15 @@ test('entering takes the camera and shows only the orbital HUD', async (t) => {
     assert.equal($(selector), null, `${selector} is hidden in orbit`);
   assert.equal($('#cockpit-route').hidden, true, 'no flight plan in orbit');
   assert.equal(store.presence.context, false, 'no Contact card in orbit');
-  assert.ok($('#cockpit-vision-current'), 'vision styles stay');
   assert.ok($('#cockpit-reset-globe'), 'reset stays');
   const exit = $('#map-view-switch');
   assert.equal(exit.hidden, false);
   assert.equal(exit.getAttribute('aria-label'), 'Exit orbital view');
   assert.match(exit.textContent, /EXIT ORBIT/);
-  assert.match($('.cockpit-help').textContent, /\+\/− ZOOM/);
+  assert.match(
+    $('.cockpit-help').textContent,
+    /\+−\s*ZOOM\s*←↑↓→\s*TILT\s*Home\s*NADIR/,
+  );
   assert.equal(store.orbital.name, ISS.name);
   assert.equal(store.orbital.zoom, 1);
   assert.deepEqual(store.orbital.zoomSteps, [1, 2, 4, 8]);
@@ -901,12 +903,28 @@ function doubleClickNearSatellite(scene, offsetPx) {
   return { stock: handler.stockCalls > before };
 }
 
+function followIss(scene) {
+  cameraOf(scene.viewer).follow({
+    key: `satellites:${ISS.noradId}`,
+    position: () => scene.satellites.getCockpitPosition(),
+    frame: 'enu',
+  });
+}
+
 test('double-clicking the followed satellite enters the orbital view', async (t) => {
   const scene = fixture(t);
   const { store } = scene;
   const miss = doubleClickNearSatellite(scene, 60);
   assert.equal(miss.stock, true, 'a double-click elsewhere goes to Cesium');
   assert.equal(store.orbital, null);
+  doubleClickNearSatellite(scene, 20);
+  await settle();
+  assert.equal(
+    store.orbital,
+    null,
+    'a selected-only satellite stays on the map',
+  );
+  followIss(scene);
   const hit = doubleClickNearSatellite(scene, 20);
   assert.equal(hit.stock, false, 'Cesium never sees it');
   await settle();
@@ -922,6 +940,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   const scene = fixture(t, { orbitAllowed: false });
   const { cockpit, store } = scene;
   // On the track but refused: no entry, and no untracking either.
+  followIss(scene);
   assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
   assert.equal(store.orbital, null);
   cockpit.isOrbitEntryAllowed = () => true;
@@ -931,6 +950,7 @@ test('a double-click a tool owns, or one the gate refuses, does not enter', asyn
   doubleClickNearSatellite(scene, 0);
   assert.equal(store.orbital, null);
   releasePointer(lease);
+  followIss(scene);
   doubleClickNearSatellite(scene, 0);
   await settle();
   assert.ok(store.orbital);
@@ -1756,8 +1776,8 @@ test('the station is ridden from its mount: the camera sits there and looks alon
   );
   assert.equal($('.cockpit-orbital-reticle'), null);
   assert.equal($('.cockpit-orbital-north'), null);
-  assert.match($('.cockpit-help').textContent, /ARROWS LOOK/);
-  assert.match($('.cockpit-help').textContent, /HOME RESET/);
+  assert.match($('.cockpit-help').textContent, /←↑↓→\s*LOOK/);
+  assert.match($('.cockpit-help').textContent, /Home\s*RESET/);
   assert.doesNotMatch($('.cockpit-help').textContent, /NADIR/);
 
   // The arrows turn the view about the mount's own frame, and Home returns.

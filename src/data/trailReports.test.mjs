@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
   insertTrailFix,
+  keepTrailPositions,
   trailBodySegments,
   trailHeadCurvePoints,
 } from './trailContinuity.js';
@@ -69,6 +70,44 @@ test('reports in a turn are joined along a smooth curve through each report', ()
       Math.abs(Cesium.Cartesian3.distance(p, at(0, R)) - R) < 20,
       'a point off the turn',
     );
+});
+
+test('a body drawn again keeps the same point objects', () => {
+  // The trail renderer rewrites only lines whose point objects changed: a
+  // body drawn again as the display time passes a report must hand back the
+  // points it drew before, curve points included.
+  const fixes = [];
+  for (let t = 0; t <= 60; t += 15)
+    insertTrailFix(fixes, circle(t), t * SEC, LIMIT, { track: trackAt(t) });
+  const [before] = trailBodySegments(fixes, fixes.length - 1);
+  const [after] = trailBodySegments(fixes, fixes.length);
+  assert.ok(after.length > before.length);
+  before.forEach((point, i) => assert.equal(after[i], point, `point ${i}`));
+});
+
+test('a track read again draws through the same point objects where nothing moved', () => {
+  const read = (moved) => {
+    const fixes = [];
+    for (let t = 0; t <= 60; t += 15)
+      insertTrailFix(
+        fixes,
+        t === moved ? at(1, 1) : circle(t),
+        t * SEC,
+        LIMIT,
+        { track: trackAt(t) },
+      );
+    return fixes;
+  };
+  const before = read(-1);
+  const [drawn] = trailBodySegments(before, before.length);
+  const again = keepTrailPositions(before, read(-1));
+  const [redrawn] = trailBodySegments(again, again.length);
+  assert.equal(redrawn.length, drawn.length);
+  drawn.forEach((point, i) => assert.equal(redrawn[i], point, `point ${i}`));
+  // A fix that moved keeps its own new position.
+  const moved = keepTrailPositions(before, read(60));
+  assert.notEqual(moved[4].position, before[4].position);
+  assert.equal(moved[3].position, before[3].position);
 });
 
 test('reports with no track are joined straight, report to report', () => {

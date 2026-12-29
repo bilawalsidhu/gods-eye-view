@@ -18,6 +18,7 @@ import { usePanelChromeStore } from './stores/panelChrome.js';
 import LayerPanelsView from './views/LayerPanelsView.vue';
 import { mountApplicationViews } from './views/index.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
+import { findDataLayerRow } from './layerFinderFilter.js';
 
 const flush = async () => {
   await nextTick();
@@ -293,6 +294,25 @@ test('Escape in the search field closes it without reaching the panel', async (t
   assert.equal(document.activeElement?.id, 'layer-finder-search-btn');
 });
 
+test('one press on the clear button empties the search and keeps the field', async (t) => {
+  const { search, shown } = fixture(t);
+  const clear = () =>
+    document.querySelector('.layer-finder__field .ui-search-field__clear');
+  document.getElementById('layer-finder-search-btn').click();
+  await flush();
+  assert.equal(clear(), null, 'an empty field has nothing to clear');
+  await search('vessels');
+  assert.deepEqual(shown(), ['ais-live-vessels']);
+  assert.equal(clear().getAttribute('aria-label'), 'Clear search');
+  clear().click();
+  await flush();
+  const input = document.getElementById('layer-finder-input');
+  assert.equal(input.value, '');
+  assert.equal(document.activeElement, input);
+  assert.equal(clear(), null);
+  assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
+});
+
 test('the filter menu takes focus, moves with the arrows and closes on Escape', async (t) => {
   const { openFilter } = fixture(t);
   const menu = await openFilter();
@@ -378,6 +398,20 @@ test('stock search and voice use the mounted list Finder', async (t) => {
   await search('flights');
   assert.deepEqual(shown(), ['flights']);
   assert.equal(finder.inputs().query, 'flights');
+});
+
+test('Tools gives its sections a level-two parent heading', (t) => {
+  fixture(t);
+  const tools = document.getElementById('utilities-panel');
+  const headings = [...tools.querySelectorAll('h2, h3')].slice(0, 3);
+  assert.deepEqual(
+    headings.map((heading) => [heading.tagName, heading.textContent.trim()]),
+    [
+      ['H2', 'TOOLS'],
+      ['H3', 'Map tools'],
+      ['H3', 'Satellites & imagery'],
+    ],
+  );
 });
 
 test('asking for Directions from Context reveals its row in the phone Layers sheet', async (t) => {
@@ -469,7 +503,7 @@ test('suggested layers are picked out, switched on by nobody, and the chip shows
   assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
 });
 
-test('independent apps keep their own selection and Utilities rows stay visible', (t) => {
+test('independent apps keep their own selection and Tools rows stay visible', (t) => {
   const { finder, shown } = fixture(t);
   const other = useLayerFinderStore(createPinia());
   other.pick(['weather-radar']);
@@ -483,4 +517,26 @@ test('independent apps keep their own selection and Utilities rows stay visible'
       .classList.contains('is-filtered'),
     false,
   );
+});
+
+test('a layer row is found in Data layers, in Tools, or in Tools’ imagery list', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="data-toggles"><div data-layer-id="flights"></div></div>
+    <div id="utilities-toggles"><div data-layer-id="directions"></div></div>
+    <div id="tools-imagery-toggles"><div data-layer-id="recent-imagery"></div></div>`;
+  for (const id of ['flights', 'directions', 'recent-imagery'])
+    assert.equal(findDataLayerRow(doc, id)?.dataset.layerId, id);
+  assert.equal(findDataLayerRow(doc, 'nope'), null);
+});
+
+test('a layer whose row a TOOLS switch stands for is found at its switch', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="utilities-panel" data-panel-id="utilities">
+      <div class="utilities-tools"><button id="directions-toggle" data-tool-layer="directions"></button></div>
+      <div id="utilities-toggles"></div>
+    </div>`;
+  assert.equal(findDataLayerRow(doc, 'directions')?.id, 'directions-toggle');
+  assert.equal(findDataLayerRow(doc, 'flights'), null);
 });

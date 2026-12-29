@@ -4,6 +4,8 @@ import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import {
   applySpotlight,
   clearSpotlight,
+  getSpotlightLiveCount,
+  hasReconciledSpotlight,
   setSpotlight,
 } from '../../data/spotlight.js';
 import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
@@ -618,4 +620,117 @@ test('spotlight isolate and exclude modes hide non-matching vessel icons on upda
     clearSpotlight();
     layer.destroy();
   }
+});
+
+test('vessels rendering never commits premature zero reconcile while destination feed is loading', async (t) => {
+  const rig = makePerspectiveRig({
+    centerLon: 56.25,
+    centerLat: 26.56,
+    initialHeightM: 250_000,
+  });
+  const { layer, refresh } = await setupVesselLayer([], {
+    camera: rig.camera,
+    query: rig.query,
+    canvas: rig.canvas,
+    drawSet: rig.drawSet,
+  });
+  t.after(() => {
+    clearSpotlight();
+    layer.destroy();
+  });
+  const { feed } = layer.testing.vesselState.state;
+  const sync = (patch) => {
+    Object.assign(feed, patch);
+    layer.testing.parts.rendering.updateVisibility(true);
+  };
+  const tanker = (id, mmsi, latitude, longitude) =>
+    observation(id, { mmsi, name: id, latitude, longitude, type: '80' });
+
+  // Loading empty snapshot must NOT commit reconciled 0; idle empty snapshot does.
+  applySpotlight({
+    mode: 'spotlight',
+    label: 'Tankers in Hormuz',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tankers',
+  });
+  sync({ appliedGeneration: 1, loading: true });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), false);
+  sync({ loading: false });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), true);
+
+  // Undersized idle 10 km snapshot waits for full 100 km regional coverage before committing 0.
+  applySpotlight({
+    mode: 'spotlight',
+    label: 'Tankers in Hormuz',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tankers',
+    region: { center: { lat: 26.56, lon: 56.25 }, radiusKm: 100 },
+  });
+  sync({
+    appliedGeneration: 2,
+    loading: false,
+    appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 10 },
+  });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), false);
+
+  sync({ appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 150 } });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), true);
+  assert.equal(getSpotlightLiveCount(), 0);
+
+  // Zooming in to a 10 km snapshot with 2 matching tankers updates count from 0 to 2.
+  await refresh(
+    [
+      tanker('zoom-t1', '477100001', 26.56, 56.25),
+      tanker('zoom-t2', '477100002', 26.57, 56.26),
+    ],
+    2000,
+  );
+  sync({ appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 10 } });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), true);
+  assert.equal(getSpotlightLiveCount(), 2);
+
+  // Covered antimeridian polygon with unwrapped raw bbox reconciles to 0 when empty
+  // and matches both east/west vessels when populated.
+  await refresh([], 3000);
+  applySpotlight({
+    mode: 'spotlight',
+    label: 'Dateline corridor',
+    layers: ['ais-live-vessels'],
+    region: {
+      bbox: [-179.9, -0.1, 179.9, 0.1],
+      polygons: [
+        [
+          [
+            [179.9, -0.1],
+            [-179.9, -0.1],
+            [-179.9, 0.1],
+            [179.9, 0.1],
+            [179.9, -0.1],
+          ],
+        ],
+      ],
+    },
+  });
+  sync({
+    appliedGeneration: 4,
+    loading: false,
+    appliedArea: { lat: 0, lon: 180, radiusKm: 110 },
+  });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), true);
+  assert.equal(getSpotlightLiveCount(), 0);
+
+  await refresh(
+    [
+      tanker('dl-east', '477200001', 0, 179.95),
+      tanker('dl-west', '477200002', 0, -179.95),
+    ],
+    4000,
+  );
+  sync({
+    appliedGeneration: 5,
+    loading: false,
+    appliedArea: { lat: 0, lon: 180, radiusKm: 110 },
+  });
+  assert.equal(hasReconciledSpotlight('ais-live-vessels'), true);
+  assert.equal(getSpotlightLiveCount(), 2);
 });

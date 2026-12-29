@@ -19,6 +19,8 @@
  * @module data/areaGeometry
  */
 
+import { hypot2 } from '../geo/vector.js';
+
 const EARTH_RADIUS_KM = 6371;
 const toRad = (degrees) => (degrees * Math.PI) / 180;
 
@@ -138,6 +140,9 @@ const wrap360 = (lon) => {
 
 /** The shortest circular longitude interval containing every outer-ring vertex. */
 function longitudeEnvelope(parts) {
+  // An area over a pole has every longitude, however far apart its vertices.
+  if (parts.some(({ bbox }) => bbox[2] - bbox[0] >= 360 - 1e-9))
+    return { west: -180, east: 180, crosses: false };
   const values = parts
     .flatMap(({ outer }) => outer.map(([lon]) => wrap360(lon)))
     .sort((a, b) => a - b);
@@ -202,6 +207,28 @@ export function prepareArea(coordinates) {
   return { parts, bbox, vertexCount, crossesAntimeridian: crosses };
 }
 
+/**
+ * Index an axis-aligned geographic bounding box `[west, south, east, north]`
+ * for repeated containment tests (polar-safe, antimeridian-safe, and >180°
+ * longitude spans without four-corner ring inversion).
+ * @param {number[]} bbox `[west, south, east, north]` in degrees.
+ * @returns {{parts: Array, bbox: number[], bboxOnly: true, vertexCount: number, crossesAntimeridian: boolean}|null}
+ */
+export function prepareBboxArea(bbox) {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
+  const [west, south, east, north] = bbox.map(Number);
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  if (south < -90 || north > 90 || south > north) return null;
+  if (west < -180 || west > 180 || east < -180 || east > 180) return null;
+  return {
+    parts: [],
+    bbox: [west, south, east, north],
+    bboxOnly: true,
+    vertexCount: 0,
+    crossesAntimeridian: west > east,
+  };
+}
+
 function inPart(part, lon, lat) {
   const [w, s, e, n] = part.bbox;
   if (lat < s || lat > n || lon < w || lon > e) return false;
@@ -213,15 +240,23 @@ function inPart(part, lon, lat) {
 
 /**
  * Whether a point lies inside the area: inside some part's outer ring and in
- * none of that part's holes. Points exactly on an edge follow the ray-cast
+ * none of that part's holes (or inside the rectangular envelope for a
+ * `bboxOnly` prepared area). Points exactly on an edge follow the ray-cast
  * convention and may land either side.
- * @param {object} prepared From prepareArea.
+ * @param {object} prepared From prepareArea or prepareBboxArea.
  * @param {number} lat
  * @param {number} lon
  * @returns {boolean}
  */
 export function pointInPreparedArea(prepared, lat, lon) {
   if (!prepared || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  if (prepared.bboxOnly && Array.isArray(prepared.bbox)) {
+    const [w, s, e, n] = prepared.bbox;
+    if (lat < s || lat > n) return false;
+    return prepared.crossesAntimeridian
+      ? lon >= w || lon <= e
+      : lon >= w && lon <= e;
+  }
   for (const part of prepared.parts) {
     if (inPart(part, lon, lat)) return true;
     if (inPart(part, lon + 360, lat)) return true;
@@ -292,7 +327,7 @@ function dpRing(ring, tol) {
       const wy = ring[i][1] - ay;
       const t =
         c2 === 0 ? 0 : Math.max(0, Math.min(1, (vx * wx + vy * wy) / c2));
-      const d = Math.hypot(wx - t * vx, wy - t * vy);
+      const d = hypot2(wx - t * vx, wy - t * vy);
       if (d > worstD) {
         worstD = d;
         worst = i;
@@ -349,6 +384,74 @@ export function displayParts(
     tol *= 2;
   }
   return { parts, drawnParts: parts.length, totalParts: multi.length };
+}
+
+/** Where two segments whose boxes overlap meet or touch, or null. */
+function meeting([ax, ay], [bx, by], [px, py], [qx, qy]) {
+  const across = (bx - ax) * (qy - py) - (by - ay) * (qx - px);
+  // Along one line, with their boxes over each other: they share an end.
+  if (across === 0)
+    return (bx - ax) * (py - ay) === (by - ay) * (px - ax) ? [px, py] : null;
+  const t = ((px - ax) * (qy - py) - (py - ay) * (qx - px)) / across;
+  const u = ((px - ax) * (by - ay) - (py - ay) * (bx - ax)) / across;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1
+    ? [ax + t * (bx - ax), ay + t * (by - ay)]
+    : null;
+}
+
+/**
+ * A closed ring without the loops it makes where it crosses or touches
+ * itself, as some sources' simplified boundaries do: each loop's smaller side
+ * is cut off at the crossing. The ring itself when it makes none.
+ * @param {Array<[number, number]>} ring
+ * @returns {Array<[number, number]>}
+ */
+export function uncrossedRing(ring) {
+  let kept = ring;
+  let from = 0;
+  search: while (kept.length > 4) {
+    const last = kept.length - 2;
+    // Each segment's box, flat: most pairs are told apart by it alone.
+    const boxes = new Float64Array(4 * (last + 1));
+    for (let i = 0; i <= last; i += 1) {
+      const [[ax, ay], [bx, by]] = [kept[i], kept[i + 1]];
+      boxes.set(
+        [
+          Math.min(ax, bx),
+          Math.max(ax, bx),
+          Math.min(ay, by),
+          Math.max(ay, by),
+        ],
+        4 * i,
+      );
+    }
+    for (let i = from; i <= last; i += 1)
+      for (let j = i + 2; j <= last; j += 1) {
+        const [a, b] = [4 * i, 4 * j];
+        if (
+          boxes[a + 1] < boxes[b] ||
+          boxes[b + 1] < boxes[a] ||
+          boxes[a + 3] < boxes[b + 2] ||
+          boxes[b + 3] < boxes[a + 2]
+        )
+          continue;
+        // The first and last segments share the ring's own start.
+        if (i === 0 && j === last) continue;
+        const at = meeting(kept[i], kept[i + 1], kept[j], kept[j + 1]);
+        if (!at) continue;
+        const loop = [at, ...kept.slice(i + 1, j + 1), at];
+        const rest = [...kept.slice(0, i + 1), at, ...kept.slice(j + 1)];
+        const loopIsLarger = ringAreaKm2(loop) > ringAreaKm2(rest);
+        kept = (loopIsLarger ? loop : rest).filter(
+          ([x, y], k, all) => !k || x !== all[k - 1][0] || y !== all[k - 1][1],
+        );
+        // What came before the crossing was clear of the rest already.
+        from = loopIsLarger ? 0 : Math.max(0, i - 1);
+        continue search;
+      }
+    break;
+  }
+  return kept;
 }
 
 /**

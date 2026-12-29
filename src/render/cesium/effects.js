@@ -13,8 +13,12 @@
  * Stages run in the order styles were defined, then sharpen. A style draws
  * while it is the style, and the styles it replaced while they fade out
  * (until their intensity goes to 0). An animated style that draws holds the
- * loop continuous and advances `time` each frame; nothing else asks for
- * frames but the one each change needs.
+ * loop continuous and advances `time` each frame, unless it declares
+ * `timeHz`: then its clock steps at that rate and asks for one frame a step,
+ * so an idle scene redraws only that often. Nothing else asks for frames but
+ * the one each change needs. A style with `passes` is one composite of
+ * stages: each pass reads the frame, and the style's shader reads the frame
+ * and each pass's output under the pass's `texture` name.
  *
  * Building the port changes nothing in the scene; the first `bloom` call
  * takes the scene's bloom stage, and disposal gives it back as it was.
@@ -32,6 +36,8 @@ import {
 
 /** Below this a style, bloom or sharpen draws nothing, so it runs no pass. */
 const OFF = 0.001;
+/** The fastest stepped clock a style may ask for, in steps a second. */
+const MAX_TIME_HZ = 60;
 /** Bloom below this strength runs no pass. */
 const BLOOM_FLOOR = 0.06;
 /** Uniform names a parameter key may not take. */
@@ -107,7 +113,12 @@ const clamp01 = (value) => Math.min(1, Math.max(0, Number(value) || 0));
  *   frame: import('../contract/frame').FramePort,
  *   report: (error: unknown) => void,
  *   createStage?: (options: object) => object,
- * }} options `createStage` makes a `PostProcessStage`; tests pass fakes.
+ *   createComposite?: (options: object) => object,
+ *   setInterval?: Function,
+ *   clearInterval?: Function,
+ * }} options `createStage` makes a `PostProcessStage` and `createComposite`
+ *   a `PostProcessStageComposite`; tests pass fakes, and their own timers
+ *   for the stepped clock.
  * @returns {{port: import('../contract/effects').EffectsPort,
  *   dispose: () => void}}
  */
@@ -118,6 +129,10 @@ export function createCesiumEffects(
     frame,
     report,
     createStage = (options) => new Cesium.PostProcessStage(options),
+    createComposite = (options) =>
+      new Cesium.PostProcessStageComposite(options),
+    setInterval: every = globalThis.setInterval,
+    clearInterval: stopEvery = globalThis.clearInterval,
   },
 ) {
   const stages = scene.postProcessStages;
@@ -135,9 +150,14 @@ export function createCesiumEffects(
   let sharpenEnabled = false;
   let sharpenAmount = 0;
 
-  // The animation clock: running while an animated style draws.
+  // The animation clock: running while an animated style draws. A style
+  // without `timeHz` holds the loop; stepped ones share one timer at the
+  // fastest rate drawing.
   let release = null;
   let offFrame = null;
+  let stepTimer = null;
+  let stepHz = 0;
+  let suspended = false;
   let disposed = false;
   const started = performance.now();
 
@@ -164,14 +184,55 @@ export function createCesiumEffects(
   function makeStage(record) {
     const uniforms = { intensity: record.intensity, time: 0 };
     for (const p of record.params) uniforms[p.key] = record.values[p.key];
-    const stage = createStage({
-      name: `effects_style_${record.id}`,
-      fragmentShader: record.glsl,
-      uniforms,
-    });
+    const name = `effects_style_${record.id}`;
+    const stage = record.passes.length
+      ? makeComposite(name, record, uniforms)
+      : createStage({ name, fragmentShader: record.glsl, uniforms });
     stage.enabled = false;
     stages.add(stage);
     return stage;
+  }
+
+  /**
+   * A style with passes: each pass reads the frame, the style's shader reads
+   * the frame and each pass's output, and the composite answers to
+   * `enabled` and `uniforms` as one stage would. Cesium replaces a stage's
+   * `uniforms` object on its first frame, so the composite's uniforms and the
+   * passes' read the main stage's current object each time.
+   */
+  function makeComposite(name, record, uniforms) {
+    let main = null;
+    const shared = {};
+    for (const key of Object.keys(uniforms))
+      Object.defineProperty(shared, key, {
+        enumerable: true,
+        get: () => main.uniforms[key],
+        set: (value) => {
+          main.uniforms[key] = value;
+        },
+      });
+    const passes = record.passes.map((pass) => {
+      const passName = `${name}_${pass.name}`;
+      uniforms[pass.texture] = passName;
+      return createStage({
+        name: passName,
+        fragmentShader: pass.glsl,
+        uniforms: Object.fromEntries(
+          pass.uniforms.map((key) => [key, () => shared[key]]),
+        ),
+      });
+    });
+    main = createStage({
+      name: `${name}_main`,
+      fragmentShader: record.glsl,
+      uniforms,
+    });
+    return createComposite({
+      name,
+      stages: [...passes, main],
+      inputPreviousStageTexture: false,
+      uniforms: shared,
+    });
   }
 
   function makeSharpen() {
@@ -186,30 +247,65 @@ export function createCesiumEffects(
 
   /** Puts each stage's enabled flag and the clock in step with the state. */
   function apply() {
-    let animated = false;
+    let everyFrame = false;
+    let stepped = 0;
     for (const record of styles.values()) {
       const on = drawing(record);
       record.stage.enabled = on;
       record.stage.uniforms.intensity = record.intensity;
-      if (on && record.animated) animated = true;
+      if (!on || !record.animated) continue;
+      if (record.timeHz > 0) stepped = Math.max(stepped, record.timeHz);
+      else everyFrame = true;
     }
+    const animated = everyFrame || stepped > 0;
     if (bloomTaken)
       scene.postProcessStages.bloom.enabled =
         bloomEnabled && bloomStrength > BLOOM_FLOOR;
     if (sharpenStage)
       sharpenStage.enabled = sharpenEnabled && sharpenAmount > OFF;
-    if (animated && !release) {
-      offFrame = frame.on('preRender', tick);
-      release = frame.holdContinuous('effects:animated');
-    } else if (!animated && release) {
+    if (!animated) {
       stopClock();
+      return;
+    }
+    if (!offFrame) offFrame = frame.on('preRender', tick);
+    if (everyFrame && !release)
+      release = frame.holdContinuous('effects:animated');
+    else if (!everyFrame && release) {
+      release();
+      release = null;
+    }
+    const targetStepHz = suspended ? 0 : stepped;
+    if (targetStepHz !== stepHz) {
+      stopStepTimer();
+      if (targetStepHz > 0) {
+        stepHz = targetStepHz;
+        stepTimer = every(
+          () => {
+            if (!gone() && !suspended)
+              frame.requestRender('effects:animated-step');
+          },
+          Math.round(1000 / targetStepHz),
+        );
+        // Under Node (tests, tooling) the clock must not keep the process up.
+        stepTimer?.unref?.();
+      }
     }
   }
 
   function tick(t) {
     const seconds = ((t?.now ?? performance.now()) - started) / 1000;
     for (const record of styles.values())
-      if (record.animated) record.stage.uniforms.time = seconds;
+      if (record.animated)
+        record.stage.uniforms.time =
+          record.timeHz > 0
+            ? Math.floor(seconds * record.timeHz) / record.timeHz
+            : seconds;
+  }
+
+  function stopStepTimer() {
+    if (stepTimer !== null) stopEvery(stepTimer);
+    stepTimer = null;
+    stepHz = 0;
   }
 
   function stopClock() {
@@ -217,6 +313,7 @@ export function createCesiumEffects(
     offFrame = null;
     release?.();
     release = null;
+    stopStepTimer();
   }
 
   function changed(reason) {
@@ -233,10 +330,11 @@ export function createCesiumEffects(
   const port = {
     styles: () =>
       capabilities.has('styles')
-        ? [...styles.values()].map(({ id, params, animated }) => ({
+        ? [...styles.values()].map(({ id, params, animated, timeHz }) => ({
             id,
             params: params.map((p) => ({ ...p })),
             animated,
+            ...(timeHz > 0 ? { timeHz } : {}),
           }))
         : [],
     defineStyle(definition) {
@@ -251,11 +349,32 @@ export function createCesiumEffects(
       for (const p of params)
         if (RESERVED.has(p.key) || !/^[A-Za-z_]\w*$/.test(p.key))
           throw new TypeError(`Style parameter name not allowed: ${p.key}`);
+      const passes = (definition.passes ?? []).map((pass) => {
+        if (
+          typeof pass?.glsl !== 'string' ||
+          !/^[A-Za-z_]\w*$/.test(String(pass.name)) ||
+          !/^[A-Za-z_]\w*$/.test(String(pass.texture)) ||
+          RESERVED.has(pass.texture)
+        )
+          throw new TypeError(`Style pass not allowed: ${pass?.name}`);
+        return {
+          name: String(pass.name),
+          texture: String(pass.texture),
+          uniforms: (pass.uniforms ?? []).map(String),
+          glsl: pass.glsl,
+        };
+      });
+      const timeHz = Number(definition.timeHz);
       const previous = styles.get(id);
       const record = {
         id,
         params,
         animated: Boolean(definition.animated),
+        timeHz:
+          timeHz > 0 && Number.isFinite(timeHz)
+            ? Math.min(timeHz, MAX_TIME_HZ)
+            : 0,
+        passes,
         glsl: definition.shader.glsl,
         intensity: previous?.intensity ?? 1,
         values: Object.fromEntries(
@@ -382,6 +501,14 @@ export function createCesiumEffects(
 
   return {
     port,
+    /** Pause or resume stepped shader timers when the renderer suspends. */
+    setSuspended(hidden) {
+      const next = Boolean(hidden);
+      if (next === suspended) return;
+      suspended = next;
+      if (suspended) stopStepTimer();
+      else if (!gone()) apply();
+    },
     /** Removes the port's stages and gives the scene's bloom back. */
     dispose() {
       if (disposed) return;

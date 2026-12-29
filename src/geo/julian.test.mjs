@@ -94,9 +94,8 @@ test('arithmetic and comparison are JulianDate’s, on either kind of date', () 
   assert.deepEqual(parts(into), parts(a));
 });
 
-test('now is the system time', () => {
-  const before = Date.now();
-  const now = julianToEpochMs(julianNow());
-  // A millisecond's round trip may round down by one, as Cesium's does.
-  assert.ok(now >= before - 1 && now <= Date.now());
+test('now is the system time', (t) => {
+  const at = Date.UTC(2026, 10, 30, 17, 30, 12, 345);
+  t.mock.timers.enable({ apis: ['Date'], now: at });
+  assert.equal(julianToEpochMs(julianNow()), at);
 });

@@ -704,6 +704,22 @@ test('long links and hash navigation are unaffected by a share code start', asyn
   assert.equal(page.restores[1].style, 'normal');
 });
 
+test('a v2 link whose layer selection is malformed says so once the restore settles', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=unknown');
+  await flush();
+  assert.deepEqual(page.notices, [], 'not before the restore settles');
+  await restore(page);
+  assert.deepEqual(page.notices, [
+    { message: 'Shared layer selection could not be restored' },
+  ]);
+});
+
+test('a v2 link whose layer selection decodes shows no notice', async (t) => {
+  const page = openPage(t, 'http://localhost/#v=2&lat=10&lon=20&l=e');
+  await restore(page);
+  assert.deepEqual(page.notices, []);
+});
+
 const VESSEL_UUID = '0770e3ca-b896-c307-f499-4f9df2b8f86b';
 const VESSEL_AT = { lat: 51.93012, lon: 4.05118, alt: 46.6 };
 
@@ -969,4 +985,50 @@ test('a link to a UUID vessel at a world time selects it once its snapshot has i
   await flush();
   assert.deepEqual(selected, [VESSEL_UUID]);
   assert.deepEqual(page.notices, []);
+});
+
+test('a cold satellite share link invokes syncTrackedCard when tracking succeeds, without calling it on cancel or unavailability', async (t) => {
+  const layerState = createDefaultLayerState();
+  layerState.enabledLayerIds = ['satellites'];
+  const satCode = encodeShareView({
+    view: {
+      kind: 'thing',
+      entity: { kind: 'satellite', id: '25544' },
+      offset: { range: 2_500_000, heading: 0, pitch: -45 },
+      lastKnown: { ...FIX, alt: 420_000, observedAtMs: NOW_MS - 60_000 },
+    },
+    layerState,
+    sharedAtMs: NOW_MS - 60_000,
+  });
+  const synced = [];
+  const page = openPage(t, `http://localhost/share/${satCode}`, {
+    tracking: (owner) => {
+      owner._handleShareTrackingRestoreStatus({
+        layerId: 'satellites',
+        targetId: '25544',
+        classification: 'followed',
+      });
+      return { classification: 'followed' };
+    },
+  });
+  page.owner.syncTrackedCard = (result) => synced.push(result);
+  await restore(page);
+  assert.deepEqual(
+    synced.map((r) => [r.layerId, r.targetId, r.classification]),
+    [['satellites', '25544', 'followed']],
+  );
+
+  // Non-followed outcomes must not trigger passive card sync.
+  synced.length = 0;
+  page.owner._handleShareTrackingRestoreStatus({
+    layerId: 'satellites',
+    targetId: '25544',
+    classification: 'cancelled',
+  });
+  page.owner._handleShareTrackingRestoreStatus({
+    layerId: 'satellites',
+    targetId: '25544',
+    classification: 'source-unavailable',
+  });
+  assert.deepEqual(synced, []);
 });

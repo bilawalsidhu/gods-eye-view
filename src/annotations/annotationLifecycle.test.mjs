@@ -1,6 +1,7 @@
 import '../testSupport/registerDom.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from '../testSupport/until.mjs';
 import * as Cesium from 'cesium';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -8,8 +9,10 @@ import {
   ANNOTATION_COLORS,
   ANNOTATION_COLOR_CSS,
   ANNOTATION_CASING_CSS,
+  HIGHLIGHT_COLOR,
   annotationColorCss,
 } from './annotationPalette.js';
+import { SPOTLIGHT_MATCH_COLOR_CSS } from '../data/spotlight.js';
 import { DRAW_COLORS, DRAW_COLOR_CSS } from './drawMarks.js';
 import { createAnnotationEngine } from './annotationEngine.js';
 import { createScreenAnnotationRenderer } from './screenAnnotationRenderer.js';
@@ -91,6 +94,11 @@ function makeViewer() {
   bindFakeCesiumScene(viewer);
   return viewer;
 }
+
+test('the highlight colour is the Spotlight green, and not a Draw swatch', () => {
+  assert.equal(annotationColorCss(HIGHLIGHT_COLOR), SPOTLIGHT_MATCH_COLOR_CSS);
+  assert.equal(DRAW_COLORS.includes(HIGHLIGHT_COLOR), false);
+});
 
 test('annotationPalette exports five distinct hues shared with drawMarks', () => {
   assert.deepEqual([...ANNOTATION_COLORS], ['primary', 'amber', 'cyan', 'green', 'red']);
@@ -530,7 +538,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
   t.after(off);
   mode = 'reject';
   assert.equal(engine.undoClear(), true);
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => engine.count() === 0);
   assert.equal(engine.count(), 0, 'rejected async undoClear install rolls back mark');
   assert.equal(base.live.has(id1), false, 'renderer cleaned up on rejection');
   assert.ok(removedIds.includes(id1));
@@ -543,7 +551,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
   engine.clear();
   mode = 'timeout';
   assert.equal(engine.undoClear(), true);
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => engine.list()[0]?.outlineUnavailable === true);
   assert.equal(engine.count(), 1, 'timed-out outline retains caption fallback');
   assert.equal(engine.list()[0].outlineUnavailable, true);
   assert.equal(engine.list()[0].pendingOutline, false);
@@ -557,7 +565,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
   engine.clear();
   mode = 'cancelled';
   assert.equal(engine.undoClear(), true);
-  await new Promise((r) => setTimeout(r, 10));
+  await until(() => engine.count() === 0);
   assert.equal(engine.count(), 0, 'cancelled async undoClear install rolls back mark');
 });
 

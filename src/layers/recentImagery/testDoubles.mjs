@@ -232,6 +232,8 @@ export function fakeRenderer() {
   return {
     calls,
     hosts,
+    /** The candidate each slot last drew, as given (an hour's carries its minute). */
+    drawn: { a: null, b: null },
     /** Every `exportImage` call: `{ candidate, box, options }`. */
     exports,
     /** What `exportImage` answers. */
@@ -252,6 +254,7 @@ export function fakeRenderer() {
         if (owned[slot]) owned[slot] = { ...owned[slot], kind: next.kind };
     },
     showSlot(slot, cand, box, look) {
+      this.drawn[slot] = cand;
       if (owned[slot]?.key !== cand.key) calls.push(['show', slot, cand.key]);
       owned[slot] = { key: cand.key, kind: host.kind, ...look };
       peak = Math.max(peak, this.ownedCount());
@@ -268,6 +271,78 @@ export function fakeRenderer() {
     peak: () => peak,
     destroy() {
       calls.push(['destroy']);
+    },
+  };
+}
+
+/**
+ * A site cloud loader the test answers by hand: `requests` holds every
+ * `[key, priority]` asked, `answer(key, result)` and `fail(key)` settle a day
+ * and notify, `resets` counts resets.
+ */
+export function fakeSiteCloud() {
+  const listeners = new Set();
+  const statuses = new Map();
+  const requests = [];
+  const retained = [];
+  let resets = 0;
+  const settle = (key, state) => {
+    statuses.set(key, state);
+    for (const listener of [...listeners]) listener(key);
+  };
+  return {
+    requests,
+    retained,
+    statuses,
+    get resets() {
+      return resets;
+    },
+    get(key) {
+      return (
+        statuses.get(key) ?? {
+          status: 'unknown',
+          cloudPct: null,
+          snowPct: null,
+        }
+      );
+    },
+    request(candidate, box, priority = 1) {
+      requests.push([candidate.key, priority]);
+      if (!statuses.has(candidate.key))
+        statuses.set(candidate.key, {
+          status: 'loading',
+          cloudPct: null,
+          snowPct: null,
+        });
+    },
+    retain(keys) {
+      retained.push([...keys]);
+    },
+    reset() {
+      resets += 1;
+      statuses.clear();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      listeners.clear();
+    },
+    /** Asked keys in order, each once. */
+    asked() {
+      return [...new Set(requests.map(([key]) => key))];
+    },
+    answer(key, { cloudPct, snowPct = 0, mask }) {
+      settle(key, {
+        status: cloudPct === null ? 'none' : 'measured',
+        cloudPct,
+        snowPct: cloudPct === null ? null : snowPct,
+        ...(mask && { mask }),
+      });
+    },
+    fail(key) {
+      settle(key, { status: 'error', cloudPct: null, snowPct: null });
     },
   };
 }
@@ -393,14 +468,22 @@ export function fakeImage({
   subfileType,
   bands,
   gate,
+  // A Sentinel-2 reflectance band: one 16-bit sample.
+  uint16 = false,
+  // A Sentinel-2 scene classification (SCL) raster: one 8-bit sample, its
+  // class at each pixel from classAt(col, row).
+  classAt,
+  fail,
 }) {
   const reads = [];
   return {
     reads,
-    fileDirectory:
-      subfileType === undefined
-        ? { ImageLength: height }
-        : { ImageLength: height, NewSubfileType: subfileType },
+    fileDirectory: {
+      ImageLength: height,
+      ...(subfileType !== undefined && { NewSubfileType: subfileType }),
+      ...(uint16 && { SamplesPerPixel: 1, BitsPerSample: [16] }),
+      ...(classAt && { SamplesPerPixel: 1, BitsPerSample: [8] }),
+    },
     getWidth: () => width,
     getResolution: () => resolution,
     getOrigin: () => origin,
@@ -409,12 +492,18 @@ export function fakeImage({
       if (gate) await gate;
       reads.push(options);
       options.signal?.throwIfAborted();
+      if (fail) throw new Error(fail);
       const [x0, y0, x1, y1] = options.window;
       const w = x1 - x0;
       const h = y1 - y0;
-      const out = (bands ?? [1, 2, 3]).map((v) =>
-        new Uint8Array(w * h).fill(v),
-      );
+      const Typed = uint16 ? Uint16Array : Uint8Array;
+      const out = classAt
+        ? [
+            Uint8Array.from({ length: w * h }, (_, k) =>
+              classAt(x0 + (k % w), y0 + Math.floor(k / w)),
+            ),
+          ]
+        : (bands ?? [1, 2, 3]).map((v) => new Typed(w * h).fill(v));
       out.width = w;
       out.height = h;
       return out;

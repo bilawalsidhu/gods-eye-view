@@ -11,6 +11,7 @@
  * with the tile's URL as Cesium resolved it.
  */
 import * as Cesium from 'cesium';
+import { scheduleFetch } from './tileRequests.js';
 
 /** Delay before a deferred terrain tile is asked for again. */
 const TERRAIN_RETRY_DELAY_MS = 250;
@@ -81,18 +82,7 @@ export function tileFetchResource(options, fetchTile, tileOf, timing = {}) {
         y: values.y,
         level: values.z,
       };
-      if (
-        request.state === Cesium.RequestState.ISSUED ||
-        request.state === Cesium.RequestState.ACTIVE
-      )
-        throw new Cesium.RuntimeError('The Resource is already being fetched.');
-      const controller = new AbortController();
-      request.url = url;
-      request.state = Cesium.RequestState.UNISSUED;
-      request.deferred = undefined;
-      // Cesium cancels a request whose tile is no longer wanted.
-      request.cancelFunction = () => controller.abort();
-      request.requestFunction = async () => {
+      return scheduleFetch(request, url, async (controller) => {
         for (;;) {
           const answer = await fetchTile({
             tile: { ...tile },
@@ -107,11 +97,6 @@ export function tileFetchResource(options, fetchTile, tileOf, timing = {}) {
           if (!answer || answer.missing) throw new MissingTerrainTile();
           return answer.bytes;
         }
-      };
-      const promise = Cesium.RequestScheduler.request(request);
-      if (!promise) return undefined;
-      return promise.finally(() => {
-        request.cancelFunction = undefined;
       });
     }
   }

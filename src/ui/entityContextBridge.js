@@ -1,13 +1,24 @@
 import { layerKindOf } from './layerRowState.js';
-import { ref, shallowRef, watch } from 'vue';
+import { nextTick, ref, shallowRef, watch } from 'vue';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
-import { destinationPoint } from '../geoDistance.js';
+import {
+  destinationPoint,
+  EARTH_RADIUS_M,
+  initialBearingDeg,
+} from '../geoDistance.js';
+import {
+  hasDrawableSwath,
+  inOrbit,
+  ORBITAL_MIN_ALTITUDE_M,
+  sensorVolume,
+} from '../satelliteSensorVolume.js';
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
   CONTEXT_SHOW_VIEW_EVENT,
+  DRAW_MARK_DETAILS_EVENT,
 } from './contextEvents.js';
 import {
   STREET_LEVEL_LAYER,
@@ -26,17 +37,25 @@ import {
 import { currentSelection, onSelectionChanged } from '../data/clickSelect.js';
 import { slidingSelectionAt } from '../data/selectionSlide.js';
 import { _connectContextCard, _mapSelectionChanged } from './contextCard.js';
-import { fromDegreesInto } from '../geo/ellipsoid.js';
+import { fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
   isTrackingClickGesture,
   isTrackingSelectionGesture,
 } from '../data/trackingClickGesture.js';
 import { applicationHooksOf } from '../render/applicationHooks.js';
-import { findCamera, findGlobe, rendererOf } from '../render/rendererOf.js';
+import {
+  canvasOf,
+  findCamera,
+  findFrame,
+  findGlobe,
+  rendererOf,
+} from '../render/rendererOf.js';
+import { cssMetersPerPixel } from '../data/iconTrueSize.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
+import { openingPlaying, subscribeOpeningState } from '../app/openingState.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
@@ -46,16 +65,22 @@ import {
   useEntityCardStore,
 } from './stores/entityCard.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { isFixedMarkKind, isStationaryMarkKind } from '../data/vesselTypes.js';
+import { cardNonVesselKind } from '../data/vesselFacts.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
+import { useAreasStore } from './stores/areas.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import {
   isContextRailCovered,
   isContextSelectionBlocked,
   isContextSurfaceVisible,
+  MOBILE_SHEET_ATTR,
 } from './mobileSheets.js';
+import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
+import { contextRadiusKm, contextRadiusVisible } from './contextRadius.js';
 import { createViewWeather } from './viewWeather.js';
 import { contextNeedle } from './contextSearch.js';
 import { createViewImagery } from './viewImagery.js';
@@ -66,10 +91,15 @@ const CARD_HELD_SELECTIONS = new Set([
   'earthquakes',
   'bikeshare',
   'drone-airspace',
+  'us-tfr',
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'local-datacenters',
+  'local-dams',
   'weather-cyclones',
+  // Selects through the context store; closing its card lets the site go.
+  'military-installations',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -98,10 +128,32 @@ const FRAME_RANGE = Object.freeze({
   'bike station': 1_200,
   // A plate reader is a pole at a junction: close enough to see its view.
   'plate reader': 700,
+  // A mapped installation's perimeter sits comfortably inside 18 km (focusById).
+  installation: 18_000,
 });
 const DEFAULT_RANGE = 8_000;
 /** Closest framing (m) of a point item with no height known under it. */
 const UNKNOWN_GROUND_RANGE = 7_000;
+/** How near a drawn pin, line or area edge a click still picks it, CSS px. */
+const DRAWN_SHAPE_REACH_PX = 8;
+/** The screen's corners, normalized: top left, then anticlockwise. */
+const SCREEN_CORNERS = [
+  [0, 0],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+];
+/** Where down a side a missed top corner looks for the ground, in order. */
+const SIDE_ROWS = [0.25, 0.5, 0.75];
+/**
+ * Every point Inspect's view read can pick: the centre, the corners and the
+ * side rows, read together where the renderer reads them without waiting.
+ */
+const VIEW_POINTS = [
+  [0.5, 0.5],
+  ...SCREEN_CORNERS,
+  ...[0, 1].flatMap((x) => SIDE_ROWS.map((y) => [x, y])),
+];
 /**
  * Items the camera can follow: their layers follow through the camera port
  * with a key naming the item (src/data/followed.js).
@@ -112,6 +164,28 @@ const FOLLOWABLE = new Set([
   'satellites',
   'ais-live-vessels',
 ]);
+
+/**
+ * A card item's height: a locator pin's, else its reported altitude, else
+ * the height it is drawn at.
+ */
+function cardHeightM(card) {
+  return card.pinHeightM ?? card.altitudeM ?? card.renderAltitudeM ?? 0;
+}
+
+/**
+ * An error with no caller to take it, reported as the browser reports an
+ * uncaught one: what the camera port does with a listener's throw.
+ * @param {unknown} error
+ */
+function reportUncaught(error) {
+  if (typeof globalThis.reportError === 'function')
+    globalThis.reportError(error);
+  else
+    queueMicrotask(() => {
+      throw error;
+    });
+}
 
 /**
  * Connects the Context panel's entity card to the globe: a click on anything a
@@ -125,6 +199,12 @@ const FOLLOWABLE = new Set([
  * @param {(viewer: object, x: number, y: number) => ({lat: number, lon: number}|null)} [options.pickWorld]
  *   The ground under a normalized screen point; the view's centre falls back
  *   to the point under the camera without it.
+ * @param {(viewer: object, points: Array<[number, number]>) => (Promise<Array<{lat: number, lon: number}|null>>|null)} [options.pickWorldAsync]
+ *   `pickWorld` at several points of one drawn frame without waiting on the
+ *   GPU, answered a frame or two later; null where it cannot, and Inspect's
+ *   view is then read with `pickWorld`. The answer is null when the renderer
+ *   is gone; a failed read rejects, and the newest read then picks with
+ *   `pickWorld`.
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.regionalBrief]
  *   Provides weather for selected cards and is the Inspector's fallback
  *   when no point-weather adapter is supplied.
@@ -145,6 +225,7 @@ export function installEntityContext({
   getDataManager,
   pinia,
   pickWorld,
+  pickWorldAsync,
   regionalBrief,
   spotWeather,
   manualCameraInputCount,
@@ -166,6 +247,7 @@ export function installEntityContext({
   const chrome = usePanelChromeStore(pinia);
   const scenes = useSceneStore(pinia);
   const spaceMissions = useSpaceMissionsStore(pinia);
+  const areas = useAreasStore(pinia);
   const missionShown = () =>
     Boolean(spaceMissions.enabled && spaceMissions.mission);
   /** Whether Context is open. (readView also reads while the Omnibar is focused.) */
@@ -175,6 +257,12 @@ export function installEntityContext({
   const inspectOpen = () => isOpen() && context.inspectorTab === 'inspect';
   const doc = globalThis.document;
   const contextShown = () => isOpen() && isContextSurfaceVisible(doc?.body);
+  /**
+   * Whether Inspect is on screen. The phone shell leaves Context's disclosure
+   * open (as the desktop layout set it) and shows it only on its Context sheet.
+   */
+  const inspectShown = () =>
+    inspectOpen() && isContextSurfaceVisible(doc?.body);
   let disposed = false;
   let dockedCardPick = null;
   // The renderer's camera; looked up on use, as a renderer can be bound
@@ -267,11 +355,13 @@ export function installEntityContext({
       return null;
     // A point item with no height of its own (a list row read before its
     // card) frames from the ground under it, not sea level, so a city on a
-    // plateau or its 3D tiles never swallow the camera.
+    // plateau or its 3D tiles never swallow the camera. An aircraft with no
+    // reported altitude frames from the height it is drawn at.
     const known =
       card.pinHeightM ??
       card.altitudeM ??
       card.identity?.record?.altitudeM ??
+      card.renderAltitudeM ??
       groundUnder(card.lat, card.lon);
     const height = known ?? 0;
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
@@ -463,6 +553,11 @@ export function installEntityContext({
     }
   }
 
+  // What on the vessels layer is not a vessel and has no bridge (an aid to
+  // navigation, station, platform or distress beacon), and what of it never
+  // moves, with nothing to follow (all but a beacon, which drifts).
+  const noBridge = (card) => isFixedMarkKind(cardNonVesselKind(card));
+  const neverMoves = (card) => isStationaryMarkKind(cardNonVesselKind(card));
   // Aircraft can be flown from, and a satellite ridden in the orbital view:
   // track the craft, then enter Cockpit on it. Only layers the tracking
   // action can follow are offered (local ADS-B cannot be tracked).
@@ -624,30 +719,111 @@ export function installEntityContext({
   }
 
   // The selected item's dashed amber ring redraws only when its centre,
-  // height or radius changes, so a parked view asks for no frames.
-  const RING_AIR_CEILING_M = 30000;
-  const ringHeightM = (altitudeM) =>
+  // height or radius changes, so a parked view asks for no frames. It is
+  // drawn over the surface (an `overlay` line kept dashed where the surface
+  // hides it), so mountains and 3D tiles never cut it and it never shows
+  // through the far side of the Earth. A satellite gets no ring: one sensor
+  // volume instead, from the satellite down to its footprint
+  // (src/satelliteSensorVolume.js).
+  const NO_REQUEST_RENDER = Object.freeze({ requestRender: false });
+  const isAircraftCard = (card) =>
+    Boolean(
+      card &&
+      (card.layerId === 'flights' ||
+        card.layerId === 'military' ||
+        card.kind === 'aircraft'),
+    );
+  const ringHeightM = (altitudeM, aircraft = false) =>
     Number.isFinite(altitudeM) &&
     altitudeM > 0 &&
-    altitudeM < RING_AIR_CEILING_M
+    (aircraft || altitudeM < ORBITAL_MIN_ALTITUDE_M)
       ? altitudeM
       : 0;
   const RING_COLOR = '#ffb020';
+  const RING_DASH = Object.freeze({
+    kind: 'dash',
+    color: RING_COLOR,
+    length: 40,
+    pattern16: 0xff00,
+  });
+  // The sensor volume: a thin dashed footprint, gossamer edge rays and
+  // airy walls, all in the ring's amber.
+  const SENSOR_FOOTPRINT_DASH = Object.freeze({
+    kind: 'dash',
+    color: RING_COLOR,
+    length: 10,
+    pattern16: 0xff00,
+  });
+  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.72]);
+  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.14]);
+  const RING_SEGMENTS = 96;
+  const ringPointScratch = { lat: 0, lon: 0 };
   let ringCentre = null;
+  // The item `ringCentre` was for: a bearing is never taken across items.
+  let ringCentreKey = null;
   let ringCovered = false;
   let radiusRing = null;
+  let sensorWalls = null;
   let ringPositions = null;
+  let ringLines = null;
+  const ringDrawnPos = { x: 0, y: 0, z: 0 };
+  let ringDrawnValid = false;
+  let ringDrawnOnGround = false;
+  // The tracked satellite's sensor volume, in place of `ringPositions`.
+  let ringVolume = null;
+  let volumeHeading = null;
+  let volumeSensor = null;
+  let sensorLines = null;
+  const drawnApex = { x: 0, y: 0, z: 0 };
+  const drawn = { drawnFor: null, ground: {} };
+  const drawnSubject = { drawnFor: null, onGround: undefined };
   let ringRadiusKm = null;
   let ringPlaceKey = '';
-  let ringHeight = 0;
   let ringOwned = false;
   // Only the open item's own ring follows its position.
   let ringKey = null;
-  function drawRing() {
-    if (ringCovered || !ringPositions) {
+  function writeRadiusRingPositions(lat, lon, radiusKm, heightM, previous) {
+    let positions = previous;
+    if (!positions || positions.length !== RING_SEGMENTS + 1) {
+      positions = Array.from({ length: RING_SEGMENTS }, () => ({
+        x: 0,
+        y: 0,
+        z: 0,
+      }));
+      positions.push(positions[0]);
+    }
+    const radiusM = radiusKm * 1000;
+    for (let index = 0; index < RING_SEGMENTS; index++) {
+      const bearing = (index * 360) / RING_SEGMENTS;
+      destinationPoint(
+        lat,
+        lon,
+        bearing,
+        radiusM,
+        EARTH_RADIUS_M,
+        ringPointScratch,
+      );
+      fromDegreesInto(
+        ringPointScratch.lon,
+        ringPointScratch.lat,
+        heightM,
+        positions[index],
+      );
+    }
+    return positions;
+  }
+  function disposeSensorWalls() {
+    sensorWalls?.dispose();
+    sensorWalls = null;
+  }
+  function drawRing({ requestRender = true } = {}) {
+    if (ringCovered || (!ringPositions && !ringVolume)) {
       radiusRing?.dispose();
       radiusRing = null;
-      rendererOf(viewer)?.requestRender?.();
+      sensorLines = null;
+      ringLines = null;
+      disposeSensorWalls();
+      if (requestRender) rendererOf(viewer)?.requestRender?.();
       return;
     }
     radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
@@ -655,22 +831,73 @@ export function installEntityContext({
       pickable: false,
     });
     if (!radiusRing) return;
-    radiusRing.upsert([
-      {
-        id: 'radius',
-        // Draped on the ground, or a line in the air at an aircraft's level.
-        mode: ringHeight > 0 ? 'geodesic' : 'draped',
-        positions: ringPositions,
-        widthPx: 3,
-        style: {
-          kind: 'dash',
-          color: RING_COLOR,
-          length: 40,
-          pattern16: 0xff00,
-        },
-      },
-    ]);
-    rendererOf(viewer)?.requestRender?.();
+    const writeOpts = requestRender ? undefined : NO_REQUEST_RENDER;
+    if (ringVolume) {
+      ringLines = null;
+      const volume = ringVolume;
+      if (sensorLines?.[0].positions === volume.footprint)
+        radiusRing.upsert(sensorLines, writeOpts);
+      else {
+        sensorLines = [
+          {
+            id: 'footprint',
+            mode: 'draped',
+            clampTo: 'overlay',
+            preserveDashOnDepthFail: true,
+            positions: volume.footprint,
+            widthPx: 1.5,
+            style: SENSOR_FOOTPRINT_DASH,
+          },
+          ...volume.ground.corners.map((_, index) => ({
+            id: `ray-${index}`,
+            mode: '3d',
+            positions: volume.rays.positions.slice(index * 2, index * 2 + 2),
+            widthPx: 1,
+            style: { kind: 'solid', color: SENSOR_RAY_COLOR },
+          })),
+        ];
+        radiusRing.set(sensorLines);
+      }
+      sensorWalls ??=
+        rendererOf(viewer)?.draw?.meshes?.({
+          id: 'context-sensor-volume',
+          pickable: false,
+        }) ?? null;
+      sensorWalls?.upsert(
+        [
+          {
+            id: 'walls',
+            origin: volume.walls.origin,
+            positions: volume.walls.positions,
+            indices: volume.walls.indices,
+            color: SENSOR_WALL_COLOR,
+            flat: true,
+          },
+        ],
+        writeOpts,
+      );
+    } else {
+      disposeSensorWalls();
+      sensorLines = null;
+      if (ringLines?.[0].positions === ringPositions) {
+        radiusRing.upsert(ringLines, writeOpts);
+      } else {
+        ringLines = [
+          {
+            id: 'radius',
+            // Over the surface, on the ground or at an aircraft's level.
+            mode: 'draped',
+            clampTo: 'overlay',
+            preserveDashOnDepthFail: true,
+            positions: ringPositions,
+            widthPx: 1.75,
+            style: RING_DASH,
+          },
+        ];
+        radiusRing.set(ringLines);
+      }
+    }
+    if (requestRender) rendererOf(viewer)?.requestRender?.();
   }
   function coverRadiusRing(covered) {
     if (ringCovered === Boolean(covered)) return;
@@ -694,7 +921,12 @@ export function installEntityContext({
       lat: live.latitude,
       lon: live.longitude,
       altitudeM: live.altitudeM,
+      renderAltitudeM: live.renderAltitudeM,
       onGround: live.onGround === true,
+      // A satellite's ground-track bearing orients its sensor's footprint.
+      ...(Number.isFinite(live.groundTrackDeg) && {
+        headingDeg: live.groundTrackDeg,
+      }),
     };
   }
   function recordCentre(card) {
@@ -710,8 +942,91 @@ export function installEntityContext({
       lat: fresh.lat,
       lon: fresh.lon,
       altitudeM: fresh.altitudeM,
+      renderAltitudeM: fresh.renderAltitudeM,
       onGround: fresh.onGround === true,
     };
+  }
+  // The open satellite's imaging sensor from the bundled pack, or null.
+  function ringSensor() {
+    const card = store.card;
+    if (card?.layerId !== 'satellites' || ringKey !== card.key) return null;
+    try {
+      return store.satellite?.(card.identity?.id)?.sensor?.imaging ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function clearRingShape() {
+    ringPositions = null;
+    ringLines = null;
+    ringDrawnValid = false;
+    ringVolume = null;
+  }
+  function satelliteLayerOff() {
+    if (!ringKey?.startsWith('satellites:')) return false;
+    const dm = getDataManager?.();
+    if (!dm) return false;
+    return !store.liveLayers().some((row) => row.id === 'satellites');
+  }
+  function readDrawnSatellite(card) {
+    if (card?.layerId !== 'satellites' || ringKey !== card.key) return null;
+    drawn.drawnFor = card.identity?.id;
+    drawn.ground.lat = NaN;
+    const at = store
+      .layerModule?.('satellites')
+      ?.getCockpitPosition?.(drawnApex, drawn);
+    if (!at || Number.isFinite(drawn.ground.lat)) return at;
+    // Older hosts only return ECEF. Verify the tracked id before using it.
+    const tracked = trackedCentre(card);
+    const ground = tracked && toLonLatH(at);
+    if (!ground) return null;
+    Object.assign(drawn.ground, {
+      lat: ground.lat,
+      lon: ground.lon,
+      altitudeM: ground.height,
+      headingDeg: tracked.headingDeg,
+    });
+    return at;
+  }
+  function readDrawnSubject(card) {
+    if (!card?.moving || card.layerId === 'satellites' || ringKey !== card.key)
+      return null;
+    const reader = store.layerModule?.(card.layerId)?.getTrackedDrawnPosition;
+    if (typeof reader !== 'function') return null;
+    drawnSubject.drawnFor = card.identity?.id;
+    drawnSubject.onGround = undefined;
+    return reader(drawnApex, drawnSubject) || null;
+  }
+  function hasDrawnSubjectReader() {
+    const card = store.card;
+    if (!card?.moving || card.layerId === 'satellites' || ringKey !== card.key)
+      return false;
+    return (
+      typeof store.layerModule?.(card.layerId)?.getTrackedDrawnPosition ===
+      'function'
+    );
+  }
+  function withSensorHeading(centre) {
+    // A satellite with no bearing of its own this time keeps the one it
+    // had, or takes the one from where it was to where it is.
+    if (
+      !Number.isFinite(centre.headingDeg) &&
+      ringCentre &&
+      ringCentreKey === ringKey
+    ) {
+      const moved =
+        ringCentre.lat !== centre.lat || ringCentre.lon !== centre.lon;
+      const headingDeg = moved
+        ? initialBearingDeg(
+            ringCentre.lat,
+            ringCentre.lon,
+            centre.lat,
+            centre.lon,
+          )
+        : ringCentre.headingDeg;
+      if (Number.isFinite(headingDeg)) centre = { ...centre, headingDeg };
+    }
+    return centre;
   }
   function setRadiusRing(centre, radiusKm, { owned } = {}) {
     if (owned !== undefined) ringOwned = owned;
@@ -721,60 +1036,276 @@ export function installEntityContext({
       ringOwned = false;
       ringKey = null;
       ringCentre = null;
+      ringCentreKey = null;
       radiusRing?.dispose();
       radiusRing = null;
-      ringPositions = null;
+      sensorLines = null;
+      disposeSensorWalls();
+      clearRingShape();
       ringRadiusKm = null;
       ringPlaceKey = '';
       syncRingFollow();
       return;
     }
-    // Prefer a moving item's tracked position, then its latest record.
+    // Prefer a moving item's drawn/tracked position, then its latest record.
     const card = store.card;
     ringKey = centre.key === undefined ? (card?.key ?? null) : centre.key;
-    if (ringFollowsCard())
+    if (satelliteLayerOff()) {
+      setRadiusRing(null);
+      return;
+    }
+    const follows = ringFollowsCard();
+    const apex = follows && readDrawnSatellite(card);
+    const drawnAt = !apex && follows ? readDrawnSubject(card) : null;
+    if (apex) centre = { ...drawn.ground };
+    else if (drawnAt) {
+      const ground = toLonLatH(drawnAt);
+      if (ground) {
+        const onGround =
+          drawnSubject.onGround !== undefined
+            ? drawnSubject.onGround
+            : centre.onGround === true;
+        centre = {
+          lat: ground.lat,
+          lon: ground.lon,
+          altitudeM: ground.height,
+          renderAltitudeM: ground.height,
+          onGround,
+        };
+      } else {
+        centre = trackedCentre(card) ?? recordCentre(card) ?? centre;
+      }
+    } else if (follows)
       centre = trackedCentre(card) ?? recordCentre(card) ?? centre;
+    const aircraft = follows && isAircraftCard(card);
+    const orbital = !aircraft && inOrbit(centre.altitudeM, centre.onGround);
+    if (orbital) centre = withSensorHeading(centre);
     ringCentre = centre;
-    const height = centre.onGround ? 0 : ringHeightM(centre.altitudeM);
-    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
-    if (ringPositions && placeKey === ringPlaceKey && radiusKm === ringRadiusKm)
+    ringCentreKey = ringKey;
+    const sensor = orbital ? ringSensor() : null;
+    const height = orbital
+      ? Math.round(centre.altitudeM)
+      : centre.onGround
+        ? 0
+        : ringHeightM(centre.altitudeM ?? centre.renderAltitudeM, aircraft);
+    // A satellite's volume also turns with its track (to a tenth of a degree).
+    const heading =
+      orbital && Number.isFinite(centre.headingDeg)
+        ? centre.headingDeg.toFixed(1)
+        : '';
+    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}:${heading}:${sensor?.id ?? ''}`;
+    if (
+      (ringPositions || ringVolume) &&
+      (apex && ringVolume
+        ? sameApex(apex) &&
+          sensor?.id === volumeSensor?.id &&
+          centre.headingDeg === volumeHeading
+        : drawnAt && ringPositions
+          ? sameDrawnPos(drawnAt, centre.onGround === true)
+          : placeKey === ringPlaceKey) &&
+      radiusKm === ringRadiusKm
+    )
       return syncRingFollow();
     ringPlaceKey = placeKey;
-    ringHeight = height;
-    const segments = 96;
     ringRadiusKm = radiusKm;
-    ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
-      const bearing = ((index % segments) * 360) / segments;
-      const { lat, lon } = destinationPoint(
+    if (orbital) {
+      ringPositions = null;
+      ringLines = null;
+      ringDrawnValid = false;
+      volumeSensor = sensor;
+      volumeHeading = centre.headingDeg;
+      ringVolume = sensorVolume(
+        {
+          lat: centre.lat,
+          lon: centre.lon,
+          altitudeM: centre.altitudeM,
+          headingDeg: centre.headingDeg,
+          sensor,
+          apex,
+          radiusKm,
+        },
+        ringVolume,
+      );
+    } else {
+      ringVolume = null;
+      if (drawnAt) {
+        ringDrawnPos.x = drawnAt.x;
+        ringDrawnPos.y = drawnAt.y;
+        ringDrawnPos.z = drawnAt.z;
+        ringDrawnOnGround = centre.onGround === true;
+        ringDrawnValid = true;
+      } else {
+        ringDrawnValid = false;
+      }
+      ringPositions = writeRadiusRingPositions(
         centre.lat,
         centre.lon,
-        bearing,
-        radiusKm * 1000,
+        radiusKm,
+        height,
+        ringPositions,
       );
-      return fromDegreesInto(lon, lat, height, {});
-    });
+    }
     drawRing();
     syncRingFollow();
   }
 
-  // Every 4 s, open or collapsed, follow a moving item's tracked position or
-  // latest record, redrawing only when it moves.
+  // Poll records for moving items; drawn satellites and aircraft also move on
+  // every rendered frame in lockstep with their rendered position.
   const RING_FOLLOW_MS = 4000;
   let ringFollowTimer = null;
+  let ringFrameFollowOff = null;
+  let ringCameraOff = null;
   function ringFollowsCard() {
     return Boolean(store.card?.moving) && ringKey === store.card.key;
   }
   function followRing() {
-    if (!ringPositions || !ringCentre || !ringFollowsCard()) return;
+    if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
+      return;
+    readRingPixels();
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
+  function sameApex(at) {
+    const { x, y, z } = ringVolume.apex;
+    return at.x === x && at.y === y && at.z === z;
+  }
+  function sameDrawnPos(at, onGround) {
+    return (
+      ringDrawnValid &&
+      at.x === ringDrawnPos.x &&
+      at.y === ringDrawnPos.y &&
+      at.z === ringDrawnPos.z &&
+      onGround === ringDrawnOnGround
+    );
+  }
+  /**
+   * Whether the ring, drawn around the subject where it was, would move by
+   * less than half a pixel on screen around where it is now. Its points move
+   * by no more than the subject did, and are no nearer the eye than the
+   * eye's height above them, so they turn by at most that move over that
+   * height, seen from the eye; a turn at the frustum's corner moves a point
+   * on screen the most, by the focal length over the corner's cos² per
+   * radian (`ringPixelsPerRadian`, times the canvas's rows, read each
+   * frame). The ring is then left as drawn.
+   */
+  const RING_STEP_PX = 0.5;
+  // Per canvas row: read when the ring starts to follow, when the camera
+  // changes, on the ring's four-second follow, and at least every
+  // `RING_LENS_MS` while it is left as drawn.
+  let ringPixelsPerRadian = 0;
+  function readRingPixels() {
+    const pose = camera()?.pose?.();
+    const half = Math.tan((pose?.fovy ?? 0) / 2);
+    const aspect = pose?.aspectRatio > 0 ? pose.aspectRatio : 1;
+    // The corner's tan², and 1/cos² = 1 + tan².
+    const corner = half * half * (1 + aspect * aspect);
+    ringPixelsPerRadian = half > 0 ? (1 + corner) / (2 * half) : 0;
+  }
+  // Pixels per radian are read again at most this often while the ring
+  // follows: a field of view or canvas shape changed moves no camera.
+  const RING_LENS_MS = 100;
+  let ringLensAt = -Infinity;
+  // Past this latitude the ring's far side moves much more than its centre.
+  const RING_STEP_MAX_LAT = 80;
+  function ringMoveUnseen(at, onGround) {
+    if (!ringDrawnValid || onGround !== ringDrawnOnGround) return false;
+    const now = performance.now();
+    if (now - ringLensAt >= RING_LENS_MS) {
+      ringLensAt = now;
+      readRingPixels();
+    }
+    const rows = rendererOf(viewer)?.canvas?.height;
+    if (!(ringPixelsPerRadian > 0) || !(rows > 0)) return false;
+    const lat = Math.abs(ringCentre?.lat ?? 90);
+    if (!(lat < RING_STEP_MAX_LAT)) return false;
+    // A ring point on the poleward side moves by up to (1 + r/R·tan φ) times
+    // the centre's move (fixed bearings from a centre moved east).
+    const spread =
+      1 + ((ringRadiusKm * 1000) / 6_356_752) * Math.tan((lat * Math.PI) / 180);
+    const movedM =
+      spread *
+      Math.hypot(
+        at.x - ringDrawnPos.x,
+        at.y - ringDrawnPos.y,
+        at.z - ringDrawnPos.z,
+      );
+    // The ring now and where it would be drawn are both no higher than this.
+    const topM = Math.max(ringCentre?.altitudeM ?? 0, 0) + movedM;
+    const nearestM = (camera()?.eyeHeight?.() ?? Number.NaN) - topM;
+    if (!(nearestM > 0)) return false;
+    return (movedM / nearestM) * ringPixelsPerRadian * rows < RING_STEP_PX;
+  }
+  function followRingFrame() {
+    if (ringCovered || !ringFollowsCard()) return;
+    if (ringVolume) {
+      const apex = readDrawnSatellite(store.card);
+      if (!apex || sameApex(apex)) return;
+      const centre = withSensorHeading(drawn.ground);
+      volumeHeading = centre.headingDeg;
+      ringVolume = sensorVolume(
+        { ...centre, apex, sensor: volumeSensor, radiusKm: ringRadiusKm },
+        ringVolume,
+      );
+      Object.assign(ringCentre, centre);
+      drawRing({ requestRender: false });
+      if (!ringVolume) syncRingFollow();
+      return;
+    }
+    if (!ringPositions || !Number.isFinite(ringRadiusKm)) return;
+    const drawnAt = readDrawnSubject(store.card);
+    if (!drawnAt) return;
+    const onGround =
+      drawnSubject.onGround !== undefined
+        ? drawnSubject.onGround
+        : ringCentre?.onGround === true;
+    if (sameDrawnPos(drawnAt, onGround)) return;
+    if (ringMoveUnseen(drawnAt, onGround)) return;
+    const ground = toLonLatH(drawnAt);
+    if (!ground) return;
+    const aircraft = isAircraftCard(store.card);
+    const height = onGround ? 0 : ringHeightM(ground.height, aircraft);
+    ringDrawnPos.x = drawnAt.x;
+    ringDrawnPos.y = drawnAt.y;
+    ringDrawnPos.z = drawnAt.z;
+    ringDrawnOnGround = onGround;
+    ringDrawnValid = true;
+    ringPositions = writeRadiusRingPositions(
+      ground.lat,
+      ground.lon,
+      ringRadiusKm,
+      height,
+      ringPositions,
+    );
+    ringPlaceKey = `${ground.lat.toFixed(4)}:${ground.lon.toFixed(4)}:${Math.round(height)}::`;
+    Object.assign(ringCentre, {
+      lat: ground.lat,
+      lon: ground.lon,
+      altitudeM: ground.height,
+      renderAltitudeM: ground.height,
+      onGround,
+    });
+    drawRing({ requestRender: false });
+  }
   function syncRingFollow() {
-    const wanted = Boolean(ringPositions) && ringFollowsCard();
+    const wanted = Boolean(ringPositions || ringVolume) && ringFollowsCard();
     if (wanted && !ringFollowTimer)
       ringFollowTimer = setInterval(followRing, RING_FOLLOW_MS);
     else if (!wanted && ringFollowTimer) {
       clearInterval(ringFollowTimer);
       ringFollowTimer = null;
+    }
+    const perFrame = wanted && (Boolean(ringVolume) || hasDrawnSubjectReader());
+    if (perFrame && !ringFrameFollowOff) {
+      ringFrameFollowOff =
+        findFrame(viewer)?.on?.('preRender', followRingFrame) ?? null;
+      if (ringFrameFollowOff && !ringCameraOff) {
+        readRingPixels();
+        ringCameraOff = camera()?.on?.('changed', readRingPixels) ?? null;
+      }
+    } else if (!perFrame) {
+      ringFrameFollowOff?.();
+      ringFrameFollowOff = null;
+      ringCameraOff?.();
+      ringCameraOff = null;
     }
   }
   const stopRingFollow = watch(
@@ -786,12 +1317,87 @@ export function installEntityContext({
         setRadiusRing(null);
     },
   );
+  // A cold share link (or collapsed Context) can restore a tracked satellite
+  // card while SpotConditions.vue is unmounted. Reconcile the 3D sensor cone
+  // here after stopRingFollow's cleanup, using the same swath/radius and
+  // visibility gates as SpotConditions, yielding immediately once a mounted
+  // SpotConditions view claims ownership (`ringOwned === true`).
+  const stopRingSatelliteCard = watch(
+    [
+      () => store.card,
+      () => Boolean(cockpitStore.presence?.active),
+      () => Boolean(store.locationWithheld),
+      contextRadiusVisible,
+      contextRadiusKm,
+      () => store.layerRevision,
+      () => store.managerVersion,
+    ],
+    ([card, inCockpitNow, withheld, visible, fallbackRadiusKm]) => {
+      if (ringOwned) return;
+      if (
+        !card ||
+        card.layerId !== 'satellites' ||
+        !inOrbit(card.altitudeM, card.onGround)
+      )
+        return;
+      if (
+        !visible ||
+        inCockpitNow ||
+        withheld ||
+        satelliteLayerOff() ||
+        !Number.isFinite(card.lat) ||
+        !Number.isFinite(card.lon)
+      ) {
+        if (ringKey === card.key && ringVolume) setRadiusRing(null);
+        return;
+      }
+      const sat = store.satellite?.(card.identity?.id) ?? null;
+      const sensor = sat?.sensor;
+      let radiusKm = fallbackRadiusKm;
+      if (sensor?.swathKm > 0) {
+        const altM = Number.isFinite(card.altitudeM)
+          ? card.altitudeM
+          : Number(sensor.imaging?.altitudeKm) * 1000;
+        if (!sensor.imaging || hasDrawableSwath(sensor.imaging, altM)) {
+          radiusKm = sensor.swathKm / 2;
+        }
+      }
+      setRadiusRing(
+        {
+          lat: card.lat,
+          lon: card.lon,
+          altitudeM: card.altitudeM,
+          onGround: card.onGround === true,
+          key: card.key,
+        },
+        radiusKm,
+        { owned: false },
+      );
+    },
+    { immediate: true, flush: 'post' },
+  );
   // The Cockpit takes the screen: the ring and its follow timer go. When the
-  // Cockpit ends with Context open, Context draws the ring again.
+  // Cockpit ends after hopping subjects (Orbital View Next/Prev, Bridge View
+  // vessel switch, or station-home return), advance a same-layer card to the
+  // live selection so Context and its swath cone move to the new subject.
   const stopRingCockpit = watch(
     () => Boolean(cockpitStore.presence?.active),
-    (active) => {
-      if (active) setRadiusRing(null);
+    (active, wasActive) => {
+      if (active) {
+        setRadiusRing(null);
+        return;
+      }
+      if (!wasActive) return;
+      const card = store.card;
+      const selection = currentSelection();
+      if (
+        card &&
+        selection &&
+        selection.layerId === card.layerId &&
+        !selectsCard(card, selection)
+      ) {
+        store.advance({ layerId: selection.layerId, id: selection.id });
+      }
     },
   );
   // A mission's ring stays while Context is collapsed and the mission stays
@@ -811,7 +1417,15 @@ export function installEntityContext({
   const stopRingScope = watch(
     () => [store.layerRevision, store.managerVersion],
     () => {
-      if (!ringOwned && ringPositions && !store.liveLayers().length)
+      if (ringVolume && satelliteLayerOff()) {
+        setRadiusRing(null);
+        return;
+      }
+      if (
+        !ringOwned &&
+        (ringPositions || ringVolume) &&
+        !store.liveLayers().length
+      )
         setRadiusRing(null);
     },
   );
@@ -826,6 +1440,7 @@ export function installEntityContext({
     pick,
     flyToPose,
     setRadiusRing,
+    hasDrawableSwath,
     coverRadiusRing,
     follow,
     unfollow(card) {
@@ -840,12 +1455,7 @@ export function installEntityContext({
       const pose = camera()?.pose();
       if (!pose || !Number.isFinite(card?.lat) || !Number.isFinite(card?.lon))
         return null;
-      return onScreen(
-        pose,
-        card.lat,
-        card.lon,
-        card.pinHeightM ?? card.altitudeM ?? 0,
-      );
+      return onScreen(pose, card.lat, card.lon, cardHeightM(card));
     },
     isOpen,
     replaceDockedPhoto(identity, { fromPin }) {
@@ -876,6 +1486,21 @@ export function installEntityContext({
     },
     regionalBrief,
     spotWeather,
+    async refreshViewWeather() {
+      readView();
+      // A camera event can replace the frame sample while this reveal waits.
+      // Wait for that sample and the Weather update it triggers before
+      // deciding whether the reading at the visible point needs a retry.
+      let sample;
+      let published;
+      do {
+        sample = latestViewSample;
+        published = await sample;
+        await nextTick();
+      } while (sample !== latestViewSample && store.readViewContextShown());
+      if (!store.readViewContextShown() || published === false) return false;
+      return !store.viewWeather?.failed || weather?.retry();
+    },
     // The renderer's card previews, when it has them.
     previews: () => applicationHooksOf(rendererOf(viewer)).cardPreviews ?? null,
     ask,
@@ -886,10 +1511,10 @@ export function installEntityContext({
       (COCKPIT_LAYERS.has(card?.layerId)
         ? Boolean(omnibar.runner) &&
           (card.layerId !== 'satellites' || satelliteRideable(card))
-        : rideOffered(card)),
+        : rideOffered(card) && !noBridge(card)),
     canFollow: (card, { auto = false } = {}) =>
       (FOLLOWABLE.has(card?.layerId)
-        ? !auto || Boolean(omnibar.runner)
+        ? (!auto || Boolean(omnibar.runner)) && !neverMoves(card)
         : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
     // Where the camera is, so a search prefers what is close by.
     here: () => {
@@ -945,14 +1570,10 @@ export function installEntityContext({
     }
     return null;
   }
-  function readScreenCorners() {
-    const corners = [
-      [0, 0],
-      [0, 1],
-      [1, 1],
-      [1, 0],
-    ].map(([x, y]) => {
-      const hit = pickWorld?.(viewer, x, y);
+  /** The view's corners from `hitAt(x, y)`, the ground at a normalized point. */
+  function readScreenCorners(hitAt) {
+    const corners = SCREEN_CORNERS.map(([x, y]) => {
+      const hit = hitAt(x, y);
       return hit ? { lat: hit.lat, lon: hit.lon } : null;
     });
     // A hit lower on a side keeps its plane. The horizon supplies the top edge.
@@ -962,8 +1583,8 @@ export function installEntityContext({
         [3, 1],
       ]) {
         if (corners[i]) continue;
-        for (const y of [0.25, 0.5, 0.75]) {
-          const hit = pickWorld?.(viewer, x, y);
+        for (const y of SIDE_ROWS) {
+          const hit = hitAt(x, y);
           if (!hit) continue;
           corners[i] = { lat: hit.lat, lon: hit.lon, edge: true };
           break;
@@ -1000,19 +1621,90 @@ export function installEntityContext({
       tanX: tanY * pose.aspectRatio,
     };
   }
+  // Each read is numbered; an answer from the GPU publishes only if no read
+  // came after it. A camera change after a settled read's request leaves its
+  // answer unsettled: the camera is moving again.
+  let viewRead = 0;
+  let cameraChanges = 0;
+  let latestViewSample = null;
   const readView = ({ settled = !moving && quiet === null } = {}) => {
+    // The opening flies the camera in from far out. Reading the view picks the
+    // screen's centre and corners from the GPU and redraws Context, which cost
+    // its frames time for a view nobody can read yet; it is read once the
+    // opening ends (stopOpeningWatch below).
+    if (openingPlaying()) return;
     const port = camera();
-    const inspect = inspectOpen();
+    const inspect = inspectShown();
     if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
       return;
     const pose = port.pose();
     // An invalid pose keeps the previous snapshot and leaves the motion fence set.
     if (![pose.lat, pose.lon, pose.height].every(Number.isFinite)) return;
-    const middle = pickWorld?.(viewer, 0.5, 0.5);
+    const read = ++viewRead;
+    const footprint = port.viewRectangle();
+    const manualInputCount = manualCameraInputCount?.() ?? 0;
+    // Inspect's centre and corners come from one drawn frame, read without
+    // waiting on the GPU where the renderer can.
+    const pending = inspect ? pickWorldAsync?.(viewer, VIEW_POINTS) : null;
+    if (!pending) {
+      latestViewSample = null;
+      const hitAt = (x, y) => pickWorld?.(viewer, x, y);
+      publishView(
+        { pose, footprint, manualInputCount, inspect, settled },
+        hitAt,
+      );
+      return;
+    }
+    const changes = cameraChanges;
+    // A later read publishes instead; a hidden Inspect is read again when it
+    // shows. Either way this answer, or its failure, is dropped.
+    const dropped = () => disposed || read !== viewRead || !inspectShown();
+    const publish = (hitAt) => {
+      publishView(
+        {
+          pose,
+          footprint,
+          manualInputCount,
+          inspect,
+          settled: settled && changes === cameraChanges,
+        },
+        hitAt,
+      );
+      return true;
+    };
+    latestViewSample = pending
+      .then(
+        (hits) => {
+          // Null: the renderer went away first.
+          if (!hits || dropped()) return false;
+          const byPoint = new Map(
+            VIEW_POINTS.map(([x, y], i) => [`${x},${y}`, hits[i] ?? null]),
+          );
+          return publish((x, y) => byPoint.get(`${x},${y}`));
+        },
+        () => {
+          // A failed read: the newest picks synchronously, point by point as
+          // the synchronous read does (side rows only for a missed top corner).
+          if (dropped()) return false;
+          return publish((x, y) => pickWorld?.(viewer, x, y));
+        },
+      )
+      // Publishing throws as on the synchronous path, where the camera
+      // port reports a listener's throw as uncaught.
+      .catch((error) => {
+        reportUncaught(error);
+        return false;
+      });
+  };
+  /** Publish a view read: its camera, and the ground from `hitAt(x, y)`. */
+  function publishView(
+    { pose, footprint, manualInputCount, inspect, settled },
+    hitAt,
+  ) {
+    const middle = hitAt(0.5, 0.5);
     const center = middle
       ? { lat: middle.lat, lon: middle.lon }
       : { lat: pose.lat, lon: pose.lon };
-    const footprint = port.viewRectangle();
     const rect = footprint ?? {
       west: -180,
       south: -90,
@@ -1026,14 +1718,14 @@ export function installEntityContext({
         center,
         rect,
         groundFootprint: footprint != null || middle != null,
-        corners: inspect ? readScreenCorners() : null,
+        corners: inspect ? readScreenCorners(hitAt) : null,
         heightM: pose.height,
         groundM: readGround(settled),
         // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
         // The camera's frame, for aircraft in a view with only sky in it.
         frustum: inspect ? viewFrustum(pose) : null,
-        manualInputCount: manualCameraInputCount?.() ?? 0,
+        manualInputCount,
         // Keep the camera's orientation so the view can be pinned.
         pose: {
           lon: pose.lon,
@@ -1048,7 +1740,7 @@ export function installEntityContext({
     );
     // Release the weather motion fence only after a valid settled snapshot.
     if (settled) motionPending.value = false;
-  };
+  }
   let lastRead = 0;
   let trailing = null;
   let quiet = null;
@@ -1058,6 +1750,7 @@ export function installEntityContext({
     quiet = null;
   };
   const onChanged = () => {
+    cameraChanges++;
     motionPending.value = true;
     clearTimeout(trailing);
     stopQuiet();
@@ -1089,6 +1782,7 @@ export function installEntityContext({
     if (!port || cameraOff.length) return;
     cameraOff = [
       port.on('moveStart', () => {
+        cameraChanges++;
         moving = true;
         motionPending.value = true;
         stopQuiet();
@@ -1140,14 +1834,42 @@ export function installEntityContext({
     if (event.target?.id === 'gev-omnibar-input') readView();
   };
   doc?.addEventListener('focusin', onSearchFocus);
-  // Returning to Inspect refreshes its footprint even if the camera is now still.
-  const stopViewWatch = watch(inspectOpen, (shown) => {
+  const stopOpeningWatch = subscribeOpeningState((active) => {
+    if (!active) readView();
+  });
+  // Returning to Inspect, or Inspect coming on screen (the phone's Context
+  // sheet, a covering mode or the event panel going), refreshes its footprint
+  // even if the camera is now still. The body's mode classes and sheet are not
+  // reactive: an observer counts their changes. The event panel's class on the
+  // rail follows its store after the render, so each change is looked at
+  // again once the DOM is updated.
+  const bodyModes = ref(0);
+  const bhote = useBhoteKoshiPanelStore(pinia);
+  const bodyWatch =
+    doc?.body && globalThis.MutationObserver
+      ? new MutationObserver(() => bodyModes.value++)
+      : null;
+  bodyWatch?.observe(doc.body, {
+    attributeFilter: ['class', MOBILE_SHEET_ATTR],
+  });
+  let wasShown = inspectShown();
+  const checkShown = () => {
+    const shown = inspectShown();
+    if (disposed || shown === wasShown) return;
+    wasShown = shown;
     if (shown) readView();
     else {
       groundPoint = null;
       groundRead++;
     }
-  });
+  };
+  const stopViewWatch = watch(
+    () => [inspectOpen(), bodyModes.value, bhote.visiblePanel],
+    () => {
+      checkShown();
+      nextTick(checkShown);
+    },
+  );
 
   const stopInspectorWatchers = [];
   let weather;
@@ -1283,19 +2005,19 @@ export function installEntityContext({
           const row = store.inspectorRows.find(
             ({ id }) => id === 'recent-imagery',
           );
-          const windowDay = imageryModule()?.clearDayWindow?.() ?? null;
+          const clearWindow = imageryModule()?.clearDayWindow?.() ?? null;
           imagery.update({
             shown:
               store.readViewContextShown() &&
               !store.card &&
               !contextNeedle.value &&
               layerOfferable(row) &&
-              windowDay !== null,
+              clearWindow !== null,
             layerOn: Boolean(row?.enabled),
             moving: motionPending.value,
             view: hasCameraSnapshot ? store.view : null,
             tier: store.scopeTier,
-            windowDay,
+            clearWindow,
           });
         },
         { immediate: true, flush: 'post' },
@@ -1353,13 +2075,67 @@ export function installEntityContext({
     { flush: 'sync' },
   );
 
-  // Custom layers open the card through ui/contextCard.js.
-  const offSelection = onSelectionChanged(_mapSelectionChanged);
+  // Custom layers open the card through ui/contextCard.js. Also passively adopt
+  // direct satellite selections (e.g. trackById / pickById / voice / Omnibar)
+  // into entityCardStore without forcing a collapsed Context panel open so 3D
+  // imaging sensor cones hydrate reliably on every tracking entry path.
+  const offSelection = onSelectionChanged((selection, previous) => {
+    _mapSelectionChanged(selection, previous);
+    if (
+      !inCockpit() &&
+      !cockpitStore.presence?.active &&
+      selection?.layerId === 'satellites' &&
+      selection.id !== null &&
+      selection.id !== undefined
+    ) {
+      const id = String(selection.id);
+      if (
+        store.card?.layerId !== 'satellites' ||
+        String(store.card?.identity?.id ?? '') !== id
+      ) {
+        store.select(
+          { layerId: 'satellites', id },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      }
+    }
+  });
   const offCard = _connectContextCard({
     // Nothing opens in Cockpit, as for a click.
     select: (item) => !inCockpit() && store.select(item),
-    clear: () => store.clear(),
+    clear: (match) => {
+      if (match && typeof match === 'object') {
+        if (!store.card) return false;
+        if (match.layerId && store.card.layerId !== match.layerId) return false;
+        if (
+          match.id != null &&
+          String(store.card.identity?.id ?? '') !== String(match.id)
+        )
+          return false;
+      }
+      store.clear();
+      return true;
+    },
   });
+
+  // Drawn shapes take no picks: a click on one lands on the ground under it,
+  // and the annotation engine names the shape there. The reach around a pin,
+  // a line or an edge is a few pixels, in metres at the click.
+  const drawnShapeUnder = (event, annotations) => {
+    if (!annotations?.drawnMarkAt || !annotations.count?.()) return null;
+    const ground = event.ground();
+    const at = ground && toLonLatH(ground);
+    if (!at) return null;
+    const metresPerPx = cssMetersPerPixel(
+      findCamera(viewer)?.pose?.() ?? null,
+      ground,
+      Number(canvasOf(viewer)?.clientHeight) || 0,
+    );
+    return annotations.drawnMarkAt(
+      at,
+      Number.isFinite(metresPerPx) ? DRAWN_SHAPE_REACH_PX * metresPerPx : 0,
+    );
+  };
 
   // A click on anything a layer can identify opens its card. The input
   // dispatcher hands every subscriber the same click, picked once before
@@ -1383,6 +2159,16 @@ export function installEntityContext({
         if (missionShown()) spaceMissions.layer?.deselectMission?.();
         revealCurrentCard();
       }
+      return;
+    }
+    // A feature of a file the person imported is an area of their own: it
+    // opens its page in Context ▸ Areas (geoFileImport.js names it).
+    const imported = globalThis.window?.__gevGeoImport?.featureAtHit?.(
+      event.hit,
+    );
+    if (imported) {
+      globalThis.window?.__gevAnnotations?.deselect?.();
+      areas.openArea(`import:${imported.importId}:${imported.index}`);
       return;
     }
     const identity = resolvePickedContext(event.hit, {
@@ -1411,8 +2197,20 @@ export function installEntityContext({
       isTrackingClickGesture(event.gesture) &&
       !slidingSelectionAt(event.position)
     ) {
+      // A shape the person drew lies on the ground: a click on it selects
+      // it and opens its card, as a click on its label does.
+      const annotations = globalThis.window?.__gevAnnotations;
+      const drawnId = drawnShapeUnder(event, annotations);
+      if (drawnId && annotations.select?.(drawnId)) {
+        doc?.dispatchEvent?.(
+          new CustomEvent(DRAW_MARK_DETAILS_EVENT, {
+            detail: { id: drawnId },
+          }),
+        );
+        return;
+      }
       store.clear();
-      globalThis.window?.__gevAnnotations?.deselect?.();
+      annotations?.deselect?.();
     }
   });
 
@@ -1672,7 +2470,7 @@ export function installEntityContext({
       Boolean(target.closest?.('canvas, .cesium-widget'));
     if (!onMap) return;
     if (doc?.body?.hasAttribute?.('data-mobile-sheet')) return;
-    if (doc?.querySelector?.(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     if (mission) store.escapeMission();
     else store.clear();
@@ -1708,6 +2506,7 @@ export function installEntityContext({
     if (disposed) return;
     disposed = true;
     stopRingFollow();
+    stopRingSatelliteCard();
     stopRingCockpit();
     stopRingScope();
     stopRingMission();
@@ -1734,6 +2533,8 @@ export function installEntityContext({
     offFollow();
     offCardFollow();
     stopViewWatch();
+    bodyWatch?.disconnect();
+    stopOpeningWatch();
     offCardSelection();
     offRevealedFire();
     doc?.removeEventListener('focusin', onSearchFocus);

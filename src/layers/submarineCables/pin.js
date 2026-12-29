@@ -30,6 +30,69 @@ const PIN_PATH =
   'C4.423 1.76 5.447 0.423 6.718 0.423Z';
 
 const pins = new Map();
+let cachedNode = null;
+
+/**
+ * Single shared white 32×32 radial-glow sprite for coastal landing-station
+ * nodes. Tinted per item via `IconItem.color` so every landing shares one
+ * texture atlas entry: crisp luminous core, bright inner ring, and soft halo.
+ * @returns {import('../../render/contract/draw').ImageRef}
+ */
+export function cableNodeImage() {
+  if (cachedNode) return cachedNode;
+  const key = 'cable-node:32';
+  if (typeof document !== 'undefined' && document.createElement) {
+    const size = 32;
+    const center = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const context = canvas.getContext('2d');
+    if (context) {
+      const halo = context.createRadialGradient(
+        center,
+        center,
+        4.5,
+        center,
+        center,
+        15,
+      );
+      halo.addColorStop(0, 'rgba(255,255,255,0.42)');
+      halo.addColorStop(0.45, 'rgba(255,255,255,0.16)');
+      halo.addColorStop(1, 'rgba(255,255,255,0)');
+      context.fillStyle = halo;
+      context.beginPath();
+      context.arc(center, center, 15, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = 'rgba(255,255,255,0.88)';
+      context.beginPath();
+      context.arc(center, center, 5.5, 0, Math.PI * 2);
+      context.fill();
+
+      context.fillStyle = 'rgba(255,255,255,1)';
+      context.beginPath();
+      context.arc(center, center, 3.2, 0, Math.PI * 2);
+      context.fill();
+    }
+    cachedNode = { canvas, key };
+  } else {
+    cachedNode = {
+      svg:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
+        '<defs><radialGradient id="g" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="28%" stop-color="#ffffff" stop-opacity="0.42"/>' +
+        '<stop offset="65%" stop-color="#ffffff" stop-opacity="0.16"/>' +
+        '<stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>' +
+        '</radialGradient></defs>' +
+        '<circle cx="16" cy="16" r="15" fill="url(#g)"/>' +
+        '<circle cx="16" cy="16" r="5.5" fill="#ffffff" fill-opacity="0.88"/>' +
+        '<circle cx="16" cy="16" r="3.2" fill="#ffffff"/>' +
+        '</svg>',
+    };
+  }
+  return cachedNode;
+}
 
 /**
  * The pin image for a colour and size (pixels square), one per look: a

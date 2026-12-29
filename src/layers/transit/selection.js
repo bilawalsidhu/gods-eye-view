@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   SELECTED_CARD_REFRESH_MS,
   TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
@@ -214,7 +215,7 @@ export function createSelection({ state, services, parts }) {
     // (src/input/sensorPick.js) and skips it while a tool holds the pointer.
     state._clickSubscription = inputFor(viewer).onClick((event) => {
       // A held vehicle keeps the selection until its view lets it go.
-      if (state._cockpitSubjectKey) return;
+      if (state._cockpitSubjectKey || cockpitHoldsCamera()) return;
       const position = event.position;
       // A marker is an item of one of this layer's two sets, by its key.
       const hit = event.drawHit;
@@ -231,6 +232,8 @@ export function createSelection({ state, services, parts }) {
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      // A covered feed's marker: fly down over it.
+      if (state._coverage?.click(hit)) return;
       if (key && key === state._selectedKey) {
         // A click on the selected vehicle follows it, as the card's Follow
         // does; one on the followed vehicle keeps the follow
@@ -238,6 +241,7 @@ export function createSelection({ state, services, parts }) {
         // (cockpitSubject.js).
         state._selectedAtMs = Date.now();
         followOnSecondClick('transit', key, {
+          at: position,
           isFollowed: isSelectedFollowed,
           follow: followSelected,
         });

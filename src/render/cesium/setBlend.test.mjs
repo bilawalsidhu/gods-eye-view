@@ -3,6 +3,9 @@ import * as Cesium from 'cesium';
 import test from 'node:test';
 import {
   ADDITIVE_PASS,
+  UNDER_BASE_SORT_DISTANCE_SQ,
+  UNDER_CASING_SORT_DISTANCE_SQ,
+  UNDER_LABEL_SORT_DISTANCE_SQ,
   UNDER_PASS,
   blendCommands,
   blendHost,
@@ -334,4 +337,107 @@ test('a collection built translucent keeps its commands where it draws them', ()
   host.update(frameState);
   assert.equal(frameState.commandList[0].pass, Pass.OPAQUE, 'blended in order');
   assert.equal(frameState.commandList[0].renderState, opaqueState);
+});
+
+test('under-base and under-casing sort strictly behind trails in Pass.VOXELS while preserving frustum bounds', () => {
+  const realSphere = new Cesium.BoundingSphere(
+    new Cesium.Cartesian3(6_378_137, 0, 0),
+    250_000,
+  );
+  const borderCmd = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+    boundingVolume: realSphere,
+  });
+  const casingCmd = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+    boundingVolume: realSphere,
+  });
+  const trailCmd = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+    boundingVolume: realSphere,
+  });
+
+  blendCommands([casingCmd], 0, 'under-casing');
+  blendCommands([borderCmd], 0, 'under-base');
+  blendCommands([trailCmd], 0, 'under');
+
+  assert.equal(casingCmd.pass, UNDER_PASS);
+  assert.equal(borderCmd.pass, UNDER_PASS);
+  assert.equal(trailCmd.pass, UNDER_PASS);
+  assert.equal(borderCmd.boundingVolume.center, realSphere.center);
+  assert.equal(borderCmd.boundingVolume.radius, realSphere.radius);
+  assert.ok(borderCmd.boundingVolume instanceof Cesium.BoundingSphere);
+
+  const eye = new Cesium.Cartesian3(10_000_000, 0, 0);
+  const dCasing = casingCmd.boundingVolume.distanceSquaredTo(eye);
+  const dBorder = borderCmd.boundingVolume.distanceSquaredTo(eye);
+  const dTrail = trailCmd.boundingVolume.distanceSquaredTo(eye);
+  assert.equal(dCasing, UNDER_CASING_SORT_DISTANCE_SQ);
+  assert.equal(dBorder, UNDER_BASE_SORT_DISTANCE_SQ);
+  assert.ok(dCasing > dBorder);
+  assert.ok(dBorder > UNDER_LABEL_SORT_DISTANCE_SQ);
+  assert.ok(UNDER_LABEL_SORT_DISTANCE_SQ > dTrail);
+
+  // Restoring undefined restores the original BoundingSphere reference.
+  blendCommands([borderCmd], 0, undefined);
+  assert.equal(borderCmd.boundingVolume, realSphere);
+  assert.equal(borderCmd.pass, Pass.TRANSLUCENT);
+});
+
+test('under-base and under-casing hosts skip pick/depth/offscreen passes completely and preserve command.dirty', () => {
+  const realSphere = new Cesium.BoundingSphere(
+    new Cesium.Cartesian3(6_378_137, 0, 0),
+    250_000,
+  );
+  let innerUpdates = 0;
+  const cmd = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+    boundingVolume: realSphere,
+  });
+  cmd.dirty = false;
+  const host = blendHost(
+    {
+      update(fs) {
+        innerUpdates += 1;
+        fs.commandList.push(cmd);
+      },
+    },
+    () => 'under-base',
+  );
+
+  for (const passes of [
+    { render: false, pick: true, depth: false, offscreen: false },
+    { render: false, pick: false, depth: true, offscreen: false },
+    { render: true, pick: false, depth: false, offscreen: true },
+  ]) {
+    const fs = { commandList: [], passes };
+    host.update(fs);
+    assert.equal(
+      fs.commandList.length,
+      0,
+      'no commands pushed on non-render pass',
+    );
+  }
+  assert.equal(
+    innerUpdates,
+    0,
+    'inner host.update never ran on pick/depth/offscreen',
+  );
+
+  // First render frame transitions Pass.TRANSLUCENT -> Pass.VOXELS once.
+  const renderFs = { commandList: [], passes: { render: true } };
+  host.update(renderFs);
+  assert.equal(innerUpdates, 1);
+  assert.equal(renderFs.commandList.length, 1);
+  assert.equal(cmd.pass, UNDER_PASS);
+
+  // Subsequent steady frame (after Cesium clears cmd.dirty) must NOT flip cmd.dirty.
+  cmd.dirty = false;
+  const steadyFs = { commandList: [], passes: { render: true } };
+  host.update(steadyFs);
+  assert.equal(cmd.dirty, false, 'steady frame does not flip command.dirty');
 });

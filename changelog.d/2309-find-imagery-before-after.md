@@ -1,0 +1,1 @@
+- Voice and typed chat can show a before and after in one find_imagery call: `beforeDate` pins the best earlier day beside the pick in Recent Imagery's A/B swipe, before on the left (Sameh Khamis, #2309).
