@@ -268,7 +268,7 @@ export function areaGroups({
         kind: mark.kind,
         icon: DRAWN_KIND_ICONS[mark.kind],
         name: mark.title,
-        // The place its name starts with, until the person renames the area.
+        // The place, as long as the name starts with the place and time.
         place: mark.reach ? reachPlace(mark.title, mark.reach) : '',
         color: mark.color,
         sizeText:

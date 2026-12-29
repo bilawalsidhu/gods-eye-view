@@ -1377,7 +1377,7 @@ function bubbleView(label) {
 /**
  * The name a hand-drawn mark's label starts with. A flight-time area's own name
  * is the whole title ("Arusha · 45 min · Helicopter"), so there it is the place,
- * until the person renames the area.
+ * as long as the name starts with the place and time.
  */
 function labelName(anno) {
   const { name = null, reach } = anno ?? {};
