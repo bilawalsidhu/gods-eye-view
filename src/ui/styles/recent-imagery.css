@@ -591,7 +591,7 @@ html:not([lang='en'])
 .recent-imagery-readout .ri-key-sees {
   display: flex;
   gap: 8px;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font: 9px/15px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -602,7 +602,7 @@ html:not([lang='en'])
   width: 10px;
   height: 10px;
   margin-top: 2.5px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
   border-radius: 2px;
   background: var(--ri-swatch);
 }
@@ -857,7 +857,7 @@ body.gev-imagery-box .cesium-widget canvas {
   height: 24px;
   border: 1px solid var(--glass-border);
   border-radius: 3px;
-  background: rgba(10, 16, 22, 0.6);
+  background: rgb(var(--color-surface-blue-rgb) / 0.6);
   overflow: hidden;
 }
 .recent-imagery-readout .ri-time-step {
@@ -867,7 +867,7 @@ body.gev-imagery-box .cesium-widget canvas {
   cursor: pointer;
 }
 .recent-imagery-readout .ri-time-step:hover {
-  background: rgba(199, 214, 222, 0.08);
+  background: rgb(var(--color-text-cool-rgb) / 0.08);
 }
 .recent-imagery-readout .ri-time-step[data-tick]::before {
   content: '';
@@ -876,12 +876,12 @@ body.gev-imagery-box .cesium-widget canvas {
   bottom: 0;
   width: 1px;
   height: 7px;
-  background: rgba(199, 214, 222, 0.35);
+  background: rgb(var(--color-text-cool-rgb) / 0.35);
 }
 .recent-imagery-readout .ri-time-step[data-tick='day']::before {
   top: 0;
   height: auto;
-  background: rgba(199, 214, 222, 0.8);
+  background: rgb(var(--color-text-cool-rgb) / 0.8);
 }
 .recent-imagery-readout .ri-time-step.is-current::after {
   content: '';

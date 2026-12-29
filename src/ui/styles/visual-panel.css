@@ -249,7 +249,7 @@
   display: none;
   margin: 0;
   padding: 0 12px 8px;
-  color: rgba(199, 214, 222, 0.72);
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   line-height: 1.35;

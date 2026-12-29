@@ -972,10 +972,10 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin: 0;
   padding: 4px;
   list-style: none;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 8px;
-  background: #151a1f;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
 .run-setup__place-list > li {
   display: flex;
@@ -985,7 +985,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   cursor: pointer;
 }
 .run-setup__place-list > li:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 .run-setup__place-list > li[aria-selected='true'] {
   background: var(--selected-fill);
@@ -1134,7 +1134,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: space-between;
   margin-top: 4px;
   padding: 4px 4px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.1);
 }
 .run-setup__picks-foot .run-setup__picks-clear,
 .run-setup__picks-foot .run-setup__picks-done {
