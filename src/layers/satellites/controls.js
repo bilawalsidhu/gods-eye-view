@@ -16,6 +16,7 @@ import {
 } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
+  SATELLITE_CLASS_CHIP,
   SATELLITE_CLASS_DISPLAY,
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
@@ -296,10 +297,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     return {
       id: 'catalog',
       label: loading
-        ? t('STARLINK ···')
+        ? t('Starlink ···')
         : failed
-          ? t('STARLINK ⚠')
-          : t('STARLINK'),
+          ? t('Starlink ⚠')
+          : SATELLITE_CLASS_CHIP.starlink(),
       active,
       busy: loading,
       disabled: loading,
@@ -362,7 +363,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     name: 'Satellites',
 
-    icon: '🛰️',
+    icon: 'satellite_alt',
 
     source: 'CelesTrak',
 
@@ -912,13 +913,18 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (catalogChanged && catalog === 'dense') {
         layerState._denseLoadPromise = parts.catalog._loadDenseCatalog();
       } else if (catalog === 'core') {
-        if (catalogChanged) parts.catalog._removeDenseCatalog();
+        if (catalogChanged) {
+          if (layerState._denseStatus === 'ready')
+            layerState._countCompletedAt = Date.now();
+          parts.catalog._removeDenseCatalog();
+        }
         // Any explicit request for core clears the error, even when the mode did
         // NOT change: a failed dense load already reverted the param to core, so
         // a Space Missions restore of an already-core snapshot would otherwise
         // leave the user with a failure warning they never caused.
         layerState._denseStatus = 'idle';
         layerState._denseError = null;
+        layerState._denseFallback = false;
       }
       if (catalogChanged)
         console.log(`[Data:Satellites] Catalog mode: ${catalog}`);
@@ -999,7 +1005,7 @@ export function createControls({ state: layerState, services, parts, source }) {
             ? _starlinkChip()
             : {
                 id: `class-${id}`,
-                label: t(SATELLITE_CLASS_DISPLAY[id].label),
+                label: SATELLITE_CLASS_CHIP[id](),
                 active: classes[id] === true,
                 state: classes[id] === true ? 'active' : 'idle',
                 title: t(SATELLITE_CLASS_DISPLAY[id].blurb),
@@ -1021,8 +1027,23 @@ export function createControls({ state: layerState, services, parts, source }) {
       const unreachable = layerState._lastError === 'CelesTrak unreachable';
       const degraded =
         !unreachable && (partial || Boolean(layerState._lastError));
+      const countPending =
+        layerState._coreCountIncomplete ||
+        layerState._denseFallback ||
+        (layerState._params.catalog === 'dense' &&
+          layerState._denseStatus !== 'ready');
       return {
         count: layerState._count,
+        ...(countPending && { countPending: true }),
+        // Completion time orders complete catalogs across tabs (dense loads and
+        // Starlink removal can finish after another tab's core poll).
+        countCompletedAt: layerState._countCompletedAt,
+        // Core keeps its original load time after Starlink is removed, so age
+        // and expiry still measure from the core load.
+        countLoadedAt:
+          layerState._params.catalog === 'core'
+            ? layerState._lastUpdate
+            : layerState._countCompletedAt,
         lastUpdate: layerState._lastUpdate,
         stale,
         // A copy the proxy served past its life carries no time of its own,

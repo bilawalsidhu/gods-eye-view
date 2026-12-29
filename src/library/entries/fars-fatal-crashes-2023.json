@@ -5,7 +5,7 @@
   "title": "US fatal motor vehicle crashes, 2023 (FARS)",
   "provider": "NHTSA FARS",
   "description": "Every fatal motor vehicle crash on US public roads in 2023, about 38,000, coloured by light condition. Loads the crashes in view below 50 km.",
-  "icon": "✚",
+  "icon": "directions_car",
   "maintainer": "github:Tricky454",
   "coverage": {
     "countries": ["US", "PR"]

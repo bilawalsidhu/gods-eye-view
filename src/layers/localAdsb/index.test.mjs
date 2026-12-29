@@ -897,6 +897,43 @@ test('layer stats guide the operator to the Radio card until ADS-B is streaming'
   );
 });
 
+test('receiverListening only while the browser ADS-B receiver streams with nothing heard', async (t) => {
+  const clock = { now: 100_000 };
+  const receiver = fakeReceiver();
+  const feeds = fakeFeeds({
+    configured: true,
+    feeds: [{ band: '978', label: '978 MHz UAT', status: 'live' }],
+  });
+  const { layer } = await enabledLayer(receiver, clock, feeds);
+  t.after(() => layer.destroy());
+
+  // The 978 feed streams with no aircraft and no browser receiver.
+  assert.equal(layer.getStats().status, 'streaming');
+  assert.equal(layer.getStats().receiverListening, false);
+  receiver.set({ connected: true, status: 'streaming', mode: 'fm' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'tuning', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: false, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, true);
+
+  receiver.set({ aircraft: [record({ lat: null, lon: null })] });
+  // A message without a position is still heard.
+  assert.equal(layer.getStats().count, 0);
+  assert.equal(layer.getStats().receiverListening, false);
+
+  // Listening returns once the last heard aircraft's record expires.
+  clock.now = 160_000;
+  await layer.update();
+  assert.equal(layer.getStats().receiverListening, true);
+  assert.equal(layer.getStats().lastUpdate, null);
+});
+
 test('the receiver line names every band and source that heard the aircraft', () => {
   const line = (overrides) => localAdsbReceiverLine(record(overrides));
   assert.equal(line({}), 'Heard by your receiver · 1090 MHz · browser SDR');

@@ -40,6 +40,15 @@
    the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box) and lifts
    it (`margin-top: -.25em`). The doubled class outranks that rule and sets only what the kit
    never sets elsewhere; a feature rule that sets an icon's margin loads later and still wins. */
+/* An icon keeps its font and its ligature whatever a panel sets on every
+   element inside it (a face, tracking, capitals): without them it would show
+   its name as a word. */
+.ui-icon.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
+  font-style: normal !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
 .ui-icon.ui-icon {
   margin-top: 0;
   text-indent: 0;
@@ -47,6 +56,19 @@
   background-image: none;
   width: auto;
   height: auto;
+}
+
+/* A shape the icon font lacks (drawnIcons.js) fills the same box. */
+.ui-icon > svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
+/* A back or forward arrow follows the reading direction. */
+html[dir='rtl'] .ui-icon--directional {
+  transform: scaleX(-1);
 }
 
 .ui-tooltip {
@@ -113,13 +135,13 @@
 }
 .ui-rail__item:hover:not(:disabled) {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 .ui-rail__item--on,
 .ui-rail__item--on:hover:not(:disabled) {
-  border-color: var(--accent-dim);
-  background: var(--accent-dim);
-  color: var(--accent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 .ui-rail__item:disabled {
   opacity: 0.35;

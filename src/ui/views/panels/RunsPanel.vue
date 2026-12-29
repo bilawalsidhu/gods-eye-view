@@ -27,6 +27,7 @@ import { liveFresh } from '../../../workflows/runHead.js';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import RunDetail from './RunDetail.vue';
@@ -233,7 +234,7 @@ const swatch = (color) => DRAW_COLOR_CSS[color] ?? color ?? undefined;
           <span class="workflow-runs__text">
             <span class="workflow-runs__name">
               <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ runName(item) }}</span>
-              <span v-if="liveFresh(item, clock)" class="workflow-runs__live" data-run-live>{{ t('Live') }}</span>
+              <UiChip v-if="liveFresh(item, clock)" selected class="workflow-runs__live" data-run-live>{{ t('Live') }}</UiChip>
             </span>
             <span class="nearby-lists__meta workflow-runs__line" data-run-line :data-modified="modifiedAttr(item)" :data-status="item.status">{{ lineOf(item) }}</span>
           </span>

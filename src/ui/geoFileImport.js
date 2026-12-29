@@ -5,12 +5,14 @@ import {
   bundleShapefileFiles,
   loadGeoFile,
   shapefilePartsFile,
+  importDisplayName,
 } from '../data/geoFileImport.js';
 import {
   importedDrawingPoints,
   removeImportedDrawing,
   showImportedDrawing,
 } from '../data/geoImportPins.js';
+import { checkPictureFile, isPictureFile } from '../data/geoImportPictures.js';
 import { fieldCount, fileLines } from '../data/geoImportShared.js';
 import { markRaw } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
@@ -66,7 +68,9 @@ function localizedValues(values) {
  *   `publish({files, rows, hint})` hands the files with their features, the
  *   file list and hint to the views that render them.
  *   `connect(actions)` answers the view's pick and row buttons
- *   and returns their disconnect.
+ *   and returns their disconnect. `pictures` is an application's way to take
+ *   pictures without a place (src/app/tools.js `importPictures`), and
+ *   `openPicture(id)` shows the page of one just added.
  * @returns {{destroy: Function, importFiles: Function, list: Function,
  *   setVisible: Function, flyTo: Function, remove: Function, drawn: Function,
  *   features: Function, featureAtHit: Function, flyToFeature: Function,
@@ -83,6 +87,8 @@ export function initGeoFileImport({
   publish = () => {},
   connect = () => () => {},
   highlight: givenHighlight = null,
+  pictures = null,
+  openPicture = () => {},
 }) {
   // A page without the Import control (the Tools panel omitted, in
   // LayerPanelsView) has no file import.
@@ -205,9 +211,44 @@ export function initGeoFileImport({
     return item.features;
   }
 
+  /**
+   * A picture an application placed, as a drawing: it draws and frames it
+   * itself. `changed` publishes its row again.
+   */
+  async function loadPicture(file, { state, visible }) {
+    await checkPictureFile(file, lifetime.signal);
+    let item = null;
+    const picture = await pictures.open({
+      file,
+      state,
+      visible,
+      signal: lifetime.signal,
+      changed: () => {
+        if (destroyed || !item || !imports.includes(item)) return;
+        present();
+        render();
+      },
+    });
+    return {
+      name: importDisplayName(file.name),
+      format: 'picture',
+      entityCount: 0,
+      drawing: picture.drawing,
+      picture,
+      revoke: () => picture.drawing.destroy(),
+      added: (made) => (item = made),
+    };
+  }
+  // A kept picture comes back even while new ones are not taken.
+  const readsAsPicture = (file, saved) =>
+    Boolean(pictures) &&
+    isPictureFile(file) &&
+    (Boolean(saved) || pictures.offered());
+
   /** Publish the file list and hint; the view renders them. */
   function present() {
     return publish({
+      ...(pictures ? { takesPictures: pictures.offered() } : {}),
       // A file over the limits: its counts and the fits it offers, until the
       // person picks one (`fitGeoImport`).
       overLimit: asking?.overLimit ?? null,
@@ -227,6 +268,13 @@ export function initGeoFileImport({
           lines: [...item.lines],
           ...(item.fit ? { fit: item.fit } : {}),
           ...(item.simplified ? { simplified: item.simplified } : {}),
+          ...(item.picture
+            ? {
+                picture: markRaw(item.picture),
+                row: item.picture.row(),
+                state: item.picture.state(),
+              }
+            : {}),
         };
       }),
       rows: imports.map((item) => ({
@@ -356,9 +404,9 @@ export function initGeoFileImport({
    * a Shapefile's parts chosen together as one.
    * @param {Iterable<File>} files
    * @param {{restore?: Array<{id: string, color: string, visible: boolean,
-   *   lines?: string[], fit?: object}>}} [options] `restore[i]` gives
-   *   `files[i]` back the id, color, shown state, chosen lines and fit to the
-   *   limits it had before a reload, without flying the camera or asking
+   *   lines?: string[], fit?: object, state?: object}>}} [options] `restore[i]` gives
+   *   `files[i]` back the id, color, shown state, chosen lines, fit to the
+   *   limits and (a picture's) `state` it had before a reload, without flying the camera or asking
    *   again. An id already in use is ignored and the file takes a fresh one.
    * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
    *   removed?: number, error?: string, cancelled?: boolean}>>} `cancelled`:
@@ -412,12 +460,17 @@ export function initGeoFileImport({
         if (file?.shapefileParts) file = await shapefilePartsFile(file);
         for (;;) {
           try {
-            loaded = await load(file, {
-              viewer,
-              color,
-              signal: lifetime.signal,
-              ...(fit ? { fit } : {}),
-            });
+            loaded = readsAsPicture(file, saved)
+              ? await loadPicture(file, {
+                  state: saved?.state ?? null,
+                  visible: saved ? saved.visible !== false : true,
+                })
+              : await load(file, {
+                  viewer,
+                  color,
+                  signal: lifetime.signal,
+                  ...(fit ? { fit } : {}),
+                });
             break;
           } catch (error) {
             // Over the limits: the person picks a fit, and it is read again.
@@ -499,8 +552,10 @@ export function initGeoFileImport({
         refreshGround: loaded.refreshGround,
         fit: loaded.fit ?? null,
         simplified: loaded.simplified,
+        picture: loaded.picture ?? null,
       };
       imports.push(item);
+      loaded.added?.(item);
       if (!item.visible) showImportedDrawing(item.drawing, false);
       present();
       render();
@@ -511,6 +566,11 @@ export function initGeoFileImport({
         removed: item.removed,
         convertedFrom: item.convertedFrom,
       });
+      // A picture has no place to fly to yet: its page opens instead.
+      if (item.picture) {
+        if (!saved) openPicture(item.id);
+        continue;
+      }
       // Fly to the first file of a batch that lands, so a drop shows its
       // result, unless something else took the camera meanwhile.
       if (
@@ -643,6 +703,19 @@ export function initGeoFileImport({
     const files = [...(event.dataTransfer?.files || [])];
     if (files.length) void importFiles(files);
   });
+  // A picture pasted over the page, not into a field (or a view of its own
+  // that took it).
+  listen(doc, 'paste', (event) => {
+    if (event.defaultPrevented || !pictures?.offered()) return;
+    if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+    const files = [...(event.clipboardData?.files || [])].filter(isPictureFile);
+    if (!files.length) return;
+    event.preventDefault();
+    void importFiles(files);
+  });
+  const stopPictures = pictures?.subscribe?.(() => {
+    if (!destroyed) present();
+  });
 
   present();
 
@@ -720,6 +793,7 @@ export function initGeoFileImport({
       highlight.destroy();
       lifetime.abort();
       removeMapSource?.();
+      stopPictures?.();
       clearTimeout(groundTimer);
       for (const remove of groundRemovers) remove();
       for (const item of imports.splice(0)) {

@@ -58,7 +58,6 @@ import {
   NEAR_IMAGE_DEVICE_PX,
 } from '../../data/iconAtlas.js';
 import { recedeFrame, recedeParams } from '../recession.js';
-import { imageTexture } from './bandedUpload.js';
 import { rawTexture, webglContext } from './internals.js';
 import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
 
@@ -889,10 +888,13 @@ function acquireViewSheet(context, sheet, user) {
         throw new Error(
           `View sheet is larger than this context's textures (${limit} px)`,
         );
-      const texture = imageTexture(context, bitmap, {
+      const texture = new Cesium.Texture({
+        context,
+        source: bitmap,
         pixelFormat: colour
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
+        flipY: false,
         sampler: TRILINEAR_SAMPLER,
       });
       try {

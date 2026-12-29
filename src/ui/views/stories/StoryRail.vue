@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 /**
  * The right rail over the story map (prototype `.ov-rail`): Open in GEV (it
@@ -45,7 +46,7 @@ async function share() {
       @click="share"
     >
       <span class="ic"
-        ><span class="share-icon" aria-hidden="true">&#x1F517;</span></span
+        ><UiIcon class="share-icon" name="link" :size="null" /></span
       >{{ t('Share') }}
     </UiButton>
   </div>
