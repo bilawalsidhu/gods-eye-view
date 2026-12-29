@@ -4463,7 +4463,10 @@ stands in for every contact. A contact it lacks is gone at once; a tracked or
 selected contact it lacks is released, and one it has starts its trail afresh,
 whose track request carries `atMs` and draws only points at or before it.
 Playing, the layer stays a snapshot ahead of the time, and play does not pass a
-snapshot still loading for more than 8 seconds. Those snapshots apply as polls
+snapshot still loading for more than 8 seconds. The host's part that draws one
+(`applySnapshot` for aircraft, `applyRows` for vessels) may do so over several
+frames, answering a promise; the snapshot counts as applied once that settles.
+Those snapshots apply as polls
 do, so contacts move on smoothly: aircraft are drawn at the clock's time
 rather than behind it, and vessels between two fixes move along the great
 circle, never past the newer one. Drawn vessels move again once the fastest
