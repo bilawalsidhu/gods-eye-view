@@ -225,7 +225,7 @@
 }
 
 .gev-guide-count {
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06rem;
 }
@@ -315,7 +315,7 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0;
-  color: rgb(var(--color-text-primary-rgb) / 0.45);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-size: 0.62rem;
 }
 

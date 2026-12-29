@@ -3,8 +3,8 @@ import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
 import { partitionInlineCredits } from '../creditsView.js';
 import UiButton from '../kit/UiButton.vue';
-import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiDialog from '../kit/UiDialog.vue';
+import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import CreditItem from './CreditItem.vue';
 
 // The quiet single-line attribution strip at the bottom left (`#gev-credits`),
@@ -42,6 +42,10 @@ const redrawWithView = true;
 /** Keep `name`'s element for the owner. */
 const keep = (name) => (element) => {
   props.elements[name] = element?.$el ?? element;
+};
+/** Keep the header's close button, which the owner focuses. */
+const keepClose = (header) => {
+  props.elements.close = header?.closeElement ?? null;
 };
 
 const partitioned = computed(() => partitionInlineCredits(props.inline));
@@ -196,21 +200,19 @@ function handleExpandClick(event) {
       :open="props.open"
       @dismiss="props.onClose()"
       @browser-close="props.onClose()"
-      class="gev-credits-panel"
+      class="ui-dialog-frame gev-credits-panel"
       role="dialog"
       :aria-modal="props.open ? 'true' : undefined"
       tabindex="-1"
       :aria-labelledby="`${props.panelId}-title`"
       :hidden="!props.open"
-      ><div class="gev-credits-header"
-        ><span class="gev-credits-title" :id="`${props.panelId}-title`">{{
-          t('Map & Data Sources')
-        }}</span
-        ><UiCloseButton
-          :ref="keep('close')"
-          class="gev-credits-close"
-          :label="t('Close data attribution')"
-          @click="props.onClose()" /></div
+      ><UiDialogHeader
+        :ref="keepClose"
+        class="gev-credits-header"
+        :title-id="`${props.panelId}-title`"
+        :close-label="t('Close data attribution')"
+        @close="props.onClose()"
+        >{{ t('Map & Data Sources') }}</UiDialogHeader
       ><div class="gev-credits-body"
         ><section
           v-if="hasActiveInDrawer || hasSplitSections"

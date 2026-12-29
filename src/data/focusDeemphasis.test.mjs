@@ -1,15 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { bindRenderer } from '../render/rendererOf.js';
 import {
   DEFAULT_FOCUS_DEEMPHASIS_PARAMS,
   advanceFocusEvidenceNowMs,
   advanceSpriteFocus,
+  clearFocusTarget,
   focusNowMs,
   focusPassIsNeeded,
   focusTargetEmphasis,
   focusTargetMayReach,
+  getFocusTarget,
   nearFarScalarValueAtDistance,
   onFocusTargetAppear,
+  publishFocusTargetAt,
   setFocusEvidenceNowMs,
   smoothFocusEmphasis,
   spotlightSpriteAlpha,
@@ -490,4 +494,29 @@ test('advanceSpriteFocus integrates multi-entity spotlight without breaking sing
     offAppear();
     clearSpotlight();
   }
+});
+
+test('coincident and nonfinite targets clear focus before projection', (t) => {
+  const viewer = {};
+  const project = t.mock.fn(() => ({ x: 10, y: 15 }));
+  t.after(
+    bindRenderer(viewer, {
+      camera: { pose: () => ({ position: { x: 1, y: 2, z: 3 } }) },
+      query: { project },
+    }),
+  );
+  t.after(() => clearFocusTarget());
+  const publish = (x) =>
+    publishFocusTargetAt({
+      ownerLayer: 'satellites',
+      id: 39084,
+      viewer,
+      displayPosition: { x, y: 2, z: 3 },
+    });
+  for (const x of [1, NaN, Infinity]) {
+    assert.equal(publish(6).cameraDistance, 5);
+    assert.equal(publish(x), null);
+    assert.equal(getFocusTarget(), null);
+  }
+  assert.equal(project.mock.callCount(), 3);
 });
