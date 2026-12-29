@@ -143,6 +143,8 @@ test('a change that holds no dialog leaves the watch as it is', async (t) => {
   add('<div role="dialog"></div>');
   const stop = followOpenDialogs(document);
   t.after(stop);
+  // The root class it just set is a change of its own.
+  await settle();
   const scan = t.mock.method(document.body, 'querySelectorAll');
   list.innerHTML = '<li>1</li><li>2</li>';
   await settle();
