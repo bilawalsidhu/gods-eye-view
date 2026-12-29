@@ -205,6 +205,15 @@ body.cockpit-mode #gev-stories .gs-pop {
   right: -7px;
   transform: rotate(135deg);
 }
+/* Right to left, the button is at the top left and the card to its right. */
+html[dir='rtl'] #gev-stories .gs-pop {
+  right: auto;
+}
+html[dir='rtl'] #gev-stories .gs-pop::before {
+  right: auto;
+  left: -7px;
+  transform: rotate(-45deg);
+}
 #gev-stories .gs-pop .row {
   flex-wrap: wrap;
 }
@@ -230,8 +239,10 @@ body.cockpit-mode #gev-stories .gs-pop {
 body.mobile-shell #gev-stories .gs-pop {
   top: auto !important;
   right: 12px !important;
-  bottom: calc(var(--mobile-tab-space) + 100px);
-  left: 12px;
+  bottom: calc(
+    var(--mobile-tab-space) + 100px + var(--world-timeline-lift, 0px)
+  );
+  left: 12px !important;
   width: auto;
   padding: 12px 14px;
 }
@@ -260,7 +271,8 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
    the page, gives way to it too. `.dialog-open` is a page-root class
    (src/ui/openDialogs.js). */
 .dialog-open body.mobile-shell #gev-stories .gs-entry {
-  display: none;
+  opacity: 0;
+  pointer-events: none;
 }
 /* Shared with the screens' panels (stories.css). */
 @keyframes gsx-popIn {

@@ -563,6 +563,13 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
   margin-top: 5px;
 }
 
+/* Wrapped rows of 16px chips sit clear of each other's tap areas. */
+@media (pointer: coarse) {
+  .data-toggle-controls {
+    row-gap: 8px;
+  }
+}
+
 .data-toggle-controls[hidden] {
   display: none;
 }

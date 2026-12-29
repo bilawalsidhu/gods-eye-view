@@ -518,7 +518,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   z-index: 9000;
   inset: auto;
   bottom: 44px;
-  inset-inline-start: 1.5rem;
   height: auto;
   display: flex;
   flex-direction: column;
@@ -534,6 +533,13 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: rgba(235, 238, 242, 0.88);
   font-family: var(--font-sans);
   font-size: 12px;
+}
+/* Only from here up: the build writes a logical side as a rule stronger than
+   the phone's `inset: 0`, which then pushed the panel off the screen's edge. */
+@media (min-width: 576px) {
+  .gev-credits-panel {
+    inset-inline-start: 1.5rem;
+  }
 }
 .gev-credits-panel[hidden] {
   display: none;

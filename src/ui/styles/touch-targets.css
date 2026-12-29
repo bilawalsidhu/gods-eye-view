@@ -1,7 +1,7 @@
 /* Text fields keep a 16px floor on every coarse-pointer touch screen so
    focusing does not zoom (phones included). On tablets (desktop layout,
-   without body.mobile-shell), the compact desktop controls below get at
-   least a 24px press area. */
+   without body.mobile-shell), the category ticks get a 24px press area
+   and the attribution link the kit's tap area (tap-area.css). */
 @media (pointer: coarse) {
   textarea,
   select,

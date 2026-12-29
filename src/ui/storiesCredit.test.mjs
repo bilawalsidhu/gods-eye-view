@@ -152,6 +152,12 @@ test('the first-visit card sits beside the Stories button, left of the HUD clock
       top: 32,
       right: 275,
     });
+  // Right to left the caller mirrors the boxes: a clock still at the top
+  // right comes in on the other side, and does not push the card off.
+  assert.deepEqual(popPlacement(entry, 109, box(36, 120, 261, 38), 1600), {
+    top: 32,
+    right: 275,
+  });
   // A clock that starts right of the button's left edge changes nothing.
   assert.deepEqual(popPlacement(entry, 109, box(1400, 120, 160, 38), 1600), {
     top: 32,

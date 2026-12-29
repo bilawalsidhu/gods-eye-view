@@ -1307,6 +1307,19 @@
   width: 16px;
   background: var(--accent);
 }
+/* For a finger the dots stand 24px apart, each area ending at the next. */
+@media (pointer: coarse) {
+  #gev-stories .pg-dots {
+    gap: 18px;
+  }
+  #gev-stories .pg-dots button {
+    overflow: clip;
+    overflow-clip-margin: 16px;
+  }
+  #gev-stories .pg-dots button::after {
+    width: calc(100% + 18px);
+  }
+}
 #gev-stories .pg-legend {
   display: grid;
   gap: 5px;
@@ -1870,6 +1883,15 @@
   pointer-events: auto;
   cursor: pointer;
   z-index: 2;
+}
+/* A finger's area grows up from the moment's dot: down, it would take the
+   scrub bar and its knob, and sideways the next moment's dot. */
+@media (pointer: coarse) {
+  #gev-stories .tl-pip::after {
+    inset: auto 0 0;
+    width: auto;
+    transform: none;
+  }
 }
 #gev-stories .tl-pip i {
   width: 6px;

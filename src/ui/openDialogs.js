@@ -3,7 +3,7 @@ import { followRootClass } from './rail/rootClass.js';
 
 /**
  * A dialog that is open on the page: a native `<dialog>` that is open (the
- * kit's UiDialog), or an dialog or alertdialog that is not hidden
+ * kit's UiDialog), or a dialog or alertdialog that is not hidden
  * (the keys dialog, the data attribution sheet, the welcome card, a camera's
  * enlarged view, a guide's callout). A dialog that is closed is `hidden` or
  * not on the page at all.

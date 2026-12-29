@@ -188,6 +188,7 @@ sentence that is a tip or a status (a `title`, "Esc cancels") stays text.
 32px each way (`--tap-area`), and a panel header's glyph buttons over 44px
 of height (`--tap-area-roomy`). The drawn control keeps its size; with a
 mouse nothing changes.
+
 - A button (every `UiButton`, so a toggle, a pressable chip, the close and
   collapse buttons; a rail item; the panel edge switch; a chip that is a
   link) gets the area as an invisible `::after`, centred on it and never
@@ -205,10 +206,10 @@ mouse nothing changes.
   list, the keys dialog's Get key) takes the area as padding on the link
   itself, which adds no height to its line, so the text keeps its size and
   line height.
-`src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
-a stylesheet sizes a control under it for a coarse pointer (Draw's colour
-swatches, 24px, are the named exception), or when a feature claims a
-button's `::after` without being named in the kit rule.
+  `src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
+  a stylesheet sizes a control, or sets its area, under it for a coarse
+  pointer (the named exceptions are in the test), or when a feature claims a
+  button's `::after` without being named in the kit rule.
 
 **A dialog is open** is one signal (`src/ui/openDialogs.js`): `dialogOpen`,
 and the root class `dialog-open`, are on while the page has a native
