@@ -238,6 +238,13 @@ test('the line under the name: the town, else the coordinates; a view, an item o
     }),
     /^Rotterdam · \d+\.\d\d km² · Max cloud 20%$/,
   );
+  const found = { ...drawn, name: 'London', resolvedAreaId: 'osm:relation/1' };
+  for (const city of ['Lambeth', null])
+    assert.match(
+      runHeadLine({ scope: found, def, params: {}, city }),
+      /^London · \d+\.\d\d\skm²$/,
+      'a place found by name keeps it, not the town nearest its middle',
+    );
   assert.match(
     runHeadLine({ scope: drawn, def, params: {} }),
     /^51\.92, 4\.48 · /,
