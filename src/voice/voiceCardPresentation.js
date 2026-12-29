@@ -350,7 +350,8 @@ function cardLine(line, max) {
 
 // A card's text prints in the direction of the language it was made in. A note
 // worded now, in a language of the other direction, carries its own in its
-// text, so it keeps it when notes are merged, cut or joined.
+// text, so it keeps it when notes are merged or joined. The note is cut before:
+// the characters added here do not count towards its limit.
 function wordedNow(note, cardDir) {
   const dir = textDirection();
   if (!cardDir || cardDir === dir) return note;
@@ -365,25 +366,23 @@ function wordedNow(note, cardDir) {
  */
 export function formatResultCardView(resultState) {
   const display = resultState?.display || null;
+  const noteLine = (note) =>
+    cardLine(note, display?.preserveNotes ? Infinity : 96);
   const allNotes = [
-    ...(display?.notes || []),
+    ...(display?.notes || []).map(noteLine),
     ...[
       ...outlineNotes(resultState?.outlines),
       ...(display?.sources || []).map((source) =>
         t('Source: {label}', { label: source.label }),
       ),
-    ].map((note) => wordedNow(note, resultState?.dir)),
+    ].map((note) => wordedNow(noteLine(note), resultState?.dir)),
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
   // the last row. Keep t()'s bidi isolates as the title and lines do.
   // Other tool cards retain their compact note contract.
   const completeNotes = display?.preserveNotes
-    ? [
-        ...new Set(
-          allNotes.map((note) => cardLine(note, Infinity)).filter(Boolean),
-        ),
-      ]
+    ? [...new Set(allNotes.filter(Boolean))]
     : null;
   const notes = completeNotes
     ? completeNotes.length > MAX_NOTES
@@ -392,7 +391,7 @@ export function formatResultCardView(resultState) {
           completeNotes.slice(MAX_NOTES - 1).join('; '),
         ]
       : completeNotes
-    : allNotes.map((note) => cardLine(note, 96)).slice(0, MAX_NOTES);
+    : allNotes.slice(0, MAX_NOTES);
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))

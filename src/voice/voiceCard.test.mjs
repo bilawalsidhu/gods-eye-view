@@ -9,6 +9,7 @@ import { attachVoiceResult } from './speech.js';
 import { VoiceCardControls } from './voiceCard.js';
 import { getLocale, setLocale, t as t18n } from '../i18n/index.js';
 import {
+  formatResultCardView,
   initialVoiceCardState,
   reduceVoiceCard,
   voiceCardView,
@@ -928,4 +929,34 @@ for (const [from, to] of [
     );
     assert.equal(joined.length, 6);
     assert.match(joined[5], /; /);
+  });
+
+for (const [made, to, isolate] of [
+  ['ltr', 'ar', '\u2067'],
+  ['rtl', 'en', '\u2066'],
+])
+  test(`a note worded in ${to} on a card made ${made} is cut where a new card cuts it`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(to);
+    const notes = (dir, length) =>
+      formatResultCardView({
+        display: {
+          title: 'Marked 3 places',
+          sources: [{ label: 'x'.repeat(60 + length) }],
+        },
+        outlines: [
+          'John F. Kennedy International Airport',
+          'Los Angeles International Airport',
+          '5'.repeat(length),
+        ].map((label, id) => ({ id: String(id), label, status: 'failed' })),
+        dir,
+      }).notes;
+    // From notes that fit whole to notes well over the limit.
+    for (let length = 1; length <= 40; length++)
+      assert.deepEqual(
+        notes(made, length),
+        notes(made === 'ltr' ? 'rtl' : 'ltr', length).map(
+          (note) => `${isolate}${note}\u2069`,
+        ),
+      );
   });
