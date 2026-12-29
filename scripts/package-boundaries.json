@@ -11887,6 +11887,7 @@
       "./ui/views/scene-chrome"
     ],
     "modules": [
+      "src/ui/openDialogs.js",
       "src/cockpitVisionPolicy.js",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
