@@ -6112,6 +6112,13 @@ function extractTargetFromRegion(region) {
   return null;
 }
 
+/**
+ * A camera this many times higher than a place is framed from shows too little
+ * of it: a layer loaded by view holds only a few of its contacts from there.
+ */
+const TOO_HIGH_TO_SHOW = 4;
+
+/** Whether the view does not show `target`: it is off to a side, or far below. */
 function isTargetOutsideView(viewer, target) {
   if (
     !viewer ||
@@ -6145,6 +6152,8 @@ function isTargetOutsideView(viewer, target) {
         { lat: target.lat, lon: target.lon },
       );
       if (distKm > viewRadiusKm) return true;
+      const rangeM = computeAutoFlyRangeM(target);
+      if (rangeM && pose.height > TOO_HIGH_TO_SHOW * rangeM) return true;
     }
   } catch {
     /* Minimal test viewer without camera pose */
