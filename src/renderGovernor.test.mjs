@@ -358,26 +358,8 @@ test('each rated owner updates at its own rate, whatever else holds, the map eve
   }
   // At 60 frames a second, 30 updates is every other frame and 15 every
   // fourth: one owner's rate never lifts another's.
-  assert.deepEqual(flights, [
-    true,
-    false,
-    true,
-    false,
-    true,
-    false,
-    true,
-    false,
-  ]);
-  assert.deepEqual(satellites, [
-    true,
-    false,
-    false,
-    false,
-    true,
-    false,
-    false,
-    false,
-  ]);
+  assert.deepEqual(flights, [true, false, true, false, true, false, true, false]);
+  assert.deepEqual(satellites, [true, false, false, false, true, false, false, false]);
   // A layer holding with no rate (a moving transit fleet) changes neither.
   holdContinuousRender('transit');
   const before = updateFramesOf(frame, 'satellites', 4, 1 / 60, 1000);
@@ -386,17 +368,10 @@ test('each rated owner updates at its own rate, whatever else holds, the map eve
   releaseContinuousRender('transit');
   // At 120, 20 a second is every sixth frame.
   holdContinuousRender('flights', { updateFps: 20 });
-  assert.deepEqual(updateFramesOf(frame, 'flights', 9, 1 / 120, 2000), [
-    true,
-    false,
-    false,
-    false,
-    false,
-    false,
-    true,
-    false,
-    false,
-  ]);
+  assert.deepEqual(
+    updateFramesOf(frame, 'flights', 9, 1 / 120, 2000),
+    [true, false, false, false, false, false, true, false, false],
+  );
   // At 144, 30 a second: one in about five, never two in a row.
   holdContinuousRender('flights', { updateFps: 30 });
   const at144 = updateFramesOf(frame, 'flights', 144, 1 / 144, 3000);
@@ -501,10 +476,7 @@ test("an owner's update frame time is the wall time of its last update frame, wh
   assert.equal(updateFrameTime('flights'), 1_033);
   assert.ok(Number.isNaN(updateFrameTime('transit')), 'an owner with no rate');
   releaseContinuousRender('flights');
-  assert.ok(
-    Number.isNaN(updateFrameTime('flights')),
-    "the renderer's own time",
-  );
+  assert.ok(Number.isNaN(updateFrameTime('flights')), "the renderer's own time");
 });
 
 for (const [cap, expected, label] of [

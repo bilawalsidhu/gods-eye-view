@@ -1274,9 +1274,7 @@ test('arrows turn the bridge view without moving the eye off its path', async (t
   );
   // The keys read as key boxes, then what they do.
   assert.deepEqual(
-    [...$('.cockpit-help').querySelectorAll('kbd')].map(
-      (key) => key.textContent,
-    ),
+    [...$('.cockpit-help').querySelectorAll('kbd')].map((key) => key.textContent),
     ['←', '↑', '↓', '→', 'Home'],
   );
   assert.match($('.cockpit-help').textContent, /LOOK\s*Home\s*RESET/);

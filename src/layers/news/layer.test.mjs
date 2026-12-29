@@ -2007,7 +2007,8 @@ test('a floor read that brings no floor is not asked again in a loop, and its pi
   await flush();
   const pins = reportPins(items);
   assert.ok(pins.length > 0, 'the pins stay drawn');
-  for (const { item } of pins) assert.ok(Number.isFinite(item.floor), item.id);
+  for (const { item } of pins)
+    assert.ok(Number.isFinite(item.floor), item.id);
   layer.disable();
 });
 

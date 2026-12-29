@@ -230,9 +230,7 @@ test('a restored file keeps the lines chosen for it', async () => {
 });
 
 test('an area counts all its fields, the kept ones and the rest, after a restore too', async () => {
-  const wide = importFields(
-    Array.from({ length: 250 }, (_, i) => [`F${i}`, i]),
-  );
+  const wide = importFields(Array.from({ length: 250 }, (_, i) => [`F${i}`, i]));
   const t = setup({ fields: [wide] });
   const [out] = await t.tool.importFiles([file('a.zip')]);
   const [first, second] = t.tool.features(out.id);

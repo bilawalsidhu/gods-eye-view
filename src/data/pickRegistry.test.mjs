@@ -54,11 +54,8 @@ test('resolvePickId: the map and nothing → null', () => {
 // ---------------------------------------------------------------------------
 
 test('ownership: sibling layers recognize each other via String-coerced ids', () => {
-  const points = new Map([
-    [25544, {}],
-    [43013, {}],
-  ]); // satellites: numeric keys
-  const vessels = new Map([['367123450', {}]]); // AIS: string id keys
+  const points = new Map([[25544, {}], [43013, {}]]); // satellites: numeric keys
+  const vessels = new Map([['367123450', {}]]);        // AIS: string id keys
   registerPickOwner('satellites', (pickedId) => {
     const norad = Number(pickedId);
     return Number.isFinite(norad) && points.has(norad);
@@ -66,15 +63,9 @@ test('ownership: sibling layers recognize each other via String-coerced ids', ()
   registerPickOwner('ais-live-vessels', (pickedId) => vessels.has(pickedId));
   try {
     // Flights asking about a satellite pick (raw numeric id → String upstream)
-    assert.equal(
-      isOwnedByOtherLayer('flights', resolvePickId(item('sat:1', '25544'))),
-      true,
-    );
+    assert.equal(isOwnedByOtherLayer('flights', resolvePickId(item('sat:1', '25544'))), true);
     // Flights asking about a vessel pick (an icon row id: the vessel's id)
-    assert.equal(
-      isOwnedByOtherLayer('flights', resolvePickId(item('ais:1', '367123450'))),
-      true,
-    );
+    assert.equal(isOwnedByOtherLayer('flights', resolvePickId(item('ais:1', '367123450'))), true);
     // A layer never owns its own pick via the sibling scan
     assert.equal(isOwnedByOtherLayer('satellites', '25544'), false);
     // Unknown ids belong to nobody
@@ -87,9 +78,7 @@ test('ownership: sibling layers recognize each other via String-coerced ids', ()
 });
 
 test('ownership: a throwing predicate never breaks click handling', () => {
-  registerPickOwner('broken', () => {
-    throw new Error('boom');
-  });
+  registerPickOwner('broken', () => { throw new Error('boom'); });
   registerPickOwner('cctv', (pickedId) => pickedId === 'atx-cam-3');
   try {
     assert.equal(isOwnedByOtherLayer('flights', 'atx-cam-3'), true);
@@ -157,14 +146,10 @@ test("touch contact pick uses the click's own pick and drill", (t) => {
   contactOwners(t);
   const contact = item('flights:1', 'civil');
   const asked = [];
-  const found = pickContact(
-    query(null),
-    { x: 1, y: 1 },
-    {
-      picked: null,
-      drill: (...args) => (asked.push(args), [contact]),
-    },
-  );
+  const found = pickContact(query(null), { x: 1, y: 1 }, {
+    picked: null,
+    drill: (...args) => (asked.push(args), [contact]),
+  });
   assert.equal(found, contact);
   assert.deepEqual(asked, [[8, 14, 14]]);
 });
@@ -197,13 +182,7 @@ test('touch expansion stops at an unowned item and respects the drill bound', (t
     [...Array(8).fill(item('notes:1', 'x')), item('flights:1', 'civil')],
     [],
   ])
-    assert.equal(
-      pickContact(
-        query(SURFACE, () => hits),
-        { x: 1, y: 1 },
-      ),
-      SURFACE,
-    );
+    assert.equal(pickContact(query(SURFACE, () => hits), { x: 1, y: 1 }), SURFACE);
 });
 
 test('fine primary pointers keep the exact mouse pick without a drill', (t) => {

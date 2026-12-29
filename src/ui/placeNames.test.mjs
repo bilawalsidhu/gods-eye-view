@@ -118,11 +118,7 @@ test('countries and seas are named in the UI language', async () => {
   for (const [locale, level, english, expected] of AREA_NAMES) {
     setLocale(locale);
     await preloadPlaceNames();
-    assert.equal(
-      localizeAreaName(english, level),
-      expected,
-      `${locale} ${english}`,
-    );
+    assert.equal(localizeAreaName(english, level), expected, `${locale} ${english}`);
   }
 });
 
@@ -161,9 +157,7 @@ test('zh-Hant keeps the transliterated 里 of zh-CN', () => {
   const turned = Object.entries(hant).filter(
     ([key, value]) =>
       key !== 'caspian sea' &&
-      [...value].some(
-        (ch, i) => ch === '裡' && [...(cn[key] || '')][i] === '里',
-      ),
+      [...value].some((ch, i) => ch === '裡' && [...(cn[key] || '')][i] === '里'),
   );
   assert.deepEqual(
     turned.map(([key, value]) => `${key}=${value}`),

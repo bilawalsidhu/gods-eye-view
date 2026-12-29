@@ -12,20 +12,10 @@ import EntityCard from './views/panels/EntityCard.vue';
 
 /** Context records as the vessels layer hands them out, by vessel id. */
 const RECORDS = {
-  aid: {
-    vesselId: 'aid',
-    mmsi: '992351234',
-    name: 'NO 4 BUOY',
-    shipType: null,
-  },
+  aid: { vesselId: 'aid', mmsi: '992351234', name: 'NO 4 BUOY', shipType: null },
   beacon: { vesselId: 'beacon', mmsi: '974123456', name: null, shipType: null },
   sar: { vesselId: 'sar', mmsi: '111232500', name: 'RESCUE 1', shipType: null },
-  ship: {
-    vesselId: 'ship',
-    mmsi: '235000001',
-    name: 'NORDIC STAR',
-    shipType: '70',
-  },
+  ship: { vesselId: 'ship', mmsi: '235000001', name: 'NORDIC STAR', shipType: '70' },
 };
 
 function mountCard(t) {

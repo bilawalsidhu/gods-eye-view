@@ -32,8 +32,7 @@ test('without a section the page has none, and the dot still works', () => {
 
 test("an application's layer detail is set until the application goes; anything but a function is none", () => {
   const areas = useAreasStore(createPinia());
-  const layerDetail = (layerId) =>
-    layerId === 'flights' ? { fields: [] } : null;
+  const layerDetail = (layerId) => (layerId === 'flights' ? { fields: [] } : null);
   const host = installAreaHost(areas, { layerDetail });
   assert.equal(areas.layerDetail, layerDetail);
   host.destroy();

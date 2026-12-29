@@ -10,19 +10,12 @@ test("StyleManager's default regional adapter passes the page language on as lan
     endpoints: { regional: '/custom/region' },
     fetchImpl: async (url) => {
       urls.push(String(url));
-      return new Response(JSON.stringify({ status: 'ready' }), {
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(JSON.stringify({ status: 'ready' }), { headers: { 'content-type': 'application/json' } });
     },
   });
   const seen = [];
   const release = configureApplicationServices({
-    regional: {
-      getBrief: (lat, lon, options) => {
-        seen.push(options);
-        return service.regional.getBrief(lat, lon, options);
-      },
-    },
+    regional: { getBrief: (lat, lon, options) => { seen.push(options); return service.regional.getBrief(lat, lon, options); } },
   });
   t.after(release);
   const signal = new AbortController().signal;

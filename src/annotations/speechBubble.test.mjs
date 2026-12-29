@@ -17,18 +17,9 @@ test('a label is read as a name and one fact', () => {
 test('the bubble stands above and right of the thing, or where there is room', () => {
   const size = { width: 160, height: 46 };
   const view = { width: 390 };
-  assert.deepEqual(placeBubble({ x: 100, y: 300 }, size, view), {
-    x: 120,
-    y: 230,
-  });
-  assert.deepEqual(placeBubble({ x: 300, y: 300 }, size, view), {
-    x: 120,
-    y: 230,
-  });
-  assert.deepEqual(placeBubble({ x: 100, y: 40 }, size, view), {
-    x: 120,
-    y: 64,
-  });
+  assert.deepEqual(placeBubble({ x: 100, y: 300 }, size, view), { x: 120, y: 230 });
+  assert.deepEqual(placeBubble({ x: 300, y: 300 }, size, view), { x: 120, y: 230 });
+  assert.deepEqual(placeBubble({ x: 100, y: 40 }, size, view), { x: 120, y: 64 });
 });
 
 test('the tail points at the thing from the side that faces it', () => {
@@ -36,15 +27,10 @@ test('the tail points at the thing from the side that faces it', () => {
     bubblePath(160, 46, tip)
       .match(/L -?[\d.]+ -?[\d.]+/g)
       .map((step) => step.slice(2).split(' ').map(Number));
-  const has = (tip, test) =>
-    assert.ok(points(tip).some(test), JSON.stringify(tip));
+  const has = (tip, test) => assert.ok(points(tip).some(test), JSON.stringify(tip));
   has({ x: -20, y: 70 }, ([x, y]) => x < 0 && y > 46);
   has({ x: 80, y: -30 }, ([, y]) => y < 0);
   has({ x: -30, y: 20 }, ([x, y]) => x < 0 && y > 0 && y < 46);
   has({ x: 200, y: 20 }, ([x]) => x > 160);
-  assert.ok(
-    points({ x: 80, y: 20 }).every(
-      ([x, y]) => x >= 0 && x <= 160 && y >= 0 && y <= 46,
-    ),
-  );
+  assert.ok(points({ x: 80, y: 20 }).every(([x, y]) => x >= 0 && x <= 160 && y >= 0 && y <= 46));
 });

@@ -93,9 +93,9 @@ test('a capped read says older days may be missing and from which day', async ()
   await settle();
   // Before Sep 12 the S30 read may hold no days at all.
   assert.ok(
-    f
-      .snap()
-      .notes.includes('Catalog truncated · days before Sep 12 may be missing'),
+    f.snap().notes.includes(
+      'Catalog truncated · days before Sep 12 may be missing',
+    ),
     f.snap().notes.join(' | '),
   );
   assert.ok(!f.snap().notes.some((note) => /newer|clear/.test(note)));

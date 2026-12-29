@@ -471,7 +471,9 @@ function videoQuadScene(t) {
           else video.present();
         nextFrame += gaps[++gap % gaps.length];
       }
-      const draw = demand ? wanted || renders.asked > served : at >= nextDraw;
+      const draw = demand
+        ? wanted || renders.asked > served
+        : at >= nextDraw;
       if (!draw) continue;
       if (!demand) nextDraw += 1000 / 60;
       served = renders.asked;
@@ -751,7 +753,8 @@ test('drawn only on request, a playing video whose clock stands still asks for n
 });
 
 test('a video quad dropped while its timer runs leaves no timer', (t) => {
-  const { start, play, record, sets, video, renders, wait } = videoQuadScene(t);
+  const { start, play, record, sets, video, renders, wait } =
+    videoQuadScene(t);
   start();
   play({ ms: 2000, report: false });
   const entry = record.quads.get('plane');

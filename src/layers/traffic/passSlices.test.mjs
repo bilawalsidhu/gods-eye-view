@@ -109,12 +109,7 @@ function load(count, { onParse, applied, publish }) {
   };
   const ingestion = createIngestion(context);
   const box = { south: 39.7, north: 39.75, west: -105.02, east: -104.97 };
-  return {
-    state,
-    records,
-    ingestion,
-    start: () => ingestion.loadRoadsForBounds(box, 3000),
-  };
+  return { state, records, ingestion, start: () => ingestion.loadRoadsForBounds(box, 3000) };
 }
 
 test('a hidden page is not sliced', (t) => {
@@ -257,7 +252,8 @@ function selection(count) {
     roads: Array.from({ length: count }, (_, i) => line(i)),
   });
   const flow = createFlow(context);
-  pass.run = () => flow.applyFlowThenRender(roads, {}, 1, 1000, 'Loaded full');
+  pass.run = () =>
+    flow.applyFlowThenRender(roads, {}, 1, 1000, 'Loaded full');
   return pass;
 }
 

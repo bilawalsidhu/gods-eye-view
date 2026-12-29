@@ -25,8 +25,5 @@ test("a provider's face is shown as it gave it", async (t) => {
     entryFace: { icon: 'tram', label: 'Cab view' },
   };
   const card = { layerId: 'example-layer', identity: { id: 'a1' } };
-  assert.deepEqual(rideFaceFor(card, presence), {
-    icon: 'tram',
-    label: 'Cab view',
-  });
+  assert.deepEqual(rideFaceFor(card, presence), { icon: 'tram', label: 'Cab view' });
 });

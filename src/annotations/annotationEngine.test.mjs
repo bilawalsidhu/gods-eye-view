@@ -526,142 +526,145 @@ test('targetKey: empty / absent targets stay null (coord and pixel specs never p
   assert.equal(normalizeTargetKey(undefined), null);
 });
 
-test('outline upgrade updates the rendered element in place without remove/add', async (t) => {
-  const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-  const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
-  const originalWindow = globalThis.window;
-  const originalFetch = globalThis.fetch;
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame = () => {};
-  globalThis.window = {
-    __GOOGLE_MAPS_API_KEY__: 'unit-test-key',
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-  };
-  let overpassCall = 0;
-  globalThis.fetch = async (url) => {
-    if (String(url).startsWith('/api/google/geocode')) {
-      return {
-        json: async () => ({
-          status: 'OK',
-          results: [
-            {
-              formatted_address: 'FB-3 Engine Texas Fixture',
-              types: ['administrative_area_level_1', 'political'],
-              address_components: [
-                {
-                  long_name: 'FB-3 Engine Texas Fixture',
-                  types: ['administrative_area_level_1', 'political'],
-                },
-              ],
-              geometry: { location: { lat: 31, lng: -99 } },
-            },
-          ],
-        }),
-      };
-    }
-    assert.equal(String(url), '/api/overpass');
-    overpassCall += 1;
-    if (overpassCall === 1) {
+test(
+  'outline upgrade updates the rendered element in place without remove/add',
+  async (t) => {
+    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+    const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+    const originalWindow = globalThis.window;
+    const originalFetch = globalThis.fetch;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.window = {
+      __GOOGLE_MAPS_API_KEY__: 'unit-test-key',
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    };
+    let overpassCall = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('/api/google/geocode')) {
+        return {
+          json: async () => ({
+            status: 'OK',
+            results: [
+              {
+                formatted_address: 'FB-3 Engine Texas Fixture',
+                types: ['administrative_area_level_1', 'political'],
+                address_components: [
+                  {
+                    long_name: 'FB-3 Engine Texas Fixture',
+                    types: ['administrative_area_level_1', 'political'],
+                  },
+                ],
+                geometry: { location: { lat: 31, lng: -99 } },
+              },
+            ],
+          }),
+        };
+      }
+      assert.equal(String(url), '/api/overpass');
+      overpassCall += 1;
+      if (overpassCall === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            elements: [
+              {
+                type: 'area',
+                id: 54321,
+                tags: { name: 'FB-3 Engine Texas Fixture', admin_level: '4' },
+              },
+            ],
+          }),
+        };
+      }
       return {
         ok: true,
         json: async () => ({
           elements: [
             {
-              type: 'area',
-              id: 54321,
-              tags: { name: 'FB-3 Engine Texas Fixture', admin_level: '4' },
+              type: 'relation',
+              geometry: [
+                { lon: -106, lat: 25 },
+                { lon: -93, lat: 25 },
+                { lon: -93, lat: 36 },
+                { lon: -106, lat: 36 },
+                { lon: -106, lat: 25 },
+              ],
             },
           ],
         }),
       };
-    }
-    return {
-      ok: true,
-      json: async () => ({
-        elements: [
-          {
-            type: 'relation',
-            geometry: [
-              { lon: -106, lat: 25 },
-              { lon: -93, lat: 25 },
-              { lon: -93, lat: 36 },
-              { lon: -106, lat: 36 },
-              { lon: -106, lat: 25 },
-            ],
-          },
-        ],
-      }),
     };
-  };
-  t.after(() => {
-    if (originalRequestAnimationFrame === undefined)
-      delete globalThis.requestAnimationFrame;
-    else globalThis.requestAnimationFrame = originalRequestAnimationFrame;
-    if (originalCancelAnimationFrame === undefined)
-      delete globalThis.cancelAnimationFrame;
-    else globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-    globalThis.fetch = originalFetch;
-  });
+    t.after(() => {
+      if (originalRequestAnimationFrame === undefined)
+        delete globalThis.requestAnimationFrame;
+      else globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+      if (originalCancelAnimationFrame === undefined)
+        delete globalThis.cancelAnimationFrame;
+      else globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+      if (originalWindow === undefined) delete globalThis.window;
+      else globalThis.window = originalWindow;
+      globalThis.fetch = originalFetch;
+    });
 
-  const calls = { add: 0, update: 0, remove: 0 };
-  const elements = new Map();
-  let originalElement = null;
-  const renderer = {
-    add(anno) {
-      calls.add += 1;
-      originalElement = { id: anno.id };
-      elements.set(anno.id, originalElement);
-    },
-    update(anno) {
-      calls.update += 1;
-      assert.equal(elements.get(anno.id), originalElement);
-    },
-    remove() {
-      calls.remove += 1;
-    },
-    sync() {},
-  };
-  const viewer = {};
-  const engine = createAnnotationEngine({
-    viewer,
-    renderer,
-    placeSearch: createStandalonePlaceSearch({
-      resolveApiKey: () => 'unit-test-key',
-    }),
-  });
-  const upgraded = new Promise((resolve) => engine.onOutlineEvent(resolve));
+    const calls = { add: 0, update: 0, remove: 0 };
+    const elements = new Map();
+    let originalElement = null;
+    const renderer = {
+      add(anno) {
+        calls.add += 1;
+        originalElement = { id: anno.id };
+        elements.set(anno.id, originalElement);
+      },
+      update(anno) {
+        calls.update += 1;
+        assert.equal(elements.get(anno.id), originalElement);
+      },
+      remove() {
+        calls.remove += 1;
+      },
+      sync() {},
+    };
+    const viewer = {};
+    const engine = createAnnotationEngine({
+      viewer,
+      renderer,
+      placeSearch: createStandalonePlaceSearch({
+        resolveApiKey: () => 'unit-test-key',
+      }),
+    });
+    const upgraded = new Promise((resolve) => engine.onOutlineEvent(resolve));
 
-  const result = await engine.annotate([
-    {
-      type: 'area',
-      target: 'FB-3 Engine Texas Fixture',
-      label: 'Texas',
-      footprint: true,
-    },
-  ]);
-  await upgraded;
+    const result = await engine.annotate([
+      {
+        type: 'area',
+        target: 'FB-3 Engine Texas Fixture',
+        label: 'Texas',
+        footprint: true,
+      },
+    ]);
+    await upgraded;
 
-  assert.equal(result.drawn, 1);
-  assert.deepEqual(calls, { add: 1, update: 1, remove: 0 });
-  assert.equal(
-    elements.get(result.ids[0]),
-    originalElement,
-    'rendered element identity survives',
-  );
-  assert.deepEqual(engine.list()[0].anchor, {
-    lon: -100.8,
-    lat: 29.4,
-    height: 0,
-  });
-  assert.equal(
-    engine.list()[0].ring.length,
-    5,
-    'the existing data-level centroid/ring snap remains',
-  );
-});
+    assert.equal(result.drawn, 1);
+    assert.deepEqual(calls, { add: 1, update: 1, remove: 0 });
+    assert.equal(
+      elements.get(result.ids[0]),
+      originalElement,
+      'rendered element identity survives',
+    );
+    assert.deepEqual(engine.list()[0].anchor, {
+      lon: -100.8,
+      lat: 29.4,
+      height: 0,
+    });
+    assert.equal(
+      engine.list()[0].ring.length,
+      5,
+      'the existing data-level centroid/ring snap remains',
+    );
+  },
+);
 
 // ── Renderer-throw rollback: no phantom mark, no permanent governor hold ──────
 //
@@ -1979,11 +1982,7 @@ test('a line can ask to be dashed and to carry no length', async (t) => {
   engine.restyle(dashed.id, { name: 'Renamed' });
   assert.equal(added.at(-1).label, 'Renamed', 'no length comes back on rename');
   engine.restyle(plain.id, { name: 'Plain' });
-  assert.match(
-    added.at(-1).label,
-    /^Plain — /,
-    'a plain line keeps its length on rename',
-  );
+  assert.match(added.at(-1).label, /^Plain — /, 'a plain line keeps its length on rename');
 });
 
 // A voice area handle (a state, a country) is listed under Draw too, but its
@@ -2245,12 +2244,7 @@ test('a mark in the highlight colour keeps it, and an unknown colour is neutral'
   t.after(() => _resetRenderGovernorForTest());
   const { renderer } = fakeRenderer();
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  const pin = (longitude, color) => ({
-    type: 'pin',
-    latitude: 30.27,
-    longitude,
-    color,
-  });
+  const pin = (longitude, color) => ({ type: 'pin', latitude: 30.27, longitude, color });
   await engine.annotate([pin(-97.74, 'highlight'), pin(-97.9, 'mauve')], {
     persist: true,
   });
@@ -2427,11 +2421,7 @@ test('continuous render hold activates only for visible animated directional rou
   };
   await engine.annotate([routeSpec], { persist: true });
   const [routeMark] = engine.list();
-  assert.equal(
-    held(),
-    true,
-    'animated directional route holds continuous render',
-  );
+  assert.equal(held(), true, 'animated directional route holds continuous render');
 
   // Hiding the animated route releases the hold; showing it re-acquires it.
   engine.setHidden(routeMark.id, true);
@@ -2488,11 +2478,7 @@ test('continuous render hold activates only for visible animated directional rou
 
     reduced = false;
     for (const fn of listeners) fn();
-    assert.equal(
-      held(),
-      true,
-      'disabling reduced motion re-acquires hold live',
-    );
+    assert.equal(held(), true, 'disabling reduced motion re-acquires hold live');
 
     liveEngine.destroy();
     assert.equal(listeners.size, 0, 'destroy removes reduced-motion listener');
@@ -2927,9 +2913,7 @@ test('two listed places side by side without outlines are two marks', async (t) 
   });
   t.after(() => engine.clear());
   const mark = (osmId, label) =>
-    engine.annotate([
-      { type: 'area', latitude: 1, longitude: 2, osmId, label },
-    ]);
+    engine.annotate([{ type: 'area', latitude: 1, longitude: 2, osmId, label }]);
   await mark('node/1', 'Cafe A');
   await mark('node/2', 'Cafe B');
   await mark('node/2', 'Cafe B · 20 m');

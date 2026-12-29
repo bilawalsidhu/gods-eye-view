@@ -89,8 +89,5 @@ test('a clock time in the same minute as the edge of the data is told to the sec
     { start: START + 500, end: null },
     START + 100,
   );
-  assert.match(
-    close.note,
-    /from 2026-06-17T00:00:00\.500Z; the world clock \(2026-06-17T00:00:00\.100Z\)/,
-  );
+  assert.match(close.note, /from 2026-06-17T00:00:00\.500Z; the world clock \(2026-06-17T00:00:00\.100Z\)/);
 });

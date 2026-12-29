@@ -101,8 +101,7 @@ const scene = {
           ? [-84 + random() * 20, 34 + random() * 14, 10_000]
           : [-180 + random() * 360, -60 + random() * 120, 10_000],
       {},
-      (obj) =>
-        arc(obj, 200 + random() * 300, random() * 360, (random() - 0.5) * 2),
+      (obj) => arc(obj, 200 + random() * 300, random() * 360, (random() - 0.5) * 2),
     );
     for (const obj of flights) obj._icon = AIRCRAFT_ICON;
     const military = contacts(
@@ -135,8 +134,7 @@ const scene = {
         i % 6 === 5 ? 20_000_000 : 400_000 + random() * 1_000_000,
       ],
       { type: 'SAT' },
-      (obj) =>
-        lerp(obj, 0.05 + random() * 0.06, (random() - 0.5) * 0.04, 1_000),
+      (obj) => lerp(obj, 0.05 + random() * 0.06, (random() - 0.5) * 0.04, 1_000),
     );
     const fires = contacts(
       25_000,
@@ -203,18 +201,12 @@ let sweepMs = 0;
 // A row's record placed where it was read.
 let placeMs = 0;
 for (let i = 0; i < profile.samples.length; i++) {
-  const { functionName, url, lineNumber } = byId.get(
-    profile.samples[i],
-  ).callFrame;
+  const { functionName, url, lineNumber } = byId.get(profile.samples[i]).callFrame;
   const file = url.split('/').pop();
   const ms = (profile.timeDeltas[i] ?? 0) / 1000;
   const key = `${functionName || '(anon)'} ${file}:${lineNumber + 1}`;
   self.set(key, (self.get(key) ?? 0) + ms);
-  if (
-    /^(detection[A-Za-z]*|labelArbiter|worldHierarchy|iconMotion|iconTrueSize|keyholeFade)\.js$/.test(
-      file,
-    )
-  )
+  if (/^(detection[A-Za-z]*|labelArbiter|worldHierarchy|iconMotion|iconTrueSize|keyholeFade)\.js$/.test(file))
     detectionMs += ms;
   if (/^(_drawOverlay|_paintDetectionLane|_solveOverlay)$/.test(functionName))
     sweepMs += ms;
@@ -237,8 +229,6 @@ if (process.env.HOT_LINES) {
       lines.set(key, (lines.get(key) ?? 0) + ticks);
     }
   }
-  for (const [key, ticks] of [...lines]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 40))
+  for (const [key, ticks] of [...lines].sort((a, b) => b[1] - a[1]).slice(0, 40))
     console.log(`${String(ticks).padStart(7)}  ${key}`);
 }

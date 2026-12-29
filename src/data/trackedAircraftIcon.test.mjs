@@ -198,7 +198,7 @@ test("a layer tells another layer's tracked icon set from its own sets", () => {
   assert.equal(isOtherTrackedIconSet(undefined, 'military'), false);
 });
 
-test("the tracked icon keeps its contact's colour; only the alpha changes", () => {
+test('the tracked icon keeps its contact\'s colour; only the alpha changes', () => {
   const amber = Object.freeze([1, 0.72, 0, 1]);
   assert.equal(trackedIconColor(amber, 1), amber, 'unchanged at its own alpha');
   const stale = trackedIconColor(amber, 0.45);
@@ -247,10 +247,7 @@ test('given a view-sheet image and a course, the tracked icon is drawn along its
   tick();
   assert.equal(set.items.get('abc123').course, 50);
   // A flat image (a TR-3B conversion, a ground station) turns on screen again.
-  icon.setImage('data:image/svg+xml;base64,AAA', {
-    near: 'near',
-    switchPx: 30,
-  });
+  icon.setImage('data:image/svg+xml;base64,AAA', { near: 'near', switchPx: 30 });
   tick();
   const flat = set.items.get('abc123');
   assert.equal(flat.rotationMode, 'screen');

@@ -234,10 +234,7 @@ test('Arabic keeps each CCTV summary code beside its own value', () => {
     // Each part is its own isolate: «HDG 68° · FOV 44°» cannot form one
     // left-to-right run that hands 44° to the HDG side.
     for (const part of parts) assert.match(part, /^\u2068[\s\S]*\u2069$/);
-    assert.ok(
-      parts.includes('\u2068FOV \u206844\u2069°\u2069'),
-      parts.join(' | '),
-    );
+    assert.ok(parts.includes('\u2068FOV \u206844\u2069°\u2069'), parts.join(' | '));
     setLocale('en');
     assert.doesNotMatch(presentation.buildSummaryText(), /[\u2068\u2069]/);
   } finally {

@@ -7755,20 +7755,18 @@ function _paintGlyphRow(pass, r) {
           : 1,
     );
   } else if (
-    !(
-      (_bandArgs[0] = alpha),
-      (_bandArgs[1] = sx),
-      (_bandArgs[2] = sy),
-      (_bandArgs[3] = hw),
-      (_bandArgs[4] = hh),
-      appendBandedBracket(
-        paths,
-        glyphColor,
-        shape,
-        AMBIENT_BRACKET_ALPHA_STEPS,
-        Boolean(obj.bracketCasing),
-      )
-    )
+    !((_bandArgs[0] = alpha),
+    (_bandArgs[1] = sx),
+    (_bandArgs[2] = sy),
+    (_bandArgs[3] = hw),
+    (_bandArgs[4] = hh),
+    appendBandedBracket(
+      paths,
+      glyphColor,
+      shape,
+      AMBIENT_BRACKET_ALPHA_STEPS,
+      Boolean(obj.bracketCasing),
+    ))
   ) {
     pass.bracketOpacityCounts.hidden++;
     return;

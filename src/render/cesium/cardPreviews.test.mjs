@@ -7,18 +7,9 @@ import {
 } from './cardPreviews.js';
 
 test('the cockpit preview looks out from the reported altitude, else the height the craft is drawn at', () => {
-  assert.equal(
-    cockpitEyeHeightM({ altitudeM: null, renderAltitudeM: 10_000 }),
-    10_000,
-  );
-  assert.equal(
-    cockpitEyeHeightM({ altitudeM: 3_000, renderAltitudeM: 10_000 }),
-    3_000,
-  );
-  assert.equal(
-    cockpitEyeHeightM({ altitudeM: null, renderAltitudeM: null }),
-    60,
-  );
+  assert.equal(cockpitEyeHeightM({ altitudeM: null, renderAltitudeM: 10_000 }), 10_000);
+  assert.equal(cockpitEyeHeightM({ altitudeM: 3_000, renderAltitudeM: 10_000 }), 3_000);
+  assert.equal(cockpitEyeHeightM({ altitudeM: null, renderAltitudeM: null }), 60);
 });
 
 /**
@@ -27,18 +18,10 @@ test('the cockpit preview looks out from the reported altitude, else the height 
  */
 function restingPreview(
   steps,
-  {
-    connected = true,
-    width = 320,
-    visibility = 'visible',
-    layerOpacity = '1',
-  } = {},
+  { connected = true, width = 320, visibility = 'visible', layerOpacity = '1' } = {},
 ) {
   // The card's view layer the canvas sits in, as the page styles it.
-  const layer = {
-    style: { visibility, opacity: layerOpacity },
-    parentElement: null,
-  };
+  const layer = { style: { visibility, opacity: layerOpacity }, parentElement: null };
   const canvas = {
     isConnected: connected,
     clientWidth: width,

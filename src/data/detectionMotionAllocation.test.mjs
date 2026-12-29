@@ -64,10 +64,7 @@ async function sampledInSource(run) {
     const { profile } = await session.post('HeapProfiler.stopSampling');
     const found = [];
     const visit = (node) => {
-      if (
-        node.selfSize > 0 &&
-        node.callFrame.url.endsWith('/detectionSource.js')
-      )
+      if (node.selfSize > 0 && node.callFrame.url.endsWith('/detectionSource.js'))
         found.push(
           `${node.callFrame.functionName || '(anonymous)'}:${node.callFrame.lineNumber + 1} ${node.selfSize} B`,
         );

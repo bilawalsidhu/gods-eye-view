@@ -62,10 +62,7 @@ test('fire cards count ages from the end of the window shown, and from now when 
   try {
     setLocale('en');
     assert.equal(model.ageReferenceMs(), at);
-    const card = model.buildCellCard(
-      { cell, position: {} },
-      model.ageReferenceMs(),
-    );
+    const card = model.buildCellCard({ cell, position: {} }, model.ageReferenceMs());
     assert.equal(card.details[0], 'max 210 MW · new 3h', 'not months old');
 
     // The cards the scene shows use the same time.
@@ -82,16 +79,11 @@ test('fire cards count ages from the end of the window shown, and from now when 
         model,
         rendering: {
           scenePorts: () => ({
-            query: {
-              project: () => ({ x: 400, y: 300 }),
-              isOccluded: () => false,
-            },
+            query: { project: () => ({ x: 400, y: 300 }), isOccluded: () => false },
           }),
         },
       },
-      config: {
-        overlayHost: { setEntries: (source, shown) => entries.push(...shown) },
-      },
+      config: { overlayHost: { setEntries: (source, shown) => entries.push(...shown) } },
     });
     rebuildAmbientLabels();
     assert.equal(entries.length, 1);

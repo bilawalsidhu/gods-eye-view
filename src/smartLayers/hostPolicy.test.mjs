@@ -18,7 +18,9 @@ test('planSmartLayers supports injectable host policy, roles, priorities, limits
       },
     },
     priorityFor: (band) =>
-      band === 4 ? ['flights', 'traffic', 'rail', 'transit'] : PRIORITY[band],
+      band === 4
+        ? ['flights', 'traffic', 'rail', 'transit']
+        : PRIORITY[band],
     maxAuto: 3,
     reclaimOnRetire: (id, profile) =>
       profile === 'constrained' || id === 'news',
@@ -261,9 +263,7 @@ test('share link cold-start wakes immediately when zero layers are enabled or po
 
   // 1. Empty share link (0 enabled layers) wakes immediately even without host policy.
   {
-    const { controller, enabled, advance } = makeFixture({
-      initialEnabled: [],
-    });
+    const { controller, enabled, advance } = makeFixture({ initialEnabled: [] });
     controller.notifyInitialShareRestoreSettled();
     await advance(2_000);
     assert.equal(controller.getState().phase, 'active');

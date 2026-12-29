@@ -127,7 +127,10 @@ test('conditional closeContextCard only clears when the open card matches', () =
     },
   });
   try {
-    assert.equal(closeContextCard({ layerId: 'traffic', id: 'seg-1' }), false);
+    assert.equal(
+      closeContextCard({ layerId: 'traffic', id: 'seg-1' }),
+      false,
+    );
     assert.deepEqual(open, { layerId: 'flights', id: 'abc123' });
 
     assert.equal(closeContextCard({ layerId: 'flights', id: 'other' }), false);

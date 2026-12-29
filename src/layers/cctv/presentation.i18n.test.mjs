@@ -5,10 +5,7 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
 import { createPresentation } from './presentation.js';
 
-function summary(
-  sourceKind,
-  { overlap = 0, records = 1, selected = true } = {},
-) {
+function summary(sourceKind, { overlap = 0, records = 1, selected = true } = {}) {
   const camera = {
     id: 'c1',
     city: 'Austin',

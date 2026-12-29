@@ -11,32 +11,17 @@ test('independent compatible endpoints receive normalized requests without chang
   const requests = [];
   const original = globalThis.fetch;
   const services = createApplicationRequestServices({
-    endpoints: {
-      regional: '/custom/region',
-      terrain: '/custom/floors',
-      summary: '/custom/summary',
-    },
+    endpoints: { regional: '/custom/region', terrain: '/custom/floors', summary: '/custom/summary' },
     fetchImpl: async (url, init) => {
       requests.push({ url, init });
-      return Response.json({
-        results: [{ ellipsoid: 10 }],
-        summary: 'fixture',
-      });
+      return Response.json({ results: [{ ellipsoid: 10 }], summary: 'fixture' });
     },
   });
   await services.regional.getBrief(30, -97);
-  assert.match(
-    requests[0].url,
-    /^\/custom\/region\?latitude=30.00000&longitude=-97.00000$/,
-  );
+  assert.match(requests[0].url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000$/);
   await services.regional.getBrief(30, -97, { language: 'zh-Hant' });
-  assert.match(
-    requests.pop().url,
-    /^\/custom\/region\?latitude=30.00000&longitude=-97.00000&lang=zh-Hant$/,
-  );
-  assert.deepEqual(await services.terrain.getHeights([{ lat: 30, lon: -97 }]), [
-    { ellipsoid: 10 },
-  ]);
+  assert.match(requests.pop().url, /^\/custom\/region\?latitude=30.00000&longitude=-97.00000&lang=zh-Hant$/);
+  assert.deepEqual(await services.terrain.getHeights([{ lat: 30, lon: -97 }]), [{ ellipsoid: 10 }]);
   const result = await services.summary.summarize({ place: 'fixture' });
   assert.equal(result.data.summary, 'fixture');
   assert.equal(requests[2].init.body, '{"place":"fixture"}');
@@ -47,25 +32,15 @@ test('independent compatible endpoints receive normalized requests without chang
 test('lifetime cancellation discards a late response body even from an uncooperative transport', async () => {
   const lifetime = new AbortController();
   let finish;
-  const services = createApplicationRequestServices({
-    signal: lifetime.signal,
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    }),
+  const services = createApplicationRequestServices({ signal: lifetime.signal,
+    fetchImpl: async () => ({ ok: true, status: 200, json: () => new Promise(resolve => { finish = resolve; }) }),
   });
   const pending = services.weather.getConditions(30, -97);
   while (!finish) await Promise.resolve();
   lifetime.abort();
   finish({ weather: { temperatureC: 10 } });
   await assert.rejects(pending, { name: 'AbortError' });
-  await assert.rejects(services.regional.getBrief(30, -97), {
-    name: 'AbortError',
-  });
+  await assert.rejects(services.regional.getBrief(30, -97), { name: 'AbortError' });
 });
 
 test('scoped layer counts use the supplied endpoint and respect both cancellation signals', async () => {
@@ -80,19 +55,14 @@ test('scoped layer counts use the supplied endpoint and respect both cancellatio
       signal: lifetime.signal,
       fetchImpl: async (url, init) => {
         request = { url, init };
-        return new Response(
-          new ReadableStream(
-            {
-              pull() {
-                reading.resolve();
-              },
-              cancel() {
-                cancelled = true;
-              },
-            },
-            { highWaterMark: 0 },
-          ),
-        );
+        return new Response(new ReadableStream({
+          pull() {
+            reading.resolve();
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }, { highWaterMark: 0 }));
       },
     });
     const pending = services.layerCounts.getCounts({ signal: caller.signal });
@@ -111,9 +81,7 @@ test('scoped layer counts use the supplied endpoint and respect both cancellatio
 
 test('the bounded operation reads the configured count slot through replacement and release', async (t) => {
   const body = { counts: [{ layerId: 'satellites', count: 1272, at: 1 }] };
-  const fetchImpl = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(body),
-  );
+  const fetchImpl = t.mock.method(globalThis, 'fetch', async () => Response.json(body));
   assert.deepEqual(await getConfiguredLayerCounts(), body);
   const [url, init] = fetchImpl.mock.calls[0].arguments;
   assert.equal(url, '/api/layer-counts');
@@ -123,17 +91,12 @@ test('the bounded operation reads the configured count slot through replacement 
   let finish;
   const releaseFirst = configureApplicationServices({
     layerCounts: {
-      getCounts: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+      getCounts: () => new Promise((resolve) => { finish = resolve; }),
     },
   });
   t.after(releaseFirst);
   const pending = getConfiguredLayerCounts();
-  const replacement = {
-    counts: [{ layerId: 'satellites', count: 1300, at: 2 }],
-  };
+  const replacement = { counts: [{ layerId: 'satellites', count: 1300, at: 2 }] };
   const releaseReplacement = configureApplicationServices({
     layerCounts: { getCounts: async () => replacement },
   });
@@ -141,10 +104,7 @@ test('the bounded operation reads the configured count slot through replacement 
   releaseFirst();
   finish(body);
   await assert.rejects(pending, { name: 'AbortError' });
-  assert.deepEqual(
-    await applicationServices.layerCounts.getCounts(),
-    replacement,
-  );
+  assert.deepEqual(await applicationServices.layerCounts.getCounts(), replacement);
   assert.deepEqual(await getConfiguredLayerCounts(), replacement);
   assert.equal(fetchImpl.mock.callCount(), 1);
   releaseReplacement();
@@ -210,25 +170,14 @@ test('layer counts reject oversized declared and streamed response bodies', asyn
 
 test('boundary throttle status survives empty or invalid error bodies', async () => {
   for (const status of [429, 503]) {
-    const services = createApplicationRequestServices({
-      fetchImpl: async () =>
-        new Response('unavailable', {
-          status,
-          headers: { 'Retry-After': '5' },
-        }),
-    });
-    assert.deepEqual(await services.boundaries.query('fixture'), {
-      rateLimited: true,
-      retryAfterMs: 5000,
-    });
+    const services = createApplicationRequestServices({ fetchImpl: async () => new Response('unavailable', { status, headers: { 'Retry-After': '5' } }) });
+    assert.deepEqual(await services.boundaries.query('fixture'), { rateLimited: true, retryAfterMs: 5000 });
   }
 });
 
 test('a refused boundary query is told apart from an outage', async () => {
   const ask = (status) =>
-    createApplicationRequestServices({
-      fetchImpl: async () => Response.json({ error: 'x' }, { status }),
-    }).boundaries.query('fixture');
+    createApplicationRequestServices({ fetchImpl: async () => Response.json({ error: 'x' }, { status }) }).boundaries.query('fixture');
   await assert.rejects(ask(400), { status: 400 });
   assert.equal(await ask(502), null);
 });
@@ -238,27 +187,18 @@ function probeTransport(status) {
   const seen = [];
   const fetchImpl = (url, init = {}) => {
     seen.push(`${init.method || 'GET'} ${url}`);
-    if (!String(url).endsWith('/status'))
-      return Promise.resolve(Response.json({ elements: [] }));
+    if (!String(url).endsWith('/status')) return Promise.resolve(Response.json({ elements: [] }));
     return status(init);
   };
   return { seen, fetchImpl };
 }
-const stalled = (init) =>
-  new Promise((_, reject) =>
-    init.signal.addEventListener('abort', () => reject(init.signal.reason)),
-  );
+const stalled = (init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
 
 test('a caller cancelled while the probe is pending stops waiting at once', async () => {
   const { seen, fetchImpl } = probeTransport(stalled);
-  const services = createApplicationRequestServices({
-    fetchImpl,
-    boundaryProbe: { timeoutMs: 60_000, retryMs: 60_000 },
-  });
+  const services = createApplicationRequestServices({ fetchImpl, boundaryProbe: { timeoutMs: 60_000, retryMs: 60_000 } });
   const caller = new AbortController();
-  const pending = services.boundaries.query('fixture', {
-    signal: caller.signal,
-  });
+  const pending = services.boundaries.query('fixture', { signal: caller.signal });
   setTimeout(() => caller.abort(), 10);
   await assert.rejects(pending, { name: 'AbortError' });
   assert.deepEqual(seen, ['GET /api/overpass/status']);
@@ -267,29 +207,18 @@ test('a caller cancelled while the probe is pending stops waiting at once', asyn
 test('a failed terrain request carries the real heights the server had', async () => {
   const partial = [{ ellipsoid: 412.5 }, null];
   const services = createApplicationRequestServices({
-    fetchImpl: async () =>
-      Response.json({ error: 'x', partial }, { status: 502 }),
+    fetchImpl: async () => Response.json({ error: 'x', partial }, { status: 502 }),
   });
-  const points = [
-    { lat: 30, lon: -97 },
-    { lat: 31, lon: -97 },
-  ];
+  const points = [{ lat: 30, lon: -97 }, { lat: 31, lon: -97 }];
   await assert.rejects(services.terrain.getHeights(points), (error) => {
     assert.match(error.message, /Terrain heights unavailable \(502\)/);
     assert.deepEqual(error.partial, partial);
     return true;
   });
-  await assert.rejects(
-    services.terrain.getHeights(points.slice(0, 1)),
-    (error) => {
-      assert.equal(
-        error.partial,
-        undefined,
-        'a list of the wrong length is not attached',
-      );
-      return true;
-    },
-  );
+  await assert.rejects(services.terrain.getHeights(points.slice(0, 1)), (error) => {
+    assert.equal(error.partial, undefined, 'a list of the wrong length is not attached');
+    return true;
+  });
 });
 
 test('the summary capability probe is asked once and unknown when unanswered', async () => {
@@ -298,12 +227,7 @@ test('the summary capability probe is asked once and unknown when unanswered', a
     [() => Response.json({ configured: true }), true],
     [() => new Response('missing', { status: 404 }), null],
     [() => Response.json({ configured: 'yes' }), null],
-    [
-      () => {
-        throw new TypeError('offline');
-      },
-      null,
-    ],
+    [() => { throw new TypeError('offline'); }, null],
   ]) {
     const seen = [];
     const services = createApplicationRequestServices({

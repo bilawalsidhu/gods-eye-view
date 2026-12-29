@@ -77,10 +77,7 @@ test('an offscreen canvas hands over what it drew as a bitmap, drawn inline wher
   ctx.strokeStyle = '#ff0000';
   ctx.strokeRect(1, 2, 3, 4);
   const bitmap = canvas.transferToImageBitmap();
-  assert.deepEqual(bitmap.calls, [
-    'strokeStyle=#ff0000',
-    'strokeRect(1,2,3,4)',
-  ]);
+  assert.deepEqual(bitmap.calls, ['strokeStyle=#ff0000', 'strokeRect(1,2,3,4)']);
   // Started afresh.
   assert.equal(canvas.transferToImageBitmap().calls.length, 0);
   const page = recordingOffscreenCanvas(100, 50, counter);

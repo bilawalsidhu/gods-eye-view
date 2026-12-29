@@ -31,11 +31,7 @@ const VIEW = {
     name: 'This view',
   },
 };
-const MARKER = {
-  kind: 'marker',
-  position: { lat: 51.9, lon: 4.1 },
-  label: 'x',
-};
+const MARKER = { kind: 'marker', position: { lat: 51.9, lon: 4.1 }, label: 'x' };
 
 const finder = defineTool({
   name: 'find_things',

@@ -26,8 +26,7 @@ import {
 } from '../overlays/worldOverlayTokens.js';
 
 for (const type of [globalThis.SVGElement, globalThis.SVGGraphicsElement]) {
-  if (type)
-    type.prototype.getBBox = () => ({ x: 0, y: 0, width: 48, height: 14 });
+  if (type) type.prototype.getBBox = () => ({ x: 0, y: 0, width: 48, height: 14 });
 }
 
 const settle = async () => {
@@ -84,11 +83,7 @@ function makeViewer() {
     Cesium.Cartesian3.negate(positionWC, new Cesium.Cartesian3()),
     new Cesium.Cartesian3(),
   );
-  const camera = {
-    positionWC,
-    directionWC,
-    positionCartographic: { height: 500 },
-  };
+  const camera = { positionWC, directionWC, positionCartographic: { height: 500 } };
   const scene = {
     camera,
     canvas: { clientWidth: 800, clientHeight: 600, width: 800, height: 600 },
@@ -106,10 +101,7 @@ test('the highlight colour is the Spotlight green, and not a Draw swatch', () =>
 });
 
 test('annotationPalette exports five distinct hues shared with drawMarks', () => {
-  assert.deepEqual(
-    [...ANNOTATION_COLORS],
-    ['primary', 'amber', 'cyan', 'green', 'red'],
-  );
+  assert.deepEqual([...ANNOTATION_COLORS], ['primary', 'amber', 'cyan', 'green', 'red']);
   assert.deepEqual([...DRAW_COLORS], [...ANNOTATION_COLORS]);
   assert.equal(DRAW_COLOR_CSS, ANNOTATION_COLOR_CSS);
   const hexes = ANNOTATION_COLORS.map((k) => ANNOTATION_COLOR_CSS[k]);
@@ -153,14 +145,7 @@ test('annotationEngine selection, keep promotion, and clear+undo lifecycle', asy
 
   // Add a transient search mark and a persistent manual/voice mark.
   const transientRes = await engine.annotate(
-    [
-      {
-        type: 'pin',
-        target: 'Lake Tahoe',
-        label: 'Lake Tahoe',
-        transient: true,
-      },
-    ],
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
     { persist: true },
   );
   const persistentRes = await engine.annotate(
@@ -178,7 +163,10 @@ test('annotationEngine selection, keep promotion, and clear+undo lifecycle', asy
   const [transientId] = transientRes.ids;
   const [persistentId] = persistentRes.ids;
   assert.equal(engine.count(), 2);
-  assert.equal(engine.list().find((m) => m.id === transientId).transient, true);
+  assert.equal(
+    engine.list().find((m) => m.id === transientId).transient,
+    true,
+  );
   assert.equal(
     engine.list().find((m) => m.id === persistentId).transient,
     false,
@@ -203,14 +191,7 @@ test('annotationEngine selection, keep promotion, and clear+undo lifecycle', asy
 
   // Re-searching the kept mark as transient must NEVER downgrade it to transient.
   const dupRes = await engine.annotate(
-    [
-      {
-        type: 'pin',
-        target: 'Lake Tahoe',
-        label: 'Lake Tahoe',
-        transient: true,
-      },
-    ],
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
     { persist: true },
   );
   assert.equal(dupRes.results[0].duplicate, true);
@@ -271,12 +252,7 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
   t.after(() => renderer.destroy());
 
   // Zero marks -> HUD bar is not in DOM and zero collision rects published.
-  store.publishHud({
-    totalCount: 0,
-    keptCount: 0,
-    transientMark: null,
-    undoCount: 0,
-  });
+  store.publishHud({ totalCount: 0, keptCount: 0, transientMark: null, undoCount: 0 });
   await settle();
   assert.equal(
     document.querySelector('.gev-anno-hud-bar'),
@@ -299,19 +275,14 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
   await settle();
 
   assert.ok(
-    document.querySelector(
-      '.gev-anno-callout.is-transient .gev-anno-transient-dot',
-    ),
+    document.querySelector('.gev-anno-callout.is-transient .gev-anno-transient-dot'),
     'transient mark renders hollow circle indicator',
   );
   assert.equal(
     document.querySelector('.gev-anno-callout .gev-anno-accent'),
     null,
   );
-  assert.ok(
-    publishedRects.at(-1).count === 1,
-    'published 1 padded callout rect',
-  );
+  assert.ok(publishedRects.at(-1).count === 1, 'published 1 padded callout rect');
 
   // Promoting mark (keep) + selecting it switches hollow circle to bar + halo.
   mark.transient = false;
@@ -319,9 +290,7 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
   renderer.sync();
   await settle();
   assert.equal(document.querySelector('.gev-anno-transient-dot'), null);
-  assert.ok(
-    document.querySelector('.gev-anno-callout.is-selected .gev-anno-accent'),
-  );
+  assert.ok(document.querySelector('.gev-anno-callout.is-selected .gev-anno-accent'));
   assert.notEqual(
     document.querySelector('.gev-anno-select-halo').style.display,
     'none',
@@ -330,9 +299,7 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
   // Switching visual style updates SVG theme CSS variables live.
   for (const style of ['thermal', 'surveillance', 'retro', 'noir', 'normal']) {
     document.documentElement.dataset.gevStyle = style;
-    window.dispatchEvent(
-      new CustomEvent('gev:style-change', { detail: { style } }),
-    );
+    window.dispatchEvent(new CustomEvent('gev:style-change', { detail: { style } }));
     await settle();
     const boardEl = document.querySelector('.gev-screen-whiteboard');
     const key = style === 'normal' ? '_default' : style;
@@ -365,14 +332,8 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
     undoCount: 0,
   });
   await settle();
-  assert.ok(
-    document.querySelector('#gev-anno-keep'),
-    'Keep button visible for transient mark',
-  );
-  assert.ok(
-    document.querySelector('#gev-anno-dismiss'),
-    'Dismiss button visible for transient-only board',
-  );
+  assert.ok(document.querySelector('#gev-anno-keep'), 'Keep button visible for transient mark');
+  assert.ok(document.querySelector('#gev-anno-dismiss'), 'Dismiss button visible for transient-only board');
 
   // After Clear, HUD shows Undo.
   store.publishHud({
@@ -382,69 +343,26 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
     undoCount: 2,
   });
   await settle();
-  assert.ok(
-    document.querySelector('#gev-anno-undo'),
-    'Undo button visible after clear',
-  );
+  assert.ok(document.querySelector('#gev-anno-undo'), 'Undo button visible after clear');
 
   // HUD bar steps aside whenever VoiceCard, VoicePanel, Voice mode, or Chat is open.
   const hudBar = document.querySelector('.gev-anno-hud-bar');
   assert.equal(hudBar.classList.contains('is-assistant-open'), false);
-  voiceStore.publish({
-    root: { assistantMode: 'idle', chatOpen: false },
-    card: { visible: true },
-    voicePanel: { hidden: true },
-    chat: { open: false },
-  });
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: true }, voicePanel: { hidden: true }, chat: { open: false } });
   await settle();
-  assert.equal(
-    hudBar.classList.contains('is-assistant-open'),
-    true,
-    'steps aside for VoiceCard',
-  );
-  voiceStore.publish({
-    root: { assistantMode: 'idle', chatOpen: true },
-    card: { visible: false },
-    voicePanel: { hidden: true },
-    chat: { open: true },
-  });
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for VoiceCard');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: true }, card: { visible: false }, voicePanel: { hidden: true }, chat: { open: true } });
   await settle();
-  assert.equal(
-    hudBar.classList.contains('is-assistant-open'),
-    true,
-    'steps aside for Chat',
-  );
-  voiceStore.publish({
-    root: { assistantMode: 'idle', chatOpen: false },
-    card: { visible: false },
-    voicePanel: { hidden: false },
-    chat: { open: false },
-  });
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for Chat');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: false }, voicePanel: { hidden: false }, chat: { open: false } });
   await settle();
-  assert.equal(
-    hudBar.classList.contains('is-assistant-open'),
-    true,
-    'steps aside for VoicePanel',
-  );
-  voiceStore.publish({
-    root: { assistantMode: 'idle', chatOpen: false },
-    card: { visible: false },
-    voicePanel: { hidden: true },
-    chat: { open: false },
-  });
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for VoicePanel');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: false }, voicePanel: { hidden: true }, chat: { open: false } });
   await settle();
-  assert.equal(
-    hudBar.classList.contains('is-assistant-open'),
-    false,
-    'returns when assistant closes',
-  );
+  assert.equal(hudBar.classList.contains('is-assistant-open'), false, 'returns when assistant closes');
 
   renderer.destroy();
-  assert.equal(
-    publishedRects.at(-1).count,
-    0,
-    'destroy zeroes collision rects',
-  );
+  assert.equal(publishedRects.at(-1).count, 0, 'destroy zeroes collision rects');
 });
 
 test('manual route labels with an existing distance are never duplicated', async (t) => {
@@ -518,14 +436,7 @@ test('kept annotation keeps ttlMs null when re-searched transiently with persist
   t.after(() => engine.destroy());
 
   const initial = await engine.annotate(
-    [
-      {
-        type: 'pin',
-        target: 'Lake Tahoe',
-        label: 'Lake Tahoe',
-        transient: true,
-      },
-    ],
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
     { persist: false },
   );
   const [id] = initial.ids;
@@ -535,14 +446,7 @@ test('kept annotation keeps ttlMs null when re-searched transiently with persist
 
   // Identical re-search with transient: true and persist: false must NOT reinstate a TTL.
   const sameRes = await engine.annotate(
-    [
-      {
-        type: 'pin',
-        target: 'Lake Tahoe',
-        label: 'Lake Tahoe',
-        transient: true,
-      },
-    ],
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
     { persist: false },
   );
   assert.equal(sameRes.results[0].duplicate, true);
@@ -587,11 +491,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
     add(anno, opts) {
       base.add(anno);
       if (mode === 'sync') return undefined;
-      assert.equal(
-        typeof opts?.isCurrent,
-        'function',
-        'ownership passed to renderer.add',
-      );
+      assert.equal(typeof opts?.isCurrent, 'function', 'ownership passed to renderer.add');
       if (mode === 'reject') {
         return Promise.reject(new Error('tile install failed'));
       }
@@ -639,11 +539,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
   mode = 'reject';
   assert.equal(engine.undoClear(), true);
   await until(() => engine.count() === 0);
-  assert.equal(
-    engine.count(),
-    0,
-    'rejected async undoClear install rolls back mark',
-  );
+  assert.equal(engine.count(), 0, 'rejected async undoClear install rolls back mark');
   assert.equal(base.live.has(id1), false, 'renderer cleaned up on rejection');
   assert.ok(removedIds.includes(id1));
   assert.ok(changeCalls >= 2, 'onChange fires on rollback');
@@ -660,10 +556,7 @@ test('undoClear handles async building-install rejection, cancellation, and time
   assert.equal(engine.list()[0].outlineUnavailable, true);
   assert.equal(engine.list()[0].pendingOutline, false);
   assert.equal(engine.list()[0].ring, null);
-  assert.ok(
-    updatedIds.includes(id2),
-    'renderer.update called on timeout fallback',
-  );
+  assert.ok(updatedIds.includes(id2), 'renderer.update called on timeout fallback');
 
   // Case 3: async cancelled status rolls back cleanly.
   mode = 'sync';
@@ -673,9 +566,6 @@ test('undoClear handles async building-install rejection, cancellation, and time
   mode = 'cancelled';
   assert.equal(engine.undoClear(), true);
   await until(() => engine.count() === 0);
-  assert.equal(
-    engine.count(),
-    0,
-    'cancelled async undoClear install rolls back mark',
-  );
+  assert.equal(engine.count(), 0, 'cancelled async undoClear install rolls back mark');
 });
+

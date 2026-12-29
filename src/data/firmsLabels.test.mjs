@@ -36,10 +36,7 @@ test('FIRMS satellite names retain the three VIIRS abbreviations', () => {
 });
 
 test('FIRMS helper module cannot resurrect a dedicated canvas renderer', () => {
-  const source = readFileSync(
-    new URL('./firmsLabels.js', import.meta.url),
-    'utf8',
-  );
+  const source = readFileSync(new URL('./firmsLabels.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /createElement\(['"]canvas['"]\)/);
   assert.doesNotMatch(source, /postRender/);
   assert.doesNotMatch(source, /worldToWindowCoordinates/);

@@ -62,6 +62,12 @@ const EMBEDDED_PAINT = [
     '#031018',
   ],
   [
+    'checkbox.css',
+    '.ui-checkbox__input:indeterminate',
+    'background-image',
+    '#031018',
+  ],
+  [
     'form-field.css',
     '.ui-select',
     'background-image',

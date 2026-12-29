@@ -158,11 +158,7 @@ for (const hasKey of [false, true])
         .find((road) => road.type === 'residential');
       assert.equal(Boolean(detailRecord.simulatedOnly), hasKey);
       const parsedAt = misses.filter((miss) => miss.record === detailRecord);
-      assert.equal(
-        parsedAt.length,
-        1,
-        'the detail record is parsed once in the pass',
-      );
+      assert.equal(parsedAt.length, 1, 'the detail record is parsed once in the pass');
       // Hybrid with flow after tiles: the snapshot the flow brings and the one
       // that ends the pass wait together, and only the last is parsed.
       if (!hasKey || flowFirst)

@@ -221,10 +221,7 @@ test('the announcement waits behind a dialog, and once seen a dialog closes it f
   // On a phone the Stories button gives way to a dialog too, by the same
   // signal's root class.
   assert.match(
-    readFileSync(
-      new URL('./styles/stories-entry.css', import.meta.url),
-      'utf8',
-    ),
+    readFileSync(new URL('./styles/stories-entry.css', import.meta.url), 'utf8'),
     /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*opacity: 0;\s*pointer-events: none;/,
   );
 });
@@ -235,12 +232,7 @@ test('right to left, the Stories button and its card count from the line’s end
   corner.id = 'style-indicator';
   // The readout is at the top left there, 36px from the edge.
   corner.getBoundingClientRect = () => ({
-    left: 36,
-    right: 86,
-    top: 32,
-    bottom: 68,
-    width: 50,
-    height: 36,
+    left: 36, right: 86, top: 32, bottom: 68, width: 50, height: 36,
   });
   document.documentElement.dir = 'rtl';
   const host = document.body.appendChild(document.createElement('div'));

@@ -106,9 +106,8 @@ test('a view takes the props the page gives it by name, and unknown names are re
     createTools: noop,
     viewProps: { 'scene-chrome': { worldTimelineControls: false } },
   });
-  const app = document.querySelector(
-    '[data-gev-view="scene-chrome"]',
-  ).__vue_app__;
+  const app = document.querySelector('[data-gev-view="scene-chrome"]')
+    .__vue_app__;
   assert.deepEqual(app._props, { worldTimelineControls: false });
   assert.throws(
     () => mountApplicationViews(document, { props: { nope: {} } }),
@@ -191,9 +190,8 @@ async function countInspector(t, requestServices, constructControls) {
     flyToBounds,
     stop,
     count: () =>
-      host.querySelector(
-        '.view-context__tile[data-count-layer="satellites"] strong',
-      )?.textContent,
+      host.querySelector('.view-context__tile[data-count-layer="satellites"] strong')
+        ?.textContent,
     async show() {
       styleManager.setPanelCollapsed('global-context-panel', false);
       await new Promise((resolve) => setImmediate(resolve));

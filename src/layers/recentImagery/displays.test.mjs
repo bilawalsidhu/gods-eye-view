@@ -47,54 +47,19 @@ test('nothing registered: no displays for any kind', () => {
 
 test('displays are listed per kind, in registration order', () => {
   register([
-    {
-      id: 'true',
-      label: 'True colour',
-      kinds: ['optical'],
-      products: ['S2', 'S30', 'L30'],
-      notes: NOTES,
-      recipe: { type: 'tile' },
-    },
-    {
-      id: 'grey',
-      label: 'Grey',
-      kinds: ['test'],
-      products: ['X1'],
-      notes: NOTES,
-      recipe: { type: 'channels', expr: { grey: 'r' } },
-    },
-    {
-      id: 'vh',
-      label: 'VH',
-      kinds: ['test'],
-      products: ['X1'],
-      notes: NOTES,
-      default: true,
-      recipe: { type: 'channels', expr: { grey: 'g' } },
-    },
+    { id: 'true', label: 'True colour', kinds: ['optical'], products: ['S2', 'S30', 'L30'], notes: NOTES, recipe: { type: 'tile' } },
+    { id: 'grey', label: 'Grey', kinds: ['test'], products: ['X1'], notes: NOTES, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'vh', label: 'VH', kinds: ['test'], products: ['X1'], notes: NOTES, default: true, recipe: { type: 'channels', expr: { grey: 'g' } } },
   ]);
-  assert.deepEqual(
-    displaysFor('optical').map((d) => d.id),
-    ['true'],
-  );
-  assert.deepEqual(
-    displaysFor('test').map((d) => d.id),
-    ['grey', 'vh'],
-  );
+  assert.deepEqual(displaysFor('optical').map((d) => d.id), ['true']);
+  assert.deepEqual(displaysFor('test').map((d) => d.id), ['grey', 'vh']);
   assert.equal(displayFor('vh').label, 'VH');
   assert.equal(displayFor('nope'), null);
 });
 
 test('a display shows only on its own products', () => {
   register([
-    {
-      id: 'true',
-      label: 'True colour',
-      kinds: ['optical'],
-      products: ['S2', 'S30'],
-      notes: NOTES,
-      recipe: { type: 'tile' },
-    },
+    { id: 'true', label: 'True colour', kinds: ['optical'], products: ['S2', 'S30'], notes: NOTES, recipe: { type: 'tile' } },
   ]);
   assert.equal(canShow(displayFor('true'), 'S2'), true);
   assert.equal(canShow(displayFor('true'), 'L30'), false);
@@ -103,46 +68,10 @@ test('a display shows only on its own products', () => {
 
 test('the default display: the marked one, else the first tile, else the first', () => {
   register([
-    {
-      id: 'grey',
-      label: 'Grey',
-      kinds: ['test'],
-      products: ['X1'],
-      notes: NOTES,
-      recipe: { type: 'channels', expr: { grey: 'r' } },
-    },
-    {
-      id: 'nasa',
-      label: 'NASA',
-      kinds: ['test'],
-      products: ['X1'],
-      notes: NOTES,
-      recipe: { type: 'tile' },
-    },
-    {
-      id: 'ir',
-      label: 'Infrared',
-      kinds: ['optical'],
-      products: ['S2'],
-      notes: NOTES,
-      recipe: { type: 'bands', op: 'rgb', bands: ['nir', 'red', 'green'] },
-    },
-    {
-      id: 'ndvi',
-      label: 'NDVI',
-      kinds: ['optical'],
-      products: ['S2'],
-      notes: NOTES,
-      recipe: {
-        type: 'bands',
-        op: 'nd',
-        bands: ['nir', 'red'],
-        ramp: [
-          [-1, '#000000'],
-          [1, '#00ff00'],
-        ],
-      },
-    },
+    { id: 'grey', label: 'Grey', kinds: ['test'], products: ['X1'], notes: NOTES, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'nasa', label: 'NASA', kinds: ['test'], products: ['X1'], notes: NOTES, recipe: { type: 'tile' } },
+    { id: 'ir', label: 'Infrared', kinds: ['optical'], products: ['S2'], notes: NOTES, recipe: { type: 'bands', op: 'rgb', bands: ['nir', 'red', 'green'] } },
+    { id: 'ndvi', label: 'NDVI', kinds: ['optical'], products: ['S2'], notes: NOTES, recipe: { type: 'bands', op: 'nd', bands: ['nir', 'red'], ramp: [[-1, '#000000'], [1, '#00ff00']] } },
   ]);
   assert.equal(defaultDisplay('test').id, 'nasa');
   assert.equal(defaultDisplay('optical').id, 'ir');
@@ -174,47 +103,11 @@ function registerTwo(displays) {
 }
 
 const TWO = [
-  {
-    id: 'true',
-    label: 'True colour',
-    kinds: ['optical'],
-    products: ['S2'],
-    notes: NOTES,
-    recipe: { type: 'tile' },
-  },
-  {
-    id: 'vv',
-    label: 'VV',
-    kinds: ['test'],
-    products: ['X1'],
-    notes: NOTES,
-    default: true,
-    recipe: { type: 'channels', expr: { grey: 'r' } },
-  },
-  {
-    id: 'vh',
-    label: 'VH',
-    kinds: ['test'],
-    products: ['X1'],
-    notes: NOTES,
-    recipe: { type: 'channels', expr: { grey: 'g' } },
-  },
-  {
-    id: 'ycol',
-    label: 'Y colour',
-    kinds: ['test'],
-    products: ['Y1'],
-    notes: NOTES,
-    recipe: { type: 'tile' },
-  },
-  {
-    id: 'yalt',
-    label: 'Y other',
-    kinds: ['test'],
-    products: ['Y1'],
-    notes: NOTES,
-    recipe: { type: 'tile' },
-  },
+  { id: 'true', label: 'True colour', kinds: ['optical'], products: ['S2'], notes: NOTES, recipe: { type: 'tile' } },
+  { id: 'vv', label: 'VV', kinds: ['test'], products: ['X1'], notes: NOTES, default: true, recipe: { type: 'channels', expr: { grey: 'r' } } },
+  { id: 'vh', label: 'VH', kinds: ['test'], products: ['X1'], notes: NOTES, recipe: { type: 'channels', expr: { grey: 'g' } } },
+  { id: 'ycol', label: 'Y colour', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'tile' } },
+  { id: 'yalt', label: 'Y other', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'tile' } },
 ];
 
 test('a day that can make the pick shows the pick', () => {
@@ -240,31 +133,9 @@ test('no pick: the first preset the day can make; none it can: null', () => {
 
 test('with no default the day can make, a plain tile comes before the first preset', () => {
   registerTwo([
-    {
-      id: 'vv',
-      label: 'VV',
-      kinds: ['test'],
-      products: ['X1'],
-      notes: NOTES,
-      default: true,
-      recipe: { type: 'channels', expr: { grey: 'r' } },
-    },
-    {
-      id: 'ygrey',
-      label: 'Y grey',
-      kinds: ['test'],
-      products: ['Y1'],
-      notes: NOTES,
-      recipe: { type: 'channels', expr: { grey: 'r' } },
-    },
-    {
-      id: 'ycol',
-      label: 'Y colour',
-      kinds: ['test'],
-      products: ['Y1'],
-      notes: NOTES,
-      recipe: { type: 'tile' },
-    },
+    { id: 'vv', label: 'VV', kinds: ['test'], products: ['X1'], notes: NOTES, default: true, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'ygrey', label: 'Y grey', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'channels', expr: { grey: 'r' } } },
+    { id: 'ycol', label: 'Y colour', kinds: ['test'], products: ['Y1'], notes: NOTES, recipe: { type: 'tile' } },
   ]);
   assert.equal(displayForDay(displayFor('vv'), 'Y1').id, 'ycol');
 });

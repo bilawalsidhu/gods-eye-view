@@ -118,10 +118,7 @@ test('the Cockpit Radio toggle publishes a localized accessible name and no stat
   const originalDocument = globalThis.document;
   globalThis.document = { getElementById: () => null };
   try {
-    for (const [locale, label] of [
-      ['zh-CN', '启用电台'],
-      ['en', 'Enable Radio'],
-    ]) {
+    for (const [locale, label] of [['zh-CN', '启用电台'], ['en', 'Enable Radio']]) {
       setLocale(locale);
       let shown = null;
       const host = {

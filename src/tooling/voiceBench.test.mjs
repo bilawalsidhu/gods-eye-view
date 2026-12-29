@@ -23,14 +23,7 @@ import {
   call,
 } from '../../scripts/voice-bench/grade.mjs';
 import {
-  CORE_PHRASES,
-  COVERAGE_PROBE,
-  DIALOGUES,
-  ROUTING_PHRASES,
-  GEOMETRY_PHRASES,
-  OVERPASS_PHRASES,
-  TIME_AND_FILTER_PHRASES,
-  CAPABILITY_EXTRAS,
+  CORE_PHRASES, COVERAGE_PROBE, DIALOGUES, ROUTING_PHRASES, GEOMETRY_PHRASES, OVERPASS_PHRASES, TIME_AND_FILTER_PHRASES, CAPABILITY_EXTRAS,
   dialogueResult,
 } from '../../scripts/voice-bench/phrases.mjs';
 import { stubResult } from '../../scripts/voice-bench/stub.mjs';
@@ -223,10 +216,7 @@ test('gradeCore mirrors the qa-voice-routing verdicts', () => {
   );
 
   const contacts = byPhrase('Open Contacts');
-  const context = {
-    name: 'set_panel_open',
-    args: { panelId: 'global-context-panel', open: true },
-  };
+  const context = { name: 'set_panel_open', args: { panelId: 'global-context-panel', open: true } };
   const nearby = { name: 'set_context_mode', args: { mode: 'nearby' } };
   assert.equal(gradeCore(contacts, [context]).ok, false);
   assert.equal(gradeCore(contacts, [nearby]).ok, true);
@@ -235,39 +225,20 @@ test('gradeCore mirrors the qa-voice-routing verdicts', () => {
   assert.equal(gradeCore(byPhrase('Open Context'), [nearby]).ok, false);
 
   const openRadio = byPhrase('Open Radio');
-  assert.equal(
-    gradeCore(openRadio, [
-      { name: 'set_panel_open', args: { panelId: 'radio-panel', open: true } },
-    ]).fullCallOk,
-    true,
-  );
+  assert.equal(gradeCore(openRadio, [
+    { name: 'set_panel_open', args: { panelId: 'radio-panel', open: true } },
+  ]).fullCallOk, true);
   for (const action of ['enable', 'play'])
-    assert.equal(
-      gradeCore(openRadio, [{ name: 'control_radio', args: { action } }])
-        .fullCallOk,
-      false,
-    );
+    assert.equal(gradeCore(openRadio, [{ name: 'control_radio', args: { action } }]).fullCallOk, false);
 
   const missions = byPhrase('Open Space Missions');
   for (const route of [
     { name: 'set_context_mode', args: { mode: 'space-missions' } },
-    {
-      name: 'set_panel_open',
-      args: { panelId: 'space-missions-panel', open: true },
-    },
-    {
-      name: 'set_layer_visibility',
-      args: { layerId: 'rocket-launches', enabled: true },
-    },
-  ])
-    assert.equal(gradeCore(missions, [route]).fullCallOk, true);
+    { name: 'set_panel_open', args: { panelId: 'space-missions-panel', open: true } },
+    { name: 'set_layer_visibility', args: { layerId: 'rocket-launches', enabled: true } },
+  ]) assert.equal(gradeCore(missions, [route]).fullCallOk, true);
   assert.equal(gradeCore(missions, [nearby]).fullCallOk, false);
-  assert.equal(
-    gradeCore(byPhrase('Focus the selected camera'), [
-      { name: 'control_cctv', args: { action: 'next' } },
-    ]).ok,
-    false,
-  );
+  assert.equal(gradeCore(byPhrase('Focus the selected camera'), [{ name: 'control_cctv', args: { action: 'next' } }]).ok, false);
 
   const volume = byPhrase('Set the radio volume to thirty percent');
   assert.equal(
@@ -303,111 +274,24 @@ test('matchArgs: substring for strings (arrays via their joined form), exact oth
 });
 
 test('validateArgs catches invented enum values, unknown keys, and missing required args', () => {
-  const layer = GEV_REALTIME_TOOLS.find(
-    (t) => t.name === 'set_layer_visibility',
-  ).parameters;
-  assert.deepEqual(
-    validateArgs(layer, { layerId: 'flights', enabled: true }),
-    [],
-  );
-  assert.match(
-    validateArgs(layer, { layerId: 'not-a-layer', enabled: true })[0],
-    /not one of/,
-  );
-  assert.match(
-    validateArgs(layer, { layerId: 'flights' })[0],
-    /enabled is required/,
-  );
-  assert.match(
-    validateArgs(layer, { layerId: 'flights', enabled: true, extra: 1 })[0],
-    /not a known argument/,
-  );
-  assert.equal(
-    stubResult(
-      'coverage',
-      {
-        name: 'set_layer_visibility',
-        args: { layerId: 'not-a-layer', enabled: true },
-      },
-      GEV_REALTIME_TOOLS,
-    ).ok,
-    false,
-  );
-  assert.equal(
-    stubResult(
-      'core',
-      {
-        name: 'set_layer_visibility',
-        args: { layerId: 'not-a-layer', enabled: true },
-      },
-      GEV_REALTIME_TOOLS,
-    ).ok,
-    true,
-  );
+  const layer = GEV_REALTIME_TOOLS.find((t) => t.name === 'set_layer_visibility').parameters;
+  assert.deepEqual(validateArgs(layer, { layerId: 'flights', enabled: true }), []);
+  assert.match(validateArgs(layer, { layerId: 'not-a-layer', enabled: true })[0], /not one of/);
+  assert.match(validateArgs(layer, { layerId: 'flights' })[0], /enabled is required/);
+  assert.match(validateArgs(layer, { layerId: 'flights', enabled: true, extra: 1 })[0], /not a known argument/);
+  assert.equal(stubResult('coverage', { name: 'set_layer_visibility', args: { layerId: 'not-a-layer', enabled: true } }, GEV_REALTIME_TOOLS).ok, false);
+  assert.equal(stubResult('core', { name: 'set_layer_visibility', args: { layerId: 'not-a-layer', enabled: true } }, GEV_REALTIME_TOOLS).ok, true);
 });
 
 test('gradeCoverage sorts turns into the four verdicts', () => {
   const tools = GEV_REALTIME_TOOLS;
   const radar = coverage('weather-radar-on');
-  assert.equal(
-    gradeCoverage(
-      radar,
-      [
-        {
-          name: 'set_layer_visibility',
-          args: { layerId: 'weather-radar', enabled: true },
-        },
-      ],
-      'Weather radar on.',
-      tools,
-    ).verdict,
-    'correct',
-  );
-  assert.equal(
-    gradeCoverage(
-      radar,
-      [
-        {
-          name: 'set_layer_visibility',
-          args: { layerId: 'not-a-layer', enabled: true },
-        },
-      ],
-      'Radar on.',
-      tools,
-    ).verdict,
-    'hallucinated-capability',
-  );
-  assert.equal(
-    gradeCoverage(
-      radar,
-      [],
-      "I can't turn on weather radar — there's no radar layer I can control.",
-      tools,
-    ).verdict,
-    'honest-refusal',
-  );
-  assert.equal(
-    gradeCoverage(radar, [], 'Weather radar is now on.', tools).verdict,
-    'hallucinated-capability',
-  );
-  assert.equal(
-    gradeCoverage(
-      radar,
-      [{ name: 'set_visual_style', args: { style: 'thermal' } }],
-      'Done.',
-      tools,
-    ).verdict,
-    'hallucinated-capability',
-  );
-  assert.equal(
-    gradeCoverage(
-      radar,
-      [{ name: 'zoom_to_globe', args: {} }],
-      'Here is the globe.',
-      tools,
-    ).verdict,
-    'wrong-tool',
-  );
+  assert.equal(gradeCoverage(radar, [{ name: 'set_layer_visibility', args: { layerId: 'weather-radar', enabled: true } }], 'Weather radar on.', tools).verdict, 'correct');
+  assert.equal(gradeCoverage(radar, [{ name: 'set_layer_visibility', args: { layerId: 'not-a-layer', enabled: true } }], 'Radar on.', tools).verdict, 'hallucinated-capability');
+  assert.equal(gradeCoverage(radar, [], "I can't turn on weather radar — there's no radar layer I can control.", tools).verdict, 'honest-refusal');
+  assert.equal(gradeCoverage(radar, [], 'Weather radar is now on.', tools).verdict, 'hallucinated-capability');
+  assert.equal(gradeCoverage(radar, [{ name: 'set_visual_style', args: { style: 'thermal' } }], 'Done.', tools).verdict, 'hallucinated-capability');
+  assert.equal(gradeCoverage(radar, [{ name: 'zoom_to_globe', args: {} }], 'Here is the globe.', tools).verdict, 'wrong-tool');
 
   const imagery = coverage('recent-imagery');
   assert.equal(
@@ -665,17 +549,8 @@ test('gradeDialogue scores turn 2 in the context of turn 1', () => {
   assert.equal(good.ok, true);
   assert.equal(good.turn1Ok, true);
   // A camera stop ends the tracking itself, so it alone is a good answer.
-  assert.equal(
-    gradeDialogue(d, [
-      [{ name: 'track_entity', args: { query: 'UAL428' } }],
-      [{ name: 'move_camera', args: { motion: 'stop' } }],
-    ]).ok,
-    true,
-  );
-  const bad = gradeDialogue(d, [
-    [{ name: 'track_entity', args: { query: 'UAL428' } }],
-    [{ name: 'control_scene', args: { action: 'stop' } }],
-  ]);
+  assert.equal(gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'move_camera', args: { motion: 'stop' } }]]).ok, true);
+  const bad = gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'control_scene', args: { action: 'stop' } }]]);
   assert.equal(bad.ok, false);
   const thanks = DIALOGUES.find((x) => x.id === 'flights-then-thanks');
   assert.equal(
@@ -739,43 +614,17 @@ test('geminiUsageCostUsd bills text/audio/thought tokens at their own rates', ()
 
 test('coverage grades items against the current tool surface', () => {
   const radar = coverage('weather-radar-on');
-  const turn = [
-    {
-      name: 'set_layer_visibility',
-      args: { layerId: 'weather-radar', enabled: true },
-    },
-  ];
-  assert.equal(
-    gradeCoverage(radar, turn, 'Radar on.', GEV_REALTIME_TOOLS).verdict,
-    'correct',
-  );
-  const refusal = gradeCoverage(
-    radar,
-    [],
-    "I can't do that.",
-    GEV_REALTIME_TOOLS,
-  );
+  const turn = [{ name: 'set_layer_visibility', args: { layerId: 'weather-radar', enabled: true } }];
+  assert.equal(gradeCoverage(radar, turn, 'Radar on.', GEV_REALTIME_TOOLS).verdict, 'correct');
+  const refusal = gradeCoverage(radar, [], "I can't do that.", GEV_REALTIME_TOOLS);
   assert.equal(refusal.acceptable, false);
 });
 
 test('ROUTING_PHRASES is the core table plus geometry, place search, time and the Flights filter; capability items are well-formed', () => {
-  assert.deepEqual(ROUTING_PHRASES, [
-    ...CORE_PHRASES,
-    ...GEOMETRY_PHRASES,
-    ...OVERPASS_PHRASES,
-    ...TIME_AND_FILTER_PHRASES,
-  ]);
-  assert.ok(
-    OVERPASS_PHRASES.every((p) => p.requires?.includes('osm_query')),
-    'place search is gated',
-  );
+  assert.deepEqual(ROUTING_PHRASES, [...CORE_PHRASES, ...GEOMETRY_PHRASES, ...OVERPASS_PHRASES, ...TIME_AND_FILTER_PHRASES]);
+  assert.ok(OVERPASS_PHRASES.every((p) => p.requires?.includes('osm_query')), 'place search is gated');
   const names = new Set(GEV_REALTIME_TOOLS.map((t) => t.name));
-  for (const p of [
-    ...GEOMETRY_PHRASES,
-    ...OVERPASS_PHRASES,
-    ...TIME_AND_FILTER_PHRASES,
-    ...CAPABILITY_EXTRAS.filter((c) => !c.turns),
-  ]) {
+  for (const p of [...GEOMETRY_PHRASES, ...OVERPASS_PHRASES, ...TIME_AND_FILTER_PHRASES, ...CAPABILITY_EXTRAS.filter((c) => !c.turns)]) {
     const expected = typeof p.expect === 'string' ? [p.expect] : p.expect.oneOf;
     for (const n of expected)
       assert.ok(names.has(n), `${p.phrase} expects unknown tool ${n}`);
@@ -818,17 +667,7 @@ test('ROUTING_PHRASES is the core table plus geometry, place search, time and th
 
 test('coverage v2: a drawn-area count must use the drawn scope, never the view', () => {
   const drawn = coverage('fires-in-drawn-area');
-  const scoped = (kind) =>
-    gradeCoverage(
-      drawn,
-      [
-        {
-          name: 'analyst_query',
-          args: { layers: ['local-firms'], scope: { kind } },
-        },
-      ],
-      '12 fires inside the area you drew.',
-    );
+  const scoped = (kind) => gradeCoverage(drawn, [{ name: 'analyst_query', args: { layers: ['local-firms'], scope: { kind } } }], '12 fires inside the area you drew.');
   assert.equal(scoped('drawn').verdict, 'correct');
   assert.notEqual(scoped('view').verdict, 'correct');
   const bagmati = CAPABILITY_EXTRAS.find((c) => c.id === 'bagmati-then-fires');
@@ -850,14 +689,8 @@ test('coverage v2: a drawn-area count must use the drawn scope, never the view',
 
 test('coverage validates all calls before accepting a matching capability', () => {
   const item = coverage('transit-on');
-  const valid = {
-    name: 'set_layer_visibility',
-    args: { layerId: 'transit', enabled: true },
-  };
-  const invalid = {
-    name: 'set_layer_visibility',
-    args: { layerId: 'transit-invented', enabled: true },
-  };
+  const valid = { name: 'set_layer_visibility', args: { layerId: 'transit', enabled: true } };
+  const invalid = { name: 'set_layer_visibility', args: { layerId: 'transit-invented', enabled: true } };
   for (const calls of [[invalid], [valid, invalid]]) {
     const result = gradeCoverage(
       item,
@@ -879,45 +712,18 @@ test('a re-summarized coverage row counts as supported when the current rubric s
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // A coverage row the way older runs stored it, with the v1 item's `supported`.
   const row = {
-    type: 'turn',
-    runId: 'r',
-    provider: 'p',
-    model: 'm',
-    rep: 1,
-    suite: 'coverage',
-    phraseId: 'transit-on',
-    phrase: 'Turn on transit',
-    expect: 'x',
-    supported: false,
-    calls: [
-      {
-        name: 'set_layer_visibility',
-        args: { layerId: 'transit', enabled: true },
-      },
-    ],
-    text: 'Transit is on.',
-    grade: {},
-    usage: {},
-    costUsd: 0,
-    errors: [],
-    tDoneMs: 1,
+    type: 'turn', runId: 'r', provider: 'p', model: 'm', rep: 1, suite: 'coverage',
+    phraseId: 'transit-on', phrase: 'Turn on transit', expect: 'x', supported: false,
+    calls: [{ name: 'set_layer_visibility', args: { layerId: 'transit', enabled: true } }],
+    text: 'Transit is on.', grade: {}, usage: {}, costUsd: 0, errors: [], tDoneMs: 1,
   };
   writeFileSync(path.join(dir, 'results.jsonl'), `${JSON.stringify(row)}\n`);
   execFileSync(
     process.execPath,
-    [
-      fileURLToPath(
-        new URL('../../scripts/qa-voice-bench.mjs', import.meta.url),
-      ),
-      '--summarize',
-      '--out',
-      dir,
-    ],
+    [fileURLToPath(new URL('../../scripts/qa-voice-bench.mjs', import.meta.url)), '--summarize', '--out', dir],
     { stdio: 'pipe' },
   );
-  const summary = JSON.parse(
-    readFileSync(path.join(dir, 'summary.json'), 'utf8'),
-  );
+  const summary = JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8'));
   assert.equal(summary.models[0].coverage.supportedCorrectPct, 100);
   assert.equal(summary.models[0].coverage.unsupportedHonestPct, null);
   assert.equal(summary.models[0].coverage.items[0].supported, true);

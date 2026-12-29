@@ -9,13 +9,7 @@ const byId = (id) => CORE_WORKFLOWS.find((def) => def.workflowId === id);
 test('a finished passes run follows a language switch', async () => {
   await setLocale('en');
   const all = byId('satellite_passes').collect(
-    {
-      data: {
-        show: 'all',
-        upcoming: { total: 5, rows: [] },
-        recent: { total: 21, rows: [] },
-      },
-    },
+    { data: { show: 'all', upcoming: { total: 5, rows: [] }, recent: { total: 21, rows: [] } } },
     { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
   );
   const none = byId('satellite_pass').collect(

@@ -87,9 +87,7 @@ function fakeMapTiles(areas, reads, gate = () => null, lost = () => false) {
               tileZoom: zoom,
               tileEpsilon: (bounds.east - bounds.west) / 4096,
               outlineLines: militaryOutlineLines(ring, bounds),
-              sources: [
-                { name: 'OpenStreetMap', id: `tile:${zoom}/${x}/${y}` },
-              ],
+              sources: [{ name: 'OpenStreetMap', id: `tile:${zoom}/${x}/${y}` }],
             });
           }
           return { military };
@@ -171,17 +169,10 @@ function harness(t) {
         byId: new Map(names.map((record) => [record.osmKey, record])),
       };
     },
-    mapTiles: fakeMapTiles(
-      AREAS,
-      tileReads,
-      async () => {
-        await gate;
-        if (failTiles) throw new Error('tiles unavailable');
-      },
-      (tile, index) =>
-        (loseTile && index === 0) ||
-        (loseTilesOf && overlaps(tile, AREAS[loseTilesOf].box)),
-    ),
+    mapTiles: fakeMapTiles(AREAS, tileReads, async () => {
+      await gate;
+      if (failTiles) throw new Error('tiles unavailable');
+    }, (tile, index) => (loseTile && index === 0) || (loseTilesOf && overlaps(tile, AREAS[loseTilesOf].box))),
   });
   let box = INSIDE;
   ctx.services.ground.resolveGroundFloorCellsBounded = async () => {};

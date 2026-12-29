@@ -458,9 +458,7 @@ test('the Visual panel groups its controls; every on/off is the kit toggle', (t)
   const header = panel.querySelector('.ui-panel-header');
   assert.equal(header.querySelector('.panel-title').textContent, 'VISUAL');
   assert.deepEqual(
-    [...header.querySelectorAll('button')].map(
-      (b) => b.className.match(/ui-panel-edge|panel-collapse-btn/)?.[0],
-    ),
+    [...header.querySelectorAll('button')].map((b) => b.className.match(/ui-panel-edge|panel-collapse-btn/)?.[0]),
     ['ui-panel-edge', 'panel-collapse-btn'],
   );
   const body = panel.querySelector('.pp-panel-body');

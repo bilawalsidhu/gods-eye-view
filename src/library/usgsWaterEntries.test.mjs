@@ -38,14 +38,9 @@ test('each USGS water entry reads the live OGC API straight from the browser', (
     assert.ok(entry.source.maxBytes <= 32 * 1024 * 1024);
     const url = new URL(datasetRequestUrl(entry.source));
     assert.equal(url.origin, 'https://api.waterdata.usgs.gov');
-    assert.equal(
-      url.pathname,
-      '/ogcapi/v1/collections/latest-continuous/items',
-    );
+    assert.equal(url.pathname, '/ogcapi/v1/collections/latest-continuous/items');
     assert.equal(url.searchParams.get('f'), 'json');
-    assert.ok(
-      Number(url.searchParams.get('limit')) <= entry.source.maxFeatures,
-    );
+    assert.ok(Number(url.searchParams.get('limit')) <= entry.source.maxFeatures);
     assert.match(entry.licence.name, /public domain/);
     assert.equal(entry.display.rank.field, 'time');
   }

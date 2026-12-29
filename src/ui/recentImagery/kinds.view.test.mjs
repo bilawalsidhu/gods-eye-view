@@ -50,27 +50,9 @@ const twoPasses = () => ({
   ...candidate('X1', '2026-09-20'),
   cloud: null,
   granules: [
-    {
-      id: 'g2',
-      product: 'X1',
-      timeStart: '2026-09-20T17:24:40Z',
-      timeEnd: '2026-09-20T17:25:00Z',
-      cloud: null,
-    },
-    {
-      id: 'g1',
-      product: 'X1',
-      timeStart: '2026-09-20T06:00:12Z',
-      timeEnd: '2026-09-20T06:00:40Z',
-      cloud: null,
-    },
-    {
-      id: 'g3',
-      product: 'X1',
-      timeStart: '2026-09-20T06:00:50Z',
-      timeEnd: '2026-09-20T06:01:10Z',
-      cloud: null,
-    },
+    { id: 'g2', product: 'X1', timeStart: '2026-09-20T17:24:40Z', timeEnd: '2026-09-20T17:25:00Z', cloud: null },
+    { id: 'g1', product: 'X1', timeStart: '2026-09-20T06:00:12Z', timeEnd: '2026-09-20T06:00:40Z', cloud: null },
+    { id: 'g3', product: 'X1', timeStart: '2026-09-20T06:00:50Z', timeEnd: '2026-09-20T06:01:10Z', cloud: null },
   ],
 });
 
@@ -93,10 +75,7 @@ async function mount(t) {
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
   layer.setParams({ detail: '30m' });
-  const viewer = {
-    camera: {},
-    scene: { canvas: { clientWidth: 1000 }, requestRender() {} },
-  };
+  const viewer = { camera: {}, scene: { canvas: { clientWidth: 1000 }, requestRender() {} } };
   bindFakeCesiumCamera(viewer, {});
   let readout = null;
   layer.init(viewer, { panel: { invalidate: () => readout?.update() } });
@@ -122,13 +101,7 @@ async function mount(t) {
     catalog.resolveLast(days);
     await settle();
   };
-  return {
-    layer,
-    catalog,
-    body,
-    answer,
-    $: (selector) => body.querySelector(selector),
-  };
+  return { layer, catalog, body, answer, $: (selector) => body.querySelector(selector) };
 }
 
 test('no switch with one kind', async (t) => {
@@ -207,10 +180,7 @@ test('two passes on one date show both times', async (t) => {
     '06:00Z · 17:24Z',
   );
   assert.equal(card.querySelector('.ri-card-cloudbar').hidden, true);
-  assert.doesNotMatch(
-    card.querySelector('.ri-card-cloud').textContent,
-    /cloud/,
-  );
+  assert.doesNotMatch(card.querySelector('.ri-card-cloud').textContent, /cloud/);
 });
 
 test('no cloud button on a kind without cloud figures', async (t) => {

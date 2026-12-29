@@ -12,10 +12,7 @@
  * (`sourceUpkeep`). `collect` and `readRows` are detection's own.
  */
 import { Session } from 'node:inspector/promises';
-import {
-  runScene,
-  portBenchScene,
-} from '../src/testSupport/detectionGolden.mjs';
+import { runScene, portBenchScene } from '../src/testSupport/detectionGolden.mjs';
 
 const count = Number(process.argv[2] ?? 50_000);
 const frames = Number(process.argv[3] ?? 60);
