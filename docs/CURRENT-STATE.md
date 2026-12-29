@@ -1855,21 +1855,24 @@ Below globe height and with nothing selected, every item layer reads
 zoom, Flights included. Empty wide-coverage point layers say **None in view**
 and list the closest items, up to 100, five to a page, under
 **Beyond the view**, with distances measured to the view edge, within
-250 km or three times the view scale, whichever is greater; aircraft are
-looked for at any distance. A layer that loads by viewport shows
+250 km or three times the view scale, whichever is greater. Aircraft are looked
+for at any distance, and so are items a layer already holds and lists through
+`rememberedRows` (`src/ui/stores/entityCard.js`): earthquakes, fires, submarine
+cables and others. A layer that loads by viewport shows
 **None in view** when empty. In a tilted low view that reaches much farther
-than the view scale, the Inspector shows three nearest visible items, and an
-airborne aircraft on screen counts also when the ground under it lies short of
-the visible ground. A view with only sky in it has no ground in view and shows
-**None in view**; airborne aircraft inside the frame still count (the camera's
-frustum, `skyFrustumTest` in `src/data/contextGeometry.js`).
+than the view scale, the card reads **In view · nearest first**: it counts
+everything in view and lists up to 100 items, starting from the ground under the
+camera. An airborne aircraft on screen counts also when the ground under it lies
+short of the visible ground. A view with only sky in it has no ground in view
+and shows **None in view**; airborne aircraft inside the frame still count (the
+camera's frustum, `skyFrustumTest` in `src/data/contextGeometry.js`).
 Satellites, Flights and Local ADS-B use the **Overhead range** below globe
 height. A satellite counts when its ground position lies within range of the
 visible ground, or of the view centre on a sky-only or whole-hemisphere view.
-The nearest loaded satellites past the range, up to ten, appear under
-**Beyond N km**. Airborne aircraft within range of the visible ground appear
-under **Overhead within N km**. At city scale they must also stand at least
-10° above the view centre's horizon and stay until they drop below 8°.
+The nearest loaded satellites past the range, up to 100, five to a page, appear
+under **Beyond N km**. Airborne aircraft within range of the visible ground
+appear under **Overhead within N km**. At city scale they must also stand at
+least 10° above the view centre's horizon and stay until they drop below 8°.
 This angle test requires a reported height
 (`aircraftOverheadTest` in `src/ui/inspectorOverhead.js`). Of the overhead aircraft,
 the 20 nearest are listed and the rest counted ("N more in range,
@@ -1889,12 +1892,16 @@ independently, from 25 to 1,000 km, defaulting to 250 km.
 
 Selecting an item uses the card's radius for **Nearby**, measured from the
 item only: what lies within the radius, else **None nearby** with the closest
-items, up to 100, five to a page, and their distance under **Beyond N km**,
-within 250 km or three times the radius, whichever is greater (the camera's
-height plays no part); the view never stands in. Except on a satellite's card
-or during a search, Flights always answers: aircraft within the radius, else
-the closest ones with their distance, else **No nearby aircraft**, or why there
-is none: **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, as its
+items, up to 100, five to a page, and their distance under **Beyond N km**; the
+view never stands in. A layer read by local scope (`LOCAL_SCOPE_LAYERS`,
+`src/ui/stores/entityCard.js`) looks within 250 km or three times the radius,
+whichever is greater (the camera's height plays no part), and fills a short
+page from what it holds (`rememberedRows`) at any distance; one that loads by
+viewport (transit, bike share, air quality and others) lists nothing past the
+radius. Other layers list their closest loaded items at any distance. Except on
+a satellite's card or during a search, Flights always answers: aircraft within
+the radius, else the closest ones with their distance, else **No nearby
+aircraft**, or why there is none: **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, as its
 Inspector tile says (`flightsFeedStatus`, `src/ui/layerRowState.js`). A
 satellite's card lists items past its radius or swath for some layers only
 (`SATELLITE_NEARBY_LAYERS`, `src/ui/spotConditions.js`), at most five a layer.
@@ -2284,7 +2291,7 @@ settled, with the ladder's 12 % hysteresis.
 | Heading | **Globe view** | **In view · Nothing selected** (only **In view** while a selection is kept), then **Near {city, country}** or **This view**, with Pin this view. The name always takes two lines. Longer names end in an ellipsis and show in full on hover. |
 | Line under it | `HH:MM UTC · camera N km`; with no layers on, **No layers on** | the centre's coordinates, then local time and UTC |
 | What a layer card counts | the worldwide total where one is known, else what is loaded | what is in view; Satellites within the Overhead range; from Regional band down (camera under 800 km), aircraft overhead as well |
-| Rows | a sample nearest the view centre | in view nearest first, then **Beyond the view**; with none in view, the head says **None in view** and the closest items are listed under **Beyond the view** |
+| Rows | a sample nearest the view centre | in view nearest first, then **Beyond the view** (Satellites: **Beyond N km**); with none in view, the head says **None in view** and the closest items are listed under **Beyond the view** |
 
 **The view, by layers.** "Layers on" means Space Missions or any layer except
 Directions; Radio and Cameras count. Parts show in this order, top to bottom.
@@ -2312,13 +2319,13 @@ Cyclone advisories always has a card under Layers, never a weather row. Air
 Quality with stations to list has a card there too; at globe it has only that
 card.
 
-Flights, Satellites and Cameras lead the layer cards, followed by the other
-layers in Data Layers order. What a card holds never moves it: an empty card
-keeps its place, even above cards with items in view. The order changes only
-when a layer is switched or a count tile is clicked. Layers held on by Smart
-Layers (marked AUTO) follow the layers switched on by hand, in the order they
-arrived, including the Cameras list. Switching one by hand puts it back in
-layer order.
+Below the Radio, Space Missions and Cameras lists stand the layer cards: Flights
+and Satellites lead, followed by the other layers in Data Layers order. What a
+card holds never moves it: an empty card keeps its place, even above cards with
+items in view. The order changes only when a layer is switched or a count tile
+is clicked. Layers held on by Smart Layers (marked AUTO) follow the layers
+switched on by hand, in the order they arrived, and so does the Cameras list
+while they hold it. Switching one by hand puts it back in layer order.
 
 A layer has its card as soon as it is switched on. A card opened from its
 count tile leads for the session until another tile is clicked. With three
@@ -2335,21 +2342,22 @@ at page one.
 | Count tiles, Recent Imagery row | hidden |
 | Weather | something that stays put: under More details; exceptions below. A moving item: none |
 | Conditions here | each field layer that is on, read at the item |
-| Nearby | the Radius slider (25 to 1,000 km, 250 by default), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers, except on a satellite's card or during a search. A satellite with a known swath lists **Inside the swath** and has no slider |
+| Nearby | the Radius slider (25 to 1,000 km, 250 by default; with no layer on and no hazard found it is hidden until the radius is changed on that card), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers, except on a satellite's card or during a search. A satellite with a known swath lists **Inside the swath** and has no slider |
 | Overhead range | under Radius while Flights or Local ADS-B is on; not on a satellite's card or during a search |
-| Order | image, name and source, figures, buttons, More details, charts, Conditions here, Radius, Nearby, hazards |
+| Order | image, name and source, figures, buttons, More details, charts, Conditions here, Radius, Nearby, hazards, Broadcast alerts |
 
 A place or an airport has its weather in a tile above the buttons instead, and a
 drawn shape has none. A camera in the list also has the view's weather card,
-below globe.
+below globe. A place opened from a pin (except a launch pad) and an item whose
+position is withheld show nothing from Conditions here on.
 
 **A layer's state.** The same words are used in the view and in Nearby.
 
 | Layer state | Its card in the view | Its card in Nearby |
 | --- | --- | --- |
-| Not read yet | `…`, or **Loading** when the layer reports it | **Loading** |
+| Not read yet | `…`; **Loading** for Flights, for a layer read by local scope below globe, and while a layer's list is being built | **Loading** |
 | Read, none in scope | **None in view** with `0`, or with the number of closest rows listed past the view | **None nearby**, with the number of closest rows listed past the radius; with no rows at all, see below |
-| Cannot be read | **Unavailable** | **Unavailable** |
+| Cannot be read | its count while it still holds items, or the number of closest rows past the view; with neither, **Unavailable** | its count while it still holds items, else **Unavailable** |
 | Stopped updating | its count, or the number of closest rows past the view; with neither, **Updated {age}**. A quiet line under the cards gives the source and age | its count |
 | Degraded | its count, or the number of closest rows past the view; with neither, **Degraded** | its count |
 | Fallback or partial | its count, or the number of closest rows past the view; with neither, `0` | its count |
@@ -2370,9 +2378,9 @@ on a satellite's card while one of its filters is on. An empty Air Quality card
 also goes when Conditions here shows its reading.
 
 A field layer shows its value, **No value at the centre of the view** or its
-feed state; an overlay shows `…`, **Updated {age}** or **No imagery**; point
-weather shows **Reading conditions here…**, and nothing while the reading cannot
-be read.
+feed state; an overlay shows `…`, **Updated {age}**, **No imagery** or, with no
+update time, its feed state (**Live**); point weather shows **Reading conditions
+here…**, and nothing while the reading cannot be read.
 
 **Transitions.**
 
@@ -2383,11 +2391,11 @@ be read.
 | Esc in Context, on Inspect | One step a press: back from an overview, back to the mission a mission was opened from, close a mission, clear the pick, close the search (text kept), fold the panel. |
 | Esc in Context, on another tab | The pick stays and the panel folds; on Camera settings, an open search closes first. |
 | Esc on a folded Context | The pick stays. |
-| Esc on a phone | Closes the sheet first. |
+| Esc on a phone | Closes the sheet first; in the Context search field, closes the search instead. |
 | Esc on the map | Goes back from or closes a mission, else clears the pick. Not in Cockpit, during scene playback or with a phone sheet open. |
 | Click open ground, sea or sky | Clears the pick. A click on a drawn shape opens the shape's card. A click on a label or a trail leaves the card. |
 | The item's layer is turned off | The card closes. A card opened from a pin, or while its layer was off, stays with its last reading and stops following. |
-| The item leaves its feed | The card stays with its last reading and offers Find it. |
+| The item leaves its feed | The card stays with its last reading; a moving item's card offers Find it. |
 | A layer clears its own selection | The card closes. A feed dropping the item does not close it. |
 | A station is picked on the globe | The pick is cleared and the station list shows. |
 | Fold Context or switch tab | The selection and its ring stay. |
