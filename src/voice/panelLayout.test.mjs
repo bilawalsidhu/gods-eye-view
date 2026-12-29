@@ -360,6 +360,38 @@ test('undocked chat lands beside a drawer it was covering', async (t) => {
   assert.equal(placed(fixture.panel).bottom, 790 - 16);
 });
 
+test('undocked chat stays clear of expanded Context', async (t) => {
+  const fixture = besideDockPage(t);
+  fixture.$('#layers-panel').hidden = false;
+  const rail = document.createElement('aside');
+  rail.id = 'right-context-rail';
+  document.body.append(rail);
+  fixture.place(rail, box(700, 120, W - 700, 700));
+  document.body.classList.add('context-docked');
+  t.after(() => {
+    rail.remove();
+    document.body.classList.remove('context-docked');
+  });
+  await bind(t, fixture);
+  fixture.ui.emit('panel-dock');
+  const { left, right } = placed(fixture.panel);
+  assert.ok(right <= 700 && left >= 8, `${left}–${right}`);
+});
+
+test('chat keeps its cover while Stories hides the page, so Authoring can uncover it', async (t) => {
+  const fixture = besideDockPage(t);
+  let steps = 0;
+  fixture.ui.on('chat-step-aside', () => steps++);
+  await bind(t, fixture);
+  const title = fixture.$('#title-bar');
+  title.checkVisibility = () => false;
+  window.dispatchEvent(new Event('resize'));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  assert.equal(document.body.dataset.chatBesideDock, 'panel');
+  assert.equal(uncoverStartPanels(), true);
+  assert.equal(steps, 1);
+});
+
 test('a bar beside a drawer writes no docking mark as it is placed again', async (t) => {
   const fixture = besideDockPage(t);
   fixture.$('#layers-panel').hidden = false;

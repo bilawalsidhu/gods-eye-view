@@ -399,6 +399,19 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const base = Math.min(dockRect?.top ?? Infinity, box.top);
     const rtl = !mobile && isRtl();
     const docked = !mobile && !floating;
+    // Stories and the clean view hide the page around chat. It keeps its
+    // place and its cover meanwhile, so a panel asked for on the way back
+    // still uncovers.
+    const title = doc.querySelector?.(TITLE);
+    if (
+      docked &&
+      panel.dataset.besideDock === (minimized ? 'bar' : 'panel') &&
+      besideDock() &&
+      title &&
+      !onScreen(title) &&
+      !doc.body.classList.contains('cockpit-mode')
+    )
+      return;
     let space =
       docked && besideDock()
         ? spaceBesideDock(rtl, w, dockRect, minimized)
@@ -731,14 +744,27 @@ function layOut({ ui, name, placement = null, handle = null }) {
             ?.getBoundingClientRect().top;
           const rtl = isRtl();
           const bottom = dockTop - GAP;
-          // The drawers it covered show again: beside them if it fits there.
+          const from = (rtl ? w - rect.right : rect.left) + 24;
+          // The drawers it covered show again: beside them if it fits there,
+          // at its floating size, and never under expanded Context.
           markBesideDock(null);
+          allowFloatingSize();
+          const { width, height } = panel.getBoundingClientRect();
+          const contextRect = doc.body.classList.contains('context-docked')
+            ? onScreen(doc.getElementById('right-context-rail') ?? panel)
+            : null;
+          const limit = contextRect
+            ? rtl
+              ? w - contextRect.right
+              : contextRect.left
+            : w;
           const beside =
-            startSideEnd(rtl, w, bottom - rect.height, bottom) + SIDE_GAP;
+            startSideEnd(rtl, w, bottom - height, bottom) + SIDE_GAP;
+          const last = limit - width - EDGE;
           const start =
-            beside > SIDE_GAP && beside + rect.width + EDGE <= w
+            beside > SIDE_GAP && beside <= last
               ? beside
-              : (rtl ? w - rect.right : rect.left) + 24;
+              : Math.max(EDGE, Math.min(from, last));
           placement.set({ x: start, y: h - bottom }, { snap: true });
           return;
         }
