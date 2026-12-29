@@ -5,7 +5,7 @@
   "title": "Melbourne pedestrian counters",
   "provider": "City of Melbourne",
   "description": "Where the City of Melbourne's 134 pedestrian counting sensors stand, with the two directions each one counts. Locations only: the library shows no counts. The sensors record movements, not images.",
-  "icon": "↔",
+  "icon": "directions_walk",
   "maintainer": "github:daikaginza",
   "coverage": {
     "countries": ["AU"],
@@ -22,7 +22,12 @@
   "display": {
     "color": "#2ec4b6",
     "label": "sensor_description",
-    "fields": ["direction_1", "direction_2", "location_type", "installation_date"]
+    "fields": [
+      "direction_1",
+      "direction_2",
+      "location_type",
+      "installation_date"
+    ]
   },
   "licence": {
     "name": "CC BY 4.0",

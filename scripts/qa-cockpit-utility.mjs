@@ -1432,7 +1432,7 @@ try {
     const entered = await enterCockpit();
     await settle();
     const insideCockpit = mode();
-    cockpit.cycleVisionMode(1);
+    cockpit.setVisionMode('thermal');
     await settle();
     const afterVisionCycle = mode();
     cockpit.setVisionMode('optical');
@@ -1952,8 +1952,13 @@ try {
   const visionCycle = await page.evaluate(async () => {
     const manager = window.__godsEyeView.styleManager;
     const cockpit = manager.cockpitView;
-    const current = document.getElementById('cockpit-vision-current');
-    const label = document.getElementById('cockpit-vision-current-label');
+    const tiles = () => [
+      ...document.querySelectorAll(
+        '#cockpit-display-panel .visual-presets__style',
+      ),
+    ];
+    const current = () =>
+      tiles().find((tile) => tile.getAttribute('aria-pressed') === 'true');
     const settle = (ms = 900) =>
       new Promise((resolve) => setTimeout(resolve, ms));
     const intensities = () =>
@@ -1964,9 +1969,12 @@ try {
         ]),
       );
     const read = () => ({
-      mode: current?.dataset.cockpitVision,
-      label: label?.textContent?.trim(),
-      aria: current?.getAttribute('aria-label'),
+      mode: cockpit.visionMode,
+      label: current()
+        ?.querySelector('.visual-presets__label')
+        ?.textContent?.trim()
+        .toUpperCase(),
+      aria: current()?.getAttribute('aria-keyshortcuts'),
       displayOpen: document
         .getElementById('cockpit-display-toggle-btn')
         ?.getAttribute('aria-expanded'),
@@ -1980,7 +1988,7 @@ try {
         .getElementById('param-slider-panel')
         ?.classList.contains('collapsed'),
       signalCollapsed: cockpit.signalCollapsed,
-      focusRetained: document.activeElement === current,
+      focusRetained: document.activeElement === current(),
       activeStyle: manager.activeStyle,
       intensities: intensities(),
     });
@@ -1993,14 +2001,15 @@ try {
       }
       return false;
     };
-    manager._setCockpitDisclosure('display', false);
     manager._setCockpitDisclosure('radio', false);
+    manager._setCockpitDisclosure('display', true);
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
-    current.focus({ preventScroll: true });
+    await settle();
+    current().focus({ preventScroll: true });
     const states = [read()];
-    for (let index = 0; index < 6; index += 1) {
-      current.click();
+    for (const tile of [...tiles().slice(1), tiles()[0]]) {
+      tile.focus({ preventScroll: true });
+      tile.click();
       await Promise.resolve();
       states.push(read());
     }
@@ -2039,32 +2048,31 @@ try {
   });
   const cycleModes = [
     'optical',
-    'crt',
-    'nvg',
     'thermal',
-    'anime',
+    'nvg',
+    'crt',
     'noir',
+    'anime',
     'optical',
   ];
   const cycleLabels = [
     'NORMAL',
-    'CRT',
-    'NVG',
     'FLIR',
-    'ANIME',
+    'NVG',
+    'CRT',
     'NOIR',
+    'ANIME',
     'NORMAL',
   ];
   check(
-    'Cockpit vision control exposes Normal, CRT, NVG, FLIR, Anime and Noir before wrapping',
+    'Cockpit Visual tiles and shortcuts agree in all six modes',
     JSON.stringify(visionCycle.states.map((state) => state.mode)) ===
       JSON.stringify(cycleModes) &&
       JSON.stringify(visionCycle.states.map((state) => state.label)) ===
         JSON.stringify(cycleLabels) &&
-      visionCycle.states[5]?.aria ===
-        'Current cockpit vision style: Noir. Activate for next style.' &&
-      visionCycle.states[6]?.aria ===
-        'Current cockpit vision style: Normal. Activate for next style.',
+      visionCycle.states.every(
+        (state, index) => state.aria === String((index % 6) + 1),
+      ),
     JSON.stringify(
       visionCycle.states.map(({ mode, label, aria }) => ({
         mode,
@@ -2978,7 +2986,6 @@ try {
           chevron: rect(route.querySelector('.cockpit-route-chevron')),
           reticle: rect(hud('.cockpit-reticle')),
           rollArc: rect(hud('.cockpit-roll-arc')),
-          vision: rect(hud('.cockpit-vision-controls')),
           switcher: rect(document.getElementById('view-switcher')),
           viewport: { width: innerWidth, height: innerHeight },
         };
@@ -2987,19 +2994,11 @@ try {
       }
     });
     const obstacles = {
-      portrait: [
-        'speed',
-        'altitude',
-        'route',
-        'chevron',
-        'reticle',
-        'rollArc',
-        'vision',
-      ],
+      portrait: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'rollArc'],
       // The row covers the roll arc's lower tick ends; ticks and labels stay readable.
-      landscape: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'vision'],
-      // No free band between the instruments: only the vision controls.
-      short: ['vision'],
+      landscape: ['speed', 'altitude', 'route', 'chevron', 'reticle'],
+      // No free band between the instruments on short screens.
+      short: ['switcher'],
     }[room];
     const overlaps = (a, b) =>
       Boolean(a && b) &&

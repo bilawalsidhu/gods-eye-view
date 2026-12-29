@@ -142,9 +142,8 @@ test('before the controller presents, the card shows the state it starts in', (t
   assert.deepEqual(visiblePages(), ['signals']);
   assert.deepEqual(current(), ['true', null, null]);
   const auto = $('#cockpit-brief-auto');
-  assert.equal(auto.textContent, 'CYCLE OFF');
-  assert.equal(auto.getAttribute('aria-label'), 'CYCLE OFF');
-  assert.equal(auto.getAttribute('aria-pressed'), 'false');
+  assert.equal(auto.getAttribute('aria-label'), 'Automatic page cycling');
+  assert.equal(auto.getAttribute('aria-checked'), 'false');
   assert.match(auto.title, /^Cycle briefing pages automatically/);
   assert.equal(text('#cockpit-news-status'), 'ACQUIRING REGIONAL NEWS');
   assert.equal($('#cockpit-news-status').hasAttribute('data-state'), false);
@@ -177,9 +176,8 @@ test('pages, the cycle toggle and the source follow the controller', async (t) =
   setBriefAutoRotate.call(owner, true);
   await nextTick();
   const auto = $('#cockpit-brief-auto');
-  assert.equal(auto.textContent, 'CYCLE ON');
-  assert.equal(auto.getAttribute('aria-label'), 'CYCLE ON');
-  assert.equal(auto.getAttribute('aria-pressed'), 'true');
+  assert.equal(auto.getAttribute('aria-label'), 'Automatic page cycling');
+  assert.equal(auto.getAttribute('aria-checked'), 'true');
   assert.match(auto.title, /^Stop automatic page cycling/);
 });
 
@@ -761,8 +759,7 @@ test('the card is labelled in the UI language', async (t) => {
   const { $, text, owner } = fixture(t);
   const auto = $('#cockpit-brief-auto');
   assert.equal(text('#cockpit-brief-kicker'), 'СИГНАЛЫ ОНЛАЙН');
-  assert.equal(auto.textContent, 'АВТО: ВЫКЛ');
-  assert.equal(auto.getAttribute('aria-label'), 'АВТО: ВЫКЛ');
+  assert.match(auto.getAttribute('aria-label'), /^Автоматическое листание/);
   assert.match(auto.title, /^Автоматически листать/);
   showBriefPage.call(owner, 1);
   await nextTick();
@@ -828,12 +825,14 @@ test('the card and its toggle render the collapse the controller presents', asyn
     'Expand cockpit briefing panel',
   );
   assert.equal(toggle.title, 'Expand briefing panel');
-  assert.equal(toggle.textContent.trim(), 'right_panel_open');
+  // The kit's collapse button: a plus while collapsed, a minus once open.
+  assert.equal(toggle.textContent.trim(), 'add');
+  assert.ok(toggle.classList.contains('ui-collapse-button'));
   assert.equal(owner.signalUserCollapsed, true);
   setSignalCollapsed.call(owner, false);
   await nextTick();
   assert.equal(card.dataset.collapsed, 'false');
-  assert.equal(toggle.textContent.trim(), 'right_panel_close');
+  assert.equal(toggle.textContent.trim(), 'remove');
 });
 
 test("a refresh that fails after a move never shows the last location's brief as current", async (t) => {

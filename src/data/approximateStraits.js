@@ -3,8 +3,8 @@
  * polygon to count over.
  *
  * The Natural Earth marine pack (naturalEarthRegions.js) has real shapes for
- * most main straits. A few busy ones are missing from it, so "tankers in the
- * Strait of Hormuz" had nothing to resolve to. They get a curated centre and
+ * most main straits. A few busy ones are missing from it, or are only a
+ * sliver there, so "tankers in the Strait of Hormuz" had nothing to resolve to. They get a curated centre and
  * radius here instead. Any other named natural feature a geocoder finds
  * without a polygon gets a circle sized from the geocoder's extent
  * (`circleFromExtent`). Both are approximate: callers store them with
@@ -16,6 +16,14 @@
 
 import { EARTH_RADIUS_KM, greatCircleKm, wrapLon } from '../geoDistance.js';
 import { normalizeName, straitCore } from './naturalEarthRegions.js';
+
+/** Spellings of one strait, spoken with or without a strait word. */
+const BAB_EL_MANDEB = Object.freeze([
+  'bab el mandeb',
+  'bab el mandab',
+  'bab al mandeb',
+  'bab al mandab',
+]);
 
 /**
  * Straits the marine pack lacks. Centres and radii are APPROXIMATE, read off
@@ -94,6 +102,46 @@ export const APPROXIMATE_STRAITS = Object.freeze(
       lat: -59.0,
       lon: -63.5,
       radiusKm: 450,
+    },
+    // The pack has these only as slivers, which naturalEarthRegions.js drops.
+    // Named as the pack names them, which the translated names are keyed by.
+    {
+      name: 'Strait of Gibraltar',
+      cores: ['gibraltar'],
+      lat: 35.95,
+      lon: -5.65,
+      radiusKm: 35,
+    },
+    {
+      name: 'Bab el Mandeb',
+      cores: BAB_EL_MANDEB,
+      names: BAB_EL_MANDEB,
+      lat: 12.6,
+      lon: 43.35,
+      radiusKm: 40,
+    },
+    {
+      name: 'Yucatan Channel',
+      cores: ['yucatan'],
+      names: ['yucatan channel', 'canal de yucatan'],
+      lat: 21.75,
+      lon: -86.0,
+      radiusKm: 115,
+    },
+    {
+      name: 'La Pérouse Strait',
+      cores: ['la perouse', 'soya'],
+      lat: 45.75,
+      lon: 142.0,
+      radiusKm: 35,
+    },
+    {
+      name: 'Karskiye Strait',
+      cores: ['kara', 'karskiye'],
+      names: ['kara gates'],
+      lat: 70.5,
+      lon: 58.0,
+      radiusKm: 35,
     },
   ].map((strait) => Object.freeze(strait)),
 );

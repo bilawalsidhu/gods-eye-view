@@ -40,8 +40,7 @@ interaction states; feature CSS owns surrounding layout and context-specific
 sizing. `style.css` imports component styles in their original cascade order.
 CCTV's calibration editor width lives in `ui/styles/cctv.css`, while the shared
 inline field variant owns only density and spinner treatment. Radio supplies its
-field palette and disabled opacity through the `--gev-field-*` variables and
-keeps compact typography and arrow space locally.
+field palette and disabled opacity through the `--gev-field-*` variables.
 
 Owners that present UI do so through Vue: they publish plain view objects to a
 Pinia store in `src/ui/stores/`, views in `src/ui/views/` render them, and user

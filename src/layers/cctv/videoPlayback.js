@@ -49,7 +49,7 @@ function editQuery(url, edit) {
 
 /**
  * What a media URL names, for telling a new source from the same one asked
- * again: the URL without the `ts` and `lease` parameters Core adds itself.
+ * again: the URL without the `ts`, `lease` and `grant` parameters Core adds itself.
  * @param {?string} url
  * @returns {?string}
  */
@@ -58,6 +58,7 @@ export function mediaUrlKey(url) {
   return editQuery(url, (params) => {
     params.delete('ts');
     params.delete('lease');
+    params.delete('grant');
   });
 }
 
@@ -269,6 +270,9 @@ export function attachCctvVideo(
     paused: startPaused = false,
     fetchImpl = globalThis.fetch,
     cryptoImpl = globalThis.crypto,
+    // Resolves a fresh media URL (re-reading the catalog's grant). Used once
+    // when the playlist answers 403, e.g. after a server restart.
+    refreshUrl = null,
   } = {},
 ) {
   // Preserve replay for existing finite video feeds; live HLS must not loop.
@@ -283,6 +287,7 @@ export function attachCctvVideo(
       ? editQuery(sourceUrl, (params) => params.set('lease', leaseId))
       : sourceUrl;
   let mediaUrl = leased(url);
+  let grantRefreshed = false;
   // The start time the current playlist was asked for; null while live.
   let at = startTimeOf(url);
   let timer = null;
@@ -610,6 +615,22 @@ export function attachCctvVideo(
     // playhead was.
     const live = at === null && !keepsSegments();
     let nextAt = live ? null : playheadTime();
+    if (status === 403 && refreshUrl && !grantRefreshed) {
+      // A stale grant: read the catalog once and go on with the new one.
+      grantRefreshed = true;
+      Promise.resolve()
+        .then(refreshUrl)
+        .then((fresh) => {
+          if (disposed) return;
+          if (typeof fresh !== 'string' || !fresh) return fail();
+          url = fresh;
+          const go = () => reload(nextAt);
+          if (paused) afterWait(go);
+          else go();
+        })
+        .catch(() => fail());
+      return;
+    }
     const frag = data.frag;
     if (status === 410 && frag && !live) {
       // Gone for good: move past it instead of meeting it again. A live

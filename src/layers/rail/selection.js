@@ -185,7 +185,7 @@ export function createSelection({ state, services, parts }) {
    * follow (src/data/clickSelect.js).
    * @param {string} key
    */
-  function clickTrain(key) {
+  function clickTrain(key, at) {
     if (key !== state._selectedKey) {
       selectAndFocusTrain(key);
       return;
@@ -193,6 +193,7 @@ export function createSelection({ state, services, parts }) {
     // Picked again by the user (cockpitSubject.js).
     state._selectedAtMs = Date.now();
     followOnSecondClick('rail', key, {
+      at,
       isFollowed: isSelectedFollowed,
       follow: followSelected,
     });
@@ -253,7 +254,7 @@ export function createSelection({ state, services, parts }) {
       // A covered feed's marker: fly down over it.
       if (state._coverage?.click(event.drawHit)) return;
       const key = trainKeyOf(event.drawHit);
-      if (key) clickTrain(key);
+      if (key) clickTrain(key, event.position);
       else if (state._selectedKey) clearSelection();
     });
     boundViewer = viewer;

@@ -5,7 +5,7 @@
   "title": "Dakota County, Minnesota Air Photo",
   "provider": "Dakota County GIS",
   "description": "Aerial orthophotos: Dakota County, Minnesota jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

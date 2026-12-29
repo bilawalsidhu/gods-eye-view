@@ -5,7 +5,7 @@
   "title": "Orthophotos de Wallonie",
   "provider": "Service public de Wallonie (SPW)",
   "description": "Aerial orthophotos: Wallonia (~16,900 km²).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["BE"],
