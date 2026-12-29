@@ -6,6 +6,7 @@
 // or boxes a header button or the close button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -272,7 +273,9 @@ function oneOffs(css, { closes, collapses, around }) {
       if (!named && !reached) continue;
       for (const [property, value] of rule.declarations)
         if (BOX.test(property) || (close && property === 'color'))
-          found.push(`${selector} { ${property}: ${value} }`);
+          found.push(
+            `${selector} { ${property}: ${resolvePaletteColors(value)} }`,
+          );
     }
   return found;
 }

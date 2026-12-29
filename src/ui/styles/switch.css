@@ -10,8 +10,8 @@
   height: 16px;
   padding: 0;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 999px;
 }
 
@@ -28,7 +28,7 @@
   left: 2px;
   width: 10px;
   height: 10px;
-  background: rgba(199, 214, 222, 0.6);
+  background: rgb(var(--color-text-cool-rgb) / 0.6);
   border-radius: 50%;
   transition:
     transform 120ms ease,
@@ -36,12 +36,12 @@
 }
 
 .ui-switch[aria-checked='true'] {
-  background: rgba(54, 220, 255, 0.22);
-  border-color: rgba(54, 220, 255, 0.7);
+  background: color-mix(in srgb, var(--color-on) 22%, transparent);
+  border-color: color-mix(in srgb, var(--color-on) 70%, transparent);
 }
 
 .ui-switch[aria-checked='true'] .ui-switch__knob {
-  background: #36dcff;
+  background: var(--color-on);
   transform: translateX(14px);
 }
 

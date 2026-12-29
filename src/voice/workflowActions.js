@@ -24,6 +24,7 @@ import {
   controlProblem,
   defaultParams,
   findWorkflow,
+  controlShown,
   placeIsSet,
   scopeFits,
 } from '../workflows/registry.js';
@@ -463,7 +464,9 @@ export async function runWorkflowAction(
           : cleanControlValue(control, given[control.param]);
   // Over the phrase's own satellite ("next ISS pass").
   if (satellite) params.satellite = satellite;
-  const places = controls.filter((control) => control.kind === 'place');
+  const places = controls.filter(
+    (control) => control.kind === 'place' && controlShown(control, params),
+  );
   if (def.placedByFields) {
     const missing = places
       .map(({ param }) => param)
