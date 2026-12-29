@@ -21,11 +21,6 @@ import {
 } from './locale.js';
 // Each catalog is its own chunk, loaded when its locale is chosen: the page
 // loads only the language it starts in, and another one when it switches.
-// Vite serves JSON imports as JavaScript in dev. Keep those module IDs
-// distinct from the attributed JSON imports used by Node and production.
-const devCatalogs = import.meta.env?.DEV
-  ? import.meta.glob('./locales/*.json', { query: '?dev-catalog' })
-  : null;
 const CATALOG_LOADERS = Object.freeze({
   ar: () => import('./locales/ar.json', { with: { type: 'json' } }),
   de: () => import('./locales/de.json', { with: { type: 'json' } }),
@@ -47,6 +42,18 @@ const CATALOGS = new Map();
 /** Catalog loads in flight by locale. */
 const catalogLoads = new Map();
 
+// Vite's dev server answers a JSON import with JavaScript, which a browser
+// refuses for an import that says `type: 'json'`. In dev the catalog is asked
+// for as the module Vite makes of it; a build and Node keep the loaders above.
+function devLoader(code) {
+  if (!import.meta.env?.DEV || !import.meta.url.startsWith('http')) return null;
+  const url = import.meta.url.replace(
+    /index\.js.*$/,
+    `locales/${code}.json?import`,
+  );
+  return () => import(/* @vite-ignore */ url);
+}
+
 /**
  * Load a locale's catalog, once. English needs none and resolves at once, as
  * does a catalog already loaded. A failed load can be tried again.
@@ -57,7 +64,7 @@ export function loadCatalog(locale) {
   const code = normalizeLocale(locale);
   if (CATALOGS.has(code)) return Promise.resolve(CATALOGS.get(code));
   const loader =
-    devCatalogs?.[`./locales/${code}.json`] ?? CATALOG_LOADERS[code];
+    CATALOG_LOADERS[code] && (devLoader(code) ?? CATALOG_LOADERS[code]);
   if (!loader) return Promise.resolve(null);
   let load = catalogLoads.get(code);
   if (!load) {
