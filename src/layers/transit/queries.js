@@ -8,7 +8,6 @@ import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { ageChipText } from '../../ui/dataAge.js';
 import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import {
-  TRANSIT_ENABLED_FEEDS,
   getRegisteredTransitFeed,
   transitRouteLabel,
 } from '../../data/transitFeeds.js';
@@ -28,11 +27,6 @@ const MOTION_FIELD = Object.freeze({
   WAITING: 'waiting',
   'NO FIX': 'no-fix',
 });
-
-/** Regions, not feeds: one region can carry several feeds (Rio has two). */
-const TRANSIT_REGION_COUNT = new Set(
-  TRANSIT_ENABLED_FEEDS.map((feed) => feed.region),
-).size;
 
 /**
  * The registry entry behind a vehicle. Live feeds answer first so a feed the
@@ -58,6 +52,13 @@ export function createQueries({ state, parts }) {
   const defaults = {};
   let requestedMax = Infinity,
     requestedSeed = 0;
+
+  /** Regions the layer can poll, not feeds: Rio is one region with two. */
+  function regionCount() {
+    return new Set(parts.viewport.pollableFeeds().map((feed) => feed.region))
+      .size;
+  }
+
   /**
    * A stable 32-bit hash of a vehicle key, mixed with the caller's seed.
    *
@@ -318,7 +319,7 @@ export function createQueries({ state, parts }) {
         // English: the analyst's empty note and the row's prompt, both shown
         // through translateStatusMessage (ui/statusText.js).
         const note = state._altitudeGateOpen
-          ? `No feed here yet · ${TRANSIT_REGION_COUNT} regions available`
+          ? `No feed here yet · ${regionCount()} regions available`
           : `Fly below ${Math.round(ACTIVATION_ENTER_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered region`;
         return {
           count: 0,

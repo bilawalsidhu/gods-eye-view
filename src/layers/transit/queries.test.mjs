@@ -18,7 +18,7 @@ test('the empty-coverage note counts regions, not feeds', () => {
       _enabled: true,
       _altitudeGateOpen: true,
     },
-    parts: {},
+    parts: { viewport: { pollableFeeds: () => TRANSIT_ENABLED_FEEDS } },
   }).methods.getStats();
   assert.equal(stats.status, 'zoom-in');
   assert.equal(

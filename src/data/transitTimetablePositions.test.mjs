@@ -232,3 +232,27 @@ test('a server catalog adds at most CATALOG_MAX_ADDED_FEEDS feeds, in its order'
   // The registry's feeds are kept whatever the catalog holds.
   for (const feed of TRANSIT_ENABLED_FEEDS) assert.ok(feeds.includes(feed));
 });
+
+test('a complete catalog is the whole list: a registered feed it leaves out is not kept', () => {
+  const complete = (catalog) =>
+    transitFeedsWithCatalog(catalog, { complete: true });
+  const mbta = getTransitFeed('mbta');
+  assert.deepEqual(complete([ENTRY, { id: 'mbta', name: 'Not MBTA' }]), [
+    mbta,
+    transitFeedFromCatalog(ENTRY),
+  ]);
+  // The registered one is this build's own record, not the catalog's words.
+  assert.equal(complete([{ id: 'mbta' }])[0], mbta);
+  assert.deepEqual(complete(publicTransitCatalog()), TRANSIT_ENABLED_FEEDS);
+  assert.deepEqual(complete([]), []);
+  assert.deepEqual(complete(null), []);
+  // The limit on added feeds counts only feeds this build does not enable.
+  const many = Array.from({ length: CATALOG_MAX_ADDED_FEEDS + 50 }, (_, i) => ({
+    ...ENTRY,
+    id: `server-${i}`,
+  }));
+  assert.equal(
+    complete([{ id: 'mbta' }, ...many]).length,
+    1 + CATALOG_MAX_ADDED_FEEDS,
+  );
+});

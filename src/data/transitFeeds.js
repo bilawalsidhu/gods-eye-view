@@ -2452,15 +2452,24 @@ export function transitFeedFromCatalog(entry) {
  * catalog order. The
  * built-in proxy's catalog lists exactly the enabled registry, so with it
  * this is the registry unchanged.
+ *
+ * With `complete`, the catalog is the whole list: an enabled registry feed it
+ * leaves out is dropped, so a server that serves fewer feeds than this build
+ * registers is never asked for one it does not have.
  * @param {unknown} catalog The catalog's `feeds` array.
+ * @param {{complete?: boolean}} [options]
  * @returns {ReadonlyArray<Readonly<object>>}
  */
-export function transitFeedsWithCatalog(catalog) {
-  const feeds = [...TRANSIT_ENABLED_FEEDS];
+export function transitFeedsWithCatalog(catalog, { complete = false } = {}) {
+  const entries = Array.isArray(catalog) ? catalog : [];
+  const listed = complete ? new Set(entries.map((entry) => entry?.id)) : null;
+  const feeds = TRANSIT_ENABLED_FEEDS.filter(
+    (feed) => !listed || listed.has(feed.id),
+  );
   const seen = new Set(feeds.map((feed) => feed.id));
-  for (const entry of Array.isArray(catalog) ? catalog : []) {
-    if (feeds.length - TRANSIT_ENABLED_FEEDS.length >= CATALOG_MAX_ADDED_FEEDS)
-      break;
+  const registered = feeds.length;
+  for (const entry of entries) {
+    if (feeds.length - registered >= CATALOG_MAX_ADDED_FEEDS) break;
     if (seen.has(entry?.id)) continue;
     const feed = ANY_FEED_BY_ID.get(entry?.id) || transitFeedFromCatalog(entry);
     if (!feed) continue;

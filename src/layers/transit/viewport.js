@@ -15,6 +15,10 @@ import {
 } from '../../data/transitPolicy.js';
 import { realClock, runAtOnce } from '../../data/layerClock.js';
 
+/** The feeds of a complete catalog that has not answered: one list, so the
+ * markers are not placed again on every check. */
+const NO_FEEDS = Object.freeze([]);
+
 /** First wait before a failed feed catalog is asked for again (ms)... */
 export const CATALOG_RETRY_FIRST_MS = 30_000;
 /** ...doubling after each failure in a row, up to this (ms). */
@@ -44,9 +48,18 @@ export function createViewport({ state, services, parts, source }) {
   /** The layer's clock and timers (../../data/layerClock.js). */
   const clock = () => parts.clock ?? realClock;
 
-  /** The feeds the camera may activate: the catalog's once read, else the registry's. */
+  /** Whether the host says the server's catalog is the whole feed list. */
+  const catalogComplete = source?.catalogComplete === true;
+
+  /**
+   * The feeds the camera may activate: the catalog's once read. Until then the
+   * registry's, or none when the catalog is the whole list.
+   */
   function pollableFeeds() {
-    return state._catalogFeeds || TRANSIT_ENABLED_FEEDS;
+    return (
+      state._catalogFeeds ||
+      (catalogComplete ? NO_FEEDS : TRANSIT_ENABLED_FEEDS)
+    );
   }
 
   /**
@@ -56,7 +69,9 @@ export function createViewport({ state, services, parts, source }) {
    * register; once the catalog answers, those it describes fully are
    * polled too (transitFeedsWithCatalog), and every registered feed stays
    * as it is. Until it answers, or when it fails, the registry's feeds are
-   * used. A catalog that fails is asked for again after
+   * used. When the source calls its catalog complete (`catalogComplete`),
+   * only the feeds it lists are used, and none until it answers. A catalog
+   * that fails is asked for again after
    * catalogRetryDelayMs while the layer is on.
    */
   function loadCatalog() {
@@ -81,13 +96,17 @@ export function createViewport({ state, services, parts, source }) {
       try {
         const catalog = await source.getFeeds({ signal: controller.signal });
         if (state._catalogRequest !== request) return;
-        const feeds = transitFeedsWithCatalog(catalog);
+        const feeds = transitFeedsWithCatalog(catalog, {
+          complete: catalogComplete,
+        });
         state._catalogFeeds = feeds;
         state._catalogFailures = 0;
         state._catalogRetryAt = 0;
         state._catalogRequest = null;
         const added = feeds.length - TRANSIT_ENABLED_FEEDS.length;
-        if (added > 0)
+        if (catalogComplete)
+          console.log(`[Data:Transit] Catalog lists ${feeds.length} feeds`);
+        else if (added > 0)
           console.log(`[Data:Transit] Catalog adds ${added} GTFS-RT feeds`);
         runProximityCheck();
       } catch (error) {

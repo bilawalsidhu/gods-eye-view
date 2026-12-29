@@ -1,10 +1,20 @@
 import { fetchTransitHistory } from '../../sources/transitHistory.js';
 
-/** Request transit snapshots through caller-owned transport. */
+/**
+ * Request transit snapshots through caller-owned transport.
+ *
+ * `catalogComplete` says the server's catalog (`getFeeds`) is the whole list
+ * of feeds it serves. The layer then marks and requests only those, and none
+ * before the catalog answers. Off by default: the catalog only adds to the
+ * feeds this build registers.
+ * @param {{fetchImpl?: typeof fetch, catalogComplete?: boolean}} [options]
+ */
 export function createTransitSource({
   fetchImpl = (...args) => fetch(...args),
+  catalogComplete = false,
 } = {}) {
   return {
+    catalogComplete: catalogComplete === true,
     /** Read the public catalog of enabled feeds. */
     async getFeeds({ signal } = {}) {
       signal?.throwIfAborted();
