@@ -37,13 +37,13 @@ const PANEL_VIEWS = [
   'src/ui/views/panels/DisplayPanel.vue',
   'src/ui/views/panels/VisualPresets.vue',
   'src/ui/views/panels/DrawControls.vue',
-  'src/ui/views/panels/DirectionsControls.vue',
   'src/ui/views/panels/GeoImport.vue',
   'src/ui/views/panels/WorkflowsSection.vue',
   'src/ui/views/panels/LayerFinder.vue',
   'src/ui/views/panels/LayerSectionIndex.vue',
   'src/ui/views/panels/DataLibraryBrowse.vue',
   'src/ui/layerPanel/LayerRows.vue',
+  'src/ui/rail/RailRowList.vue',
 ];
 const PANEL_ROOTS = [
   '#data-panel',
@@ -58,12 +58,28 @@ const NOT_SIZED = {
     'a section marker: a 2px line, not a button face',
   'data-auto-chip':
     'the dashed AUTO marker on a Smart Layer row, which keeps its own look',
+  'data-row-list-item': 'a line of a list in a layer row, not a button face',
 };
 // Some of these classes are worn in other parts of the app too (the Context
 // panel's header, the cockpit's display panel, the Street Level viewer). A
 // rule that names another part by id, or one of these, is not about a side
 // panel.
 const ELSEWHERE = ['.sl-viewer-tools'];
+/** Whether a selector's ancestors put it in a side panel, by the ids there. */
+const inSidePanel = (scope) =>
+  [...scope.matchAll(/#([\w-]+)/g)].some(
+    ([id, name]) => PANEL_ROOTS.includes(id) || panelIds().has(name),
+  );
+let ids;
+/** The ids the panel views write in their templates. */
+const panelIds = () =>
+  (ids ??= new Set(
+    PANEL_VIEWS.flatMap((file) =>
+      [...template(read(file)).matchAll(/(?<![:\w-])id="([\w-]+)"/g)].map(
+        (match) => match[1],
+      ),
+    ),
+  ));
 
 /** Every file under src with one of `extensions`, as repo-relative paths. */
 function sourceFiles(extensions, directory = SRC_ROOT) {
@@ -163,7 +179,11 @@ function ownsSize([property, value]) {
     return !plain
       .split(' ')
       .every((part) => /^(0|var\(--button-radius(-small)?\))$/.test(part));
-  return FONT.includes(property);
+  // Room above and below makes a button taller than its size; the kit's own
+  // is 2px.
+  if (property === 'padding' || property === 'padding-block')
+    return !/^[0-2](px)?$/.test(plain.split(' ')[0]);
+  return [...FONT, 'line-height'].includes(property);
 }
 
 /**
@@ -185,7 +205,7 @@ function oneOffs(css, names) {
       const subject = parts.at(-1);
       if (subject.includes('::')) continue;
       const scope = parts.slice(0, -1).join(' ');
-      const inPanel = PANEL_ROOTS.some((root) => scope.includes(root));
+      const inPanel = inSidePanel(scope);
       const elsewhere =
         (/#[\w-]+/.test(scope) && !inPanel) ||
         ELSEWHERE.some((part) => scope.includes(part));
@@ -218,6 +238,9 @@ test('the scan finds a button with a size of its own', () => {
   ]);
   assert.deepEqual(found('.scene-btn { min-height: 31px }'), [
     '.scene-btn { min-height: 31px }',
+  ]);
+  assert.deepEqual(found('#draw-group .my-btn { padding: 8px 10px }'), [
+    '#draw-group .my-btn { padding: 8px 10px }',
   ]);
   // Placing or colouring a button, a named size, a joined corner, a part of
   // a button, and a shared class in another part of the app are all fine.
@@ -330,7 +353,10 @@ test('every button in the four side panels names a size', () => {
 test('no stylesheet gives a side panel button a height, corner or font of its own', () => {
   const names = [
     ...new Set([
-      ...panelButtons().flatMap((button) => button.classes),
+      // A chip's classes are chips.test.mjs's to check.
+      ...panelButtons()
+        .filter(({ tag }) => !/\bvariant="chip"/.test(tag))
+        .flatMap((button) => button.classes),
       'panel-collapse-btn',
       'pp-collapse-btn',
       'ui-panel-edge',
@@ -355,16 +381,11 @@ test('no stylesheet gives a side panel button a height, corner or font of its ow
   assert.deepEqual(found, [], 'use UiButton size, or a --button-* token');
 });
 
-test('a control in the four side panels inherits the app font, never the browser’s', () => {
+test('every control inherits the app font, never the browser’s', () => {
+  // Zero specificity: any rule that names a font still wins.
   const rule = rules(read(SIZES_CSS)).find((entry) =>
-    entry.selectors.some((selector) =>
-      selector.includes(':where(button, input, select, textarea)'),
-    ),
+    entry.selectors.includes(':where(button, input, select, textarea)'),
   );
   assert.ok(rule, 'the rule is there');
-  for (const root of PANEL_ROOTS)
-    assert.ok(rule.selectors[0].includes(root), root);
   assert.deepEqual(rule.declarations, [['font-family', 'inherit']]);
-  // Zero specificity: any rule that names a font still wins.
-  assert.match(rule.selectors[0], /^:where\([^)]*\) :where\([^)]*\)$/);
 });

@@ -113,7 +113,11 @@
   padding: 0.45rem;
   color: var(--text-primary);
   background:
-    linear-gradient(145deg, rgb(var(--color-surface-blue-rgb) / 0.97), rgb(var(--color-surface-rgb) / 0.95)),
+    linear-gradient(
+      145deg,
+      rgb(var(--color-surface-blue-rgb) / 0.97),
+      rgb(var(--color-surface-rgb) / 0.95)
+    ),
     rgb(var(--color-surface-blue-rgb) / 0.96);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.42);
   border-radius: 0.55rem;
@@ -140,6 +144,9 @@
 
 /* A UiSearchField (search-field.css), across the popup. */
 .locale-picker-search-field {
+  /* The languages set the popup's width; the field fills it. */
+  width: 0;
+  min-width: 100%;
   margin: 0 0 0.4rem;
 }
 
@@ -162,7 +169,14 @@
   cursor: pointer;
 }
 
+/* The language in use wears the selected look (selected.css); the one under
+   the pointer or the arrow keys is a quiet hover. */
 .locale-picker-option.is-active {
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border-color: rgb(var(--color-white-rgb) / 0.14);
+}
+
+.locale-picker-option[aria-selected='true'] {
   background: var(--selected-fill);
   border-color: var(--selected-border);
 }
@@ -172,7 +186,7 @@
 .locale-picker-search-field:focus-within
   ~ .locale-picker-list
   .locale-picker-option.is-active {
-  border-color: var(--selected-border);
+  border-color: rgb(var(--color-white-rgb) / 0.6);
 }
 
 .locale-picker-text {

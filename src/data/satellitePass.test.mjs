@@ -1,10 +1,11 @@
 // src/data/satellitePass.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { twoline2satrec, propagate } from 'satellite.js';
+import { json2satrec, twoline2satrec, propagate } from 'satellite.js';
 import {
   findNextSatellitePass,
   hasVisibleInterval,
+  visibleSpan,
   lookAnglesAt,
   solarPositionECI,
   isSatelliteSunlit,
@@ -404,4 +405,225 @@ test('a pass already underway clips rise to the requested start', () => {
   assert.ok(
     clipped.maxElevMs >= clipped.riseMs && clipped.maxElevMs <= clipped.setMs,
   );
+});
+
+test('an ISS pass in shadow at its peak counts as visible for its sunlit last half minute (Strait of Hormuz, 14 Dec 2026)', () => {
+  // ISS TLE of epoch 2026-12-14 13:09 UTC. Reference values from Skyfield
+  // 1.55 (SGP4, DE421 Sun, WGS84 observer): rise 00:52:08, peak 86.6° at
+  // 00:55:28, set 00:58:48; in Earth's shadow until 00:58:07, sunlit from
+  // 00:58:17 at 14° in the north-east; the Sun at -25.9° at the peak.
+  const satrec = twoline2satrec(
+    '1 25544U 98067A   26348.54818617  .00005443  00000-0  10372-3 0  9995',
+    '2 25544  51.6313 127.4454 0007106 128.3373 231.8255 15.49873516599715',
+  );
+  const hormuz = { latDeg: 26.5667, lonDeg: 56.25 };
+  const at = (hms) => Date.parse(`2026-12-14T${hms}Z`);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...hormuz,
+    fromMs: at('00:30:00'),
+    minElevDeg: 10,
+    horizonHours: 24,
+  });
+  assert.ok(Math.abs(pass.riseMs - at('00:52:08')) < 2000);
+  assert.ok(Math.abs(pass.maxElevMs - at('00:55:28')) < 2000);
+  assert.ok(Math.abs(pass.setMs - at('00:58:48')) < 2000);
+  assert.ok(Math.abs(pass.maxElevDeg - 86.6) < 0.2);
+  assert.ok(
+    Math.abs(observerSolarElevation(26.5667, 56.25, pass.maxElevMs) - -25.9) <
+      0.1,
+  );
+  assert.equal(pass.sunlit, false, 'in shadow at the peak');
+  assert.equal(pass.observerDark, true);
+  const sunlitAt = (ms) =>
+    isSatelliteSunlit(lookAnglesAt(satrec, ms, 26.5667, 56.25).satECI, ms);
+  for (let ms = pass.riseMs; ms <= at('00:57:50'); ms += 10_000) {
+    assert.equal(sunlitAt(ms), false, new Date(ms).toISOString());
+  }
+  for (const hms of ['00:58:25', '00:58:35', '00:58:45']) {
+    assert.equal(sunlitAt(at(hms)), true, hms);
+  }
+  assert.equal(pass.visible, true, 'sunlit under a dark sky before it sets');
+  // The stretch that can be seen: from leaving the shadow until it sets,
+  // low in the north-east, under a sky dark all pass.
+  assert.ok(
+    pass.visibleFromMs > at('00:57:55') && pass.visibleFromMs < at('00:58:20'),
+    new Date(pass.visibleFromMs).toISOString(),
+  );
+  assert.ok(Math.abs(pass.visibleToMs - pass.setMs) < 1000);
+  assert.ok(
+    pass.visibleFromAzDeg > 30 && pass.visibleFromAzDeg < 60,
+    String(pass.visibleFromAzDeg),
+  );
+  assert.ok(
+    pass.visibleMaxElevDeg > 12 && pass.visibleMaxElevDeg < 16,
+    String(pass.visibleMaxElevDeg),
+  );
+  assert.equal(pass.everDark, true);
+});
+
+test('the visible stretch of a pass: all of it, none, a late or early part, or a middle part', () => {
+  const span = (sunlit, dark) =>
+    visibleSpan(0, 600_000, (t) => [sunlit(t), dark(t)]);
+  const always = () => true;
+  assert.deepEqual(span(always, always), {
+    from: 0,
+    to: 600_000,
+    again: false,
+  });
+  assert.equal(
+    span(() => false, always),
+    null,
+    'in shadow throughout',
+  );
+  assert.equal(
+    span(always, () => false),
+    null,
+    'in daylight throughout',
+  );
+  const late = span((t) => t >= 512_345, always);
+  assert.ok(
+    Math.abs(late.from - 512_345) <= 20 && late.to === 600_000,
+    JSON.stringify(late),
+  );
+  const early = span((t) => t <= 87_654, always);
+  assert.ok(
+    early.from === 0 && Math.abs(early.to - 87_654) <= 20,
+    JSON.stringify(early),
+  );
+  // Dark from 200 s (dusk), in shadow from 300 s.
+  const middle = span(
+    (t) => t <= 300_000,
+    (t) => t >= 200_000,
+  );
+  assert.ok(
+    Math.abs(middle.from - 200_000) <= 20 &&
+      Math.abs(middle.to - 300_000) <= 20,
+    JSON.stringify(middle),
+  );
+  // A 3 s overlap between two samples is still found.
+  const short = span(
+    (t) => t >= 2400,
+    (t) => t <= 2500,
+  );
+  assert.ok(short && short.to - short.from < 200, JSON.stringify(short));
+});
+
+test('a pass that cannot be seen says whether the sky was dark at any point of it', () => {
+  const satrec = twoline2satrec(
+    '1 25544U 98067A   26348.54818617  .00005443  00000-0  10372-3 0  9995',
+    '2 25544  51.6313 127.4454 0007106 128.3373 231.8255 15.49873516599715',
+  );
+  const passFrom = (iso) =>
+    findNextSatellitePass({
+      satrec,
+      latDeg: 26.5667,
+      lonDeg: 56.25,
+      fromMs: Date.parse(iso),
+      minElevDeg: 10,
+      horizonHours: 24,
+    });
+  const day = passFrom('2026-12-14T08:00:00Z'); // rises 09:03Z, 13:03 local
+  assert.equal(day.visible, false);
+  assert.equal(day.everDark, false, 'daylight all pass');
+  assert.equal(day.visibleFromMs, null);
+  assert.equal(day.visibleToMs, null);
+  const night = passFrom('2026-12-14T23:30:00Z'); // rises 00:04Z, 04:04 local
+  assert.equal(night.visible, false);
+  assert.equal(night.everDark, true, "dark sky, in Earth's shadow");
+  assert.equal(night.visibleFromMs, null);
+});
+
+test("a pass with Earth's shadow inside its visible part reports the first stretch and that it is seen again", () => {
+  const MIN = 60_000;
+  const span = visibleSpan(0, 240 * MIN, (t) => [
+    t < 90 * MIN || t >= 150 * MIN,
+    true,
+  ]);
+  assert.ok(
+    span.from === 0 && Math.abs(span.to - 90 * MIN) <= 20 && span.again,
+    JSON.stringify(span),
+  );
+});
+
+// Public elements (OMM), epochs 13 and 14 Dec 2026.
+const GPS_PRN19 = {
+  OBJECT_NAME: 'GPS BIIR-11 (PRN 19)',
+  OBJECT_ID: '2004-009A',
+  EPOCH: '2026-12-13T06:10:03.130752',
+  MEAN_MOTION: 2.00570235,
+  ECCENTRICITY: 0.0119401,
+  INCLINATION: 54.6908,
+  RA_OF_ASC_NODE: 268.4352,
+  ARG_OF_PERICENTER: 178.3947,
+  MEAN_ANOMALY: 93.5974,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 28190,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 16653,
+  BSTAR: 0,
+  MEAN_MOTION_DOT: -2.6e-7,
+  MEAN_MOTION_DDOT: 0,
+};
+const NSS10 = {
+  OBJECT_NAME: 'NSS-10',
+  OBJECT_ID: '2005-003A',
+  EPOCH: '2026-12-14T01:59:48.848064',
+  MEAN_MOTION: 1.00272386,
+  ECCENTRICITY: 0.0004363,
+  INCLINATION: 6.8917,
+  RA_OF_ASC_NODE: 68.2331,
+  ARG_OF_PERICENTER: 196.8,
+  MEAN_ANOMALY: 170.2395,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 28526,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 5496,
+  BSTAR: 0,
+  MEAN_MOTION_DOT: -0.00000234,
+  MEAN_MOTION_DDOT: 0,
+};
+const LONDON = { latDeg: 51.5, lonDeg: -0.13 };
+// Crossings are resolved to 20 ms, so the stretch's own ends may sit a few
+// milliseconds outside it; look from a second in.
+const hiddenMsInside = (satrec, pass) => {
+  let hidden = 0;
+  const last = pass.visibleToMs - 1000;
+  for (let t = pass.visibleFromMs + 1000; t <= last; t += 15_000) {
+    const look = lookAnglesAt(satrec, t, LONDON.latDeg, LONDON.lonDeg);
+    const seen =
+      Boolean(look && isSatelliteSunlit(look.satECI, t)) &&
+      isObserverDark(LONDON.latDeg, LONDON.lonDeg, t);
+    if (!seen) hidden += 15_000;
+  }
+  return hidden;
+};
+
+test("a navigation satellite that passes through Earth's shadow mid-pass is not visible throughout (GPS over London, 15 Dec 2026)", () => {
+  const satrec = json2satrec(GPS_PRN19);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...LONDON,
+    fromMs: Date.UTC(2026, 11, 15, 20),
+    horizonHours: 24,
+  });
+  assert.equal(pass.visible, true);
+  assert.equal(hiddenMsInside(satrec, pass), 0, 'no shadow inside the stretch');
+  assert.ok(pass.visibleToMs < pass.setMs - 600_000, 'ends well before set');
+  assert.equal(pass.visibleAgain, true);
+});
+
+test('a geostationary window that starts and ends in daylight still knows the night came (NSS-10 over London)', () => {
+  const satrec = json2satrec(NSS10);
+  const pass = findNextSatellitePass({
+    satrec,
+    ...LONDON,
+    fromMs: Date.UTC(2026, 11, 15, 12),
+    horizonHours: 24,
+  });
+  assert.equal(pass.visible, true);
+  assert.equal(pass.everDark, true);
+  assert.equal(hiddenMsInside(satrec, pass), 0, 'the stretch is one night');
 });

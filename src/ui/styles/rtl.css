@@ -83,12 +83,6 @@ html:lang(he) :is(#intel-hud, #cockpit-hud) {
   }
 }
 
-/* The right rail sits on the left: its expand/collapse arrows point the
-   other way. (The first-run card flips its own arrow in first-run.css.) */
-html[dir='rtl'] #right-context-rail .panel-collapse-btn {
-  transform: scaleX(-1);
-}
-
 /* The cockpit is an aircraft panel, not page chrome: its windows keep their
    physical sides, so the data-layer stack goes back to the left edge instead
    of landing on the utility controls. Gauges, tapes and the roll counters stay
@@ -216,17 +210,17 @@ html[dir='rtl'] .rail-card-scale {
    The left stack sits on the right edge, so the left rail's name panel
    opens to its left and the right rail's to its right, each toward the
    middle of the screen, as they do in left-to-right. */
-html[dir='rtl'] .gev-panel-rail--left .ui-rail--expanded::after {
-  right: calc(100% + 6px);
+html[dir='rtl'] .gev-panel-rail--left:has(> .ui-rail--expanded)::before {
+  right: calc(100% + 5px);
   left: auto;
 }
 html[dir='rtl'] .gev-panel-rail--left .ui-rail--expanded .ui-rail__label {
   right: calc(100% + 24px);
   left: auto;
 }
-html[dir='rtl'] .gev-panel-rail--right .ui-rail--expanded::after {
+html[dir='rtl'] .gev-panel-rail--right:has(> .ui-rail--expanded)::before {
   right: auto;
-  left: calc(100% + 6px);
+  left: calc(100% + 5px);
 }
 html[dir='rtl'] .gev-panel-rail--right .ui-rail--expanded .ui-rail__label {
   right: auto;
@@ -262,4 +256,23 @@ html[dir='rtl']
   .data-toggle-slider
   :is(.data-toggle-slider-input, .data-toggle-slider-ticks) {
   direction: ltr;
+}
+
+/* A run's Steps chevron points the reading way, and down when open. */
+html[dir='rtl'] .run-detail__steps-open .ui-icon {
+  transform: scaleX(-1);
+}
+html[dir='rtl'] .run-detail__steps-row[open] .run-detail__steps-open {
+  transform: rotate(-90deg);
+}
+
+/* An area's opened layer row: the chevron points the reading way, and down
+   when open. */
+html[dir='rtl'] .area-inside__chevron {
+  transform: scaleX(-1);
+}
+html[dir='rtl']
+  .area-inside__toggle[aria-expanded='true']
+  .area-inside__chevron {
+  transform: scaleX(-1) rotate(90deg);
 }

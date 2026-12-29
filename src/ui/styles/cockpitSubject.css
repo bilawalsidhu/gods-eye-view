@@ -42,9 +42,9 @@
   background: repeating-linear-gradient(
     90deg,
     transparent 0 22%,
-    rgb(var(--color-feed-stale-rgb) / 0.16) 23%,
-    rgb(var(--color-feed-stale-rgb) / 0.42) 24%,
-    rgb(var(--color-feed-stale-rgb) / 0.16) 25%,
+    rgb(var(--color-amber-pale-rgb) / 0.16) 23%,
+    rgb(var(--color-amber-pale-rgb) / 0.42) 24%,
+    rgb(var(--color-amber-pale-rgb) / 0.16) 25%,
     transparent 26% 48%
   );
   filter: blur(3px);

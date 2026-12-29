@@ -117,7 +117,6 @@ onMounted(() => {
       </UiButton>
       <UiButton
         v-if="!localOnly"
-        variant="primary"
         class="tbtn hide-m gs-share"
         :aria-label="t('Share')"
         @click="share"

@@ -89,7 +89,7 @@
 }
 
 .gev-voice-card[data-busy='true'] .gev-voice-card-phase {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 /* The kit's close (UiCloseButton), at the end of the card's header. */
@@ -178,7 +178,7 @@
 }
 
 .gev-voice-card-step[data-status='running'] .gev-voice-card-step-mark {
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
 }
 
 .gev-voice-card-step[data-status='done'] .gev-voice-card-step-mark {
@@ -187,7 +187,7 @@
 
 .gev-voice-card-step:is([data-status='failed'], [data-status='cancelled'])
   .gev-voice-card-step-mark {
-  color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
 }
 
 .gev-voice-card-step-detail {
@@ -233,19 +233,23 @@
   text-transform: uppercase;
 }
 
+/* A feed whose data stopped updating shows its age in the usual colour. */
 .gev-voice-card-chip:is(
-  [data-tone='stale'],
   [data-tone='degraded'],
   [data-tone='fallback'],
   [data-tone='partial']
 ) {
-  color: var(--color-feed-stale);
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.45);
+  color: var(--color-feed-degraded);
+  border-color: color-mix(in srgb, var(--color-feed-degraded) 45%, transparent);
 }
 
 .gev-voice-card-chip[data-tone='unavailable'] {
   color: var(--color-feed-unavailable);
-  border-color: rgb(var(--color-feed-unavailable-rgb) / 0.45);
+  border-color: color-mix(
+    in srgb,
+    var(--color-feed-unavailable) 45%,
+    transparent
+  );
 }
 
 .gev-voice-card-lines li {
@@ -390,7 +394,7 @@ html[dir='rtl'] .gev-result-row-go {
 
 .gev-result-row-gone {
   flex: 0 0 auto;
-  color: var(--color-feed-stale);
+  color: var(--color-amber-pale);
   font-family: var(--font-mono);
   font-size: 0.46rem;
   font-weight: 600;
@@ -469,12 +473,12 @@ html[dir='rtl'] .gev-result-row-go {
 }
 
 .gev-pointer-reticle[data-target='ground'] {
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.85);
-  box-shadow: 0 0 0.7rem rgb(var(--color-feed-stale-rgb) / 0.3);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.85);
+  box-shadow: 0 0 0.7rem rgb(var(--color-amber-pale-rgb) / 0.3);
 }
 
 .gev-pointer-reticle[data-target='ground']::before {
-  background: rgb(var(--color-feed-stale-rgb) / 0.9);
+  background: rgb(var(--color-amber-pale-rgb) / 0.9);
 }
 
 .gev-pointer-reticle[hidden],
@@ -600,9 +604,7 @@ body.recording-mode .gev-pointer-reticle {
   line-height: 1;
   cursor: pointer;
 }
-#gev-voice-control
-  .gev-voice-panel-header
-  button:not(.ui-button--icon):hover {
+#gev-voice-control .gev-voice-panel-header button:not(.ui-button--icon):hover {
   color: var(--text-primary);
   border-color: var(--voice-panel-accent, var(--accent));
 }

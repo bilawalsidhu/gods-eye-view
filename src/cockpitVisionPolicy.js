@@ -19,7 +19,7 @@ const TARGET_STYLE_BY_MODE = Object.freeze(
 
 /**
  * Cockpit's vision modes in the map styles' one order (`STYLE_ORDER`), so
- * < PREV | NEXT > steps through them as the Look panel and the 1-6 keys do.
+ * its look tiles, the map's and the 1-6 keys all agree.
  */
 export const COCKPIT_VISION_MODES = Object.freeze(
   STYLE_ORDER.map((style) => COCKPIT_MODE_BY_STYLE[style]),

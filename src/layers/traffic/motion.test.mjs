@@ -852,8 +852,8 @@ test('selection asks the query port for depth and screen positions, and the came
     assert.equal(state._viewHeightEstimate, 400);
     assert.equal(
       poses,
-      2,
-      'the eye is read once a pass, by selection and by the surface',
+      3,
+      'the eye is read once a pass, by selection and by the surface, and once a measured frame for whether it moves',
     );
     assert.ok(rendered.includes(near), 'an on-canvas road is admitted');
     assert.ok(!rendered.includes(offCanvas), 'an off-canvas road is not');

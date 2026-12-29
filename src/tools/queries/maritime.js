@@ -7,6 +7,8 @@ import {
   areaCenter,
   areaContains,
   areaRadiusKm,
+  countedOver,
+  countedWhere,
   distanceKm,
   resolveArea,
 } from '../area.js';
@@ -116,7 +118,8 @@ export const vesselsInArea = defineTool({
   title: 'Vessels in an area',
   description:
     'Ships currently reported by AIS inside an area, nearest the center ' +
-    'first, optionally filtered by vessel type. Buoys, beacons and other ' +
+    'first, optionally filtered by vessel type. A place name is counted over ' +
+    'a box around it, not its outline; say so in the answer. Buoys, beacons and other ' +
     'aids to navigation are not ships and are left out. group_by counts every matched ' +
     'ship by type or destination, and stats summarizes their speed; both ' +
     'cover all matches, not just the rows returned.',
@@ -163,14 +166,16 @@ export const vesselsInArea = defineTool({
       .map((record) => vesselRow(record, center))
       .sort((a, b) => a.distance_km - b.distance_km);
     const kind = args.type ? `${args.type} vessel` : 'vessel';
+    const isPlace = args.area.place != null;
     const groups = args.group_by ? breakdown(rows, args.group_by) : null;
     return {
       summary:
-        `${countNoun(rows.length, kind)} in ${area.label}` +
+        `${countNoun(rows.length, kind)} in ${countedWhere(area, isPlace)}` +
         (groups ? breakdownPhrase(groups, args.group_by) : '') +
         (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.'),
       data: {
         view: suggestView(services, { area, layers: ['ais-live-vessels'] }),
+        counted_over: countedOver(area, isPlace),
         ...capRows(rows, args.limit),
         ...(groups ? { breakdown: groups } : {}),
         ...(args.stats

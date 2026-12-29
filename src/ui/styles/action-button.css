@@ -55,8 +55,8 @@
 .ui-button--action.ui-button--danger.ui-button--pressed:not(:disabled),
 .gev-action-button--danger:hover:not(:disabled),
 .scene-btn-danger:hover:not(:disabled) {
-  color: var(--color-feed-unavailable);
-  border-color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
+  border-color: var(--color-red-pale);
   background: rgb(var(--color-danger-rgb) / 0.15);
 }
 
@@ -109,8 +109,8 @@
     :disabled
   ),
 .gev-action-button--compact.gev-action-button--danger:hover:not(:disabled) {
-  color: var(--color-feed-unavailable);
-  border-color: var(--color-feed-unavailable);
+  color: var(--color-red-pale);
+  border-color: var(--color-red-pale);
 }
 
 /* Shared by Context cards, Camera tools, Pinned tabs and the Radio mini
@@ -174,7 +174,7 @@
 }
 
 /* A setting that is on or off: its name, in the tool style but in sentence
-   case, and the kit's toggle after it (UiToggle), which shows the state. The
+   case, and the kit's toggle or switch after it, which shows the state. The
    row is the toggle's label. */
 .gev-tool-toggle {
   display: inline-flex;
@@ -191,10 +191,11 @@
   color: rgb(var(--color-text-cool-rgb) / 0.7);
 }
 
-.gev-tool-toggle:has(.ui-toggle:disabled) {
+.gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled) {
   cursor: not-allowed;
 }
 
-.gev-tool-toggle:has(.ui-toggle:disabled) > :not(.ui-toggle) {
+.gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled)
+  > :not(.ui-toggle, .ui-switch) {
   opacity: 0.45;
 }

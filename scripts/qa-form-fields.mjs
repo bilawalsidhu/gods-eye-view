@@ -83,7 +83,7 @@ try {
       ids: selects.map((node) => node.id),
       shared:
         selects.length === 4 &&
-        selects.every((node) => node.classList.contains('gev-field')),
+        selects.every((node) => node.classList.contains('ui-select')),
       native: selects.every(
         (node) =>
           node instanceof HTMLSelectElement && !node.hasAttribute('role'),

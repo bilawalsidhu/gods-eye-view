@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t } from '../../../i18n/index.js';
+import { t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
@@ -111,6 +111,30 @@ const cardStyle = (child) =>
               }"
               :transform="child.transform ?? undefined"
             >
+              <template v-if="child.bubble">
+                <path
+                  v-if="child.bubble.path"
+                  class="gev-anno-bubble"
+                  :d="child.bubble.path"
+                  :stroke="child.fill"
+                />
+                <text
+                  v-anno-element="{
+                    owner: board.owner,
+                    key: mark.key,
+                    kind: 'text',
+                  }"
+                  class="gev-anno-text gev-anno-bubble-text"
+                >
+                  <tspan class="gev-anno-bubble-name" x="12" y="19">{{
+                    child.bubble.name
+                  }}</tspan>
+                  <tspan v-if="child.bubble.fact" x="12" y="36">{{
+                    child.bubble.fact
+                  }}</tspan>
+                </text>
+              </template>
+              <template v-else>
               <rect
                 rx="2.5"
                 class="gev-anno-card"
@@ -147,6 +171,7 @@ const cardStyle = (child) =>
               >
                 {{ child.text }}
               </text>
+              </template>
             </g>
           </template>
         </g>
@@ -167,7 +192,7 @@ const cardStyle = (child) =>
     >
       <template v-if="hud.totalCount === 0 && hud.undoCount > 0">
         <span class="gev-anno-hud-seg">
-          <span>{{ t('Cleared {count}', { count: hud.undoCount }) }}</span>
+          <span>{{ tn(hud.undoCount, 'Cleared {count}', 'Cleared {count}') }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
             class="gev-anno-hud-btn is-primary"

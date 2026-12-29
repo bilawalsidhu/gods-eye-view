@@ -35,10 +35,10 @@ const chosenText = (item) => {
 const onFiles = (item, event) => controls.value?.setFiles(item.id, event.target.files ?? []);
 
 const dialogStyle = { background: 'var(--scene-chrome-surface)', color: 'var(--scene-chrome-text)', border: '1px solid var(--scene-chrome-border)', borderRadius: '6px', padding: '20px', width: 'min(720px,calc(100vw - 32px))', boxSizing: 'border-box', position: 'fixed', inset: '0', margin: 'auto', maxHeight: 'calc(100vh - 32px)', overflow: 'auto', font: '14px/1.5 sans-serif' };
-const buttonStyle = { background: 'var(--color-surface-blue)', color: 'var(--scene-chrome-text)', border: '1px solid var(--scene-chrome-border)', borderRadius: '3px', padding: '7px 11px', margin: '6px 6px 6px 0', cursor: 'pointer', font: 'inherit' };
-const fieldStyle = (multiline) => ({ display: 'block', boxSizing: 'border-box', width: '100%', padding: '7px', margin: '6px 0 14px', color: 'var(--scene-chrome-text)', background: 'var(--color-surface-blue)', border: '1px solid var(--scene-chrome-border)', font: multiline ? '12px monospace' : 'inherit' });
+const buttonStyle = { background: 'var(--color-surface-overlay)', color: 'var(--scene-chrome-text)', border: '1px solid var(--scene-chrome-border)', borderRadius: '3px', padding: '7px 11px', margin: '6px 6px 6px 0', cursor: 'pointer', font: 'inherit' };
+const fieldStyle = (multiline) => ({ display: 'block', boxSizing: 'border-box', width: '100%', padding: '7px', margin: '6px 0 14px', color: 'var(--scene-chrome-text)', background: 'var(--color-surface-overlay)', border: '1px solid var(--scene-chrome-border)', font: multiline ? '12px monospace' : 'inherit' });
 const fileInputStyle = { ...fieldStyle(false), position: 'absolute', inset: '0', width: '100%', height: '100%', margin: '0', padding: '0', border: '0', opacity: '0', cursor: 'pointer', zIndex: '1' };
-const fileRowStyle = { display: 'flex', alignItems: 'center', gap: '10px', margin: '6px 0 14px', padding: '7px', background: 'var(--color-surface-blue)', border: '1px solid var(--scene-chrome-border)' };
+const fileRowStyle = { display: 'flex', alignItems: 'center', gap: '10px', margin: '6px 0 14px', padding: '7px', background: 'var(--color-surface-overlay)', border: '1px solid var(--scene-chrome-border)' };
 const chooserStyle = (focused) => ({ padding: '3px 9px', border: '1px solid var(--scene-chrome-border)', borderRadius: '3px', background: 'var(--scene-chrome-surface)', cursor: 'pointer', outline: focused ? '2px solid var(--scene-chrome-text)' : '' });
 </script>
 

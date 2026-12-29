@@ -8,7 +8,7 @@ import { useLiveStore } from '../../stores/live.js';
 import CockpitLivePage from './CockpitLivePage.vue';
 import CockpitRoute from './CockpitRoute.vue';
 import CockpitSignalList from './CockpitSignalList.vue';
-import UiToggle from '../../kit/UiToggle.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -62,7 +62,7 @@ function leaveSignals() {
         <UiButton variant="icon" id="cockpit-brief-next" :aria-label="t('Next briefing page')" :title="t('Next briefing page')">
           <UiIcon name="chevron_right" :size="16" />
         </UiButton>
-        <label class="cockpit-brief-cycle"><UiIcon name="refresh" :size="14" /><UiToggle id="cockpit-brief-auto" :label="initial.autoHelp" :pressed="Boolean(b.autoRotate)" :title="b.autoHelp" /></label>
+        <label class="cockpit-brief-cycle"><UiIcon name="refresh" :size="14" /><UiSwitch id="cockpit-brief-auto" :label="t('Automatic page cycling')" :checked="Boolean(b.autoRotate)" :title="b.autoHelp" /></label>
         <UiCollapseButton id="cockpit-signal-toggle" :expanded="!collapsed" :label="collapsed ? t('Expand cockpit briefing panel') : t('Collapse cockpit briefing panel')" :title="collapsed ? t('Expand briefing panel') : t('Collapse briefing panel')" controls="cockpit-signal-stream" />
       </nav>
     </header>

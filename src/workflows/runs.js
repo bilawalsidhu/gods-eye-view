@@ -73,6 +73,11 @@ function scopeProblem(def, scope) {
       return 'an entity scope needs its id';
     if (scope.position !== undefined && !isPoint(scope.position))
       return 'the entity position is not a point on the globe';
+    if (
+      def.appliesTo.layers.length &&
+      !def.appliesTo.layers.includes(scope.layer)
+    )
+      return `${def.workflowId} does not start from an item of ${scope.layer}`;
     if (scope.moving === true && def.appliesTo.moving === false)
       return `${def.workflowId} does not start from a moving item`;
   }
@@ -126,11 +131,43 @@ const collectFromData = (result) => ({
   artifacts: listOf(result?.data?.artifacts),
 });
 
+const TOO_MANY_POINTS = msg(
+  'This shape has too many points for a buffer. Simplify it, or run it without one.',
+);
+/** For a line or a point, which has no area without its buffer. */
+const TOO_MANY_LINE_POINTS = msg(
+  'This shape has too many points for a buffer. Simplify it first.',
+);
+
 /** A failure as a run shows it: a tool's own message, else only its kind. */
-const failure = (error) =>
-  error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code)
-    ? { code: error.code, message: error.message }
-    : { code: 'internal', message: 'The workflow stopped with an error.' };
+const failure = (error, scope) => {
+  if (error?.name === 'ToolError' && TOOL_ERROR_CODES.includes(error.code))
+    return { code: error.code, message: error.message };
+  // The buffer's refusal (buffer.js), told as `nothingLeft` tells its own.
+  if (error?.name === 'TooManyPointsError') {
+    const text =
+      scope?.geometry === 'polygon' ? TOO_MANY_POINTS : TOO_MANY_LINE_POINTS;
+    return { code: 'refused', message: text, text, values: {} };
+  }
+  return { code: 'internal', message: 'The workflow stopped with an error.' };
+};
+
+/** How long a run may take, unless its workflow says otherwise. */
+export const RUN_TIME_LIMIT_MS = 10 * 60_000;
+
+const TOO_LONG = msg(
+  'This run took longer than {minutes} minutes and was stopped. Try again, or run it on a smaller area.',
+);
+/** A run stopped by its time limit, told as `nothingLeft` tells its buffer. */
+const tookTooLong = (limitMs) => {
+  const minutes = Math.round(limitMs / 6_000) / 10;
+  return {
+    code: 'timeout',
+    message: englishText(TOO_LONG, { minutes: String(minutes) }),
+    text: TOO_LONG,
+    values: { minutes },
+  };
+};
 
 let fallbackSeq = 0;
 const defaultId = () =>
@@ -198,16 +235,95 @@ export function createRuns({
     const record = records.get(runId);
     if (!record || ENDED.has(record.status)) return;
     if (busy.get(record.workflowId) === runId) busy.delete(record.workflowId);
-    update(runId, { ...patch, endedAt: now() });
+    const before = beforeReopen.get(runId);
+    beforeReopen.delete(runId);
+    if (before && patch.status !== 'succeeded') putBack(runId, before, patch);
+    else update(runId, { ...patch, endedAt: now() });
     const entry = live.get(runId);
     live.delete(runId);
+    clearTimeout(entry?.timer);
     entry?.settle(records.get(runId));
   };
+
+  /** Restored runs whose overlays the registry does not hold yet. */
+  const unstored = new Set();
+  /** Holding live runs → their readout as last read, as JSON (`readoutChanged`). */
+  const readoutSeen = new Map();
+  /** Reopened live runs → their last ended result, while the rerun goes. */
+  const beforeReopen = new Map();
+
+  /** What `reopen` overwrites, as the run's last ended result had it. */
+  const endedResult = (record) => ({
+    status: record.status,
+    startedAt: record.startedAt,
+    endedAt: record.endedAt,
+    summary: record.summary,
+    error: record.error,
+    kept: record.kept,
+    // A run on the map read its readout live: what it showed is its result.
+    keptView: record.liveOn ? readout(record) : (record.keptView ?? null),
+    artifactsShown: record.artifactsShown,
+    mapArtifacts: record.mapArtifacts,
+    runScope: record.runScope,
+  });
+
+  /**
+   * A rerun that ended with no result of its own (refused, failed or
+   * cancelled): the run is its earlier result again, with that result's
+   * time, and its overlays as they were. It no longer holds the map. Why a
+   * rerun failed stays beside it (`rerunError`); a cancel was the person's.
+   */
+  const putBack = (runId, before, ended) => {
+    artifacts?.clear(runId);
+    const record = update(runId, {
+      ...before,
+      liveOn: false,
+      rerunError:
+        ended.status === 'failed' && ended.error
+          ? frozenCopy(ended.error)
+          : null,
+    });
+    // A kept run's overlays are handed over again on Show, readout and all.
+    if (record.kept) unstored.add(runId);
+    else if (record.mapArtifacts.length)
+      artifacts?.set(runId, record.mapArtifacts);
+    if (before.artifactsShown) showArtifacts(runId);
+  };
+
+  /** What a kept live run's workflow draws from `view`; null when it cannot. */
+  const keptArtifacts = (record, view) => {
+    if (!view) return null;
+    try {
+      const draw = registry.get(record.workflowId)?.live?.artifacts;
+      return draw ? frozenCopy(listOf(draw(view))) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // The API's showArtifacts; also how a put-back run's overlays come back.
+  function showArtifacts(runId) {
+    // A restored run's overlays were never stored with the registry: its
+    // first Show hands them over.
+    if (unstored.delete(runId)) {
+      const record = records.get(runId);
+      // A kept live run also draws what its workflow draws from its readout.
+      const kept = keptArtifacts(record, record?.keptView) ?? [];
+      artifacts?.set(runId, [...(record?.mapArtifacts ?? []), ...kept]);
+    }
+    const count = artifacts?.show(runId) ?? 0;
+    if (records.has(runId))
+      update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });
+    return count;
+  }
 
   const forget = (runId) => {
     const record = records.get(runId);
     if (!record) return;
     artifacts?.clear(runId);
+    unstored.delete(runId);
+    readoutSeen.delete(runId);
+    beforeReopen.delete(runId);
     records.delete(runId);
     if (record.requestId) byRequest.delete(record.requestId);
   };
@@ -221,12 +337,31 @@ export function createRuns({
     }
   };
 
+  /**
+   * What a live run shows, as its workflow reads it now (`live.keep`), else
+   * what it kept before. Plain data or null; a readout that cannot be copied
+   * is dropped, so keeping a run never throws.
+   */
+  const readout = (record) => {
+    try {
+      const view = registry.get(record.workflowId)?.live?.keep?.(record);
+      return view == null ? (record.keptView ?? null) : frozenCopy(view);
+    } catch {
+      return null;
+    }
+  };
+
   /** A live run off the map: its buffer's outline goes with its imagery. */
   const offMap = (runId) => {
     const record = records.get(runId);
     if (!record) return;
     const patch = {};
-    if (record.liveOn) patch.liveOn = false;
+    if (record.liveOn) {
+      patch.liveOn = false;
+      // The readout is taken as the map lets go, while the run still has it.
+      if (record.live) patch.keptView = readout(record);
+      readoutSeen.delete(runId);
+    }
     if (record.artifactsShown) {
       artifacts?.hide(runId);
       patch.artifactsShown = false;
@@ -384,7 +519,7 @@ export function createRuns({
           }),
         });
       }
-      const outlines = bufferArtifacts(area);
+      const outlines = [...bufferArtifacts(area), ...listOf(result?.artifacts)];
       if (artifacts && outlines.length) {
         artifacts.set(runId, outlines);
         artifacts.show(runId);
@@ -408,7 +543,7 @@ export function createRuns({
       finish(runId, {
         status: 'failed',
         liveOn: false,
-        error: Object.freeze(failure(error)),
+        error: Object.freeze(failure(error, scope)),
       });
     }
   }
@@ -416,11 +551,23 @@ export function createRuns({
   /** Track a run as going: its abort, its `done` promise and the busy mark. */
   const track = (runId, workflowId) => {
     const controller = new AbortController();
+    const limitMs = registry.get(workflowId)?.timeLimitMs ?? RUN_TIME_LIMIT_MS;
+    const timer = setTimeout(() => {
+      controller.abort();
+      letGo(runId);
+      finish(runId, {
+        status: 'failed',
+        liveOn: false,
+        error: Object.freeze(tookTooLong(limitMs)),
+      });
+    }, limitMs);
+    // Node: a run nobody waits for does not keep the process open.
+    timer.unref?.();
     let settle;
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    live.set(runId, { controller, done, settle });
+    live.set(runId, { controller, done, settle, timer });
     busy.set(workflowId, runId);
     return controller;
   };
@@ -440,7 +587,18 @@ export function createRuns({
       });
     }
     if (controller.signal.aborted) return;
-    const tool = client?.get?.(def.tool);
+    const { params, scope: given } = records.get(runId).resolvedInput;
+    let toolName;
+    try {
+      toolName = def.toolFor?.(params) || def.tool;
+    } catch (error) {
+      // A host's tool pick that throws fails its run, not the runner.
+      return finish(runId, {
+        status: 'failed',
+        error: Object.freeze(failure(error)),
+      });
+    }
+    const tool = client?.get?.(toolName);
     if (!tool)
       return finish(runId, {
         status: 'failed',
@@ -450,7 +608,6 @@ export function createRuns({
         },
       });
     update(runId, { status: 'running', startedAt: now() });
-    const { params, scope: given } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
       label: { text: def.title },
       status,
@@ -468,7 +625,7 @@ export function createRuns({
       // The buffer is the run's, applied to the scope: a tool never sees it.
       const { buffer_km: _buffer, ...toolParams } = params;
       const args = def.toArgs ? def.toArgs(params, scope) : toolParams;
-      const result = await client.call(def.tool, args, {
+      const result = await client.call(toolName, args, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -498,7 +655,7 @@ export function createRuns({
       finish(runId, {
         status: 'failed',
         steps: Object.freeze([Object.freeze(callStep('failed'))]),
-        error: Object.freeze(failure(error)),
+        error: Object.freeze(failure(error, given)),
       });
     }
   }
@@ -599,10 +756,21 @@ export function createRuns({
           pathShown: null,
           error: null,
           live: Boolean(def.live),
+          // False for a live run whose workflow never reads LIVE (registry.js `badge`).
+          liveBadge: def.live ? def.live.badge !== false : false,
           // A live run that holds the map now.
           liveOn: false,
           // A live run's own view of its results, kept to reopen it so.
           viewState: null,
+          // Restored from an earlier visit: listed, not drawn until shown.
+          kept: false,
+          // A live run's readout once it let go of the map (`live.keep`).
+          keptView: null,
+          // Moves when a holding live run's readout changes (`readoutChanged`).
+          readoutRev: 0,
+          // Why its last Run again failed, this visit; the run is still its
+          // earlier result (`reopen`). Never kept across a reload.
+          rerunError: null,
           // The buffered area it ran on, when it took a buffer; else null.
           runScope: null,
         }),
@@ -629,9 +797,21 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(record.workflowId),
         });
+      // Its result until the rerun has one: one that ends without (refused,
+      // failed, cancelled) puts it back whole, time and all.
+      beforeReopen.set(runId, endedResult(record));
       const controller = track(runId, record.workflowId);
       hold(record.workflowId, runId);
+      // What it kept goes from the map and the record meanwhile: a rerun
+      // draws and keeps its own.
+      artifacts?.clear(runId);
+      unstored.delete(runId);
       update(runId, {
+        // Searched anew, it is a live run again, not the kept result.
+        kept: false,
+        keptView: null,
+        rerunError: null,
+        artifactsShown: false,
         status: 'running',
         startedAt: now(),
         endedAt: null,
@@ -662,6 +842,41 @@ export function createRuns({
       }
       // Its outline goes too, shown since the run it restarts.
       offMap(runId);
+      return true;
+    },
+    /**
+     * The workflow of live run `runId` saw its readout change (days arrived,
+     * another day shown): while the run holds the map, its `readoutRev` moves
+     * if `live.keep` now reads differently, so a keep hook hears of it. A
+     * change `keep` leaves out (a picture loading) moves nothing.
+     */
+    readoutChanged(runId) {
+      const record = records.get(runId);
+      if (
+        !record?.live ||
+        !record.liveOn ||
+        !ENDED.has(record.status) ||
+        holders.get(record.workflowId) !== runId
+      )
+        return;
+      const seen = stableJson(readout(record));
+      if (seen === readoutSeen.get(runId)) return;
+      readoutSeen.set(runId, seen);
+      update(runId, { readoutRev: (record.readoutRev ?? 0) + 1 });
+    },
+    /**
+     * Draw a kept live run's overlays again from `view` (its `keptView`
+     * unless given) through its workflow's `live.artifacts`: for a host whose
+     * panel narrows what an earlier visit's result shows. A hidden run stays
+     * hidden, and its next Show draws them. Returns whether they were set.
+     */
+    redrawKept(runId, view) {
+      const record = records.get(runId);
+      if (!artifacts || !record?.live || !record.kept) return false;
+      const drawn = keptArtifacts(record, view ?? record.keptView);
+      if (!drawn) return false;
+      unstored.delete(runId);
+      artifacts.set(runId, [...record.mapArtifacts, ...drawn]);
       return true;
     },
     /** Keep a live run's view of its results (plain data), to reopen it so. */
@@ -713,6 +928,89 @@ export function createRuns({
       letGo(runId);
       return true;
     },
+    /**
+     * The runs worth keeping across a reload, newest first, as plain data:
+     * ended runs only, a live run that holds the map with its readout as it
+     * is now. Runs still going, a live run still starting included, are left
+     * out. Nothing is drawn.
+     */
+    keptRecords() {
+      const out = [];
+      for (const record of [...records.values()].reverse()) {
+        if (!ENDED.has(record.status)) continue;
+        const holding =
+          record.live &&
+          record.liveOn &&
+          holders.get(record.workflowId) === record.runId;
+        let keptView = record.keptView ?? null;
+        if (holding) {
+          keptView = readout(record);
+          // What a keep hook saves: `readoutChanged` compares with it.
+          readoutSeen.set(record.runId, stableJson(keptView));
+        }
+        try {
+          out.push(
+            frozenCopy({
+              ...record,
+              kept: true,
+              requestId: null,
+              artifactsShown: false,
+              pathShown: false,
+              liveOn: false,
+              rerunError: null,
+              ...(record.live && { keptView }),
+            }),
+          );
+        } catch {
+          // A record that cannot be copied as plain data is not kept.
+        }
+        if (out.length >= RUN_LIMIT) break;
+      }
+      return out;
+    },
+    /**
+     * Add runs from `keptRecords`, hidden, with their own times. Unknown
+     * workflows, ids already listed and non-objects are skipped. An earlier
+     * run of the same place is not replaced. Returns the ids added.
+     */
+    restore(list) {
+      const added = [];
+      for (const given of Array.isArray(list) ? list : []) {
+        if (!given || typeof given !== 'object') continue;
+        const { runId, workflowId } = given;
+        if (typeof runId !== 'string' || !runId || records.has(runId)) continue;
+        const def = registry.get(workflowId);
+        if (!def) continue;
+        let record;
+        try {
+          record = frozenCopy({
+            ...given,
+            kept: true,
+            requestId: null,
+            artifactsShown: false,
+            pathShown: false,
+            liveOn: false,
+            rerunError: null,
+          });
+        } catch {
+          continue;
+        }
+        if (!ENDED.has(record.status) || !record.resolvedInput) continue;
+        records.set(runId, record);
+        unstored.add(runId);
+        added.push(runId);
+      }
+      if (!added.length) return added;
+      // Oldest first, as the list reads them, whatever order they came in.
+      const ordered = [...records.values()].sort(
+        (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+      );
+      records.clear();
+      for (const record of ordered) records.set(record.runId, record);
+      prune();
+      publish();
+      return added.filter((runId) => records.has(runId));
+    },
     /** The run's final record once it ends; null for an unknown run. */
     done(runId) {
       const entry = live.get(runId);
@@ -734,12 +1032,7 @@ export function createRuns({
     /** Runs, newest first. */
     list,
     /** Draw a run's stored overlays again; returns how many are drawn. */
-    showArtifacts(runId) {
-      const count = artifacts?.show(runId) ?? 0;
-      if (records.has(runId))
-        update(runId, { artifactsShown: Boolean(artifacts?.shown(runId)) });
-      return count;
-    },
+    showArtifacts,
     hideArtifacts(runId) {
       artifacts?.hide(runId);
       if (records.has(runId)) update(runId, { artifactsShown: false });
@@ -747,8 +1040,9 @@ export function createRuns({
     /**
      * Show evidence item `index`'s path (its `track`, with its `band`, the
      * ground its sensor covers beside it, and `inView`, the stretch from
-     * rise to set its `trackView` names) with the run's overlays, in place
-     * of any other item's; the shown one hides it again, unless Hide on map
+     * rise to set its `trackView` names, with `before` or `after` where it
+     * rises before the window searched or sets after it) with the run's
+     * overlays, in place of any other item's; the shown one hides it again, unless Hide on map
      * took it off, when it draws it again. Returns whether a path now shows.
      */
     showPath(runId, index) {
@@ -758,7 +1052,7 @@ export function createRuns({
         return false;
       const next =
         record.pathShown === index && record.artifactsShown ? null : index;
-      const { label, band, trackView, window } = record.evidence[index];
+      const { label, band, trackView, window, pass } = record.evidence[index];
       // The points from rise to set, with those times: a host may mark them.
       const inView =
         Array.isArray(trackView) &&
@@ -771,6 +1065,8 @@ export function createRuns({
               positions: track.slice(trackView[0], trackView[1] + 1),
               from: window.from,
               to: window.to,
+              ...(pass?.before === true && { before: true }),
+              ...(pass?.after === true && { after: true }),
             }
           : null;
       artifacts.set(runId, [

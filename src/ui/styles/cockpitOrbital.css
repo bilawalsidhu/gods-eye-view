@@ -288,12 +288,12 @@
   pointer-events: auto;
 }
 
-/* Under the vision selector (topline top + its ~38px height + a gap), on
+/* Level with the topline, on
    the centre line the reticle keeps clear below; the Intel HUD blocks and
    Display/Radio sit at the sides. */
 .cockpit-orbital-over {
   position: absolute;
-  top: calc(clamp(18px, 3vh, 34px) + 50px);
+  top: clamp(18px, 3vh, 34px);
   left: 50%;
   display: flex;
   align-items: baseline;
@@ -328,7 +328,7 @@
   border-inline-start: 1px solid var(--orbital-faint);
 }
 .cockpit-orbital-landfall > span {
-  color: rgb(var(--color-feed-stale-rgb) / 0.92);
+  color: rgb(var(--color-amber-pale-rgb) / 0.92);
 }
 .cockpit-orbital-landfall em {
   min-width: 0;
@@ -522,8 +522,8 @@
 }
 
 /* The Cockpit HUD in orbit (#cockpit-hud[data-subject='satellite']): the
-   orbital readout names the satellite, so the topline keeps only the
-   vision selector, and panels and buttons stay square like the bridge. */
+   orbital readout names the satellite, so the topline is
+   empty, and panels and buttons stay square like the bridge. */
 #cockpit-hud[data-subject='satellite'] .cockpit-topline > div:first-child {
   visibility: hidden;
 }
@@ -605,7 +605,7 @@ body.cockpit-orbit #view-switcher button {
   letter-spacing: 0.32em;
 }
 .cockpit-orbital-geo-label[data-kind='sea'] {
-  color: rgb(var(--color-info-rgb) / 0.58);
+  color: rgb(var(--color-info-rgb) / 0.64);
   font-size: 11.5px;
   font-style: italic;
   letter-spacing: 0.36em;
@@ -639,7 +639,7 @@ body.cockpit-orbit #view-switcher button {
   align-items: center;
   gap: 4px;
   translate: -50% -5px;
-  color: rgb(var(--color-feed-stale-rgb) / 0.9);
+  color: rgb(var(--color-amber-pale-rgb) / 0.9);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -648,7 +648,7 @@ body.cockpit-orbit #view-switcher button {
   content: '';
   width: 7px;
   height: 7px;
-  border: 1px solid rgb(var(--color-feed-stale-rgb) / 0.9);
+  border: 1px solid rgb(var(--color-amber-pale-rgb) / 0.9);
   transform: rotate(45deg);
 }
 @keyframes cockpit-orbital-geo-in {

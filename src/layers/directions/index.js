@@ -4,7 +4,7 @@
  *
  * The row's chips arm a click ("SET A", then click the globe; "SET B", click
  * again). With both ends placed the layer asks the existing `/api/route`
- * proxy (OSRM on the FOSSGIS servers, © OpenStreetMap contributors) for the
+ * proxy (Valhalla on the FOSSGIS server, © OpenStreetMap contributors) for the
  * street-following route with turn-by-turn steps, drapes it on the terrain
  * and 3D tiles with the same flowing dashes the voice "route from A to B"
  * annotation uses, and drops one dot per maneuver. Click a dot for the
@@ -17,6 +17,7 @@
  */
 
 import { roadLabel } from '../../data/routeSteps.js';
+import { ROUTE_AVOID } from '../../data/valhallaRoute.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
@@ -81,6 +82,18 @@ export function presentRoutingFailure(error) {
   return error?.message || msg('Routing unavailable');
 }
 
+/** Why a request ended without an answer, timed out or unsent included. */
+function requestFailure(error) {
+  if (error?.name === 'AbortError' || error?.name === 'TimeoutError')
+    return msg('Routing timed out');
+  // A fetch that never reaches the proxy rejects with the browser's own
+  // wording ("Failed to fetch"), which tells a reader nothing. Say what
+  // happened instead.
+  if (error?.name === 'TypeError')
+    return msg('Routing unavailable — no response from the routing service');
+  return presentRoutingFailure(error);
+}
+
 /** Route colour — the annotation palette's cyan, so voice routes and Directions match. */
 export const DIRECTIONS_ROUTE_COLOR = '#39d0ff';
 const MARKER_A_CSS = '#5dff9f';
@@ -105,7 +118,7 @@ const ROUTE_STYLE = Object.freeze({
 const ROUTE_WIDTH_PX = 9;
 const STEP_PIXEL_SIZE = 8;
 const STEP_SELECTED_PIXEL_SIZE = 13;
-/** Route request timeout (ms) — the proxy itself gives OSRM 12 s. */
+/** Route request timeout (ms) — the proxy itself gives the router 12 s. */
 const ROUTE_TIMEOUT_MS = 15_000;
 
 /** Pointer-ownership id while a globe click is placing an endpoint. */
@@ -410,11 +423,16 @@ export function directionsInstruction(step) {
 
 /**
  * Validate a params patch. Returns null when it contains an unknown mode.
+ * `avoid` keeps the known road kinds of ROUTE_AVOID, in its order.
  * @param {object} params
- * @returns {{mode?: string, arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
+ * @returns {{mode?: string, avoid?: string[], arm?: 'a'|'b'|null, swap?: boolean, fly?: boolean, clear?: boolean}|null}
  */
 export function normalizeDirectionsParams(params = {}) {
   const out = {};
+  if (params.avoid !== undefined) {
+    const asked = Array.isArray(params.avoid) ? params.avoid : [];
+    out.avoid = Object.keys(ROUTE_AVOID).filter((key) => asked.includes(key));
+  }
   if (params.mode !== undefined) {
     const mode = String(params.mode).toLowerCase();
     if (!DIRECTIONS_MODES[mode]) return null;
@@ -856,6 +874,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   let _viewer = null;
   let _enabled = false;
   let _mode = DEFAULT_DIRECTIONS_MODE;
+  /** Road kinds a drive avoids where it can (ROUTE_AVOID keys); CLEAR forgets them. */
+  let _avoid = [];
   /** @type {null|'a'|'b'} which endpoint the next globe click places */
   let _armed = null;
   /** Surface heights of clicked endpoints, by point. */
@@ -955,7 +975,8 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
   function syncRenderHold() {
     const shouldHold = _enabled && _routeDrawn;
     if (shouldHold && !_renderHeld) {
-      services.render.holdContinuousRender('directions', { maxFps: 30 });
+      // The dashes flow on every frame drawn, at the Display Frame rate.
+      services.render.holdContinuousRender('directions');
       _renderHeld = true;
     } else if (!shouldHold && _renderHeld) {
       services.render.releaseContinuousRender('directions');
@@ -1202,12 +1223,13 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     const seq = _routeSeq;
     const mode = _mode;
+    const avoid = _avoid;
     _status = 'routing';
     _error = null;
     notifyRow();
     try {
       const payload = await source.getRoute(
-        { mode, a: _a, b: _b },
+        { mode, avoid, a: _a, b: _b },
         {
           signal: controller.signal,
         },
@@ -1234,20 +1256,41 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       _route = null;
       clearRouteGraphics();
       _status = 'error';
-      // A fetch that never reaches the proxy rejects with the browser's own
-      // wording ("Failed to fetch"), which tells a reader nothing. Say what
-      // happened instead.
-      _error =
-        error?.name === 'AbortError'
-          ? msg('Routing timed out')
-          : error?.name === 'TypeError'
-            ? msg('Routing unavailable — no response from the routing service')
-            : presentRoutingFailure(error);
+      _error = requestFailure(error);
     } finally {
       clearTimeout(timer);
       if (_routeAbort === controller) _routeAbort = null;
       if (seq === _routeSeq) notifyRow();
       services.render.governorRequestRender('directions-route');
+    }
+  }
+
+  /**
+   * The area within `minutes` of a place, for the workflow to draw; nothing of
+   * the layer's own changes.
+   * @param {{mode: string, at: {lat: number, lon: number}, minutes: number,
+   *   avoid?: string[]}} request
+   * @param {{signal?: AbortSignal}} [options]
+   * @returns {Promise<{ring?: Array<[number, number]>, error?: string}>}
+   *   `error` is English data, as a route's.
+   */
+  async function areaWithin(request, { signal } = {}) {
+    const timeout = AbortSignal.timeout(ROUTE_TIMEOUT_MS);
+    try {
+      const payload = await source.getAreaWithin(request, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (payload?.ok && Array.isArray(payload.ring) && payload.ring.length > 3)
+        return { ring: payload.ring };
+      return {
+        error: payload?.error
+          ? // i18n-ignore: English data, shown through ROUTING_ERROR_PATTERNS
+            `Routing failed: ${payload.error}`
+          : msg('Routing unavailable'),
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      return { error: requestFailure(error) };
     }
   }
 
@@ -1365,6 +1408,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     _routeSeq += 1;
     cancelOwnedFlight('directions-clear');
     disarm();
+    _avoid = [];
     _a = null;
     _b = null;
     _route = null;
@@ -1634,7 +1678,14 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           show: false,
           drawOrder: services.sprites.spriteDrawOrder('directions'),
         }),
-        route: draw.lines({ id: `${prefix}:route` }),
+        // The dashes flow on update frames only, at the hold's rate, while
+        // the map draws every frame (renderGovernor.js updateFrameNow).
+        route: draw.lines({
+          id: `${prefix}:route`,
+          ...(services.render.updateFrameNow
+            ? { flowClock: () => services.render.updateFrameNow('directions') }
+            : {}),
+        }),
       };
       // Drawn from the start, empty, so the dots take their place in the
       // scene now, as their collection did; their place among the other
@@ -1703,10 +1754,12 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       const patch = normalizeDirectionsParams(params);
       if (!patch) return false;
       if (patch.clear) clearAll();
-      if (patch.mode !== undefined && patch.mode !== _mode) {
-        _mode = patch.mode;
-        if (_a && _b && _enabled) void requestRoute();
-      }
+      const reroute =
+        (patch.mode !== undefined && patch.mode !== _mode) ||
+        (patch.avoid !== undefined && patch.avoid.join() !== _avoid.join());
+      if (patch.mode !== undefined) _mode = patch.mode;
+      if (patch.avoid !== undefined) _avoid = patch.avoid;
+      if (reroute && _a && _b && _enabled) void requestRoute();
       if (patch.arm !== undefined) setArmed(patch.arm);
       if (patch.swap && _a && _b) {
         [_a, _b] = [_b, _a];
@@ -1725,7 +1778,9 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
     },
 
     getParams() {
-      return { mode: _mode };
+      return _avoid.length
+        ? { mode: _mode, avoid: [..._avoid] }
+        : { mode: _mode };
     },
 
     getRowControls() {
@@ -1788,6 +1843,9 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
      * ownership timing this decides can be tested on its own.
      */
     placeEndpoint: placeDirectionsEndpoint,
+
+    // Only where the source answers it.
+    ...(typeof source.getAreaWithin === 'function' && { areaWithin }),
   };
 
   return directionsLayer;

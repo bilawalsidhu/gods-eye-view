@@ -20,6 +20,8 @@ const props = defineProps({
   title: { type: String, required: true },
   /** The heading's tip. */
   hint: { type: String, default: undefined },
+  /** Element tag for the default title heading. */
+  titleTag: { type: String, default: 'span' },
   tag: { type: String, default: 'div' },
   collapsible: { type: Boolean, default: false },
   collapsed: { type: Boolean, default: false },
@@ -51,6 +53,7 @@ const emit = defineEmits(['update:collapsed']);
       <UiPanelHeader
         class="ui-panel__head"
         :title="props.title"
+        :title-tag="props.titleTag"
         :hint="props.hint"
         :placement="props.collapsible"
       >

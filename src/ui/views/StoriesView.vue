@@ -18,9 +18,9 @@ import {
   entryPlacement,
   popPlacement,
 } from '../../stories/format.js';
-import { guardStoriesKeyboard } from '../../stories/keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
-import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
+import { dialogOpen, followOpenDialogs, OPEN_DIALOG } from '../openDialogs.js';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 
 // The screens, their styles and the story data load with Stories (see
@@ -53,16 +53,24 @@ const COLUMN = 'corner-actions';
 const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
 const pop = ref({ top: 14, right: 14 });
+// Right to left the corner is the top left one: boxes are mirrored, and the
+// placement counts from the line's end (`inset-inline-end`) either way.
+function boxOf(el) {
+  const box = el?.getBoundingClientRect();
+  if (!box || document.documentElement.dir !== 'rtl') return box ?? null;
+  const { top, bottom, width, height } = box;
+  return { top, bottom, width, height, left: innerWidth - box.right, right: innerWidth - box.left };
+}
 function placeEntry() {
   entry.value = entryPlacement(
-    cornerControls(document).map((el) => el.getBoundingClientRect()),
+    cornerControls(document).map(boxOf),
     innerWidth,
-    document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
+    boxOf(document.getElementById(COLUMN)),
   );
   pop.value = popPlacement(
     entry.value,
     rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110,
-    document.querySelector(HUD_READOUT)?.getBoundingClientRect(),
+    boxOf(document.querySelector(HUD_READOUT)),
     innerWidth,
   );
 }
@@ -206,6 +214,8 @@ function onFocusIn(event) {
   const target = event.target;
   if (!pop || !(target instanceof Element) || pop.contains(target)) return;
   if (target.closest('#first-run-launcher')) return;
+  // A dialog taking focus closes the card for this visit only (dialogOpen).
+  if (target.closest(OPEN_DIALOG)) return;
   const shown = pop.checkVisibility
     ? pop.checkVisibility({ visibilityProperty: true })
     : getComputedStyle(pop).visibility !== 'hidden';
@@ -321,6 +331,8 @@ async function backFromStory() {
 // ── Escape closes the topmost open layer, then steps back ──
 function onKey(e) {
   if (e.key !== 'Escape' || mode.value === 'closed' || e.defaultPrevented) return;
+  // An open dialog outside Stories (the map credits' list) closes first.
+  if (modalOutsideStories(rootEl.value)) return;
   const target = e.target;
   if (target?.type === 'search' && target.value) return;
   const q = (sel) => document.querySelector(`#gev-stories ${sel}`);
@@ -410,11 +422,10 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        variant="primary"
         class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"
-        :style="{ top: `${entry.top}px`, right: `${entry.right}px` }"
+        :style="{ top: `${entry.top}px`, insetInlineEnd: `${entry.right}px` }"
         @click="openExplore"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" /></svg>
@@ -426,7 +437,7 @@ watch([mode, storyId], () => nextTick(watchCredit));
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${pop.top}px`, right: `${pop.right}px` }"
+        :style="{ top: `${pop.top}px`, insetInlineEnd: `${pop.right}px` }"
         @keydown.esc.stop.prevent="dismissPop"
       >
         <span class="k">{{ t('NEW') }}</span>

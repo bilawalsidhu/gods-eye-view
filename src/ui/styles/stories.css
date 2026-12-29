@@ -20,7 +20,7 @@
 #gev-stories {
   height: 100%;
 }
-#gev-stories button:where(:not(.ui-button--chip)) {
+#gev-stories button:where(:not(.ui-button--chip, .ui-search-field__clear)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -1312,6 +1312,19 @@
   width: 16px;
   background: var(--accent);
 }
+/* For a finger the dots stand 24px apart, each area ending at the next. */
+@media (pointer: coarse) {
+  #gev-stories .pg-dots {
+    gap: 18px;
+  }
+  #gev-stories .pg-dots button {
+    overflow: clip;
+    overflow-clip-margin: 16px;
+  }
+  #gev-stories .pg-dots button::after {
+    width: calc(100% + 18px);
+  }
+}
 #gev-stories .pg-legend {
   display: grid;
   gap: 5px;
@@ -1879,6 +1892,15 @@
   pointer-events: auto;
   cursor: pointer;
   z-index: 2;
+}
+/* A finger's area grows up from the moment's dot: down, it would take the
+   scrub bar and its knob, and sideways the next moment's dot. */
+@media (pointer: coarse) {
+  #gev-stories .tl-pip::after {
+    inset: auto 0 0;
+    width: auto;
+    transform: none;
+  }
 }
 #gev-stories .tl-pip i {
   width: 6px;
@@ -2701,7 +2723,8 @@
     var(--color-black) calc(100% - 48px),
     transparent
   );
-  padding-right: 14px;
+  /* As wide as the fade, so the last topic scrolls clear of it. */
+  padding-right: 48px;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
@@ -2783,7 +2806,7 @@
   border: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px;
 }
 #gev-stories .ex-filter legend {
   width: 100%;
@@ -2793,15 +2816,15 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
-/* A filter option: the kit checkbox (checkbox.css) and its words. */
-#gev-stories .fopt {
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-#gev-stories .fopt:has(input:checked) {
-  color: var(--accent);
+/* The options are pressable chips (chip.css), as the topics are; on touch a
+   finger's 44px surrounds each. */
+@media (pointer: coarse) {
+  #gev-stories .ex-filter fieldset {
+    row-gap: 20px;
+  }
+  #gev-stories .fopt {
+    --tap-area-tall: var(--tap-area-roomy);
+  }
 }
 #gev-stories .ex-filter .fact {
   display: flex;
@@ -3244,7 +3267,7 @@
     align-items: center !important;
   }
 }
-#gev-stories #scrStory .s-head .h-right .tbtn[aria-label='Share'] {
+#gev-stories #scrStory .s-head .h-right .tbtn.gs-share {
   display: none !important;
 }
 /* GEV: the story's way back to Explore keeps its label at every width. */

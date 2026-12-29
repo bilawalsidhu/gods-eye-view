@@ -3,14 +3,15 @@ import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
 import { partitionInlineCredits } from '../creditsView.js';
 import UiButton from '../kit/UiButton.vue';
+import UiDialog from '../kit/UiDialog.vue';
 import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import CreditItem from './CreditItem.vue';
 
 // The quiet single-line attribution strip at the bottom left (`#gev-credits`),
 // its hover/focus popover for clipped supplier lists, and the bottom-left
-// split "Map & Data Sources" drawer (`#gev-credits-panel`). The owner
-// (`src/ui/creditsView.js`) tracks the credits shown, drawer/popover state,
-// click-outside dismissal, and focus restoration.
+// native modal "Map & Data Sources" dialog (`#gev-credits-panel`). The owner
+// (`src/ui/creditsView.js`) tracks the credits shown, modal/popover state,
+// backdrop dismissal, and focus restoration.
 const props = defineProps({
   to: { type: Object, required: true },
   panelId: { type: String, required: true },
@@ -24,16 +25,11 @@ const props = defineProps({
   catalog: { type: Array, default: () => [] },
   open: { type: Boolean, default: false },
   popoverOpen: { type: Boolean, default: false },
-  /**
-   * The locale its words are in: a change words them again. The template
-   * never reads it; `t()` is not reactive, so a new value is what makes the
-   * view render again in the new language.
-   */
+  /** A locale change redraws the view and dialog because `t()` is not reactive. */
   locale: { type: String, default: '' },
   elements: { type: Object, required: true },
   onExpand: { type: Function, default: () => {} },
   onClose: { type: Function, default: () => {} },
-  onKeydown: { type: Function, default: () => {} },
   onPopoverChange: { type: Function, default: () => {} },
 });
 
@@ -197,14 +193,19 @@ function handleExpandClick(event) {
         ><div class="gev-credits-popover-kicker">{{ t('On the map now') }}</div
         ><div class="gev-credits-popover-text">{{ fullInlineText }}</div></div
       ></div
-    ><div
+    ><UiDialog
       :id="props.panelId"
       :ref="keep('panel')"
+      :lang="props.locale"
+      :open="props.open"
+      @dismiss="props.onClose()"
+      @browser-close="props.onClose()"
       class="ui-dialog-frame gev-credits-panel"
       role="dialog"
+      :aria-modal="props.open ? 'true' : undefined"
+      tabindex="-1"
       :aria-labelledby="`${props.panelId}-title`"
       :hidden="!props.open"
-      @keydown="props.onKeydown($event)"
       ><UiDialogHeader
         :ref="keepClose"
         class="gev-credits-header"
@@ -250,6 +251,7 @@ function handleExpandClick(event) {
             }}</span></div
           ><ul class="gev-credits-list"
             ><li v-for="credit in props.catalog" :key="key(credit)"
-              ><CreditItem :credit="credit" /></li></ul></section></div></div
+              ><CreditItem
+                :credit="credit" /></li></ul></section></div></UiDialog
   ></Teleport>
 </template>

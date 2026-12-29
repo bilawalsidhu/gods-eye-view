@@ -10,7 +10,8 @@ export function groundClickHeightOk(viewer) {
 
 /**
  * A click on the map itself at street zoom opens the nearest image of the
- * active `groundClick` providers, without moving the camera. The height is
+ * active `groundClick` (no coverage) and `openOnGroundClick` (coverage and a
+ * map click) providers, without moving the camera. The height is
  * measured at the click, not read from the cached flag.
  * @param {{state: object, openNearest: Function, isAvailable: (entry: object) => boolean}} options
  * @returns {(click: {surface: boolean, ground: () => {x: number, y: number, z: number}|null}) => Promise<boolean>|false}
@@ -25,7 +26,7 @@ export function createGroundClick({ state, openNearest, isAvailable }) {
       .filter(
         (entry) =>
           entry.on &&
-          entry.def.groundClick &&
+          (entry.def.groundClick || entry.def.openOnGroundClick) &&
           entry.status?.configured &&
           isAvailable(entry),
       )

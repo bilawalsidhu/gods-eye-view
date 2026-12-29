@@ -5,6 +5,7 @@ import {
   cesiumPhotorealOf,
   createCesiumGlobe,
   markBaseTileset,
+  PARKED_TRIM_MS,
 } from './globe.js';
 import { hookProvider, TILE_RETRY_DELAY_MS, xyzTileUrl } from './imagery.js';
 import { lookAheadRequest } from './tileRequests.js';
@@ -1113,15 +1114,16 @@ test('a look-ahead fetchTile request fills the cache without decoding', async (t
     laterFrame: () => Promise.resolve(),
     signals: new Set(),
   };
+  const cacheOnly = [];
   const hooked = hookProvider(
     { tilingScheme: new Cesium.WebMercatorTilingScheme() },
     {
       kind: 'xyz',
       url: url('c'),
-      fetchTile: async () => ({
-        bytes: new Uint8Array([1]),
-        contentType: 'image/png',
-      }),
+      fetchTile: async (request) => {
+        cacheOnly.push(request.cacheOnly);
+        return { bytes: new Uint8Array([1]), contentType: 'image/png' };
+      },
       tileTransform: (tile, image) => {
         transforms += 1;
         return image;
@@ -1138,6 +1140,8 @@ test('a look-ahead fetchTile request fills the cache without decoding', async (t
   await hooked.requestImage(1, 0, 1, visible());
   assert.ok(decodes >= 1, 'a visible tile is decoded');
   assert.equal(transforms, 1);
+  // fetchTile hears which request only fills the cache.
+  assert.deepEqual(cacheOnly, [true, false]);
 });
 
 test('cancelling a fetchTile request aborts its fetch and frees its server slot', async (t) => {
@@ -1443,6 +1447,60 @@ test('photoreal turned off is kept hidden, and the same spec shows it without lo
   assert.equal(loads.length, 2, 'another spec loads its own');
   assert.equal(first.isDestroyed(), true, 'the kept one goes');
   assert.notEqual(cesiumPhotorealOf(scene), first);
+});
+
+test('photoreal kept hidden for two minutes gives up its loaded tiles; shown again first, it keeps them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const scene = fakeScene();
+  const tilesets = [];
+  const renders = [];
+  const { port, dispose } = createCesiumGlobe(
+    { scene },
+    {
+      capabilities: new Set(['photoreal']),
+      requestRender: (reason) => renders.push(reason),
+      credentials: {},
+      loadPhotoreal: async () => {
+        const tileset = fakeTileset();
+        tileset.trims = 0;
+        tileset.trimLoadedTiles = () => tileset.trims++;
+        tilesets.push(tileset);
+        return { tileset, route: 'direct', errors: [] };
+      },
+    },
+  );
+  const spec = { provider: 'google', key: 'key' };
+  await port.setPhotoreal(spec);
+  const [tileset] = tilesets;
+
+  // Shown again before two minutes: nothing is trimmed, then or later.
+  await port.setPhotoreal(null);
+  t.mock.timers.tick(PARKED_TRIM_MS - 1);
+  await port.setPhotoreal(spec);
+  assert.equal(tileset.show, true);
+  t.mock.timers.tick(PARKED_TRIM_MS);
+  assert.equal(tileset.trims, 0);
+
+  // Hidden for two minutes: trimmed once, and kept to show again.
+  await port.setPhotoreal(null);
+  t.mock.timers.tick(PARKED_TRIM_MS - 1);
+  assert.equal(tileset.trims, 0);
+  renders.length = 0;
+  t.mock.timers.tick(1);
+  assert.equal(tileset.trims, 1);
+  assert.deepEqual(renders, ['base'], 'a frame to unload them on');
+  t.mock.timers.tick(PARKED_TRIM_MS * 2);
+  assert.equal(tileset.trims, 1);
+  assert.equal(tileset.isDestroyed(), false);
+  await port.setPhotoreal(spec);
+  assert.equal(tilesets.length, 1, 'shown again without loading it anew');
+  assert.equal(tileset.show, true);
+
+  // Parked, then the port disposed: no trim is left behind.
+  await port.setPhotoreal(null);
+  dispose();
+  t.mock.timers.tick(PARKED_TRIM_MS);
+  assert.equal(tileset.trims, 1);
 });
 
 /** A port over a scene drawn by photoreal: the globe hidden, as the application boots with a Google key. */

@@ -7,22 +7,20 @@ import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import { placeOf } from './place.js';
+import { controlShown } from './registry.js';
 import { runText } from './runText.js';
 
 /** A live run reads LIVE for this long after it ran; its time stays. */
 export const LIVE_MINUTES = 15;
 
-/** True while a live run holds the map and ran less than LIVE_MINUTES ago. */
+/**
+ * True while a live run holds the map and ran less than LIVE_MINUTES ago;
+ * never for a run whose workflow has no LIVE badge (registry.js `badge`).
+ */
 export function liveFresh(run, now = Date.now()) {
-  if (!run?.liveOn) return false;
+  if (!run?.liveOn || run.liveBadge === false) return false;
   const ranAt = Number(run.startedAt ?? run.createdAt);
   return Number.isFinite(ranAt) && now - ranAt < LIVE_MINUTES * 60_000;
-}
-
-/** The milliseconds until a fresh live run stops reading LIVE, or null. */
-export function liveLeftMs(run, now = Date.now()) {
-  if (!liveFresh(run, now)) return null;
-  return Number(run.startedAt ?? run.createdAt) + LIVE_MINUTES * 60_000 - now;
 }
 
 const finite = (...values) => values.every(Number.isFinite);
@@ -138,7 +136,12 @@ export function coordsText({ lat, lon }) {
  */
 export function headSettingsText(def, params = {}) {
   return (def?.controls ?? [])
-    .filter((control) => control.head && params[control.param] !== undefined)
+    .filter(
+      (control) =>
+        control.head &&
+        controlShown(control, params) &&
+        params[control.param] !== undefined,
+    )
     .map((control) => {
       const value = params[control.param];
       const option = (control.options ?? []).find(

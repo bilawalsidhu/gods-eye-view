@@ -552,7 +552,8 @@ test('DISPLAY no longer holds Draw or Import', (t) => {
 test('TOOLS ▸ Draw is its toggle and rows; the shape and colour are in Context', async (t) => {
   const { store, $ } = fixture(t, UtilitiesTools);
   const toggle = $('draw-toggle');
-  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.ok(toggle.classList.contains('ui-switch'));
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
   store.publishDraw({
     active: true,
     shape: 'line',
@@ -561,15 +562,14 @@ test('TOOLS ▸ Draw is its toggle and rows; the shape and colour are in Context
   });
   await nextTick();
   assert.equal(coreClasses(toggle), 'active');
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(toggle.textContent, 'ON');
+  assert.equal(toggle.getAttribute('aria-checked'), 'true');
   for (const id of ['draw-mode-row', 'draw-colors', 'draw-hint'])
     assert.equal($(id), null, `${id} is in Context (DrawSettings)`);
 
   store.publishDraw({ active: false, shape: 'line', hint: '' });
   await nextTick();
   assert.equal(coreClasses(toggle), '');
-  assert.equal(toggle.textContent, 'OFF');
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
 });
 
 test('TOOLS ▸ Import lists nothing on the left: the files go to Areas, the hint stays', async (t) => {

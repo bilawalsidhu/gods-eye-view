@@ -19,6 +19,8 @@ import {
 import { flyToWorldTarget } from '../worldFocus.js';
 import {
   distance,
+  dot,
+  eastNorthUp,
   fromDegrees,
   normalize,
   sub,
@@ -26,6 +28,7 @@ import {
 } from '../geo/index.js';
 import { bindClickCamera } from '../testSupport/clickCamera.mjs';
 import { worldClock } from '../time/worldClock.js';
+import { globeOutOfFrame } from '../globeInView.js';
 
 const near = (a, b, eps = 1e-6) => distance(a, b) < eps;
 
@@ -368,4 +371,127 @@ test('the Cockpit keeps the camera through a second click', (t) => {
   });
   assert.equal(started, false);
   assert.equal(followed, false);
+});
+
+/** The camera looks straight down at the thing, `bearing` degrees up. */
+function assertOver(flight, { at, height, bearing = 0 }) {
+  const { destination, options } = flight;
+  const eye = toLonLatH(destination);
+  assert.ok(Math.abs(eye.height - height) < 500, `${eye.height} m up`);
+  const { direction, up } = options.orientation;
+  const look = normalize(sub(at, destination));
+  assert.ok(distance(look, direction) < 1e-8, 'the thing in the middle');
+  const own = eastNorthUp(destination);
+  assert.ok(distance(own.z, direction) > 2 - 1e-12, 'its own straight down');
+  const way = Math.atan2(dot(up, own.x), dot(up, own.y));
+  assert.ok(Math.abs(way - (bearing * Math.PI) / 180) < 1e-6, 'way up kept');
+  assert.equal(options.maxHeight, 0, 'no arc');
+}
+
+test('from far out the camera goes round the globe, which stays in the middle', (t) => {
+  for (const [lon, lat] of [
+    [40, 20],
+    [-40, 20],
+    [0, -20],
+    [170, 75],
+    [20, -45],
+  ]) {
+    const { viewer, camera } = setup(t);
+    camera.drag({ dLon: 97.74, dLat: 20 - 30.27, height: 18_000_000 });
+    const at = fromDegrees(lon, lat, 10_000);
+    centerOnClick(viewer, () => at);
+    assertOver(camera.flights[0], { at, height: 18_000_000 });
+  }
+});
+
+test('from far out a turned globe keeps its way up', (t) => {
+  _resetSelectionForTest();
+  const viewer = { isDestroyed: () => false };
+  const position = fromDegrees(0, 20, 18_000_000);
+  const ground = eastNorthUp(fromDegrees(0, 20, 0));
+  const camera = bindClickCamera(viewer, {
+    pose: {
+      position,
+      direction: normalize(sub({ x: 0, y: 0, z: 0 }, position)),
+      up: ground.x,
+    },
+  });
+  t.after(() => {
+    camera.unbind();
+    _resetSelectionForTest();
+  });
+  centerOnClick(viewer, () => fromDegrees(30, 0, 10_000));
+  const [flight] = camera.flights;
+  assertOver(flight, {
+    at: fromDegrees(30, 0, 10_000),
+    height: 18_000_000,
+    bearing: 90,
+  });
+});
+
+/** A view from 18,000 km over 0 E, 0 N, tilted `degrees` to the north. */
+function tilted(t, degrees) {
+  _resetSelectionForTest();
+  const viewer = { isDestroyed: () => false };
+  const position = fromDegrees(0, 0, 18_000_000);
+  const { x: east, y: north, z: up } = eastNorthUp(fromDegrees(0, 0, 0));
+  const a = (degrees * Math.PI) / 180;
+  const mix = (n, u) => ({
+    x: north.x * n + up.x * u,
+    y: north.y * n + up.y * u,
+    z: north.z * n + up.z * u,
+  });
+  const camera = bindClickCamera(viewer, {
+    pose: {
+      position,
+      direction: mix(Math.sin(a), -Math.cos(a)),
+      up: mix(Math.cos(a), Math.sin(a)),
+      right: east,
+    },
+  });
+  t.after(() => {
+    camera.unbind();
+    _resetSelectionForTest();
+  });
+  return { viewer, camera };
+}
+
+test('a view a few degrees off the globe comes back to its middle', (t) => {
+  const { viewer, camera } = tilted(t, 5);
+  centerOnClick(viewer, () => fromDegrees(24, 0, 10_000));
+  assertOver(camera.flights[0], {
+    at: fromDegrees(24, 0, 10_000),
+    height: 18_000_000,
+  });
+});
+
+test('a view tilted from far out keeps its angle', (t) => {
+  const { viewer, camera } = tilted(t, 14);
+  const { direction } = camera.port.pose();
+  centerOnClick(viewer, () => fromDegrees(5, 10, 10_000));
+  assert.deepEqual(camera.flights[0].options.orientation.direction, direction);
+});
+
+test('a thing as high as the camera is looked down at from above it', (t) => {
+  const { viewer, camera } = setup(t);
+  camera.drag({ dLon: 97.74, dLat: 0, height: 18_000_000 });
+  centerOnClick(viewer, () => fromDegrees(60, 0, 35_786_000));
+  assertOver(camera.flights[0], {
+    at: fromDegrees(60, 0, 35_786_000),
+    height: 53_679_000,
+  });
+  camera.land();
+  assert.equal(globeOutOfFrame(camera.port.pose()), false);
+  // The next one, and a plane after it, are seen from no higher.
+  centerOnClick(viewer, () => fromDegrees(90, 0, 35_786_000));
+  assertOver(camera.flights[1], {
+    at: fromDegrees(90, 0, 35_786_000),
+    height: 53_679_000,
+  });
+  camera.land();
+  centerOnClick(viewer, () => fromDegrees(70, 30, 10_000));
+  assertOver(camera.flights[2], {
+    at: fromDegrees(70, 30, 10_000),
+    height: 53_679_000,
+  });
 });

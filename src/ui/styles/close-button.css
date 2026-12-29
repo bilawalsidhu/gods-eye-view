@@ -11,7 +11,13 @@
 }
 
 :is(.pinned-grid__tile, .cctv-popup, .wildlife-sighting-card) .ui-close-button {
-  background: rgb(var(--color-surface-recessed-rgb) / 0.72);
+  background: var(--control-on-photo);
+}
+
+/* Under the pointer too, where the kit's hover would thin it. */
+:is(.pinned-grid__tile, .cctv-popup, .wildlife-sighting-card)
+  .ui-close-button:hover:not(:disabled) {
+  background: var(--control-on-photo);
 }
 
 /* On a touch screen it keeps its size and answers a larger area around it

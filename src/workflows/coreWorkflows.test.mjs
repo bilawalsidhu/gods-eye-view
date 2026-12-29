@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
-import { createWorkflowRegistry, defaultParams } from './registry.js';
+import {
+  createWorkflowRegistry,
+  defaultParams,
+  findWorkflow,
+} from './registry.js';
 import { createRuns } from './runs.js';
-import { formatRunTime, nextPassOf } from './runText.js';
+import { setLocale } from '../i18n/index.js';
+import { formatRunTime, nextPassOf, runText } from './runText.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -11,6 +16,27 @@ import {
   satellitePassWorkflow,
   scopePoint,
 } from './coreWorkflows.js';
+
+test('the sky-watching workflow is Satellite overhead pass; its old name still finds it', () => {
+  assert.equal(satellitePassWorkflow.title, 'Satellite overhead pass');
+  assert.equal(satellitePassWorkflow.icon, 'satellite_alt');
+  for (const said of ['next pass of a satellite', 'satellite overhead pass'])
+    assert.equal(
+      findWorkflow(CORE_WORKFLOWS, said)?.workflowId,
+      'satellite_pass',
+      said,
+    );
+});
+
+test('Imaging passes calls its name box Satellite (optional)', () => {
+  const passes = CORE_WORKFLOWS.find(
+    (def) => def.workflowId === 'satellite_passes',
+  );
+  assert.equal(
+    passes.controls.find((control) => control.param === 'satellite').label,
+    'Satellite (optional)',
+  );
+});
 
 const cameras = [
   {
@@ -68,6 +94,23 @@ function setup({ trimmedPacks = [], tle = TLE } = {}) {
 
 const austin = { lat: 30.2672, lon: -97.7431 };
 
+const byId = (id) => CORE_WORKFLOWS.find((def) => def.workflowId === id);
+
+/** A NOAA 21 pass that rises, peaks and sets at `rise`. */
+const noaa21Pass = (rise) => ({
+  satellite: 'NOAA 21 (JPSS-2)',
+  norad: 54234,
+  rise,
+  peak: rise,
+  set: rise,
+  max_elevation_deg: 40,
+  rise_direction: 'N',
+  set_direction: 'S',
+  visible: false,
+  up_now: false,
+  track: [],
+});
+
 test('the point and box of each scope kind', () => {
   const polygon = {
     kind: 'aoi',
@@ -100,6 +143,19 @@ test('the point and box of each scope kind', () => {
     north: 1,
   });
   assert.equal(scopePoint(across).lon, 180);
+  // A run placed by its fields (Directions) is boxed round its places.
+  assert.deepEqual(
+    scopeBox({
+      kind: 'global',
+      name: 'A → B',
+      positions: [
+        { lat: 39.5, lon: -119.8 },
+        { lat: 38.9, lon: -120 },
+      ],
+    }),
+    { west: -120, south: 38.9, east: -119.8, north: 39.5 },
+  );
+  assert.equal(scopeBox({ kind: 'global', name: 'Earth' }), null);
   const scene = {
     kind: 'scene',
     bounds: { west: -98, south: 30, east: -97, north: 31 },
@@ -206,6 +262,50 @@ test('live cameras in a drawn shape search its box, and an empty answer says the
   assert.match(done.fallbacks[0].text, /covers selected regions/);
 });
 
+test('live cameras in a drawn shape are the ones inside it, not in the box round it', async () => {
+  // Austin's two test cameras: 30.2685, -97.7425 and 30.2695, -97.7535.
+  const triangle = [
+    [-97.76, 30.26],
+    [-97.74, 30.26],
+    [-97.74, 30.28],
+    [-97.76, 30.26],
+  ];
+  const shape = (outline) => ({
+    kind: 'aoi',
+    geometry: 'polygon',
+    drawn: true,
+    positions: triangle.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
+    outline,
+  });
+  const runs = setup();
+  const run = async (outline) => {
+    const { runId } = runs.start({
+      workflowId: 'live_cameras',
+      scope: shape(outline),
+    });
+    return runs.done(runId);
+  };
+  const boxed = await run(null);
+  assert.equal(boxed.evidence.length, 2, 'both are in the box');
+  const drawn = await run({ type: 'Polygon', coordinates: [triangle] });
+  assert.equal(drawn.status, 'succeeded', JSON.stringify(drawn.error));
+  assert.deepEqual(
+    drawn.evidence.map((e) => e.open.id),
+    ['austin-1'],
+  );
+  assert.match(drawn.toolSummary, /^1 public camera /);
+  // A hole round the camera takes it out.
+  const hole = [
+    [-97.743, 30.268],
+    [-97.742, 30.268],
+    [-97.742, 30.269],
+    [-97.743, 30.269],
+    [-97.743, 30.268],
+  ];
+  const holed = await run({ type: 'Polygon', coordinates: [triangle, hole] });
+  assert.deepEqual(holed.evidence, []);
+});
+
 test('live cameras note a limit and a trimmed regional pack', async () => {
   const runs = setup({
     trimmedPacks: [
@@ -227,19 +327,10 @@ test('live cameras note a limit and a trimmed regional pack', async () => {
   });
   const done = await runs.done(run.runId);
   assert.equal(done.evidence.length, 1);
-  assert.deepEqual(
-    done.fallbacks.map((f) => [f.text, f.values]),
-    [
-      [
-        'Showing the nearest {returned} of {total} cameras.',
-        { returned: 1, total: 2 },
-      ],
-      [
-        '{pack} serves {served} of its {available} cameras.',
-        { pack: 'texas', served: 10, available: 40 },
-      ],
-    ],
-  );
+  assert.deepEqual(done.fallbacks.map(runText), [
+    'Showing the nearest 1 of 2 cameras.',
+    'texas serves 10 of its 40 cameras.',
+  ]);
 });
 
 test('an entity with no position fails the run with a message to show', async () => {
@@ -293,6 +384,15 @@ test('the next passes over a drawn point: one row per pass with its window, path
     assert.match(item.pass.setDir, /^[NESW]{1,3}$/);
     assert.ok(Number.isFinite(item.pass.maxDeg));
     assert.equal(typeof item.pass.visible, 'boolean');
+    assert.equal(typeof item.pass.everDark, 'boolean');
+    for (const key of [
+      'visibleFrom',
+      'visibleTo',
+      'visibleFromDir',
+      'visibleToDir',
+      'visibleMaxDeg',
+    ])
+      assert.ok(key in item.pass, key);
     assert.equal(item.pass.before, false);
     assert.equal(item.pass.after, false);
   }
@@ -366,6 +466,35 @@ test('Setup’s satellite box starts empty with no hint: nothing typed searches 
   const picked = def.toArgs({ category: 'nav', satellite: '' }, scope);
   assert.equal(picked.category, 'nav');
   assert.equal(picked.satellite, undefined);
+});
+
+test('a satellite name past what the search takes is refused in plain words', async () => {
+  const runs = setup();
+  for (const workflowId of ['satellite_pass', 'satellite_passes']) {
+    const done = await runs.done(
+      runs.start({
+        workflowId,
+        params: { category: [], satellite: 'x'.repeat(81) },
+        scope: { kind: 'aoi', geometry: 'point', positions: [austin] },
+      }).runId,
+    );
+    assert.equal(done.status, 'failed');
+    assert.equal(
+      done.error.message,
+      'That satellite name is too long: use 80 characters or fewer.',
+    );
+  }
+});
+
+test('one satellite is worded as one', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const side = { total: 1, rows: [], coverage: { swath: 1 } };
+  const words = (data) =>
+    runText(def.collect({ data }, { params: {}, scope: null }).summary);
+  assert.match(words({ upcoming: side }), /1 satellite has the place/);
+  assert.match(words({ upcoming: side, show: 'all' }), /^1 satellite passes/);
 });
 
 test('a typed ISS is the ISS whatever is ticked; another name with the starting or every tick searches every satellite', () => {
@@ -442,11 +571,9 @@ test('no pass in the window is a note, not a failure', async () => {
   });
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded');
-  assert.deepEqual(done.fallbacks.at(-1), {
-    text: 'No pass above {deg}° in the next {hours} hours.',
-    values: { deg: 80, hours: 1 },
-    tone: 'warning',
-  });
+  const note = done.fallbacks.at(-1);
+  assert.equal(note.tone, 'warning');
+  assert.equal(runText(note), 'No pass above 80° in the next 1 hour.');
   assert.equal(done.evidence.length, 0);
   assert.equal(done.layout, 'passList');
 });
@@ -465,18 +592,13 @@ test('with only visible passes asked for, none to see says so, not "no pass"', a
   });
   const done = await runs.done(run.runId);
   assert.equal(done.status, 'succeeded');
-  assert.deepEqual(done.fallbacks.at(-1), {
-    text: 'No visible pass above {deg}° in the next {hours} hours.',
-    values: { deg: 80, hours: 1 },
-    tone: 'warning',
-  });
-  assert.deepEqual(done.summary, {
-    text: 'No visible pass in the next {hours} hours',
-    values: { hours: 1 },
-  });
+  const note = done.fallbacks.at(-1);
+  assert.equal(note.tone, 'warning');
+  assert.equal(runText(note), 'No visible pass above 80° in the next 1 hour.');
+  assert.equal(runText(done.summary), 'No visible pass in the next 1 hour');
 });
 
-test('Next pass of a satellite does not start from a moving item', () => {
+test('Satellite overhead pass does not start from a moving item', () => {
   const runs = setup();
   assert.throws(
     () =>
@@ -531,8 +653,10 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
     next.track.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)),
   );
   assert.ok(next.trackView[0] > 0 && next.trackView[1] < next.track.length - 1);
-  assert.equal(done.summary.values.ahead, 1);
-  assert.equal(done.summary.values.back, 1);
+  assert.equal(
+    runText(done.summary),
+    '1 satellite passes over in the next 24 h; 1 passed in the last 24 h',
+  );
   assert.deepEqual(
     done.mapArtifacts,
     [],
@@ -540,7 +664,7 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   );
 });
 
-test('satellite passes asks for a category it can list; Starlink and Any are left to Next pass of a satellite, Telecom has none low enough', async () => {
+test('satellite passes asks for a category it can list; Starlink and Any are left to Satellite overhead pass, Telecom has none low enough', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
@@ -629,12 +753,10 @@ test('a passes row says what the pass can do for the place: in its swath, in rea
     },
     { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
   );
-  assert.match(
-    summary.text,
-    /\{swath\} satellites have the place in their swath/,
+  assert.equal(
+    runText(summary),
+    'In the next 24 h 2 satellites have the place in their swath and 1 can point or look at it; 0 could in the last 24 h',
   );
-  assert.equal(summary.values.swath, 2);
-  assert.equal(summary.values.reach, 1);
   const of = (name) => evidence.find((item) => item.label === name);
   assert.deepEqual(
     ['SENTINEL-2B', 'ICEYE-X37', 'LANDSAT 9', 'NONAME-1'].map(
@@ -674,7 +796,13 @@ test('a passes row says what the pass can do for the place: in its swath, in rea
     'an imaging pass at its closest',
   );
   assert.equal(of('NONAME-1').time, base.rise, 'one only overhead at its rise');
-  assert.ok(fallbacks.some((note) => note.values?.n === 3));
+  assert.ok(
+    fallbacks
+      .map(runText)
+      .includes(
+        '3 satellites have no sensor data and are left out; Show all lists them.',
+      ),
+  );
 });
 
 test('satellite passes orders its rows by the time each shows: coming soonest first, recent newest first', () => {
@@ -792,7 +920,7 @@ test('satellite passes keeps the tool’s order for rows at the same time, with 
   );
   // With every pass shown, the edge note has nothing left out to say.
   assert.equal(
-    fallbacks.some((note) => /only at the edge/.test(note.text)),
+    fallbacks.some((note) => /only at the edge/.test(runText(note))),
     false,
   );
   const imaging = def.collect(
@@ -807,8 +935,8 @@ test('satellite passes keeps the tool’s order for rows at the same time, with 
     { params: {}, scope: null },
   );
   assert.ok(
-    imaging.fallbacks.some(
-      (note) => /only at the edge/.test(note.text) && note.values.n === 2,
+    imaging.fallbacks.some((note) =>
+      /^2 satellites reach .* only at the edge/.test(runText(note)),
     ),
   );
 });
@@ -1035,7 +1163,7 @@ test('satellites without sensor data, listed by how high they rise instead: the 
     /None of these satellites has sensor data/.test(item.text ?? item),
   );
   assert.ok(note, 'the note is there');
-  // It changes the answer, so the run shows it on top, not in About this run.
+  // It changes the answer, so the run shows it on top, not in its Steps row.
   assert.equal(note.tone, 'warning');
 });
 
@@ -1125,8 +1253,8 @@ test('each core workflow frames its run as it is read: cameras a district, passe
 });
 
 test('a note that changes the answer is a warning; one that explains it is not', () => {
-  const byId = (id) => CORE_WORKFLOWS.find((def) => def.workflowId === id);
-  const tones = (notes) => notes.map((note) => [note.text, note.tone ?? null]);
+  const tones = (notes) =>
+    notes.map((note) => [runText(note), note.tone ?? null]);
   const cams = byId('live_cameras').collect({ data: { rows: [] } });
   assert.deepEqual(tones(cams.fallbacks), [
     [
@@ -1144,7 +1272,7 @@ test('a note that changes the answer is a warning; one that explains it is not',
   );
   assert.deepEqual(tones(pass.fallbacks), [
     ['Orbits come from an older copy of the satellite catalog.', 'warning'],
-    ['No pass above {deg}° in the next {hours} hours.', 'warning'],
+    ['No pass above 10° in the next 24 hours.', 'warning'],
   ]);
   const passes = byId('satellite_passes').collect(
     {
@@ -1160,7 +1288,7 @@ test('a note that changes the answer is a warning; one that explains it is not',
   assert.deepEqual(tones(passes.fallbacks), [
     ['Orbits come from an older copy of the satellite catalog.', 'warning'],
     [
-      '{n} satellites have no sensor data and are left out; Show all lists them.',
+      '3 satellites have no sensor data and are left out; Show all lists them.',
       null,
     ],
   ]);
@@ -1210,19 +1338,6 @@ test('one satellite with a capped list says its first passes and until when, not
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_pass',
   );
-  const row = (rise) => ({
-    satellite: 'NOAA 21 (JPSS-2)',
-    norad: 54234,
-    rise,
-    peak: rise,
-    set: rise,
-    max_elevation_deg: 40,
-    rise_direction: 'N',
-    set_direction: 'S',
-    visible: false,
-    up_now: false,
-    track: [],
-  });
   const last = '2026-12-10T20:00:00.000Z';
   const { summary } = def.collect(
     {
@@ -1233,7 +1348,7 @@ test('one satellite with a capped list says its first passes and until when, not
           from: '2026-12-09T09:00:00.000Z',
           to: '2026-12-12T09:00:00.000Z',
         },
-        passes: [row('2026-12-09T10:00:00.000Z'), row(last)],
+        passes: [noaa21Pass('2026-12-09T10:00:00.000Z'), noaa21Pass(last)],
       },
     },
     { params: { hours: 72 }, scope: null },
@@ -1446,7 +1561,7 @@ test('live cameras round a buffered pin search the disc, not its box', async () 
   );
 });
 
-test('Next pass of a satellite says it lists every pass in the window, not only the next', () => {
+test('Satellite overhead pass says it lists every pass in the window, not only the next', () => {
   assert.match(satellitePassWorkflow.summary, /every pass/i);
   assert.doesNotMatch(satellitePassWorkflow.summary, /next rises/);
 });
@@ -1472,7 +1587,7 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
       false,
     );
   }
-  // Next pass of a satellite: one goes as category, several as categories,
+  // Satellite overhead pass: one goes as category, several as categories,
   // nothing or everything ticked as any category (Setup's grey ISS).
   const passArgs = (category, satellite = '') =>
     pass.toArgs({ category, satellite }, scope);
@@ -1516,7 +1631,7 @@ test('Category ticks any number of categories, Imaging at first; nothing or ever
   );
 });
 
-test('Next pass of a satellite warns before a run with Starlink or every category, and only with no name typed', () => {
+test('Satellite overhead pass warns before a run with Starlink or every category, and only with no name typed', () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1556,7 +1671,7 @@ test('Next pass of a satellite warns before a run with Starlink or every categor
   );
 });
 
-test('Next pass of a satellite with every category or none ticked searches all of them, the ISS only when named', () => {
+test('Satellite overhead pass with every category or none ticked searches all of them, the ISS only when named', () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1622,8 +1737,8 @@ test('Imaging passes: Show all is one tick, off at first, and a run saved with E
     'the tick, once set, wins',
   );
   for (const note of [
-    '{n} satellites have no sensor data and are left out; Show all lists them.',
-    '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
+    '3 satellites have no sensor data and are left out; Show all lists them.',
+    '2 satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
   ])
     assert.ok(
       list
@@ -1639,7 +1754,8 @@ test('Imaging passes: Show all is one tick, off at first, and a run saved with E
           },
           { params: {}, scope },
         )
-        .fallbacks.some((fallback) => fallback.text === note),
+        .fallbacks.map(runText)
+        .includes(note),
       note,
     );
 });
@@ -1659,7 +1775,7 @@ function starlinkSet(count) {
   return text;
 }
 
-test('Next pass of a satellite: the slow-run card counts the satellites the run will check', async () => {
+test('Satellite overhead pass: the slow-run card counts the satellites the run will check', async () => {
   const pass = CORE_WORKFLOWS.find(
     (item) => item.workflowId === 'satellite_pass',
   );
@@ -1730,4 +1846,65 @@ test('Next pass of a satellite: the slow-run card counts the satellites the run 
     null,
     'a closed card counts nothing',
   );
+});
+
+test('pass summaries and notes word each count with its own plural, in the language shown', async (t) => {
+  t.after(() => setLocale('en'));
+  const next = (searched, hours) =>
+    runText(
+      byId('satellite_pass').collect(
+        {
+          data: { searched, passes: [noaa21Pass('2026-12-10T08:00:00.000Z')] },
+        },
+        { params: { hours }, scope: null },
+      ).summary,
+    );
+  assert.equal(next(1, 1), 'NOAA 21 (JPSS-2) · 1 pass in the next 1 hour');
+  assert.equal(next(2, 1), '1 pass of 2 satellites in the next 1 hour');
+  // Collected once, in English; shown in each language.
+  const passes = (show) =>
+    byId('satellite_passes').collect(
+      {
+        data: {
+          show,
+          without_sensor_data: 21,
+          edge_only: 3,
+          upcoming: { total: 21, coverage: { swath: 2, reach: 1 }, rows: [] },
+          recent: { total: 5, rows: [] },
+        },
+      },
+      { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+    );
+  const imaging = passes('imaging');
+  const all = passes('all');
+  const shown = () => [
+    runText(imaging.summary),
+    ...imaging.fallbacks.map(runText),
+    runText(all.summary),
+  ];
+  assert.deepEqual(shown(), [
+    'In the next 24 h 2 satellites have the place in their swath and 1 can point or look at it; 5 could in the last 24 h',
+    '21 satellites have no sensor data and are left out; Show all lists them.',
+    '3 satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
+    '21 satellites pass over in the next 24 h; 5 passed in the last 24 h',
+  ]);
+  await setLocale('ru');
+  assert.deepEqual(shown(), [
+    'В ближайшие 24 ч место попадёт в полосу съёмки 2 спутников и 1 сможет навестись на него; 5 могли за последние 24 ч',
+    '21 спутник без данных о датчике исключён; включите «Показать все» для полного списка.',
+    '3 спутника достают до места только на краю, за пределами углов, обычных для их операторов; включите «Показать все», чтобы увидеть их.',
+    '21 спутник пролетит над местом в ближайшие 24 ч; 5 пролетели за последние 24 ч',
+  ]);
+  await setLocale('uk');
+  assert.deepEqual(shown(), [
+    'У найближчі 24 год місце буде в смузі знімання 2 супутників, і 1 зможе навестися на нього або оглянути його; за останні 24 год це могли 5',
+    'Пропущено 21 супутник без даних про датчик; повний список покаже «Показати всі».',
+    '3 супутники дістають до місця лише на краю, поза кутами, які зазвичай використовують їхні оператори; їх покаже «Показати всі».',
+    '21 супутник пролетить над місцем у найближчі 24 год; 5 пролетіли за останні 24 год',
+  ]);
+  await setLocale('ar');
+  const [arabic] = shown();
+  assert.match(arabic, /قمرين/); // two
+  assert.match(arabic, /قمر واحد/); // one
+  assert.match(arabic, /أقمار/); // few
 });

@@ -223,8 +223,8 @@
 /* Two read-only chips (chip.css), each keyed with a colour: a key that runs
    in the browser, and one this app does not manage. */
 .key-setup-exposed {
-  border-color: rgb(var(--color-feed-stale-rgb) / 0.3);
-  color: rgb(var(--color-feed-stale-rgb) / 0.75);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.3);
+  color: rgb(var(--color-amber-pale-rgb) / 0.75);
 }
 
 .key-setup-external {

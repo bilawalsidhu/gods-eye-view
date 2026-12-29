@@ -152,7 +152,11 @@ async function responseError(response) {
   );
 }
 
-/** Read hotspots, reports and outlines from the server's /api/news routes. */
+/**
+ * Read hotspots, reports and outlines from the server's /api/news routes.
+ * A `fetchImpl` may throw an error with `noNews: true` for a time that has no
+ * news to read; the layer then shows its message and clears what it showed.
+ */
 export function createNewsSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   timeoutMs = 15_000,

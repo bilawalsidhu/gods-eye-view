@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DRAWN_ICONS } from './drawnIcons.js';
 
 const SRC_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
@@ -180,8 +181,17 @@ test('the icon font subset is one sorted list of glyph names', () => {
   for (const name of names) assert.match(name, NAME);
 });
 
-test('every icon a source names is a Material Symbol the page loads', () => {
-  const loaded = new Set(subset());
+test('a drawn icon is a shape the font does not already have here', () => {
+  const names = subset();
+  for (const [name, path] of Object.entries(DRAWN_ICONS)) {
+    assert.match(name, NAME);
+    assert.equal(names.includes(name), false, `${name} is in icon_names`);
+    assert.match(path, /^M[\d .LZ-]+$/);
+  }
+});
+
+test('every icon a source names is a glyph the page loads or a drawn one', () => {
+  const loaded = new Set([...subset(), ...Object.keys(DRAWN_ICONS)]);
   const wrong = [];
   for (const file of sourceFiles(['.vue', '.js', '.mjs']))
     for (const [name, where] of namedIcons(file, uncommented(read(file)))) {

@@ -86,19 +86,22 @@ test('the camera tools keep their initial markup until the controls render', (t)
     'OFF',
     'false',
   ]);
-  assert.deepEqual(toggle('cctv-auto-hop-btn'), [
+  // Hopping changes how the app behaves, so it is the kit's sliding switch.
+  const hop = byId('cctv-auto-hop-btn');
+  assert.ok(hop.classList.contains('ui-switch'));
+  assert.equal(
+    hop.closest('label').firstElementChild.textContent,
     'Hop between cameras',
-    'Hop between cameras',
-    'OFF',
-    'false',
-  ]);
+  );
+  assert.equal(hop.getAttribute('aria-label'), 'Hop between cameras');
+  assert.equal(hop.getAttribute('aria-checked'), 'false');
   assert.deepEqual(toggle('cctv-projection-btn'), [
     'Projection',
     'Projection',
     'ON',
     'true',
   ]);
-  for (const id of Object.values(BUTTONS))
+  for (const id of ['cctv-coverage-btn', 'cctv-projection-btn'])
     assert.ok(byId(id).classList.contains('ui-toggle'), id);
   assert.equal(byId('cctv-quality-chip').textContent, 'CAL · --');
   assert.equal(byId('cctv-quality-chip').hasAttribute('data-cal-badge'), false);
@@ -185,13 +188,12 @@ test('an active camera renders the toggles, CAL chip and meta line', async (t) =
   assert.equal(coverage.getAttribute('aria-label'), 'Coverage: Viewshed');
   assert.equal(coverage.textContent, 'ON');
   assert.equal(coverage.classList.contains('is-on'), true);
-  assert.equal(byId('cctv-auto-hop-btn').textContent, 'ON');
   assert.equal(byId('cctv-projection-btn').textContent, 'OFF');
   assert.equal(byId('cctv-projection-btn').classList.contains('is-on'), false);
   // The toggles say their state to assistive technology, not only by colour.
   const pressed = (id) => byId(id).getAttribute('aria-pressed');
   assert.equal(pressed('cctv-coverage-btn'), 'true');
-  assert.equal(pressed('cctv-auto-hop-btn'), 'true');
+  assert.equal(byId('cctv-auto-hop-btn').getAttribute('aria-checked'), 'true');
   assert.equal(pressed('cctv-projection-btn'), 'false');
   assert.equal(pressed('cctv-adjust-btn'), 'false');
   // The calibration status reads as a sentence.
