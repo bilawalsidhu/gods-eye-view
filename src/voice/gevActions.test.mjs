@@ -7519,6 +7519,18 @@ test('point-and-ask: the runner resolves pointer and referent targets', async ()
     layerId: 'flights',
   });
 
+  // Typed chat remembers a contact: it is looked up again before it is marked.
+  active = {
+    ...active,
+    remembered: true,
+    entity: { ...active.entity, id: 'gone99', label: 'GONE99' },
+  };
+  const gone = await runner('annotate_map', {
+    annotations: [{ type: 'pin', target: 'pointer' }],
+  });
+  assert.equal(gone.ok, false);
+  assert.equal(gone.error, 'GONE99 is no longer loaded.');
+
   referents.recordResult('frame_overhead', {
     ok: true,
     display: { title: '2 aircraft in frame' },
@@ -7656,6 +7668,50 @@ test('numbered analyst records navigate using the current layer accessor', async
     false,
     'removed records are not resurrected',
   );
+});
+
+test('typed chat flies to a vehicle where it is drawn, by the key its pick carries', async () => {
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  let drawn = { lat: 30.2, lon: -97.7 };
+  const active = {
+    fresh: true,
+    target: 'entity',
+    entity: { layerId: 'transit', id: 'capmetro:7', label: 'Transit' },
+    lat: 30.1,
+    lon: -97.6,
+    remembered: true,
+  };
+  const runner = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map([
+        [
+          'transit',
+          {
+            module: {
+              drawnPlaceOf: (key) => (key === 'capmetro:7' ? drawn : null),
+              // Its last report, ahead of its icon, under its display name.
+              getAnalystRecords: () =>
+                drawn
+                  ? [{ id: 'Bus 7', key: 'capmetro:7', lat: 30.3, lon: -97.8 }]
+                  : [],
+            },
+          },
+        ],
+      ]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+    deixis: { pointer: { activeSnapshot: () => active } },
+  });
+  const flown = await runner('fly_to_location', { query: 'pointer' });
+  assert.equal(flown.ok, true, flown.error);
+  assert.deepEqual([flown.latitude, flown.longitude], [30.2, -97.7]);
+  drawn = null;
+  const gone = await runner('fly_to_location', { query: 'pointer' });
+  assert.equal(gone.ok, false);
+  assert.match(gone.error, /no longer loaded/);
 });
 
 test('analyst-only lookup distinguishes duplicate names and uses canonical aircraft IDs', async () => {

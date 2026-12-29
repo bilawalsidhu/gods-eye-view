@@ -10754,8 +10754,15 @@ is the pointing gesture: its keydown snapshot (released with the key) is sent
 as an inert `pointer_context` item with the target, with reticle and chip.
 Open-mic speech and typed turns count only a pointer that moved on the map in
 the last 5 s and send only the kind (`pointing:"aircraft"`/`"ground"`); the chip appears when a tool
-resolves it. Losing the pointer sends one `target:"none"` item. `deixis.js` resolves `'pointer'` in
-track_entity/fly_to_location queries, get_entity_context scope, analyst_query
+resolves it. Losing the pointer sends one `target:"none"` item. Typed chat sends the
+same kind-only item with every message. Writing takes the cursor off the map, so
+chat counts the last place it rested on (250 ms) or pressed, with no time limit, until the
+camera or the canvas size changes (`beginChatTurn`); a contact pointed at there is
+followed, flown to, marked or searched around where it is now, while its layer is on; if
+the layer is off, and always for a wildlife sighting, the same pixel is picked again. After
+that nothing is pointed at until the cursor moves on the map again. In chat, an analyst_query
+at the pointer over bare ground with no radius asked counts in the current view.
+`deixis.js` resolves `'pointer'` in track_entity/fly_to_location queries, get_entity_context scope, analyst_query
 `scope.kind` and annotate_map targets, plus `referent:n` from the latest
 numbered result (`referents.js`, cleared at session end). `annotate_map` takes `"referent:n"`, or the
 OpenStreetMap id of a place on the map, as a target: the mark stands on that object and an area draws
