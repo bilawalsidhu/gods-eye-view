@@ -9625,6 +9625,16 @@ function visibleEntityContexts(
 /** Aircraft an in-view answer lists, and how far from the camera they are looked for. */
 const IN_VIEW_AIRCRAFT = 3;
 const IN_VIEW_AIRCRAFT_KM = 300;
+/** The types a feed gives airport vehicles and ground stations, and their emitter categories. */
+const GROUND_TYPES = new Set(['ZVEH', 'GRND', 'TWR', 'GND']);
+const GROUND_CATEGORY = /^(C[1-5]|1[6-9]|20)$/i;
+
+/** Whether a Flights record is an airport vehicle or a transmitter, not an aircraft. */
+const isGroundContact = (row) =>
+  row.transmitter === true ||
+  Boolean(row.stationType) ||
+  GROUND_TYPES.has(String(row.typeCode ?? '').toUpperCase()) ||
+  GROUND_CATEGORY.test(String(row.category ?? ''));
 
 /**
  * The aircraft on screen nearest its middle, first the nearest: what "this
@@ -9646,6 +9656,7 @@ function aircraftInView(viewer, dataManager) {
     const module = dataManager.layers?.get(layerId)?.module;
     for (const row of module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || []) {
       if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
+      if (isGroundContact(row)) continue;
       if (greatCircleKm(center, row) > IN_VIEW_AIRCRAFT_KM) continue;
       const screen = query.project(
         fromDegrees(row.lon, row.lat, Number(row.altitudeM) || 0),
