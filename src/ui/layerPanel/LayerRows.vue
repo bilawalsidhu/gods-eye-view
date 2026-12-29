@@ -103,7 +103,7 @@ onBeforeUpdate(() => {
             ><UiButton
               v-if="item.auto"
               variant="chip"
-              size="small"
+              size="compact"
               class="data-auto-chip"
               :title="item.auto.title"
               :aria-label="item.auto.title"

@@ -1353,6 +1353,12 @@ body.mobile-shell #smart-layers-row {
   border: 1px dashed var(--smart-auto-border);
 }
 
+/* Narrow, so the layer's name keeps its line beside it. */
+.data-toggle-right .data-auto-chip {
+  padding-inline: 4px;
+  letter-spacing: 0.08em;
+}
+
 .data-auto-chip:hover,
 .data-auto-chip:focus-visible {
   border-style: solid;

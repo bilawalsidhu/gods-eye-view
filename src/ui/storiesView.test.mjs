@@ -218,14 +218,14 @@ test('the announcement waits behind a dialog, and once seen a dialog closes it f
   assert.ok(next.host.querySelector('#hPop'), 'the next visit shows it');
   next.unmount();
   dialogs.remove();
-  // At every width the Stories button gives way to a dialog by the same
+  // On a phone the Stories button gives way to a dialog by the same
   // signal's root class.
   assert.match(
     readFileSync(
       new URL('./styles/stories-entry.css', import.meta.url),
       'utf8',
     ),
-    /html\.dialog-open #gev-stories :is\(\.gs-entry, \.gs-pop\) \{\s*display: none;/,
+    /html\.dialog-open body\.mobile-shell #gev-stories \.gs-entry,\s*html\.dialog-open #gev-stories \.gs-pop \{\s*display: none;/,
   );
 });
 

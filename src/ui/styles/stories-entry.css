@@ -280,14 +280,16 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
     left: 56px !important;
   }
 }
-/* Leave dialog and assistant controls unobstructed. */
+/* Leave dialog and assistant controls unobstructed: the card everywhere, the
+   button on a phone, where a dialog fills the screen. */
 html.assistant-panel-open #gev-stories .gs-pop,
 :is(.assistant-panel-open, .omnibar-has-results)
   body.mobile-shell
   #gev-stories
   :is(.gs-entry, .gs-pop),
 .locale-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
-html.dialog-open #gev-stories :is(.gs-entry, .gs-pop) {
+html.dialog-open body.mobile-shell #gev-stories .gs-entry,
+html.dialog-open #gev-stories .gs-pop {
   display: none;
 }
 /* Shared with the screens' panels (stories.css). */
