@@ -60,6 +60,8 @@ export function snapshotAnswer(snapshot) {
  *   after it and drops those not there yet, while those it has keep their
  *   place, as their fixes put them. Paused, a time nearing the end of the
  *   fixes after the newest asks for the snapshot there (`replace: false`).
+ *   When play stops, what loads ahead is dropped and the snapshot of the time
+ *   it stopped at takes the newest one's place (`replace: true`).
  * - Outside the source's coverage the layer is `clear()`ed and nothing loads;
  *   while the coverage is not known yet nothing loads and nothing is cleared.
  * - Back at live, `resumeLive()` polls at once and its snapshot takes the
@@ -129,6 +131,13 @@ export function createSnapshotTimeline({
   // A quiet reload of the time shown (`reloadShown`) is owed until one
   // answers, so a failed one is asked again while the clock stays paused.
   let refreshOwed = false;
+  // The source told of a better answer while a load was out.
+  let told = false;
+  // The source told of a better answer than the newest snapshot, while
+  // playing: a pause on it asks for it again.
+  let behind = false;
+  // Whether the clock played when the layer last heard of it.
+  let played = false;
   // How far the fixes of each snapshot applied since the last jump reach.
   const reaches = new Map();
 
@@ -202,6 +211,8 @@ export function createSnapshotTimeline({
     // One load at a time: an older one is dropped before a newer starts.
     inflight?.controller.abort();
     inflight?.settle(false);
+    // What this asks for answers with all the source has told of.
+    told = false;
     const mine = ++sequence;
     const controller = new AbortController();
     // Settles once this load ends: true when it was applied, false when it
@@ -210,7 +221,7 @@ export function createSnapshotTimeline({
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    inflight = { atMs, controller, quiet, done, settle };
+    inflight = { atMs, controller, replace, quiet, done, settle };
     const failed = () => {
       settle(false);
       inflight = null;
@@ -270,11 +281,14 @@ export function createSnapshotTimeline({
           settle(true);
           inflight = null;
           if (replace) refreshOwed = false;
+          behind = told;
           held(atMs, replace, applied?.reachMs);
           empty = false;
           capped = false;
           stopWaiting();
           follow(clock.getState());
+          if (told && !inflight && !clock.isPlaying())
+            reloadShown({ quiet: true });
         },
         (error) => {
           if (mine !== sequence || controller.signal.aborted) {
@@ -371,6 +385,13 @@ export function createSnapshotTimeline({
       if (inflight?.atMs !== step && now() >= failedUntil) request(step, false);
       return;
     }
+    // Moved on to the newest snapshot from an earlier step still loading in
+    // place of every contact: it would put that step's contacts at this time.
+    if (inflight?.replace && inflight.atMs < lead) {
+      cancel();
+      scrubbed = null;
+      if (behind && !playsOn(state)) reloadShown({ quiet: true });
+    }
     keepUp(timeMs, state);
   }
 
@@ -410,6 +431,7 @@ export function createSnapshotTimeline({
       inflight.settle(false);
       inflight = null;
       refreshOwed = false;
+      behind = true;
     }
     if (inflight) {
       // With fixes past the newest snapshot, play waits only at their end.
@@ -478,6 +500,20 @@ export function createSnapshotTimeline({
     );
   }
 
+  // Play stopped: it loads steps ahead of the time, and their contacts are not
+  // those of the time it stopped at. The step still loading is dropped (one
+  // whose rows are going in for the time shown goes on), and
+  // the snapshot of the time shown asked for unless it is the newest, whole.
+  function showStopped(timeMs) {
+    const covered = span();
+    if (!covered || !within(timeMs, covered)) return;
+    if (Math.max(covered.start, stepAtOrBefore(timeMs)) !== lead || behind) {
+      cancel();
+      reloadShown({ quiet: true });
+    } else if (inflight && !inflight.refresh && inflight.atMs !== lead)
+      cancel();
+  }
+
   // Back at live: the first live snapshot takes the place of every contact,
   // which stay drawn until it does; one that cannot be had clears them.
   function handOver() {
@@ -527,6 +563,10 @@ export function createSnapshotTimeline({
     if (!wasFollowing) onModeChange?.();
     lastJumps = state.jumps;
     lastTimeMs = timeMs;
+    const stopped = played && !state.playing;
+    played = playsOn(state);
+    if (stopped && !jumped && timeline.spanMs > 0 && lead !== null)
+      showStopped(timeMs);
     if (jumped && wasFollowing && heldAt(timeMs)) scrubTo(timeMs, state);
     else if (jumped) {
       failedUntil = -Infinity;
@@ -616,6 +656,9 @@ export function createSnapshotTimeline({
       timeline = readSnapshotTimeline(source());
       if (!timeline) return;
       started = true;
+      told = false;
+      behind = false;
+      played = false;
       wasActive = false;
       lastJumps = null;
       lastTimeMs = null;
@@ -633,8 +676,13 @@ export function createSnapshotTimeline({
       // has answered; paused, a time already shown is loaded again, quietly:
       // a play pressed meanwhile goes on with what is shown.
       const unsubscribe = timeline.subscribe?.(() => {
+        const loading = inflight;
         clock.coverageChanged();
-        if (!clock.isPlaying() && lead !== null && !inflight)
+        if (clock.isPlaying()) behind = true;
+        // Told while a load is out, it may answer with less than the source
+        // has now: the time is asked for again once that load is in.
+        if (loading && inflight === loading) told = true;
+        else if (!clock.isPlaying() && lead !== null && !inflight)
           reloadShown({ quiet: true });
       });
       if (typeof unsubscribe === 'function') releases.push(unsubscribe);
