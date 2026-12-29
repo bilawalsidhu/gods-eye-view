@@ -5,6 +5,7 @@ import { nextTick } from 'vue';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../testSupport/voiceView.mjs';
 import { readStylesheet } from '../testSupport/readStylesheet.mjs';
+import { attachVoiceResult } from './speech.js';
 import { VoiceCardControls } from './voiceCard.js';
 import { getLocale, setLocale } from '../i18n/index.js';
 import {
@@ -82,7 +83,6 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
         display: {
           title: 'Marked 1 place',
           lines: ['Texas State Capitol'],
-          notes: ['Tracing outlines'],
           sources: [{ label: 'OpenStreetMap' }],
         },
         referents: [{ n: 1, id: 'anno-1', label: 'Texas State Capitol' }],
@@ -104,10 +104,11 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
       lon: null,
     },
   ]);
-  assert.deepEqual(view.result.notes, [
-    'Tracing outlines',
-    'Source: OpenStreetMap',
-  ]);
+  assert.deepEqual(
+    view.result.notes,
+    ['Source: OpenStreetMap'],
+    'a traced outline leaves no tracing note',
+  );
   assert.equal(
     view.announce,
     'Marked 1 place',
@@ -412,6 +413,126 @@ test('presentation: stale and unmatched events never reopen the card', () => {
     status: 'failed',
   });
   assert.equal(voiceCardView(both).steps[0].detail, 'Outline unavailable');
+});
+
+const markCall = (labels) => [
+  { type: 'interruption' },
+  { type: 'action-call', name: 'annotate_map', callId: 'c1', arguments: {} },
+  {
+    type: 'action-result',
+    name: 'annotate_map',
+    callId: 'c1',
+    result: attachVoiceResult('annotate_map', {
+      ok: true,
+      outlinePending: true,
+      items: labels.map((label, index) => ({
+        ok: true,
+        id: `anno-${index + 1}`,
+        label,
+        outlinePending: true,
+      })),
+    }),
+  },
+];
+const outline = (id, status) => ({ type: 'outline', id, status });
+
+test('presentation: the result note follows each mark to its outline outcome', () => {
+  const marked = markCall(['Presidio', 'Barajas', 'Alcatraz']);
+  const shown = (...outcomes) => {
+    const view = voiceCardView(fold([...marked, ...outcomes]));
+    return { notes: view.result.notes, detail: view.steps[0].detail };
+  };
+  assert.deepEqual(shown(), {
+    notes: ['Tracing outlines'],
+    detail: 'Tracing outline',
+  });
+  assert.deepEqual(
+    shown(outline('anno-2', 'failed')),
+    {
+      notes: ['Tracing outlines', 'No outline: Barajas'],
+      detail: 'Tracing outline',
+    },
+    'one mark has none while the others are still traced',
+  );
+  for (const order of [
+    ['anno-1', 'anno-2', 'anno-3'],
+    ['anno-2', 'anno-1', 'anno-3'],
+  ])
+    assert.deepEqual(
+      shown(
+        ...order.map((id) =>
+          outline(id, id === 'anno-2' ? 'failed' : 'resolved'),
+        ),
+      ),
+      { notes: ['No outline: Barajas'], detail: 'No outline: Barajas' },
+      'the last outcome does not speak for the others',
+    );
+  assert.deepEqual(
+    shown(
+      outline('anno-1', 'unavailable'),
+      outline('anno-2', 'failed'),
+      outline('anno-3', 'failed'),
+    ),
+    {
+      notes: ['No outline: Presidio, Barajas, Alcatraz'],
+      detail: 'Outline unavailable',
+    },
+  );
+});
+
+test('presentation: a mark taken off the map stops its tracing note without an outcome', () => {
+  const gone = voiceCardView(
+    fold([...markCall(['Presidio']), outline('anno-1', 'removed')]),
+  );
+  assert.deepEqual(gone.result.notes, []);
+  const hidden = [...markCall(['Presidio']), { type: 'idle' }];
+  assert.equal(
+    fold([...hidden, outline('anno-1', 'removed')]).visible,
+    false,
+    'clearing the map does not bring a hidden card back',
+  );
+  assert.equal(fold([...hidden, outline('anno-1', 'failed')]).visible, true);
+  assert.equal(gone.steps[0].detail, '');
+  const mixed = voiceCardView(
+    fold([
+      ...markCall(['Presidio', 'Barajas']),
+      outline('anno-1', 'removed'),
+      outline('anno-2', 'resolved'),
+    ]),
+  );
+  assert.deepEqual(mixed.result.notes, []);
+  assert.equal(mixed.steps[0].detail, 'Outline traced');
+});
+
+test('presentation: naming a place again can still find its outline', () => {
+  const retried = voiceCardView(
+    fold([
+      ...markCall(['Barajas']),
+      outline('anno-1', 'failed'),
+      outline('anno-1', 'resolved'),
+      outline('anno-1', 'failed'),
+    ]),
+  );
+  assert.deepEqual(retried.result.notes, []);
+  assert.equal(retried.steps[0].detail, 'Outline traced');
+});
+
+test('presentation: an outline outcome leaves a later result card alone', () => {
+  const view = voiceCardView(
+    fold([
+      ...markCall(['Presidio']),
+      { type: 'action-call', name: 'fly_to_location', callId: 'c2' },
+      {
+        type: 'action-result',
+        name: 'fly_to_location',
+        callId: 'c2',
+        result: { ok: true, display: { title: 'Tokyo', notes: ['Close up'] } },
+      },
+      outline('anno-1', 'failed'),
+    ]),
+  );
+  assert.equal(view.result.title, 'Tokyo');
+  assert.deepEqual(view.result.notes, ['Close up']);
 });
 
 test('presentation controls preserve real reducer content and the existing 14-second idle deadline', () => {
