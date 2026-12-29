@@ -3182,7 +3182,7 @@
   "Photo: {photographer} · {licence}": "照片：{photographer} · {licence}",
   "Photos": "照片",
   "Pick a day to show it on the map": "选择一天，在地图上显示",
-  "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "选择一种外观：常规、CRT、NVG、FLIR、动漫或黑白（按键 1–6）",
+  "Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)": "选择一种外观：常规、FLIR、NVG、CRT、黑白或动漫（按键 1–6）",
   "Pick a shape, then click the map.": "先选择形状，再在地图上点击。",
   "Pick a status (On, Off) and a category; each shows as a chip you can clear": "选择状态（已开启、已关闭）和类别。每个条件都会显示为可移除的标签",
   "Pick a story or a pin to preview it here": "选择一个故事或标记，在此预览",

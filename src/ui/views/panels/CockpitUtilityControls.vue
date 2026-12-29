@@ -70,9 +70,9 @@ const radioLabel = computed(() =>
       </div>
       <div id="cockpit-display-panel" class="cockpit-utility-popover ui-scroll" v-class-toggle="{ 'uses-shared-display-controls': !!cockpitPortal }" role="group" :aria-label="visual" :hidden="!open.display">
         <div class="cockpit-display-slot" data-cockpit-display-slot="look"></div>
+        <div class="cockpit-display-slot" data-cockpit-display-slot="parameters"></div>
         <div class="cockpit-display-slot" data-cockpit-display-slot="hud"></div>
         <div class="cockpit-display-slot" data-cockpit-display-slot="detection"></div>
-        <div class="cockpit-display-slot" data-cockpit-display-slot="parameters"></div>
         <div class="cockpit-display-slot" data-cockpit-display-slot="models3d"></div>
       </div>
     </div>

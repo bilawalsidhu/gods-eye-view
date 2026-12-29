@@ -90,12 +90,6 @@
   opacity: 0.7;
 }
 
-@media (pointer: coarse) {
-  .visual-presets__key {
-    display: none;
-  }
-}
-
 .visual-presets__chips {
   display: flex;
   flex-wrap: wrap;

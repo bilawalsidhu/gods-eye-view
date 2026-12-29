@@ -3285,7 +3285,7 @@
   "Photo: {photographer} · {licence}": "Foto: {photographer} · {licence}",
   "Photos": "Fotos",
   "Pick a day to show it on the map": "Einen Tag wählen, um ihn auf der Karte zu zeigen",
-  "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Einen Look wählen: Normal, CRT, NVG, FLIR, Anime oder Noir (Tasten 1–6)",
+  "Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)": "Einen Look wählen: Normal, FLIR, NVG, CRT, Noir oder Anime (Tasten 1–6)",
   "Pick a shape, then click the map.": "Form wählen, dann auf die Karte klicken.",
   "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Einen Status („An“ oder „Aus“) und eine Kategorie wählen. Jeder Filter erscheint als Chip, der sich entfernen lässt.",
   "Pick a story or a pin to preview it here": "Story oder Markierung für die Vorschau hier auswählen",

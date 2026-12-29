@@ -288,12 +288,12 @@
   pointer-events: auto;
 }
 
-/* Under the vision selector (topline top + its ~38px height + a gap), on
+/* Level with the topline, on
    the centre line the reticle keeps clear below; the Intel HUD blocks and
    Display/Radio sit at the sides. */
 .cockpit-orbital-over {
   position: absolute;
-  top: calc(clamp(18px, 3vh, 34px) + 50px);
+  top: clamp(18px, 3vh, 34px);
   left: 50%;
   display: flex;
   align-items: baseline;
@@ -522,8 +522,8 @@
 }
 
 /* The Cockpit HUD in orbit (#cockpit-hud[data-subject='satellite']): the
-   orbital readout names the satellite, so the topline keeps only the
-   vision selector, and panels and buttons stay square like the bridge. */
+   orbital readout names the satellite, so the topline is
+   empty, and panels and buttons stay square like the bridge. */
 #cockpit-hud[data-subject='satellite'] .cockpit-topline > div:first-child {
   visibility: hidden;
 }

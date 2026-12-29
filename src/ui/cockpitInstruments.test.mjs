@@ -397,6 +397,21 @@ test('the controller publishes its vision mode and the look tile that shows it',
   assert.deepEqual(changes, [['thermal', true, { revealParameters: true }]]);
 });
 
+test('a look change during a view is announced; entering one is not', async (t) => {
+  const { store, owner, text } = fixture(t);
+  const STATUS = '.cockpit-look-status';
+  setVisionMode.call(owner, 'nvg');
+  store.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(text(STATUS), '');
+  setVisionMode.call(owner, 'thermal');
+  await nextTick();
+  assert.equal(text(STATUS), 'FLIR');
+  store.publishPresence({ active: false });
+  await nextTick();
+  assert.equal(text(STATUS), '');
+});
+
 test('the HUD reads in the UI language', async (t) => {
   t.after(() => setLocale('en'));
   setLocale('ru');

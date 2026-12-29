@@ -3491,7 +3491,7 @@
   "Photo: {photographer} · {licence}": "Фото: {photographer} · {licence}",
   "Photos": "Фото",
   "Pick a day to show it on the map": "Виберіть день, щоб показати його на карті",
-  "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Виберіть стиль: Звичайний, CRT, NVG, FLIR, Аніме або Нуар (клавіші 1–6)",
+  "Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)": "Виберіть стиль: Звичайний, FLIR, NVG, CRT, Нуар або Аніме (клавіші 1–6)",
   "Pick a shape, then click the map.": "Виберіть фігуру й клацніть на карті.",
   "Pick a status (On, Off) and a category; each shows as a chip you can clear": "Виберіть стан («Увімк.» або «Вимк.») і категорію. Кожен фільтр показано як мітку, яку можна прибрати.",
   "Pick a story or a pin to preview it here": "Виберіть історію або мітку, щоб переглянути її тут",

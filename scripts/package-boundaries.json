@@ -11885,6 +11885,7 @@
       "./ui/views/scene-chrome"
     ],
     "modules": [
+      "src/cockpitVisionPolicy.js",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/annotations/drawMode.js",
@@ -12091,6 +12092,7 @@
       "src/ui/kit/UiPanelEdge.vue",
       "src/ui/kit/UiPanelHeader.vue",
       "src/ui/kit/UiPanelToggle.vue",
+      "src/ui/kit/UiKbd.vue",
       "src/ui/kit/UiSearchField.vue",
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",
@@ -13438,6 +13440,7 @@
       "src/ui/kit/UiChip.vue",
       "src/ui/kit/UiCloseButton.vue",
       "src/ui/kit/UiIcon.vue",
+      "src/ui/kit/UiKbd.vue",
       "src/ui/kit/UiSearchField.vue",
       "src/ui/kit/UiSegmented.vue",
       "src/ui/kit/UiSelect.js",

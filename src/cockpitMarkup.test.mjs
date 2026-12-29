@@ -114,7 +114,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
   assert.match(html, /data-cockpit-display-slot="hud"/);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
   assert.doesNotMatch(html, /data-cockpit-display-slot="presets"/);
   assert.match(
@@ -189,7 +189,7 @@ test('Cockpit Display portals shared HUD, Detection, Parameters, and 3D controls
   assert.equal((html.match(/id="param-slider-panel"/g) || []).length, 1);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
 });
 

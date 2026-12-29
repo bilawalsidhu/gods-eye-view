@@ -353,9 +353,9 @@ test('the panel is Visual on the main page and in Cockpit, with one look picker'
   ].map((match) => match[1]);
   assert.deepEqual(slots, [
     'look',
+    'parameters',
     'hud',
     'detection',
-    'parameters',
     'models3d',
   ]);
 
@@ -375,4 +375,18 @@ test('the panel is Visual on the main page and in Cockpit, with one look picker'
   assert.match(looks, /:aria-keyshortcuts="preset\.key"/);
   for (const file of views())
     assert.doesNotMatch(read(file), /cockpit-vision-/, file);
+});
+
+test('a touch screen shows neither a key nor the words that explain one', () => {
+  assert.match(
+    read('src/ui/styles/kbd.css'),
+    /@media \(pointer: coarse\) \{\s*:root :is\(\.ui-kbd, \.cockpit-help, \.gev-guide-keys\) \{\s*display: none;/,
+  );
+});
+
+test('the arrow keys keep their order in a right-to-left page', () => {
+  assert.match(
+    template(read('src/ui/views/CockpitView.vue')),
+    /<span class="cockpit-help__keys" dir="ltr"><UiKbd translate="no">←<\/UiKbd>/,
+  );
 });

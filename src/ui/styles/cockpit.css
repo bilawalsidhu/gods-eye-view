@@ -1812,6 +1812,15 @@ html:not([lang='en']) .cockpit-brief-tabs button {
     transform: translateY(0);
   }
 }
+/* For screen readers only: the look's name when it changes. */
+.cockpit-look-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* The view's keys: each a key box (UiKbd) or two, then what it does. */
 .cockpit-help {
   position: absolute;
@@ -1824,7 +1833,12 @@ html:not([lang='en']) .cockpit-brief-tabs button {
   font-size: 9px;
   letter-spacing: 0.14em;
 }
-.cockpit-help__hint {
+/* An open Visual or Radio panel takes the keys (cockpitInput.js). */
+#cockpit-hud:has(.cockpit-utility-control.is-expanded) .cockpit-help {
+  visibility: hidden;
+}
+.cockpit-help__hint,
+.cockpit-help__keys {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1832,14 +1846,9 @@ html:not([lang='en']) .cockpit-brief-tabs button {
 .cockpit-help__hint bdi {
   margin-inline-start: 2px;
 }
-/* A touch screen and a phone have no Esc: the exit button says it alone. */
+/* A phone has no Esc: the exit button says it alone. */
 body.mobile-shell #map-view-switch .ui-kbd {
   display: none;
-}
-@media (pointer: coarse) {
-  #map-view-switch .ui-kbd {
-    display: none;
-  }
 }
 /* From 1200px the map credits sit on the bottom edge, 1rem up and about
    28px tall (command-dock-trays.css): at the left, or at the right in a
@@ -1940,7 +1949,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
 }
 
 /* The global loading line (status.css) sits top-centre, where the Cockpit
-   keeps its vision selector and, in orbit, CURRENTLY OVER. Routine states
+   keeps its heading arc and, in orbit, CURRENTLY OVER. Routine states
    (loading, LOAD COMPLETE, a silent cancel, an acquiring share) wait until
    Cockpit closes; a failure, a retry, a missing key and a last-known notice
    still show, above the Cockpit HUD and clear of the centre line's
@@ -1965,7 +1974,7 @@ body.cockpit-bridge #global-loading-status {
   top: calc(clamp(18px, 3vh, 34px) + 50px);
 }
 body.cockpit-orbit #global-loading-status {
-  top: calc(clamp(18px, 3vh, 34px) + 88px);
+  top: calc(clamp(18px, 3vh, 34px) + 38px);
 }
 
 /* In orbit the Intel HUD's corners are the console's own telemetry: full
@@ -2051,7 +2060,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
      10px below the roll arc (.cockpit-roll-arc: 2px + 96px into the visor).
      Shorter screens reserve 36px around the 46% centre of .cockpit-reticle
      (about 25px tall on phones), plus an 8px gap below the 42px row.
-     The row stops at 72px, below the vision controls. Windows under 240px
+     The row stops at 72px. Windows under 240px
      tall, and narrow ones under 450px tall, keep the right-aligned row above
      Reset/Exit, clear of Reset, LOOK AHEAD and the Stories button, as do
      satellite and provider views. */
@@ -2080,6 +2089,17 @@ body.cockpit-orbit #intel-hud .hud-summary {
     right: 12px;
     width: min(272px, calc(100vw - 24px));
     max-height: calc(100vh - 260px);
+  }
+  /* A phone held sideways: the open panel takes the screen's height, so the
+     look tiles are all in reach. */
+  @media (max-height: 560px) {
+    body.cockpit-mode .cockpit-utility-control.is-expanded {
+      top: 12px;
+      max-height: calc(100dvh - 24px);
+    }
+    body.cockpit-mode #cockpit-display-panel {
+      max-height: none;
+    }
   }
   body.cockpit-mode
     .cockpit-utility-controls:has(.cockpit-utility-control.is-expanded)
