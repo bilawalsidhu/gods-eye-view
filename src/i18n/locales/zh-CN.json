@@ -2832,6 +2832,7 @@
   "no observed or mapped objects in current feeds": "当前数据源中没有观测或地图标注的对象",
   "No other camera": "无其他摄像头",
   "No other layers are on": "没有其他已启用的图层",
+  "No outline: {places}": "无轮廓：{places}",
   "no Panoramax photos here match the filters": "此处没有符合筛选条件的 Panoramax 照片",
   "no Panoramax photos in view": "视野内没有 Panoramax 照片",
   "No photo available": "没有可用的照片",

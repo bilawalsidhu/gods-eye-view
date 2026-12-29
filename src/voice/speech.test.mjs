@@ -461,7 +461,11 @@ test('annotation speech names only what failed and never announces drawing', () 
     items: [{ ok: true, label: 'Presidio' }],
   });
   assert.equal(pending.say, null);
-  assert.deepEqual(pending.display.notes, ['Tracing outlines']);
+  assert.deepEqual(
+    pending.display.notes,
+    [],
+    'outlines change after the result, so the cards word them, not this text',
+  );
 });
 
 test('annotation speech names far matches and an unmeasured line', () => {
