@@ -79,12 +79,14 @@ const color = computed(() => {
 const subtitle = computed(() => {
   const found = area.value;
   if (!found) return '';
-  const size = areaSizeText(found);
+  // Isolated: in right-to-left text a number leaves a Latin unit or name.
+  const sizeText = areaSizeText(found);
+  const size = sizeText && isolate(sizeText);
   if (reach.value) return t('{distance} around', { distance: reach.value.radius });
   if (drawn.value) return [t('Drawn'), drawnKindWord(found.mark), size].filter(Boolean).join(' · ');
   const features = found.file.features ?? [];
   return [
-    found.fileName,
+    found.fileName && isolate(found.fileName),
     t('feature {i} of {n}', {
       i: formatNumber(features.indexOf(found.feature) + 1),
       n: formatNumber(features.length),
