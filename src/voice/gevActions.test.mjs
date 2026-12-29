@@ -12992,6 +12992,59 @@ function panelManager(modules) {
   };
 }
 
+test('with no aircraft selected, get_entity_context lists those nearest the middle of the screen', async () => {
+  const plane = (icao24, lon, typeName) => ({
+    icao24,
+    callsign: icao24.toUpperCase(),
+    lat: 30.3,
+    lon,
+    latitude: 30.3,
+    longitude: lon,
+    altitudeM: 9000,
+    typeName,
+  });
+  const feed = (rows) => ({
+    getAnalystRecords: () => rows,
+    findByQuery: (id) => rows.find((row) => row.icao24 === id) || null,
+  });
+  const edge = plane('a1', -97.9, 'Airbus A320');
+  const middle = plane('a2', -97.74, 'Boeing 777-300ER');
+  const offScreen = plane('a3', -97.1, 'Cessna 172');
+  const far = plane('a4', -60, 'Airbus A380');
+  const manager = panelManager({
+    flights: feed([edge, offScreen, far, middle]),
+    military: feed([middle]),
+  });
+  // The screen is 1200 px wide; -97.74 is its middle and 0.1 degrees 300 px.
+  const project = (position) => {
+    const { longitude } = Cesium.Cartographic.fromCartesian(position);
+    const lon = Cesium.Math.toDegrees(longitude);
+    return { x: 600 + (lon + 97.74) * 3000, y: 400 };
+  };
+  const { styleManager, viewer: bound } = createVoiceNavigationHarness();
+  const viewer = { ...bound };
+  bindFakeCesiumCamera(viewer, {
+    query: { project, pick: () => null, pickEllipsoid: () => null },
+  });
+  const ask = () =>
+    createActionRunner({ viewer, styleManager, dataManager: manager })(
+      'get_entity_context',
+      {},
+    );
+  const ctx = await ask();
+  assert.deepEqual(
+    ctx.aircraft.map((row) => row.id),
+    ['a2', 'a1'],
+  );
+  assert.equal(ctx.aircraft[0].properties.type, 'Boeing 777-300ER');
+  assert.match(ctx.aircraftNote, /nearest the middle/i);
+
+  // With the layer off there is none to name.
+  manager.isEnabled = () => false;
+  const off = await ask();
+  assert.equal('aircraft' in off, false);
+});
+
 test('get_entity_context returns the open card as the Context panel shows it', async () => {
   const { cards } = panelStores();
   cards.panelSurface = 'item';
