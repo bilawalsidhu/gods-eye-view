@@ -191,10 +191,3 @@ body.mobile-shell[data-mobile-sheet='layers']
   button {
   --button-height-small: 44px;
 }
-
-body.mobile-shell[data-mobile-sheet='layers']
-  #data-panel
-  .layer-finder__field
-  input {
-  font-size: 16px;
-}

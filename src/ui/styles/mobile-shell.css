@@ -229,11 +229,18 @@ body.mobile-shell[data-mobile-sheet='layers']
   top: auto;
 }
 
+/* Leave the toggle's drawing to the compact kit button; the row
+   reserves room for its 44px coarse-pointer tap area (toggle.css). */
 body.mobile-shell[data-mobile-sheet='layers']
   #left-panel-stack
-  :is(.data-library-browse, .data-toggle-btn) {
-  --button-height-regular: 44px;
-  min-height: var(--button-height-regular);
+  .data-toggle-top {
+  min-height: var(--tap-area-roomy);
+}
+
+body.mobile-shell[data-mobile-sheet='layers']
+  #left-panel-stack
+  .data-library-footer {
+  --button-height-regular: var(--tap-area-roomy);
 }
 
 body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack .panel-header {
