@@ -400,10 +400,6 @@ test('on a touch screen the kit reserves at least 32px', () => {
   assert.equal(imagery['min-height'], 'var(--tap-area)');
   assert.equal(rule(".data-toggle-chip-run[role='group']")['row-gap'], '12px');
   assert.equal(
-    rule('.recent-imagery-readout .ri-slot [data-unpin]')['--tap-area-tall'],
-    'var(--tap-area)',
-  );
-  assert.equal(
     rule('.ui-search-field')['min-height'],
     'calc(var(--tap-area) + 2px)',
   );

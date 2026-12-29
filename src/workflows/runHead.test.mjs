@@ -313,6 +313,6 @@ test('head labels follow the locale while literal run values stay as entered', a
   await setLocale('ar');
   assert.equal(
     headSettingsText(def, params),
-    'أقصى غيوم أي · Custom field Any',
+    'أقصى نسبة غيوم أي · Custom field Any',
   );
 });
