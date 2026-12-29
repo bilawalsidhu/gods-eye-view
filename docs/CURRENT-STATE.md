@@ -4748,8 +4748,8 @@ its barometric altitude is below it, as one rolling out that still reports itsel
 in the air is on a high-pressure day.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead). At a high
-rate it passes over the steps between, so its loads are about 4 seconds of play
-apart, at most 4 minutes of the timeline (at 60x every fourth minute; at 10x and
+rate it passes over the steps between, so its loads are about 3 seconds of play
+apart, at most 3 minutes of the timeline (at 60x every third minute; at 10x and
 slower every minute), each asked for no further ahead than a step at a time would
 be: contacts are drawn from the fixes of the snapshots either side. An aircraft a
 snapshot lacks has missed every step it stands for, and goes with the second that
