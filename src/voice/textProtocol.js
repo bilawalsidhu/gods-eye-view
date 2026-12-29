@@ -182,7 +182,14 @@ export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
   for (const key of Object.keys(value)
     .filter((key) => !essential.has(key) && key !== 'truncated')
     .sort((a, b) => jsonBytes(value[b]) - jsonBytes(value[a]))) {
-    value[key] = '[omitted oversized field]';
+    // The live feed's count stays with the area that responseGuidance points to.
+    value[key] =
+      key === 'liveFeed' && value.liveFeed?.countedOver
+        ? {
+            count: value.liveFeed.count,
+            countedOver: value.liveFeed.countedOver,
+          }
+        : '[omitted oversized field]';
     if (jsonBytes(value) <= maxBytes) return value;
   }
   // Preserve the action outcome while explicitly omitting oversized details.
