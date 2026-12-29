@@ -301,6 +301,7 @@
       "src/ui/kit/UiCheckbox.vue",
       "src/ui/kit/UiChip.vue",
       "src/ui/kit/UiCloseButton.vue",
+      "src/ui/kit/UiDialogHeader.vue",
       "src/ui/kit/UiDialog.vue",
       "src/ui/kit/UiEmpty.vue",
       "src/ui/kit/UiIcon.vue",

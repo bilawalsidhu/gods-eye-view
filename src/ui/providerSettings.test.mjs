@@ -170,9 +170,14 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
   const has = (element, ...names) =>
     names.every((name) => element.classList.contains(name));
   // The shared header's close, and the footer's one main action.
-  assert.ok(has($('[data-key-setup-close]'), 'ui-close-button', 'ui-button--icon'));
+  assert.ok(
+    has($('[data-key-setup-close]'), 'ui-close-button', 'ui-button--icon'),
+  );
   const apply = $('[data-key-setup-apply]');
-  assert.ok(has(apply, 'ui-button--primary', 'ui-button--regular'), classes(apply));
+  assert.ok(
+    has(apply, 'ui-button--primary', 'ui-button--regular'),
+    classes(apply),
+  );
   assert.equal(apply.closest('.ui-dialog-footer') !== null, true);
   assert.equal(
     document.querySelectorAll('#key-setup .ui-button--primary').length,
@@ -249,7 +254,9 @@ test('on a phone the dialog fits the screen and a row stacks, its actions on a l
   // A touch screen: every control's tap area is the kit's (a button's and a
   // link chip's `::after`, a field at the regular height). The only rule here
   // for a coarse pointer hides the Esc hint.
-  const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)];
+  const coarse = [
+    ...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g),
+  ];
   assert.deepEqual(
     coarse.map((match) => match[1].replace(/\s+/g, ' ').trim()),
     ['.key-setup-hint { display: none; }'],
