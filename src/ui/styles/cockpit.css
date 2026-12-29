@@ -1664,7 +1664,7 @@ html:not([lang='en']) .cockpit-brief-actions > * {
 .cockpit-weather-provenance > :not([hidden]) {
   display: block;
   margin-top: 5px;
-  color: rgba(182, 226, 241, 0.72);
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
   font: 600 7px/1.3 var(--font-mono);
   overflow-wrap: anywhere;
 }
@@ -1680,8 +1680,8 @@ html:not([lang='en']) .cockpit-brief-actions > * {
 .cockpit-local-observation {
   margin: 8px 0 0;
   padding-top: 7px;
-  border-top: 1px solid rgba(244, 251, 255, 0.12);
-  color: rgba(244, 251, 255, 0.8);
+  border-top: 1px solid rgb(var(--color-text-tint-rgb) / 0.12);
+  color: rgb(var(--color-text-tint-rgb) / 0.8);
   font: 500 8px/1.5 var(--font-mono);
   white-space: pre-line;
   overflow-wrap: anywhere;
