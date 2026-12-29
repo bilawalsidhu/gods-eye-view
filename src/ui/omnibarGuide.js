@@ -17,6 +17,7 @@ import { isAircraftLayer } from '../data/aircraftLayerIds.js';
 import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
+import { uncoverStartPanels } from './coveredStartPanels.js';
 import { LABEL_LAYERS } from './labelLayers.js';
 import {
   CAMERA_SETTINGS_EVENT,
@@ -691,6 +692,9 @@ export function startGuide(steps, { title = '' } = {}) {
     if (!step) return stop();
     await step.prepare?.();
     if (stopped || at !== index) return;
+    // Chat may cover the side panels this step points into.
+    if (step.targets?.()?.some((el) => el?.closest?.('#left-panel-stack')))
+      uncoverStartPanels();
     if (step.skip?.() || step.done?.()) return run(index + 1);
     current = step;
     shown += 1;

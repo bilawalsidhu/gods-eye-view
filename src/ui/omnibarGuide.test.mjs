@@ -14,6 +14,7 @@ import {
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
+import { coverStartPanels } from './coveredStartPanels.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { until as untilHolds } from '../testSupport/until.mjs';
@@ -83,6 +84,24 @@ test('the walk is the last of the body, takes focus and gives it back', async (t
   close.click();
   assert.equal($('.gev-guide'), null);
   assert.equal(document.activeElement, field);
+});
+
+test('a step pointing into side panels that chat covers uncovers them', async (t) => {
+  const { target } = fixture(t);
+  const stack = document.body.appendChild(document.createElement('div'));
+  stack.id = 'left-panel-stack';
+  const button = stack.appendChild(document.createElement('button'));
+  let steps = 0;
+  t.after(coverStartPanels(() => steps++));
+  startGuide([
+    { targets: () => [target], text: () => 'Elsewhere' },
+    { targets: () => [button], text: () => 'Open Data Layers' },
+  ]);
+  await settle();
+  assert.equal(steps, 0);
+  $('.gev-guide-next').click();
+  await settle();
+  assert.equal(steps, 1);
 });
 
 test('the status line says each step once, and each step draws new progress', async (t) => {

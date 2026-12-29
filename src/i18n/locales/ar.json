@@ -1227,7 +1227,6 @@
   "Ascent path": "مسار الصعود",
   "Ascent replay": "إعادة عرض الصعود",
   "ASCENT REPLAY · {mission}": "إعادة عرض الصعود · {mission}",
-  "Ask about the map. Tell it where to go.": "اسأل عن الخريطة، ووجّهها إلى حيث تريد.",
   "Ask GEV about {name}": "اسأل GEV عن {name}",
   "Ask GEV anything about the map…": "اسأل GEV أي شيء عن الخريطة…",
   "Ask GEV: “{query}”": "اسأل GEV: ‏«{query}»",
@@ -4458,7 +4457,6 @@
   "Signal": "الإشارة",
   "SIGNAL LOST · {time}": "انقطعت الإشارة · {time}",
   "Significant": "كبير",
-  "Silent chat · microphone off": "دردشة صامتة · الميكروفون متوقف",
   "SIM TRACK": "مسار محاكى",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "محاكاة تباين حراري بأسلوب FLIR. ارفع Ironbow لإظهار الألوان.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "محاكاة نظارات الرؤية الليلية بتضخيم أخضر وتعتيم أطراف الأنبوب.",
@@ -6331,5 +6329,12 @@
   "key hint|RESET": "إعادة الضبط",
   "key hint|TILT": "للإمالة",
   "key hint|ZOOM": "للتكبير",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "ما الذي يحلّق فوق لندن الآن؟",
+  "Where are the biggest fires today?": "أين أكبر الحرائق اليوم؟",
+  "Show ships near Rotterdam": "اعرض السفن قرب روتردام",
+  "Any strong earthquakes this week?": "هل وقعت زلازل قوية هذا الأسبوع؟",
+  "Take me to Tokyo": "خذني إلى طوكيو",
+  "Try “{example}”": "جرّب «{example}»",
+  "No recent questions": "لا توجد أسئلة حديثة"
 }

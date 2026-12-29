@@ -10860,7 +10860,20 @@ key changes: `API_KEY_REJECTED` for a `401` or Gemini's `400` with reason
 OpenAI's `429` `insufficient_quota`. Each refusal answers `502` with its code,
 and the chat shows a matching message.
 
-From 721px wide, chat and the voice panel dock at the bottom-start corner
+From 721px wide, chat docks beside the command dock: its composer level with
+the dock and as tall, from under the title's logo, ending 12px before the dock or a
+control an application hangs off the search bar's start, and as tall as the
+space under the title. While it is open the left panel stack, the readout
+under the title and the bottom-start readout are out of sight
+(`data-chat-beside-dock` on the body), the readouts keeping their place for the
+stack's layout; minimized, its bar stays on that line and hides only the bottom
+readout. Asking for a start-side panel while chat covers it, by a shortcut, a
+command or a guide, minimizes chat. Opening chat once closed always docks it, and
+Settings opened from chat take the same place. Where under 280px of width or
+240px of height is left there, and in Cockpit, chat docks as the voice panel
+does.
+
+The voice panel, and chat without that room, dock at the bottom-start corner
 (bottom-left, bottom-right in right-to-left languages): where the left panel
 stack opens its drawers, above the command dock's top edge and the HUD's
 bottom readouts, and beside a drawer open on that side, so the centre of the
@@ -10889,8 +10902,11 @@ when another card was picked while the action ran, the existing card stays.
 Minimized panels sit as a bar at the panels' spot. Panel height animates when one panel replaces the
 other or the voice view changes. Minimized voice shows the last sentence from
 each side, and the empty Voice Preview suggests things to say until voice
-starts. Settings opened from chat keep chat's frame and show the shared AI
-provider, the quick-commands option and then the voice preferences (Voice
+starts. An empty chat turns its input's placeholder through example questions
+every 6 seconds (one, with reduced motion) until the first message. Recent, in
+chat's header, lists up to eight questions sent since the page loaded; picking
+one puts it in the input. Settings opened from floating chat keep chat's frame, at most 34rem tall, and show the shared AI
+provider, the quick-commands option (off by default) and then the voice preferences (Voice
 Preview, inactivity timeout and model tier), so they stay in reach while
 Preview is off, with Back to chat; voice Settings show Back to voice. Switching
 AI Provider keeps that view: Settings opened from chat stay chat's Settings,
@@ -11981,7 +11997,7 @@ apply to `public/` assets or built-preview serving.
 - Panel POSITION keys are versioned `v8` (`godsEyeView.v8.panelPos.<id>`); collapsed-state keys are `v6`. Position keys of earlier versions are ignored, so stale DISPLAY placements that could overlap the Context rail are not restored.
 - Map Source lives in the Visual panel. The left accordion contains no MAP STACK panel, and the share registry has no `k` panel token, so a `ui=k...` state takes the ordinary unknown-token skip.
 - The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur (`--glass-backdrop`) on a layer behind it, so the panels inside it still blur the map.
-- On a phone (under 720px wide) the chat's text box and Send stay in the panel (with up to two rows of attached files on the shortest screens): the conversation, then an open attach menu, give up their height and scroll. Recent and Quick commands share one row that swipes sideways. In a short window (up to 1023px wide and 520px high: a phone held sideways, or with its keyboard up) the header's second line and the suggestions go and the rows are tighter. The corner's language and Stories buttons, drawn above the open sheet, step aside for it until a sheet from the tab bar takes its place (`src/ui/styles/ai-chat.css`).
+- On a phone (under 720px wide) the chat's text box and Send stay in the panel (with up to two rows of attached files on the shortest screens): the conversation, then an open attach menu, give up their height and scroll. Quick commands, when turned on, and suggestions take one row that swipes sideways. In a short window (up to 1023px wide and 520px high: a phone held sideways, or with its keyboard up) the suggestions go and the rows are tighter. The corner's language and Stories buttons, drawn above the open sheet, step aside for it until a sheet from the tab bar takes its place (`src/ui/styles/ai-chat.css`).
 - The HUD has one dark glass, defined once in `src/ui/styles/foundation.css`: `--glass-bg` (and the denser `--glass-bg-strong` for small type), `--glass-well` for fields and round buttons set into it, `--glass-border`, `--glass-border-focus`, `--glass-divider`, `--glass-backdrop` (blur 22px, saturate 1.6) and `--glass-elevation` (a lit top rim and a soft shadow). The panels, the World Timeline, the voice control and the Omnibar dock and its results (`src/ui/styles/omnibar-dock.css`) draw it. The dock's two dividers are background layers, so its `::before` stays the blur layer.
 - The desktop right rail (`#right-context-rail`) holds Context (`#global-context-panel`) and the Bhote Koshi panel while its event is active. The open panel scrolls within the available space between the HUD controls. Cameras, Weather, News, Recent Imagery, Radio, Street Level and Space Missions use Context.
 - Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Tools and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.

@@ -1324,7 +1324,7 @@ test('chrome observers scope: body is childList discovery; occluder attributes a
   );
   for (const { options } of chromeObservations) {
     assert.equal(options.attributes, true);
-    for (const name of ['class', 'style', 'hidden']) {
+    for (const name of ['class', 'style', 'hidden', 'data-chat-beside-dock']) {
       assert.ok(
         options.attributeFilter.includes(name),
         `attributeFilter carries ${name}`,

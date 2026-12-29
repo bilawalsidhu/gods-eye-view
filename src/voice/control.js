@@ -129,9 +129,12 @@ function initialState(panel) {
       open: false,
       minimized: false,
       busy: false,
-      status: () => t('Silent chat · microphone off'),
+      status: '',
       empty: true,
-      quickChecked: true,
+      quickChecked: false,
+      // Past questions, newest first, and whether their list is open.
+      recent: [],
+      recentOpen: false,
       // The latest reply, shown above the minimized bar.
       miniReply: '',
       // A reply is typing out; the conversation is busy for screen readers.

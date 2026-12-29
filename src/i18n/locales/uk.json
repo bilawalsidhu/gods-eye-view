@@ -1055,7 +1055,6 @@
   "Ascent path": "Траєкторія виведення",
   "Ascent replay": "Повтор виведення",
   "ASCENT REPLAY · {mission}": "ПОВТОР ВИВЕДЕННЯ · {mission}",
-  "Ask about the map. Tell it where to go.": "Питайте про карту. Скажіть, куди перейти.",
   "Ask GEV about {name}": "Запитати GEV про «{name}»",
   "Ask GEV anything about the map…": "Запитайте GEV будь-що про карту…",
   "Ask GEV: “{query}”": "Запитати GEV: «{query}»",
@@ -4242,7 +4241,6 @@
   "Signal": "Сигнал",
   "SIGNAL LOST · {time}": "СИГНАЛ ВТРАЧЕНО · {time}",
   "Significant": "Значний",
-  "Silent chat · microphone off": "Беззвучний чат · мікрофон вимкнено",
   "SIM TRACK": "ІМІТОВАНИЙ ТРЕК",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "Імітує тепловий контраст у стилі FLIR. Для кольору збільште Ironbow.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "Імітує прилад нічного бачення: підсилене зелене зображення й затемнення по краях поля зору.",
@@ -5955,5 +5953,12 @@
   "key hint|RESET": "СКИДАННЯ",
   "key hint|TILT": "НАХИЛ",
   "key hint|ZOOM": "МАСШТАБ",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "Що зараз летить над Лондоном?",
+  "Where are the biggest fires today?": "Де сьогодні найбільші пожежі?",
+  "Show ships near Rotterdam": "Покажи судна біля Роттердама",
+  "Any strong earthquakes this week?": "Чи були сильні землетруси цього тижня?",
+  "Take me to Tokyo": "Перенеси мене до Токіо",
+  "Try “{example}”": "Спробуйте «{example}»",
+  "No recent questions": "Немає нещодавніх запитань"
 }

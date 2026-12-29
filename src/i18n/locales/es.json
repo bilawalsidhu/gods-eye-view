@@ -969,7 +969,6 @@
   "Ascent path": "Trayectoria de ascenso",
   "Ascent replay": "Repetición del ascenso",
   "ASCENT REPLAY · {mission}": "REPETICIÓN DEL ASCENSO · {mission}",
-  "Ask about the map. Tell it where to go.": "Pregunta sobre el mapa. Indica adónde ir.",
   "Ask GEV about {name}": "Preguntar a GEV sobre {name}",
   "Ask GEV anything about the map…": "Pregunta a GEV lo que quieras sobre el mapa…",
   "Ask GEV: “{query}”": "Preguntar a GEV: \"{query}\"",
@@ -4134,7 +4133,6 @@
   "Signal": "Señal",
   "SIGNAL LOST · {time}": "SEÑAL PERDIDA · {time}",
   "Significant": "Significativo",
-  "Silent chat · microphone off": "Chat silencioso · micrófono apagado",
   "SIM TRACK": "TRAZA SIMULADA",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "Simula un contraste térmico estilo FLIR. Sube Ironbow para tener color.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "Simula unas gafas de visión nocturna con intensificación verde y viñeta de tubo.",
@@ -5767,5 +5765,12 @@
   "key hint|RESET": "RESTABLECER",
   "key hint|TILT": "INCLINAR",
   "key hint|ZOOM": "ACERCAR/ALEJAR",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "¿Qué está volando sobre Londres ahora mismo?",
+  "Where are the biggest fires today?": "¿Dónde están los mayores incendios hoy?",
+  "Show ships near Rotterdam": "Muestra los buques cerca de Róterdam",
+  "Any strong earthquakes this week?": "¿Ha habido terremotos fuertes esta semana?",
+  "Take me to Tokyo": "Llévame a Tokio",
+  "Try “{example}”": "Prueba «{example}»",
+  "No recent questions": "No hay preguntas recientes"
 }

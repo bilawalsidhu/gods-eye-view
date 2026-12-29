@@ -3,6 +3,8 @@ const MAP_PANEL_SELECTORS = Object.freeze([
   '#left-panel-stack > *',
   '#right-context-rail > *',
   '#command-dock > *',
+  // Chat beside the dock, where it covers the start-side panels.
+  "#gev-voice-control [data-beside-dock='panel']",
 ]);
 
 /**

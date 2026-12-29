@@ -7,6 +7,7 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
+import { uncoverStartPanels } from '../../coveredStartPanels.js';
 import {
   CONTEXT_SHOW_VIEW_EVENT,
   isVisibleDialogElement,
@@ -1034,6 +1035,7 @@ function togglePanel({ action, side, item }) {
       const button = doc.querySelector(`${rail}[data-rail-item="${item}"]`);
       if (!button) return false;
       if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      else if (where === 'left') uncoverStartPanels();
     } else {
       const open = doc.querySelector(`${rail}[aria-pressed="true"]`);
       if (open && (!item || open.dataset.railItem === item)) open.click();

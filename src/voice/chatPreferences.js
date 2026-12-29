@@ -1,9 +1,9 @@
 import { msg, t } from '../i18n/index.js';
 
 /**
- * Chat suggestions and the one chat preference (quick commands), written to
- * the voice control presenter. Recent commands and autocomplete are always on;
- * command history is deliberately transient.
+ * Chat suggestions, past questions and the one chat preference (quick
+ * commands, off until turned on), written to the voice control presenter.
+ * Autocomplete is always on; past questions are deliberately transient.
  */
 export function bindChatPreferences({
   ui,
@@ -12,7 +12,7 @@ export function bindChatPreferences({
   setDraft,
 }) {
   const key = 'gev.chat.preferences';
-  let quick = true;
+  let quick = false;
   let recent = [];
   let historyIndex = -1;
   let saved = { text: '', reference: null };
@@ -51,7 +51,6 @@ export function bindChatPreferences({
           .slice(0, 4),
       });
     } else {
-      groups.push({ label: t('Recent'), items: recent.slice(0, 3) });
       if (quick)
         groups.push({
           label: t('Quick commands'),
@@ -60,6 +59,7 @@ export function bindChatPreferences({
     }
     ui.update('chat', {
       quickChecked: quick,
+      recent: [...recent],
       suggestions: groups.filter((group) => group.items.length),
     });
   }
@@ -79,6 +79,20 @@ export function bindChatPreferences({
     remember(text) {
       resetHistory();
       recent = [text, ...recent.filter((entry) => entry !== text)].slice(0, 8);
+      render();
+    },
+    /**
+     * Put a past question in the input. As with Up, Down brings back the
+     * draft it replaced.
+     * @param {string} text
+     */
+    recall(text) {
+      const index = recent.indexOf(text);
+      if (index < 0) return;
+      if (historyIndex < 0)
+        saved = { text: getDraft(), reference: getReference() };
+      historyIndex = index;
+      setDraft(text, { caret: 0 });
       render();
     },
     /**

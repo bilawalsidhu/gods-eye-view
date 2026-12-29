@@ -1,5 +1,6 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import { coverStartPanels } from '../ui/coveredStartPanels.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -30,6 +31,15 @@ const RESET_ACTION = '#reset-globe-view';
 const MIN_ROOM = 240;
 const MIN_PANEL_HEIGHT = 120;
 const MIN_WIDTH = 280;
+/** The gap between a panel and what it sits beside. */
+const SIDE_GAP = 12;
+// Where chat docks beside the command dock: under the title, from its logo.
+const TITLE = '#title-bar';
+const TITLE_LOGO = '#title-bar .title-logo';
+// How far the open panel reaches below the dock, so its composer's frame ends
+// level with the dock's: the space ai-chat.css keeps under that frame. The
+// credit line starts 10px below the dock.
+const COMPOSER_INSET = 8;
 const OPEN_SIDE_PANEL =
   ':scope > [data-panel-id]:not(.collapsed):not([hidden])';
 
@@ -93,6 +103,10 @@ export function createAssistantPanelPlacement({
     /** Return the panels to the bottom-start corner. */
     dock() {
       placement.set(null, { snap: true });
+    },
+    /** Dock without easing, for a panel that is about to open. */
+    reset() {
+      if (offset) placement.set(null);
     },
     setDragging(dragging) {
       publish({ dragging: Boolean(dragging) });
@@ -235,6 +249,73 @@ function layOut({ ui, name, placement = null, handle = null }) {
     }
     return top;
   };
+  // Chat, and Settings opened from it, dock on the search bar's line.
+  const besideDock = () =>
+    name === 'chatPanel' ||
+    (name === 'voicePanel' && panel.dataset.context === 'chat');
+  // Where the dock's row starts: its own edge, or that of a control an
+  // application hangs off the search bar's start.
+  const dockRowStart = (rtl, w, dockRect) => {
+    const startOf = (rect) => (rtl ? w - rect.right : rect.left);
+    let start = startOf(dockRect);
+    for (const element of doc.getElementById?.('gev-omnibar')?.children ?? []) {
+      const rect = onScreen(element);
+      if (
+        rect &&
+        overlaps(rect.top, rect.bottom, dockRect.top, dockRect.bottom)
+      )
+        start = Math.min(start, startOf(rect));
+    }
+    return start;
+  };
+  // The space under the title and beside the dock, or null where chat does not
+  // fit there. The bar ends at the dock's bottom edge, the open panel
+  // COMPOSER_INSET below it.
+  const spaceBesideDock = (rtl, w, dockRect, minimized) => {
+    if (!dockRect?.height || doc.body.classList.contains('cockpit-mode'))
+      return null;
+    const title = doc.querySelector?.(TITLE);
+    const logo = doc.querySelector?.(TITLE_LOGO);
+    const titleRect = title && onScreen(title);
+    const logoRect = logo && onScreen(logo);
+    if (!titleRect || !logoRect) return null;
+    const start = Math.max(EDGE, rtl ? w - logoRect.right : logoRect.left);
+    const width = dockRowStart(rtl, w, dockRect) - SIDE_GAP - start;
+    if (width < MIN_WIDTH) return null;
+    const left = rtl ? w - start - width : start;
+    const top =
+      Math.max(
+        titleRect.bottom,
+        actionsBottom(doc.querySelector?.(TOP_ACTIONS), left, left + width),
+      ) + GAP;
+    const bottom = dockRect.bottom + (minimized ? 0 : COMPOSER_INSET);
+    const room = Math.floor(bottom - top);
+    return room >= MIN_ROOM ? { start, width, room, bottom } : null;
+  };
+  // What chat beside the dock lies over steps out of the way (ai-chat.css):
+  // the start-side panels and readouts for the open panel, only the bottom
+  // readout for the minimized bar.
+  let uncovered = null;
+  const markBesideDock = (mode) => {
+    if ((panel.dataset.besideDock ?? null) === mode) return;
+    uncovered?.();
+    uncovered =
+      mode === 'panel'
+        ? coverStartPanels(() => ui.emit?.('chat-step-aside'))
+        : null;
+    if (mode) panel.dataset.besideDock = mode;
+    else delete panel.dataset.besideDock;
+    const shownModes = [
+      ...(root.querySelectorAll?.('[data-beside-dock]') ?? []),
+    ].map((element) => element.dataset.besideDock);
+    const current = shownModes.includes('panel') ? 'panel' : shownModes[0];
+    // The body's mark hides what chat covers (ai-chat.css); the root's is one
+    // the callouts' host watches, so they move off chat (worldOverlay.js).
+    for (const element of [doc.body, root]) {
+      if (current) element.dataset.chatBesideDock = current;
+      else delete element.dataset.chatBesideDock;
+    }
+  };
   const actionsBottom = (element, left, right) => {
     const rect = element ? onScreen(element) : null;
     return rect && overlaps(left, right, rect.left, rect.right)
@@ -293,6 +374,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     if (lifetime.signal.aborted) return;
     if (panel.hidden || !shown(panel)) {
       markDockOverlap(false);
+      markBesideDock(null);
       wasShown = false;
       snapNext = false;
       return;
@@ -315,6 +397,14 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const base = Math.min(dockRect?.top ?? Infinity, box.top);
     const rtl = !mobile && isRtl();
     const docked = !mobile && !floating;
+    let space =
+      docked && besideDock()
+        ? spaceBesideDock(rtl, w, dockRect, minimized)
+        : null;
+    // The bar is marked once it is known to fit, below: each write lays the
+    // left rail out again.
+    if (!(space && minimized && panel.dataset.besideDock === 'bar'))
+      markBesideDock(space && !minimized ? 'panel' : null);
     const dockOrigin = docked ? dockStart(rtl, w) : 0;
     // The open Context the panel stops short of: the whole column while it is
     // expanded, else its panel.
@@ -358,7 +448,10 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ? Math.min(dockOrigin, Math.max(EDGE, limit - EDGE - MIN_WIDTH))
       : dockOrigin;
     // Size before measuring: a narrower chat can wrap onto more lines.
-    if (docked)
+    if (space) {
+      panel.style.maxWidth = `${space.width}px`;
+      panel.style.setProperty('--gev-assistant-room', `${space.room}px`);
+    } else if (docked)
       panel.style.maxWidth = `${Math.max(0, limit - origin - EDGE)}px`;
     else if (floating) allowFloatingSize();
     else panel.style.removeProperty('max-width');
@@ -368,6 +461,25 @@ function layOut({ ui, name, placement = null, handle = null }) {
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();
     const above = replyRect?.height ? Math.max(0, rect.top - replyRect.top) : 0;
+    // The bar and the reply above it leave the start side in view, so they
+    // move beside a drawer they would reach, as elsewhere.
+    if (
+      space &&
+      minimized &&
+      startSideEnd(rtl, w, space.bottom - height - above, space.bottom) + EDGE >
+        space.start
+    ) {
+      space = null;
+      markBesideDock(null);
+      panel.style.maxWidth = `${Math.max(0, limit - origin - EDGE)}px`;
+      rect = panel.getBoundingClientRect();
+      height = rect.height;
+    } else if (space && minimized) {
+      // Marked, the bar takes the search bar's height.
+      markBesideDock('bar');
+      rect = panel.getBoundingClientRect();
+      height = rect.height;
+    }
     let x;
     let y;
     if (mobile) {
@@ -382,7 +494,13 @@ function layOut({ ui, name, placement = null, handle = null }) {
       panel.style.removeProperty('--gev-assistant-room');
     } else {
       const toX = (start) => (rtl ? w - start - rect.width : start);
-      if (floating) {
+      if (space) {
+        // Chat beside the dock: level with the search bar, from under the
+        // title's logo, clear of the dock's row.
+        x = toX(space.start);
+        if (!minimized) height = space.room;
+        y = space.bottom - height;
+      } else if (floating) {
         // Where it was dragged, kept inside the viewport as it resizes.
         const { offset } = placement;
         x = clamp(toX(offset.x), EDGE, w - rect.width - EDGE);
@@ -404,7 +522,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
         // drawers beside it too.
         const end = startSideEnd(rtl, w, top - above, floor);
         if (end + EDGE > start) {
-          start = end + 12;
+          start = end + SIDE_GAP;
           // Narrow beside the drawer when MIN_WIDTH fits; overlap it only if not.
           const stop = expanded ? limit : reachFrom(start);
           const roomBesideDrawer = stop - start - EDGE;
@@ -493,6 +611,26 @@ function layOut({ ui, name, placement = null, handle = null }) {
   const resize = new ResizeObserver(schedule);
   resize.observe(panel);
   resize.observe(root);
+  // Chat beside the dock starts under the title, which can grow a line.
+  const title = doc.querySelector?.(TITLE);
+  if (title) resize.observe(title);
+  // A control hung off the search bar's start narrows chat beside it, also
+  // when it only shows, hides or changes width.
+  const search = doc.getElementById?.('gev-omnibar');
+  const observeSearchRow = () => {
+    for (const element of search.children) resize.observe(element);
+  };
+  const searchRow = new MutationObserver((records) => {
+    for (const { removedNodes } of records)
+      for (const node of removedNodes)
+        if (node.nodeType === 1) resize.unobserve(node);
+    observeSearchRow();
+    schedule();
+  });
+  if (search) {
+    observeSearchRow();
+    searchRow.observe(search, { childList: true });
+  }
   const context = doc.getElementById?.('right-context-rail');
   if (context) resize.observe(context);
   if (floatingReply) resize.observe(floatingReply);
@@ -576,6 +714,25 @@ function layOut({ ui, name, placement = null, handle = null }) {
         const rect = panel.getBoundingClientRect();
         const w = view.innerWidth;
         const h = view.innerHeight;
+        if (panel.dataset.besideDock) {
+          // From the dock's own line it lifts clear of the dock: floating, it
+          // is wider and would reach over it.
+          const dockTop = doc
+            .getElementById?.('command-dock')
+            ?.getBoundingClientRect().top;
+          const rtl = isRtl();
+          const bottom = dockTop - GAP;
+          // The drawers it covered show again: beside them if it fits there.
+          markBesideDock(null);
+          const beside =
+            startSideEnd(rtl, w, bottom - rect.height, bottom) + SIDE_GAP;
+          const start =
+            beside > SIDE_GAP && beside + rect.width + EDGE <= w
+              ? beside
+              : (rtl ? w - rect.right : rect.left) + 24;
+          placement.set({ x: start, y: h - bottom }, { snap: true });
+          return;
+        }
         const left = clamp(
           rect.left + (isRtl() ? -24 : 24),
           EDGE,
@@ -637,6 +794,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
         placement.setDragging(true);
         // A docked panel can grow when it tears away. Use its floating size
         // for the bottom offset while keeping the grab point on its header.
+        markBesideDock(null);
         allowFloatingSize();
         drag.floatingRect = panel.getBoundingClientRect();
       }
@@ -686,6 +844,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
   return () => {
     endDrag();
     markDockOverlap(false);
+    markBesideDock(null);
+    searchRow.disconnect();
     lifetime.abort();
     cancelAnimationFrame(frame);
     resize.disconnect();

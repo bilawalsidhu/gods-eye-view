@@ -574,6 +574,28 @@ test('the chat gear is named for the settings it opens', async (t) => {
   );
 });
 
+test('Settings takes chat’s frame, but none from chat beside the dock', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const panel = ui.element('chatPanel');
+  panel.getBoundingClientRect = () => ({ width: 290, height: 750 });
+  ui.update('voicePanel', { hidden: false });
+  ui.emit('settings-button');
+  assert.equal(ui.state.voicePanel.context, 'chat');
+  assert.equal(ui.state.voicePanel.frameWidth, 290);
+  assert.equal(ui.state.voicePanel.frameHeight, 750);
+  ui.emit('chat-back');
+  await settle();
+  panel.dataset.besideDock = 'panel';
+  ui.update('voicePanel', { hidden: false });
+  ui.emit('settings-button');
+  assert.equal(ui.state.voicePanel.context, 'chat');
+  assert.equal(ui.state.voicePanel.frameWidth, null);
+  assert.equal(ui.state.voicePanel.frameHeight, null);
+});
+
 test('a provider switch carries chat Settings to the next mount', async (t) => {
   const mount = () => {
     const ui = createTestVoiceUi({ panel: true });
@@ -690,6 +712,8 @@ test('history navigation restores the map reference of an unsent Ask draft', asy
 
 test('a sent map-item question restores the empty-draft suggestions', async (t) => {
   const { ui, session } = chat(t);
+  ui.emit('chat-quick-change', true);
+  t.after(() => localStorage.removeItem('gev.chat.preferences'));
   const empty = ui.state.chat.suggestions;
   assert.ok(empty.length, 'quick commands show for an empty draft');
   ui.emit('chat-prompt', {
@@ -1259,4 +1283,67 @@ test('a typed chat that fails to connect adds no assistant message', async (t) =
   const { ui, send } = chat(t, { session });
   await send('Hello');
   assert.deepEqual(ui.chatMessages, []);
+});
+
+test('Recent lists past questions behind its button and puts one in the input', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, send } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const list = $('#gev-chat-recent-list');
+  const button = $('#gev-chat-recent-button');
+  assert.equal(button.nextElementSibling.id, 'gev-voice-settings-button');
+  assert.equal(list.hidden, true);
+  button.click();
+  await settle();
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(list.textContent.trim(), 'No recent questions');
+  await send('Fly to Tokyo');
+  session.emit({ type: 'completion', status: 'completed' });
+  await settle();
+  assert.equal($('#gev-chat-status').textContent, '', 'an idle chat is quiet');
+  list.querySelector('button').click();
+  await settle();
+  assert.equal(ui.state.chat.draft, 'Fly to Tokyo');
+  assert.equal(list.hidden, true);
+});
+
+test('the empty chat turns through example questions until the first message', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const shown = () => $('#gev-chat-input').placeholder;
+  const first = shown();
+  assert.match(first, /^Try “.+”$/);
+  t.mock.timers.tick(6000);
+  await settle();
+  assert.match(shown(), /^Try “.+”$/);
+  assert.notEqual(shown(), first);
+  ui.update('chat', { minimized: true });
+  await settle();
+  assert.equal(shown(), 'Ask GEV anything about the map…');
+  ui.update('chat', { minimized: false, empty: false });
+  await settle();
+  assert.equal(shown(), 'Ask GEV anything about the map…');
+});
+
+test('a closed chat opens docked; the bar and Settings keep its place', (t) => {
+  const ui = createTestVoiceUi({ panel: true });
+  let fresh = 0;
+  const control = bindChatControl({
+    ui,
+    session: typedSession(),
+    onFreshOpen: () => fresh++,
+  });
+  t.after(() => control.destroy());
+  ui.emit('chat-button');
+  assert.equal(fresh, 1);
+  ui.emit('chat-minimize');
+  ui.emit('chat-restore');
+  assert.equal(fresh, 1);
+  ui.emit('chat-close');
+  ui.emit('chat-button');
+  assert.equal(fresh, 2);
 });

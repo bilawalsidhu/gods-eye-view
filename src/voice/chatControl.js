@@ -42,7 +42,13 @@ const VIEW_CHANGING_ACTIONS = Object.freeze(
  * owns tools and cancellation; this writes the chat state and reacts to what
  * the person does in it.
  */
-export function bindChatControl({ ui, session, onOpen, dataManager }) {
+export function bindChatControl({
+  ui,
+  session,
+  onOpen,
+  onFreshOpen,
+  dataManager,
+}) {
   if (!ui?.panel) return { destroy() {}, close() {} };
   let disposed = false;
   let busy = false;
@@ -135,7 +141,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   function close() {
     leaveChatSettings();
     attachments?.close();
-    ui.update('chat', { open: false, minimized: false });
+    ui.update('chat', { open: false, minimized: false, recentOpen: false });
     sync();
   }
   // Layout moves (stepping down for a rail panel, say) pass `focus: false`, so they
@@ -149,6 +155,9 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         )
       : '';
   function open({ focus = true } = {}) {
+    // A closed chat opens docked; restoring the bar or coming back from
+    // Settings keeps the place it was moved to.
+    if (!chat().open && !inChatSettings()) onFreshOpen?.();
     leaveChatSettings();
     // Chat replaces voice, a stale voice error included, so the dock stops
     // showing it.
@@ -160,7 +169,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   }
   function minimize({ focus = true } = {}) {
     attachments?.close();
-    ui.update('chat', { minimized: true, rows: 1 });
+    ui.update('chat', { minimized: true, rows: 1, recentOpen: false });
     sync();
     if (focus) void ui.focus(['chatButton']);
   }
@@ -414,10 +423,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       // A turn the person stopped keeps its "Reply stopped." status.
       if (stopping) stopping = false;
       else {
-        setStatus(() =>
-          completed
-            ? t('Silent chat · microphone off')
-            : t('Reply interrupted. You can try again.'),
+        setStatus(
+          completed ? '' : () => t('Reply interrupted. You can try again.'),
         );
         if (!completed) {
           finishTyping();
@@ -606,6 +613,14 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     ui.on('chat-restore', () => open()),
     ui.on('chat-back', () => open()),
     ui.on('chat-minimize', () => minimize()),
+    // A drawer opened under chat: chat steps down and leaves focus alone.
+    ui.on('chat-step-aside', () => {
+      if (inChatSettings()) open({ focus: false });
+      minimize({ focus: false });
+    }),
+    ui.on('chat-recent-toggle', () =>
+      ui.update('chat', { recentOpen: !chat().recentOpen }),
+    ),
     ui.on('chat-close', dismiss),
     ui.on('chat-input', (value) => {
       if (draft !== value) draftReference = null;
@@ -656,6 +671,10 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       preferences.render();
       void ui.focus(['chatInput']);
     }),
+    ui.on('chat-recent-pick', (text) => {
+      ui.update('chat', { recentOpen: false });
+      preferences.recall(text);
+    }),
     ui.on('chat-suggestion', (text) => {
       setDraft(text);
       preferences.render();
@@ -669,7 +688,12 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         leaveChatSettings();
         return sync();
       }
-      const frame = ui.element('chatPanel')?.getBoundingClientRect?.();
+      // Beside the dock both panels fill the same space, so there is no frame
+      // to keep: that height is too tall once Settings is dragged off.
+      const chatPanel = ui.element('chatPanel');
+      const frame = chatPanel?.dataset?.besideDock
+        ? null
+        : chatPanel?.getBoundingClientRect?.();
       close();
       showChatSettings(frame);
       void ui.focus(['chatBack']);
@@ -691,10 +715,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   function showChatSettings(frame) {
     ui.update('voicePanel', {
       context: 'chat',
-      ...(frame?.width && {
-        frameWidth: frame.width,
-        frameHeight: frame.height,
-      }),
+      frameWidth: frame?.width || null,
+      frameHeight: frame?.width ? frame.height : null,
     });
     ui.update('chat', { backVisible: true });
     sync();

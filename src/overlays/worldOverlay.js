@@ -2251,7 +2251,12 @@ function markOccludersDirty() {
  */
 const OCCLUDER_ATTRIBUTE_OBSERVATION = Object.freeze({
   attributes: true,
-  attributeFilter: Object.freeze(['class', 'style', 'hidden']),
+  attributeFilter: Object.freeze([
+    'class',
+    'style',
+    'hidden',
+    'data-chat-beside-dock',
+  ]),
 });
 
 /**

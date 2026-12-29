@@ -332,6 +332,12 @@ export class PanelLayoutController {
         attributes: true,
         attributeFilter: ['class'],
       });
+      // Chat beside the dock covers the stack while it is open; it is laid
+      // out again once uncovered.
+      this._leftStackMutationObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['data-chat-beside-dock'],
+      });
       for (const id of ['cesium-credits', 'gev-credits']) {
         const credits = document.getElementById(id);
         if (credits)
@@ -396,6 +402,8 @@ export class PanelLayoutController {
     this._leftStackLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
       this._leftStackLayoutFrame = null;
+      // Under chat the panels are hidden and would measure empty.
+      if (document.body.dataset.chatBesideDock === 'panel') return;
       // Whatever showed a panel since (a mode, a class), its content is
       // current before this pass measures it.
       flushDisplayedPanelContent();

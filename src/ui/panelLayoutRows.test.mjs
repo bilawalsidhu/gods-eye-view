@@ -171,3 +171,42 @@ test('the World Timeline coming or going lays the rail out', async () => {
     await r.close();
   }
 });
+
+test('the rail keeps its layout under chat, which hides what it measures', async () => {
+  const r = rail();
+  const { body } = r.row.ownerDocument;
+  try {
+    r.settle();
+    body.dataset.chatBesideDock = 'panel';
+    r.mutate({ type: 'attributes', attributeName: 'class', target: body });
+    assert.equal(r.settle(), 0);
+    delete body.dataset.chatBesideDock;
+    r.mutate({
+      type: 'attributes',
+      attributeName: 'data-chat-beside-dock',
+      target: body,
+    });
+    assert.equal(r.settle(), 1);
+  } finally {
+    await r.close();
+  }
+});
+
+test('chat covering or uncovering the start side lays the rail out', async () => {
+  const r = rail();
+  try {
+    r.settle();
+    const body = r.followed.find(({ options }) =>
+      options.attributeFilter?.includes('data-chat-beside-dock'),
+    );
+    assert.equal(body?.element.localName, 'body');
+    r.mutate({
+      type: 'attributes',
+      attributeName: 'data-chat-beside-dock',
+      target: body.element,
+    });
+    assert.equal(r.settle(), 1);
+  } finally {
+    await r.close();
+  }
+});

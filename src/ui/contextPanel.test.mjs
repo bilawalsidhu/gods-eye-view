@@ -49,6 +49,7 @@ import {
   LIST_ROWS,
   useEntityCardStore,
 } from './stores/entityCard.js';
+import { coverStartPanels } from './coveredStartPanels.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useStreetLevelStore } from './stores/streetLevel.js';
 import { usePinnedStore } from './stores/pinned.js';
@@ -2406,6 +2407,24 @@ test('a remote local view shows the center coordinates and the general Data Laye
   );
   assert.match($('.view-context__pointer').textContent, /Turn on layers/);
   assert.equal($('.view-context__suggest-open'), null);
+});
+
+test('Context offers Data Layers when chat covers the open panel', async (t) => {
+  const { $, cards, pinia } = fixture(t, [
+    { id: 'street-level', enabled: false },
+  ]);
+  cards.setView({ center: { lat: -39.125, lon: -132.375 }, heightM: 40_000 });
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  chrome.publish(owner, 'data-panel', { collapsed: false });
+  await turn();
+  await nextTick();
+  assert.equal($('.view-context__pointer'), null);
+  const release = coverStartPanels(() => {});
+  t.after(release);
+  await nextTick();
+  assert.match($('.view-context__pointer').textContent, /Turn on layers/);
 });
 
 test('keyboard selection focuses Close card and returns focus to the same Nearby row', async (t) => {

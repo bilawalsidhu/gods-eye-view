@@ -58,3 +58,15 @@ test('mapViewInsets skips hidden, empty and off-canvas panels', () => {
     bottom: 0,
   });
 });
+
+test('chat beside the dock counts as a panel over the map', () => {
+  const asked = [];
+  mapViewInsets(canvas, {
+    ...docWith([]),
+    querySelectorAll: (selector) => {
+      asked.push(selector);
+      return [];
+    },
+  });
+  assert.match(asked[0], /\[data-beside-dock='panel'\]/);
+});

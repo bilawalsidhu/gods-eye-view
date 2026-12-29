@@ -107,6 +107,7 @@ test('autocomplete ignores Arabic short vowels and shadda', (t) => {
   const ui = createTestVoiceUi();
   let draft = '';
   const prefs = bindChatPreferences({ ui, getDraft: () => draft });
+  prefs.setQuick(true);
   t.after(() => prefs.destroy());
   const suggested = (text) => {
     draft = text;
@@ -117,4 +118,28 @@ test('autocomplete ignores Arabic short vowels and shadda', (t) => {
   assert.deepEqual(suggested('تتبع'), ['اعرض تتبّع الرحلات المباشر']);
   prefs.remember('انتقل إلى طوكيو');
   assert.deepEqual(suggested('طُوكيو'), ['انتقل إلى طوكيو']);
+});
+
+test('quick commands start off and past questions are published for the Recent list', (t) => {
+  const ui = createTestVoiceUi();
+  const prefs = bindChatPreferences({ ui, getDraft: () => '' });
+  t.after(() => prefs.destroy());
+  assert.equal(ui.state.chat.quickChecked, false);
+  assert.deepEqual(ui.state.chat.suggestions, []);
+  prefs.remember('Fly to Tokyo');
+  prefs.remember('Show live flights');
+  assert.deepEqual(ui.state.chat.recent, ['Show live flights', 'Fly to Tokyo']);
+  assert.deepEqual(ui.state.chat.suggestions, [], 'not repeated by the input');
+  prefs.setQuick(true);
+  assert.equal(ui.state.chat.suggestions[0].items.length, 3);
+});
+
+test('picking a past question keeps the unsent draft for Down', (t) => {
+  const { field, prefs, press, type } = chatInput(t);
+  prefs.remember('Fly to Tokyo');
+  type('A long question I am still writing', 5);
+  prefs.recall('Fly to Tokyo');
+  assert.equal(field.value, 'Fly to Tokyo');
+  assert.equal(press('ArrowDown').used, true);
+  assert.equal(field.value, 'A long question I am still writing');
 });

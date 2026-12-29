@@ -969,7 +969,6 @@
   "Ascent path": "מסלול עלייה",
   "Ascent replay": "שחזור עלייה",
   "ASCENT REPLAY · {mission}": "שחזור עלייה · {mission}",
-  "Ask about the map. Tell it where to go.": "שאל על המפה. הגד לה לאן ללכת.",
   "Ask GEV about {name}": "שאל את GEV על {name}",
   "Ask GEV anything about the map…": "שאל את GEV כל דבר על המפה…",
   "Ask GEV: “{query}”": "שאל את GEV: ‏\"{query}\"",
@@ -4134,7 +4133,6 @@
   "Signal": "אות",
   "SIGNAL LOST · {time}": "האות אבד · {time}",
   "Significant": "משמעותי",
-  "Silent chat · microphone off": "צ׳אט שקט · מיקרופון כבוי",
   "SIM TRACK": "מסלול מדומה",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "הדמיית ניגודיות תרמית דמוית FLIR. הגדל את Ironbow לצבע.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "הדמיית משקפי ראיית לילה עם הבהרה ירוקה ווינייטת צינור.",
@@ -5767,5 +5765,12 @@
   "key hint|RESET": "מאפס",
   "key hint|TILT": "להטיה",
   "key hint|ZOOM": "זום",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "מה טס מעל לונדון עכשיו?",
+  "Where are the biggest fires today?": "איפה השריפות הגדולות היום?",
+  "Show ships near Rotterdam": "הצג אוניות ליד רוטרדם",
+  "Any strong earthquakes this week?": "היו רעידות אדמה חזקות השבוע?",
+  "Take me to Tokyo": "קח אותי לטוקיו",
+  "Try “{example}”": "נסה „{example}”",
+  "No recent questions": "אין שאלות אחרונות"
 }

@@ -883,7 +883,6 @@
   "Ascent path": "Aufstiegspfad",
   "Ascent replay": "Aufstiegs-Replay",
   "ASCENT REPLAY · {mission}": "AUFSTIEGS-REPLAY · {mission}",
-  "Ask about the map. Tell it where to go.": "Fragen zur Karte stellen und Ziele nennen.",
   "Ask GEV about {name}": "GEV zu {name} fragen",
   "Ask GEV anything about the map…": "GEV etwas zur Karte fragen…",
   "Ask GEV: “{query}”": "GEV fragen: „{query}“",
@@ -4026,7 +4025,6 @@
   "Signal": "Signal",
   "SIGNAL LOST · {time}": "SIGNAL VERLOREN · {time}",
   "Significant": "Erheblich",
-  "Silent chat · microphone off": "Chat ohne Ton · Mikrofon aus",
   "SIM TRACK": "SIM-SPUR",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "FLIR-artigen Wärmekontrast simulieren. Ironbow aufdrehen für Farbe.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "Nachtsichtgerät mit grüner Restlichtverstärkung und Röhrenvignette simulieren.",
@@ -5579,5 +5577,12 @@
   "key hint|RESET": "ZURÜCKSETZEN",
   "key hint|TILT": "NEIGEN",
   "key hint|ZOOM": "ZOOMEN",
-  "key|Home": "Pos1"
+  "key|Home": "Pos1",
+  "What's flying over London right now?": "Was fliegt gerade über London?",
+  "Where are the biggest fires today?": "Wo sind heute die größten Brände?",
+  "Show ships near Rotterdam": "Schiffe bei Rotterdam anzeigen",
+  "Any strong earthquakes this week?": "Gab es diese Woche starke Erdbeben?",
+  "Take me to Tokyo": "Bring mich nach Tokio",
+  "Try “{example}”": "Probier „{example}“",
+  "No recent questions": "Keine letzten Fragen"
 }
