@@ -10723,6 +10723,12 @@ function isViewportScopedAnalystResult(args, coverage, flightsCover) {
   );
 }
 
+/** How a named region was counted, in the kinds a tool's `counted_over` has. */
+function regionKind(region) {
+  if (region.prepared.bboxOnly) return 'place_box';
+  return region.approximate ? 'place_approximate' : 'place_outline';
+}
+
 /**
  * What the answer each engine remembers counted from Flights: the layer's
  * stats then, and whether that load covered the scope. A follow-up counts
@@ -10985,6 +10991,9 @@ async function runAnalystQuery(
         }
       : {}),
     ...(result.areaId ? { areaId: result.areaId } : {}),
+    ...(executionMeta?.scopeKind === 'region'
+      ? { areaKind: regionKind(executionMeta.resolvedScope) }
+      : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
     // Records left out because a filtered field has no value on them (most

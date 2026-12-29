@@ -144,29 +144,36 @@ const EXTERNAL_TEXT =
 const NOT_COMPLETED = 'This step did not complete.';
 const FAILED_SAY_LINE = `${NOT_COMPLETED} Its say line states what happened. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
 const FAILED_ERROR = `${NOT_COMPLETED} Its error states why. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
-// Asked how many are "over Sweden", a model tends to answer "over Sweden" and
-// leave out what was counted. Wording is delicate here: check a change with a
-// live model, in more than one language.
+const COMPLETED_STEP = `This step completed; its result is what it did. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
+
 const COUNTED_AREA = Object.freeze({
   place_outline: 'inside the outline (borders) of the place',
+  place_approximate: 'inside an approximate outline of the place',
   place_box: 'in a box around the place, not inside its outline',
 });
 
 /**
- * What area a result's count covers, for the reply to say, or ''. Static
- * text: the place's name stays in the result, as data.
+ * What area the counts over a named place cover, for the reply to say, or ''
+ * (it starts with a space, to follow an instruction).
+ * Asked how many are "over Sweden", a model tends to answer "over Sweden" and
+ * leave out what was counted. Static text: the place's name stays in the
+ * result, as data. The wording here and in COUNTED_AREA is delicate: check a
+ * change with a live model, in more than one language.
  */
-function countedAreaGuidance(result) {
+export function countedAreaGuidance(result) {
   const area =
-    typeof result?.liveFeed?.countedOver === 'string'
-      ? 'over the area in liveFeed.countedOver'
-      : COUNTED_AREA[result?.data?.counted_over?.kind];
-  return area
-    ? ` The count is ${area}; the user sees that only if the answer says it, in its own language.`
+    COUNTED_AREA[result?.areaKind ?? result?.data?.counted_over?.kind];
+  const feed = result?.liveFeed;
+  const counts = [
+    area && `The count is ${area}`,
+    feed?.namedPlace &&
+      feed.countedOver &&
+      'liveFeed.count is over the area in liveFeed.countedOver',
+  ].filter(Boolean);
+  return counts.length
+    ? ` ${counts.join(', and ')}; the user sees that only if the answer says it, in its own language.`
     : '';
 }
-
-const COMPLETED_STEP = `This step completed; its result is what it did. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
 
 /**
  * Model responses with tool calls one user turn may run, as typed chat's
@@ -270,8 +277,10 @@ export function responseInstructionForToolResult(result) {
   if (result?.ok === false) {
     if (RETRY_ONCE_CODES.has(result.code))
       return `The lookup timed out and did not complete; the same call again can succeed. ${EXTERNAL_TEXT}`;
-    if (hasSayLine(result)) return FAILED_SAY_LINE;
-    return FAILED_ERROR;
+    return (
+      (hasSayLine(result) ? FAILED_SAY_LINE : FAILED_ERROR) +
+      countedAreaGuidance(result)
+    );
   }
   if (result?.action === 'clear_annotations') {
     return `The map annotations are cleared. ${REQUEST_PROGRESS}`;

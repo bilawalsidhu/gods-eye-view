@@ -11,6 +11,8 @@ import {
 } from '../testSupport/voiceRunnerFakes.mjs';
 import { composeCatalog, coreTools } from '../tools/index.js';
 import { createBundledOutlineService } from '../tools/outlines.js';
+import { toFunctionOutput } from '../tools/functions.js';
+import { responseInstructionForToolResult } from './realtimeProtocol.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -123,6 +125,12 @@ test('for one feed snapshot, aircraft_in_area and the count of loaded aircraft a
     assert.deepEqual(feed.data.rows.map((row) => row.id).sort(), inside);
     assert.equal(feed.data.total, loaded.count);
     assert.equal(loaded.count, inside.length);
+    // Both tell the model that the answer has to name that outline.
+    for (const result of [loaded, toFunctionOutput('aircraft_in_area', feed)])
+      assert.match(
+        responseInstructionForToolResult(result),
+        /The count is inside the outline \(borders\) of the place; the user sees that only if/,
+      );
   }
   runner.dispose();
 });
