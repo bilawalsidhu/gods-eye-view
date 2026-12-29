@@ -372,6 +372,35 @@ test('undocked chat lands beside a drawer it was covering', async (t) => {
   assert.equal(placed(fixture.panel).bottom, 790 - 16);
 });
 
+test('clean view and recording show what docked chat covered', () => {
+  // Both hide chat but keep its place for when it returns.
+  const css = readStylesheet(
+    new URL('../ui/styles/ai-chat.css', import.meta.url),
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const covers = [
+    ...css.matchAll(/([^{};]*\[data-chat-beside-dock[^{};]*)\{/g),
+  ].map(([, selector]) => selector.trim());
+  assert.ok(covers.length >= 2);
+  document.body.innerHTML =
+    '<div id="left-panel-stack"></div><div id="intel-hud"><div class="hud-top-left"></div><div class="hud-bottom-left"></div></div>';
+  document.body.dataset.chatBesideDock = 'panel';
+  const covered = () =>
+    [...document.body.querySelectorAll('div:not(#intel-hud)')].filter(
+      (element) => covers.some((selector) => element.matches(selector)),
+    ).length;
+  try {
+    assert.equal(covered(), 3);
+    for (const mode of ['ui-clean-view', 'recording-mode']) {
+      document.body.classList.add(mode);
+      assert.equal(covered(), 0, mode);
+      document.body.classList.remove(mode);
+    }
+  } finally {
+    delete document.body.dataset.chatBesideDock;
+    document.body.replaceChildren();
+  }
+});
+
 test('undocked chat stays above the search bar in a low window', async (t) => {
   const fixture = besideDockPage(t);
   Object.assign(fixture.rects.get(fixture.$('#command-dock')), {
