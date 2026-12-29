@@ -1,27 +1,12 @@
-.panel-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-  padding: 0 4px;
-}
-
-.panel-title {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 3px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
+/* A panel's header is the kit's (UiPanelHeader, panel-header.css). */
 
 /* Side panel titles read like the command dock's labels: one type for every
    panel, collapsed or open, and bright enough to read over the globe. The
    dock's type is in rem, but a collapsed launcher is a fixed 176px, so the
    rail caps it at its 16px-root size: a larger browser font must not cut
    Recent Imagery short. */
-:is(#left-panel-stack, #right-context-rail)
-  :is(.panel-header > .panel-title, .pp-header-label) {
+.gev-chat-header > .panel-title,
+:is(#left-panel-stack, #right-context-rail) .panel-header > .panel-title {
   font-family: var(--font-mono);
   font-size: min(var(--dock-label-font-size), 9.28px);
   font-weight: var(--dock-label-font-weight);
@@ -35,17 +20,15 @@
   :is(#left-panel-stack, #right-context-rail)
   :is(
     .panel-header > .panel-title,
-    .pp-header-label,
     :is(.panel-header, .pp-header-row) > .panel-collapse-btn
   ) {
-  color: var(--rail-label-hover, var(--dock-label-color));
+  color: var(--rail-label-hover, var(--rail-ink, var(--color-text-muted)));
 }
 
 /* A title never pushes its toggle out of the card: one that does not fit
    ends in an ellipsis. */
-:root
-  :is(#left-panel-stack, #right-context-rail)
-  :is(.panel-header > .panel-title, .pp-header-label) {
+:root :is(#left-panel-stack, #right-context-rail) .panel-header > .panel-title {
+  --rail-ink: rgb(var(--color-text-primary-rgb) / 0.78);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -108,20 +91,14 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
   letter-spacing: 1px;
 }
 
-.panel-divider {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(to right, var(--glass-border), transparent);
-}
-
 /* A panel's collapse toggle, and the kit's square glyph button
    (UiButton variant="icon"). Its size and glyph type are the kit's
    (button-size.css). */
 .ui-button--icon,
 .panel-collapse-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text-dim);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
+  background: rgb(var(--color-white-rgb) / 0.03);
+  color: var(--text-icon);
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
   cursor: pointer;
@@ -137,7 +114,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 .panel-collapse-btn:hover {
   border-color: var(--glass-border-hover);
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.07);
 }
 
 .ui-button--icon:disabled {
@@ -215,7 +192,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
   width: 128px;
   height: auto;
   margin: 0 auto 24px;
-  filter: drop-shadow(0 0 24px rgba(0, 246, 255, 0.42));
+  filter: drop-shadow(0 0 24px rgb(var(--color-accent-pale-rgb) / 0.42));
   animation: logo-pulse 2s ease-in-out infinite;
 }
 
@@ -283,6 +260,10 @@ html[data-locale-pending] [data-i18n] {
   animation: pulse 2s ease-in-out infinite;
 }
 
+.loader-status--error {
+  color: var(--color-red-strong);
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -319,7 +300,7 @@ html[data-locale-pending] [data-i18n] {
 
 #pp-toggles:not(.collapsed) > .pp-header-row,
 #pp-toggles:not(.collapsed) > .pp-panel-body > .pp-toggle-group,
-#pp-toggles:not(.collapsed) > .pp-panel-body > #clean-view-toggle {
+#pp-toggles:not(.collapsed) > .pp-panel-body > .pp-row {
   width: 100%;
 }
 
@@ -332,23 +313,44 @@ html[data-locale-pending] [data-i18n] {
   display: none;
 }
 
-.pp-toggle-btn {
+/* A row of the Visual and Utilities panels, and of Cockpit's Display: an
+   icon and a name, with the row's one control at its end. A row that switches
+   something is the label of the kit's toggle there (PanelToggleRow), which
+   alone shows the state; Import is a button in the same row shape. */
+.pp-row {
   display: flex;
   align-items: center;
   gap: 5px;
+  box-sizing: border-box;
+  min-height: var(--button-height-large);
   padding-inline: 12px;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
+  border-radius: var(--button-radius);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
+  /* A row is pressed, not read: a double click does not select its name. */
+  user-select: none;
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    color var(--transition-fast),
     border-radius var(--transition-fast);
-  outline: none;
+}
+
+/* The toggle sits at the end of its row, in both directions. */
+.pp-row > :is(.ui-toggle, .ui-switch) {
+  margin-inline-start: auto;
+}
+
+/* A row whose toggle cannot be pressed dims with it. */
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled) {
+  cursor: not-allowed;
+}
+
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled)
+  > :not(.ui-toggle, .ui-switch) {
+  opacity: 0.45;
 }
 
 .pp-toggle-group {
@@ -356,26 +358,23 @@ html[data-locale-pending] [data-i18n] {
   max-width: 100%;
 }
 
-/* A row of the Visual panel is the large button height, whether it is a
-   button or a checkbox's label. */
-#pp-toggles .pp-toggle-btn {
+#pp-toggles .pp-row {
   width: 100%;
-  min-height: var(--button-height-large);
-  box-sizing: border-box;
 }
 
+/* Visual's header is the kit's (UiPanelHeader); this class places it. */
 #pp-toggles .pp-header-row {
   width: var(--pp-expanded-width);
   max-width: 100%;
-  min-height: 42px;
-  box-sizing: border-box;
   margin-left: auto;
   margin-bottom: 0;
+}
+
+/* Where a layout still shows Visual closed, its header is a launcher card. */
+#pp-toggles.collapsed > .pp-header-row {
+  min-height: 42px;
   padding: 8px 10px 8px 14px;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
   border: 1px solid var(--glass-border);
   border-radius: var(--panel-radius);
   background: var(--glass-bg);
@@ -383,24 +382,6 @@ html[data-locale-pending] [data-i18n] {
   backdrop-filter: var(--glass-backdrop);
   -webkit-backdrop-filter: var(--glass-backdrop);
   cursor: default;
-}
-
-/* Expanded Display already owns the glass shell. Keep its header visually
- * integrated with that container, matching the other expanded panel headers;
- * the collapsed launcher retains the standalone card treatment above. */
-#pp-toggles:not(.collapsed) > .pp-header-row {
-  min-height: 32px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-#pp-toggles .pp-header-label {
-  color: var(--text-dim);
 }
 
 /* Display's title and toggle sit where the other panels' do: 14px of panel
@@ -413,10 +394,6 @@ html[data-locale-pending] [data-i18n] {
   padding: 0 10px;
 }
 
-#pp-toggles > .pp-header-row .pp-collapse-btn {
-  padding: 0;
-}
-
 #pp-toggles.collapsed {
   gap: 0;
 }
@@ -426,7 +403,7 @@ html[data-locale-pending] [data-i18n] {
 }
 
 #pp-toggles.collapsed .pp-toggle-group,
-#pp-toggles.collapsed #clean-view-toggle,
+#pp-toggles.collapsed .pp-panel-body > .pp-row,
 #pp-toggles.collapsed #param-slider-panel,
 #pp-toggles.collapsed .visual-presets,
 #pp-toggles.collapsed .pp-section-heading,
@@ -434,15 +411,9 @@ html[data-locale-pending] [data-i18n] {
   display: none;
 }
 
-.pp-toggle-btn:hover {
+.pp-row:hover {
   border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.pp-toggle-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-dim);
-  box-shadow: 0 0 12px rgba(0, 212, 255, 0.15);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 
 /* A row's icon: a Material Symbol (UiIcon). */
@@ -473,21 +444,10 @@ html[data-locale-pending] [data-i18n] {
   text-transform: uppercase;
 }
 
-.pp-toggle-btn.active .pp-label {
+/* A row's icon says whether it is on, as a Data Layers row's does: the
+   accent while its toggle is on. */
+.pp-row:has(> :is([aria-pressed='true'], [aria-checked='true'])) .pp-icon {
   color: var(--accent);
-}
-
-.pp-scope-toggle input {
-  margin: 0 0 0 auto;
-}
-
-.pp-scope-toggle:has(input:checked) .pp-label {
-  color: var(--accent);
-}
-
-.pp-scope-toggle:has(input:focus-visible) {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
 }
 
 #scope-slider-row:has(input:disabled) {
@@ -518,8 +478,8 @@ html[data-locale-pending] [data-i18n] {
   display: flex;
 }
 
-.pp-toggle-group .pp-slider-row.visible ~ .pp-toggle-btn,
-.pp-toggle-group:has(.pp-slider-row.visible) .pp-toggle-btn {
+.pp-toggle-group .pp-slider-row.visible ~ .pp-row,
+.pp-toggle-group:has(.pp-slider-row.visible) .pp-row {
   border-radius: var(--button-radius) var(--button-radius) 0 0;
 }
 
@@ -532,7 +492,7 @@ html[data-locale-pending] [data-i18n] {
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 1px;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -576,9 +536,8 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 200px;
 }
 
-.cyber-sonar-toggle-row .pp-mode-btn:not(.gev-segment) {
-  margin-left: auto;
-  min-width: 48px;
+.cyber-sonar-toggle-row .ui-toggle {
+  margin-inline-start: auto;
 }
 
 .pp-select {
@@ -619,14 +578,14 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.45);
+  border: 1px solid rgb(var(--color-black-rgb) / 0.45);
   border-radius: 50%;
   cursor: pointer;
 }
 /* The swatch keeps its own colour in every theme; only a ring marks it. */
 :is(.drawn-shape-controls, .draw-settings)
   .draw-color:is(.active, :hover, :focus-visible) {
-  border-color: rgba(0, 0, 0, 0.45);
+  border-color: rgb(var(--color-black-rgb) / 0.45);
   box-shadow: none;
 }
 :is(.drawn-shape-controls, .draw-settings) .draw-color.active,
@@ -647,9 +606,9 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 2px solid rgba(255, 255, 255, 0.85);
+  border: 2px solid rgb(var(--color-white-rgb) / 0.85);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgb(var(--color-black-rgb) / 0.4);
   cursor: pointer;
 }
 .color-bubble__circle:is(:hover, [aria-expanded='true']) {
@@ -666,21 +625,22 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   z-index: 20;
   gap: 10px;
   padding: 8px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 999px;
-  background: #161c23;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
   transform: translateX(-50%);
 }
 .color-bubble__colors::after {
+  pointer-events: none;
   position: absolute;
   bottom: -6px;
   left: var(--tail, 50%);
   width: 10px;
   height: 10px;
-  border-right: 1px solid rgba(255, 255, 255, 0.14);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  background: #161c23;
+  border-right: 1px solid rgb(var(--color-white-rgb) / 0.14);
+  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.14);
+  background: var(--color-surface-raised);
   transform: translateX(-50%) rotate(45deg);
   content: '';
 }
@@ -709,13 +669,13 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   height: 24px;
   border: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgb(var(--color-black-rgb) / 0.4);
 }
 .color-bubble .color-bubble__colors .draw-color:is(.active, :focus-visible) {
   outline: none;
   box-shadow:
-    0 0 0 2px #161c23,
-    0 0 0 4px rgba(255, 255, 255, 0.9);
+    0 0 0 2px var(--color-surface-raised),
+    0 0 0 4px rgb(var(--color-white-rgb) / 0.9);
 }
 /* On a shape's card the name reads as text until it is clicked into. */
 .drawn-shape-controls__name-row .draw-mark-name {
@@ -733,11 +693,11 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   opacity: 0.85;
 }
 .draw-mark-name:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgb(var(--color-white-rgb) / 0.14);
 }
 .draw-mark-name:focus {
   border-color: var(--accent);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 /* Under an application's actions on a shape's card: what the last one said
    (a count, a confirmation); an empty note takes no room. */
@@ -763,7 +723,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.6px;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   line-height: 1.4;
 }
 body.gev-drawing #cesiumContainer canvas {
@@ -787,13 +747,13 @@ body.gev-geo-import-drag #cesiumContainer {
   gap: 6px;
   margin: 6px 0 4px;
   padding: 10px 12px 12px;
-  background: rgba(255, 181, 71, 0.06);
-  border: 1px solid rgba(255, 181, 71, 0.45);
+  background: rgb(var(--color-warning-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-warning-rgb) / 0.45);
   border-radius: 8px;
 }
 .geo-import-over__title {
   margin: 0;
-  color: #ffb547;
+  color: var(--color-warning);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -801,7 +761,7 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 .geo-import-over__text {
   margin: 0 0 4px;
-  color: rgba(225, 236, 242, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
   font-size: 0.75rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -827,7 +787,7 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 .pp-mode-btn:not(.gev-segment) {
   flex: 1;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   border: none;
   color: var(--text-dim);
   letter-spacing: 0.6px;
@@ -838,28 +798,20 @@ body.gev-geo-import-drag #cesiumContainer {
     color var(--transition-fast);
 }
 .pp-mode-btn:not(.gev-segment):hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
   color: var(--text-primary);
-}
-.pp-mode-btn:not(.gev-segment).active {
-  background: var(--accent);
-  color: #000;
 }
 
 /* These controls also move into Cockpit Display; keep focus on the control
    itself and inside clipped button groups, independent of selection color. */
-.pp-toggle-btn:focus-visible,
+.pp-row:focus-visible,
 .pp-mode-btn:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: -3px;
 }
 
 .pp-mode-btn:focus-visible {
-  box-shadow: inset 0 0 0 4px #061014;
-}
-
-#clean-view-toggle {
-  width: var(--pp-expanded-width);
+  box-shadow: inset 0 0 0 4px var(--color-surface-blue);
 }
 
 #clean-view-exit {
@@ -869,9 +821,9 @@ body.gev-geo-import-drag #cesiumContainer {
   transform: translateX(50%);
   z-index: 300;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(8, 10, 14, 0.88);
-  color: #d9f7ff;
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
+  background: rgb(var(--color-background-rgb) / 0.88);
+  color: var(--color-text-tint);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 1.8px;
@@ -904,39 +856,6 @@ body.ui-clean-view #scene-panel {
 body.ui-clean-view #scene-runtime.active {
   opacity: 1;
   visibility: visible;
-}
-
-/* ── Detection Toggle States ─────────────────── */
-#detection-toggle.active {
-  border-color: rgba(0, 255, 80, 0.6);
-  background: rgba(0, 255, 80, 0.1);
-  box-shadow: 0 0 12px rgba(0, 255, 80, 0.15);
-}
-
-#detection-toggle.active .pp-label {
-  color: rgba(0, 255, 80, 0.9);
-}
-
-#detection-toggle.active .pp-icon {
-  color: rgba(0, 255, 80, 0.9);
-  text-shadow: 0 0 6px rgba(0, 255, 80, 0.5);
-}
-
-#detection-toggle.panoptic {
-  border-color: rgba(0, 255, 80, 0.8);
-  background: rgba(0, 255, 80, 0.18);
-  box-shadow: 0 0 16px rgba(0, 255, 80, 0.25);
-  animation: detection-pulse 2s ease-in-out infinite;
-}
-
-@keyframes detection-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 12px rgba(0, 255, 80, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 22px rgba(0, 255, 80, 0.35);
-  }
 }
 
 /* ── Parameter Slider Panel ──────────────────── */
@@ -990,33 +909,12 @@ body.ui-clean-view #scene-runtime.active {
   overflow-y: visible;
 }
 
-.param-panel-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.param-panel-title {
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 2.5px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.param-panel-divider {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(to right, var(--glass-border), transparent);
-}
-
-#param-slider-panel:not(.collapsed) .param-panel-divider {
+/* The style parameters' header is the kit's (UiPanelHeader). */
+#param-slider-panel:not(.collapsed) .panel-divider {
   background: linear-gradient(
     90deg,
-    rgb(0 212 255 / 28%),
-    rgba(0, 212, 255, 0.18) 58%,
+    rgb(var(--color-accent-rgb) / 0.28),
+    rgb(var(--color-accent-rgb) / 0.18) 58%,
     transparent
   );
 }
@@ -1060,20 +958,4 @@ html:not([lang='en']) .param-slider-row {
 .param-slider {
   flex: 1;
   min-width: 0;
-}
-
-/* Touch: Draw's swatches keep their small dots but answer a 24px target. */
-@media (pointer: coarse) {
-  :is(.drawn-shape-controls, .draw-settings) .draw-color {
-    position: relative;
-  }
-
-  :is(.drawn-shape-controls, .draw-settings) .draw-color::before {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: 24px;
-    height: 24px;
-    transform: translate(-50%, -50%);
-    content: '';
-  }
 }

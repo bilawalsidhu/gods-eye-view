@@ -195,6 +195,7 @@ const cardStyle = (child) =>
           <span>{{ tn(hud.undoCount, 'Cleared {count}', 'Cleared {count}') }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-undo"
             @click="hudActions?.undoClear?.()"
@@ -215,6 +216,7 @@ const cardStyle = (child) =>
           }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-keep"
             :title="t('Keep this outline on the board (K)')"
@@ -224,8 +226,6 @@ const cardStyle = (child) =>
           </UiButton>
           <UiCloseButton
             v-if="hud.keptCount === 0"
-            bare
-            class="gev-anno-hud-btn is-danger"
             id="gev-anno-dismiss"
             :label="t('Dismiss')"
             :title="t('Clear outline (Shift+Esc)')"
@@ -246,6 +246,7 @@ const cardStyle = (child) =>
           <span>{{ hud.keptCount }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-danger"
             id="gev-anno-clear"
             :title="t('Clear all annotations (Shift+Esc)')"

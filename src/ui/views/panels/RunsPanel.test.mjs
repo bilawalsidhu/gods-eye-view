@@ -8,7 +8,7 @@ import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { outlineKey } from '../../../workflows/placeScope.js';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -91,10 +91,12 @@ async function mount(t, { refused = false, scopes = () => [], now } = {}) {
   store.connect({ runs, registry, scopes, frameRun: (runId) => framed.push(runId) });
   t.after(() => store.connect(null));
   document.body.replaceChildren();
+  const visible = ref(true);
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
+  app.provide('contextVisible', visible);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { store, runs, framed, pinia };
+  return { store, runs, framed, pinia, visible };
 }
 
 const $ = (selector) => document.querySelector(selector);
@@ -171,7 +173,25 @@ test('Remove: each row gets a tick box, a row click ticks it, and Remove asks be
   assert.match(text($('[data-runs-ask]')), /^Remove 1 run\?/);
   assert.match(text($('[data-runs-ask]')), /Drawn areas stay\./);
   assert.equal(Boolean($('[data-runs-action="select-all"]')), false, 'the question replaces the three buttons');
+  assert.ok(document.activeElement === $('[data-runs-action="keep"]'));
+  const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-runs-action="confirm-remove"]').dispatchEvent(esc);
+  assert.ok(esc.defaultPrevented);
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-runs-action="remove-ticked"]'));
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
+  h.visible.value = false;
+  await nextTick();
+  h.visible.value = true;
+  await nextTick();
+  assert.ok(!$('[data-runs-action="keep"]'), 'the question stays closed after leaving Context');
+  assert.equal($('[data-runs-action="remove-ticked"]').disabled, false);
+  $('[data-runs-action="remove-ticked"]').click();
+  await nextTick();
   $('[data-runs-action="keep"]').click();
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-runs-action="remove-ticked"]'));
   await nextTick();
   assert.equal(Boolean($('[data-runs-ask]')), false);
   assert.equal(h.store.runs.length, 2);
@@ -233,7 +253,7 @@ test('a row opens its run and frames the camera; “‹ All runs” goes back, a
   assert.equal(h.store.selectedRunId, null);
 });
 
-test('one run: Run again, Edit, Hide on map and Remove as icons under its name; its settings in words; the next pass', async (t) => {
+test('one run: Run again, Edit, map visibility and Remove under its name; its settings in words; the next pass', async (t) => {
   const h = await twoRuns(t);
   h.store.select(h.passRun.runId);
   await nextTick();
@@ -245,10 +265,10 @@ test('one run: Run again, Edit, Hide on map and Remove as icons under its name; 
     $$('.run-detail__actions [data-run-action]').map((el) => el.dataset.runAction),
     ['again', 'edit', 'overlays', 'clear'],
   );
-  // One word fits the narrow panel; its name says what it hides.
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
-  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Hide on map');
-  // All four actions share one cyan, Remove included.
+  // The toggle keeps its accessible name when the map changes.
+  assert.equal(text($('[data-run-action="overlays"]')), 'ON');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
+  // Remove keeps the regular action style.
   assert.equal($('[data-run-action="clear"]').classList.contains('run-detail__action--danger'), false);
   const card = $('[data-run-next-pass]');
   assert.match(text(card), /Next pass/);
@@ -256,7 +276,7 @@ test('one run: Run again, Edit, Hide on map and Remove as icons under its name; 
   assert.match(text(card), /in 1 h 1\d min|in 1:1\d:\d\d|in 1 h/);
   $('[data-run-action="overlays"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
   assert.equal($('[data-run-action="overlays"]').getAttribute('aria-label'), 'Show on map');
 });
 
@@ -273,7 +293,7 @@ test('a live run has the same buttons: Hide on map lets go of the map, Show on m
   $('[data-run-action="overlays"]').click();
   await nextTick();
   assert.equal(h.runs.get(run.runId).liveOn, false);
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+  assert.equal(text($('[data-run-action="overlays"]')), 'OFF');
   $('[data-run-action="overlays"]').click();
   await h.runs.done(run.runId);
   await nextTick();

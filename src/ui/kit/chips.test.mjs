@@ -2,6 +2,7 @@
 // presses is a UiButton with variant="chip", or Core's layer-row chip
 // (.data-toggle-chip), which shares its rules. No other stylesheet gives a
 // chip its own height, corners, font or case.
+import postcss from 'postcss';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -28,34 +29,24 @@ function sourceFiles(extensions, directory = SRC_ROOT) {
 /** Each style rule of `css`, inside at-rules and nested rules too. */
 function rules(css) {
   const out = [];
-  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const match of bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const prelude = match[1].split(/[;}]/).pop().trim();
-    if (!prelude || prelude.startsWith('@')) continue;
-    const declarations = match[2]
-      .split(';')
-      .map((line) => line.split(':'))
-      .filter((parts) => parts.length > 1)
-      .map(([property, ...value]) => [
-        property.trim().toLowerCase(),
-        value.join(':').trim(),
+  postcss.parse(css).walkRules((rule) => {
+    const declarations = rule.nodes
+      .filter((node) => node.type === 'decl')
+      .map((node) => [
+        node.prop.toLowerCase(),
+        node.value + (node.important ? ' !important' : ''),
       ]);
-    out.push({ selectors: selectorList(prelude), declarations });
-  }
+    const parent = rule.parent;
+    out.push({
+      selectors: rule.selectors.map((s) => s.replace(/\s+/g, ' ').trim()),
+      declarations,
+      coarse:
+        parent.type === 'atrule' &&
+        parent.name === 'media' &&
+        parent.params === '(pointer: coarse)',
+    });
+  });
   return out;
-}
-
-/** A selector list split at its top-level commas, whitespace collapsed. */
-function selectorList(prelude) {
-  const out = [''];
-  let depth = 0;
-  for (const char of prelude) {
-    if ('(['.includes(char)) depth += 1;
-    if (')]'.includes(char)) depth -= 1;
-    if (char === ',' && depth === 0) out.push('');
-    else out[out.length - 1] += char;
-  }
-  return out.map((selector) => selector.replace(/\s+/g, ' ').trim());
 }
 
 /** The compound a selector styles: what follows its last combinator. */
@@ -95,15 +86,31 @@ function ownsLook([property, value]) {
   return LOOK.includes(property) || CORNERS.includes(property);
 }
 
+// Only clipped Imagery controls need a physical 32px box in tap-area.css.
+const IMAGERY_CHIPS = new Set([
+  '.recent-imagery-readout .ri-card-chips .ri-chip',
+  '.view-context__imagery #ri-controls :is(.ri-swap, .ri-exports .data-toggle-chip)',
+]);
+
 /** Each declaration, outside chip.css, that gives a chip a look of its own. */
-function oneOffs(css) {
+function oneOffs(css, file) {
   const found = [];
   for (const rule of rules(css))
     for (const selector of rule.selectors) {
       const names = chipNames(selector);
       if (!names.length) continue;
-      for (const declaration of rule.declarations.filter(ownsLook))
+      for (const declaration of rule.declarations.filter(ownsLook)) {
+        const [property, value] = declaration;
+        if (
+          file === 'src/ui/styles/tap-area.css' &&
+          rule.coarse &&
+          IMAGERY_CHIPS.has(selector) &&
+          property === 'min-height' &&
+          value === 'var(--tap-area)'
+        )
+          continue;
         found.push({ selector, names, declaration: declaration.join(': ') });
+      }
     }
   return found;
 }
@@ -116,10 +123,8 @@ const NOT_IN_THE_FAMILY = [
   '#traffic-sync-chip', // loading readouts on the map
   '#cctv-sync-chip',
   '.paused-chip', // the paused badge over a camera still
-  '.gev-voice-card-chip', // the voice card's own type (kitStyles.test.mjs)
   '.omnibar-strip__chip', // the Omnibar's place shortcuts
   '.tchip', // Stories' timestamp links
-  '.data-auto-chip', // a Smart Layer row's dashed AUTO marker, which pins it
 ];
 // The one height a chip takes beyond the three sizes: a 36px target on a touch
 // screen, for the filter strip of Radio and Cameras.
@@ -166,6 +171,25 @@ test('the scan finds a chip with a look of its own', () => {
     assert.deepEqual(found(css), [], css);
 });
 
+test('only the coarse Imagery targets may use the kit tap height', () => {
+  const file = 'src/ui/styles/tap-area.css';
+  for (const target of IMAGERY_CHIPS) {
+    const block = `${target} { min-height: var(--tap-area); }`;
+    const coarse = `@media (pointer: coarse) { ${block} }`;
+    assert.deepEqual(oneOffs(coarse, file), []);
+    for (const css of [
+      block,
+      coarse.replace('coarse', 'fine'),
+      coarse.replace('min-height', 'height'),
+      coarse.replace('var(--tap-area)', '32px'),
+      coarse.replace(target, '.other-chip'),
+    ]) {
+      assert.equal(oneOffs(css, file).length, 1, css);
+    }
+    assert.equal(oneOffs(coarse, 'src/ui/styles/layers.css').length, 1);
+  }
+});
+
 test('the two kinds of chip share one shape and type, in three sizes', () => {
   const kit = rules(read(KIT_CSS));
   const value = (rule, property) =>
@@ -209,22 +233,23 @@ test('the two kinds of chip share one shape and type, in three sizes', () => {
   );
 });
 
-test('a pressable chip has one selected look: a cyan outline with a tint', () => {
+test('a chip has one selected look: the kit’s cyan outline with a tint', () => {
   const kit = rules(read(KIT_CSS));
   const selected = kit.filter((rule) =>
     rule.selectors.includes('.ui-button--chip.ui-button--pressed'),
   );
   assert.equal(selected.length, 1);
   assert.deepEqual(selected[0].selectors, [
+    '.ui-chip--selected',
     '.ui-button--chip.ui-button--pressed',
     ".ui-button--chip[aria-selected='true']",
-    '.ui-button--chip.ui-chip--selected',
     '.data-toggle-chip.active',
   ]);
+  // The selected look's tokens (selected.css; looks.test.mjs).
   assert.deepEqual(selected[0].declarations, [
-    ['border-color', 'var(--gev-tool-on)'],
-    ['background', 'var(--gev-tool-on-fill)'],
-    ['color', 'var(--gev-tool-on)'],
+    ['border-color', 'var(--selected-border)'],
+    ['background', 'var(--selected-fill)'],
+    ['color', 'var(--selected-text)'],
   ]);
   // A filled accent is a dialog's main action, never a chip.
   for (const [file, css] of [[KIT_CSS, read(KIT_CSS)], ...styleSources()])
@@ -318,6 +343,20 @@ const GROUPS = [
   ],
   // Read-only.
   [
+    'voice result count',
+    'src/ui/views/panels/VoiceResultRows.vue',
+    'data-result-count',
+    1,
+    READ_ONLY,
+  ],
+  [
+    'voice feed status',
+    'src/ui/views/panels/VoiceCard.vue',
+    'class="gev-voice-card-chip"',
+    1,
+    READ_ONLY,
+  ],
+  [
     'hazard severity',
     'src/ui/views/panels/HazardSummary.vue',
     'quake-summary__class',
@@ -383,7 +422,7 @@ test('no stylesheet gives a chip a look of its own', () => {
   const legacy = new Set();
   const found = [];
   for (const [file, css] of styleSources())
-    for (const { selector, names, declaration } of oneOffs(css)) {
+    for (const { selector, names, declaration } of oneOffs(css, file)) {
       const known = names.filter((name) => NOT_IN_THE_FAMILY.includes(name));
       for (const name of known) legacy.add(name);
       if (known.length) continue;

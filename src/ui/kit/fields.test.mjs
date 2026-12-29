@@ -23,6 +23,10 @@ const KIT_COMPONENTS = [
 ];
 const KIT_CSS = [
   'src/ui/styles/search-field.css',
+  'src/ui/styles/kbd.css',
+  // For a coarse pointer a dropdown and a search box are the tap area's
+  // height (taps.test.mjs).
+  'src/ui/styles/tap-area.css',
   'src/ui/styles/form-field.css',
   'src/ui/styles/checkbox.css',
 ];
@@ -298,11 +302,11 @@ const ALLOWED = {
   // The Arial net of buttons.test.mjs: zero specificity, under the kit's own
   // font, which every dropdown and search box now names.
   'src/ui/styles/button-size.css': [
-    ':where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel) :where(button, input, select, textarea) { font-family: inherit }',
+    ':where(button, input, select, textarea) { font-family: inherit }',
   ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [
-    "#gev-voice-control .gev-voice-panel :is(.gev-voice-panel-header button, select, input[type='number'], .gev-voice-card-dismiss) { min-height: 44px }",
+    "#gev-voice-control .gev-voice-panel :is(.gev-voice-panel-header button:not(.ui-button--icon), select, input[type='number']) { min-height: 44px }",
   ],
   'src/ui/styles/voice-cost.css': [
     '#gev-voice-control:has(> .gev-voice-settings-button) .gev-voice-provider-field select { min-height: 44px }',
@@ -311,8 +315,6 @@ const ALLOWED = {
   // the small dropdown grows with.
   'src/ui/styles/touch-targets.css': [
     'select { font-size: max(16px, 1em) !important }',
-    'body:not(.mobile-shell) .ui-select--small { height: auto }',
-    'body:not(.mobile-shell) .ui-select--small { min-height: 24px }',
   ],
 };
 
@@ -427,7 +429,9 @@ test('the kit components draw the control and wear the kit’s class', () => {
   const [input] = tags(search, 'input');
   assert.match(input, /type="search"/);
   assert.match(input, /class="ui-search-field__input"/);
-  assert.match(tags(search, 'kbd')[0], /class="ui-kbd"/);
+  // Its key is the kit's key box (keys.test.mjs).
+  assert.equal(tags(search, 'UiKbd').length, 1);
+  assert.equal(tags(search, 'kbd').length, 0);
   const [box] = tags(template(read('src/ui/kit/UiCheckbox.vue')), 'input');
   assert.match(box, /type="checkbox"/);
   assert.match(box, /class="ui-checkbox__input"/);
@@ -460,9 +464,8 @@ test('the Omnibar keeps its frame and wears the kit’s input and key cap', () =
     tag.includes('id="gev-omnibar-input"'),
   );
   assert.equal(attribute(input, 'class'), 'ui-search-field__input');
-  const caps = tags(markup, 'kbd');
-  assert.equal(caps.length, 1);
-  assert.ok(attribute(caps[0], 'class').split(' ').includes('ui-kbd'));
+  assert.equal(tags(markup, 'UiKbd').length, 1);
+  assert.equal(tags(markup, 'kbd').length, 0);
 });
 
 test('a key cap in a search box is the kit’s: no view writes its own', () => {
@@ -472,7 +475,7 @@ test('a key cap in a search box is the kit’s: no view writes its own', () => {
     for (const match of markup.matchAll(
       /<UiSearchField(?![\w-])[\s\S]*?<\/UiSearchField>/g,
     ))
-      if (/<kbd[\s>]/.test(match[0])) found.push(file);
+      if (/<(?:kbd|UiKbd)[\s>]/.test(match[0])) found.push(file);
   }
   assert.deepEqual(found, [], 'pass the key as `shortcut`');
 });
@@ -480,8 +483,13 @@ test('a key cap in a search box is the kit’s: no view writes its own', () => {
 test('no stylesheet gives a search box, dropdown or checkbox a look of its own', () => {
   const names = controlNames(views().map((file) => read(file)));
   // The scan knows the sites: each kind of control is named somewhere.
-  for (const kind of ['select', 'search', 'checkLabel'])
-    assert.ok(names[kind].size > 3, kind);
+  // Few checkboxes are left: an on/off setting is a UiToggle (toggles.test.mjs).
+  for (const [kind, least] of [
+    ['select', 4],
+    ['search', 4],
+    ['checkLabel', 2],
+  ])
+    assert.ok(names[kind].size >= least, kind);
   const found = [];
   const unused = new Set(
     Object.entries(ALLOWED).flatMap(([file, lines]) =>

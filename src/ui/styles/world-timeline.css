@@ -57,23 +57,26 @@ body.cockpit-mode #world-timeline {
   min-width: 32px;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid rgba(123, 189, 211, 0.28);
+  /* An ordinary action at rest: Live takes the selected look only while the
+     timeline is live (below). */
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 8px;
-  background: rgba(0, 212, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.05);
   color: var(--text-primary);
   font: inherit;
   cursor: pointer;
 }
 
 #world-timeline .world-timeline-play:hover,
-#world-timeline .world-timeline-live:hover {
-  background: rgba(0, 212, 255, 0.18);
+#world-timeline .world-timeline-live:hover:not(.is-live) {
+  border-color: var(--accent);
+  background: rgb(var(--color-accent-rgb) / 0.14);
 }
 
 #world-timeline .world-timeline-live.is-live {
-  border-color: rgba(0, 212, 255, 0.6);
-  background: rgba(0, 212, 255, 0.2);
-  color: var(--accent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
   cursor: default;
 }
 
@@ -96,7 +99,7 @@ body.cockpit-mode #world-timeline {
   bottom: calc(100% + 6px);
   left: calc(var(--inset) + (100% - var(--inset)) * var(--at));
   padding: 2px 8px;
-  border: 1px solid rgba(0, 212, 255, 0.4);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.4);
   border-radius: 6px;
   background: var(--glass-bg);
   color: var(--text-primary);
@@ -118,7 +121,7 @@ body.cockpit-mode #world-timeline {
 #world-timeline .world-timeline-spinner {
   width: 10px;
   height: 10px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  border: 2px solid rgb(var(--color-white-rgb) / 0.2);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: world-timeline-spin 0.9s linear infinite;
@@ -154,8 +157,8 @@ body.cockpit-mode #world-timeline {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(123, 189, 211, 0.22) 12px,
-    rgba(123, 189, 211, 0.22) calc(100% - 12px),
+    rgb(var(--color-accent-mid-rgb) / 0.22) 12px,
+    rgb(var(--color-accent-mid-rgb) / 0.22) calc(100% - 12px),
     transparent
   );
 }
@@ -167,7 +170,7 @@ body.cockpit-mode #world-timeline {
   left: 0;
   height: 4px;
   border-radius: 2px;
-  background: rgba(123, 189, 211, 0.22);
+  background: rgb(var(--color-accent-mid-rgb) / 0.22);
   content: '';
   transform: translateY(-50%);
 }
@@ -191,7 +194,7 @@ body.cockpit-mode #world-timeline {
   height: 12px;
   margin-left: -1px;
   border-radius: 1px;
-  background: rgba(0, 212, 255, 0.75);
+  background: rgb(var(--color-accent-rgb) / 0.75);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -210,7 +213,7 @@ body.cockpit-mode #world-timeline {
   left: calc(100% * var(--at));
   z-index: 1;
   padding: 2px 8px;
-  border: 1px solid rgba(0, 212, 255, 0.4);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.4);
   border-radius: 6px;
   background: var(--glass-bg);
   color: var(--text-primary);
@@ -279,8 +282,8 @@ body.cockpit-mode #world-timeline {
   margin-top: 5px;
   border: 2px solid var(--accent);
   border-radius: 50%;
-  background: #031018;
-  box-shadow: 0 0 8px rgba(0, 212, 255, 0.6);
+  background: var(--color-surface-blue);
+  box-shadow: 0 0 8px rgb(var(--color-accent-rgb) / 0.6);
   appearance: none;
 }
 
@@ -289,15 +292,19 @@ body.cockpit-mode #world-timeline {
   height: 12px;
   border: 2px solid var(--accent);
   border-radius: 50%;
-  background: #031018;
+  background: var(--color-surface-blue);
 }
 
 /* A finger needs a bigger handle. */
 @media (pointer: coarse) {
+  #world-timeline .world-timeline-track {
+    height: var(--tap-area);
+  }
+
   #world-timeline .world-timeline-scrub::-webkit-slider-thumb {
     width: 22px;
     height: 22px;
-    margin-top: 1px;
+    margin-top: calc((var(--tap-area) - 22px) / 2);
   }
 
   #world-timeline .world-timeline-scrub::-moz-range-thumb {
@@ -326,11 +333,13 @@ body.cockpit-mode #world-timeline {
 /* On phones the bar sits just above the tab bar, under the voice dock, with
    the track and the speed on a row of their own beneath play and live. */
 body.mobile-shell:is(.has-world-timeline *, #world-timeline) {
-  --world-timeline-lift: 80px;
+  --timeline-tab-gap: 6px;
+  /* First paint, until WorldTimeline measures the wrapped rows. */
+  --world-timeline-lift: 88px;
 }
 
 body.mobile-shell #world-timeline {
-  bottom: calc(var(--mobile-tab-space) + 6px);
+  bottom: calc(var(--mobile-tab-space) + var(--timeline-tab-gap, 6px));
   flex-wrap: wrap;
   row-gap: 2px;
   height: auto;

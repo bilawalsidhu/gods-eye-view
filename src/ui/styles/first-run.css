@@ -19,13 +19,12 @@
   overflow: hidden;
   color: var(--text-primary);
   /* The same frosted glass as the side panels, so the card reads as part of
-     the shell rather than a separate dialog. */
+     the shell rather than a separate dialog. The border, header and footer
+     are the shared dialog frame's (dialog.css). */
   background: var(--glass-bg);
-  border: 1px solid var(--fr-line);
-  border-radius: var(--panel-radius);
   box-shadow:
-    0 12px 36px rgba(0, 0, 0, 0.56),
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    0 12px 36px rgb(var(--color-black-rgb) / 0.56),
+    0 1px 0 rgb(var(--color-white-rgb) / 0.06) inset;
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   opacity: 0;
@@ -66,7 +65,7 @@
   position: fixed;
   z-index: 174;
   inset: 0;
-  background: rgba(3, 8, 14, 0.48);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.48);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   opacity: 0;
@@ -85,45 +84,26 @@
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(0, 212, 255, 0.82),
+    rgb(var(--color-accent-rgb) / 0.82),
     transparent
   );
   box-shadow: 0 0 1rem var(--accent-glow);
   pointer-events: none;
 }
 
-.first-run-header,
+/* The footer's own words; the row itself is the shared footer (dialog.css). */
 .first-run-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  letter-spacing: 0.08rem;
+  letter-spacing: 0.055rem;
   text-transform: uppercase;
-}
-
-.first-run-kicker {
-  color: var(--fr-accent);
-  font-weight: 600;
-}
-
-#first-run-launcher h2 {
-  margin-top: 0.45rem;
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: clamp(1.2rem, 2.1vw, 1.5rem);
-  font-weight: 500;
-  letter-spacing: -0.035rem;
-  line-height: 1.2;
 }
 
 #first-run-description {
   max-width: 42rem;
-  margin-top: 0.25rem;
-  color: rgba(232, 234, 237, 0.82);
+  margin-top: 0.65rem;
+  color: rgb(var(--color-text-primary-rgb) / 0.82);
   font-size: 0.8rem;
   line-height: 1.45;
 }
@@ -147,12 +127,12 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(5, 13, 20, 0.84);
-  border: 1px solid rgba(0, 212, 255, 0.34);
+  background: rgb(var(--color-surface-rgb) / 0.84);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.34);
   border-radius: var(--btn-radius);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 0 1.4rem rgba(0, 212, 255, 0.08);
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05),
+    0 0 1.4rem rgb(var(--color-accent-rgb) / 0.08);
 }
 
 /* Drawn preview, so the card needs no image assets. */
@@ -168,15 +148,15 @@
   background:
     radial-gradient(
       circle at 50% 45%,
-      rgba(0, 212, 255, 0.14),
+      rgb(var(--color-accent-rgb) / 0.14),
       transparent 58%
     ),
     repeating-linear-gradient(
       0deg,
-      rgba(0, 212, 255, 0.045) 0 1px,
+      rgb(var(--color-accent-rgb) / 0.045) 0 1px,
       transparent 1px 7px
     ),
-    #050d14;
+    var(--color-surface);
 }
 
 .first-run-preview--god i {
@@ -185,15 +165,15 @@
   width: 5.2rem;
   height: 5.2rem;
   margin-bottom: 1.1rem;
-  border: 1px solid rgba(0, 212, 255, 0.72);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.72);
   border-radius: 50%;
-  box-shadow: 0 0 1.2rem rgba(0, 212, 255, 0.16);
+  box-shadow: 0 0 1.2rem rgb(var(--color-accent-rgb) / 0.16);
 }
 
 .first-run-globe {
   width: 82%;
   height: 82%;
-  color: rgba(0, 212, 255, 0.62);
+  color: rgb(var(--color-accent-rgb) / 0.62);
 }
 
 .first-run-hero-caption {
@@ -203,7 +183,7 @@
   justify-content: space-between;
   gap: 0.4rem 0.9rem;
   padding: 0.5rem 0.85rem;
-  background: rgba(12, 12, 20, 0.72);
+  background: var(--color-surface-glass);
   border-top: 1px solid var(--fr-line);
 }
 
@@ -223,23 +203,9 @@
   text-transform: uppercase;
 }
 
-.first-run-tag {
-  padding: 0.1rem 0.42rem;
-  color: var(--fr-accent);
-  font-family: var(--font-mono);
-  font-size: 0.52rem;
-  font-weight: 600;
-  letter-spacing: 0.09rem;
-  text-transform: uppercase;
-  background: var(--accent-dim);
-  border: 1px solid rgba(0, 212, 255, 0.36);
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
 .first-run-hero-meta {
   margin: 0;
-  color: rgba(232, 234, 237, 0.76);
+  color: rgb(var(--color-text-primary-rgb) / 0.76);
   font-family: var(--font-mono);
   font-size: 0.64rem;
   letter-spacing: 0.03rem;
@@ -314,7 +280,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  color: rgba(0, 212, 255, 0.72);
+  color: rgb(var(--color-accent-rgb) / 0.72);
   pointer-events: none;
 }
 
@@ -499,7 +465,7 @@
   align-items: start;
   gap: 0.62rem;
   padding: 0.7rem 0.72rem;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgb(var(--color-white-rgb) / 0.025);
   border: 1px solid var(--fr-line);
   border-radius: var(--btn-radius);
 }
@@ -520,7 +486,7 @@
 }
 
 .first-run-tip small {
-  color: rgba(232, 234, 237, 0.76);
+  color: rgb(var(--color-text-primary-rgb) / 0.76);
   font-size: 0.68rem;
   line-height: 1.42;
 }
@@ -533,8 +499,8 @@
   height: 2.375rem;
   overflow: hidden;
   color: var(--fr-accent);
-  background: rgba(5, 13, 20, 0.85);
-  border: 1px solid rgba(0, 212, 255, 0.22);
+  background: rgb(var(--color-surface-rgb) / 0.85);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.22);
   border-radius: 7px;
 }
 
@@ -559,9 +525,9 @@
   top: calc(50% - 0.56rem);
   width: 0.4rem;
   height: 0.4rem;
-  background: #ffb547;
+  background: var(--color-warning);
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 181, 71, 0.85);
+  box-shadow: 0 0 6px rgb(var(--color-warning-rgb) / 0.85);
   animation: first-run-dot 2.4s ease-in-out infinite;
 }
 
@@ -605,76 +571,25 @@
   }
 }
 
-/* ── Header Dismiss & Footer ── */
-.first-run-dismiss {
-  position: relative;
-  padding: 0;
-  padding-inline-start: 0.75rem;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-
-/* A 44px touch target drawn outside the layout, so the header row keeps the
-   height of its one line of text; a 44px button box would nearly treble it. */
-.first-run-dismiss::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 0;
-  left: 0;
-  height: 44px;
-  transform: translateY(-50%);
-}
-
-.first-run-dismiss:hover,
-.first-run-dismiss:focus-visible {
-  color: var(--fr-accent);
-}
-
-.first-run-dismiss-touch {
-  display: none;
-}
-
-/* No hover and a coarse pointer: a phone or tablet, where ESC means nothing. */
-@media (hover: none) and (pointer: coarse) {
-  .first-run-dismiss-key {
-    display: none;
-  }
-  .first-run-dismiss-touch {
-    display: inline;
-  }
-}
-
-.first-run-footer {
-  margin-top: 0.85rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--fr-line);
-  font-size: 0.72rem;
-  letter-spacing: 0.055rem;
-}
-
+/* ── Footer controls ── */
 /* Leaves `display` and `align-items` to `.ui-checkbox` (kitStyles.test.mjs). */
 .first-run-suppress {
   gap: 0.5rem;
-  color: rgba(232, 234, 237, 0.78);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   text-transform: none;
   font-size: 0.68rem;
   letter-spacing: 0.02rem;
   cursor: pointer;
 }
 
-.first-run-suppress:hover {
-  color: var(--text-primary);
+@media (pointer: coarse) {
+  .first-run-footer .first-run-suppress {
+    min-height: var(--tap-area);
+  }
 }
 
-#first-run-launcher .first-run-suppress input:focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 2px;
+.first-run-suppress:hover {
+  color: var(--text-primary);
 }
 
 /* The status line sits in the footer row so it never changes the card's height. */
@@ -685,7 +600,7 @@
   margin: 0;
   display: -webkit-box;
   overflow: hidden;
-  color: rgba(232, 234, 237, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   line-height: 1.35;
@@ -700,54 +615,17 @@
   color: var(--fr-accent);
 }
 
-/* ── Primary CTA ── */
+/* ── Primary action: the kit's button, its words and arrow on one line ── */
 .first-run-enter {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.45rem;
-  padding: 0.56rem 1.05rem;
-  color: #02101a;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.11rem;
-  text-transform: uppercase;
-  background: var(--fr-accent);
-  border: 1px solid var(--fr-accent);
-  border-radius: var(--btn-radius);
-  box-shadow: 0 0 1.4rem rgba(0, 212, 255, 0.28);
-  cursor: pointer;
   white-space: nowrap;
-  transition:
-    background var(--transition-fast),
-    box-shadow var(--transition-fast),
-    filter var(--transition-fast);
 }
 
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
-}
-
-.first-run-enter:hover {
-  filter: brightness(1.08);
-  box-shadow: 0 0 1.8rem var(--accent-glow);
-}
-
-/* Override foundation.css's global white `:focus-visible` ring with cyan. */
-#first-run-launcher .first-run-enter:focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 3px;
-  box-shadow:
-    0 0 0 1px #02101a,
-    0 0 1.4rem var(--accent-glow);
-}
-
-/* aria-disabled, not :disabled — the JS keeps the button focusable while a
-   choice runs so the keyboard is never dumped out of the launcher mid-flight. */
-.first-run-enter[aria-disabled='true'] {
-  cursor: wait;
-  opacity: 0.48;
-  pointer-events: none;
 }
 
 /* Every surface that claims the screen hides the launcher. This list is the CSS
@@ -775,12 +653,12 @@ body.scene-playback-mode .first-run-backdrop {
 .first-run-choices[data-scrollable='true'] {
   -webkit-mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
 }
@@ -795,8 +673,16 @@ body.scene-playback-mode .first-run-backdrop {
 
 @keyframes first-run-scroll-fade {
   to {
-    -webkit-mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
   }
 }
 
@@ -818,13 +704,7 @@ body.scene-playback-mode .first-run-backdrop {
     transform: translate(-50%, 0) scale(1);
   }
 
-  #first-run-launcher h2 {
-    margin-top: 0.4rem;
-    font-size: 1.18rem;
-  }
-
   #first-run-description {
-    margin-top: 0.2rem;
     font-size: 0.74rem;
   }
 
@@ -917,13 +797,8 @@ body.scene-playback-mode .first-run-backdrop {
     margin-bottom: 0.7rem;
   }
 
-  #first-run-launcher h2 {
-    margin-top: 0.3rem;
-    font-size: 1.1rem;
-  }
-
   #first-run-description {
-    margin-top: 0.18rem;
+    margin-top: 0.4rem;
     font-size: 0.72rem;
     line-height: 1.4;
   }
@@ -950,7 +825,6 @@ body.scene-playback-mode .first-run-backdrop {
 @media (prefers-reduced-motion: reduce) {
   #first-run-launcher,
   .first-run-backdrop,
-  .first-run-suppress input,
   .first-run-enter {
     transition: none;
   }

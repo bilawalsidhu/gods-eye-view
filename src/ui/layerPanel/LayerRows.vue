@@ -8,13 +8,15 @@ import RowRange from './RowRange.vue';
 import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
 import RowText from './RowText.vue';
-import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
+import UiButton from '../kit/UiButton.vue';
+import UiToggle from '../kit/UiToggle.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 
 // The data layer rows under their group headings. LayerPanel presents every
 // value; clicks reach it with the layer id, and it re-reads the live
-// descriptor before acting.
+// descriptor before acting. A row's toggle reads ON or OFF; what its feed or
+// lifecycle is doing (Stale, Unavailable, Enabling) is the chip before it.
 const props = defineProps({
   items: { type: Array, required: true },
   filtered: Set,
@@ -100,6 +102,8 @@ onBeforeUpdate(() => {
           ><div class="data-toggle-right"
             ><UiButton
               v-if="item.auto"
+              variant="chip"
+              size="compact"
               class="data-auto-chip"
               :title="item.auto.title"
               :aria-label="item.auto.title"
@@ -114,18 +118,15 @@ onBeforeUpdate(() => {
                   'data-count-cap': item.count.cap,
                 },
               ]"
-              :text="item.count.text"
-            /><UiButton
+              :text="item.count.text" /><UiToggle
               :class="['data-toggle-btn', item.toggle.classes]"
+              :pressed="item.toggle.pressed"
               :data-feed-state="item.toggle.feedState"
               :aria-disabled="String(item.toggle.ariaDisabled)"
               :aria-busy="String(item.toggle.ariaBusy)"
               :title="item.toggle.title"
               :aria-label="item.toggle.ariaLabel"
-              @click="onToggle(item.id)"
-              >{{ item.toggle.text }}</UiButton
-            ></div
-          ></div
+              @click="onToggle(item.id)" /></div></div
         ><div class="data-toggle-meta"
           ><span
             v-if="item.swatch"
@@ -147,7 +148,7 @@ onBeforeUpdate(() => {
                   : { background: dot.color }
               "
             ></span></span
-          ><RowText :text="item.meta" /></div></div
+          ><RowText :text="item.meta" :status="item.toggle.status" /></div></div
       ><template v-if="item.controls"
         ><div class="data-toggle-controls" :hidden="item.controls.hidden"
           ><RailChips

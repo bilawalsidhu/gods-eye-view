@@ -19,10 +19,11 @@
   padding: 0 8px;
   /* The field surface the dropdown has (form-field.css), so the two sit
      side by side as one family; focus brings the accent. */
-  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  border: 1px solid
+    var(--gev-field-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: var(--button-radius);
-  background: var(--gev-field-background, rgba(255, 255, 255, 0.06));
-  color: rgba(199, 214, 222, 0.65);
+  background: var(--gev-field-background, rgb(var(--color-white-rgb) / 0.06));
+  color: rgb(var(--color-text-cool-rgb) / 0.82);
 }
 
 .ui-search-field--small {
@@ -33,8 +34,8 @@
 }
 
 .ui-search-field:focus-within {
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
+  box-shadow: 0 0 0 3px rgb(var(--color-accent-bright-rgb) / 0.1);
 }
 
 .ui-search-field > .material-symbols-outlined {
@@ -68,7 +69,8 @@ body.mobile-shell .ui-search-field__input {
 }
 
 .ui-search-field__input::placeholder {
-  color: rgba(199, 214, 222, 0.5);
+  color: var(--color-text-cool);
+  opacity: 1;
 }
 
 /* The kit's own clear button stands in for the browser's. */
@@ -93,7 +95,7 @@ body.mobile-shell .ui-search-field__input {
   }
 }
 
-/* A UiCloseButton (close-button.css). */
+/* A UiCloseButton (close-button.css), bare: the field's own frame is its box. */
 .ui-search-field__clear {
   display: grid;
   flex: none;
@@ -101,8 +103,9 @@ body.mobile-shell .ui-search-field__input {
   position: relative;
   width: 24px;
   height: 24px;
+  border: 0;
   border-radius: 4px;
-  color: rgba(199, 214, 222, 0.7);
+  background: none;
 }
 
 .ui-search-field--small .ui-search-field__clear {
@@ -110,48 +113,18 @@ body.mobile-shell .ui-search-field__input {
   height: 20px;
 }
 
-/* A finger's 44px, around the drawn button. */
-@media (pointer: coarse) {
-  .ui-search-field__clear::after {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: 44px;
-    height: 44px;
-    transform: translate(-50%, -50%);
-    content: '';
-  }
-}
-
 .ui-search-field__clear:hover,
 .ui-search-field__clear:focus-visible {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
 }
 
 .ui-search-field__clear .material-symbols-outlined {
   font-size: 16px;
 }
 
-/* A key cap: the shortcut that focuses a search box, wherever one has it. */
-.ui-kbd {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-secondary);
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-/* The hint is for reaching the field; inside it, it gives way. */
+/* The key that focuses a search box is the kit's key box (kbd.css). The hint
+   is for reaching the field; inside it, it gives way. */
 :is(.ui-search-field, .omnibar-field):focus-within > .ui-kbd {
   display: none;
 }

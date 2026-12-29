@@ -108,15 +108,14 @@ watch([() => props.sighting.stableId, () => photo.value?.src], () => { loaded.va
   background: var(--menu-bg);
   color: var(--text-primary);
   font: 11px/1.4 var(--font-mono);
-  box-shadow: 0 3px 16px rgb(0 0 0 / 30%);
+  box-shadow: 0 3px 16px rgb(var(--color-black-rgb) / 0.3);
 }
 .wildlife-sighting-card-content { display: block; color: inherit; text-decoration: none; }
 .wildlife-sighting-card-content:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 3px; }
 /* Script focus starts inside the card; tab focus still outlines its controls. */
 .wildlife-sighting-card:focus-visible { outline: none !important; }
-.wildlife-sighting-card-close { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-end: 4px; width: 24px; height: 24px; border-radius: var(--btn-radius); color: inherit; font: 20px/1 var(--font-sans); }
-.wildlife-sighting-card-close:hover { background: var(--menu-bg); }
-.wildlife-sighting-card-close:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+/* The kit's close (UiCloseButton), in the card's corner. */
+.wildlife-sighting-card-close { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-end: 4px; }
 .wildlife-sighting-card-photo { position: relative; width: 100%; height: 180px; }
 .wildlife-sighting-card-photo > p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
 .wildlife-sighting-card-photo > img { display: block; width: 100%; height: 100%; object-fit: contain; opacity: 0; }

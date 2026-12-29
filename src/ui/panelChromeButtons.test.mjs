@@ -68,23 +68,26 @@ test('a collapse button follows its markup until presented, then the panel', asy
       h(PanelCollapseButton, {
         target: 'cctv-panel',
         name: 'CCTV',
-        sideways: true,
         startCollapsed: true,
       }),
     ],
   });
   const [data, cctv] = document.querySelectorAll('.panel-collapse-btn');
+  // One pair of glyphs on every panel: a minus while it shows, a plus where a
+  // layout still shows it collapsed.
   assert.equal(data.textContent, 'add');
+  assert.ok(data.classList.contains('ui-collapse-button'));
+  assert.equal(data.getAttribute('aria-controls'), 'data-panel');
   assert.equal(data.getAttribute('aria-expanded'), 'false');
   assert.equal(data.getAttribute('aria-label'), 'Expand DATA LAYERS');
   assert.equal(data.dataset.collapseTarget, 'data-panel');
-  assert.equal(cctv.textContent, 'arrow_left');
+  assert.equal(cctv.textContent, 'add');
 
   const toggled = [];
   const token = store.connect({ toggle: (id) => toggled.push(id) });
   store.publish(token, 'cctv-panel', { collapsed: false });
   await nextTick();
-  assert.equal(cctv.textContent, 'arrow_right');
+  assert.equal(cctv.textContent, 'remove');
   assert.equal(cctv.getAttribute('aria-expanded'), 'true');
   assert.equal(cctv.title, 'Collapse CCTV');
 
@@ -380,6 +383,20 @@ test('destroying the chrome inside Cockpit puts back the panels its entry closed
   assert.equal(data.classList.contains('collapsed'), false);
   chrome.exitCockpit();
   assert.equal(data.classList.contains('collapsed'), false);
+});
+
+test('a panel folded for want of room is open again after Cockpit', () => {
+  document.body.innerHTML = `<div id="data-panel"></div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  const data = document.getElementById('data-panel');
+  followPanelState(store, 'data-panel', data);
+  chrome._panelLayout._panelRoom.held = { panel: data, extent: 388 };
+  chrome._presentPanel(data, { collapsed: true, auto: 'accordion' });
+  chrome.enterCockpit();
+  chrome.exitCockpit();
+  assert.equal(data.classList.contains('collapsed'), false);
+  chrome.destroy();
 });
 
 test('Cockpit entry folds Context, which holds the Space Missions list, away and exit brings it back', () => {

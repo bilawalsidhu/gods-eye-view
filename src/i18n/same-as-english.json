@@ -70,13 +70,20 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "de": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
     "1900–1945",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "AIS: --",
     "AIS: {name}",
@@ -353,14 +360,21 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key hint|NADIR"
   ],
   "es": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
     "1900–1945",
     "2–10%",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "< 2%",
     "> 10%",
@@ -582,13 +596,20 @@
     "Visible",
     "Visual",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "fr": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
     "1900–1945",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "ALTITUDE",
     "ALTITUDE · FT",
@@ -894,14 +915,21 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "it": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
     "1900–1945",
     "2–10%",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "< 2%",
     "> 10%",
@@ -1181,7 +1209,8 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "ja": [
     "1090 MHz",
@@ -1292,14 +1321,21 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "pt": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
     "1900–1945",
     "2–10%",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "< 2%",
     "> 10%",
@@ -1528,7 +1564,8 @@
     "Status",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "ru": [
     "1900–1945",
@@ -1590,12 +1627,19 @@
     "{time} UTC",
     "{utc} UTC",
     "KEYHOLE",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "sv": [
+    "1 h",
     "1 min/s",
+    "10 min",
     "1090 MHz",
+    "15 min",
+    "30 min",
     "3D",
+    "45 min",
+    "5 min",
     "978 MHz UAT",
     "AIS: --",
     "AIS: {name}",
@@ -1815,7 +1859,9 @@
     "satellite class|Nav",
     "satellite class|Starlink",
     "{time} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key hint|NADIR",
+    "key|Home"
   ],
   "uk": [
     "1900–1945",
@@ -1869,7 +1915,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1975,7 +2022,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2081,7 +2129,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "he": [
     "1090 MHz",
@@ -2208,6 +2257,7 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ]
 }

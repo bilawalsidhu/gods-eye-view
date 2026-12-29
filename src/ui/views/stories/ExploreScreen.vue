@@ -97,6 +97,31 @@ const count = computed(() =>
 // The topic chips and region choices are the ones the stories carry, so
 // none of them narrows the feed to nothing.
 const topics = computed(() => topicsOf(all.value));
+// The topics scroll on one line, whose end fades only while more chips are
+// out of view there: at the end of the row the last chip and its focus ring
+// show whole.
+const chipsEl = ref(null);
+const chipsClipped = ref(false);
+function measureChips() {
+  const row = chipsEl.value;
+  chipsClipped.value = Boolean(
+    row && Math.abs(row.scrollLeft) + row.clientWidth < row.scrollWidth - 1,
+  );
+}
+let chipsObserver = null;
+watch(
+  chipsEl,
+  (row) => {
+    chipsObserver?.disconnect();
+    chipsObserver = null;
+    measureChips();
+    if (!row || typeof ResizeObserver !== 'function') return;
+    chipsObserver = new ResizeObserver(measureChips);
+    chipsObserver.observe(row);
+  },
+  { flush: 'post' },
+);
+watch(topics, measureChips, { flush: 'post' });
 const filterGroups = computed(() =>
   FILTERS.map(([key, label, opts]) => {
     if (key !== 'region') return [key, label, opts];
@@ -371,6 +396,7 @@ onMounted(() => {
   addEventListener('keydown', onSlash, true);
 });
 onBeforeUnmount(() => {
+  chipsObserver?.disconnect();
   document.removeEventListener('pointerdown', onDocDown);
   removeEventListener('keydown', onSlash, true);
 });
@@ -503,9 +529,12 @@ defineExpose({
             <div class="fh-row">
               <div
                 id="exChips"
+                ref="chipsEl"
                 class="fh-chips"
+                :class="{ 'is-clipped': chipsClipped }"
                 role="group"
                 :aria-label="t('Topics')"
+                @scroll.passive="measureChips"
               >
                 <UiButton
                   variant="chip"
@@ -548,7 +577,8 @@ defineExpose({
                   t('Clear')
                 }}</UiButton>
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click="
                     filterOpen = false;
                     filterBtn?.$el?.focus();
@@ -612,7 +642,8 @@ defineExpose({
               >
               <span class="c-play">
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click.stop="
                     play(
                       s.id,
@@ -685,7 +716,11 @@ defineExpose({
               l
             }}</span></span
           >
-          <UiButton class="tbtn solid" @click="play(pickedStory.id, null)">
+          <UiButton
+            variant="primary"
+            class="tbtn"
+            @click="play(pickedStory.id, null)"
+          >
             <svg viewBox="0 0 24 24" fill="currentColor">
               <path d="M7 4.5v15l12.5-7.5z" /></svg
             >{{ t('Play story') }}

@@ -82,6 +82,18 @@ export function presentRoutingFailure(error) {
   return error?.message || msg('Routing unavailable');
 }
 
+/** Why a request ended without an answer, timed out or unsent included. */
+function requestFailure(error) {
+  if (error?.name === 'AbortError' || error?.name === 'TimeoutError')
+    return msg('Routing timed out');
+  // A fetch that never reaches the proxy rejects with the browser's own
+  // wording ("Failed to fetch"), which tells a reader nothing. Say what
+  // happened instead.
+  if (error?.name === 'TypeError')
+    return msg('Routing unavailable — no response from the routing service');
+  return presentRoutingFailure(error);
+}
+
 /** Route colour — the annotation palette's cyan, so voice routes and Directions match. */
 export const DIRECTIONS_ROUTE_COLOR = '#39d0ff';
 const MARKER_A_CSS = '#5dff9f';
@@ -1244,20 +1256,41 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
       _route = null;
       clearRouteGraphics();
       _status = 'error';
-      // A fetch that never reaches the proxy rejects with the browser's own
-      // wording ("Failed to fetch"), which tells a reader nothing. Say what
-      // happened instead.
-      _error =
-        error?.name === 'AbortError'
-          ? msg('Routing timed out')
-          : error?.name === 'TypeError'
-            ? msg('Routing unavailable — no response from the routing service')
-            : presentRoutingFailure(error);
+      _error = requestFailure(error);
     } finally {
       clearTimeout(timer);
       if (_routeAbort === controller) _routeAbort = null;
       if (seq === _routeSeq) notifyRow();
       services.render.governorRequestRender('directions-route');
+    }
+  }
+
+  /**
+   * The area within `minutes` of a place, for the workflow to draw; nothing of
+   * the layer's own changes.
+   * @param {{mode: string, at: {lat: number, lon: number}, minutes: number,
+   *   avoid?: string[]}} request
+   * @param {{signal?: AbortSignal}} [options]
+   * @returns {Promise<{ring?: Array<[number, number]>, error?: string}>}
+   *   `error` is English data, as a route's.
+   */
+  async function areaWithin(request, { signal } = {}) {
+    const timeout = AbortSignal.timeout(ROUTE_TIMEOUT_MS);
+    try {
+      const payload = await source.getAreaWithin(request, {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (payload?.ok && Array.isArray(payload.ring) && payload.ring.length > 3)
+        return { ring: payload.ring };
+      return {
+        error: payload?.error
+          ? // i18n-ignore: English data, shown through ROUTING_ERROR_PATTERNS
+            `Routing failed: ${payload.error}`
+          : msg('Routing unavailable'),
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      return { error: requestFailure(error) };
     }
   }
 
@@ -1810,6 +1843,9 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
      * ownership timing this decides can be tested on its own.
      */
     placeEndpoint: placeDirectionsEndpoint,
+
+    // Only where the source answers it.
+    ...(typeof source.getAreaWithin === 'function' && { areaWithin }),
   };
 
   return directionsLayer;

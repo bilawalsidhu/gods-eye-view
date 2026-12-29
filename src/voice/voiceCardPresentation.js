@@ -372,6 +372,7 @@ export function formatResultCardView(resultState) {
     visible: Boolean(display?.title),
     title: cardLine(display?.title || '', titleMax()),
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
+    chipTones: (display?.chips || []).map((chip) => chip.tone),
     lines: (display?.lines || [])
       .map((line) =>
         cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),

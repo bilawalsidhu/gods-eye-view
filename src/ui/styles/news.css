@@ -31,7 +31,7 @@
 }
 .news-readout__label {
   margin: 0;
-  color: rgba(232, 234, 237, 0.5);
+  color: var(--color-text-secondary);
   font: 400 9px var(--font-mono);
   letter-spacing: 1.2px;
   text-transform: uppercase;
@@ -44,7 +44,7 @@
   padding: 2px;
   border: 0;
   border-radius: var(--btn-radius);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 .news-readout .news-readout__section {
   min-height: 28px;
@@ -52,21 +52,20 @@
   border: 0;
   border-radius: calc(var(--btn-radius) - 2px);
   background: transparent;
-  color: rgba(232, 234, 237, 0.62);
+  color: rgb(var(--color-text-primary-rgb) / 0.62);
   font: 600 10px var(--font-sans);
   letter-spacing: 0.04em;
   text-transform: none;
 }
-.news-readout .news-readout__section:hover:not(:disabled) {
+.news-readout
+  .news-readout__section:hover:not(:disabled, [aria-checked='true']) {
   background: transparent;
   color: var(--text-primary);
 }
 .news-readout .news-readout__section[aria-checked='true'] {
-  background: rgba(255, 255, 255, 0.04);
-  color: #9defff;
-  box-shadow:
-    inset 0 0 0 1px var(--glass-border),
-    inset 0 -2px 0 var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 /* The services the listed reports came through, credited once. */
 .news-readout__via {
@@ -116,7 +115,7 @@
 .news-readout__chosen {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 10px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -140,15 +139,15 @@
 .news-card {
   border: 1px solid var(--glass-border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgb(var(--color-white-rgb) / 0.02);
 }
 .news-card:hover,
 .news-card.is-open {
   border-color: var(--glass-border-hover);
-  background: rgba(0, 212, 255, 0.06);
+  background: rgb(var(--color-accent-rgb) / 0.06);
 }
 .news-card.is-open {
-  border-color: rgba(0, 212, 255, 0.45);
+  border-color: rgb(var(--color-accent-rgb) / 0.45);
 }
 .news-card.is-unmapped .news-card__title {
   color: var(--text-secondary);
@@ -195,7 +194,7 @@
   place-items: center;
   color: var(--text-primary);
   font-size: 14px;
-  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 0 6px rgb(var(--color-black-rgb) / 0.8);
   pointer-events: none;
 }
 .news-card__clip {
@@ -204,7 +203,7 @@
   max-height: 220px;
   margin-bottom: 6px;
   border-radius: 4px;
-  background: #000;
+  background: var(--color-black);
 }
 .news-card__credit {
   position: absolute;
@@ -213,7 +212,7 @@
   max-width: 100%;
   overflow: hidden;
   padding: 0 4px;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgb(var(--color-black-rgb) / 0.6);
   color: var(--text-primary);
   font-size: 8px;
   text-overflow: ellipsis;
@@ -296,7 +295,7 @@
 }
 .news-card__row .news-card__title {
   -webkit-line-clamp: 2;
-  color: rgba(232, 234, 237, 0.92);
+  color: rgb(var(--color-text-primary-rgb) / 0.92);
 }
 .news-card.is-unmapped .news-card__row .news-card__title {
   color: var(--text-secondary);
@@ -304,7 +303,7 @@
 .news-card__meta--row {
   align-items: flex-start;
   gap: 6px;
-  color: rgba(232, 234, 237, 0.5);
+  color: var(--color-text-secondary);
   font: 400 9px var(--font-mono);
   letter-spacing: 0.6px;
   text-transform: uppercase;
@@ -324,7 +323,7 @@
 }
 .news-card__chevron {
   flex: none;
-  color: rgba(232, 234, 237, 0.55);
+  color: rgb(var(--color-text-primary-rgb) / 0.55);
   font-size: 16px;
 }
 html[dir='rtl'] .news-card__chevron {
@@ -332,7 +331,7 @@ html[dir='rtl'] .news-card__chevron {
 }
 /* The service a report came through: credited, and kept quiet. */
 .news-card__via {
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 9px var(--font-mono);
 }
 .news-card__severity {

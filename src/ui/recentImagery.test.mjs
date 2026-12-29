@@ -3,6 +3,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../testSupport/cssPalette.mjs';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { until } from '../testSupport/until.mjs';
 import { readFileSync } from 'node:fs';
@@ -367,15 +368,15 @@ async function cloudsFixture(t, key) {
   f.layer.setParams({ a: key });
   await settle();
   const button = f.byId('ri-clouds');
-  const icon = () => button.textContent.trim();
-  return { ...f, button, icon };
+  const state = () => button.textContent.trim();
+  return { ...f, button, state };
 }
 
 test('in a run, Show clouds ends the opacity row and switches the hatching', async (t) => {
   const f = await cloudsFixture(t, S2_DAY.key);
-  assertSameNode(f.button.parentNode, f.byId('ri-controls'));
-  assertSameNode(f.byId('ri-opacity').nextElementSibling, f.button);
-  assert.equal(f.icon(), 'cloud_off');
+  assertSameNode(f.button.parentNode.parentNode, f.byId('ri-controls'));
+  assertSameNode(f.byId('ri-opacity').nextElementSibling, f.button.parentNode);
+  assert.equal(f.state(), 'OFF');
   assert.equal(f.button.getAttribute('aria-pressed'), 'false');
   assert.equal(f.button.getAttribute('aria-disabled'), 'false');
   assert.equal(f.button.getAttribute('aria-label'), 'Show clouds');
@@ -383,7 +384,7 @@ test('in a run, Show clouds ends the opacity row and switches the hatching', asy
   f.button.click();
   await settle();
   assert.equal(f.snap().showClouds, true);
-  assert.equal(f.icon(), 'cloud');
+  assert.equal(f.state(), 'ON');
   assert.equal(f.button.getAttribute('aria-pressed'), 'true');
   assert.equal(f.button.title, 'Hide clouds');
   f.button.click();
@@ -395,7 +396,7 @@ test('on a day with no cloud map Show clouds cannot be pressed and says why on h
   const f = await cloudsFixture(t, L30_DAY.key);
   assert.equal(f.button.getAttribute('aria-disabled'), 'true');
   assert.equal(f.button.title, NO_CLOUD_MAP);
-  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.state(), 'OFF');
   f.button.click();
   await settle();
   assert.equal(f.snap().showClouds, false);
@@ -412,11 +413,11 @@ test('clouds left on show as off on a day with no cloud map, and come back on a 
   await settle();
   f.layer.setParams({ a: L30_DAY.key });
   await settle();
-  assert.equal(f.icon(), 'cloud_off');
+  assert.equal(f.state(), 'OFF');
   assert.equal(f.button.getAttribute('aria-pressed'), 'false');
   f.layer.setParams({ a: S2_DAY.key });
   await settle();
-  assert.equal(f.icon(), 'cloud');
+  assert.equal(f.state(), 'ON');
 });
 
 test('outside a run the readout has no Show clouds button', async (t) => {
@@ -488,19 +489,19 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         mode.parentNode.children[0] === mode ? mode.parentNode : null,
         'ri-selection',
         readout('.ri-selection'),
-        /grid-template-rows: 36px 20px 20px/,
+        /grid-template-rows: 36px 24px 24px/,
       ],
       'ri-slot-a': [
         f.byId('ri-slot-a'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-slot-b': [
         f.byId('ri-slot-b'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-controls': [
         f.byId('ri-controls'),
@@ -2190,7 +2191,7 @@ test("the day arrows are the switch's size: 24 by 20 with 14 px icons", () => {
   );
 });
 
-test('Compare is a segmented tray: a track, the chosen option raised and underlined', () => {
+test('Compare is a segmented tray: a track, the chosen option in the shared selected style', () => {
   const css = readFileSync(
     new URL('./styles/recent-imagery.css', import.meta.url),
     'utf8',
@@ -2202,7 +2203,10 @@ test('Compare is a segmented tray: a track, the chosen option raised and underli
   };
   const track = rule('.recent-imagery-readout .ri-mode');
   assert.match(track, /padding: 2px;/);
-  assert.match(track, /background: rgba\(255, 255, 255, 0\.06\);/);
+  assert.match(
+    resolvePaletteColors(track),
+    /background: rgba\(255, 255, 255, 0\.06\);/,
+  );
   const option = rule('.recent-imagery-readout .ri-mode .ri-mode-btn');
   assert.match(option, /min-height: 32px;/);
   assert.match(option, /font: 600 10px var\(--font-sans\);/);
@@ -2210,8 +2214,9 @@ test('Compare is a segmented tray: a track, the chosen option raised and underli
   const chosen = rule(
     ".recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true']",
   );
-  assert.match(chosen, /color: #9defff;/);
-  assert.match(chosen, /inset 0 -2px 0 var\(--accent\)/);
+  assert.match(chosen, /color: var\(--selected-text\);/);
+  assert.match(chosen, /background: var\(--selected-fill\);/);
+  assert.match(chosen, /inset 0 0 0 1px var\(--selected-border\)/);
 });
 
 test('in a run the hidden-days count sits on its own line under Days and the switch', async (t) => {
