@@ -68,7 +68,8 @@ export interface CameraPose {
 }
 
 export type Orientation =
-  Partial<HeadingPitchRoll> | { direction: Vec3; up: Vec3 };
+  | Partial<HeadingPitchRoll>
+  | { direction: Vec3; up: Vec3 };
 
 /**
  * A position, or a rectangle. For a rectangle the eye stands on the surface
@@ -267,7 +268,11 @@ export interface ZoomAnchor {
 }
 
 export type CameraEvent =
-  'changed' | 'moveStart' | 'moveEnd' | 'followChanged' | 'flightEnd';
+  | 'changed'
+  | 'moveStart'
+  | 'moveEnd'
+  | 'followChanged'
+  | 'flightEnd';
 
 export interface CameraPort {
   /**
@@ -423,6 +428,16 @@ export interface NativeCamera {
   setPose(eye: ControllerEye): void;
   viewport(): { width: number; height: number };
   sampleHeightNow?(point: LonLat, options?: HeightOptions): number | null;
+  /**
+   * Whether any surface `sampleHeightNow` reads may lie within `reachM`
+   * metres of a point: false only when none can, answered without waiting
+   * for the GPU, so a controller may skip a sample it could not collide in.
+   */
+  surfaceWithin?(
+    point: Ecef,
+    reachM: number,
+    options?: Pick<HeightOptions, 'against'>,
+  ): boolean;
   pickPosition?(x: number, y: number): Ecef | null;
   /** Where the draw port draws an item it moves itself. */
   itemPosition?(
