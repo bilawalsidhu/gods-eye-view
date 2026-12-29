@@ -799,3 +799,25 @@ test('focus on the Overhead range moves to the cards when the range turns idle',
   assert.ok(view.host.querySelector('.view-context__radius--idle'));
   assertSameNode(document.activeElement, view.host.querySelector('.view-context__cards'));
 });
+
+test('the Cameras and Radio tiles open their lists only once the layer is on', async (t) => {
+  const starting = (id) => ({ ...itemsLayer(id, 0, 0), enabled: false, lifecycleState: 'enabling', stats: { loading: true } });
+  const slots = { cameras: () => h('div', { 'data-list-card': 'cctv' }, [h('h4', { tabindex: '-1' })]) };
+  const { cards, view, publish } = fixture(t, () => [...layersOf(['flights']), starting('cctv'), starting('radio')], { slots });
+  await settle();
+  const tile = (id) => view.host.querySelector(`[data-count-layer="${id}"]`);
+  for (const id of ['cctv', 'radio']) {
+    assert.equal(tile(id).tagName, 'DIV', id);
+    tile(id).click();
+  }
+  await nextTick();
+  assert.equal(cards.leadLayer, '');
+  assert.equal(view.host.querySelector('.layer-card[data-layer="flights"] .layer-card__toggle').getAttribute('aria-expanded'), 'true');
+  publish(layersOf(['flights', 'cctv', 'radio']));
+  await settle();
+  for (const id of ['cctv', 'radio']) assert.equal(tile(id).tagName, 'BUTTON', id);
+  tile('cctv').click();
+  await nextTick();
+  assert.equal(cards.leadLayer, 'cctv');
+  assertSameNode(document.activeElement, view.host.querySelector('[data-list-card="cctv"] h4'));
+});

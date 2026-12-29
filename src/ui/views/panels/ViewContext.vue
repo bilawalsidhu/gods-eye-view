@@ -974,12 +974,15 @@ const LIST_CARDS = Object.freeze({ cctv: 'cctv', radio: 'radio' });
 const listCardOf = (id) => id === MISSIONS_LAYER && missions.enabled ? 'space-missions' : LIST_CARDS[id] ?? null;
 const cardMemoryId = (id) => listCardOf(id) ?? `layer:${id}`;
 // Refresh the tiles only when the set of available cards changes.
-const cardIdsKey = computed(() => layerCards.value.map((card) => card.id).join('|'));
+const cardIdsKey = computed(() => [
+  ...layerCards.value,
+  ...store.inspectorRows.filter(({ id, enabled }) => enabled && id in LIST_CARDS),
+].map(({ id }) => id).join('|'));
 const cardIds = computed(() => new Set(cardIdsKey.value.split('|')));
 function tileOpens(tile) {
   if (!tile.on) return false;
   if (tile.id === MISSIONS_LAYER && missions.enabled) return !props.inlineCamera;
-  return tile.id in LIST_CARDS || cardIds.value.has(tile.id);
+  return cardIds.value.has(tile.id);
 }
 function showLayerCard(id) {
   emit('layerCardOpened');
