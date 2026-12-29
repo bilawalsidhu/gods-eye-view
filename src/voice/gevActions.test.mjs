@@ -13066,6 +13066,66 @@ function panelManager(modules) {
   };
 }
 
+test('with no aircraft selected, get_entity_context lists those nearest the middle of the screen', async () => {
+  const plane = (icao24, lon, typeName) => ({
+    icao24,
+    callsign: icao24.toUpperCase(),
+    lat: 30.3,
+    lon,
+    latitude: 30.3,
+    longitude: lon,
+    altitudeM: 9000,
+    typeName,
+  });
+  const feed = (rows) => ({
+    getAnalystRecords: () => rows,
+    findByQuery: (id) => rows.find((row) => row.icao24 === id) || null,
+  });
+  const edge = plane('a1', -97.9, 'Airbus A320');
+  const middle = plane('a2', -97.74, 'Boeing 777-300ER');
+  const offScreen = plane('a3', -97.1, 'Cessna 172');
+  // Airport vehicles and transmitters are in the feed too, and are no plane.
+  const ground = [
+    { ...plane('b1', -97.74), typeCode: 'GRND' },
+    { ...plane('b2', -97.74), stationType: 'TWR' },
+    { ...plane('b3', -97.74), category: 'C1' },
+    { ...plane('b4', -97.74), transmitter: true },
+  ];
+  const far = plane('a4', -60, 'Airbus A380');
+  const manager = panelManager({
+    flights: feed([...ground, edge, offScreen, far, middle]),
+    military: feed([middle]),
+  });
+  // The screen is 1200 px wide; -97.74 is its middle and 0.1 degrees 300 px.
+  const project = (position) => {
+    const { longitude } = Cesium.Cartographic.fromCartesian(position);
+    const lon = Cesium.Math.toDegrees(longitude);
+    return { x: 600 + (lon + 97.74) * 3000, y: 400 };
+  };
+  const { styleManager, viewer: bound } = createVoiceNavigationHarness();
+  const viewer = { ...bound };
+  bindFakeCesiumCamera(viewer, {
+    query: { project, pick: () => null, pickEllipsoid: () => null },
+  });
+  const ask = () =>
+    createActionRunner({ viewer, styleManager, dataManager: manager })(
+      'get_entity_context',
+      {},
+    );
+  const ctx = await ask();
+  assert.deepEqual(
+    ctx.aircraft.map((row) => row.id),
+    ['a2', 'a1'],
+  );
+  assert.equal(ctx.aircraft[0].properties.type, 'Boeing 777-300ER');
+  assert.match(ctx.aircraftNote, /nearest the middle/i);
+
+  // With the layer off there is none to name.
+  manager.isEnabled = () => false;
+  const off = await ask();
+  assert.equal('aircraft' in off, false);
+});
+
 test('get_entity_context returns the open card as the Context panel shows it', async () => {
   const { cards } = panelStores();
   cards.panelSurface = 'item';
@@ -14573,6 +14633,31 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.doesNotMatch(card.title, /\b0\b/);
   assert.equal(card.totalCount, null);
   assert.equal(card.coverageStatus, 'loading');
+});
+
+test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
+  const from = async (height) => {
+    const { run, viewer } = makeAisCoverageRunner(t, {
+      camera: { lat: 26.56, lon: 56.25, height },
+      appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 400 },
+      appliedGeneration: 2,
+      loading: height > 1_000_000,
+      rows: [vesselRow('HORMUZ-1', '477111222')],
+    });
+    const result = await run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: 'Strait of Hormuz' },
+      filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+      show: 'highlight',
+    });
+    await run('clear_spotlight', {});
+    return { flights: viewer.flights.length, result };
+  };
+  // The whole globe holds the strait, too small to show its ships.
+  const globe = await from(23_000_000);
+  assert.equal(globe.flights, 1);
+  assert.equal(globe.result.autoFlew, true);
+  assert.equal((await from(400_000)).flights, 0);
 });
 
 test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {

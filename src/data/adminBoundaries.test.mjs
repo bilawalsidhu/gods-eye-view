@@ -518,3 +518,35 @@ test('UK constituent countries retain their own identity and extent from any cam
     'United Kingdom',
   );
 });
+
+test('a small country is its true size, from its own outline', async () => {
+  // km², as its government or the UN gives it.
+  for (const [name, km2, inside] of [
+    ['Monaco', 2.1, [43.7384, 7.4246]],
+    ['Vatican City', 0.49, [41.9022, 12.4533]],
+    ['Gibraltar', 6.8, [36.1408, -5.3536]],
+    ['Nauru', 21, [-0.5228, 166.9315]],
+    ['Tuvalu', 26, null],
+    ['Singapore', 735, [1.3521, 103.8198]],
+    ['Liechtenstein', 160, [47.1415, 9.5215]],
+    ['San Marino', 61, [43.9424, 12.4578]],
+  ]) {
+    const [unit] = await findAdminCandidates(name);
+    assert.equal(unit?.kind, 'country', name);
+    assert.ok(
+      Math.abs(unit.areaKm2 / km2 - 1) < 0.2,
+      `${name} is ${unit.areaKm2} km²`,
+    );
+    if (inside) assert.ok(polygonsContain(unit.polygons, ...inside), name);
+    assert.equal(
+      unit.source,
+      name === 'San Marino' ? 'natural-earth' : 'geoboundaries',
+    );
+  }
+  // Beausoleil and Cap-d'Ail, in France, are next to Monaco, not in it.
+  const near = { lat: 43.7384, lon: 7.4246 };
+  const { polygons, areaKm2 } = await findAdminArea('Monaco', { near });
+  assert.ok(areaKm2 < 2.5, `Monaco near the view is ${areaKm2} km²`);
+  assert.ok(!polygonsContain(polygons, 43.7437, 7.4238));
+  assert.ok(!polygonsContain(polygons, 43.7205, 7.4061));
+});

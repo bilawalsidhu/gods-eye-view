@@ -22,6 +22,7 @@ import {
 /** Where an area came from, as the model and the panel name it. */
 export const AREA_SOURCES = Object.freeze([
   'natural-earth',
+  'geoboundaries',
   'us-census',
   'ign-argentina',
   'wof',

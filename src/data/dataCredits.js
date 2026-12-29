@@ -750,6 +750,17 @@ export const NATURAL_EARTH_CREDIT = {
     '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain)',
 };
 
+/** Registered when the outline of a small country or territory resolves
+ * (CC BY 4.0, and ODbL for those made from OpenStreetMap). */
+export const GEOBOUNDARIES_CREDIT = {
+  key: 'geoboundaries',
+  html:
+    'Small country boundaries from ' +
+    '<a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a> (CC BY 4.0), ' +
+    '<a href="https://simplemaps.com" target="_blank" rel="noopener">Simple Maps</a> (CC BY 4.0) and ' +
+    '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
+};
+
 /** Registered when an airport from the bundled OurAirports pack is first
  * shown (public domain — no attribution required; credited as a courtesy). */
 export const OURAIRPORTS_CREDIT = {

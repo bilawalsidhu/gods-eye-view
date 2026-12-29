@@ -385,6 +385,20 @@ test('destroying the chrome inside Cockpit puts back the panels its entry closed
   assert.equal(data.classList.contains('collapsed'), false);
 });
 
+test('a panel folded for want of room is open again after Cockpit', () => {
+  document.body.innerHTML = `<div id="data-panel"></div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  const data = document.getElementById('data-panel');
+  followPanelState(store, 'data-panel', data);
+  chrome._panelLayout._panelRoom.held = { panel: data, extent: 388 };
+  chrome._presentPanel(data, { collapsed: true, auto: 'accordion' });
+  chrome.enterCockpit();
+  chrome.exitCockpit();
+  assert.equal(data.classList.contains('collapsed'), false);
+  chrome.destroy();
+});
+
 test('Cockpit entry folds Context, which holds the Space Missions list, away and exit brings it back', () => {
   document.body.innerHTML = `<div id="global-context-panel"></div>`;
   const store = usePanelChromeStore(createPinia());

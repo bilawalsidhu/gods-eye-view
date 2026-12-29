@@ -546,7 +546,7 @@ async function run(args) {
       const listed =
         panel?.hidden === false ? panel.querySelectorAll('li').length : 0;
       const blocked = hit() === panel;
-      panel?.querySelector('.gev-credits-close')?.click();
+      panel?.querySelector('.ui-dialog-close')?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const restored = hit() === frame;
       frame.remove();

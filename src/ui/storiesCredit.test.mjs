@@ -204,3 +204,24 @@ test('the Stories button sits left of whatever is in the top-right corner', () =
     { top: 24, right: 249 },
   );
 });
+
+test('the Stories card moves inward past a drawer in its row, and hides when none is left', () => {
+  const entry = { top: 24, right: 114 };
+  const drawer = { left: 900, right: 1230, top: 20, bottom: 500 };
+  Object.assign(drawer, { width: 330, height: 480 });
+  const layout = { size: 300, height: 120, obstacles: [drawer] };
+  assert.deepEqual(popPlacement(entry, 88, null, 1440, layout), {
+    top: 24,
+    right: 1440 - 900 + 8,
+  });
+  const below = { ...drawer, top: 400 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [below] }),
+    { top: 24, right: 214 },
+  );
+  const wide = { ...drawer, left: 100, width: 1130 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [wide] }),
+    { top: 24, right: 12, blocked: true },
+  );
+});

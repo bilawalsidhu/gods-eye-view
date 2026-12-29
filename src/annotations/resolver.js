@@ -40,6 +40,7 @@ import {
 } from '../data/placeBoundaries.js';
 import {
   registerDynamicCredit,
+  GEOBOUNDARIES_CREDIT,
   NATURAL_EARTH_CREDIT,
   US_CENSUS_CREDIT,
   OSM_CREDIT,
@@ -1111,6 +1112,7 @@ export function createAnnotationResolver({
   function creditAdminSource(viewer, admin) {
     const credit = {
       'natural-earth': NATURAL_EARTH_CREDIT,
+      geoboundaries: GEOBOUNDARIES_CREDIT,
       'us-census': US_CENSUS_CREDIT,
       wof: WOF_CREDIT,
       'ign-argentina': IGN_ARGENTINA_ADMIN_CREDIT,

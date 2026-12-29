@@ -43,6 +43,7 @@ import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import { declareDetectionFields } from './detectionFields.js';
+import { FarContacts } from './detectionFar.js';
 import {
   DetectionRowReader,
   FLAG_ALERT,
@@ -1589,6 +1590,24 @@ function _liftedVisible(source, occluder) {
 }
 
 /**
+ * The source's contacts noted far past the paint's horizon, for a whole
+ * collection of it, or null where none can be: it leaves none out there, it
+ * is packed anew from objects each paint (its slots not marked as written),
+ * or the horizon is not in numbers.
+ */
+function _farOf(source) {
+  if (
+    _collectOccluder === null ||
+    source.packed ||
+    source.params[PARAM_HORIZON_CULLS] !== 1 ||
+    !_takeRowHorizon(_collectOccluder)
+  )
+    return null;
+  if (source.far === null) source.far = new FarContacts();
+  return source.far.begin(source, _rowHorizon) ? source.far : null;
+}
+
+/**
  * A source's rows, as the layers sample objects: `maxCount` at most, every
  * `ceil(count / maxCount)`-th of its order from `seed` modulo that stride,
  * passing over those hidden and those the layer leaves out.
@@ -1609,11 +1628,20 @@ function _pushSourceRows(source, layerId, query) {
   const seed = query.seed;
   const start =
     seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
+  const far = _farOf(source);
+  const counts = source.params[PARAM_HORIZON_COUNTS] === 1;
   let taken = 0;
   for (let i = start; i < n && taken < cap; i += stride) {
     const slot = order[i];
     if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+    // Known to be past the horizon: not read where it is.
+    if (far !== null && far.has(source, slot)) {
+      if (counts) _farRowsElided = true;
+      continue;
+    }
     if (_collectSourceSlot(source, slot, layerId)) taken++;
+    // Left out as past the horizon, the only reason it is.
+    else if (far !== null) far.note(source, slot, _candXYZ);
   }
 }
 
