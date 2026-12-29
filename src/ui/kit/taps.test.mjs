@@ -424,8 +424,8 @@ test('a button’s ::after is the kit’s tap area: a feature that claims it is 
   for (const [file, css] of stylesheets())
     if (file !== KIT_CSS)
       for (const name of claimed(css, names)) found.add(name);
-  // The logo's radio waves, the attribution trigger's own area and the time
-  // strip's marker are an ::after; the dock's voice and chat buttons keep a static position.
+  // The logo's radio waves and the attribution trigger's own area are an
+  // ::after; the dock's voice and chat buttons keep a static position.
   assert.deepEqual(
     [...found].sort(),
     leftOut().sort(),
