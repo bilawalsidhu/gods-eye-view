@@ -5,7 +5,7 @@
   "title": "Global airport weather (NOAA METAR)",
   "provider": "NOAA AWC",
   "description": "Live airport surface weather observations (METAR/SPECI) worldwide from NOAA Aviation Weather Center, coloured by flight category.",
-  "icon": "✈",
+  "icon": "local_airport",
   "maintainer": "github:git-crackin",
   "coverage": { "global": true },
   "source": {

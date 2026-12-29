@@ -97,12 +97,19 @@ for (const locale of ['es', 'ru']) {
           t('Routing failed: {error}', { error: t('route proxy error') }),
         ],
         [
+          'Routing failed: no road near that place',
+          t('Routing failed: {error}', { error: t('no road near that place') }),
+        ],
+        [
           'Routing failed: rate limited',
           t('Routing failed: {error}', { error: t('rate limited') }),
         ],
       ]) {
         assert.equal(translateFeedError(english), shown);
-        assert.doesNotMatch(shown, /routing busy|route proxy|rate limited/);
+        assert.doesNotMatch(
+          shown,
+          /routing busy|route proxy|rate limited|no road/,
+        );
       }
     } finally {
       setLocale('en');

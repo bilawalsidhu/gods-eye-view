@@ -5,7 +5,7 @@
   "title": "Aurora forecast, next 30–90 minutes (NOAA SWPC OVATION)",
   "provider": "NOAA SWPC",
   "description": "The OVATION model's estimated chance of visible aurora overhead, in percent, on a 1° grid over both poles: a forecast 30 to 90 minutes ahead that SWPC renews about every five minutes, read here every ten. Chances under 5% stay clear.",
-  "icon": "✧",
+  "icon": "nightlight",
   "maintainer": "github:Kajjan7610",
   "coverage": {
     "global": true

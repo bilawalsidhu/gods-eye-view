@@ -277,6 +277,58 @@ test('a drawer open on the start side puts the docked panel beside it', async (t
   assert.equal(placed(fixture.panel).bottom, 790 - 16);
 });
 
+test('a docked panel narrows to the room between the open side panels', async (t) => {
+  const fixture = page(t);
+  fixture.$('#layers-panel').hidden = false;
+  const rail = document.createElement('aside');
+  rail.id = 'right-context-rail';
+  rail.innerHTML = '<section data-panel-id="context"></section>';
+  document.body.append(rail);
+  const context = rail.firstElementChild;
+  context.checkVisibility = () => true;
+  // The panel's box follows its max-width, as a browser's does.
+  const wide = fixture.panel.getBoundingClientRect;
+  fixture.panel.getBoundingClientRect = () => {
+    const rect = wide();
+    const width = Math.min(
+      rect.width,
+      parseFloat(fixture.panel.style.maxWidth) || Infinity,
+    );
+    return box(rect.left, rect.top, width, rect.height);
+  };
+  context.getBoundingClientRect = () => box(800, 120, 330, 700);
+  await bind(t, fixture);
+  const rect = placed(fixture.panel);
+  assert.equal(rect.left, 100 + 360 + 12);
+  assert.equal(rect.right, 800 - 8);
+});
+
+test('a docked panel lies over Context, never the drawer, where it cannot fit between', async (t) => {
+  const fixture = page(t);
+  fixture.$('#layers-panel').hidden = false;
+  const rail = document.createElement('aside');
+  rail.id = 'right-context-rail';
+  rail.innerHTML = '<section data-panel-id="context"></section>';
+  document.body.append(rail);
+  const context = rail.firstElementChild;
+  context.checkVisibility = () => true;
+  // The panel's box follows its max-width, as a browser's does.
+  const wide = fixture.panel.getBoundingClientRect;
+  fixture.panel.getBoundingClientRect = () => {
+    const rect = wide();
+    const width = Math.min(
+      rect.width,
+      parseFloat(fixture.panel.style.maxWidth) || Infinity,
+    );
+    return box(rect.left, rect.top, width, rect.height);
+  };
+  context.getBoundingClientRect = () => box(700, 120, 330, 700);
+  await bind(t, fixture);
+  const rect = placed(fixture.panel);
+  assert.equal(rect.left, 100 + 360 + 12);
+  assert.equal(rect.width, PANEL.width);
+});
+
 test('right to left, the dock corner is bottom-right', async (t) => {
   const fixture = page(t, { rtl: true });
   await bind(t, fixture);
@@ -813,6 +865,48 @@ test('short chat keeps the conversation and complete controls reachable through 
   assert.equal(log.minHeight, '128px');
 });
 
+for (const [width, height, compact] of [
+  [1440, 900, false],
+  [390, 844, false],
+  [844, 390, true],
+]) {
+  test(`${width}×${height} empty chat offers each shortcut once`, async (t) => {
+    const { innerWidth, innerHeight } = window;
+    window.happyDOM.setViewport({ width, height });
+    t.after(() =>
+      window.happyDOM.setViewport({ width: innerWidth, height: innerHeight }),
+    );
+    const { pinia, settle } = mountVoiceView(t);
+    const ui = createTestVoiceUi({ panel: true, pinia });
+    t.after(() => ui.remove());
+    const shortcuts = ['Fly to Tokyo', 'Show live flights'];
+    const items = [...shortcuts, 'Reset to globe view'];
+    ui.update('chat', {
+      open: true,
+      empty: true,
+      quickChecked: true,
+      suggestions: [{ label: 'Quick commands', items }],
+    });
+    await settle();
+    styleFixture(t, ['ai-chat'], '');
+    const visible = () =>
+      [
+        ...document.querySelectorAll(
+          '#gev-chat-empty button, #gev-chat-suggestions button',
+        ),
+      ]
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.textContent);
+    assert.deepEqual(visible(), compact ? shortcuts : items);
+    ui.update('chat', { quickChecked: true, suggestions: [] });
+    await settle();
+    assert.deepEqual(visible(), compact ? shortcuts : []);
+    ui.update('chat', { quickChecked: false, suggestions: [] });
+    await settle();
+    assert.deepEqual(visible(), []);
+  });
+}
+
 for (const { width, height, short } of [
   { width: 688, height: 360, short: true },
   { width: 640, height: 360, short: true },
@@ -863,7 +957,7 @@ for (const { width, height, short } of [
       assert.equal(css('#gev-chat-attach-menu').overflowY, 'auto');
     if (short) {
       assert.equal(css('#gev-chat-suggestions').display, 'none');
-      assert.equal(css('.gev-chat-header p').display, 'none');
+      assert.equal(css('.gev-chat-tagline').display, 'none');
       return;
     }
     // Upright, Recent and Quick commands take one row between them.

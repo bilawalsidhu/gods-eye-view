@@ -5,7 +5,7 @@
   "title": "District of Columbia Statewide Imagery (2025)",
   "provider": "DC GIS (OCTO)",
   "description": "Aerial orthophotos: Statewide coverage of District of Columbia.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

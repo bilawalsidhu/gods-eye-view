@@ -310,7 +310,16 @@ export type ImageRef =
   | { atlas: string; slot: string }
   | { svg: string }
   | { blob: Blob }
-  | { canvas: HTMLCanvasElement | OffscreenCanvas; key: string };
+  | {
+      canvas: HTMLCanvasElement | OffscreenCanvas;
+      key: string;
+      /**
+       * `rasterShell` only: told once the canvas has been read and will not be
+       * read again, so its owner may empty it. A renderer that may read it
+       * again never tells it.
+       */
+      onRead?: () => void;
+    };
 
 /** `viewSheets`: a subject of a registered sheet, by its first cell (icons only). */
 export interface ViewRef {

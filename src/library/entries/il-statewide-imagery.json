@@ -5,7 +5,7 @@
   "title": "Illinois Statewide Imagery",
   "provider": "ISGS / IDOT",
   "description": "Aerial orthophotos: Statewide coverage of Illinois.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

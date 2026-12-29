@@ -275,7 +275,9 @@ export function createVoicePanelHost({
     const offDismiss = ui.on('card-dismiss', () => {
       remember();
       if (panel.snapshot().panelOpen)
-        void ui.focus(['previewTab'], { anyVisibility: true });
+        void ui.focus(['previewTab', 'settingsTab', 'settingsClose'], {
+          anyVisibility: true,
+        });
     });
     presentationLifetime.signal.addEventListener('abort', offDismiss, {
       once: true,

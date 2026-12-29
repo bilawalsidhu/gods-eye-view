@@ -122,6 +122,47 @@ export function imageryArtifacts(view) {
   ];
 }
 
+/** The layer's snapshot once its search is over, or as it is when `signal` aborts. */
+function searchedSnapshot(layer, signal) {
+  return new Promise((resolve) => {
+    let off = null;
+    let last = layer.getSnapshot();
+    const end = () => {
+      off?.();
+      signal?.removeEventListener('abort', end);
+      resolve(last);
+    };
+    const look = (snapshot) => {
+      last = snapshot;
+      if (!snapshot.searching && !snapshot.siteWaiting) end();
+    };
+    if (signal?.aborted || (!last.searching && !last.siteWaiting)) return end();
+    signal?.addEventListener('abort', end, { once: true });
+    off = layer.subscribe(look);
+  });
+}
+
+/** What chat and voice are told of the days found (English, as a tool's summary). */
+function daysFound({
+  searching,
+  error,
+  candidates = [],
+  cloudHiddenDays = 0,
+  readout,
+  lookback,
+}) {
+  if (searching)
+    return 'The image days are still loading; they show on the map as they arrive.';
+  const days = new Set(candidates.map(({ day }) => day)).size;
+  // Beside its days, the layer's "error" is only advice (zoom in to compare).
+  if (!days && error) return `No image days to show: ${error}`;
+  if (!days && cloudHiddenDays)
+    return `No image day is under the cloud limit asked for; ${cloudHiddenDays} cloudier ${cloudHiddenDays === 1 ? 'day is' : 'days are'} hidden.`;
+  if (!days)
+    return `No image days found in the last ${lookback?.days ?? 30} days.`;
+  return `${days} image day${days === 1 ? '' : 's'} found.${readout ? ` On the map: ${readout}.` : ''}`;
+}
+
 /** What a run keeps of the readout, to reopen it as it was left. */
 const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
@@ -348,6 +389,12 @@ export function installRecentImageryWorkflow({
       stop: () => turnOff(),
       // The days and outline as the run lets go of the map, to show later.
       keep,
+      // The run is over once the layer is on: only the answer waits for its days.
+      async tell(run, { signal }) {
+        const snapshot = await searchedSnapshot(layer, signal);
+        // Another run took the layer meanwhile: these days are not this one's.
+        return owned?.runId === run.runId ? daysFound(snapshot) : null;
+      },
       artifacts: imageryArtifacts,
       panel: RecentImageryRunPanel,
     },

@@ -38,7 +38,7 @@
   left: 4px;
   width: 2px;
   border-radius: 2px;
-  background: rgba(199, 214, 222, 0.32);
+  background: rgb(var(--color-text-cool-rgb) / 0.32);
   transition:
     background 140ms ease,
     box-shadow 140ms ease,
@@ -47,13 +47,13 @@
 
 .layer-section-index__tick:hover::before,
 .layer-section-index__tick:focus-visible::before {
-  background: rgba(236, 244, 248, 0.85);
+  background: rgb(var(--color-text-tint-rgb) / 0.85);
   transform: scaleX(1.5);
 }
 
 .layer-section-index__tick.is-current::before {
-  background: #36dcff;
-  box-shadow: 0 0 6px rgba(54, 220, 255, 0.6);
+  background: var(--color-accent-bright);
+  box-shadow: 0 0 6px rgb(var(--color-accent-bright-rgb) / 0.6);
 }
 
 .layer-section-index__tick:focus-visible {
@@ -66,14 +66,14 @@
   position: fixed;
   z-index: 30;
   padding: 0.25rem 0.5rem;
-  color: rgba(236, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   letter-spacing: 0.12rem;
   text-transform: uppercase;
   white-space: nowrap;
-  background: rgba(12, 12, 20, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(var(--color-surface-rgb) / 0.88);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-radius: 6px;
   transform: translateY(-50%);
   pointer-events: none;

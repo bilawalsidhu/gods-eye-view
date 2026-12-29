@@ -8,6 +8,10 @@ import {
 } from '../../data/clickSelect.js';
 import { WGS84 } from '../../geo/ellipsoid.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
+import {
+  isTrackingClickGesture,
+  isTrackingSelectionGesture,
+} from '../../data/trackingClickGesture.js';
 import { hypot3 } from '../../geo/vector.js';
 
 // On a surface miss, give tiny dots above low Earth orbit the same reach as a touch pick.
@@ -75,6 +79,9 @@ export function createInteraction({
 
     layerState._clickSubscription = inputFor(viewer).onClick((event) => {
       if (!layerState._enabled) return;
+      // A drag never selects or deselects, wherever it ends (a drag round the
+      // followed satellite may end over another's dot).
+      if (!isTrackingSelectionGesture(event.gesture)) return;
       // The Cockpit camera rides the tracked satellite: a click on the
       // picture below must not untrack it or switch satellites.
       if (parts.cockpit._cockpitHeld() || cockpitHoldsCamera()) return;
@@ -96,6 +103,7 @@ export function createInteraction({
       // the followed satellite keeps the follow (src/data/clickSelect.js).
       const followSelected = () => {
         followOnSecondClick('satellites', layerState._trackedNorad, {
+          at: event.position,
           isFollowed: parts.tracking._trackedIsFollowed,
           follow: () => {
             parts.tracking._cancelPendingTrackingRestore();
@@ -135,7 +143,8 @@ export function createInteraction({
       }
 
       // Clicked empty space — deselect, back to the globe view when the
-      // camera was following it. Where its slide began, a second click on it.
+      // camera was following it, only for a clean, short click. Where its
+      // slide began, a second click on it.
       if (layerState._trackedNorad) {
         if (
           isOnSlidingSelection(
@@ -145,6 +154,7 @@ export function createInteraction({
           )
         )
           return followSelected();
+        if (!isTrackingClickGesture(event.gesture)) return;
         parts.tracking._cancelPendingTrackingRestore();
         parts.tracking._clearTracking(false, {
           origin: 'user',
