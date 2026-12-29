@@ -71,6 +71,30 @@ test('a drawn coarse tile counts, though its children stand clear', () => {
   assert.equal(tilesetWithin(tilesetOf(coarse, [coarse]), at(0), 10), true);
 });
 
+test('a loaded tile counts itself where it can be drawn: with its children, or while one is not loaded', () => {
+  const { ADD, REPLACE } = Cesium.Cesium3DTileRefine;
+  const within = (own, child) =>
+    tilesetWithin(
+      tilesetOf({
+        ...tile(sphere(0, 100), [{ ...tile(sphere(90, 5)), ...child }]),
+        ...own,
+      }),
+      at(0),
+      10,
+    );
+  const loaded = { contentReady: true };
+  assert.equal(within({ ...loaded, refine: REPLACE }, loaded), false);
+  assert.equal(within({ ...loaded, refine: REPLACE }, {}), true);
+  assert.equal(within({ ...loaded, refine: ADD }, loaded), true);
+  // Nothing of its own to draw.
+  for (const none of [
+    { contentReady: false },
+    { ...loaded, hasEmptyContent: true },
+    { ...loaded, hasTilesetContent: true },
+  ])
+    assert.equal(within({ refine: ADD, ...none }, {}), false);
+});
+
 test('what is not known may be within reach', () => {
   const clear = () => tile(sphere(5_000, 10));
   assert.equal(tilesetWithin(tilesetOf(clear()), at(0), 10), false);
