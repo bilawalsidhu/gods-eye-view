@@ -7,3 +7,6 @@
   radius, and a flight-time area's page its radius, in the units of the
   interface language ("101 760 км²", "180 км" in Russian) instead of always
   "km²" and "km" (German Khokhlov, #2721).
+- A result card in chat or voice keeps its numbers, units and names in order
+  after the interface language is switched to or from Arabic or Hebrew (German
+  Khokhlov, #2721).
