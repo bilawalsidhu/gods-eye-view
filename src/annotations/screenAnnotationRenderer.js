@@ -19,6 +19,7 @@ import { t } from '../i18n/index.js';
 import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { reachTitle } from '../ui/reachText.js';
 import { heightsOf } from '../queries/heights.js';
 import { isUpdateFrame } from '../renderGovernor.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
@@ -1373,12 +1374,14 @@ function bubbleView(label) {
   };
 }
 
-/** The name a hand-drawn mark's label starts with: a flight-time area's place, else its own. */
+/**
+ * The name a hand-drawn mark's label starts with. A flight-time area's own name
+ * is the whole title ("Arusha · 45 min · Helicopter"), so there it is the place,
+ * until the person renames the area.
+ */
 function labelName(anno) {
-  const place = anno?.reach?.place;
-  return place && anno.label?.startsWith(`${place} · `)
-    ? place
-    : (anno?.name ?? null);
+  const { name = null, reach } = anno ?? {};
+  return reach?.place && name === reachTitle(reach) ? reach.place : name;
 }
 
 function makeCallout(text, c, anno = null) {

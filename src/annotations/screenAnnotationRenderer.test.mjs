@@ -373,12 +373,14 @@ test('a label keeps its name and each part after it in order in right-to-left te
   t.after(() => renderer.destroy());
   const place = '37.78, -122.44';
   const flight = `${place} · 45 min · Helicopter`;
+  const reach = { place, minutes: 45, by: 'helicopter' };
   const marks = [
     { name: '30 St Mary Axe', label: '30 St Mary Axe — 1.07 km²' },
     // The separators inside a name are the name's own.
     { name: '7 East · 5 West', label: '7 East · 5 West — 840 m²' },
-    { name: flight, label: flight, reach: { place } },
-    { name: 'Rename', label: 'Rename', reach: { place: 'Re' } },
+    { name: flight, label: flight, reach },
+    // Renamed, it is one name, even if it starts with the place.
+    { name: 'Arusha · West', label: 'Arusha · West', reach: { ...reach, place: 'Arusha' } },
     { name: null, label: '1.07 km²' },
     { name: null, label: '30 Main St — 1.2 km · 15 min walk' },
   ];
@@ -403,7 +405,7 @@ test('a label keeps its name and each part after it in order in right-to-left te
         '[30 St Mary Axe] — [1.07 km²]',
         '[7 East · 5 West] — [840 m²]',
         '[37.78, -122.44] · [45 min] · [Helicopter]',
-        '[Rename]',
+        '[Arusha · West]',
         '[1.07 km²]',
         '[30 Main St — 1.2 km · 15 min walk]',
         '[30 St Mary Axe] / [180 m]',

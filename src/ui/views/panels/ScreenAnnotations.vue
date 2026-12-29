@@ -50,8 +50,8 @@ const drawStyle = (mark, child) =>
   mark.drawn && child.attrs.class?.includes('gev-draw')
     ? { strokeDasharray: 'none', ...display(child.display) }
     : display(child.display);
-// In right-to-left text a label's name and each part after it (a size, a
-// flight time) keep their own order; a label without a name is one piece.
+// Each part of a label keeps its own order in right-to-left text. The name is
+// taken off first: a separator inside it is its own ("7 East · 5 West").
 const labelText = ({ text, name }) =>
   name && text.startsWith(name)
     ? isolate(name) +
