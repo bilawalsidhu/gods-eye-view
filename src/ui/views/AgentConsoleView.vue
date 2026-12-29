@@ -37,7 +37,7 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
 </script>
 
 <template>
-  <UiButton id="agent-console-chip" type="button" :hidden="!view?.available" aria-haspopup="dialog" aria-controls="agent-console" :aria-expanded="String(view?.expanded ?? false)" :title="t('Type commands to the GEV agent')">
+  <UiButton id="agent-console-chip" variant="chip" type="button" :hidden="!view?.available" aria-haspopup="dialog" aria-controls="agent-console" :aria-expanded="String(view?.expanded ?? false)" :title="t('Type commands to the GEV agent')">
     <span class="agent-console-chip-caret" aria-hidden="true">&gt;_</span>
     <span translate="no">GEV COMMAND</span>
   </UiButton>
@@ -48,21 +48,21 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
       <div class="agent-console-selects">
         <label class="agent-console-field">
           <span>{{ t('PROVIDER') }}</span>
-          <UiSelect id="agent-provider" class="panel-surface-control gev-field" :model-value="view?.provider" :options="providers" :disabled="view?.providerDisabled ?? true" />
+          <UiSelect id="agent-provider" size="small" :model-value="view?.provider" :options="providers" :disabled="view?.providerDisabled ?? true" />
         </label>
         <label class="agent-console-field">
           <span>{{ t('MODEL') }}</span>
-          <UiSelect id="agent-model" class="panel-surface-control gev-field" :model-value="view?.model" :options="models" :disabled="view?.busy ?? true" />
+          <UiSelect id="agent-model" size="small" :model-value="view?.model" :options="models" :disabled="view?.busy ?? true" />
         </label>
         <span id="agent-cost" class="agent-console-cost" :title="plan ? t('ChatGPT plan limits') : t('Estimated cost per command')">{{ cost }}</span>
       </div>
-      <UiCloseButton id="agent-console-close" class="panel-surface-control agent-console-close" bare :label="t('Close GEV Command')" />
+      <UiCloseButton id="agent-console-close" class="agent-console-close" :label="t('Close GEV Command')" />
       <p v-if="privacy" id="agent-privacy" class="agent-console-privacy">{{ privacy }} {{ t('HUD captions use the separate summary provider configured for this app.') }}</p>
     </header>
     <div id="agent-chatgpt" class="agent-chatgpt" :hidden="!chatgpt?.visible">
-      <label><span>{{ t('ChatGPT account') }}</span> <UiSelect id="agent-chatgpt-account" class="panel-surface-control gev-field" :model-value="chatgpt?.selected" :options="accounts" :disabled="chatgpt?.disabled ?? true" /></label>
-      <UiButton id="agent-chatgpt-login" type="button" class="panel-surface-control" :disabled="chatgpt?.disabled ?? true">{{ t('Continue with ChatGPT') }}</UiButton>
-      <UiButton id="agent-chatgpt-logout" type="button" class="panel-surface-control" :disabled="chatgpt?.logoutDisabled ?? true">{{ t('Sign out / cancel sign-in') }}</UiButton>
+      <label><span>{{ t('ChatGPT account') }}</span> <UiSelect id="agent-chatgpt-account" size="small" :model-value="chatgpt?.selected" :options="accounts" :disabled="chatgpt?.disabled ?? true" /></label>
+      <UiButton id="agent-chatgpt-login" variant="action" size="regular" type="button" :disabled="chatgpt?.disabled ?? true">{{ t('Continue with ChatGPT') }}</UiButton>
+      <UiButton id="agent-chatgpt-logout" variant="action" tone="danger" size="regular" type="button" :disabled="chatgpt?.logoutDisabled ?? true">{{ t('Sign out / cancel sign-in') }}</UiButton>
       <p id="agent-chatgpt-status" role="status">
         <a v-if="chatgpt?.signInPath" data-agent-sign-in :href="chatgpt.signInPath" target="_blank" rel="noopener noreferrer">{{ t('Continue with ChatGPT') }}</a>
         <template v-else>{{ chatgpt?.pending ? t('Complete sign-in in your browser.') : chatgpt?.error || (chatgpt?.connected ? t('ChatGPT account connected') : t('Sign in to use your ChatGPT plan.')) }}</template>
@@ -73,9 +73,9 @@ const parts = entry => entry.kind === 'tool' ? [{ text: entry.text, ltr: false }
       <li v-for="(entry, index) in view?.entries ?? []" :key="index" :class="`agent-entry agent-entry-${entry.kind}`" :dir="entry.kind === 'tool' ? 'ltr' : 'auto'" :data-outcome="entry.outcome"><template v-for="(part, i) in parts(entry)" :key="i"><bdi v-if="part.ltr" dir="ltr">{{ part.text }}</bdi><template v-else>{{ part.text }}</template></template></li>
     </ol>
     <form id="agent-form" class="agent-console-form">
-      <input id="agent-input" dir="auto" class="panel-surface-control" type="text" autocomplete="off" spellcheck="false" :disabled="view?.busy ?? true" :placeholder="t('zoom out to full planet view')" :aria-label="t('Typed command')" />
-      <UiButton id="agent-send" class="panel-surface-control" type="submit" :disabled="view?.busy ?? true">{{ t('SEND') }}</UiButton>
-      <UiButton id="agent-stop" class="panel-surface-control" type="button" :disabled="view?.stopDisabled ?? true">{{ t('STOP') }}</UiButton>
+      <input id="agent-input" dir="auto" class="gev-field" type="text" autocomplete="off" spellcheck="false" :disabled="view?.busy ?? true" :placeholder="t('zoom out to full planet view')" :aria-label="t('Typed command')" />
+      <UiButton id="agent-send" variant="primary" size="regular" type="submit" :disabled="view?.busy ?? true">{{ t('SEND') }}</UiButton>
+      <UiButton id="agent-stop" variant="action" tone="danger" size="regular" type="button" :disabled="view?.stopDisabled ?? true">{{ t('STOP') }}</UiButton>
     </form>
     <p id="agent-status" class="agent-console-status" role="status" aria-live="polite">{{ status }}</p>
   </UiDialog>

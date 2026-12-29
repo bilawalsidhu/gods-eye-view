@@ -10,35 +10,6 @@
   left: 0.9rem;
   bottom: 0.9rem;
   z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.45rem 0.7rem;
-  color: rgba(225, 244, 248, 0.92);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  letter-spacing: 0.09rem;
-  background: linear-gradient(
-    145deg,
-    rgba(10, 27, 37, 0.92),
-    rgba(7, 13, 22, 0.9)
-  );
-  border: 1px solid rgba(54, 220, 255, 0.38);
-  border-radius: 0.42rem;
-  box-shadow:
-    0 0.4rem 1.6rem rgba(0, 0, 0, 0.5),
-    0 0 1.2rem rgba(0, 212, 255, 0.07);
-  backdrop-filter: blur(18px) saturate(1.2);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  cursor: pointer;
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast);
-}
-
-#agent-console-chip:hover,
-#agent-console-chip:focus-visible {
-  border-color: rgba(54, 220, 255, 0.72);
 }
 
 #agent-console-chip[hidden] {
@@ -46,7 +17,7 @@
 }
 
 .agent-console-chip-caret {
-  color: rgba(54, 220, 255, 0.85);
+  color: rgb(var(--color-accent-bright-rgb) / 0.85);
 }
 
 #agent-console {
@@ -105,10 +76,6 @@
 
 .agent-console-close {
   grid-area: close;
-  padding: 0 0.4rem;
-  font-size: 0.9rem;
-  line-height: 1.4;
-  cursor: pointer;
 }
 
 .agent-console-selects {
@@ -131,7 +98,6 @@
 
 .agent-console-field select {
   max-width: 11rem;
-  font-size: 0.58rem;
 }
 
 .agent-console-cost {
@@ -170,8 +136,8 @@
   line-height: 1.45;
   /* Opaque enough that the Cesium attribution underneath cannot read through
      a line of transcript. */
-  background: rgba(4, 10, 16, 0.92);
-  border: 1px solid rgba(54, 220, 255, 0.14);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.92);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.14);
   border-radius: 0.3rem;
 }
 
@@ -186,15 +152,15 @@
 
 .agent-entry-user::before {
   content: '> ';
-  color: rgba(54, 220, 255, 0.85);
+  color: rgb(var(--color-accent-bright-rgb) / 0.85);
 }
 
 .agent-entry-agent {
-  color: rgba(225, 244, 248, 0.95);
+  color: rgb(var(--color-text-tint-rgb) / 0.95);
 }
 
 .agent-entry-tool {
-  color: rgba(140, 200, 220, 0.78);
+  color: rgb(var(--color-text-cool-rgb) / 0.78);
   font-size: 0.56rem;
 }
 
@@ -204,11 +170,11 @@
 }
 
 .agent-entry-warning {
-  color: #f3c969;
+  color: var(--color-amber-pale);
 }
 
 .agent-entry-error {
-  color: var(--panel-surface-error, #ff6b6b);
+  color: var(--panel-surface-error);
 }
 
 .agent-console-form {
@@ -222,12 +188,6 @@
   font-size: 0.65rem;
 }
 
-#agent-send {
-  font-size: 0.58rem;
-  letter-spacing: 0.08rem;
-  cursor: pointer;
-}
-
 .agent-console-status {
   margin: 0;
   font-size: 0.52rem;
@@ -236,7 +196,7 @@
 }
 
 #agent-console[data-agent-status='unavailable'] .agent-console-status {
-  color: var(--panel-surface-error, #ff6b6b);
+  color: var(--panel-surface-error);
   opacity: 1;
 }
 
@@ -343,7 +303,7 @@ body.scene-playback-mode #agent-console {
   background: repeating-linear-gradient(
     135deg,
     transparent 0 3px,
-    rgba(0, 212, 255, 0.6) 3px 4px
+    rgb(var(--color-accent-rgb) / 0.6) 3px 4px
   );
   transition: opacity var(--transition-fast);
 }
@@ -355,7 +315,7 @@ body.scene-playback-mode #agent-console {
 
 .agent-chatgpt {
   padding: 8px 12px;
-  border-bottom: 1px solid var(--panel-border, #33404c);
+  border-bottom: 1px solid var(--glass-border);
   font-size: 11px;
   line-height: 1.5;
 }
@@ -388,16 +348,18 @@ body.scene-playback-mode #agent-console {
 .agent-console-status {
   flex-shrink: 0;
 }
-#agent-stop {
-  font-size: 0.58rem;
-  letter-spacing: 0.08rem;
-}
 
 /* Follow the shell's actual activation, including wide landscape phones. */
 body.mobile-shell #agent-console-chip {
   left: calc(var(--mobile-left-inset, env(safe-area-inset-left, 0px)) + 0.9rem);
   bottom: calc(var(--mobile-tab-space, 58px) + 24px);
-  min-height: 44px;
+}
+
+/* Extend the 24px kit chip hit area to 44px without changing its skin. */
+body.mobile-shell #agent-console-chip::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
 }
 
 /* A small window must shrink its scrollable regions before its input row.

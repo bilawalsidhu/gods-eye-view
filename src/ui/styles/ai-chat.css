@@ -1802,7 +1802,7 @@ html[dir='rtl'] .gev-panel-layout [data-layout-undock] svg {
   min-inline-size: 0;
   margin: 0 0 12px;
   padding: 12px;
-  border: 1px solid var(--border-color, #ffffff26);
+  border: 1px solid var(--glass-border);
 }
 
 .gev-chat-account-settings .gev-field {
