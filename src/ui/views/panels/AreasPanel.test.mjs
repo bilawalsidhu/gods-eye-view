@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
+import { setLocale } from '../../../i18n/index.js';
+import { reachTitle, reachView } from '../../reachText.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import AreasPanel from './AreasPanel.vue';
@@ -171,6 +173,31 @@ test('groups show drawn shapes, then files; a row opens its area', async (t) => 
   $('[data-area-id="drawn:anno-1"]').click();
   assert.equal(areas.openId, 'drawn:anno-1');
 });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`a flight-time area's place keeps its own order in the list in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const { display } = mount(t);
+    const flight = { place: '-85, 20', minutes: 45, by: 'helicopter' };
+    const name = reachTitle(flight);
+    const renamed = `${flight.place} · West`;
+    const reach = reachView(flight);
+    display.publishDraw({
+      active: false,
+      marks: [
+        { ...mark('a1', name), reach },
+        { ...mark('a2', renamed), reach },
+      ],
+    });
+    await settle();
+    const row = (id) => $(`[data-area-id="drawn:${id}"] .areas-row__name`);
+    // The rest is not isolated: the row takes its direction from its words.
+    const place = locale === 'en' ? flight.place : `\u2068${flight.place}\u2069`;
+    assert.equal(row('a1').textContent, name.replace(flight.place, place));
+    assert.equal(row('a1').title, name);
+    assert.equal(row('a2').textContent, renamed);
+  });
 
 test('a 5,000-feature file renders one page of rows', async (t) => {
   const { display } = mount(t);

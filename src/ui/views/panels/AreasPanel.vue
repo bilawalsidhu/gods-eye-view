@@ -13,7 +13,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useContextConfirmation } from '../../openDialogs.js';
-import { formatNumber, t, tn } from '../../../i18n/index.js';
+import { formatNumber, isolate, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf, pictureAreaId } from '../../areaList.js';
 import UiToggle from '../../kit/UiToggle.vue';
@@ -215,6 +215,9 @@ function moveRow(row, folderId) {
   rowMenuFor.value = null;
   areas.moveToFolder(row.id, folderId);
 }
+// A flight-time area's place is isolated, so that in right-to-left text the
+// time and the aircraft after a Latin place still read right to left.
+const rowName = ({ name, place }) => (place ? isolate(place) + name.slice(place.length) : name);
 const folderName = (id) => folders.value.find((folder) => folder.id === id)?.name ?? '';
 async function moveRowToNew(row) {
   rowMenuFor.value = null;
@@ -501,7 +504,7 @@ function pick() {
                   <span class="areas-row__swatch" :style="{ background: swatch(row.color) }" aria-hidden="true"></span>
                   <UiIcon class="areas-row__kind" :name="row.icon" :size="null" />
                   <span class="areas-row__text">
-                    <span class="nearby-lists__name areas-row__name" :title="row.name">{{ row.name }}</span>
+                    <span class="nearby-lists__name areas-row__name" :title="row.name">{{ rowName(row) }}</span>
                     <span v-if="row.latestText" class="areas-row__latest">{{ row.latestText }}</span>
                   </span>
                   <span v-if="row.sizeText" class="nearby-lists__meta areas-row__size">{{ row.sizeText }}</span>

@@ -267,6 +267,8 @@ export function areaGroups({
         kind: mark.kind,
         icon: DRAWN_KIND_ICONS[mark.kind],
         name: mark.title,
+        // The place its name starts with, until the person renames the area.
+        place: mark.reach?.title === mark.title ? mark.reach.place : '',
         color: mark.color,
         sizeText:
           mark.kind === 'area'
