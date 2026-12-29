@@ -29,8 +29,10 @@ import {
   isSpotlightHighlighted,
   isSpotlightMatch,
   isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledHighlighted,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
@@ -2193,4 +2195,97 @@ test('a Spotlight altitude filter does not read an unknown altitude as 0 m', () 
   assert.equal(low('flights', unknownLive), false, 'live record');
   // A measured zero still matches.
   assert.equal(low('flights', { altitude: 0 }), true);
+});
+
+test("a row's record is read only where no committed result answers", () => {
+  const region = { center: { lat: 30, lon: -97 }, radiusKm: 100 };
+  const near = { lat: 30, lon: -97 };
+  const far = { lat: 50, lon: 10 };
+  const records = [near, far, near, far];
+  // The third and fourth were not visited.
+  const ids = ['a', 'b', 'c', 'd'];
+  let reads = 0;
+  const read = (source, slot) => {
+    reads++;
+    return source[slot];
+  };
+  const answers = (layerId) =>
+    ids.map((id, slot) => {
+      const match = isSpotlightReconciledMatchAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      const hidden = isSpotlightReconciledHiddenAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      assert.equal(
+        match,
+        isSpotlightReconciledMatch(layerId, id, records[slot]),
+      );
+      assert.equal(
+        hidden,
+        isSpotlightReconciledHidden(layerId, id, records[slot]),
+      );
+      return [match, hidden];
+    });
+  const commit = (layerId) => {
+    beginSpotlightReconcile(layerId);
+    spotlightVisit(layerId, 'a', near);
+    spotlightVisit(layerId, 'b', far);
+    endSpotlightReconcile(layerId);
+  };
+  const readsOf = (layerId) => {
+    reads = 0;
+    const got = answers(layerId);
+    return { got, reads };
+  };
+
+  assert.equal(readsOf('flights').reads, 0, 'no spotlight');
+
+  applySpotlight({ mode: 'spotlight', layers: ['flights'], region });
+  assert.equal(readsOf('flights').reads, 4, 'nothing committed yet');
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 2,
+  });
+  assert.equal(readsOf('military').reads, 0, 'a layer it does not target');
+
+  applySpotlight({ mode: 'isolate', layers: ['flights'], region });
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, true],
+      [true, false],
+      [false, true],
+    ],
+    reads: 4,
+  });
+
+  // Satellites move past their committed place: always tested live.
+  applySpotlight({ mode: 'spotlight', layers: ['satellites'], region });
+  commit('satellites');
+  [records[0], records[1]] = [far, near];
+  assert.deepEqual(readsOf('satellites'), {
+    got: [
+      [false, false],
+      [true, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 4,
+  });
 });
