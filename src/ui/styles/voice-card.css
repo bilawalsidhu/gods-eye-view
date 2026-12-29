@@ -343,6 +343,16 @@
   white-space: nowrap;
 }
 
+/* The name is cut in its own direction: a long English name keeps its start
+   on an Arabic card. */
+.gev-result-row-label > bdi {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .gev-result-row-go {
   flex: 0 0 auto;
   color: var(--text-dim);
