@@ -401,6 +401,28 @@ test('clean view and recording show what docked chat covered', () => {
   }
 });
 
+test('without a search bar chat docks above the dock and covers nothing', async (t) => {
+  const fixture = besideDockPage(t);
+  fixture.$('#gev-omnibar').remove();
+  await bind(t, fixture);
+  assert.equal(document.body.dataset.chatBesideDock, undefined);
+  assert.ok(placed(fixture.panel).bottom <= 790);
+});
+
+test('the open supplier list paints above docked chat', () => {
+  const credits = readStylesheet(
+    new URL('../ui/styles/foundation.css', import.meta.url),
+  );
+  const dock = readStylesheet(
+    new URL('../ui/styles/omnibar-dock.css', import.meta.url),
+  );
+  const raised = /#gev-credits:has\(\.gev-credits-popover\)\s*\{\s*z-index:\s*(\d+)/.exec(
+    credits,
+  );
+  const layer = /z-index:\s*(\d+)/.exec(dock);
+  assert.ok(Number(raised?.[1]) > Number(layer[1]));
+});
+
 test('undocked chat stays above the search bar in a low window', async (t) => {
   const fixture = besideDockPage(t);
   Object.assign(fixture.rects.get(fixture.$('#command-dock')), {

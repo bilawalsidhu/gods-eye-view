@@ -276,6 +276,9 @@ function layOut({ ui, name, placement = null, handle = null }) {
   const spaceBesideDock = (rtl, w, dockRect, minimized) => {
     if (!dockRect?.height || doc.body.classList.contains('cockpit-mode'))
       return null;
+    // Without the search bar the map's credits sit above the dock, where
+    // chat would cover them.
+    if (!doc.getElementById?.('gev-omnibar')) return null;
     const title = doc.querySelector?.(TITLE);
     const logo = doc.querySelector?.(TITLE_LOGO);
     const titleRect = title && onScreen(title);

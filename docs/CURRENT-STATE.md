@@ -10870,7 +10870,7 @@ stack's layout; minimized, its bar stays on that line and hides only the bottom
 readout. Asking for a start-side panel while chat covers it, by a shortcut, a
 command or a guide, minimizes chat. Opening chat once closed always docks it, and
 Settings opened from chat take the same place. Where under 280px of width or
-240px of height is left there, and in Cockpit, chat docks as the voice panel
+240px of height is left there, without the search bar, and in Cockpit, chat docks as the voice panel
 does.
 
 The voice panel, and chat without that room, dock at the bottom-start corner
