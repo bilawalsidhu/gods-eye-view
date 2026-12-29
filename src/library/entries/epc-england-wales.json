@@ -5,7 +5,7 @@
   "title": "Home energy ratings, England and Wales (EPC)",
   "provider": "Addresscloud / DLUHC",
   "description": "Every domestic Energy Performance Certificate in England and Wales at its UPRN, coloured by current rating A–G. Loads the homes in view once you zoom in below 4 km.",
-  "icon": "⌂",
+  "icon": "home",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["GB"],

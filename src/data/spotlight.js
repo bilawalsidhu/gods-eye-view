@@ -14,7 +14,12 @@ import {
 } from './aircraftClass.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
-import { vesselCategory, vesselKind } from './vesselTypes.js';
+import {
+  hasNoVesselType,
+  isVessel,
+  vesselCategory,
+  vesselKind,
+} from './vesselTypes.js';
 
 // Kept in sync with src/layers/satellites/classes.js (verified by spotlight.test.mjs)
 // so data-only packages importing spotlight do not pull in i18n locale bundles.
@@ -755,6 +760,9 @@ export function readSpotlightRecordField(
       );
     case 'speedKts':
       return record.speedKts ?? record.speed;
+    case 'lengthM':
+      // 0 is AIS for not reported.
+      return record.length > 0 ? record.length : null;
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
@@ -1445,6 +1453,9 @@ const VESSEL_CATEGORY_ALIASES = Object.freeze({
   sailing: 'leisure',
   pleasure: 'leisure',
   other: 'other',
+  // The part of `other` that reports no type at all.
+  unspecified: 'unspecified',
+  unknown: 'unspecified',
   military: 'military',
   naval: 'military',
   navy: 'military',
@@ -1490,6 +1501,7 @@ export const ALLOWED_VESSEL_CATEGORY_VALUES = Object.freeze([
   'leisure',
   'military',
   'other',
+  'unspecified',
 ]);
 
 /**
@@ -1566,13 +1578,22 @@ export function resolveVesselCategoryForRecord(record) {
 
 export function matchesVesselCategory(record, targetCat) {
   if (!record || typeof record !== 'object' || !targetCat) return false;
-  if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+  if (
+    targetCat !== 'unspecified' &&
+    typeof record.vesselCategory === 'string' &&
+    record.vesselCategory
+  ) {
     return canonicalVesselCategory(record.vesselCategory) === targetCat;
   }
   const resolvedType =
     record.shipType ??
     record.vesselType ??
     (record.type && record.type !== 'SEA' ? record.type : record.klass);
+  if (targetCat === 'unspecified')
+    return (
+      hasNoVesselType({ type: resolvedType, typeBroad: record.typeBroad }) &&
+      isVessel(record)
+    );
   if (targetCat === 'military') {
     if (vesselKind(resolvedType) === 'military') return true;
     if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {

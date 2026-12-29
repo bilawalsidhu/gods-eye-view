@@ -5,7 +5,7 @@
   "title": "US volcano alert status (USGS)",
   "provider": "USGS",
   "description": "Current alert levels and aviation colour codes for monitored US volcanoes across Alaska, Hawaii, the Cascades, California and the Marianas from the USGS Volcano Hazards Program.",
-  "icon": "▲",
+  "icon": "volcano",
   "maintainer": "github:GratefulDave",
   "coverage": {
     "countries": ["US"],

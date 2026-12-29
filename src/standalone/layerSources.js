@@ -63,7 +63,7 @@ export function createStandaloneLayerSources(
   });
   const defaults = {
     ...createReferenceSources(),
-    directions: createDirectionsSource(),
+    directions: createDirectionsSource({ areaWithin: true }),
     'recent-imagery': createRecentImagerySource({
       // Opens the connection to the COG bucket while a Sentinel-2 search runs.
       preconnect: (origin) => preconnectOrigin(origin),

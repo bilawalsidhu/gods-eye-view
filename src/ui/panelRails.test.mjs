@@ -572,6 +572,22 @@ test('natural height includes visible content, margins and wrapper chrome, exclu
   );
 });
 
+test('natural height of a header and a scrolling body counts what the body hides', () => {
+  const panel = element('panel');
+  const header = element('header');
+  const body = element('body');
+  panel.scrollHeight = 400;
+  body.scrollHeight = 900;
+  body.clientHeight = 340;
+  panel.computed.borderTopWidth = '1px';
+  panel.computed.borderBottomWidth = '1px';
+  panel.children = [header, body];
+  assert.equal(
+    measurePanelNaturalHeight(panel, (node) => node.computed),
+    962,
+  );
+});
+
 // Reproduce the allocation-dependent readings seen beside the weather card.
 // Outside measurement, CCTV is 391 px in focus and 629 px in normal mode;
 // Removing only the allocation leaves focus CSS active: its next reading is

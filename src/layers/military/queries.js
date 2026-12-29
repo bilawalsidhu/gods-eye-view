@@ -316,7 +316,7 @@ export function createQueries({
 
     name: 'Military Flights',
 
-    icon: '🎖️',
+    icon: 'fighter_jet',
 
     source: flightState.feed._lastSource,
 

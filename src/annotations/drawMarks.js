@@ -501,9 +501,6 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
         name: t('Name of {name}', { name: title }),
         swatch: t('Change the colour of {name}', { name: title }),
         colors: t('Colour of {name}', { name: title }),
-        toggle: visible
-          ? t('Hide {name}', { name: title })
-          : t('Show {name}', { name: title }),
         fly: t('Fly to {name}', { name: title }),
         details: t('Details of {name}', { name: title }),
         remove: t('Remove {name}', { name: title }),

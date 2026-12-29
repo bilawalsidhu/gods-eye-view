@@ -292,7 +292,7 @@ export function composeApplicationCatalog({
           surface,
           id: 'local-firms',
           name: 'FIRMS Active Fires',
-          icon: '▲',
+          icon: 'local_fire_department',
           // The provider alone: the row adds the feed's state (LIVE, an age,
           // KEY REQUIRED), so a source naming LIVE reads it twice.
           source: 'NASA FIRMS',

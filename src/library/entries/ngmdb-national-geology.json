@@ -5,7 +5,7 @@
   "title": "US national geologic map units (USGS NGMDB)",
   "provider": "USGS NGMDB",
   "description": "USGS geologic map units for the United States (National Earth Surface): each unit's map symbol, whose letters give its age (K is Cretaceous), and how confidently it was identified. Loads below 15 km.",
-  "icon": "◭",
+  "icon": "layers",
   "maintainer": "github:aishotthesheriff",
   "coverage": {
     "countries": ["US"]

@@ -115,7 +115,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // osm-places gains the facts they read as analyst fields.
     // resolve_area adds reach: a flight time, its aircraft, there and back.
     // set_layer_visibility adds "all".
-    'b1c4df37e0602959d525cef03b70479ea8f03871e8888b67c42fd2dc2325079c',
+    // osm_query adds liveFilters, for a live layer as one side.
+    // ais-live-vessels adds lengthM.
+    '7bfac0f78d0db1e04d18d58df959c1868c20375b79b588bd8fa85a2b6029c5c8',
   );
 });
 
