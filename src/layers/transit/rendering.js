@@ -178,8 +178,8 @@ export function createRendering({ state, services, parts }) {
     state._stillIcons.set([]);
     state._movingIcons.set([]);
     state._markersShown = false;
-    // One marker per covered feed, shown while the camera is too high for
-    // vehicles (viewport.js): the globe shows where the layer has vehicles.
+    // One marker per covered feed, shown until a feed is in range
+    // (`coverageShown`): the globe shows where the layer has vehicles.
     state._coverage = createCoverageMarkers({
       viewer,
       id: `transit:${instance}:coverage`,
