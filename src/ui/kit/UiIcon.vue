@@ -18,7 +18,10 @@ defineProps({
 <template>
   <span
     class="ui-icon material-symbols-outlined"
-    :class="{ 'ui-icon--directional': directional, 'ui-icon--drawn': DRAWN_ICONS[name] }"
+    :class="{
+      'ui-icon--directional': directional,
+      'ui-icon--drawn': DRAWN_ICONS[name],
+    }"
     :style="size == null ? undefined : { fontSize: `${size}px` }"
     aria-hidden="true"
     ><svg v-if="DRAWN_ICONS[name]" viewBox="0 0 24 24">
