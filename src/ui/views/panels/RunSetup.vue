@@ -465,7 +465,9 @@ watch(confirmDialog, (dialog, _, onCleanup) => {
   const doc = dialog.ownerDocument;
   function keepFocus(event) {
     if (!confirming.value || dialog.contains(event.target)) return;
-    // A second dialog (e.g. the native Library) can open above Setup.
+    // The question covers Context only: the search, Chat and the rest of the
+    // page still take focus, as does a dialog opened above it.
+    if (!dialog.closest('#global-context-panel')?.contains(event.target)) return;
     if (event.target.closest?.('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
     cancelButton.value?.$el.focus();
   }

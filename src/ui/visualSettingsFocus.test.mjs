@@ -6,16 +6,19 @@ test('revealing parameters keeps keyboard focus in view but scrolls for a pointe
   const frames = [];
   const reveals = [];
   const tile = { scrollIntoView: (options) => reveals.push(options) };
-  const header = { getBoundingClientRect: () => ({ bottom: 60 }) };
   let keyboard = true;
-  const panel = {
+  // The body scrolls; the panel around it does not.
+  const body = {
     scrollTop: 10,
+    getBoundingClientRect: () => ({ top: 60 }),
     querySelector(selector) {
-      if (selector === '.pp-header-row') return header;
       if (selector === '.visual-presets__style:focus-visible' && keyboard)
         return tile;
       return null;
     },
+  };
+  const panel = {
+    querySelector: (selector) => (selector === '.pp-panel-body' ? body : null),
   };
   const reveal = () => {
     VisualSettings.prototype._revealStyleParameters.call({
@@ -30,9 +33,9 @@ test('revealing parameters keeps keyboard focus in view but scrolls for a pointe
   };
   reveal();
   assert.deepEqual(reveals, [{ block: 'nearest', inline: 'nearest' }]);
-  assert.equal(panel.scrollTop, 10);
+  assert.equal(body.scrollTop, 10);
   keyboard = false;
   reveal();
   assert.equal(reveals.length, 1);
-  assert.equal(panel.scrollTop, 452);
+  assert.equal(body.scrollTop, 452);
 });

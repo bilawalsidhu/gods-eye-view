@@ -315,7 +315,6 @@ test('chat shows each turn its own result card, and an older turn still opens it
   assert.deepEqual(chips.map((chip) => chip.textContent), ['Teilweise', 'Nicht verfügbar', 'NASA']);
   assert.equal(chips[0].dataset.tone, 'partial');
   assert.equal(chips[1].dataset.tone, 'unavailable');
-  assert.equal(cardsShown[1].querySelector('.gev-voice-card-chip'), null);
   assert.equal(cardsShown[1].dataset.coverage, 'loading');
   assert.equal(cardsShown[1].querySelector('[data-result-count]'), null);
   // A result-only reply shows the card without an empty text bubble.

@@ -84,7 +84,14 @@ let toastFocusInside = false;
 let heldByView = false;
 function syncToastHold() {
   const current = toast.value;
-  if (!current?.visible) return;
+  // Without its button nothing in the notice holds focus, and once it hides
+  // nothing is over it: a removed button sends no focusout.
+  if (!current?.visible || !current.action) toastFocusInside = false;
+  if (!current?.visible) {
+    toastPointerInside = false;
+    heldByView = false;
+    return;
+  }
   const hold =
     current.action &&
     (dialogOpen.value || toastPointerInside || toastFocusInside);

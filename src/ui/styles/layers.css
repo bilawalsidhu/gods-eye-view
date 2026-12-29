@@ -386,7 +386,6 @@ body.recording-mode .gev-panel-rail {
 /* While the replay runs, pause and cancel take Replay's place in the row. */
 #space-mission-panel .mission-replay-transport {
   display: flex;
-  align-items: center;
   flex: 1;
   align-items: center;
   gap: 0.35rem;
@@ -1374,6 +1373,7 @@ body.mobile-shell #smart-layers-row {
 @media (prefers-reduced-motion: reduce) {
   #left-panel-stack,
   #right-context-rail,
+  .gev-panel-rail,
   .data-auto-chip {
     transition: none;
   }

@@ -27,6 +27,19 @@ function rendered(dialog) {
   return true;
 }
 
+const holdsDialog = (node) =>
+  node.nodeType === 1 &&
+  (node.matches(ANY_DIALOG) || node.querySelector(ANY_DIALOG) !== null);
+// A readout or a list row that comes or goes holds no dialog: the page's
+// steady changes neither rebuild the watch nor read layout.
+const concernsDialog = (records) =>
+  records.some(
+    ({ type, addedNodes, removedNodes }) =>
+      type === 'attributes' ||
+      Array.prototype.some.call(addedNodes, holdsDialog) ||
+      Array.prototype.some.call(removedNodes, holdsDialog),
+  );
+
 const open = shallowRef(false);
 /**
  * Whether a dialog is open: the one signal for whatever must give way to a
@@ -87,6 +100,7 @@ export function followOpenDialogs(doc = globalThis.document) {
         }
       }
     },
+    concernsDialog,
   );
   let held = true;
   return () => {

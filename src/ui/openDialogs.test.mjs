@@ -136,3 +136,20 @@ test('ancestors and sheet changes hide mounted alerts without silencing another 
   await settle();
   assert.equal(on(), false);
 });
+
+test('a change that holds no dialog leaves the watch as it is', async (t) => {
+  document.body.replaceChildren();
+  const list = add('<ul></ul>');
+  add('<div role="dialog"></div>');
+  const stop = followOpenDialogs(document);
+  t.after(stop);
+  const scan = t.mock.method(document.body, 'querySelectorAll');
+  list.innerHTML = '<li>1</li><li>2</li>';
+  await settle();
+  list.replaceChildren();
+  await settle();
+  assert.equal(scan.mock.callCount(), 0);
+  list.innerHTML = '<li><dialog></dialog></li>';
+  await settle();
+  assert.ok(scan.mock.callCount() > 0, 'a dialog that comes is followed');
+});

@@ -55,7 +55,6 @@ export function cornerControls(root) {
  * @param {Array<DOMRect|null|undefined>} corner The corner controls' boxes.
  * @param {number} width The window's width.
  * @param {DOMRect|null} [column] The corner-actions column's box.
- * @param {boolean} [rtl] Whether the corner is on the left.
  * @param {number} [buttonWidth] The rendered button width.
  * @returns {{top: number, right: number, compact?: boolean}} Pixels from
  *   the top and inline end, `compact` for the icon-only button.
