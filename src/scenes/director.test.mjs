@@ -3449,12 +3449,21 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
     assert.notEqual(director.getPlaybackStatus().activeSceneId, transientId);
     assert.notEqual(director.getPlaybackStatus().activeShotId, 'tv-shot-1');
 
-    // Deleting an active loaded persisted shot updates activeShotId so it never points to a deleted shot.
+    // Deleting an active loaded persisted shot clears activeShotId so it never points to
+    // a deleted shot or falsely treats an unloaded replacement shot as already loaded.
     const loadedShotId = firstScene.shots[0].id;
     await director.loadShot(firstScene.id, loadedShotId, { flyDuration: 0 });
     assert.equal(director.getPlaybackStatus().activeShotId, loadedShotId);
     director.deleteShot(firstScene.id, loadedShotId);
-    assert.notEqual(director.getPlaybackStatus().activeShotId, loadedShotId);
+    assert.equal(director.getPlaybackStatus().activeShotId, null);
+    if (firstScene.shots.length >= 1) {
+      const visualBeforeDeleteSeek = director.styleManager.visualStates.length;
+      assert.equal(await director.seekScene(firstScene.id, 0), true);
+      assert.ok(
+        director.styleManager.visualStates.length > visualBeforeDeleteSeek,
+        'seeking after deleting the loaded shot must reapply visual state',
+      );
+    }
 
     // Deleting the active persisted scene clears activeSceneId so status reflects the new selection.
     const deletedSceneId = firstScene.id;

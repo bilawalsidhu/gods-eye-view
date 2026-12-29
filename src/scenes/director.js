@@ -1370,8 +1370,7 @@ export class SceneDirector {
       this._activeSceneId === sceneId &&
       this._activeShotId === shotId
     ) {
-      this._activeShotId =
-        sceneId === this._selectedSceneId ? this._selectedShotId : null;
+      this._activeShotId = null;
     }
     const inStories = !!scene.stories;
     // A scene without shots has nothing to show in Stories.
