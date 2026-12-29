@@ -372,14 +372,6 @@ function layerList(cards, group, center, options = {}) {
     ...(beyondOnly && { beyondCount: beyond.length }),
     items: shareableRows(cards, rows, approximate),
     beyond: shareableRows(cards, beyond, approximate),
-    // viewLists removes these values after reading the panel's ranking inputs.
-    ...(view && {
-      ranked: {
-        scope: fallback ? 'none' : group.scope,
-        beyond: beyond.length,
-        count,
-      },
-    }),
     ...(onScreen?.folded && { folded: true }),
     ...(onScreen &&
       !onScreen.folded &&
@@ -1218,11 +1210,16 @@ function viewLists(cards, missionsOn, query, counts, now) {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
   const rank = (id) => countLayerRank(id, live);
-  // Rank as the panel does, before a count is hidden or replaced for the export.
-  const scopeRanks = new Map();
+  const scopeRank = (list) =>
+    cardScopeRank(
+      list.scope,
+      list.beyond.length,
+      list.count,
+      list.status === 'unavailable',
+    );
   const lists = groups
     .map((group) => {
-      const { ranked, ...listed } = layerList(cards, group, center, {
+      const listed = layerList(cards, group, center, {
         remembers: !query,
         view: { where, globe },
         headline: query ? '' : group.summary?.headline,
@@ -1235,17 +1232,6 @@ function viewLists(cards, missionsOn, query, counts, now) {
       const row = live.find(({ id }) => id === group.layerId);
       const presentation = row ? presentLayerRow(row) : null;
       const tone = presentation?.tone ?? null;
-      const waiting =
-        list.status === 'loading' || (ranked.count === 0 && tone === 'loading');
-      scopeRanks.set(
-        group.layerId,
-        cardScopeRank(
-          ranked.scope,
-          ranked.beyond,
-          waiting ? null : ranked.count,
-          list.status === 'unavailable' || tone === 'unavailable',
-        ),
-      );
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
         return { ...list, status: 'unavailable' };
       if (globe && !query) {
@@ -1256,10 +1242,6 @@ function viewLists(cards, missionsOn, query, counts, now) {
           row?.enabled ? row.stats : null,
         );
         if (Number.isFinite(known?.count)) {
-          scopeRanks.set(
-            group.layerId,
-            cardScopeRank('total', ranked.beyond, known.count),
-          );
           const ageMs = Number.isFinite(known.at)
             ? Math.max(0, now - known.at)
             : null;
@@ -1312,8 +1294,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
     })
     .sort(
       (a, b) =>
-        scopeRanks.get(a.layerId) - scopeRanks.get(b.layerId) ||
-        rank(a.layerId) - rank(b.layerId),
+        scopeRank(a) - scopeRank(b) || rank(a.layerId) - rank(b.layerId),
     );
   if (cards.leadLayer) {
     const lead = lists.findIndex((list) => list.layerId === cards.leadLayer);
