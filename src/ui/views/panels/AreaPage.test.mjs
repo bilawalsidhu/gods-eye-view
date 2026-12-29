@@ -1214,22 +1214,29 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850\u00a0km/h');
 });
 
-test("a flight-time area's page is headed by its place when the name was cut or made in another language", async (t) => {
-  t.after(() => setLocale('en'));
-  const reach = { place: 'Hartsfield-Jackson Atlanta International Airport', lat: 33.64, lon: -84.43, minutes: 90, by: 'jetliner', roundTrip: true, assumed: true };
-  setLocale('ar');
-  const name = reachTitle(reach).slice(0, 80); // what the engine keeps
-  const page = () => ({
-    marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name, reach, polygons: reachPolygons(reach) }]),
+for (const locale of ['ar', 'he', 'en'])
+  test(`a flight-time area's page is headed by the whole name when it is not the automatic one in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const place = '37.78, -122.44';
+    const reach = { place, lat: 37.78, lon: -122.44, minutes: 90, by: 'jetliner', roundTrip: true, assumed: true };
+    setLocale(locale === 'he' ? 'ar' : 'he');
+    const older = reachTitle(reach);
+    setLocale(locale);
+    const name = reachTitle(reach);
+    const page = (name) => ({
+      marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name, reach, polygons: reachPolygons(reach) }]),
+    });
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    const { display } = mount(t, 'drawn:anno-9', page(name));
+    await settle();
+    assert.equal($('[data-area-title]').textContent, whole(place));
+    // Words the person added, a name the engine cut, one made in another language.
+    for (const kept of [`${name} (West)`, name.slice(0, -5), older]) {
+      display.publishDraw({ active: false, ...page(kept) });
+      await settle();
+      assert.equal($('[data-area-title]').textContent, whole(kept.replace(place, whole(place))));
+    }
   });
-  const { display } = mount(t, 'drawn:anno-9', page());
-  await settle();
-  assert.equal($('[data-area-title]').textContent, `\u2068${reach.place}\u2069`);
-  setLocale('he');
-  display.publishDraw({ active: false, ...page() });
-  await settle();
-  assert.equal($('[data-area-title]').textContent, `\u2068${reach.place}\u2069`);
-});
 
 test("a short flight's radius is in the page's language, to a tenth of a kilometre", async (t) => {
   t.after(() => setLocale('en'));

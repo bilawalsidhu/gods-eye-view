@@ -56,8 +56,14 @@ const reachOptions = computed(() =>
 );
 const title = computed(() =>
   // Its time and aircraft are rows below: the place alone, until it is renamed.
-  (reach.value && reachPlace(area.value.mark.title, reach.value)) || (drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : ''),
+  reach.value?.place && area.value.mark.title === reach.value.title ? reach.value.place : drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',
 );
+// The name as the heading shows it: in right-to-left text the place at the
+// start of a flight-time area's whole name keeps its own order.
+const heading = computed(() => {
+  const place = reach.value ? reachPlace(title.value, reach.value) : '';
+  return isolate(place ? isolate(place) + title.value.slice(place.length) : title.value);
+});
 // What a shape is, in the words an imported feature's kind uses: a drawn
 // area is a polygon, as a file's is.
 const KIND_WORDS = {
@@ -324,7 +330,7 @@ function openRun(run) {
     <div class="area-page__title-row" data-area-title-row>
       <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
       <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-model="draftName" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true, false)" />
-      <h3 v-else class="area-page__title" data-area-title>{{ isolate(title) }}</h3>
+      <h3 v-else class="area-page__title" data-area-title>{{ heading }}</h3>
       <template v-if="drawn">
         <UiButton variant="action" class="area-page__icon-button" data-area-action="inspect" :label="t('Open on Inspect')" @click="openOnInspect"><UiIcon name="info" :size="null" /></UiButton>
         <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>

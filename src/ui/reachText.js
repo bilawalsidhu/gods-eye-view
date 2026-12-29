@@ -45,9 +45,11 @@ export const reachTitle = (reach) =>
     .join(' · ');
 
 /**
- * The place a flight-time area's name starts with, or '' once the person has
- * renamed it. A name keeps the language it was made in and may be cut short, so
- * it is told by the first number of its time, the same in every language.
+ * The place a flight-time area's name starts with, or '' when the name no longer
+ * starts with its place and time. A name keeps the language it was made in and
+ * may be cut short, so it is told by the first number of its time, the same in
+ * every language. Words of the person's own may follow: isolate the place with
+ * this, never show it instead of the name.
  */
 export function reachPlace(name, { place, title }) {
   const number = (text) =>
