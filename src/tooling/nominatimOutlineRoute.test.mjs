@@ -1496,6 +1496,32 @@ test('a search asks Nominatim for the page language first, English otherwise', a
   ]);
 });
 
+test('a search in another language also answers with the English name', async (t) => {
+  const time = clock();
+  const { calls, fetchImpl } = stubFetch(async () =>
+    json([
+      {
+        lat: '48.95',
+        lon: '11.4',
+        name: 'Bayern',
+        display_name: 'Bayern, Deutschland',
+        addresstype: 'state',
+        namedetails: { name: 'Bayern', 'name:en': 'Bavaria' },
+      },
+    ]),
+  );
+  const gate = publicGate(t, { fetchImpl, ...time });
+  const search = createNominatimSearchProvider({ gate });
+  const { results } = await search('Bayern', null, { language: 'de' });
+  assert.equal(results[0].english_name, 'Bavaria');
+  // In English the answer's own name is it.
+  await search('Bayern', null);
+  assert.deepEqual(
+    calls.map((url) => new URL(url).searchParams.get('namedetails')),
+    ['1', null],
+  );
+});
+
 test('the search route passes the page language to Nominatim', async (t) => {
   const time = clock();
   const { calls, fetchImpl } = stubFetch(async () => json([]));

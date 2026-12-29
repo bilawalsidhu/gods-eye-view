@@ -21,7 +21,7 @@ export { CYBER_SONAR_PERIOD_MS, cyberSonarAngleDeg };
 // contacts still compose after layer updates on each actual draw so owner
 // color writes cannot flash through during camera/fleet animation.
 export const CYBER_SONAR_RENDER_INTERVAL_MS = 80;
-const CYBER_SONAR_DEFAULTS = Object.freeze({
+export const CYBER_SONAR_DEFAULTS = Object.freeze({
   rings: 8,
   range: 100,
   intensity: 70,
@@ -318,44 +318,53 @@ export function setCyberSonarEnabled(
   return enabled;
 }
 
-/**
- * Whether the map-mode sweep should alter flight presentation. `hudActive`
- * is the HUD's visibility from its owner, which a caller acting on it in the
- * same turn passes; otherwise the rendered `#intel-hud` class answers.
- */
-export function isCyberSonarActive({
-  root = globalThis.document?.documentElement,
-  body = globalThis.document?.body,
-  hud,
-  hudActive,
-  reducedMotion,
-} = {}) {
-  // Keep optional method calls in the body: production downleveling of nested
-  // parameter initializers can otherwise lose the method's receiver binding.
-  if (hud === undefined)
-    hud = globalThis.document?.getElementById?.('intel-hud');
-  if (reducedMotion === undefined)
-    reducedMotion = prefersReducedMotion(globalThis);
-  return !!(
-    isCyberSonarEnabled(root) &&
-    (hudActive ?? hud?.classList?.contains?.('active')) &&
-    !body?.classList?.contains?.('cockpit-mode') &&
-    !reducedMotion
+const SHORT_HUD_EXCLUDED_BODY_CLASSES = [
+  'cockpit-mode',
+  'mobile-shell',
+  'scene-playback-mode',
+  'ui-clean-view',
+  'recording-mode',
+];
+
+function isHudHiddenInShortDesktopWindow(body, win) {
+  if (!win?.matchMedia?.('(max-height: 640px)')?.matches) return false;
+  return !SHORT_HUD_EXCLUDED_BODY_CLASSES.some((name) =>
+    body?.classList?.contains?.(name),
   );
 }
 
+/** Whether the animated map-mode sweep should run (off under reduced motion). */
+export function isCyberSonarActive(options = {}) {
+  return (
+    isCyberMapThemeActive(options) &&
+    !(options.reducedMotion ?? prefersReducedMotion(globalThis))
+  );
+}
+
+/**
+ * Whether Cyber map highlighting is active. `hudActive` is the HUD's
+ * visibility from its owner, which a caller acting on it in the same turn
+ * passes; otherwise the rendered `#intel-hud` class answers. A desktop window
+ * 640px tall or less (outside excluded modes) turns it off too.
+ */
 export function isCyberMapThemeActive({
   root = globalThis.document?.documentElement,
   body = globalThis.document?.body,
   hud,
   hudActive,
 } = {}) {
+  // Keep optional method calls in the body: production downleveling of nested
+  // parameter initializers can otherwise lose the method's receiver binding.
   if (hud === undefined)
     hud = globalThis.document?.getElementById?.('intel-hud');
   return !!(
     isCyberSonarEnabled(root) &&
     (hudActive ?? hud?.classList?.contains?.('active')) &&
-    !body?.classList?.contains?.('cockpit-mode')
+    !body?.classList?.contains?.('cockpit-mode') &&
+    !isHudHiddenInShortDesktopWindow(
+      body,
+      hud?.ownerDocument?.defaultView ?? globalThis,
+    )
   );
 }
 

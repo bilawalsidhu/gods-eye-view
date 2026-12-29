@@ -74,9 +74,6 @@ test('marine features resolve as kind "marine"', async () => {
 
 test('straits resolve to the pack polygon under the names people use', async () => {
   for (const [query, name] of [
-    ['Bab-el-Mandeb', 'Bab el Mandeb'],
-    ['Bab al-Mandab', 'Bab el Mandeb'],
-    ['Strait of Bab-el-Mandeb', 'Bab el Mandeb'],
     ['Strait of Taiwan', 'Taiwan Strait'],
     ['Formosa Strait', 'Taiwan Strait'],
     ['Singapore Strait', 'Strait of Singapore'],
@@ -85,7 +82,6 @@ test('straits resolve to the pack polygon under the names people use', async () 
     ['Bosphorus Strait', 'Bosporus'],
     ['Malacca Strait', 'Strait of Malacca'],
     ['the Strait of Malacca', 'Strait of Malacca'],
-    ['Gibraltar Strait', 'Strait of Gibraltar'],
     ['Florida Strait', 'Straits of Florida'],
     ['Dardanelles Strait', 'Dardanelles'],
     ['Strait of Korea', 'Korea Strait'],
@@ -98,6 +94,9 @@ test('straits resolve to the pack polygon under the names people use', async () 
   // A strait word never turns an island or a city into a strait.
   assert.equal(await findNaturalRegion('Lombok Strait'), null);
   assert.equal(await findNaturalRegion('Strait of Hormuz'), null);
+  // Slivers in the pack are no shape for the water they are named for.
+  for (const query of ['Strait of Gibraltar', 'Bab el Mandeb', 'Yucatan Channel'])
+    assert.equal(await findNaturalRegion(query), null, query);
 });
 
 test('nonsense / non-natural-region queries return null', async () => {

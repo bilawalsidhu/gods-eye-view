@@ -24,6 +24,7 @@ import StoryTimeline from './StoryTimeline.vue';
 import StoryContext from './StoryContext.vue';
 import StoryRail from './StoryRail.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 
 /**
  * One story (prototype `.scr-story`): a GEV scene playing on GEV's Cesium
@@ -343,9 +344,9 @@ watch([k, page], () => nextTick(sizeCard));
       <aside class="st-chapters" :aria-label="t('Chapters')">
         <div class="ch-credit">
           <span class="label"
-            ><span class="chip">{{
-              story.draft ? t('DRAFT') : t('STORY')
-            }}</span></span
+            ><UiChip class="story-kind">{{
+              story.draft ? t('Draft') : t('Story', { context: 'kind' })
+            }}</UiChip></span
           >
           <div class="t">{{ title }}</div>
           <div class="c-meta">{{

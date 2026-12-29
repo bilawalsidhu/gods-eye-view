@@ -57,6 +57,7 @@ const portableExport = (key) =>
     './tools',
     './tools/mcp',
     './tools/services',
+    './tools/services/core',
     './view',
     './voice/action-schemas',
     './voice/session',

@@ -269,7 +269,10 @@ export function stationModelScene(
     const item = draw.live(setId)?.items.get(itemId);
     put('item', Boolean(item));
     if (item) {
-      put(item.show, item.url, item.scale, item.minPixelSize);
+      // The reference has no far model: which of the two draws is tested by
+      // stationModel.test.mjs.
+      const url = item.url.replace('/iss-far.glb', '/iss.glb');
+      put(item.show, url, item.scale, item.minPixelSize);
       put(item.displayRange[0], item.displayRange[1], item.meta.norad);
       put(item.pos.x, item.pos.y, item.pos.z);
       const o = item.orientation;

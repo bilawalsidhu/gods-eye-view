@@ -122,6 +122,47 @@ export function imageryArtifacts(view) {
   ];
 }
 
+/** The layer's snapshot once its search is over, or as it is when `signal` aborts. */
+function searchedSnapshot(layer, signal) {
+  return new Promise((resolve) => {
+    let off = null;
+    let last = layer.getSnapshot();
+    const end = () => {
+      off?.();
+      signal?.removeEventListener('abort', end);
+      resolve(last);
+    };
+    const look = (snapshot) => {
+      last = snapshot;
+      if (!snapshot.searching && !snapshot.siteWaiting) end();
+    };
+    if (signal?.aborted || (!last.searching && !last.siteWaiting)) return end();
+    signal?.addEventListener('abort', end, { once: true });
+    off = layer.subscribe(look);
+  });
+}
+
+/** What chat and voice are told of the days found (English, as a tool's summary). */
+function daysFound({
+  searching,
+  error,
+  candidates = [],
+  cloudHiddenDays = 0,
+  readout,
+  lookback,
+}) {
+  if (searching)
+    return 'The image days are still loading; they show on the map as they arrive.';
+  const days = new Set(candidates.map(({ day }) => day)).size;
+  // Beside its days, the layer's "error" is only advice (zoom in to compare).
+  if (!days && error) return `No image days to show: ${error}`;
+  if (!days && cloudHiddenDays)
+    return `No image day is under the cloud limit asked for; ${cloudHiddenDays} cloudier ${cloudHiddenDays === 1 ? 'day is' : 'days are'} hidden.`;
+  if (!days)
+    return `No image days found in the last ${lookback?.days ?? 30} days.`;
+  return `${days} image day${days === 1 ? '' : 's'} found.${readout ? ` On the map: ${readout}.` : ''}`;
+}
+
 /** What a run keeps of the readout, to reopen it as it was left. */
 const VIEW_PARAMS = ['a', 'b', 'mode', 'split', 'satellite', 'kind', 'show'];
 
@@ -170,8 +211,11 @@ export function installRecentImageryWorkflow({
       ownOff -= 1;
     }
   };
+  // A run is turning the layer on: it comes on for that run or for none.
+  let ownOn = 0;
   const turnOn = async () => {
     if (dataManager.isEnabled?.(IMAGERY_LAYER)) return;
+    ownOn += 1;
     try {
       await dataManager.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
     } catch (error) {
@@ -179,6 +223,8 @@ export function installRecentImageryWorkflow({
         '[RecentImageryWorkflow] turning the layer on failed:',
         error,
       );
+    } finally {
+      ownOn -= 1;
     }
   };
   /** The layer's Detail and Max cloud as the run's settings. */
@@ -206,7 +252,7 @@ export function installRecentImageryWorkflow({
     return layer.setBox(area.box);
   };
 
-  async function start({ place, params, run }) {
+  async function start({ place, params, run, signal }) {
     // No summary: the run's head line already says where.
     const summary = { summary: '' };
     // An area the layer turned on with: keep it, its pins and its settings.
@@ -262,6 +308,12 @@ export function installRecentImageryWorkflow({
       if (pick) applyParams(pick);
     }
     await turnOn();
+    // Removed or replaced meanwhile: the map is no longer this run's.
+    if (signal?.aborted) return summary;
+    if (dataManager.isEnabled?.(IMAGERY_LAYER) === false)
+      return {
+        refused: t('{name} could not start.', { name: t('Recent imagery') }),
+      };
     // Framing is a courtesy: imagery shows even where the camera cannot fly.
     try {
       await layer.flyToBox?.({ insetsFor: mapViewInsets });
@@ -337,6 +389,12 @@ export function installRecentImageryWorkflow({
       stop: () => turnOff(),
       // The days and outline as the run lets go of the map, to show later.
       keep,
+      // The run is over once the layer is on: only the answer waits for its days.
+      async tell(run, { signal }) {
+        const snapshot = await searchedSnapshot(layer, signal);
+        // Another run took the layer meanwhile: these days are not this one's.
+        return owned?.runId === run.runId ? daysFound(snapshot) : null;
+      },
       artifacts: imageryArtifacts,
       panel: RecentImageryRunPanel,
     },
@@ -463,6 +521,11 @@ export function installRecentImageryWorkflow({
     }
     if (change.enabled !== true || runs.liveRun(RECENT_IMAGERY_WORKFLOW))
       return;
+    // The run it was coming on for has gone: so does the imagery.
+    if (ownOn) {
+      void turnOff();
+      return;
+    }
     if (!layer.getSnapshot?.()?.box) layer.useCurrentView?.();
     const restored = change.origin in ADOPTED_NAMES;
     // A reload left the layer on with a kept run on its area: that run is
