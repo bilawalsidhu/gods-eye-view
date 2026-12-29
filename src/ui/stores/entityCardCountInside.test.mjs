@@ -85,3 +85,45 @@ test('countInside names the layers still loading or unavailable instead of count
     { layerId: 'quakes', name: 'Earthquakes', state: 'unavailable' },
   ]);
 });
+
+test('countInside marks a count whose layer holds only some of the items inside', () => {
+  const now = Date.now();
+  const inside = { id: 'v1', lat: 51.05, lon: 4.05 };
+  const layer = (id, records, state) => ({
+    id,
+    name: id,
+    records,
+    stats: { count: 1, lastUpdate: now },
+    module: {
+      getAreaRecordsState: () => {
+        if (state === 'throws') throw new Error('gone');
+        return state;
+      },
+    },
+  });
+  const counted = setup([
+    layer('a-whole', [inside], null),
+    layer('b-part', [inside], 'partial'),
+    layer('c-coming', [inside], 'loading'),
+    layer('d-throws', [inside], 'throws'),
+    layer('none', [], null),
+    layer('none-part', [], 'partial'),
+    layer('none-coming', [], 'loading'),
+  ]).countInside(SQUARE);
+  assert.deepEqual(
+    counted.rows.map((row) => [row.layerId, row.count, row.partial === true]),
+    [
+      ['a-whole', 1, false],
+      ['b-part', 1, true],
+      ['c-coming', 1, true],
+      ['d-throws', 1, false],
+    ],
+  );
+  assert.deepEqual(
+    counted.waiting.map((row) => [row.layerId, row.state]),
+    [
+      ['none-part', 'unavailable'],
+      ['none-coming', 'loading'],
+    ],
+  );
+});

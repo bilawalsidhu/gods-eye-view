@@ -1245,6 +1245,22 @@ test('a rightward swipe on the Context sheet steps back to the previous card', (
   }
 });
 
+test('forced colors keep a tab selection and search focus visible', () => {
+  const styles = (name) =>
+    readFileSync(
+      new URL('./styles/' + name + '.css', import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+  assert.match(
+    styles('mobile-shell'),
+    /@media \(forced-colors: active\) \{ body\.mobile-shell \.mobile-tab\[aria-expanded='true'\] \.mobile-tab-label \{[^}]*text-decoration: underline double/,
+  );
+  assert.match(
+    styles('omnibar-dock'),
+    /@media \(forced-colors: active\) \{ #gev-omnibar \.omnibar-field:focus-within \{[^}]*outline: 2px solid Highlight/,
+  );
+});
+
 test('all three Layers sheet sections keep their natural height and share its scroll surface', () => {
   const read = (name) =>
     readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');

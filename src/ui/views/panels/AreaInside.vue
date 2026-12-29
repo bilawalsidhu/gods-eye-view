@@ -2,7 +2,8 @@
 // What's inside now, on an area's page: for each layer that is on, how many
 // of its items lie inside the outline, most first, each with a bar against
 // the largest count; then each layer still loading or unavailable, which has
-// no count yet. Read again as the layers change, and every few seconds while
+// no count yet. A row that holds only some of its items reads "23+", as do its
+// bars. Read again as the layers change, and every few seconds while
 // the page shows, since a moving feed can update without telling. A counted
 // row opens in place, as the application's `areaLayerDetail` says (areaHost.js).
 import { computed, onBeforeUnmount, reactive, ref } from 'vue';
@@ -34,6 +35,8 @@ const counts = computed(() => {
   return cards.countInside(props.geometry);
 });
 const waiting = computed(() => counts.value.waiting ?? []);
+/** "23", or "23+" in a row whose layer has only some of the items inside. */
+const countText = (row, count = row.count) => `${formatNumber(count)}${row.partial ? '+' : ''}`;
 const most = computed(() => Math.max(1, ...counts.value.rows.map((row) => row.count)));
 
 // The opened row, the way and bar picked in each layer, and how many of the
@@ -115,7 +118,7 @@ function openItem(item) {
           <UiIcon class="area-inside__chevron" name="chevron_right" :size="null" />
           <span class="area-inside__name">{{ row.name }}</span>
           <span class="area-inside__bar" aria-hidden="true"><span class="area-inside__fill" :style="{ width: `${(row.count / most) * 100}%` }"></span></span>
-          <span class="area-inside__count">{{ formatNumber(row.count) }}</span>
+          <span class="area-inside__count">{{ countText(row) }}</span>
         </UiButton>
         <div v-if="opened === row.layerId && detail" class="area-inside__detail" data-area-inside-detail>
           <component :is="given.component" v-if="given?.component" :records="detail.records" :geometry="geometry" :area="area" :layer-id="row.layerId" />
@@ -126,13 +129,13 @@ function openItem(item) {
               <UiButton class="area-inside__row area-inside__bucket" :pressed="bucket.key === detail.bucket" pressed-class="is-picked" :data-area-inside-bucket="bucket.key" @click="pickBucket(bucket.key)">
                 <span class="area-inside__name">{{ bucket.label }}</span>
                 <span class="area-inside__bar" aria-hidden="true"><span class="area-inside__fill" :style="{ width: `${(bucket.count / bucketMost) * 100}%` }"></span></span>
-                <span class="area-inside__count">{{ formatNumber(bucket.count) }}</span>
+                <span class="area-inside__count">{{ countText(row, bucket.count) }}</span>
               </UiButton>
             </li>
           </ul>
           <template v-if="detail.items.length">
             <div v-if="pickedBucket || action" class="area-inside__list-top">
-              <p v-if="pickedBucket" class="drawn-shape-workflows__head area-inside__list-head" data-area-inside-list-head>{{ pickedBucket.label }} · {{ formatNumber(pickedBucket.count) }}</p>
+              <p v-if="pickedBucket" class="drawn-shape-workflows__head area-inside__list-head" data-area-inside-list-head>{{ pickedBucket.label }} · {{ countText(row, pickedBucket.count) }}</p>
               <UiButton v-if="action" class="area-inside__action" data-area-inside-action @click="runAction(row)"><UiIcon v-if="action.icon" :name="action.icon" :size="null" />{{ action.label }}</UiButton>
             </div>
             <ul class="area-inside__items">

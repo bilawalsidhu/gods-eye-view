@@ -9,6 +9,7 @@ import {
   isVessel,
   nonVesselKind,
   normalizeMmsi,
+  hasNoVesselType,
   vesselCategory,
 } from './vesselTypes.js';
 import { vesselModelSpec } from './fleetModels.js';
@@ -46,10 +47,7 @@ test('aids to navigation are known by their type, else their MMSI', () => {
   ])
     assert.equal(isAidToNavigation({ type, mmsi: '' }), true, type);
   // A virtual aid is an aid whatever its type or MMSI.
-  assert.equal(
-    isAidToNavigation({ type: '', mmsi: '', virtual: true }),
-    true,
-  );
+  assert.equal(isAidToNavigation({ type: '', mmsi: '', virtual: true }), true);
   // AIS aid-to-navigation stations are numbered 99MIDxxxx.
   assert.equal(isAidToNavigation({ type: '', mmsi: '993672001' }), true);
   assert.equal(isAidToNavigation({ type: '0', mmsi: ' 992351234 ' }), true);
@@ -195,6 +193,23 @@ test('seven categories, in panel order, all shown by default', () => {
     [{ type: 'Cardinal Mark N', mmsi: '992442234' }, 'other'],
   ])
     assert.equal(vesselCategory(vessel), category, JSON.stringify(vessel));
+});
+
+test('a vessel with no type is told from one no rule places', () => {
+  for (const vessel of [
+    {},
+    { type: '' },
+    { type: 0 },
+    { type: 'Unspecified', typeBroad: null },
+    { type: null, typeBroad: 'Unknown' },
+  ])
+    assert.equal(hasNoVesselType(vessel), true, JSON.stringify(vessel));
+  for (const vessel of [
+    { type: 'Mystery Hull' },
+    { type: 'Unknown', typeBroad: 'Cargo' },
+    { type: 90 },
+  ])
+    assert.equal(hasNoVesselType(vessel), false, JSON.stringify(vessel));
 });
 
 test('each vessel category from its AIS code and from its words', () => {
@@ -346,10 +361,7 @@ test('each vessel category from its AIS code and from its words', () => {
         category,
         String(type),
       );
-  assert.deepEqual(
-    new Set(Object.keys(cases)),
-    new Set(VESSEL_CATEGORIES),
-  );
+  assert.deepEqual(new Set(Object.keys(cases)), new Set(VESSEL_CATEGORIES));
 });
 
 test('the detailed type decides before the broad type and the code', () => {
@@ -678,6 +690,12 @@ test('AIS unavailable altitude sentinel 4095 does not classify a vessel as aircr
     nonVesselKind({ mmsi: '31937', sarAircraft: true, altitudeM: 4095 }),
     'aircraft',
   );
-  assert.equal(nonVesselKind({ type: 'Helicopter  Support', mmsi: SHIP }), null);
-  assert.equal(nonVesselKind({ type: 'Landing  Helicopter', mmsi: SHIP }), null);
+  assert.equal(
+    nonVesselKind({ type: 'Helicopter  Support', mmsi: SHIP }),
+    null,
+  );
+  assert.equal(
+    nonVesselKind({ type: 'Landing  Helicopter', mmsi: SHIP }),
+    null,
+  );
 });
