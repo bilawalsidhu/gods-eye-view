@@ -1668,10 +1668,11 @@ A click on an aircraft, satellite or vessel selects it and slides it to the
 middle of the view; a second click on it follows it, at any click speed.
 Picks read the frame drawn now, so while the slide runs and `SLIDE_GRACE_MS`
 after, a click on open map within `CLICK_REACH_PX` of where the item stood as
-it began is a click on it (`src/data/selectionSlide.js`). A double-click on
-the followed item, where it is drawn or where its slide began, enters the
-Cockpit (`src/ui/cockpitInput.js`); a click on what is already followed
-changes nothing.
+it began is a click on it (`src/data/selectionSlide.js`). So a double-click on
+an item nothing follows selects it and follows it. Only a double-click begun
+while the camera already follows the item, where it is drawn or where its
+slide began, enters the Cockpit (`src/ui/cockpitInput.js`); a click on what is
+already followed changes nothing.
 The tracked box over the map (the world-overlay readout above the tracked or
 selected item, `src/data/trackedReadout.js`) is a click target while Context
 is installed: a click on it, or its "Open card for {name}" entry in the
@@ -4864,7 +4865,7 @@ Entry needs only the layer of the vessel it rides, Live AIS Vessels, and a
 selected vessel; Contacts and every other layer may be off, before or during
 the bridge (`isBridgeEntryAllowed` in `src/ui/cockpitCoordinator.js`, through
 `entryAllowed` in `src/contextModePolicy.js`). A Context mode change still in
-flight blocks entry until it settles. Double-clicking the selected vessel enters
+flight blocks entry until it settles. Double-clicking the followed vessel enters
 it. The Intel HUD has no entry button of its own. Turning Live AIS Vessels off
 ends the bridge: the layer then has no subject (`getCockpitSubject` returns
 null). The bridge picture uses AIS alone, so no other feed being off makes it
@@ -4986,7 +4987,7 @@ bodies, fragments and dead satellites; see the satellite class toggles) can be
 tracked but never entered: no orbital entry is offered, its Context card leads
 with Follow instead of Orbital view, and double-click refuses it. A tracked
 aircraft still takes entry first, and a tracked satellite takes it before a
-selected vessel. Double-clicking the tracked satellite enters it, as does the
+selected vessel. Double-clicking the followed satellite enters it, as does the
 Context card's Orbital view button. Voice (`control_cockpit`) stays
 aircraft-only; its state reports an orbital view in use as a `satellite`
 subject. `gev:cockpit-mode-changed` carries layer `satellites` and the NORAD id.

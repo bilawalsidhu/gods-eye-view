@@ -68,7 +68,7 @@ export function createSelection({
         // selection. The next paint will evict its hit rectangle. A card of a
         // hidden category's vessel does nothing either.
         if (carded && components.rendering.categoryShown(carded))
-          clickVessel(carded);
+          clickVessel(carded, event.position);
         return;
       }
       const pickedId = event.id;
@@ -100,7 +100,7 @@ export function createSelection({
         return;
 
       if (record) {
-        clickVessel(record);
+        clickVessel(record, event.position);
       } else if (
         // Where its slide began: a second click on it (selectionSlide.js).
         isOnSlidingSelection(
@@ -109,7 +109,7 @@ export function createSelection({
           event.position,
         )
       ) {
-        clickVessel(state.selectedRecord);
+        clickVessel(state.selectedRecord, event.position);
       } else if (state.selectedRecord?.id) clearVesselInspection();
     });
     state.keyTarget = keyTarget;
@@ -139,9 +139,10 @@ export function createSelection({
    * card's Follow does; a click on the followed one keeps the follow
    * (src/data/clickSelect.js).
    */
-  function clickVessel(record) {
+  function clickVessel(record, at) {
     if (record?.id && state.selectedRecord?.id === record.id) {
       followOnSecondClick('ais-live-vessels', record.id, {
+        at,
         isFollowed: isSelectedFollowed,
         follow: followSelected,
       });

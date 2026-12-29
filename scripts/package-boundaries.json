@@ -3759,6 +3759,7 @@
       "src/data/spotlight.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
+      "src/data/trackingClickGesture.js",
       "src/data/ucsSatellites.js",
       "src/data/vesselTypes.js",
       "src/data/viewSheet.js",
