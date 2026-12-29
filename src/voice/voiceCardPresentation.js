@@ -348,6 +348,15 @@ function cardLine(line, max) {
   return open > 0 ? text + '\u2069'.repeat(open) : text;
 }
 
+// A card's text prints in the direction of the language it was made in. A note
+// worded now, in a language of the other direction, carries its own in its
+// text, so it keeps it when notes are merged, cut or joined.
+function wordedNow(note, cardDir) {
+  const dir = textDirection();
+  if (!cardDir || cardDir === dir) return note;
+  return `${dir === 'rtl' ? '\u2067' : '\u2066'}${note}\u2069`;
+}
+
 /**
  * Format one presented tool result (`presentResult` output or voice card
  * `state.result`) into the structured card view shared by VoiceCard and
@@ -358,10 +367,12 @@ export function formatResultCardView(resultState) {
   const display = resultState?.display || null;
   const allNotes = [
     ...(display?.notes || []),
-    ...outlineNotes(resultState?.outlines),
-    ...(display?.sources || []).map((source) =>
-      t('Source: {label}', { label: source.label }),
-    ),
+    ...[
+      ...outlineNotes(resultState?.outlines),
+      ...(display?.sources || []).map((source) =>
+        t('Source: {label}', { label: source.label }),
+      ),
+    ].map((note) => wordedNow(note, resultState?.dir)),
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
@@ -382,12 +393,6 @@ export function formatResultCardView(resultState) {
         ]
       : completeNotes
     : allNotes.map((note) => cardLine(note, 96)).slice(0, MAX_NOTES);
-  // The result's own notes come first, in the language it was made in; the
-  // outline and source notes after them are worded now.
-  const ownNotes = display?.notes?.length ?? 0;
-  const noteDirs = notes.map((_, index) =>
-    index < ownNotes ? resultState.dir : textDirection(),
-  );
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
@@ -414,7 +419,6 @@ export function formatResultCardView(resultState) {
     dir: resultState?.dir,
     referents,
     notes,
-    noteDirs,
     totalCount:
       resultState?.totalCount !== undefined ? resultState.totalCount : null,
     shownCount: referents.length,

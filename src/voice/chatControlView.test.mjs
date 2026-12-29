@@ -1307,9 +1307,9 @@ for (const [from, to, dir] of [
     assert.equal($('.gev-chat-result').getAttribute('dir'), null);
   });
 
-for (const [from, to, made, now] of [
-  ['en', 'ar', 'ltr', 'rtl'],
-  ['ar', 'en', 'rtl', 'ltr'],
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
 ])
   test(`an outline that ends after a switch from ${from} to ${to} gives its note the direction it is worded in`, async (t) => {
     t.after(() => setLocale('en'));
@@ -1358,6 +1358,9 @@ for (const [from, to, made, now] of [
     assert.equal(title(), made);
     assert.deepEqual(notes(), [
       notFound,
-      [t18n('No outline: {places}', { places: 'Cairo' }), now],
+      [
+        `${isolate}${t18n('No outline: {places}', { places: 'Cairo' })}\u2069`,
+        made,
+      ],
     ]);
   });

@@ -10,7 +10,7 @@ import VoiceResultRows from './VoiceResultRows.vue';
 // counted title, its chips, lines and ranked rows. Kept with the message, so
 // an older reply's rows still open the items they listed. Its text stays in
 // the language it was made in, so `dir` is that language's direction, not the
-// page's; a note worded again later has its own (`noteDirs`).
+// page's; a note worded again later carries its own in its text.
 // An application's body for the result's `kind` (answerSlots) replaces the
 // title, chips, lines and notes; the numbered rows stay.
 const props = defineProps({ result: { type: Object, required: true } });
@@ -28,7 +28,7 @@ const Body = computed(() => answerSlots.cardBodies[props.result.kind] ?? null);
     <VoiceResultRows :result="result" />
     <details v-if="!Body" class="gev-chat-result-notes" :hidden="!result.notes?.length">
       <summary>{{ t('NOTES & SOURCES') }}</summary>
-      <ul class="gev-chat-result-lines"><li v-for="(note, index) in result.notes" :key="index" :dir="result.noteDirs?.[index]">{{ note }}</li></ul>
+      <ul class="gev-chat-result-lines"><li v-for="(note, index) in result.notes" :key="index" :dir="result.dir">{{ note }}</li></ul>
     </details>
   </section>
 </template>

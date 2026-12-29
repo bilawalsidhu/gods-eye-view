@@ -53,7 +53,7 @@ const stepMark = (status) => STEP_ICONS[status] ?? STEP_ICONS.pending;
           <VoiceResultRows :result="card.result" list-id="gev-voice-card-referents" />
           <details v-if="!Body" id="gev-voice-card-notes" class="gev-voice-card-notes" :hidden="card.result.notes.length === 0">
             <summary>{{ t('NOTES & SOURCES') }}</summary>
-            <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index" :dir="card.result.noteDirs?.[index]">{{ note }}</li></ul>
+            <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index" :dir="card.result.dir">{{ note }}</li></ul>
           </details>
         </div><component :is="footer" v-for="footer in footers" :key="'footer'" :results="card.turnResults ?? []" surface="voice" />
         <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true">{{ card.announce }}</div>

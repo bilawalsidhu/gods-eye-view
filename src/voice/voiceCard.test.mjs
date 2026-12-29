@@ -815,9 +815,9 @@ test('a typed command does not extend the card idle deadline', () => {
   assert.equal(card.state.visible, false, 'hides at the original deadline');
 });
 
-for (const [from, to, made, now] of [
-  ['en', 'ar', 'ltr', 'rtl'],
-  ['ar', 'en', 'rtl', 'ltr'],
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
 ])
   test(`a voice card's result made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
     t.after(() => setLocale('en'));
@@ -867,7 +867,65 @@ for (const [from, to, made, now] of [
     // The source note is worded again with the card's labels.
     assert.equal(
       note().textContent,
-      t18n('Source: {label}', { label: 'OpenStreetMap' }),
+      `${isolate}${t18n('Source: {label}', { label: 'OpenStreetMap' })}\u2069`,
     );
-    assert.equal(note().getAttribute('dir'), now);
+    assert.equal(note().getAttribute('dir'), made);
+  });
+
+for (const [from, to] of [
+  ['en', 'ar'],
+  ['ar', 'en'],
+])
+  test(`merged and joined notes made in ${from} stay apart from the sources worded in ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const unknown = (field) =>
+      `${field} is unknown for 1 record that matches the rest of the query, so it is not counted`;
+    const source = () => t18n('Source: {label}', { label: 'OpenSky' });
+    const switched = async (...notes) => {
+      await setLocale(from);
+      const state = fold([
+        { type: 'interruption' },
+        { type: 'action-call', name: 'analyst_query', callId: 'c1' },
+        {
+          type: 'action-result',
+          name: 'analyst_query',
+          callId: 'c1',
+          result: {
+            ok: true,
+            count: 3,
+            layerKeys: ['flights'],
+            coverage: {
+              note: notes.join('; '),
+              layersQueried: [{ key: 'flights', source: 'OpenSky' }],
+            },
+          },
+        },
+      ]);
+      const made = voiceCardView(state).result.notes;
+      const madeSource = source();
+      await setLocale(to);
+      const isolated = `${to === 'ar' ? '\u2067' : '\u2066'}${source()}\u2069`;
+      assert.deepEqual(
+        voiceCardView(state).result.notes,
+        made.map((note) => note.replace(madeSource, isolated)),
+      );
+      return made;
+    };
+    // The two unknown values read the same, so the card shows one note for both.
+    const merged = await switched(
+      unknown('altitudeM'),
+      unknown('verticalRateMps'),
+    );
+    assert.equal(merged.length, 2);
+    // The sixth row holds a note of the result and the source.
+    const joined = await switched(
+      unknown('altitudeM'),
+      unknown('routeOrigin'),
+      unknown('routeDestination'),
+      'checked the first 100',
+      'counted the first 50 loaded records',
+      'counted 10 of 20 loaded records',
+    );
+    assert.equal(joined.length, 6);
+    assert.match(joined[5], /; /);
   });
