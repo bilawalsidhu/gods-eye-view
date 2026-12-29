@@ -16,9 +16,11 @@ import {
   cornerControls,
   creditPlacement,
   entryPlacement,
+  popPlacement,
 } from '../../stories/format.js';
-import { guardStoriesKeyboard } from '../../stories/keyboard.js';
+import { guardStoriesKeyboard, modalOutsideStories } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
+import { dialogOpen, followOpenDialogs, OPEN_DIALOG } from '../openDialogs.js';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 
 // The screens, their styles and the story data load with Stories (see
@@ -47,12 +49,29 @@ const reduceMotion = () =>
 // mounts (cornerControls).
 // GEV's phone layout shows neither; the button then sits under this column.
 const COLUMN = 'corner-actions';
+// The HUD's top-right readout (the clock): the first-visit card keeps clear.
+const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
+const pop = ref({ top: 14, right: 14 });
+// Right to left the corner is the top left one: boxes are mirrored, and the
+// placement counts from the line's end (`inset-inline-end`) either way.
+function boxOf(el) {
+  const box = el?.getBoundingClientRect();
+  if (!box || document.documentElement.dir !== 'rtl') return box ?? null;
+  const { top, bottom, width, height } = box;
+  return { top, bottom, width, height, left: innerWidth - box.right, right: innerWidth - box.left };
+}
 function placeEntry() {
   entry.value = entryPlacement(
-    cornerControls(document).map((el) => el.getBoundingClientRect()),
+    cornerControls(document).map(boxOf),
     innerWidth,
-    document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
+    boxOf(document.getElementById(COLUMN)),
+  );
+  pop.value = popPlacement(
+    entry.value,
+    rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110,
+    boxOf(document.querySelector(HUD_READOUT)),
+    innerWidth,
   );
 }
 let entryTries = 0;
@@ -75,6 +94,7 @@ function watchCorner() {
   for (const el of [
     ...cornerControls(document),
     document.getElementById(COLUMN),
+    document.querySelector(HUD_READOUT),
   ]) {
     if (el && cornerObserver && !observed.has(el)) {
       cornerObserver.observe(el);
@@ -137,6 +157,39 @@ function watchCredit() {
 // ── One onboarding popup in GEV ──
 const POP_KEY = 'gevStoriesPopSeen';
 const popOpen = ref(false);
+// The announcement gives way to any dialog (src/ui/openDialogs.js).
+// - Until a person has seen it, it waits: it does not open while a dialog is
+//   open (the welcome too) and appears once none is.
+// - Once seen, a dialog that opens closes it for the rest of this visit: it
+//   does not come back when the dialog closes. It is not marked read, so the
+//   next visit shows it again.
+const popShown = computed(() => popOpen.value && !dialogOpen.value);
+// Whether a person has seen it this visit: drawn, and not hidden by a
+// stylesheet (behind the welcome before it shows, the loading screen,
+// Cockpit).
+let popSeen = false;
+function notePopSeen() {
+  const el = rootEl.value?.querySelector('#hPop');
+  if (!el) return;
+  const style = getComputedStyle(el);
+  if (style.display !== 'none' && style.visibility !== 'hidden') popSeen = true;
+}
+watch(popShown, async (shown) => {
+  if (!shown) return;
+  await nextTick();
+  notePopSeen();
+});
+// Sync, so the card is still drawn: a card a stylesheet has since revealed
+// counts as seen too.
+watch(
+  dialogOpen,
+  (open) => {
+    if (!open) return;
+    notePopSeen();
+    if (popSeen) popOpen.value = false;
+  },
+  { flush: 'sync' },
+);
 function readPopSeen() {
   try {
     return localStorage.getItem(POP_KEY) === '1';
@@ -161,6 +214,8 @@ function onFocusIn(event) {
   const target = event.target;
   if (!pop || !(target instanceof Element) || pop.contains(target)) return;
   if (target.closest('#first-run-launcher')) return;
+  // A dialog taking focus closes the card for this visit only (dialogOpen).
+  if (target.closest(OPEN_DIALOG)) return;
   const shown = pop.checkVisibility
     ? pop.checkVisibility({ visibilityProperty: true })
     : getComputedStyle(pop).visibility !== 'hidden';
@@ -206,7 +261,7 @@ function ghost(id, rect) {
   g.className = 'morph';
   // Without a picture the ghost keeps the cards' placeholder look (CSS).
   const thumb = store.thumbs?.[id] || '';
-  if (thumb) g.style.background = `#04070a url("${thumb}") center / cover no-repeat`;
+  if (thumb) g.style.background = `var(--gs-morph-bg) url("${thumb}") center / cover no-repeat`;
   Object.assign(g.style, rect);
   appEl.value?.appendChild(g);
   return g;
@@ -276,6 +331,8 @@ async function backFromStory() {
 // ── Escape closes the topmost open layer, then steps back ──
 function onKey(e) {
   if (e.key !== 'Escape' || mode.value === 'closed' || e.defaultPrevented) return;
+  // An open dialog outside Stories (the map credits' list) closes first.
+  if (modalOutsideStories(rootEl.value)) return;
   const target = e.target;
   if (target?.type === 'search' && target.value) return;
   const q = (sel) => document.querySelector(`#gev-stories ${sel}`);
@@ -294,7 +351,9 @@ function onKey(e) {
 // (src/ui/rail/rootClass.js). The page owns the loading screen, so it is
 // followed wherever and whenever it comes and goes.
 let stopLoadingClass = null;
+let stopDialogs = null;
 onMounted(() => {
+  stopDialogs = followOpenDialogs(document);
   stopLoadingClass = followSelectorRootClass(
     document,
     'loading-screen-shown',
@@ -318,6 +377,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   stopLoadingClass?.();
+  stopDialogs?.();
   clearTimeout(entryTimer);
   clearTimeout(openedTimer);
   cancelAnimationFrame(creditFrame);
@@ -362,29 +422,29 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        class="tbtn accent gs-entry"
+        class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"
-        :style="{ top: `${entry.top}px`, right: `${entry.right}px` }"
+        :style="{ top: `${entry.top}px`, insetInlineEnd: `${entry.right}px` }"
         @click="openExplore"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10 9.5v5l4.5-2.5z" fill="currentColor" /></svg>
         <span>{{ t('Stories') }}</span>
       </UiButton>
       <div
-        v-if="popOpen"
+        v-if="popShown"
         id="hPop"
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${entry.top + 52}px`, '--stories-pop-right': `${Math.max(12, entry.right - 40)}px` }"
+        :style="{ top: `${pop.top}px`, insetInlineEnd: `${pop.right}px` }"
         @keydown.esc.stop.prevent="dismissPop"
       >
         <span class="k">{{ t('NEW') }}</span>
         <h2 id="hPopT">{{ t('GEV Stories') }}</h2>
         <p>{{ t('Curated, interactive views of what is happening on Earth. Play one, take over the map whenever you like, then pick the story back up.') }}</p>
         <div class="row">
-          <UiButton class="tbtn solid" @click="openExplore">{{ t('Browse stories') }}</UiButton>
+          <UiButton variant="primary" class="tbtn" @click="openExplore">{{ t('Browse stories') }}</UiButton>
           <UiButton class="tbtn" @click="dismissPop">{{ t('Not now') }}</UiButton>
         </div>
       </div>

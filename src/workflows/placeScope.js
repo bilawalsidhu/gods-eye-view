@@ -4,6 +4,7 @@
  * across the city), else a point.
  */
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { scopeFits } from './registry.js';
 
 const finite = (...values) => values.every(Number.isFinite);
 
@@ -36,6 +37,59 @@ export function placeScope({ name = '', latitude, longitude, extent } = {}) {
     positions: [{ lat: latitude, lon: longitude }],
     name,
   };
+}
+
+/**
+ * A view as an area, its rectangle; null for half the world or more, or a
+ * scope that is no view.
+ */
+export function viewArea(scope) {
+  if (scope?.kind !== 'scene') return null;
+  const { west, south, east, north } = scope.bounds ?? {};
+  if (
+    !finite(west, south, east, north) ||
+    (east - west + 360) % 360 >= 180 ||
+    Math.abs(east - west) === 360
+  )
+    return null;
+  const area = placeScope({
+    name: scope.name,
+    latitude: south,
+    longitude: west,
+    extent: [west, north, east, south],
+  });
+  if (area.geometry !== 'polygon') return null;
+  const ring = area.positions.map(({ lat, lon }) => [lon, lat]);
+  return {
+    ...area,
+    outline: { type: 'Polygon', coordinates: [[...ring, ring[0]]] },
+  };
+}
+
+/**
+ * `scope` as this workflow can run on it: as it is, a view as its rectangle
+ * for a workflow that takes areas and no view, or null.
+ */
+export function runnableScope(def, scope) {
+  if (scopeFits(def, scope)) return scope;
+  const area = viewArea(scope);
+  return area && scopeFits(def, area) ? area : null;
+}
+
+/**
+ * What tells one outline from another: a short key of a scope's GeoJSON
+ * outline, or null without one. A run over more than its shape's drawing
+ * (an area resolve_area drew, simplified on the map) keeps that drawing's
+ * key as `drawnKey`, so it is compared with the drawing.
+ */
+export function outlineKey(scope) {
+  if (scope?.drawnKey) return scope.drawnKey;
+  if (!scope?.outline) return null;
+  const text = JSON.stringify(scope.outline);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1)
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}:${(hash >>> 0).toString(16)}`;
 }
 
 /**

@@ -137,7 +137,9 @@ test('keyless CONAE ingestion exposes partial provider failures and correct sele
   }).methods;
   assert.equal(query.getStats().keyRequired, false);
   assert.equal(query.getStats().count, 1);
-  assert.match(query.getStats().error, /PARTIAL.*NASA FIRMS/);
+  assert.equal(query.getStats().error, null);
+  assert.equal(query.getStats().partial, true);
+  assert.match(query.getStats().loadingLabel, /PARTIAL.*NASA FIRMS/);
   assert.equal(state._sourceLabel, 'CONAE GOES');
   state._selectedFire = state._fires[0];
   assert.equal(query.getSelectedInfo().confidencePct, null);
@@ -205,7 +207,13 @@ test('mixed FIRMS/CONAE timestamps remain honest across consumers', () => {
     _loading: false,
     _stale: false,
     _keyRequired: false,
-    _error: 'PARTIAL · NASA FIRMS unavailable',
+    _error: null,
+    _allFiresPayload: {
+      sources: [
+        { source: 'NASA FIRMS', ok: false },
+        { source: 'CONAE GOES', ok: true },
+      ],
+    },
   };
   const config = {
     id: 'local-firms',
@@ -226,7 +234,9 @@ test('mixed FIRMS/CONAE timestamps remain honest across consumers', () => {
   );
   assert.equal(queries.getStats().count, 2);
   assert.equal(queries.getStats().keyRequired, false);
-  assert.match(queries.getStats().error, /PARTIAL.*NASA FIRMS/);
+  assert.equal(queries.getStats().error, null);
+  assert.equal(queries.getStats().partial, true);
+  assert.match(queries.getStats().loadingLabel, /PARTIAL.*NASA FIRMS/);
 
   let context;
   createSelection({

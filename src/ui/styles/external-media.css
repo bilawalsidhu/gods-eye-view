@@ -3,7 +3,7 @@
    (live.css), roomier and live to the pointer. */
 .external-media-notice {
   gap: 10px;
-  color: #f4fbff;
+  color: var(--color-text-tint);
   pointer-events: auto;
 }
 .external-media-notice__text {

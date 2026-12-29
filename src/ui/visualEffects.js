@@ -54,14 +54,16 @@ export class VisualEffects {
   /**
    * @param {object} options - The renderer's effects port (null: records
    *   only), the viewer, a getter for the globe's sky port the anime
-   *   style dims (null: the sky is left alone), render ownership
-   *   callbacks and optional clocks. Construction is inert;
-   *   initStyles/initPostProcess retain startup ordering.
+   *   style dims (null: the sky is left alone), a `getMilkyWay` getter for
+   *   the user's chosen Milky Way brightness (0..1, scaled by 1 - anime
+   *   intensity), render ownership callbacks and optional clocks. Construction
+   *   is inert; initStyles/initPostProcess retain startup ordering.
    */
   constructor({
     effects = null,
     viewer,
     sky = null,
+    getMilkyWay = () => 1,
     requestRender,
     holdRender,
     releaseRender,
@@ -72,6 +74,7 @@ export class VisualEffects {
     this.effects = effects;
     this.viewer = viewer;
     this.sky = sky;
+    this.getMilkyWay = getMilkyWay;
     this.requestRender = requestRender;
     this.holdRender = holdRender;
     this.releaseRender = releaseRender;
@@ -180,7 +183,10 @@ export class VisualEffects {
     stage.enabled = value > OFF;
     // Anime's bands turn the faint Milky Way into blotches, and depth cannot
     // tell the sky from far geometry, so the glow fades with the style.
-    if (stage === this.stages.anime) this.sky?.()?.set({ milkyWay: 1 - value });
+    if (stage === this.stages.anime)
+      this.sky?.()?.set({
+        milkyWay: this.getMilkyWay() * (1 - value),
+      });
     this.requestRender('style-stage');
   }
 

@@ -81,17 +81,17 @@ const hasFilters = computed(() => Boolean(segmented.value || slider.value || con
       <UiButton class="entity-card__action" data-street-step="previous" :disabled="prevDisabled" :title="photo?.prevLabel || undefined" @click="step(-1, $event)">
         <UiIcon name="chevron_left" :size="null" />{{ t('Previous') }}
       </UiButton>
-      <UiButton v-if="ownViewer" class="entity-card__action" data-street-play :disabled="!viewerHere" :pressed="playing" @click="togglePlay">
+      <UiButton v-if="ownViewer" variant="action" class="entity-card__action" data-street-play :disabled="!viewerHere" :pressed="playing" @click="togglePlay">
         <UiIcon :name="playing ? 'pause' : 'play_arrow'" :size="null" />{{ playing ? t('Pause') : t('Play') }}
       </UiButton>
       <UiButton class="entity-card__action" data-street-step="next" :disabled="nextDisabled" :title="photo?.nextLabel || undefined" @click="step(1, $event)">
         {{ t('Next') }}<UiIcon name="chevron_right" :size="null" />
       </UiButton>
     </div>
-    <UiButton v-if="hasFilters" class="street-card-controls__fold context-fold-button" :aria-expanded="String(filtersOpen)" @click="filtersOpen = !filtersOpen">
+    <UiButton v-if="hasFilters" class="street-card-controls__fold context-fold-button" :aria-expanded="String(filtersOpen)" :aria-controls="filtersOpen ? 'street-level-filters' : undefined" @click="filtersOpen = !filtersOpen">
       <span>{{ filterSummary }}</span><UiIcon name="chevron_right" :size="null" />
     </UiButton>
-    <LayerFilters v-if="filtersOpen" layer-id="street-level" :revision="streetLevel.view" />
+    <LayerFilters v-if="filtersOpen" id="street-level-filters" layer-id="street-level" :revision="streetLevel.view" />
     <p v-if="controls?.alert" class="street-card-controls__alert" role="status">{{ controls.alert }}</p>
   </section>
 </template>

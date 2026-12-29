@@ -28,6 +28,7 @@ import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
 import { HOUR_MS, MINUTE_MS, noteShownAge } from '../../ui/ageTick.js';
 import {
+  FIRE_DETECTION_HORIZON_LIFT_M,
   LOD_LEVELS,
   REFRESH_INTERVAL_MS,
   isFirmsOrbitalQuiet,
@@ -223,6 +224,13 @@ export function createQueries({
     if (layerState._error) return { label: layerState._error };
     // Cached fires: the row says how old they are (or Cached), once.
     if (layerState._stale) return { label: '' };
+    const failed = layerState._sources?.filter((s) => s?.ok === false) || [];
+    if (failed.length)
+      return {
+        label: t('PARTIAL · {sources} unavailable', {
+          sources: failed.map((s) => s.source).join(', '),
+        }),
+      };
     if (Number.isFinite(layerState._at))
       return { label: firmsWindowLabel(layerState._at) };
     if (!layerState._lastUpdate) return { label: '' };
@@ -528,6 +536,11 @@ export function createQueries({
         lastUpdate: layerState._lastUpdate,
         loading: layerState._loading,
         stale: layerState._stale,
+        // One of the satellites' feeds did not answer: its fires are missing.
+        partial:
+          layerState._allFiresPayload?.sources?.some?.(
+            (source) => source?.ok === false,
+          ) === true,
         // The end of the 24 hours shown when the snapshot ends at a set time;
         // null for the trailing 24 hours to now.
         at: Number.isFinite(layerState._at) ? layerState._at : null,
@@ -801,6 +814,11 @@ export function createQueries({
       return result;
     },
 
+    /** The end of the 24 hours the records show when it is not now, else null. */
+    getAnalystRecordsAt() {
+      return Number.isFinite(layerState._at) ? layerState._at : null;
+    },
+
     /** Test seam: render one named LOD band against a near-global view. */
     _renderLodForTest(lodId) {
       components.rendering.renderBand(
@@ -869,6 +887,9 @@ export function createQueries({
     bySlot: [],
   };
   detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
+  // A day's fires are worldwide, and near the ground nearly all are past the
+  // horizon: detection leaves those out once a collection, not every paint.
+  detect.source.setHorizonCulls(true, FIRE_DETECTION_HORIZON_LIFT_M, true);
 
   /** A listed fire's anchor point is pinned while it is listed. */
   function pinListed(fire) {

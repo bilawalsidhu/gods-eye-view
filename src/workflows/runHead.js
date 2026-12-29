@@ -7,6 +7,7 @@ import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import { placeOf } from './place.js';
+import { controlShown } from './registry.js';
 import { runText } from './runText.js';
 
 /** A live run reads LIVE for this long after it ran; its time stays. */
@@ -135,7 +136,12 @@ export function coordsText({ lat, lon }) {
  */
 export function headSettingsText(def, params = {}) {
   return (def?.controls ?? [])
-    .filter((control) => control.head && params[control.param] !== undefined)
+    .filter(
+      (control) =>
+        control.head &&
+        controlShown(control, params) &&
+        params[control.param] !== undefined,
+    )
     .map((control) => {
       const value = params[control.param];
       const option = (control.options ?? []).find(

@@ -35,6 +35,14 @@ async function tick(input) {
   await input.trigger('change');
 }
 
+test('a group’s box shows partly ticked', async () => {
+  const wrapper = bound({ indeterminate: true });
+  assert.equal(wrapper.get('input').element.indeterminate, true);
+  await wrapper.setProps({ indeterminate: false });
+  assert.equal(wrapper.get('input').element.indeterminate, false);
+  wrapper.unmount();
+});
+
 test('a checkbox is a label wrapping a native box, then its words', () => {
   const wrapper = bound();
   const root = wrapper.get('label');
