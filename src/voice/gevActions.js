@@ -11211,6 +11211,7 @@ const NUMERIC_FILTER_UNITS = Object.freeze({
   speedKts: 'kt',
   speedMps: 'm/s',
   altitudeM: 'm',
+  lengthM: 'm',
   ageHours: 'h',
   depthKm: 'km',
 });
