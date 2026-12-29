@@ -7,14 +7,15 @@ import test from 'node:test';
 const sheet = (name) =>
   readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
 
-/** The declarations of the first rule whose selector is exactly `selector`. */
+/** The declarations of the first standalone rule whose selector is exactly `selector`. */
 function ruleBody(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(
-    css,
-  );
-  assert.ok(match, `no rule for ${selector}`);
-  return match[1];
+  const pattern = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
+  for (const match of css.matchAll(pattern)) {
+    const before = css.slice(0, match.index).trimEnd();
+    if (!before.endsWith(',')) return match[1];
+  }
+  assert.fail(`no rule for ${selector}`);
 }
 
 test('the panel rails stay on the outer side of their stacks in right-to-left', () => {

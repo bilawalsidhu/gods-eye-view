@@ -527,8 +527,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: calc(100vw - 2rem);
   max-height: min(68dvh, 34rem);
   overflow: hidden;
-  border: 1px solid rgb(var(--color-text-primary-rgb) / 0.14);
-  border-radius: 10px;
   background: rgb(var(--color-surface-rgb) / 0.94);
   backdrop-filter: blur(16px);
   box-shadow: 0 18px 48px rgb(var(--color-black-rgb) / 0.65);
@@ -546,19 +544,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .gev-credits-panel[hidden] {
   display: none;
 }
+/* The shared dialog header (dialog.css); the drawer pads it, since its body
+   scrolls edge to edge. */
 .gev-credits-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px 10px 16px;
-  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.07);
+  padding: 12px 16px 10px;
 }
-.gev-credits-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-tint);
-}
-/* Data attribution's close is the kit's (UiCloseButton). */
 .gev-credits-body {
   flex: 1;
   min-height: 0;
@@ -657,23 +647,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: var(--color-white);
   text-decoration-color: rgb(var(--color-white-rgb) / 0.7);
 }
-/* Touch: a source's link answers a finger over 32px (tap-area.css) by its
-   own padding, which adds no height to its line and, with the margin, no
-   width: the list's text and line height stay as they are. The link sits
-   above the text of the lines around it, which would otherwise take the
-   taps on its padding. Where one source's link lies right over the next
-   one's, the two share the room between them: the sources sit 2px further
-   apart, so each still has 24px and neither lies over the other's words. */
+/* An inline box reserves its full line height, including wrapped links. */
 @media (pointer: coarse) {
-  .gev-credits-list {
-    gap: 9px;
-  }
-
   .gev-credits-panel a {
-    position: relative;
-    z-index: 1;
-    margin-inline: -2px;
-    padding: calc((var(--tap-area) + 2px - 1.2em) / 2) 2px;
+    display: inline-block;
+    max-width: 100%;
+    min-height: var(--tap-area);
+    line-height: var(--tap-area);
+    overflow-wrap: anywhere;
+    vertical-align: middle;
   }
 }
 @media (max-width: 575px) {
@@ -689,7 +671,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     border: 0;
   }
   .gev-credits-header {
-    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
+    padding: max(12px, env(safe-area-inset-top)) 16px 10px;
   }
   .gev-credits-body {
     padding: 12px 16px max(18px, env(safe-area-inset-bottom));
