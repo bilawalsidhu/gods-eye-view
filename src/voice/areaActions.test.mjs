@@ -1786,8 +1786,23 @@ for (const locale of ['ar', 'he', 'en'])
     }
   });
 
-for (const locale of ['ar', 'he', 'en'])
-  test(`an area card keeps each number with its unit in ${locale}`, async (t) => {
+// Hebrew and German write km as English does.
+for (const [locale, area, basis] of [
+  [
+    'ar',
+    /^\u2068[\d,]+ كم²\u2069$/,
+    /^\u2068180 كم\u2069 · \u2068\u2068240\u2069 كم\/س\u2069$/,
+  ],
+  [
+    'he',
+    /^\u2068[\d,]+ קמ"ר\u2069$/,
+    /^\u2068180 km\u2069 · \u2068\u2068240\u2069 .+\u2069$/,
+  ],
+  ['ru', /^[\d\s]+ км²$/, /^180 км · 240 км\/ч$/],
+  ['de', /^[\d.]+ km²$/, /^180 km · 240 km\/h$/],
+  ['en', /^[\d,]+ km²$/, /^180 km · 240 km\/h$/],
+])
+  test(`an area card gives each number its unit in ${locale}`, async (t) => {
     t.after(() => setLocale('en'));
     setLocale(locale);
     const { areas } = makeAreas({
@@ -1797,18 +1812,11 @@ for (const locale of ['ar', 'he', 'en'])
       query: 'Arusha',
       reach: { minutes: 45, by: 'helicopter' },
     });
-    const { lines } = presentResult('resolve_area', result).display;
-    if (locale === 'en') {
-      assert.match(lines[0], /^[\d,]+ km²$/);
-      assert.equal(lines[1], '180 km · 240 km/h');
-    } else {
-      // Bare, the number moves to the other side of the Latin unit.
-      assert.match(lines[0], /^\u2068[\d,]+ km²\u2069$/);
-      assert.match(
-        lines[1],
-        /^\u2068180 km\u2069 · \u2068\u2068240\u2069 .+\u2069$/,
-      );
-    }
+    const lines = presentResult('resolve_area', result).display.lines.map(
+      (line) => line.replaceAll('\u00a0', ' '),
+    );
+    assert.match(lines[0], area);
+    assert.match(lines[1], basis);
     const { display, ...data } = result;
     assert.ok(display);
     assert.doesNotMatch(JSON.stringify(data), /[\u2066-\u2069]/);

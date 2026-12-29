@@ -767,7 +767,7 @@ function areaCard(result, args = {}) {
         ),
       lines: [
         Number.isFinite(km2) && km2 > 0
-          ? isolate(`${formatNumber(km2)} km²`)
+          ? formatQuantity(km2, 'km²', { useGrouping: true })
           : null,
         shownLine(display.basis),
         shownLine(display.parts),
