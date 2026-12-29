@@ -3911,6 +3911,19 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
         persistedForNext.shots[1].id,
       );
     }
+
+    // A refused seek (e.g. camera unavailable) must not clear runNextScene selection precedence.
+    await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
+    director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+    const origNav = director.styleManager.runImmediateNavigation;
+    director.styleManager.runImmediateNavigation = () => false;
+    assert.equal(await director.seekScene(nextTransient.id, 0.5), false);
+    director.styleManager.runImmediateNavigation = origNav;
+    await director.runNextScene();
+    assert.equal(
+      director.getPlaybackStatus().activeSceneId,
+      persistedForNext.id,
+    );
   } finally {
     restore();
   }

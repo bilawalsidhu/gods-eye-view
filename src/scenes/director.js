@@ -206,6 +206,8 @@ export class SceneDirector {
     this._activeShotId = null;
     /** Whether explicit panel selection should take precedence in runNextScene(). */
     this._nextFromSelection = false;
+    /** Monotonic counter incremented on explicit panel selection. */
+    this._selectionGeneration = 0;
     /** @type {string|null} Scene whose layer state most recently landed. */
     this._loadedSceneId = null;
     /** @type {Object|null} Snapshot of the loaded scene so release still works if a transient scene is cleared. */
@@ -489,6 +491,7 @@ export class SceneDirector {
         selectShot: (id) => {
           this._selectedShotId = id;
           this._nextFromSelection = true;
+          this._selectionGeneration++;
           this._publish({ type: 'selection-changed' });
         },
         renameShot: (sceneId, shotId, title) => {
@@ -1458,6 +1461,7 @@ export class SceneDirector {
       fromCamera = null,
       sceneSeek = null,
       playMedia = false,
+      selectionGeneration = null,
     } = {},
   ) {
     if (this._running) return { started: false, reason: 'already-running' };
@@ -1483,7 +1487,12 @@ export class SceneDirector {
     const controller = new AbortController();
     this._loadAbort = controller;
     const token = this._loadToken(++this._loadGeneration, controller.signal);
-    if (!sceneSeek) this._nextFromSelection = false;
+    if (
+      selectionGeneration === null ||
+      this._selectionGeneration === selectionGeneration
+    ) {
+      this._nextFromSelection = false;
+    }
     this._clock.stopShot();
     this._setProgress(0);
 
@@ -1944,6 +1953,7 @@ export class SceneDirector {
     scene,
     seekState,
     seekGeneration = this._sceneSeekGeneration,
+    selectionGeneration = null,
   ) {
     if (this._destroyed) return null;
     const shot = seekState?.shot;
@@ -1969,6 +1979,12 @@ export class SceneDirector {
     if (this._destroyed || seekGeneration !== this._sceneSeekGeneration)
       return false;
     if (!this._claimCameraOwnership()) return false;
+    if (
+      selectionGeneration === null ||
+      this._selectionGeneration === selectionGeneration
+    ) {
+      this._nextFromSelection = false;
+    }
     this._cancelActiveSceneTravel();
     this._loadAbort?.abort();
     this._loadAbort = null;
@@ -2094,7 +2110,7 @@ export class SceneDirector {
   async _seekScene(sceneId, progress, generation, reloadShot) {
     let scene = this._findScene(sceneId);
     if (!scene?.shots?.length) return false;
-    this._nextFromSelection = false;
+    const selectionGeneration = this._selectionGeneration;
     if (this._running) {
       await this._waitForRunIdle();
     }
@@ -2105,13 +2121,19 @@ export class SceneDirector {
     const seekState = this._sceneSeekState(scene, progress);
     if (!seekState) return false;
     if (!reloadShot) {
-      const seeked = await this._seekLoadedShot(scene, seekState, generation);
+      const seeked = await this._seekLoadedShot(
+        scene,
+        seekState,
+        generation,
+        selectionGeneration,
+      );
       if (this._destroyed || generation !== this._sceneSeekGeneration)
         return false;
       if (seeked !== null) return seeked;
     }
     const result = await this._loadShot(scene.id, seekState.shot.id, {
       sceneSeek: seekState,
+      selectionGeneration,
     });
     return (
       !this._destroyed &&
@@ -2259,6 +2281,7 @@ export class SceneDirector {
       ? shotId
       : (scene.shots[0]?.id ?? null);
     this._nextFromSelection = true;
+    this._selectionGeneration++;
     this._renderSceneSelect();
     this._renderShotList();
     return true;
