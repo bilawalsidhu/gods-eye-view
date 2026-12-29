@@ -680,9 +680,9 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot-value {
   white-space: normal;
 }
 /* A slot's unpin is the kit's close (UiCloseButton). The rows are close
-   together, so its touch target stays inside its own. */
-.recent-imagery-readout .ri-unpin::after {
-  inset: -2px -4px;
+   together, so its touch target (tap-area.css) stops half way to the next. */
+.recent-imagery-readout .ri-unpin {
+  --tap-area-tall: 28px;
 }
 
 /* 5. Opacity (both images), SWAP and export, one row. SWAP keeps its slot
