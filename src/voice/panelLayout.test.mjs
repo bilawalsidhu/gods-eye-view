@@ -277,6 +277,58 @@ test('a drawer open on the start side puts the docked panel beside it', async (t
   assert.equal(placed(fixture.panel).bottom, 790 - 16);
 });
 
+test('a docked panel narrows to the room between the open side panels', async (t) => {
+  const fixture = page(t);
+  fixture.$('#layers-panel').hidden = false;
+  const rail = document.createElement('aside');
+  rail.id = 'right-context-rail';
+  rail.innerHTML = '<section data-panel-id="context"></section>';
+  document.body.append(rail);
+  const context = rail.firstElementChild;
+  context.checkVisibility = () => true;
+  // The panel's box follows its max-width, as a browser's does.
+  const wide = fixture.panel.getBoundingClientRect;
+  fixture.panel.getBoundingClientRect = () => {
+    const rect = wide();
+    const width = Math.min(
+      rect.width,
+      parseFloat(fixture.panel.style.maxWidth) || Infinity,
+    );
+    return box(rect.left, rect.top, width, rect.height);
+  };
+  context.getBoundingClientRect = () => box(800, 120, 330, 700);
+  await bind(t, fixture);
+  const rect = placed(fixture.panel);
+  assert.equal(rect.left, 100 + 360 + 12);
+  assert.equal(rect.right, 800 - 8);
+});
+
+test('a docked panel lies over Context, never the drawer, where it cannot fit between', async (t) => {
+  const fixture = page(t);
+  fixture.$('#layers-panel').hidden = false;
+  const rail = document.createElement('aside');
+  rail.id = 'right-context-rail';
+  rail.innerHTML = '<section data-panel-id="context"></section>';
+  document.body.append(rail);
+  const context = rail.firstElementChild;
+  context.checkVisibility = () => true;
+  // The panel's box follows its max-width, as a browser's does.
+  const wide = fixture.panel.getBoundingClientRect;
+  fixture.panel.getBoundingClientRect = () => {
+    const rect = wide();
+    const width = Math.min(
+      rect.width,
+      parseFloat(fixture.panel.style.maxWidth) || Infinity,
+    );
+    return box(rect.left, rect.top, width, rect.height);
+  };
+  context.getBoundingClientRect = () => box(700, 120, 330, 700);
+  await bind(t, fixture);
+  const rect = placed(fixture.panel);
+  assert.equal(rect.left, 100 + 360 + 12);
+  assert.equal(rect.width, PANEL.width);
+});
+
 test('right to left, the dock corner is bottom-right', async (t) => {
   const fixture = page(t, { rtl: true });
   await bind(t, fixture);

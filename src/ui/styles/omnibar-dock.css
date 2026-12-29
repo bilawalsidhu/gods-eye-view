@@ -217,6 +217,12 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     background: var(--glass-well-hover);
     box-shadow: none;
   }
+  @media (forced-colors: active) {
+    #gev-omnibar .omnibar-field:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
   #gev-omnibar .omnibar-search-icon {
     color: rgb(var(--color-text-primary-rgb) / 0.78);
   }

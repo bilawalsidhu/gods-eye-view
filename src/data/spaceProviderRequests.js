@@ -43,3 +43,16 @@ export function launchLibraryRecentUrl(end) {
   url.searchParams.set('mode', 'detailed');
   return url;
 }
+
+/** The launches planned for the 30 days from `start`, soonest first. */
+export function launchLibraryUpcomingUrl(start) {
+  const roundedStart = new Date(Math.floor(start.getTime() / 60000) * 60000);
+  const end = new Date(roundedStart.getTime() + 30 * 86400000);
+  const url = new URL('https://ll.thespacedevs.com/2.3.0/launches/');
+  url.searchParams.set('net__gte', roundedStart.toISOString());
+  url.searchParams.set('net__lte', end.toISOString());
+  url.searchParams.set('ordering', 'net');
+  url.searchParams.set('limit', '100');
+  url.searchParams.set('mode', 'normal');
+  return url;
+}

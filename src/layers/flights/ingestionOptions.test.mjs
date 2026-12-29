@@ -92,10 +92,41 @@ test('a live poll is applied through applyLive when given, and only a live poll'
   probe.answers[2].resolve(worldSnapshot([]));
   assert.equal(await back, true);
   assert.equal(calls.length, 1);
-  assert.deepEqual(
-    probe.applied.map(([, how]) => how),
-    [{ replace: false }, { handover: true }],
-  );
+  const [[, atTime], [, handedOver]] = probe.applied;
+  assert.equal(atTime.replace, false);
+  assert.equal(atTime.wanted(), true);
+  assert.deepEqual(handedOver, { handover: true });
+});
+
+test('a snapshot at a time may be applied later, and dropped meanwhile', async () => {
+  let finish;
+  const asked = [];
+  const probe = setup({
+    applySnapshot: (_snapshot, _viewer, options) => {
+      asked.push(options.wanted);
+      return new Promise((resolve) => (finish = resolve));
+    },
+  });
+  const taken = probe.methods.loadAt(5000);
+  await settle();
+  probe.answers[0].resolve(worldSnapshot([]));
+  await settle();
+  assert.equal(probe.feed._count, 0, 'not counted before it is applied');
+  finish(ACCEPTED);
+  await taken;
+  assert.equal(probe.feed._count, 2);
+
+  const stop = new AbortController();
+  const dropped = probe.methods.loadAt(6000, { signal: stop.signal });
+  await settle();
+  probe.answers[1].resolve(worldSnapshot([]));
+  await settle();
+  assert.equal(asked[1](), true);
+  stop.abort();
+  assert.equal(asked[1](), false);
+  finish(null);
+  await assert.rejects(dropped, { name: 'AbortError' });
+  assert.equal(probe.feed._lastError ?? null, null, 'a drop is no failure');
 });
 
 test('countWorldwide counts a snapshot of every aircraft when given', async () => {

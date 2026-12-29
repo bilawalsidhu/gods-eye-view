@@ -61,13 +61,12 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => consoleErrors.push(error.message));
 page.on('response', (response) => {
   const url = new URL(response.url());
-  const expectedOptionalMiss =
-    response.status() === 404 &&
-    ['/api/flights/track', '/api/google/tiles-token'].includes(url.pathname);
+  const expectedOptionalTrackMiss =
+    response.status() === 404 && url.pathname === '/api/flights/track';
   if (
     url.origin === new URL(appUrl).origin &&
     response.status() >= 400 &&
-    !expectedOptionalMiss
+    !expectedOptionalTrackMiss
   ) {
     localHttpErrors.push(`${response.status()} ${url.pathname}`);
   }
@@ -121,7 +120,9 @@ try {
     // CelesTrak outages cannot invalidate an otherwise clean UI run.
     if (
       url.origin === new URL(appUrl).origin &&
-      url.pathname.startsWith('/api/celestrak/')
+      ['/api/celestrak/active', '/api/celestrak/starlink'].includes(
+        url.pathname,
+      )
     ) {
       const dense = url.pathname.endsWith('/starlink');
       request.respond({
@@ -211,41 +212,6 @@ try {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ msg: 'No error', now: Date.now(), ac: [] }),
-      });
-      return;
-    }
-    // Layout and lifecycle checks need persistent contacts, not live traffic
-    // that can leave coverage or land halfway through the browser journey.
-    if (
-      url.origin === new URL(appUrl).origin &&
-      url.pathname === '/api/flights'
-    ) {
-      const now = Math.floor(Date.now() / 1000);
-      request.respond({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          time: now,
-          states: [0, 1, 2].map((index) => [
-            ['aaa051', 'aaa052', 'aaa053'][index],
-            'QA' + (51 + index),
-            'Synthetic',
-            now,
-            now,
-            -97.7431 + index * 0.15,
-            30.2672 + index * 0.1,
-            9000 + index * 500,
-            false,
-            230,
-            90,
-            0,
-            null,
-            9000 + index * 500,
-            null,
-            false,
-            0,
-          ]),
-        }),
       });
       return;
     }
@@ -717,7 +683,7 @@ try {
     };
   });
   check(
-    'fixture airborne flight is tracked before Contacts activation',
+    'real airborne flight is tracked before Contacts activation',
     tracked.tracked,
     JSON.stringify(tracked),
   );
@@ -1432,8 +1398,15 @@ try {
     const entered = await enterCockpit();
     await settle();
     const insideCockpit = mode();
-    cockpit.setVisionMode('thermal');
+    styleManager._setCockpitDisclosure('display', true);
     await settle();
+    const retro = document.querySelector(
+      '#cockpit-display-panel .visual-presets__style[data-style="retro"]',
+    );
+    if (!retro?.checkVisibility()) throw new Error('Missing Visual retro tile');
+    retro.click();
+    await settle();
+    const pickedLook = cockpit.visionMode;
     const afterVisionCycle = mode();
     cockpit.setVisionMode('optical');
     await settle();
@@ -1482,6 +1455,7 @@ try {
       entered,
       insideCockpit,
       afterVisionCycle,
+      pickedLook,
       exited,
       afterCockpitExit,
       afterCockpitExitDensity,
@@ -1518,9 +1492,10 @@ try {
       // operator was sitting at, and regardless of the override flag.
       contactsDetection.afterContactsOn === 'DENSE' &&
       contactsDetection.afterContactsOnDensity === 75 &&
-      // Cockpit is a move WITHIN Contacts: enter, vision cycle and — the actual
+      // Cockpit is a move WITHIN Contacts: enter, a picked look and — the actual
       // bug — EXIT must all leave detection exactly where it was.
       contactsDetection.insideCockpit === 'DENSE' &&
+      contactsDetection.pickedLook === 'crt' &&
       contactsDetection.afterVisionCycle === 'DENSE' &&
       contactsDetection.afterCockpitExit === 'DENSE' &&
       contactsDetection.afterCockpitExitDensity === 75 &&
@@ -1949,18 +1924,19 @@ try {
     smnLocalInfo,
   );
 
+  // The Cockpit's look is picked in its Visual popover, with the look tiles
+  // the main page's Visual panel shows (VisualLooks): six tiles, keys 1 to 6.
   const visionCycle = await page.evaluate(async () => {
     const manager = window.__godsEyeView.styleManager;
     const cockpit = manager.cockpitView;
     const tiles = () => [
       ...document.querySelectorAll(
-        '#cockpit-display-panel .visual-presets__style',
+        '#cockpit-display-panel [data-cockpit-display-slot="look"] .visual-presets__style',
       ),
     ];
-    const current = () =>
-      tiles().find((tile) => tile.getAttribute('aria-pressed') === 'true');
     const settle = (ms = 900) =>
       new Promise((resolve) => setTimeout(resolve, ms));
+    const rendered = () => new Promise((resolve) => setTimeout(resolve, 0));
     const intensities = () =>
       Object.fromEntries(
         Object.entries(manager.stages || {}).map(([name, stage]) => [
@@ -1968,30 +1944,34 @@ try {
           stage.uniforms?.intensity,
         ]),
       );
-    const read = () => ({
-      mode: cockpit.visionMode,
-      label: current()
-        ?.querySelector('.visual-presets__label')
-        ?.textContent?.trim()
-        .toUpperCase(),
-      aria: current()?.getAttribute('aria-keyshortcuts'),
-      displayOpen: document
-        .getElementById('cockpit-display-toggle-btn')
-        ?.getAttribute('aria-expanded'),
-      radioOpen: document
-        .getElementById('cockpit-radio-toggle-btn')
-        ?.getAttribute('aria-expanded'),
-      parametersActive: document
-        .getElementById('param-slider-panel')
-        ?.classList.contains('active'),
-      parametersCollapsed: document
-        .getElementById('param-slider-panel')
-        ?.classList.contains('collapsed'),
-      signalCollapsed: cockpit.signalCollapsed,
-      focusRetained: document.activeElement === current(),
-      activeStyle: manager.activeStyle,
-      intensities: intensities(),
-    });
+    const read = (picked = null) => {
+      const pressed = tiles().filter(
+        (tile) => tile.getAttribute('aria-pressed') === 'true',
+      );
+      return {
+        mode: cockpit.visionMode,
+        pressed: pressed.map((tile) => tile.dataset.style),
+        label: pressed[0]
+          ?.querySelector('.visual-presets__label')
+          ?.textContent?.trim(),
+        displayOpen: document
+          .getElementById('cockpit-display-toggle-btn')
+          ?.getAttribute('aria-expanded'),
+        radioOpen: document
+          .getElementById('cockpit-radio-toggle-btn')
+          ?.getAttribute('aria-expanded'),
+        parametersActive: document
+          .getElementById('param-slider-panel')
+          ?.classList.contains('active'),
+        parametersCollapsed: document
+          .getElementById('param-slider-panel')
+          ?.classList.contains('collapsed'),
+        signalCollapsed: cockpit.signalCollapsed,
+        focusRetained: !picked || document.activeElement === picked,
+        activeStyle: manager.activeStyle,
+        intensities: intensities(),
+      };
+    };
     const reenter = async () => {
       cockpit.exit({ restoreTracking: true });
       await settle();
@@ -2002,16 +1982,34 @@ try {
       return false;
     };
     manager._setCockpitDisclosure('radio', false);
-    manager._setCockpitDisclosure('display', true);
     cockpit.setVisionMode('optical');
-    await settle();
-    current().focus({ preventScroll: true });
+    // The tiles are in the Visual popover, which its launcher opens.
+    const launcher = document.getElementById('cockpit-display-toggle-btn');
+    if (launcher.getAttribute('aria-expanded') !== 'true') launcher.click();
+    await rendered();
+    const order = tiles().map((tile) => tile.dataset.style);
+    const keys = tiles().map((tile) => tile.getAttribute('aria-keyshortcuts'));
+    const shown =
+      tiles().length === 6 &&
+      tiles().every(
+        (tile) =>
+          tile.checkVisibility() && tile.getBoundingClientRect().width > 0,
+      );
+    if (!shown) throw new Error('Expected six visible Visual tiles');
     const states = [read()];
-    for (const tile of [...tiles().slice(1), tiles()[0]]) {
-      tile.focus({ preventScroll: true });
-      tile.click();
-      await Promise.resolve();
-      states.push(read());
+    for (const style of [
+      'thermal',
+      'surveillance',
+      'retro',
+      'noir',
+      'anime',
+      'normal',
+    ]) {
+      const picked = tiles().find((tile) => tile.dataset.style === style);
+      picked.focus({ preventScroll: true });
+      picked.click();
+      await rendered();
+      states.push(read(picked));
     }
     const originalStyle = manager.activeStyle;
     // A Noir map preset: Cockpit enters on Noir, Normal clears every shader
@@ -2020,12 +2018,13 @@ try {
     manager.setStyle('noir');
     await settle();
     const enteredOnNoir = await reenter();
+    await rendered();
     const entryNoir = read();
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
+    await rendered();
     const normalInsideNoir = read();
     cockpit.setVisionMode('crt');
-    await Promise.resolve();
+    await rendered();
     const cockpitOnlyCrt = read();
     const exitedNoir = cockpit.exit({ restoreTracking: true }) === true;
     await settle();
@@ -2034,8 +2033,12 @@ try {
     await settle();
     const reentered = await reenter();
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
+    await rendered();
+    document.activeElement?.blur?.();
     return {
+      order,
+      keys,
+      shown,
       states,
       enteredOnNoir,
       entryNoir,
@@ -2055,34 +2058,52 @@ try {
     'anime',
     'optical',
   ];
+  const cycleLooks = [
+    'normal',
+    'thermal',
+    'surveillance',
+    'retro',
+    'noir',
+    'anime',
+    'normal',
+  ];
   const cycleLabels = [
-    'NORMAL',
+    'Normal',
     'FLIR',
     'NVG',
     'CRT',
-    'NOIR',
-    'ANIME',
-    'NORMAL',
+    'Noir',
+    'Anime',
+    'Normal',
   ];
   check(
-    'Cockpit Visual tiles and shortcuts agree in all six modes',
-    JSON.stringify(visionCycle.states.map((state) => state.mode)) ===
-      JSON.stringify(cycleModes) &&
-      JSON.stringify(visionCycle.states.map((state) => state.label)) ===
-        JSON.stringify(cycleLabels) &&
+    'the Cockpit look picker shows Normal, FLIR, NVG, CRT, Noir and Anime with keys 1 to 6, and presses the one picked',
+    visionCycle.shown &&
+      JSON.stringify(visionCycle.order) ===
+        JSON.stringify(cycleLooks.slice(0, 6)) &&
+      JSON.stringify(visionCycle.keys) ===
+        JSON.stringify(['1', '2', '3', '4', '5', '6']) &&
+      JSON.stringify(visionCycle.states.map((state) => state.mode)) ===
+        JSON.stringify(cycleModes) &&
       visionCycle.states.every(
-        (state, index) => state.aria === String((index % 6) + 1),
-      ),
-    JSON.stringify(
-      visionCycle.states.map(({ mode, label, aria }) => ({
+        (state, index) =>
+          JSON.stringify(state.pressed) === JSON.stringify([cycleLooks[index]]),
+      ) &&
+      JSON.stringify(visionCycle.states.map((state) => state.label)) ===
+        JSON.stringify(cycleLabels),
+    JSON.stringify({
+      order: visionCycle.order,
+      keys: visionCycle.keys,
+      shown: visionCycle.shown,
+      states: visionCycle.states.map(({ mode, pressed, label }) => ({
         mode,
+        pressed,
         label,
-        aria,
       })),
-    ),
+    }),
   );
   check(
-    'user vision changes open Display for every temporary treatment and retain selector focus',
+    'a picked look keeps Visual open with its parameters for every temporary treatment, and focus on its tile',
     visionCycle.states
       .slice(1, 6)
       .every((state) => state.displayOpen === 'true') &&
@@ -2125,9 +2146,9 @@ try {
     'Cockpit enters on the Noir map preset, Normal clears it, and Exit Cockpit restores it',
     visionCycle.enteredOnNoir &&
       visionCycle.entryNoir?.mode === 'noir' &&
-      visionCycle.entryNoir?.label === 'NOIR' &&
+      visionCycle.entryNoir?.label === 'Noir' &&
       visionCycle.normalInsideNoir?.mode === 'optical' &&
-      visionCycle.normalInsideNoir?.label === 'NORMAL' &&
+      visionCycle.normalInsideNoir?.label === 'Normal' &&
       visionCycle.normalInsideNoir?.activeStyle === 'noir' &&
       Object.values(visionCycle.normalInsideNoir?.intensities || {}).every(
         (value) => value === 0,
@@ -2142,6 +2163,19 @@ try {
       visionCycle.reentered,
     JSON.stringify(visionCycle),
   );
+  // The look keys work in Cockpit as they do on the main page.
+  for (const [index, expected] of cycleModes.entries()) {
+    const key = String((index % 6) + 1);
+    await page.keyboard.press(key);
+    const mode = await page.evaluate(
+      () => window.__godsEyeView.styleManager.cockpitView.visionMode,
+    );
+    check(
+      `key ${key} picks ${cycleLabels[index]} in Cockpit`,
+      mode === expected,
+      mode,
+    );
+  }
   await page.evaluate(() =>
     window.__godsEyeView.styleManager.cockpitView.setVisionMode('noir'),
   );
@@ -2172,10 +2206,8 @@ try {
         }
         manager._updateHudButtonState();
         await new Promise((resolve) => setTimeout(resolve, 360));
-        document.body.classList.add('cockpit-mode');
-        manager.cockpitView.active = true;
-        hud.hidden = false;
-        signal.hidden = false;
+        if (!manager.cockpitView.active)
+          throw new Error('Tracked Cockpit session ended');
         // Cockpit owns --cockpit-utility-top and republishes it every layout tick,
         // so the corridor is driven through its real input: how far up the briefing
         // card reaches. A short card leaves the strip a roomy corridor.
@@ -2387,10 +2419,8 @@ try {
           railHit: Boolean(hit && radioRail.contains(hit)),
         };
       };
-      document.body.classList.add('cockpit-mode');
-      manager.cockpitView.active = true;
-      hud.hidden = false;
-      signal.hidden = false;
+      if (!manager.cockpitView.active)
+        throw new Error('Tracked Cockpit session ended');
       manager._setCockpitDisclosure('radio', false);
       manager._setCockpitDisclosure('display', true);
       await new Promise(requestAnimationFrame);
@@ -2667,6 +2697,8 @@ try {
     };
     const originalItems = cockpit.signalItems;
     const wasCollapsed = cockpit.signalCollapsed;
+    const priorPage = cockpit.briefPageIndex;
+    cockpit.showBriefPage(0);
     cockpit.setSignalCollapsed(false);
     const item = (id) => ({
       key: `qa-${id}`,
@@ -2709,6 +2741,7 @@ try {
       };
     } finally {
       await show(originalItems);
+      cockpit.showBriefPage(priorPage);
       cockpit.setSignalCollapsed(wasCollapsed);
       if (liveUpdate)
         Object.defineProperty(cockpit, 'updateCockpitSignals', liveUpdate);
@@ -2730,17 +2763,17 @@ try {
   );
 
   // Real keyboard events also verify the nested lightbox does not exit Cockpit.
-  await page.focus('#cesium-credits .cesium-credit-expand-link');
+  await page.focus('#gev-credits .gev-credits-expand');
   await page.keyboard.press('Enter');
   check(
     'keyboard attribution opening focuses Close inside Cockpit',
     await page.evaluate(
       () =>
-        document.activeElement?.classList.contains(
-          'cesium-credit-lightbox-close',
+        document.activeElement?.matches(
+          '.gev-credits-panel .ui-dialog-close',
         ) &&
         document
-          .querySelector('.cesium-credit-expand-link')
+          .querySelector('.gev-credits-expand')
           .getAttribute('aria-expanded') === 'true',
     ),
   );
@@ -2752,9 +2785,7 @@ try {
     'attribution Escape restores focus and keeps Cockpit active',
     await page.evaluate(
       () =>
-        document.activeElement?.classList.contains(
-          'cesium-credit-expand-link',
-        ) &&
+        document.activeElement?.classList.contains('gev-credits-expand') &&
         document.activeElement.getAttribute('aria-expanded') === 'false' &&
         window.__godsEyeView.styleManager.cockpitView.active,
     ),
@@ -2793,7 +2824,10 @@ try {
     JSON.stringify(desktopViewActions),
   );
 
+  // Enable touch without reloading and losing the tracked flight.
+  const touch = await page.createCDPSession();
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   const mobile = await page.evaluate(async () => {
     const manager = window.__godsEyeView.styleManager;
     const hud = document.getElementById('cockpit-hud');
@@ -2802,10 +2836,8 @@ try {
     const radio = document.getElementById('cockpit-radio-toggle-btn');
     const displayControl = display.closest('.cockpit-utility-control');
     const radioControl = radio.closest('.cockpit-utility-control');
-    document.body.classList.add('cockpit-mode');
-    manager.cockpitView.active = true;
-    hud.hidden = false;
-    signal.hidden = false;
+    if (!manager.cockpitView.active)
+      throw new Error('Tracked Cockpit session ended');
     manager._setCockpitDisclosure('display', false);
     manager._setCockpitDisclosure('radio', false);
     await new Promise(requestAnimationFrame);
@@ -2868,8 +2900,8 @@ try {
     JSON.stringify(narrowViewActions),
   );
 
-  // A fresh profile has not seen the Stories announcement: Cockpit keeps
-  // it unread and off the phone row until it closes.
+  // Opening attribution dismisses an already-seen announcement for the
+  // visit. An unseen announcement waits behind Cockpit instead.
   const storiesPopupDisplay = () => {
     const popup = document.getElementById('hPop');
     return popup ? getComputedStyle(popup).display : null;
@@ -2877,9 +2909,44 @@ try {
   const storiesPopupInCockpit = await page.evaluate(storiesPopupDisplay);
   check(
     'the unread Stories announcement waits while Cockpit is open',
-    storiesPopupInCockpit === 'none',
+    storiesPopupInCockpit === null || storiesPopupInCockpit === 'none',
     String(storiesPopupInCockpit),
   );
+
+  for (const height of [844, 664]) {
+    await page.setViewport({ width: 390, height, deviceScaleFactor: 1 });
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const geometry = await page.evaluate(async () => {
+      window.__godsEyeView.styleManager._setCockpitDisclosure('display', true);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const rect = (selector) =>
+        document.querySelector(selector).getBoundingClientRect().toJSON();
+      return {
+        touch: matchMedia('(pointer: coarse)').matches,
+        panel: rect('.cockpit-utility-control.is-expanded'),
+        instruments: [
+          '.cockpit-speed',
+          '.cockpit-heading-value',
+          '.cockpit-altitude',
+        ].map(rect),
+        tick: rect('.cockpit-compass-tape span.active'),
+        actions: rect('#view-switcher'),
+        credits: rect('#gev-credits'),
+      };
+    });
+    check(
+      `390×${height} Visual clears flight readings and actions have their own row`,
+      geometry.touch &&
+        geometry.panel.height > 0 &&
+        geometry.instruments.every(
+          (box) => box.height > 0 && geometry.panel.bottom + 8 <= box.top,
+        ) &&
+        geometry.tick.bottom <= geometry.actions.top &&
+        geometry.actions.bottom <= geometry.credits.top,
+      JSON.stringify(geometry),
+    );
+  }
 
   // Windows too short for the centred row keep it above Reset/Exit.
   for (const [width, height] of [
@@ -2923,6 +2990,7 @@ try {
     [360, 740, 'portrait'],
     [720, 360, 'landscape'],
     [667, 240, 'short'],
+    [390, 664, 'portrait'],
     [390, 844, 'portrait'],
   ]) {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
@@ -2997,7 +3065,7 @@ try {
       portrait: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'rollArc'],
       // The row covers the roll arc's lower tick ends; ticks and labels stay readable.
       landscape: ['speed', 'altitude', 'route', 'chevron', 'reticle'],
-      // No free band between the instruments on short screens.
+      // No free band between the instruments: the row shares theirs.
       short: ['switcher'],
     }[room];
     const overlaps = (a, b) =>
@@ -3011,7 +3079,7 @@ try {
       (phoneRow.switcher?.left + phoneRow.switcher?.right) / 2;
     const [first, second] = phoneRow.launchers;
     check(
-      `${width}×${height} Cockpit Display/Radio row is centred in one line, on screen, tappable and clear of ${obstacles.join(', ')}`,
+      `${width}×${height} Cockpit Visual/Radio row is centred in one line, on screen and tappable${obstacles.length ? `, and clear of ${obstacles.join(', ')}` : ''}`,
       phoneRow.launchers.length === 2 &&
         phoneRow.launchers.every((launcher) => launcher.width > 0) &&
         phoneRow.speed?.width > 0 &&
@@ -3125,8 +3193,15 @@ try {
   );
   const storiesPopupAfterReset = await page.evaluate(storiesPopupDisplay);
   check(
-    'the Stories announcement returns once Cockpit closes',
-    storiesPopupAfterReset !== null && storiesPopupAfterReset !== 'none',
+    'Reset restores Stories and preserves attribution dismissal for this visit',
+    (await page.evaluate(
+      () =>
+        document.getElementById('hStories')?.checkVisibility() &&
+        localStorage.getItem('gevStoriesPopSeen') !== '1',
+    )) &&
+      (storiesPopupInCockpit === null
+        ? storiesPopupAfterReset === null
+        : storiesPopupAfterReset !== null && storiesPopupAfterReset !== 'none'),
     String(storiesPopupAfterReset),
   );
   check(
