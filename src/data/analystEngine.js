@@ -25,7 +25,7 @@
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
  *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
- *     source, approximate, namedPlace?}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     source, approximate, bboxOnly?, namedPlace?}}|{ok:false, code, error}>  (area/drawn/annotation)
  *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
  *   getViewContext({signal}?) → {lat, lon, viewRadiusKm, frame?}  (lat/lon under
  *     the camera, viewRadiusKm only when viewFrameOf cannot supply a frame;
@@ -1037,8 +1037,8 @@ export async function selectAnalystRows(
  * How an area asked for by name is counted: inside its outline, inside an
  * approximate one, or in a box around it.
  */
-function namedAreaKind({ prepared, approximate }) {
-  if (prepared.bboxOnly) return 'place_box';
+function namedAreaKind({ prepared, approximate, bboxOnly }) {
+  if (bboxOnly || prepared.bboxOnly) return 'place_box';
   return approximate ? 'place_approximate' : 'place_outline';
 }
 
