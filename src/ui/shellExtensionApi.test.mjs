@@ -175,5 +175,44 @@ test('mapSourceControls suppresses share sync across switching/ready/fallback fo
   assert.deepEqual(events, ['syncShare:osm']);
   slowControls.destroy();
 
+  // Quiet select that returns early (unavailable stack, no generation bump) must
+  // NOT suppress a synchronous external switch's 'switching' or 'ready' events.
+  let unavailGen = 0;
+  let unavailListener = null;
+  let unavailStatus = 'ready';
+  const unavailSeen = [];
+  const unavailController = {
+    getStacks: () => [],
+    getActiveId: () => 'osm',
+    getSwitchGeneration: () => unavailGen,
+    getState: () => ({ activeId: 'osm', status: unavailStatus }),
+    async setStack(id) {
+      if (id === 'unavailable') return this.getState();
+      unavailGen++;
+      unavailStatus = 'switching';
+      unavailListener?.();
+      await Promise.resolve();
+      unavailStatus = 'ready';
+      unavailListener?.();
+      return this.getState();
+    },
+  };
+  const unavailControls = createMapSourceControls({
+    controller: unavailController,
+    subscribe: (fn) => {
+      unavailListener = fn;
+      return () => {
+        unavailListener = null;
+      };
+    },
+    onStateChanged: () => unavailSeen.push(unavailStatus),
+  });
+  await Promise.all([
+    unavailControls.select('unavailable', { syncShare: false }),
+    unavailController.setStack('external'),
+  ]);
+  assert.deepEqual(unavailSeen, ['switching', 'ready']);
+  unavailControls.destroy();
+
   controls.destroy();
 });

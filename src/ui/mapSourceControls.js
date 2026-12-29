@@ -60,7 +60,6 @@ export function createMapSourceControls({
     let quietGen = null;
     let captureQuietGen = null;
     if (!syncShare) {
-      inQuietSelect = true;
       if (!hasGen) quietUntracked++;
       captureQuietGen = () => {
         if (!hasGen || quietGen !== null) return;
@@ -72,17 +71,23 @@ export function createMapSourceControls({
           if (onQuietEvent === captureQuietGen) onQuietEvent = null;
         }
       };
+    }
+    const startQuietStack = () => {
+      inQuietSelect = true;
       onQuietEvent = captureQuietGen;
-      // Register the quiet switch generation as soon as setStack's synchronous
-      // preamble finishes (after ++_switchGen and its synchronous 'switching' emit).
-      queueMicrotask(() => {
+      try {
+        const result = controller.setStack(stackId);
+        captureQuietGen?.();
+        return result;
+      } finally {
         inQuietSelect = false;
         if (onQuietEvent === captureQuietGen) onQuietEvent = null;
-        captureQuietGen?.();
-      });
-    }
+      }
+    };
     try {
-      state = await controller.setStack(stackId);
+      state = syncShare
+        ? await controller.setStack(stackId)
+        : await startQuietStack();
     } catch (error) {
       if (!destroyed && current === generation) {
         render(controller.getState());
