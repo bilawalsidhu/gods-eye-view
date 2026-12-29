@@ -27,7 +27,10 @@ function cards(over = {}) {
     card: null,
     view: { center: { lat: 10, lon: 20 } },
     liveLayers: () => [],
-    allLayers: () => [],
+    // As in the store, the layers that are on are among all of them.
+    allLayers() {
+      return this.liveLayers().map((row) => ({ enabled: true, ...row }));
+    },
     valueAt: () => undefined,
     layerModule: () => null,
     sourceOf: () => null,
@@ -3432,4 +3435,90 @@ test('the view export lists a layer on its first load where its card stands', as
       ['shipwrecks', 'ok', 1],
     ],
   );
+});
+
+test('the view export holds what Inspect shows of fields, overlays and filters on their first load', async () => {
+  const starting = (id, name) => ({
+    id,
+    name,
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  });
+  const wind = { id: 'wind', name: 'Wind', enabled: true, stats: { count: 1 } };
+  const rows = [
+    starting('weather-radar', 'Rain radar'),
+    wind,
+    starting('air-pressure', 'Pressure'),
+    starting('local-firms', 'Active Fires'),
+    { id: 'seamarks', name: 'Sea marks', enabled: false, stats: {} },
+  ];
+  const modules = {
+    'weather-radar': {},
+    seamarks: {},
+    wind: { getValueAt() {} },
+    'air-pressure': { getValueAt() {} },
+    'local-firms': {
+      getAnalystRecords: () => [],
+      getRowControls: () => ({ filtersInCard: true, info: '3 of 9' }),
+    },
+  };
+  const view = async (over) =>
+    (
+      await readPanelContext(
+        cards({
+          allLayers: () => rows,
+          liveLayers: () => [wind],
+          layerModule: (id) => modules[id],
+          valueAt: (id) =>
+            ({ wind: { value: '12 km/h' }, 'air-pressure': null })[id],
+          ...over,
+        }),
+        opts(),
+      )
+    ).view;
+  const states = (list) => list.map(({ layerId, status }) => [layerId, status]);
+
+  const close = await view();
+  assert.deepEqual(states(close.fields), [
+    ['wind', 'ok'],
+    ['air-pressure', 'pending'],
+  ]);
+  assert.deepEqual(states(close.layerStates), [['weather-radar', 'loading']]);
+  assert.deepEqual(
+    close.filters.map(({ layerId }) => layerId),
+    ['local-firms'],
+  );
+
+  const globe = await view({ scopeTier: { globe: true, band: 0 } });
+  assert.deepEqual(globe.fields, []);
+  assert.deepEqual(states(globe.layerStates), [
+    ['weather-radar', 'loading'],
+    ['wind', 'ok'],
+    ['air-pressure', 'loading'],
+  ]);
+});
+
+test("an item's conditions leave out a field on its first load, as its card does", async () => {
+  const c = cards({
+    card: {
+      key: 'earthquakes:one',
+      layerId: 'earthquakes',
+      identity: { id: 'one' },
+      lat: 10,
+      lon: 20,
+    },
+    allLayers: () => [
+      {
+        id: 'wind',
+        name: 'Wind',
+        enabled: false,
+        lifecycleState: 'enabling',
+        stats: { loading: true },
+      },
+    ],
+    valueAt: () => null,
+  });
+  const { conditions } = await readPanelContext(c, opts());
+  assert.deepEqual(conditions.fields, []);
 });

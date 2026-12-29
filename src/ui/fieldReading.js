@@ -103,18 +103,17 @@ export function fieldReading(
 }
 
 /**
- * Each field layer that is on, read at a point as a card's Conditions here
- * reads it: the row, its feed state, what valueAt gave and its reading; a
- * layer with no reading is left out.
+ * Each field layer that is on (or of `rows`), read at a point as a card's
+ * Conditions here reads it: the row, its feed state, what valueAt gave and
+ * its reading; a layer with no reading is left out.
  */
 export function fieldReadingsAt(
   store,
   lat,
   lon,
-  { ownLayer = '', omitOutsideCoverage = true } = {},
+  { rows = store.liveLayers(), ownLayer = '', omitOutsideCoverage = true } = {},
 ) {
-  return store
-    .liveLayers()
+  return rows
     .filter((row) => !CONTEXT_EXEMPT.includes(row.id) && row.id !== ownLayer)
     .flatMap((row) => {
       let found;
