@@ -2,7 +2,7 @@
  * The words for a flight-time area (src/data/reachArea.js), for its label on
  * the map, its page in Context ▸ Areas and the answer card.
  */
-import { formatNumber, isolate, msg, t } from '../i18n/index.js';
+import { formatNumber, msg, t } from '../i18n/index.js';
 import { distanceParts } from '../data/distanceFormat.js';
 import {
   REACH_DEFAULT,
@@ -62,9 +62,6 @@ export const reachView = (reach) => ({
   guessed: reach.assumed && reach.by === REACH_DEFAULT,
   time: reachTimeText(reach),
   aircraft: reachAircraftText(reach.by),
-  // Isolated: in right-to-left text a number leaves a Latin unit.
-  speed: isolate(
-    t('{n} km/h', { n: formatNumber(REACH_SPEEDS_KMH[reach.by]) }),
-  ),
+  speed: formatQuantity(REACH_SPEEDS_KMH[reach.by], 'km/h'),
   radius: reachRadiusText(reach),
 });

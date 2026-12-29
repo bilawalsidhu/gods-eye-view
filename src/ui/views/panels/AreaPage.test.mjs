@@ -1197,7 +1197,7 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   await settle();
   assert.equal($('[data-area-title]').textContent.trim(), 'Arusha');
   assert.equal($('[data-area-reach-time]').textContent, '1 h');
-  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850 km\/h · assumed$/);
+  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850\skm\/h · assumed$/);
   assert.match($('[data-area-reach-note]').textContent, /^Estimate: no wind/);
   assert.match(document.body.textContent, /850\skm around/);
   assert.equal($$('[data-area-reach-by]').length, 3);
@@ -1206,10 +1206,21 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   assert.deepEqual(calls.filter(([name]) => name === 'setDrawMarkReach'), [['setDrawMarkReach', 'anno-9', 'helicopter']]);
   display.publishDraw({ active: false, marks: [row({ ...reach, by: 'helicopter' })] });
   await settle();
-  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240 km/h', 'one picked on the switch is no guess');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240\u00a0km/h', 'one picked on the switch is no guess');
   assert.equal($$('[data-area-reach-by]').length, 3, 'and can be switched again');
   display.publishDraw({ active: false, marks: [row({ ...reach, assumed: false })] });
   await settle();
   assert.equal($$('[data-area-reach-by]').length, 0, 'a named aircraft is not questioned');
-  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850 km/h');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850\u00a0km/h');
+});
+
+test("a short flight's radius is in the page's language, to a tenth of a kilometre", async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 1, by: 'light_aircraft', roundTrip: false, assumed: false };
+  mount(t, 'drawn:anno-9', {
+    marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name: reachTitle(reach), reach, polygons: reachPolygons(reach) }]),
+  });
+  await settle();
+  assert.match($('[data-area-subtitle]').textContent, /3,7\sкм/);
 });

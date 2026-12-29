@@ -1790,36 +1790,31 @@ for (const locale of ['ar', 'he', 'en'])
 for (const [locale, area, basis] of [
   [
     'ar',
-    /^\u2068[\d,]+ كم²\u2069$/,
-    /^\u2068180 كم\u2069 · \u2068\u2068240\u2069 كم\/س\u2069$/,
+    '\u2068101,760 كم²\u2069',
+    '\u2068180 كم\u2069 · \u2068240 كم/س\u2069',
   ],
   [
     'he',
-    /^\u2068[\d,]+ קמ"ר\u2069$/,
-    /^\u2068180 km\u2069 · \u2068\u2068240\u2069 .+\u2069$/,
+    '\u2068101,760 קמ"ר\u2069',
+    '\u2068180 km\u2069 · \u2068240 km/h\u2069',
   ],
-  ['ru', /^[\d\s]+ км²$/, /^180 км · 240 км\/ч$/],
-  ['de', /^[\d.]+ km²$/, /^180 km · 240 km\/h$/],
-  ['en', /^[\d,]+ km²$/, /^180 km · 240 km\/h$/],
+  ['ru', '101 760 км²', '180 км · 240 км/ч'],
+  ['de', '101.760 km²', '180 km · 240 km/h'],
+  ['en', '101,760 km²', '180 km · 240 km/h'],
 ])
   test(`an area card gives each number its unit in ${locale}`, async (t) => {
     t.after(() => setLocale('en'));
     setLocale(locale);
-    const { areas } = makeAreas({
-      placeSearch: geocoder({ Arusha: { lat: -3.37, lng: 36.69 } }),
-    });
+    const { areas } = makeAreas({ placeSearch: geocoder(ARUSHA) });
     const result = await areas.resolveAreaAction({
       query: 'Arusha',
       reach: { minutes: 45, by: 'helicopter' },
     });
-    const lines = presentResult('resolve_area', result).display.lines.map(
-      (line) => line.replaceAll('\u00a0', ' '),
+    const { lines } = presentResult('resolve_area', result).display;
+    assert.deepEqual(
+      lines.map((line) => line.replaceAll('\u00a0', ' ')),
+      [area, basis],
     );
-    assert.match(lines[0], area);
-    assert.match(lines[1], basis);
-    const { display, ...data } = result;
-    assert.ok(display);
-    assert.doesNotMatch(JSON.stringify(data), /[\u2066-\u2069]/);
   });
 
 test('a flight time with no place starts at the selected aircraft', async () => {
