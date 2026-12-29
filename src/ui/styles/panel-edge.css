@@ -8,8 +8,8 @@
   place-items: center;
   padding: 0;
   color: var(--text-icon);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-white-rgb) / 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   cursor: pointer;
 }
 
@@ -19,8 +19,8 @@
 
 .ui-panel-edge:hover,
 .ui-panel-edge:focus-visible {
-  color: var(--text-primary, #e8eaed);
-  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--text-primary, var(--color-text-primary));
+  border-color: rgb(var(--color-white-rgb) / 0.24);
 }
 
 .ui-panel-edge[aria-pressed='true'] {
