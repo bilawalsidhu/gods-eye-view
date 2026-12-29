@@ -41,7 +41,7 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
-import { viewFrameTest } from '../geo/viewFrame.js';
+import { recordFrameTest, viewFrameTest } from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -3199,8 +3199,12 @@ function cameraGroundPoint(eye, center) {
 export function inViewTest(
   rect,
   center,
-  { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
+  { hemisphere, clipViewport, heightM, eye, corners, frame, skyFrustum } = {},
 ) {
+  if (frame && clipViewport && !hemisphere) {
+    const framed = viewFrameTest(frame);
+    if (framed) return framed;
+  }
   if (skyFrustum) {
     const test = viewFrameTest(skyFrustum);
     return (at, altitudeM) =>
@@ -3305,6 +3309,7 @@ export function inViewTest(
  * @param {InspectorSummaryOptions} [options.inspector] Enable the Inspector's scoped result.
  * @param {number} [options.heightM] Camera height, for the globe view's cap.
  * @param {{lat: number, lon: number}} [options.eye] The ground under the camera.
+ * @param {?object} [options.frame] Camera frame for viewport membership.
  * @param {?object} [options.skyFrustum] A view with only sky in it: the camera's frame (see `inViewTest`).
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
@@ -3326,6 +3331,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame = null,
     skyFrustum = null,
     shownLayerName,
     throwOnReadError = false,
@@ -3353,6 +3359,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame,
     skyFrustum,
   });
   const lineVisible =
@@ -3365,17 +3372,23 @@ export function viewSummaryForLayer(
   const rankFrom = inspector?.nearestOnly ? seenFrom : center;
   const { x: cx, y: cy, z: cz } = unitVector(rankFrom.lat, rankFrom.lon);
   const vector = { x: 0, y: 0, z: 0 };
-  const scoreInView = (at, altitudeM) => {
-    if (!member(at, altitudeM)) return -Infinity;
+  const inFrame =
+    frame && clipViewport && !hemisphere && recordFrameTest(frame, Date.now());
+  const pointInView = (at, point) => {
+    if (!at) return false;
+    if (inFrame) return inFrame(layerId, point, null, at);
+    const height =
+      isSatelliteLayer || (aircraft && point.onGround === false)
+        ? (point.altitudeM ?? point.renderAltitudeM)
+        : null;
+    return member(at, height);
+  };
+  const scoreAt = (at) => {
     const { x, y, z } =
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
-  // Airborne contacts with no reported altitude are visible at their drawn height.
-  const seenHeightM = (point) =>
-    isSatelliteLayer || (aircraft && point?.onGround === false)
-      ? (point?.altitudeM ?? point?.renderAltitudeM)
-      : null;
+  const scoreInView = (at) => (member(at) ? scoreAt(at) : -Infinity);
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3533,7 +3546,8 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      score = scoreInView(at, seenHeightM(point));
+      if (pointInView(at, point)) score = scoreAt(at);
+      else if (indexed) continue;
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3656,7 +3670,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(at, seenHeightM(point)) !== -Infinity
+              : pointInView(at, point)
           )
             continue;
           if (
@@ -3820,6 +3834,7 @@ export function viewSummaryForLayer(
                     corners,
                     eye,
                     heightM,
+                    frame,
                   ])
                 : '',
             }

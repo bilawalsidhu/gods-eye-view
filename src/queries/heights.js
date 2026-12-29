@@ -153,7 +153,8 @@ const globeHidden = (host) => findGlobe(host)?.isGlobeVisible?.() === false;
  * @param {object|undefined} host
  * @param {{lon: number, lat: number}} at Degrees.
  * @param {{cachedGroundFloor: Function, warmGroundFloor: Function}} [floors]
- * @param {number|null} [waitedM] What `loadViewGround` answered.
+ * @param {number|null} [waitedM] The height used until the cell loads: what
+ *   `loadViewGround` answered, or one read from the screen.
  * @returns {number|null|undefined}
  */
 export function viewGroundHeight(host, at, floors, waitedM = null) {

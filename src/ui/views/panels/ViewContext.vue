@@ -102,7 +102,10 @@ const globeView = computed(() => store.scopeTier?.globe ?? false);
 // 6 District. The overhead range describes a place, so it shows from Regional down.
 const viewBand = computed(() => store.scopeTier?.band ?? 0);
 const placeScale = computed(() => viewBand.value >= 3);
-const pointWeather = computed(() => showsPointWeather(store.scopeTier, props.inlineCamera));
+// The view's centre is read when the camera stops, so what is read there shows
+// only while the last stop's tier has it too.
+const pointReads = computed(() => !globeView.value && !store.settledTier?.globe);
+const pointWeather = computed(() => [store.scopeTier, store.settledTier].every((tier) => showsPointWeather(tier, props.inlineCamera)));
 
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
@@ -196,7 +199,7 @@ const daylightDayNumber = computed(() =>
 const clock = computed(() => {
   const now = sceneNow.value;
   const point = weatherPoint(view.value?.center);
-  if (globeView.value || !point) return clockLine(null, now);
+  if (!pointReads.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
   const loading = !observation?.failed && (observation?.pending || !observation?.reading);
   return clockLine(sceneZone.value, now, loading);
@@ -329,6 +332,10 @@ const valueTiles = computed(() => {
   void tick.value;
   const center = store.settledView?.center;
   if (globeView.value || !center) return [];
+  // Nothing is read here before the camera stops: a field shows its state.
+  if (!pointReads.value)
+    return liveLayers.value.filter((layer) => layerKind(layer.id) === 'field')
+      .map((layer) => ({ ...layer, value: stateText(layer), empty: true }));
   return liveLayers.value.flatMap((layer) => {
     const reading = fieldReading(store.valueAt(layer.id, center.lat, center.lon), layer, {
       emptyDetail: t('No value at the centre of the view'),
@@ -410,7 +417,7 @@ const weatherRows = computed(() => {
     // A layer that reads a value at the spot (Air quality) has none yet:
     // "…", not its count of loaded items.
         .map(({ id, name, icon, tone, toneText, headline, scopeText }) => {
-      const reading = !globeView.value && typeof store.layerModule(id)?.getValueAt === 'function';
+      const reading = pointReads.value && typeof store.layerModule(id)?.getValueAt === 'function';
       return { id, name, icon, tone, toneText, value: reading ? '…' : headline, detail: reading ? '' : scopeText };
     });
   // A layer drawn in colors (radar, lightning) reads by its scale, as on
@@ -702,6 +709,11 @@ function rowsOf(input, again, moving) {
   }
   return kept;
 }
+// Rows of the other mode count something else: every card's are worked out at once.
+watch(globeView, () => {
+  cardRows.clear();
+  rowsQueue.clear();
+}, { flush: 'sync' });
 onBeforeUnmount(() => {
   if (rowsFrame !== null) cancelFrame?.(rowsFrame);
   rowsFrame = null;
@@ -777,8 +789,9 @@ const fieldSummaries = computed(() => {
 // A list moves to page one when the view it is measured from settles
 // somewhere new, or the overhead range changes.
 const listPageKey = computed(() => {
-  const at = view.value?.center;
-  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
+  const where = store.settledView;
+  const at = where?.center;
+  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(where.heightM ?? 0)},${overheadRangeKm.value},${globeView.value},${contextNeedle.value}` : contextNeedle.value;
 });
 // With three or more layers on, the cards start folded to their head and bar.
 const collapseCards = computed(() => layerCards.value.length >= 3);
@@ -1079,7 +1092,7 @@ const placeFacts = computed(() => {
   // Globe view shows no place facts; with layers on, only replay adds Daylight.
   if (globeView.value || (anyOn.value && !replaying.value)) return [];
   const facts = [];
-  if (!anyOn.value && !weatherFailed.value) {
+  if (!anyOn.value && !weatherFailed.value && pointReads.value) {
     const now = weatherNow.value;
     facts.push({
       label: t('Weather'),
@@ -1373,7 +1386,7 @@ function openSuggested() {
       </div>
       <template v-if="!globeView">
         <template v-for="group in sideGroups" :key="group.key">
-          <h4 v-if="group.key === 'values'" class="view-context__label">{{ t('At the centre of the view') }}</h4>
+          <h4 v-if="group.key === 'values' && pointReads" class="view-context__label">{{ t('At the centre of the view') }}</h4>
           <div v-if="group.key === 'overlays'" class="view-context__blocks">
           <div v-for="tile in group.tiles" :key="tile.id" class="view-context__block layer-card layer-card--empty" :data-layer="tile.id" :aria-label="[tile.name, tile.value, tile.detail].filter(Boolean).join(' · ')">
             <div class="view-context__block-head">

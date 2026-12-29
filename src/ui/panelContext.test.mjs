@@ -1259,9 +1259,30 @@ test('globe and moving view field reads use the same centre as Inspect', async (
   });
   assert.deepEqual((await readPanelContext(c, opts())).view.fields, []);
   assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
   c.scopeTier = { globe: false, band: 3 };
   await readPanelContext(c, opts());
+  assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
+  await readPanelContext(c, opts());
   assert.deepEqual(reads, [[12, 34]]);
+  c.scopeTier = { globe: true, band: 0 };
+  assert.deepEqual((await readPanelContext(c, opts())).view.fields, []);
+  assert.deepEqual(reads, [[12, 34]]);
+});
+
+test('a camera coming down from globe height exports no weather until it stops', async () => {
+  const local = { globe: false, band: 5 };
+  const c = cards({ scopeTier: local, viewWeather: null });
+  const status = async () =>
+    (await readPanelContext(c, opts())).view.weather.status;
+  for (const inspectorRows of [[], [{ id: 'flights', enabled: true }]]) {
+    c.inspectorRows = inspectorRows;
+    c.settledTier = { globe: true, band: 0 };
+    assert.equal(await status(), 'hidden');
+    c.settledTier = local;
+    assert.notEqual(await status(), 'hidden');
+  }
 });
 
 test('a reopened place pin exports weather without nearby records or hazard reads', async () => {
