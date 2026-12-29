@@ -58,13 +58,6 @@
   cursor: pointer;
 }
 
-/* The choices lie one right under the next: each is a finger's height itself. */
-@media (pointer: coarse) {
-  .layer-finder__menu button {
-    min-height: var(--tap-area);
-  }
-}
-
 .layer-finder__menu button .material-symbols-outlined {
   font-size: 14px;
   color: rgba(199, 214, 222, 0.6);

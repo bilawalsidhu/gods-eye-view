@@ -222,8 +222,36 @@ test('the announcement waits behind a dialog, and once seen a dialog closes it f
   // signal's root class.
   assert.match(
     readFileSync(new URL('./styles/stories-entry.css', import.meta.url), 'utf8'),
-    /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*display: none;/,
+    /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*opacity: 0;\s*pointer-events: none;/,
   );
+});
+
+test('right to left, the Stories button and its card count from the line’s end', async (t) => {
+  localStorage.removeItem('gevStoriesPopSeen');
+  const corner = document.body.appendChild(document.createElement('div'));
+  corner.id = 'style-indicator';
+  // The readout is at the top left there, 36px from the edge.
+  corner.getBoundingClientRect = () => ({
+    left: 36, right: 86, top: 32, bottom: 68, width: 50, height: 36,
+  });
+  document.documentElement.dir = 'rtl';
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => false });
+  const app = createApp(StoriesView).use(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    corner.remove();
+    document.documentElement.dir = '';
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+  app.mount(host);
+  await nextTick();
+  const style = (id) => host.querySelector(id).getAttribute('style');
+  assert.match(style('#hStories'), /inset-inline-end: 96px/);
+  // 96px, the button (110px when it cannot be measured) and a 12px gap.
+  assert.match(style('#hPop'), /inset-inline-end: 218px/);
 });
 
 test('the story screen previews a drag and seeks once on release', async (t) => {
