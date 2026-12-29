@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { prefersCollapsed, readPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -96,6 +97,10 @@ export class PanelChrome {
         this._displayPortalScrollRestoreOwner === 'standard'
           ? this._standardDisplayScrollTop
           : this._ppToggles?.scrollTop || 0,
+      standFocus: (panelId) =>
+        void nextTick(() =>
+          this._railFocusStand(panelId)?.focus({ preventScroll: true }),
+        ),
     });
   }
   get hud() {
@@ -338,6 +343,8 @@ export class PanelChrome {
         }
       }
     }
+    if (!restore && !nextCollapsed && sideStack)
+      this._panelLayout.latestStack = sideStack;
     const leftOwnerPanel = this._leftPanelStack?.contains(panelEl)
       ? panelEl
       : null;

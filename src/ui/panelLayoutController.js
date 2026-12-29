@@ -1,6 +1,7 @@
 /** Own rail measurement and layout scheduling. */
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
+import { PanelRoom } from './panelRoom.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -58,17 +59,25 @@ const RIGHT_STACK_OBSTACLE_SELECTOR = [
 ].join(', ');
 /** A layer row's name, count and status: words that change as data comes. */
 const ROW_WORDS_SELECTOR = '.data-toggle-head';
+/** The modes that place or hide the side panels themselves. */
+const OWN_PANEL_LAYOUT =
+  '.context-docked, .cockpit-mode, .ui-clean-view, .recording-mode, .scene-playback-mode';
 export class PanelLayoutController {
   constructor({
     readHud,
     scheduleCockpitLayout,
     presentPanel,
     readDisplayScrollTop,
+    standFocus = () => {},
   }) {
     this.readHud = readHud;
     this.scheduleCockpitLayout = scheduleCockpitLayout;
     this._presentPanel = presentPanel;
     this.readDisplayScrollTop = readDisplayScrollTop;
+    this._standFocus = standFocus;
+    this._panelRoom = new PanelRoom();
+    /** The side's stack a panel last opened in. */
+    this.latestStack = null;
     this.destroyed = false;
     this._adaptivePanelSettleTimer = null;
     this._leftStackCockpitModeHandler = null;
@@ -210,6 +219,31 @@ export class PanelLayoutController {
         }
       }
       this._syncRightPanelAdaptiveLayout();
+      this._settlePanelRoom();
+    });
+  }
+
+  /** Fold one side's panel where the window has no room for both. */
+  _settlePanelRoom() {
+    const { body } = document;
+    if (!this._leftPanelStack || !this._rightPanelStack) return;
+    // A phone's sheet shows its panels one above the other.
+    if (body.classList.contains('mobile-shell')) {
+      this._panelRoom.release();
+      return;
+    }
+    // These lay the panels out, or hide them, on their own.
+    if (body.matches(OWN_PANEL_LAYOUT)) return;
+    this._panelRoom.settle({
+      left: this._leftPanelStack,
+      right: this._rightPanelStack,
+      width: window.innerWidth,
+      latest: this.latestStack,
+      present: (panel, patch) => {
+        const focused = panel.contains(document.activeElement);
+        this._presentPanel(panel, patch);
+        if (focused && patch.collapsed) this._standFocus(panel.id);
+      },
     });
   }
 
@@ -360,6 +394,7 @@ export class PanelLayoutController {
         }
       }
       this._syncLeftPanelAdaptiveLayout();
+      this._settlePanelRoom();
     });
   }
 

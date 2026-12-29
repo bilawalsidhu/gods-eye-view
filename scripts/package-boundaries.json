@@ -1233,6 +1233,7 @@
       "src/ui/panelMeasurement.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/panelRails.js",
+      "src/ui/panelRoom.js",
       "src/ui/rightPanelRail.js"
     ],
     "external": []
@@ -2230,6 +2231,7 @@
       "src/ui/panelRailCatalog.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/panelRails.js",
+      "src/ui/panelRoom.js",
       "src/ui/placeCard.js",
       "src/ui/placeNames.js",
       "src/ui/placePacksLoading.js",
@@ -7058,6 +7060,7 @@
       "src/ui/panelRailCatalog.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/panelRails.js",
+      "src/ui/panelRoom.js",
       "src/ui/placeCard.js",
       "src/ui/placeNames.js",
       "src/ui/placePacksLoading.js",
@@ -8828,6 +8831,7 @@
       "src/ui/panelRailCatalog.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/panelRails.js",
+      "src/ui/panelRoom.js",
       "src/ui/rail/panelContent.js",
       "src/ui/rail/panelState.js",
       "src/ui/rightPanelRail.js",
