@@ -14725,6 +14725,17 @@ test('analyst_query with show flies to the place when its boundary lookup times 
   assert.equal(isSpotlightActive(), false);
 });
 
+test('a timed-out boundary flies down to a place seen from far above', async (t) => {
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    outline: new Promise(() => {}),
+    camera: { lat: SINGAPORE.lat, lon: SINGAPORE.lng, height: 23_000_000 },
+  });
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+  assert.equal(viewer.flights.length, 1);
+  assert.equal(answer.autoFlew, true);
+  assert.match(answer.error, /map moved to Singapore/);
+});
+
 test('analyst_query with show answers in full when the boundary arrives during the flight', async (t) => {
   let arrive;
   const { run, viewer } = makeSlowBoundaryRunner(t, {

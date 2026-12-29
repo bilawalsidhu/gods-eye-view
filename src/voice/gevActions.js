@@ -3461,27 +3461,32 @@ export function createGevActionRunner({
                     () => null,
                   );
                 if (!queryStillCurrent()) return cancelledAnswer();
-                const located =
-                  Number.isFinite(place?.lat) && Number.isFinite(place?.lng);
-                if (located) {
-                  const refusal = await frameTarget(
-                    { lat: place.lat, lon: place.lng, label: placeName },
-                    {
-                      latitude: place.lat,
-                      longitude: place.lng,
-                      placeTypes: place.types || [],
-                      extent: viewportExtent(place.viewport),
-                    },
-                  );
+                const extent = viewportExtent(place?.viewport);
+                const target =
+                  Number.isFinite(place?.lat) && Number.isFinite(place?.lng)
+                    ? extractTargetFromRegion({
+                        name: placeName,
+                        center: { lat: place.lat, lon: place.lng },
+                        bbox: extent && [
+                          extent[0],
+                          extent[3],
+                          extent[2],
+                          extent[1],
+                        ],
+                      })
+                    : null;
+                if (target) {
+                  const refusal = await frameTarget(target, {
+                    latitude: place.lat,
+                    longitude: place.lng,
+                    placeTypes: place.types || [],
+                    extent,
+                  });
                   if (refusal) return refusal;
                 }
                 mapNote = didAutoFly
                   ? ` The map moved to ${placeName}.`
-                  : located &&
-                      !isTargetOutsideView(viewer, {
-                        lat: place.lat,
-                        lon: place.lng,
-                      })
+                  : target && !isTargetOutsideView(viewer, target)
                     ? ` ${placeName} is already in view.`
                     : ' The map did not move.';
                 if (didAutoFly) region = await lookUpRegion();
