@@ -2,10 +2,6 @@
 
 ## [Unreleased]
 
-- What's inside now, on an area's page, marks a count as a part ("23+") when
-  the layer says it holds only some of the items inside
-  (`getAreaRecordsState()`), and says Loading or Unavailable instead of
-  leaving out such a layer when none of them is inside (Denis Groshev, @ZloyS).
 - Weather radar and satellite pictures are no longer given up on while the page
   is in the background, nor while their tiles keep arriving, as they do when the
   view keeps moving; a view outside the area a product covers waits for nothing.
