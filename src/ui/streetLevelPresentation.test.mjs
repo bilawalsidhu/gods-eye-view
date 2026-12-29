@@ -222,7 +222,7 @@ test('viewer caption reads "Image by" left, date right, and links to Mapillary',
     view.viewer.link,
     'https://www.mapillary.com/app/?pKey=1814275685699406&focus=photo',
   );
-  assert.equal(view.viewer.linkLabel, 'Mapillary ↗');
+  assert.equal(view.viewer.linkLabel, 'Mapillary');
   assert.equal(view.viewer.open, true);
 });
 
@@ -272,7 +272,7 @@ test('a Street View caption names the place, dates it by month, and offers no FI
   assert.equal(view.viewer.captionLeft, '1014 10th St · Image by Google');
   assert.equal(view.viewer.captionRight, '360° · 0°');
   assert.equal(view.viewer.captionDate, '2023-01');
-  assert.equal(view.viewer.linkLabel, 'Street View ↗');
+  assert.equal(view.viewer.linkLabel, 'Street View');
   assert.equal(view.viewer.renderModes, false);
 });
 

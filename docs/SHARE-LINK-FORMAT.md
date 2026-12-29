@@ -209,21 +209,21 @@ fit makes no link at all. The layers are `flights`, `military`,
 Spotlight spec (`src/data/spotlight.js`), and a key that filters particular
 layers needs one of them in the list:
 
-| Key                                  | Layers                              | Value                                                                                                                        |
-| ------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `query`                              | any                                 | text, at most 120 characters                                                                                                 |
-| `operator`                           | flights, military                   | text, at most 80 characters                                                                                                  |
-| `callsignPrefix`, `callsignPrefixes` | flights, military                   | 2–8 letters or digits; the list holds 1–8 distinct ones                                                                      |
-| `aircraftClass`                      | flights, military                   | a class, category or synonym the predicate knows (`helicopters`, `heavy`, `bizjet`), stored lower case                       |
-| `militaryOnly`                       | flights, military                   | `true`                                                                                                                       |
-| `vesselCategory`                     | ais-live-vessels                    | `tankers`, `cargo`, `passenger`, `fishing`, `service`, `leisure`, `military`, `other` (aliases stored as these)              |
-| `flag`                               | flights, military, ais-live-vessels | text, at most 48 characters                                                                                                  |
-| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`, `classified`                                               |
-| `minMagnitude`, `maxMagnitude`       | earthquakes                         | −10 to 15                                                                                                                    |
-| `minFrpMw`, `maxFrpMw`               | local-firms                         | 0 to 10⁷                                                                                                                     |
-| `…Exclusive` (four flags)            | beside its threshold                | boolean                                                                                                                      |
-| `region`                             | any                                 | `bbox`, `center` with `radiusKm` or `radiusM`, or `polygons`/`geometry` (at most 32 polygons, 96 vertices), optional `label` |
-| `filters`                            | any                                 | 1–8 `{field, op, value}` on a field one of the layers' query schemas declares                                                |
+| Key                                  | Layers                              | Value                                                                                                                          |
+| ------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `query`                              | any                                 | text, at most 120 characters                                                                                                   |
+| `operator`                           | flights, military                   | text, at most 80 characters                                                                                                    |
+| `callsignPrefix`, `callsignPrefixes` | flights, military                   | 2–8 letters or digits; the list holds 1–8 distinct ones                                                                        |
+| `aircraftClass`                      | flights, military                   | a class, category or synonym the predicate knows (`helicopters`, `heavy`, `bizjet`), stored lower case                         |
+| `militaryOnly`                       | flights, military                   | `true`                                                                                                                         |
+| `vesselCategory`                     | ais-live-vessels                    | `tankers`, `cargo`, `passenger`, `fishing`, `service`, `leisure`, `military`, `other`, `unspecified` (aliases stored as these) |
+| `flag`                               | flights, military, ais-live-vessels | text, at most 48 characters                                                                                                    |
+| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`, `classified`                                                 |
+| `minMagnitude`, `maxMagnitude`       | earthquakes                         | −10 to 15                                                                                                                      |
+| `minFrpMw`, `maxFrpMw`               | local-firms                         | 0 to 10⁷                                                                                                                       |
+| `…Exclusive` (four flags)            | beside its threshold                | boolean                                                                                                                        |
+| `region`                             | any                                 | `bbox`, `center` with `radiusKm` or `radiusM`, or `polygons`/`geometry` (at most 32 polygons, 96 vertices), optional `label`   |
+| `filters`                            | any                                 | 1–8 `{field, op, value}` on a field one of the layers' query schemas declares                                                  |
 
 The predicate needs at least one constraint, and a minimum may not exceed its
 maximum. Anything else rejects the whole link (`invalid-spotlight`): an
