@@ -30,6 +30,8 @@ const RESET_ACTION = '#reset-globe-view';
 const MIN_ROOM = 240;
 const MIN_PANEL_HEIGHT = 120;
 const MIN_WIDTH = 280;
+const OPEN_SIDE_PANEL =
+  ':scope > [data-panel-id]:not(.collapsed):not([hidden])';
 
 function readOffset(storage) {
   try {
@@ -314,7 +316,12 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const rtl = !mobile && isRtl();
     const docked = !mobile && !floating;
     const dockOrigin = docked ? dockStart(rtl, w) : 0;
-    const column = docked && expanded && context && onScreen(context);
+    // The open Context the panel stops short of: the whole column while it is
+    // expanded, else its panel.
+    const beside = expanded
+      ? context
+      : context?.querySelector?.(OPEN_SIDE_PANEL);
+    const column = docked && beside && onScreen(beside);
     const columnLimit = column ? (rtl ? w - column.right : column.left) : w;
     // When contextDockTop shifts the globe actions beside expanded Context in a
     // short window, keep Reset clear horizontally if the panel rises across it.
@@ -342,7 +349,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ? Math.min(dockOrigin, Math.max(EDGE, limit - EDGE - MIN_WIDTH))
       : dockOrigin;
     // Size before measuring: a narrower chat can wrap onto more lines.
-    if (column)
+    if (docked)
       panel.style.maxWidth = `${Math.max(0, limit - origin - EDGE)}px`;
     else if (floating) allowFloatingSize();
     else panel.style.removeProperty('max-width');
@@ -389,20 +396,15 @@ function layOut({ ui, name, placement = null, handle = null }) {
         const end = startSideEnd(rtl, w, top - above, floor);
         if (end + EDGE > start) {
           start = end + 12;
-          if (column) {
-            // Narrow beside the drawer when MIN_WIDTH fits; overlap it only if not.
-            const roomBesideDrawer = limit - start - EDGE;
-            if (
-              roomBesideDrawer >= MIN_WIDTH &&
-              rect.width > roomBesideDrawer
-            ) {
-              panel.style.maxWidth = `${roomBesideDrawer}px`;
-              rect = panel.getBoundingClientRect();
-              height = rect.height;
-            }
-            // The expanded Context column stays clear when both cannot fit.
-            start = Math.min(start, limit - rect.width - EDGE);
+          // Narrow beside the drawer when MIN_WIDTH fits; overlap it only if not.
+          const roomBesideDrawer = limit - start - EDGE;
+          if (roomBesideDrawer >= MIN_WIDTH && rect.width > roomBesideDrawer) {
+            panel.style.maxWidth = `${roomBesideDrawer}px`;
+            rect = panel.getBoundingClientRect();
+            height = rect.height;
           }
+          // Context stays clear when both cannot fit.
+          start = Math.min(start, limit - rect.width - EDGE);
           floor = Math.min(
             base,
             readoutsTop(toX(start), toX(start) + rect.width),
