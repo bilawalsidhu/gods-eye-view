@@ -210,6 +210,13 @@ export const DATA_CREDITS = [
       ' (prohibited and restricted zones; informational only)',
   },
   {
+    key: 'faa-sectional',
+    html:
+      'Sectional charts: ' +
+      '<a href="https://www.faa.gov/air_traffic/flight_info/aeronav/Digital_Products/vfr" target="_blank" rel="noopener">Federal Aviation Administration, Aeronautical Information Services</a>' +
+      ' (not for navigation)',
+  },
+  {
     key: 'faa-tfr',
     html:
       'Temporary flight restrictions (US): ' +

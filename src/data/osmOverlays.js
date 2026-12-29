@@ -84,9 +84,20 @@ export function osmOverlaySpec(overlay) {
  * its own instances; `globeOf` (the viewer's globe port) is injectable so
  * tests run without WebGL.
  */
-export function createOsmOverlayLayer(overlay, { globeOf = findGlobe } = {}) {
+export function createOsmOverlayLayer(overlay, options) {
   if (!OSM_OVERLAYS.includes(overlay))
     throw new TypeError(`Unknown open map overlay: ${overlay?.id}`);
+  return createImageryOverlayLayer(overlay, options);
+}
+
+/**
+ * A layer that drapes one raster overlay while it is on. `specOf` gives the
+ * overlay's imagery spec and `onAdded` hears each imagery layer added.
+ */
+export function createImageryOverlayLayer(
+  overlay,
+  { globeOf = findGlobe, specOf = osmOverlaySpec, onAdded = () => {} } = {},
+) {
   let viewer = null;
   let mapStack = null;
   let unsubscribeMap = null;
@@ -114,7 +125,8 @@ export function createOsmOverlayLayer(overlay, { globeOf = findGlobe } = {}) {
       owned = null;
     } else if (!owned) {
       // Added last, so it draws above the map stack's base imagery.
-      owned = globeOf(viewer)?.imagery.add(osmOverlaySpec(overlay)) ?? null;
+      owned = globeOf(viewer)?.imagery.add(specOf(overlay)) ?? null;
+      if (owned) onAdded(owned);
     }
   }
 

@@ -81,6 +81,7 @@ export const LAYER_PROTOCOL_CODES = Object.freeze({
   'street-level': 'STVIEW',
   'sea-marks': 'NAVAID',
   'ski-pistes': 'PISTE',
+  'sectional-charts': 'VFR',
 });
 
 const STYLE_CHANNEL_CODES = Object.freeze({

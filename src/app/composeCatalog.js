@@ -35,6 +35,7 @@ import { overlayHost } from './layers/overlayHost.js';
 import { createApplicationWildlifeSightings } from './layers/wildlifeSightings.js';
 import { createApplicationCables } from './layers/submarineCables.js';
 import { createOsmOverlayLayers } from '../data/osmOverlays.js';
+import { createSectionalChartsLayer } from '../data/sectionalCharts.js';
 import { createApplicationStreetLevel } from './layers/streetLevel.js';
 import { createInfrastructureLayers } from '../data/infrastructure.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
@@ -276,6 +277,7 @@ export function composeApplicationCatalog({
           groundFloor: surface.groundFloor,
         }),
         ...createOsmOverlayLayers(),
+        createSectionalChartsLayer(),
         ...createInfrastructureLayers(
           localGeoJsonServices,
           layerPresentation?.infrastructure,
