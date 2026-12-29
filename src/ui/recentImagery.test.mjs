@@ -494,13 +494,13 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         f.byId('ri-slot-a'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-slot-b': [
         f.byId('ri-slot-b'),
         'ri-slot',
         readout('.ri-slot'),
-        /height: 20px/,
+        /height: 24px/,
       ],
       'ri-controls': [
         f.byId('ri-controls'),
