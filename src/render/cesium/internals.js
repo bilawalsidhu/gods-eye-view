@@ -38,6 +38,16 @@ export function pickOffscreenView(scene) {
 }
 
 /**
+ * The uniforms a point collection draws with, to add one of ours
+ * (`earthShadow.js`).
+ * @param {object} points Cesium PointPrimitiveCollection.
+ * @returns {object}
+ */
+export function pointUniforms(points) {
+  return points._uniforms;
+}
+
+/**
  * A view's command-extent records, each holding the command it last drew.
  * @param {object} view Cesium `View`.
  * @returns {Array<{command: object}>}

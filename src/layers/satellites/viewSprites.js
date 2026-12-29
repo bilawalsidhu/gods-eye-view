@@ -915,6 +915,7 @@ export function createSatelliteViewSprites({
       id: `satellites:${++instances}:views`,
       blend: 'translucent',
       horizonCull: true,
+      earthShadow: true,
       positionBoundsPaddingPx: MAX_STATION_FALLBACK_PX,
       // Satellites own their adaptive render cadence (`rendering.js` pace +
       // dissolve `requestRender`); upserts must never force display-rate spin.

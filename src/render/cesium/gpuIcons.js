@@ -84,6 +84,7 @@ import {
 } from '../motion/iconMotion.js';
 import { blobUrl, toCartesianInto } from './common.js';
 import { isViewRef } from '../../data/viewSheet.js';
+import { shadowAmount } from './earthShadow.js';
 import { heightsFor } from './heights.js';
 import { hypot3 } from '../../geo/vector.js';
 
@@ -1731,6 +1732,7 @@ export function createGpuIcons({
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,
       drawOrder: () => spec.drawOrder ?? 0,
+      earthShadow: () => (spec.earthShadow ? shadowAmount(scene) : 0),
       // The set's active sheets by index: only slots referenced by live rows.
       views: (index) => {
         const id = record.sheets?.[index];

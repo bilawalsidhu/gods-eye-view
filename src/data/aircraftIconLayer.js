@@ -875,6 +875,7 @@ export function createAircraftIcons({
     const set = drawOf(viewer).icons({
       id: `${layerId}-icons:${++instances}`,
       horizonCull: true,
+      earthShadow: true,
       recede: sentRecede,
       motionClock: motionClock(followsClock()),
       drawOrder: services.sprites?.spriteDrawOrder?.(layerId) ?? 0,
