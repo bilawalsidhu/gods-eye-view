@@ -10861,9 +10861,9 @@ OpenAI's `429` `insufficient_quota`. Each refusal answers `502` with its code,
 and the chat shows a matching message.
 
 From 721px wide, chat docks beside the command dock: its composer level with
-the dock and as tall, from under the title's logo, ending 12px before the dock or a
-control an application hangs off the search bar's start, and as tall as the
-space under the title. While it is open the left panel stack, the readout
+the dock and as tall, from under the title's logo, up to 25rem wide but ending at
+least 12px before the dock or a control an application hangs off the search
+bar's start, and as tall as the space under the title. While it is open the left panel stack, the readout
 under the title and the bottom-start readout are out of sight
 (`data-chat-beside-dock` on the body), the readouts keeping their place for the
 stack's layout; minimized, its bar stays on that line and hides only the bottom

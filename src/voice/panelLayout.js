@@ -40,6 +40,8 @@ const TITLE_LOGO = '#title-bar .title-logo';
 // level with the dock's: the space ai-chat.css keeps under that frame. The
 // credit line starts 10px below the dock.
 const COMPOSER_INSET = 8;
+// The docked bar's height, the dock's own (ai-chat.css).
+const BAR_HEIGHT = 56;
 const OPEN_SIDE_PANEL =
   ':scope > [data-panel-id]:not(.collapsed):not([hidden])';
 
@@ -462,11 +464,18 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const replyRect = floatingReply?.getBoundingClientRect();
     const above = replyRect?.height ? Math.max(0, rect.top - replyRect.top) : 0;
     // The bar and the reply above it leave the start side in view, so they
-    // move beside a drawer they would reach, as elsewhere.
+    // move beside a drawer they would reach, as elsewhere. Measured at the
+    // docked height, or the answer would change once the bar is marked.
     if (
       space &&
       minimized &&
-      startSideEnd(rtl, w, space.bottom - height - above, space.bottom) + EDGE >
+      startSideEnd(
+        rtl,
+        w,
+        space.bottom - Math.max(height, BAR_HEIGHT) - above,
+        space.bottom,
+      ) +
+        EDGE >
         space.start
     ) {
       space = null;
@@ -643,7 +652,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
   });
   changes.observe(panel, {
     attributes: true,
-    attributeFilter: ['hidden', 'data-minimized', 'data-view'],
+    attributeFilter: ['hidden', 'data-minimized', 'data-view', 'data-context'],
   });
   // Chat and voice hide each other through root state, not their own hidden.
   changes.observe(root, {

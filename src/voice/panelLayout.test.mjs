@@ -382,6 +382,50 @@ test('a bar beside a drawer writes no docking mark as it is placed again', async
   assert.equal(writes, 0);
 });
 
+test('a bar that only its docked height brings to a drawer stays beside it', async (t) => {
+  const fixture = besideDockPage(t);
+  const { panel } = fixture;
+  fixture.$('#layers-panel').hidden = false;
+  // The drawer ends 54px above the dock's bottom edge (870).
+  fixture.place(fixture.$('#layers-panel'), box(100, 200, 360, 616));
+  const measure = panel.getBoundingClientRect;
+  // Docked, the bar takes the search bar's height (ai-chat.css).
+  panel.getBoundingClientRect = () => {
+    const { left, bottom, width } = measure();
+    const height = panel.dataset.besideDock ? 56 : 52;
+    return box(left, bottom - height, width, height);
+  };
+  panel.dataset.minimized = 'true';
+  await bind(t, fixture);
+  for (let pass = 0; pass < 3; pass++) {
+    assert.equal(document.body.dataset.chatBesideDock, undefined, `${pass}`);
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+});
+
+test('Settings turning from chat’s to voice’s leaves the search bar’s line', async (t) => {
+  const fixture = besideDockPage(t);
+  const { panel } = fixture;
+  panel.dataset.context = 'chat';
+  const ui = fakeUi({
+    voicePanel: panel,
+    root: fixture.$('#gev-voice-control'),
+  });
+  const off = bindAssistantPanelLayout({
+    ui,
+    name: 'voicePanel',
+    placement: createAssistantPanelPlacement({ ui, storage: fixture.storage }),
+    handle: '.gev-chat-header',
+  });
+  t.after(off);
+  await nextTick();
+  assert.equal(document.body.dataset.chatBesideDock, 'panel');
+  delete panel.dataset.context;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(document.body.dataset.chatBesideDock, undefined);
+});
+
 test('chat dragged off beside the dock follows the pointer at its floating size', async (t) => {
   const fixture = besideDockPage(t);
   const { panel } = fixture;
