@@ -129,30 +129,6 @@
   color: rgba(54, 220, 255, 0.86);
 }
 
-/* A UiCloseButton (close-button.css). */
-.key-setup-close {
-  display: grid;
-  place-items: center;
-  padding: 0.15rem;
-  color: rgba(171, 210, 220, 0.6);
-  border: 1px solid transparent;
-  border-radius: 0.3rem;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.key-setup-close:hover,
-.key-setup-close:focus-visible {
-  color: rgba(225, 244, 248, 0.95);
-  border-color: rgba(54, 220, 255, 0.5);
-  outline: none;
-}
-
-.key-setup-close .material-symbols-outlined {
-  font-size: 1rem;
-}
-
 #key-setup h2 {
   margin-top: 0.6rem;
   font-family: var(--font-mono);
@@ -254,6 +230,22 @@
   color: rgba(54, 220, 255, 1);
   text-decoration: underline;
   outline: none;
+}
+
+/* Touch: a row's Get key link and its fields answer a finger over the kit's
+   tap area (tap-area.css). The link's padding adds no height to its row,
+   and the link sits above the line of text under it. */
+@media (pointer: coarse) {
+  .key-setup-get {
+    position: relative;
+    z-index: 1;
+    margin-block: -10px;
+    padding-block: 10px;
+  }
+
+  .key-setup-fields input {
+    min-height: var(--tap-area);
+  }
 }
 
 .key-setup-unlocks {

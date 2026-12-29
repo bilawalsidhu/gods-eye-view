@@ -1464,20 +1464,20 @@ Map source, the map source chips (`VisualPresets.vue`); Overlay, the HUD,
 detection, style parameters, 3D aircraft, Scope and Clean UI; Effects,
 Celestial, Bloom and Sharpen; and Reset to default at the foot. Each control
 is a card (`src/ui/styles/visual-panel.css`) whose header row ends in an
-on/off pill worded in the current language (Clean UI, an action, has none;
-the buttons carry their state as `aria-pressed`). The presets and chips call
+ON/OFF toggle (`UiToggle`), worded in the current language, with the state in
+`aria-pressed`. The presets and chips call
 the Display store's actions, and voice `Visual Presets` opens Visual
 (`pp-toggles`). On a phone the More sheet shows Visual, presets and chips
 included. In Cockpit,
-the groups that Cockpit's Display popover takes leave the panel and
+the groups that Cockpit's Visual panel takes leave the panel and
 keep their own styling there.
 
 Visual presets are ordered Normal, FLIR, NVG, CRT, Noir, Anime: one order
 (`STYLE_ORDER` in `src/ui/visualPresets.js`) that the preset buttons, the 1–6
-keys and Cockpit's vision cycle all read. The ids stay `normal`, `thermal`,
+keys and Cockpit's look tiles all read. The ids stay `normal`, `thermal`,
 `surveillance`, `retro`, `noir` and `anime`, as share links, voice and
 telemetry carry them. Every way into a style (a preset, a key, Cockpit's
-vision cycle, a share link's style) puts its canonical parameters on it, the
+look tiles, a share link's style) puts its canonical parameters on it, the
 shader's own defaults (`canonicalStyleParams`), keeping any value the user set
 by hand this session; Reset to default drops those. Configurable
 preset selection—including same-style reselection—opens the shared Parameters
@@ -1668,10 +1668,11 @@ A click on an aircraft, satellite or vessel selects it and slides it to the
 middle of the view; a second click on it follows it, at any click speed.
 Picks read the frame drawn now, so while the slide runs and `SLIDE_GRACE_MS`
 after, a click on open map within `CLICK_REACH_PX` of where the item stood as
-it began is a click on it (`src/data/selectionSlide.js`). A double-click on
-the followed item, where it is drawn or where its slide began, enters the
-Cockpit (`src/ui/cockpitInput.js`); a click on what is already followed
-changes nothing.
+it began is a click on it (`src/data/selectionSlide.js`). So a double-click on
+an item nothing follows selects it and follows it. Only a double-click begun
+while the camera already follows the item, where it is drawn or where its
+slide began, enters the Cockpit (`src/ui/cockpitInput.js`); a click on what is
+already followed changes nothing.
 The tracked box over the map (the world-overlay readout above the tracked or
 selected item, `src/data/trackedReadout.js`) is a click target while Context
 is installed: a click on it, or its "Open card for {name}" entry in the
@@ -4670,33 +4671,29 @@ announcement waits, unread, until Cockpit closes.
 
 ### Vision styles
 
-The top-center Cockpit vision cycle is the fixed, duplicate-free sequence
-Normal, FLIR, NVG, CRT, Noir, and Anime (the map presets' order). Entry selects the map preset
-already in use, so a FLIR map opens on the existing FLIR item while
-Normal remains available exactly once. NONE is not offered. Cockpit choices
-temporarily override the map preset, while Exit Cockpit and Reset restore
-the captured map style and its exact shader intensities.
-Style keys 1–6 and voice `set_visual_style` in Cockpit switch the active
+Cockpit's Visual panel shows the same six look tiles as the map's (Normal,
+FLIR, NVG, CRT, Noir, Anime). Entry selects the map preset already in use, so
+a FLIR map opens on FLIR; a satellite view always opens on Normal. The look tiles, style keys 1–6 and voice `set_visual_style` in Cockpit switch the active
 vision treatment to that style (including the style already on the map) and
-update the exit baseline; scene shots (`applyVisualState`) and shared map
+update the exit baseline; so a look picked in Cockpit stays after Exit
+Cockpit; scene shots (`applyVisualState`) and shared map
 styles keep the active Cockpit vision and take effect on Cockpit exit.
 Selecting a Cockpit vision treatment with configurable parameters opens
-Cockpit Display and reveals those parameters through the right-side
+Cockpit's Visual panel and reveals those parameters through the right-side
 accordion; an inherited parameterless Normal preset does not force it open.
 Parameters follow the active Cockpit vision treatment.
 
-### Display and Radio utilities
+### Visual and Radio utilities
 
 A Cockpit-only control strip sits directly above Live Signals. Its minimal
-Display popover exposes Intel HUD, Detection, Parameters, and 3D aircraft:
-Cockpit portals HUD, Detection, the single shared Parameters surface, and 3D
-controls, but not the visual-preset grid. During Cockpit, those standard
-Display controls move into the Cockpit popover and retain their normal nested
+Visual panel exposes the look tiles, Intel HUD, Detection, Parameters, and 3D
+aircraft: Cockpit portals those from the map's Visual. During Cockpit, those
+standard controls move into the Cockpit panel and retain their normal nested
 interaction: HUD plus Tactical/Minimal layout and Sonar, Detection plus
 Density/Allocation/Fade/Outside tuning, and 3D plus Proximity/All mode.
-Parameters remain directly below Detection, with slider values contained by
-the panel at its supported widths. The same nodes and state return to the map
-Display on exit, so Cockpit does not maintain a second control state.
+Parameters sit directly below the look tiles, with slider values contained by
+the panel at its supported widths. The same nodes and state return to the map's
+Visual on exit, so Cockpit does not maintain a second control state.
 
 The strip's Radio popover holds the shared Radio mini player and station
 list (with its filters and tuner), which Context teleports into its
@@ -4708,9 +4705,9 @@ the map-view station flights that compete with the first-person camera; like
 the Context Previous/Next buttons, it plays (with broadcaster fallback) only
 while a stream is already active.
 
-Display and Radio are a Cockpit-only accordion: each static header uses the
+Visual and Radio are a Cockpit-only accordion: each static header uses the
 left accordion's label and divider with a dedicated directional-chevron
-disclosure button and no full-row hover treatment. Cockpit Display and Radio
+disclosure button and no full-row hover treatment. Cockpit Visual and Radio
 use right-rail chevrons: left to expand and right to collapse. Only one
 utility body expands at a time. On desktop, its collapsed sibling remains
 visible whenever both controls fit above Live Signals; a constrained corridor
@@ -4747,7 +4744,7 @@ collapses Live Signals and vice versa. When both utilities close, Live
 Signals reopens unless the user explicitly collapsed it. Expansion
 notifications fire only on a real collapsed-to-expanded transition, so
 repeated close synchronization cannot re-enter the disclosure coordinator.
-Changing the top vision style does not close an open Display or Radio
+Changing the look does not close an open Visual or Radio
 utility, and the left-side Data Layers and Contact interactions do not
 collapse an expanded Display or Radio utility. Data Layers collapses
 Contact, while expanding Contact returns that panel to its visible
@@ -4783,7 +4780,7 @@ flight and bridge views put the collapsed Display and Radio launchers in one
 row centred on the Reset/Exit axis, above the reticle and clear of the
 destination cue: below the roll arc in portrait, over the arc's lower tick
 ends in landscape. On short landscape screens the row stays on screen and
-tappable below the vision controls but may cover the top of the speed and
+tappable but may cover the top of the speed and
 altitude readouts. Windows under 240 px tall, and those under 390 px wide and
 450 px tall, keep the row above Reset/Exit at the right. Satellite and
 provider views keep the row above Reset/Exit at the right, where their own
@@ -4871,7 +4868,7 @@ Entry needs only the layer of the vessel it rides, Live AIS Vessels, and a
 selected vessel; Contacts and every other layer may be off, before or during
 the bridge (`isBridgeEntryAllowed` in `src/ui/cockpitCoordinator.js`, through
 `entryAllowed` in `src/contextModePolicy.js`). A Context mode change still in
-flight blocks entry until it settles. Double-clicking the selected vessel enters
+flight blocks entry until it settles. Double-clicking the followed vessel enters
 it. The Intel HUD has no entry button of its own. Turning Live AIS Vessels off
 ends the bridge: the layer then has no subject (`getCockpitSubject` returns
 null). The bridge picture uses AIS alone, so no other feed being off makes it
@@ -4993,7 +4990,7 @@ bodies, fragments and dead satellites; see the satellite class toggles) can be
 tracked but never entered: no orbital entry is offered, its Context card leads
 with Follow instead of Orbital view, and double-click refuses it. A tracked
 aircraft still takes entry first, and a tracked satellite takes it before a
-selected vessel. Double-clicking the tracked satellite enters it, as does the
+selected vessel. Double-clicking the followed satellite enters it, as does the
 Context card's Orbital view button. Voice (`control_cockpit`) stays
 aircraft-only; its state reports an orbital view in use as a `satellite`
 subject. `gev:cockpit-mode-changed` carries layer `satellites` and the NORAD id.
@@ -5235,8 +5232,8 @@ The HUD (`#cockpit-hud[data-subject='satellite']`, body class
 `cockpit-orbit`) mounts `CockpitOrbital` over the picture: name, class,
 altitude, orbital speed, sub-satellite point, TRACK UP (NORTH UP without a
 ground track) with a pointer that turns to keep north marked N on the frame,
-zoom and swath. Under
-the vision selector a "CURRENTLY OVER" band names what the sub-satellite point
+zoom and swath. At
+the top centre a "CURRENTLY OVER" band names what the sub-satellite point
 is over, looked up offline from the bundled Natural Earth packs
 (`src/data/placeBelow.js`: on land the first-level division as Natural Earth
 names it and the country in the reader's language through `Intl.DisplayNames`,
@@ -7018,7 +7015,7 @@ layers) still build every fill once.
 - Data Layers ON/OFF buttons show a visible keyboard focus ring without
   changing their enabled state or feed-status presentation.
 - Display controls and shader-parameter sliders show keyboard focus in both
-  the map panel and Cockpit Display. Arrow keys retain native range adjustment.
+  the map panel and Cockpit's Visual. Arrow keys retain native range adjustment.
 - Tab reaches Context's tabs: Inspect, Camera settings while a camera card
   is available, Pinned while something is pinned, and Lists while a list is
   on. News supplies the list. Arrow keys move between tabs, each with a
@@ -7047,7 +7044,7 @@ layers) still build every fill once.
   containing panel acts. Closing from panel content returns focus to that panel's
   disclosure; closing from the disclosure itself clears focus so the collapsed
   button does not retain its ring. This includes standard panels, nested
-  Parameters, Cockpit Contact and Live Signals, and Cockpit Display/Radio utilities.
+  Parameters, Cockpit Contact and Live Signals, and Cockpit Visual/Radio utilities.
 - The required bottom-left Data attribution control is a named popup button in
   the Tab order. Enter opens immediately and Space opens on release, then the
   credit lightbox focuses Close;
@@ -11839,7 +11836,7 @@ apply to `public/` assets or built-preview serving.
 - **Cockpit left-panel clearance:** the Cockpit Contact card and peripheral HUD participate in the adaptive left accordion's live obstacle measurements, including live viewport-height changes. Expanding Layers or Authoring keeps the active panel in the available upper-left corridor with internal scrolling; it does not cover the Contact card, lower Cockpit controls, or Cesium credit line. Outside Cockpit the hidden card does not alter the normal corridor.
 - **Cockpit Context scope:** the 250 km radius applies to the air/sea proximity cohorts. Installation counts come only from the currently loaded viewport and are labeled `CURRENT VIEWPORT ONLY` in the cockpit as well as the normal Context panel; neither surface presents them as a complete 250 km installation survey.
 - **Cockpit camera anchor:** first-person mode does not write feed-boundary corrections directly into the camera. A cockpit-only inertial anchor advances from the selected aircraft's displayed course and speed, then converges toward the authoritative delayed track with correction capped below forward motion. The displayed kinematics are derived from the same consecutive fix segment as the rendered position, with raw feed speed/course used only as fallback; a transient zero/missing feed speed therefore cannot freeze a visibly moving aircraft after layer enable or a map/cockpit handoff. Rendered altitude continues to come from that interpolated track position. Late ADS-B fixes and short render stalls can remove drift without accelerating or reversing the view. Each step advances by the time that passed, so a slow page keeps the camera with its aircraft; after a stall longer than one second (a hidden tab) the anchor stands on the target again. Camera placement runs before scene update/culling on every rendered frame; textual instruments update at 10 Hz and context/layout work at 4 Hz. Every far Cockpit contact pip shares one stable Cesium texture-atlas entry and skips unused screen-projected course calculations, while only in-range 2D aircraft silhouettes pay the screen-projected rotation cost; ambient glTF collections are hidden/retained rather than synchronously destroyed at cockpit entry, and context rails lay out only on explicit content/state changes and viewport resize. The 15/30-second layer interpolation delays and per-Cesium-frame position caches are deliberate and apply in Cockpit too.
-- **Cockpit route, vision, and view controls:** visible on-screen `COCKPIT`, `RESET`, and `EXIT COCKPIT` controls are the way in and out; Cockpit claims no `C` shortcut, so `C` keeps toggling CCTV, also inside a first-person view. RESET uses the same canonical globe route as the map and voice actions, exits Cockpit, and releases its camera ownership rather than exposing the hidden map-style top action. When the tracked commercial flight has a plausible ADSBDB route, the top of the right briefing rail shows a compact `FROM → TO` airport strip and the visor shows a centered estimated-destination chevron with its relative bearing; its destination label rounds to whole degrees in 000–359, wrapping rounded north to 000° while the chevron continues to use the relative bearing independently of label rounding; absent or implausible route data hides the strip and cue rather than guessing. The cockpit-local vision control is an interactive `PREV / CURRENT / NEXT` carousel over `NORMAL`, `CRT`, `NVG`, `FLIR`, `ANIME`, and `NOIR`; its previous/next actions wrap, and activating the current value advances to the next style. Cockpit enters on the active map preset, so a FLIR map opens Cockpit on FLIR while Normal remains a distinct option instead of producing a second FLIR entry. Cockpit choices temporarily activate the existing Cesium post-process stages, while exiting Cockpit through either EXIT or RESET restores the pre-entry map style. The regional-news page uses a free Google News RSS locality query for the last day (`when:1d`) first, with the GDELT query (24 h timespan) only as a fail-soft fallback; both keep only articles published in the last 24 hours, newest first; linked headlines remain reporting, not verified incidents or risk intelligence.
+- **Cockpit route, vision, and view controls:** visible on-screen `COCKPIT`, `RESET`, and `EXIT COCKPIT` controls are the way in and out; Cockpit claims no `C` shortcut, so `C` keeps toggling CCTV, also inside a first-person view. RESET uses the same canonical globe route as the map and voice actions, exits Cockpit, and releases its camera ownership rather than exposing the hidden map-style top action. When the tracked commercial flight has a plausible ADSBDB route, the top of the right briefing rail shows a compact `FROM → TO` airport strip and the visor shows a centered estimated-destination chevron with its relative bearing; its destination label rounds to whole degrees in 000–359, wrapping rounded north to 000° while the chevron continues to use the relative bearing independently of label rounding; absent or implausible route data hides the strip and cue rather than guessing. The look is picked with the six tiles of Cockpit's Visual panel or keys 1–6 (`Normal`, `FLIR`, `NVG`, `CRT`, `Noir`, `Anime`), which activate the existing Cesium post-process stages. Cockpit enters on the active map preset, and a look picked in it stays on the map after EXIT or RESET. The regional-news page uses a free Google News RSS locality query for the last day (`when:1d`) first, with the GDELT query (24 h timespan) only as a fail-soft fallback; both keep only articles published in the last 24 hours, newest first; linked headlines remain reporting, not verified incidents or risk intelligence.
 - Cockpit wind-direction labels wrap after rounding to whole degrees, so a direction of 359.5° displays as `N · 0°` rather than `N · 360°`.
 - The transit, ALPR, vessel, CCTV, Local ADS-B, flight and military context, awareness, Cockpit and Street Level heading readouts, and the query tools' vessel `course_deg` and `heading_deg`, aircraft `course_deg`, transit `bearing_deg`, camera `heading_deg` and satellite `rise_azimuth_deg` and `azimuth_deg`, round through `roundHeadingDegrees` in `src/data/headingDegrees.js` (whole degrees 0–359, `null` when not finite, so each caller keeps its own placeholder); `normalizeHeading` lives there too and `cockpitMath.js` re-exports it. The Cockpit's `TRACK ACQUIRED` signal uses `formatHeadingReadout`, so a 359.6° track reads `COURSE 000°`.
 - **Cockpit missing observations:** missing local weather observations remain unknown rather than being converted to zero or clear skies, in the briefing and in the cloud effects; a missing temperature drops the whole local weather record, including its wind and condition.

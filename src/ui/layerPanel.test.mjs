@@ -27,7 +27,9 @@ test('partial feed controls distinguish incomplete records from stale data and o
   };
   const panel = LayerPanel.prototype;
   let toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'PARTIAL');
+  // The toggle says the layer is on; the word under its name says how its feed is.
+  assert.equal(toggle.pressed, true);
+  assert.deepEqual(toggle.status, { state: 'partial', text: 'PARTIAL' });
   assert.equal(toggle.feedState, 'partial');
   assert.equal(toggle.classes['feed-partial'], true);
   assert.equal(toggle.classes['feed-stale'], false);
@@ -55,10 +57,14 @@ test('partial feed controls distinguish incomplete records from stale data and o
   assert.equal(layerFeedState({ ...layer.stats, loading: true }), 'loading');
   layer.stats = { ...layer.stats, partial: false };
   toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'ON');
+  assert.equal(toggle.pressed, true);
+  assert.equal(toggle.status, null, 'a layer that is plainly on has no status');
   assert.equal(toggle.classes['feed-partial'], false);
   layer.enabled = false;
-  assert.equal(presentLayerToggle(layer).text, 'OFF');
+  toggle = presentLayerToggle(layer);
+  assert.equal(toggle.pressed, false);
+  assert.equal(toggle.status, null);
+  assert.equal('text' in toggle, false, 'the toggle has no text of its own');
 });
 
 test('a row at a past time ages its data from that time', async () => {
@@ -299,10 +305,10 @@ test('playing the world clock re-words a row whose age counts to it, only when i
     getRowControls: () => null,
     worldClock: clock,
   });
-  const chip = () => panel._rowViews.get('traffic').toggle.text;
+  const chip = () => panel._rowViews.get('traffic').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3M AGO');
+    assert.equal(chip(), 'Updated 3 min ago');
     assert.equal(listeners.size, 1);
     // Within the same minute: nothing is re-worded.
     tick(30_000);
@@ -311,7 +317,7 @@ test('playing the world clock re-words a row whose age counts to it, only when i
     tick(90_000);
     tick(30_000);
     panel.paintPending();
-    assert.equal(chip(), '5M AGO');
+    assert.equal(chip(), 'Updated 5 min ago');
     // Live again: the clock is no longer followed.
     layers[0].stats = { count: 4, lastUpdate: Date.now() };
     panel._paint();
@@ -362,10 +368,10 @@ test('a row shown again after the scene moved while it was filtered out reads it
     getRowControls: () => null,
     worldClock: clock,
   });
-  const chip = () => panel._rowViews.get('flights').toggle.text;
+  const chip = () => panel._rowViews.get('flights').toggle.status?.text;
   try {
     panel.mount(container);
-    assert.equal(chip(), '3M AGO');
+    assert.equal(chip(), 'Updated 3 min ago');
     // Filter to Wind, move the scene two minutes with playback paused (no
     // clock notification), then clear the filter.
     panel.finder.pick(['wind']);
@@ -375,7 +381,7 @@ test('a row shown again after the scene moved while it was filtered out reads it
     panel._onFinderInputs();
     await Promise.resolve();
     panel.paintPending();
-    assert.equal(chip(), '5M AGO');
+    assert.equal(chip(), 'Updated 5 min ago');
   } finally {
     panel.destroy();
     document.body.replaceChildren();
@@ -588,11 +594,20 @@ test('an omitted source is visibly unavailable and cannot be toggled on', async 
     },
   };
   const toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'UNAVAILABLE');
+  assert.equal(toggle.pressed, false);
+  assert.deepEqual(toggle.status, {
+    state: 'unavailable',
+    text: 'UNAVAILABLE',
+  });
   assert.equal(toggle.ariaDisabled, true);
   assert.match(toggle.title, /not configured/);
+  // On but unavailable shows both: which way the switch is set, and why
+  // nothing arrives.
+  const on = presentLayerToggle({ ...layer, enabled: true });
+  assert.equal(on.pressed, true);
+  assert.equal(on.status.state, 'unavailable');
   assert.equal(
-    presentLayerToggle({ ...layer, enabled: true }).ariaDisabled,
+    on.ariaDisabled,
     false,
     'an active layer can always be switched off',
   );
@@ -641,7 +656,7 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
     enabled: false,
     stats: { sourceUnavailable: true, error: 'KEY REQUIRED' },
   });
-  assert.equal(toggle.text, 'UNAVAILABLE');
+  assert.equal(toggle.status.text, 'UNAVAILABLE');
   assert.equal(toggle.feedState, 'unavailable');
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
 });
@@ -1209,7 +1224,8 @@ test('a layer with no feed in view says why instead of "never"', async () => {
   ];
   for (const layer of rows) {
     // Guidance is normal operation: the layer is on and nothing has failed.
-    assert.equal(presentLayerToggle(layer).text, 'ON');
+    assert.equal(presentLayerToggle(layer).pressed, true);
+    assert.equal(presentLayerToggle(layer).status, null);
     assert.equal(presentLayerCount(layer.stats).empty, true);
     assert.equal(panel._buildMetaText(layer), layer.meta);
   }
@@ -1578,13 +1594,13 @@ test('an AUTO vessel row keeps its cap hint visible while a refresh is pending',
     'contents',
   );
   assert.equal(getComputedStyle(count).order, '1');
-  // An ordinary AUTO count still gives way to the loading badge.
+  // An ordinary AUTO count stays too: the loading word is under the name.
   layer.stats = { count: 12000, loading: true, lastUpdate: Date.now() };
   panel.invalidate(layer.id);
   await frame();
   const plain = row.querySelector('.data-count');
   assert.equal(plain.textContent, '12.0K');
-  assert.equal(getComputedStyle(plain).display, 'none');
+  assert.notEqual(getComputedStyle(plain).display, 'none');
 });
 
 test('a manual vessel row puts its cap hint on its own line in English, including while refreshing', async (t) => {
@@ -2135,3 +2151,36 @@ for (const locale of ['de', 'ja', 'ru']) {
     );
   });
 }
+
+test('the line under the name always says the status, coloured in place', async () => {
+  const { metaWithStatus, presentLayerToggle, LayerPanel } =
+    await import('./layerPanel.js');
+  const line = (layer) =>
+    metaWithStatus(
+      LayerPanel.prototype._buildMetaText(layer),
+      presentLayerToggle(layer).status,
+    );
+  const layer = { id: 'flights', name: 'Flights', source: 'adsb', stats: {} };
+  assert.equal(
+    line({ ...layer, lifecycleState: 'enabling' }),
+    'ENABLING · adsb',
+  );
+  assert.equal(
+    line({
+      ...layer,
+      enabled: true,
+      stats: { sourceUnavailable: true, error: 'No key' },
+    }),
+    'UNAVAILABLE · adsb · No key',
+  );
+  assert.equal(metaWithStatus('adsb · never', null), 'adsb · never');
+  assert.equal(
+    metaWithStatus('adsb · no feed', { text: 'DEGRADED' }),
+    'DEGRADED · adsb · no feed',
+  );
+  // A right-to-left page isolates each value with direction marks.
+  assert.equal(
+    metaWithStatus('\u2068WORD\u2069 · adsb', { text: 'WORD' }),
+    '\u2068WORD\u2069 · adsb',
+  );
+});

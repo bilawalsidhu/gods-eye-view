@@ -483,7 +483,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#gev-stories .s-head .tbtn.accent[aria-current] {
+#gev-stories .s-head .tbtn.gs-back[aria-current] {
   cursor: default;
 }
 #gev-stories .s-back,
@@ -646,8 +646,8 @@
   background: rgba(255, 255, 255, 0.04);
 }
 #gev-stories .card[aria-pressed='true'] {
-  background: rgba(0, 212, 255, 0.07);
-  border-color: rgba(0, 212, 255, 0.4);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #gev-stories {
   /* A story without a picture: a globe with a pin on a dark gradient. */
@@ -938,6 +938,13 @@
   #gev-stories .feed-grip:focus-visible {
     outline-offset: -2px;
   }
+  /* Touch: the grip answers over the kit's tap area (tap-area.css); its bar
+     stays where it is. */
+  @media (pointer: coarse) {
+    #gev-stories .feed-grip {
+      height: var(--tap-area);
+    }
+  }
   #gev-stories .ex-feed,
   #gev-stories .ex-body[data-side='right'] .ex-feed {
     border: 0;
@@ -1082,13 +1089,13 @@
   color: var(--accent);
 }
 #gev-stories .ch-item[aria-current='step'] {
-  background: rgba(0, 212, 255, 0.08);
+  background: var(--selected-fill);
   color: var(--text-primary);
 }
 #gev-stories .ch-item[aria-current='step'] .n {
-  background: var(--accent);
-  color: #001820;
-  border-color: var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 #gev-stories .ch-item b {
   font-weight: 600;
@@ -1299,6 +1306,19 @@
 #gev-stories .pg-dots button[aria-current='true'] {
   width: 16px;
   background: var(--accent);
+}
+/* For a finger the dots stand 24px apart, each area ending at the next. */
+@media (pointer: coarse) {
+  #gev-stories .pg-dots {
+    gap: 18px;
+  }
+  #gev-stories .pg-dots button {
+    overflow: clip;
+    overflow-clip-margin: 16px;
+  }
+  #gev-stories .pg-dots button::after {
+    width: calc(100% + 18px);
+  }
 }
 #gev-stories .pg-legend {
   display: grid;
@@ -1607,8 +1627,8 @@
   background: rgba(255, 255, 255, 0.09);
 }
 #gev-stories .tl-vol[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.5);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 #gev-stories .tl-vol svg {
   width: 18px;
@@ -1766,8 +1786,8 @@
 }
 #gev-stories .tl-vol[aria-pressed='true'] {
   border-color: transparent;
-  background: rgba(0, 212, 255, 0.1);
-  color: var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 #gev-stories .tl-vol svg {
   width: 17px;
@@ -1863,6 +1883,15 @@
   pointer-events: auto;
   cursor: pointer;
   z-index: 2;
+}
+/* A finger's area grows up from the moment's dot: down, it would take the
+   scrub bar and its knob, and sideways the next moment's dot. */
+@media (pointer: coarse) {
+  #gev-stories .tl-pip::after {
+    inset: auto 0 0;
+    width: auto;
+    transform: none;
+  }
 }
 #gev-stories .tl-pip i {
   width: 6px;
@@ -2110,9 +2139,11 @@
   border-radius: 8px;
   text-align: left;
 }
-#gev-stories .cx-results button:hover,
-#gev-stories .cx-results button[aria-selected='true'] {
+#gev-stories .cx-results button:hover {
   background: var(--accent-dim);
+}
+#gev-stories .cx-results button[aria-selected='true'] {
+  background: var(--selected-fill);
 }
 #gev-stories .cx-results .ic {
   width: 26px;
@@ -2673,12 +2704,21 @@
   overflow-x: auto;
   margin-right: -16px;
   scrollbar-width: none;
-  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-  mask: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-  padding-right: 14px;
+  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  mask: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  /* As wide as the fade, so the last topic scrolls clear of it. */
+  padding-right: 48px;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
+}
+/* Touch: the scroller clips, so it gives each chip's tap area (tap-area.css)
+   room above and below without moving the row. */
+@media (pointer: coarse) {
+  #gev-stories .fh-chips {
+    margin-block: -4px;
+    padding-block: 4px;
+  }
 }
 /* The topics are pressable chips (chip.css), one line that scrolls. */
 #gev-stories .fh-chips > * {
@@ -2711,9 +2751,9 @@
 }
 #gev-stories .fh-filter.on,
 #gev-stories .fh-filter[aria-expanded='true'] {
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.6);
-  background: rgba(0, 212, 255, 0.1);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 #gev-stories .fh-filter b {
   position: absolute;
@@ -2766,12 +2806,7 @@
     row-gap: 20px;
   }
   #gev-stories .fopt {
-    position: relative;
-  }
-  #gev-stories .fopt::after {
-    position: absolute;
-    inset: -11px -4px;
-    content: '';
+    --tap-area-tall: var(--tap-area-roomy);
   }
 }
 #gev-stories .ex-filter .fact {
@@ -3215,7 +3250,7 @@
     align-items: center !important;
   }
 }
-#gev-stories #scrStory .s-head .h-right .tbtn[aria-label='Share'] {
+#gev-stories #scrStory .s-head .h-right .tbtn.gs-share {
   display: none !important;
 }
 /* GEV: the story's way back to Explore keeps its label at every width. */
@@ -3231,7 +3266,7 @@
   display: none !important;
 }
 @container app (max-width: 720px) {
-  #gev-stories #scrExplore .s-head .h-right .tbtn.hide-m:not(.accent) {
+  #gev-stories #scrExplore .s-head .h-right .tbtn.gs-share {
     display: grid !important;
     place-items: center;
     width: 38px;
@@ -3244,11 +3279,11 @@
     #scrExplore
     .s-head
     .h-right
-    .tbtn.hide-m:not(.accent)
+    .tbtn.gs-share
     span:not(.share-icon) {
     display: none;
   }
-  #gev-stories #scrExplore .s-head .h-right .tbtn.hide-m:not(.accent) svg {
+  #gev-stories #scrExplore .s-head .h-right .tbtn.gs-share svg {
     width: 18px;
     height: 18px;
   }

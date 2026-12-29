@@ -53,10 +53,10 @@
   font-size: 18px;
 }
 
-#tilt-map-view[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
-  box-shadow: 0 0 14px rgba(0, 212, 255, 0.18);
+#top-center-actions #tilt-map-view[aria-pressed='true'] {
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 
 #north-up-view {
@@ -64,9 +64,10 @@
   position: relative;
 }
 
-#north-up-view[aria-pressed='true'] {
-  border-color: rgba(0, 212, 255, 0.45);
-  color: var(--accent);
+#top-center-actions #north-up-view[aria-pressed='true'] {
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 
 .camera-compass-n {

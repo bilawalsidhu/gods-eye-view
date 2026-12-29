@@ -821,7 +821,7 @@ watch(
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>
             <UiButton v-if="away && card.moving" class="entity-card__find" data-entity-find :label="t('Find it')" :title="t('Find it')" :disabled="finding === 'finding'" @click="store.locate()"><UiIcon name="my_location" :size="null" /></UiButton>
-            <UiCloseButton v-if="!embedded || embeddedClose" class="entity-card__close" glyph="icon" :data-list-back="embeddedClose ? '' : undefined" :label="t('Close card')" :title="t('Close card')" @click="closeCard" />
+            <UiCloseButton v-if="!embedded || embeddedClose" class="entity-card__close" :data-list-back="embeddedClose ? '' : undefined" :label="t('Close card')" :title="t('Close card')" @click="closeCard" />
           </header>
 
           <div v-if="card.warnings?.length" class="entity-card__warning" role="alert">
@@ -869,16 +869,16 @@ watch(
           </p>
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <div :class="backRunId ? 'entity-card__action-row entity-card__action-row--lead' : 'entity-card__lead-slot'">
-              <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
+              <UiButton v-if="leadAction === 'cockpit'" variant="primary" class="entity-card__action entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
                 <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
               </UiButton>
               <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><UiIcon name="chevron_left" directional :size="14" />{{ t('Back to the run') }}</UiButton>
             </div>
             <div class="entity-card__action-row entity-card__action-row--joined">
-              <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
+              <UiButton v-if="store.canFollow()" :variant="leadAction === 'follow' && !store.isFollowing() ? 'primary' : 'ghost'" class="entity-card__action" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
               </UiButton>
-              <UiButton v-else class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'fly' }" @click="flyTo">
+              <UiButton v-else :variant="leadAction === 'fly' ? 'primary' : 'ghost'" class="entity-card__action" @click="flyTo">
                 <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
               </UiButton>
               <!-- A drawn shape lives in Areas, not Pinned: Edit opens its page there,

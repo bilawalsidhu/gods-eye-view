@@ -47,7 +47,19 @@
 
 .ui-switch:disabled {
   opacity: 0.45;
-  cursor: default;
+  cursor: not-allowed;
+}
+
+/* A finger gets 32px up and down around the track, so a row's switch never
+   takes the taps of the row above; a phone's taller rows have room for 44px. */
+@media (pointer: coarse) {
+  .ui-switch::before {
+    inset: -9px -4px;
+  }
+
+  body.mobile-shell .ui-switch::before {
+    inset: -15px -4px;
+  }
 }
 
 /* Right to left, the knob starts on the right and moves left. */

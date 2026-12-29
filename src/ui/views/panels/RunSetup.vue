@@ -30,8 +30,9 @@ import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -474,7 +475,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
     <h4 :id="`run-setup-head-${def.workflowId}`" class="view-context__block-head run-setup__head">
       <UiIcon class="entity-mark entity-mark--glyph" :name="def.icon ?? 'play_circle'" :size="null" />
       <span class="view-context__block-name">{{ heading }}</span>
-      <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
+      <UiCloseButton v-if="!editing" class="run-setup__close" data-setup-action="close" data-owns-escape :label="t('Close setup')" :title="t('Close setup')" @click="store.closeSetup()" />
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
@@ -504,9 +505,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         <p v-if="!scopeOptions.length && !placed" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <p v-if="control.heading" class="run-setup__heading" :data-heading-for="control.param">{{ translateKnown(control.heading) }}</p>
-          <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
+          <label v-if="control.kind === 'toggle'" class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-          </UiCheckbox>
+            <UiSwitch :label="translateKnown(control.label ?? control.param)" :checked="Boolean(values[control.param])" @change="values[control.param] = $event" />
+          </label>
           <SetupPlace
             v-else-if="control.kind === 'place'"
             :id="`run-setup-place-${def.workflowId}-${control.param}`"
@@ -544,7 +546,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </template>
       </div>
       <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
-        <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
+        <UiButton type="submit" :variant="confirming ? 'action' : 'primary'" class="run-setup__run" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
         <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
@@ -555,7 +557,7 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
           <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
           <div class="run-setup__confirm-actions">
             <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
-            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+            <UiButton variant="primary" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
           </div>
         </div>
       </div>

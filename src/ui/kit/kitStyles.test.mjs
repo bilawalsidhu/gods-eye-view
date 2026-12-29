@@ -3,9 +3,18 @@
 // default ghost button carries none.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readStylesheet } from '../../testSupport/readStylesheet.mjs';
 
-const css = readStylesheet(new URL('../../../style.css', import.meta.url));
+// The touch tap areas (tap-area.css; taps.test.mjs) are no look: for a
+// coarse pointer they give a control an area to answer over, and draw
+// nothing.
+const tapAreas = readFileSync(
+  new URL('../styles/tap-area.css', import.meta.url),
+  'utf8',
+);
+const bundled = readStylesheet(new URL('../../../style.css', import.meta.url));
+const css = bundled.replace(tapAreas, '');
 
 /** Each rule's selectors, outside @media and other at-rule preludes. */
 function rules(source) {
@@ -59,9 +68,15 @@ test('UiButton variants wear Core’s action and icon skins', () => {
     '.ui-button--action.ui-button--danger:hover:not(:disabled)',
     '.gev-action-button--danger:hover:not(:disabled)',
   );
+  // The main action is filled with the accent, in Stories too, whose rules
+  // are scoped by its id (looks.test.mjs pins the look and its one use a view).
   shares(
-    '.ui-button--primary:where(:not(:disabled))',
-    '#scene-panel .scene-btn-primary:not(:disabled)',
+    '.ui-button.ui-button--primary:not(:disabled)',
+    '#gev-stories .ui-button.ui-button--primary:not(:disabled)',
+  );
+  assert.match(
+    ruleWith('.ui-button.ui-button--primary:not(:disabled)').body,
+    /background:\s*var\(--primary-fill\);/,
   );
   shares(
     '.ui-button--compact:where(.ui-button--action)',
@@ -87,15 +102,16 @@ test('UiButton variants wear Core’s action and icon skins', () => {
   assert.match(ruleWith('.ui-button--icon:disabled').body, /opacity:\s*0\.45/);
 });
 
-test('a pressed styled button looks as a hovered one does', () => {
-  shares(
+test('a pressed styled button wears the selected look, or its tone’s', () => {
+  // A pressed action shows a state it holds: the kit's selected tokens.
+  const pressed = ruleWith(
     '.ui-button--action.ui-button--pressed:not(:disabled)',
-    '.gev-action-button:hover:not(:disabled)',
   );
-  shares(
-    '.ui-button--primary.ui-button--pressed:not(:disabled)',
-    '.gev-action-button:hover:not(:disabled)',
-  );
+  assert.deepEqual(pressed.selectors, [
+    '.ui-button--action.ui-button--pressed:not(:disabled)',
+  ]);
+  for (const token of ['text', 'border', 'fill'])
+    assert.match(pressed.body, new RegExp(`var\\(--selected-${token}\\)`));
   shares(
     '.ui-button--action.ui-button--danger.ui-button--pressed:not(:disabled)',
     '.gev-action-button--danger:hover:not(:disabled)',
@@ -132,7 +148,8 @@ test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
   // The read-only chip and the pressable one share a rule (chips.test.mjs).
   shares('.ui-chip', '.news-chip');
   shares('.ui-chip', '.ui-button--chip');
-  shares('.ui-chip--selected', '.news-chip--official');
+  // A chip marked selected wears the selected look with the pressed chip.
+  shares('.ui-chip--selected', '.ui-button--chip.ui-button--pressed');
   shares('.ui-empty', '.news-readout__empty');
   assert.match(ruleWith('.ui-empty__hint').body, /display:\s*block/);
   shares('.ui-badge', '.gev-status-badge');
@@ -149,22 +166,22 @@ test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
     ".gev-segment[aria-checked='true']",
   );
   shares(
-    '.ui-segmented__item:hover:not(:disabled)',
-    '.gev-segment:hover:not(:disabled)',
+    ".ui-segmented__item:hover:not(:disabled):not([aria-checked='true'])",
+    ".gev-segment:hover:not(:disabled):not([aria-checked='true'])",
   );
   shares('.ui-segmented__item:focus-visible', '.gev-segment:focus-visible');
   shares('.ui-segmented__item:disabled', '.gev-segment:disabled');
 });
 
-test('UiCloseButton wears the bare glyph look the guide’s close shares', () => {
-  const rule = shares('.ui-close-button', '.gev-guide-close');
-  for (const declaration of [
-    /padding:\s*0;/,
-    /border:\s*0;/,
-    /background:\s*none;/,
-    /cursor:\s*pointer;/,
-  ])
-    assert.match(rule.body, declaration);
+test('UiCloseButton is the kit’s small glyph button, with no look of its own', () => {
+  // Its size and box are the icon button's (button-size.css, controls.css);
+  // its own rule only centres the glyph (headers.test.mjs keeps others out).
+  const rule = ruleWith('.ui-close-button');
+  assert.deepEqual(rule.selectors, ['.ui-close-button']);
+  assert.doesNotMatch(
+    rule.body,
+    /(^|[\s;])(width|height|border|border-radius|background|color)\s*:/,
+  );
 });
 
 test('UiSearchField owns the search box: frame, input and key cap', () => {
@@ -260,7 +277,17 @@ test('UiSwitch owns the switch look: its track and knob, on and off', () => {
     /border-radius:\s*999px;/,
   ])
     assert.match(track.body, declaration);
-  assert.match(ruleWith('.ui-switch::before').body, /inset:\s*-6px -2px;/);
+  // Its hit area: 26px tall for a mouse, 32px for a finger, 44px on a phone.
+  assert.deepEqual(
+    all
+      .filter((rule) =>
+        rule.selectors.some((selector) =>
+          selector.endsWith('.ui-switch::before'),
+        ),
+      )
+      .map((rule) => rule.body.match(/inset:\s*([^;]+);/)?.[1]),
+    ['-6px -2px', '-9px -4px', '-15px -4px'],
+  );
   assert.match(ruleWith('.ui-switch__knob').body, /border-radius:\s*50%;/);
   assert.match(
     ruleWith(".ui-switch[aria-checked='true'] .ui-switch__knob").body,
@@ -280,30 +307,46 @@ test('UiSwitch owns the switch look: its track and knob, on and off', () => {
   );
 });
 
+test('UiToggle owns the on/off button; no pill or drawn knob shows it another way', () => {
+  // One rule draws the toggle at rest (toggles.test.mjs pins its states).
+  assert.deepEqual(ruleWith('.ui-toggle').selectors, ['.ui-toggle']);
+  for (const gone of [
+    '.gev-tool-toggle__switch',
+    '.pp-toggle-btn',
+    '.pp-scope-toggle',
+  ])
+    assert.ok(
+      !all.some((rule) => rule.selectors.some((s) => s.includes(gone))),
+      gone,
+    );
+  assert.doesNotMatch(css, /--pp-pill-o(n|ff)/);
+});
+
 test('the kit’s skins load before the feature stylesheets that restyle them', () => {
   const at = (selector) => css.indexOf(selector);
   for (const [kit, feature] of [
     ['.ui-chip,', '.gev-voice-card-chip {'],
     ['.ui-empty,', '.scene-shot-empty {'],
-    ['.ui-close-button,', '.data-toggle-chip {'],
-    ['.ui-close-button,', '.panel-surface-control {'],
-    ['.ui-close-button,', '.gev-voice-card-dismiss {'],
-    ['.ui-close-button,', '.bhote-event-icon-btn {'],
-    ['.ui-close-button,', '.entity-card__close {'],
-    ['.ui-close-button,', '.key-setup-close {'],
-    ['.ui-close-button,', '.cctv-popup__close {'],
-    ['.ui-close-button,', '.gev-guide-close {'],
+    ['.ui-close-button {', '.data-toggle-chip {'],
+    ['.ui-close-button {', '.panel-surface-control {'],
+    ['.ui-close-button {', '.gev-voice-card-dismiss {'],
+    ['.ui-close-button {', '.bhote-event-icon-btn {'],
+    ['.ui-close-button {', '.entity-card__close {'],
+    ['.ui-close-button {', '.cctv-popup__close {'],
+    ['.ui-close-button {', '.gev-guide-close {'],
     ['.ui-search-field {', '.context-search {'],
     ['.ui-search-field {', '.layer-finder__field {'],
     ['.ui-search-field {', '.locale-picker-search-field {'],
     ['.ui-select {', '.news-filter {'],
     ['.ui-select {', '.pp-select {'],
     ['.ui-select {', '.data-toggle-range-select {'],
-    ['.ui-checkbox {', '.pp-toggle-btn {'],
     ['.ui-checkbox {', '.gev-voice-preference {'],
     ['.ui-checkbox {', '.data-library-check {'],
     ['.ui-checkbox {', '.first-run-suppress {'],
-    ['.ui-switch {', '.rail-card-toggle {'],
+    ['.ui-toggle {', '.rail-card-toggle {'],
+    ['.ui-toggle {', '.pp-row {'],
+    ['.ui-switch {', '.pp-row {'],
+    ['.ui-switch {', '#smart-layers-row {'],
   ]) {
     assert.ok(
       at(kit) >= 0 && at(feature) > at(kit),

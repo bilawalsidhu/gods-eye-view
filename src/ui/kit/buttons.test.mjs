@@ -54,7 +54,6 @@ const PANEL_ROOTS = [
 
 // Controls in those panels that are not a sized button, and why.
 const NOT_SIZED = {
-  'data-toggle-btn': 'the layer ON/OFF toggle, which HAL-1374 replaces',
   'layer-section-index__tick':
     'a section marker: a 2px line, not a button face',
   'data-auto-chip':
@@ -335,7 +334,10 @@ test('every button in the four side panels names a size', () => {
   for (const { file, tag, classes } of panelButtons()) {
     assert.doesNotMatch(tag, /^<button\b/, `${file}: a hand-written button`);
     const size = tag.match(/\bsize="([a-z]+)"/)?.[1];
-    if (/\bvariant="(chip|icon)"/.test(tag)) continue;
+    // A chip, an icon button and the close button (an icon button) each
+    // have one size.
+    if (/\bvariant="(chip|icon)"/.test(tag) || /^<UiCloseButton\b/.test(tag))
+      continue;
     if (classes.some((name) => name in NOT_SIZED)) {
       assert.equal(size, undefined, `${file}: ${tag}`);
       continue;
@@ -379,16 +381,11 @@ test('no stylesheet gives a side panel button a height, corner or font of its ow
   assert.deepEqual(found, [], 'use UiButton size, or a --button-* token');
 });
 
-test('a control in the four side panels inherits the app font, never the browser’s', () => {
+test('every control inherits the app font, never the browser’s', () => {
+  // Zero specificity: any rule that names a font still wins.
   const rule = rules(read(SIZES_CSS)).find((entry) =>
-    entry.selectors.some((selector) =>
-      selector.includes(':where(button, input, select, textarea)'),
-    ),
+    entry.selectors.includes(':where(button, input, select, textarea)'),
   );
   assert.ok(rule, 'the rule is there');
-  for (const root of PANEL_ROOTS)
-    assert.ok(rule.selectors[0].includes(root), root);
   assert.deepEqual(rule.declarations, [['font-family', 'inherit']]);
-  // Zero specificity: any rule that names a font still wins.
-  assert.match(rule.selectors[0], /^:where\([^)]*\) :where\([^)]*\)$/);
 });

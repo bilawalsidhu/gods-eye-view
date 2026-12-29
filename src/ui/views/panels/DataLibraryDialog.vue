@@ -96,7 +96,7 @@ const resetLabel = computed(() =>
         {{ t('DATA LIBRARY') }}
       </h2>
       <UiCloseButton
-        class="panel-surface-control data-library-close"
+        class="data-library-close"
         :label="t('Close data library')"
         @click="controls?.close()"
       />

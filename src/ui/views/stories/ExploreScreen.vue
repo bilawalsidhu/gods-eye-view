@@ -548,7 +548,8 @@ defineExpose({
                   t('Clear')
                 }}</UiButton>
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click="
                     filterOpen = false;
                     filterBtn?.$el?.focus();
@@ -612,7 +613,8 @@ defineExpose({
               >
               <span class="c-play">
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click.stop="
                     play(
                       s.id,
@@ -685,7 +687,11 @@ defineExpose({
               l
             }}</span></span
           >
-          <UiButton class="tbtn solid" @click="play(pickedStory.id, null)">
+          <UiButton
+            variant="primary"
+            class="tbtn"
+            @click="play(pickedStory.id, null)"
+          >
             <svg viewBox="0 0 24 24" fill="currentColor">
               <path d="M7 4.5v15l12.5-7.5z" /></svg
             >{{ t('Play story') }}

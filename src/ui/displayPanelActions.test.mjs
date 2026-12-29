@@ -72,7 +72,7 @@ function input(el, value, type = 'input') {
   el.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
-test('buttons, sliders, the layout select and the Scope checkbox call their actions', async (t) => {
+test('buttons, sliders, the layout select and the Scope toggle call their actions', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
   for (const id of [
@@ -99,8 +99,7 @@ test('buttons, sliders, the layout select and the Scope checkbox call their acti
   input($('scope-feather-slider'), 150);
   input($('bloom-intensity-slider'), 24);
   input($('sharpen-intensity-slider'), 37);
-  $('scope-toggle').checked = false;
-  $('scope-toggle').dispatchEvent(new Event('change', { bubbles: true }));
+  $('scope-toggle').click();
   assert.deepEqual(calls, [
     ['toggleHud'],
     ['toggleSonar'],
@@ -183,7 +182,7 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
     'the circle shows the next shape’s colour',
   );
   assert.equal($('draw-hint').textContent, 'Click to add points.');
-  assert.equal($('draw-toggle').getAttribute('aria-pressed'), 'true');
+  assert.equal($('draw-toggle').getAttribute('aria-checked'), 'true');
   $('draw-toggle').click();
   assert.equal(
     areas.revealRevision,
@@ -413,6 +412,22 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['adoptDetection'],
     ['share'],
   ]);
+  // A look tile and its key ask for the same look.
+  calls.length = 0;
+  const order = ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'];
+  for (const [index, style] of order.entries()) {
+    document.querySelector(`#pp-toggles [data-style="${style}"]`).click();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: String(index + 1), bubbles: true }),
+    );
+  }
+  assert.deepEqual(
+    calls,
+    order.flatMap((style) => [
+      ['style', style, undefined],
+      ['style', style, undefined],
+    ]),
+  );
 });
 
 test('Visual reset persists Auto and 60 even if another tab changed storage', (t) => {

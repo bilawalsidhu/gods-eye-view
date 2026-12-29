@@ -5,7 +5,7 @@
   place-items: center;
   width: var(--button-height-small);
   padding: 0;
-  color: rgba(206, 232, 239, 0.65);
+  color: var(--text-icon);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
@@ -22,9 +22,9 @@
 }
 
 .layer-finder__btn.active {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .layer-finder__filter {
@@ -44,6 +44,13 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+/* For a finger the choices sit clear of each other's tap areas. */
+@media (pointer: coarse) {
+  .layer-finder__menu {
+    row-gap: 8px;
+  }
 }
 
 .layer-finder__menu button {
@@ -69,7 +76,7 @@
 
 .layer-finder__menu button.active,
 .layer-finder__menu button.active .material-symbols-outlined {
-  color: #7af0ff;
+  color: var(--selected-text);
 }
 
 .layer-finder__bar {

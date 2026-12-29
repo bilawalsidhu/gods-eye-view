@@ -682,70 +682,6 @@ html:not([lang='en']) .cockpit-roll-token.is-separator {
   font-size: 10px;
   letter-spacing: 0.1em;
 }
-.cockpit-vision-controls {
-  display: grid;
-  /* The current style grows for a long translated name (ЗВИЧАЙНИЙ). */
-  grid-template-columns: 48px minmax(58px, max-content) 48px;
-  align-items: stretch;
-  gap: 2px;
-  margin-top: 2px;
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 22%, transparent);
-  border-radius: 7px;
-  background: rgba(0, 7, 12, 0.46);
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.28);
-  pointer-events: auto;
-}
-.cockpit-vision-controls button {
-  display: flex;
-  min-width: 0;
-  min-height: 31px;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 4px 5px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: rgba(0, 7, 12, 0.38);
-  color: rgba(244, 251, 255, 0.64);
-  font: 700 7px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-.cockpit-vision-controls button:hover,
-.cockpit-vision-controls button:focus-visible {
-  border-color: color-mix(in srgb, var(--cockpit-accent) 62%, transparent);
-  color: #fff;
-  outline: none;
-}
-.cockpit-vision-controls .material-symbols-outlined {
-  font-size: 14px;
-}
-.cockpit-vision-controls small {
-  font: 700 6px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.cockpit-vision-current {
-  flex-direction: column;
-}
-.cockpit-vision-current small {
-  color: color-mix(in srgb, var(--cockpit-accent) 70%, #fff);
-}
-.cockpit-vision-current strong {
-  color: #fff;
-  font: 700 9px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-}
-.cockpit-vision-controls .cockpit-vision-current {
-  border-color: var(--cockpit-accent);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 10%,
-    rgba(0, 7, 12, 0.72)
-  );
-  box-shadow: 0 0 10px
-    color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
-}
 .cockpit-route-card {
   display: grid;
   gap: 8px;
@@ -944,23 +880,9 @@ body.cockpit-mode #view-switcher button {
 .cockpit-card-actions {
   display: flex;
 }
-.cockpit-card-actions button {
-  display: grid;
-  height: 24px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
-  border-radius: 5px;
-  background: rgba(0, 7, 12, 0.72);
-  color: color-mix(in srgb, var(--cockpit-accent) 82%, white);
-  cursor: pointer;
-}
-.cockpit-card-actions button:hover,
-.cockpit-card-actions button:focus-visible {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-  outline: none;
-}
+/* A card's header buttons are the kit's small glyph button and its collapse
+   button (UiButton variant="icon", UiCollapseButton): one size on every
+   card. */
 .cockpit-context-header {
   gap: 5px 10px;
   padding: 0 5px 7px;
@@ -983,57 +905,18 @@ body.cockpit-mode #view-switcher button {
   letter-spacing: 0.16em;
   white-space: nowrap;
 }
+/* The weather effects' name beside the kit's toggle, which shows the state. */
 .cockpit-context-weather {
   display: inline-flex;
-  min-width: 48px;
-  height: 20px;
   align-items: center;
-  justify-content: center;
   gap: 5px;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
-  border-radius: 999px;
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 8%,
-    rgba(0, 7, 12, 0.78)
-  );
-  color: color-mix(in srgb, var(--cockpit-accent) 82%, white);
+  color: rgba(244, 251, 255, 0.72);
   font: 700 6px/1 var(--font-mono);
   letter-spacing: 0.1em;
   cursor: pointer;
 }
-.cockpit-context-weather strong {
-  color: #fff;
-  font: inherit;
-}
-.cockpit-context-weather[aria-pressed='false'] {
-  border-color: rgba(244, 251, 255, 0.15);
-  background: rgba(0, 7, 12, 0.54);
-  color: rgba(244, 251, 255, 0.42);
-}
-.cockpit-context-weather[aria-pressed='false'] strong {
-  color: rgba(244, 251, 255, 0.5);
-}
-.cockpit-context-weather:hover,
-.cockpit-context-weather:focus-visible {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-  outline: none;
-}
 .cockpit-context-actions {
   gap: 4px;
-}
-.cockpit-context-actions button {
-  width: 28px;
-}
-.cockpit-context-actions button:disabled {
-  border-color: rgba(244, 251, 255, 0.1);
-  color: rgba(244, 251, 255, 0.2);
-  cursor: default;
-}
-.cockpit-context-actions .material-symbols-outlined {
-  font-size: 15px;
 }
 .cockpit-context-cohorts {
   display: grid;
@@ -1415,10 +1298,8 @@ body.cockpit-mode #view-switcher button {
   max-height: none;
   overflow-y: visible;
 }
-#cockpit-display-panel .pp-toggle-btn {
+#cockpit-display-panel .pp-row {
   width: 100%;
-  min-height: var(--button-height-large);
-  box-sizing: border-box;
 }
 #cockpit-radio-panel {
   grid-template-columns: minmax(0, 1fr);
@@ -1426,6 +1307,27 @@ body.cockpit-mode #view-switcher button {
 #cockpit-radio-panel .radio-mini {
   width: 100%;
   box-sizing: border-box;
+}
+/* The panel's name, then the Radio toggle at the end of the row. */
+.cockpit-radio-power {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* Always there, so a screen reader hears the status when it comes. */
+.cockpit-radio-live:empty {
+  display: contents;
+}
+.cockpit-radio-station {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #fff;
+  font: 500 8px/1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #cockpit-radio-mini:empty,
 #cockpit-radio-stations:empty,
@@ -1472,38 +1374,14 @@ html:not([lang='en']) .cockpit-signal-kicker {
 html:not([lang='en']) .cockpit-brief-actions > * {
   flex-shrink: 0;
 }
-.cockpit-brief-actions button {
-  width: 23px;
-}
-.cockpit-brief-actions .material-symbols-outlined {
-  font-size: 14px;
-}
-#cockpit-brief-auto {
-  width: 50px;
-  color: rgba(244, 251, 255, 0.42);
-  font: 700 6px/1 var(--font-mono);
-  letter-spacing: 0.05em;
-}
-html:not([lang='en']) #cockpit-brief-auto {
-  width: auto;
-  min-width: 50px;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-#cockpit-brief-auto[aria-pressed='true'] {
-  border-color: var(--cockpit-accent);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 14%,
-    rgba(0, 7, 12, 0.72)
-  );
-  color: #fff;
-  box-shadow: 0 0 10px
-    color-mix(in srgb, var(--cockpit-accent) 24%, transparent);
+.cockpit-brief-cycle {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: auto;
 }
 #cockpit-signal-toggle {
-  width: 28px;
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 #cockpit-brief-position {
   min-width: 25px;
@@ -1552,9 +1430,11 @@ html:not([lang='en']) #cockpit-brief-auto {
     rgba(0, 7, 12, 0.4)
   );
 }
-.cockpit-signal-list li.track,
-.cockpit-signal-list li.current {
+.cockpit-signal-list li.track {
   border-inline-start-color: var(--cockpit-accent);
+}
+.cockpit-signal-list li.current {
+  border-inline-start-color: var(--selected-border);
 }
 .cockpit-signal-list li.nearby {
   border-inline-start-color: #fff;
@@ -1832,8 +1712,8 @@ html:not([lang='en']) .cockpit-brief-tabs button {
   cursor: pointer;
 }
 .cockpit-brief-tabs button[aria-current='true'] {
-  border-bottom-color: var(--cockpit-accent);
-  color: color-mix(in srgb, var(--cockpit-accent) 80%, white);
+  border-bottom-color: var(--selected-border);
+  color: var(--selected-text);
 }
 .cockpit-brief-tabs button:hover,
 .cockpit-brief-tabs button:focus-visible {
@@ -1932,16 +1812,43 @@ html:not([lang='en']) .cockpit-brief-tabs button {
     transform: translateY(0);
   }
 }
+/* For screen readers only: the look's name when it changes. */
+.cockpit-look-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The view's keys: each a key box (UiKbd) or two, then what it does. */
 .cockpit-help {
   position: absolute;
   left: clamp(24px, 4vw, 58px);
   bottom: clamp(22px, 4vh, 42px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   color: rgba(244, 251, 255, 0.55);
   font-size: 9px;
   letter-spacing: 0.14em;
 }
-.cockpit-help span {
-  color: var(--cockpit-accent);
+/* An open Visual or Radio panel takes the keys (cockpitInput.js). */
+#cockpit-hud:has(.cockpit-utility-control.is-expanded) .cockpit-help {
+  visibility: hidden;
+}
+.cockpit-help__hint,
+.cockpit-help__keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cockpit-help__hint bdi {
+  margin-inline-start: 2px;
+}
+/* A phone has no Esc: the exit button says it alone. */
+body.mobile-shell #map-view-switch .ui-kbd {
+  display: none;
 }
 /* From 1200px the map credits sit on the bottom edge, 1rem up and about
    28px tall (command-dock-trays.css): at the left, or at the right in a
@@ -2042,7 +1949,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
 }
 
 /* The global loading line (status.css) sits top-centre, where the Cockpit
-   keeps its vision selector and, in orbit, CURRENTLY OVER. Routine states
+   keeps its heading arc and, in orbit, CURRENTLY OVER. Routine states
    (loading, LOAD COMPLETE, a silent cancel, an acquiring share) wait until
    Cockpit closes; a failure, a retry, a missing key and a last-known notice
    still show, above the Cockpit HUD and clear of the centre line's
@@ -2067,7 +1974,7 @@ body.cockpit-bridge #global-loading-status {
   top: calc(clamp(18px, 3vh, 34px) + 50px);
 }
 body.cockpit-orbit #global-loading-status {
-  top: calc(clamp(18px, 3vh, 34px) + 88px);
+  top: calc(clamp(18px, 3vh, 34px) + 38px);
 }
 
 /* In orbit the Intel HUD's corners are the console's own telemetry: full
@@ -2153,7 +2060,7 @@ body.cockpit-orbit #intel-hud .hud-summary {
      10px below the roll arc (.cockpit-roll-arc: 2px + 96px into the visor).
      Shorter screens reserve 36px around the 46% centre of .cockpit-reticle
      (about 25px tall on phones), plus an 8px gap below the 42px row.
-     The row stops at 72px, below the vision controls. Windows under 240px
+     The row stops at 72px. Windows under 240px
      tall, and narrow ones under 450px tall, keep the right-aligned row above
      Reset/Exit, clear of Reset, LOOK AHEAD and the Stories button, as do
      satellite and provider views. */
@@ -2182,6 +2089,21 @@ body.cockpit-orbit #intel-hud .hud-summary {
     right: 12px;
     width: min(272px, calc(100vw - 24px));
     max-height: calc(100vh - 260px);
+  }
+  /* A phone held sideways: the open panel takes the screen's height, so the
+     look tiles are all in reach. */
+  @media (max-height: 560px) {
+    body.cockpit-mode .cockpit-utility-control.is-expanded {
+      top: 12px;
+      max-height: calc(100dvh - 24px);
+    }
+    body.cockpit-mode #cockpit-display-panel {
+      max-height: none;
+    }
+    /* Beside the rail, where a wide enough screen shows one. */
+    body.cockpit-mode:not(.mobile-shell) .cockpit-utility-control.is-expanded {
+      right: 92px;
+    }
   }
   body.cockpit-mode
     .cockpit-utility-controls:has(.cockpit-utility-control.is-expanded)

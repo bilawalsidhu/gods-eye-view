@@ -11,7 +11,9 @@ import UiSlider from '../../kit/UiSlider.js';
 import { useRadioStore } from '../../stores/radio.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiSwitch from '../../kit/UiSwitch.vue';
 
 // The local SDR card, shown on Radio's Data Layers row while the local
 // receiver is chosen (it lives in a hidden home in Context and the row
@@ -29,6 +31,12 @@ watch([receiverCard, () => Boolean(sdr.value?.connectionActive)], ([element, con
 });
 const frequency = ref(null);
 const GAINS = R820T_GAIN_STEPS_DB.map((gain) => gain.toFixed(1));
+const MODES = [
+  // i18n-ignore: the names of the two radio bands' formats
+  { value: 'fm', label: 'FM', attrs: { id: 'sdr-mode-fm-btn', translate: 'no' } },
+  // i18n-ignore
+  { value: 'adsb', label: 'ADS-B · 1090', attrs: { id: 'sdr-mode-adsb-btn', translate: 'no' } },
+];
 const tune = () => act('tuneSdr', frequency.value.value);
 </script>
 
@@ -47,14 +55,11 @@ const tune = () => act('tuneSdr', frequency.value.value);
     </UiSelect>
   </div>
   <div class="sdr-radio-actions">
-    <UiButton id="sdr-connect-btn" @click="act('toggleSdrConnection')" class="panel-layer-toggle" :pressed="sdr?.connectPressed ?? false" pressed-class="active" :disabled="sdr?.connectDisabled">{{ sdr ? sdr.connectLabel : t('CONNECT') }}</UiButton>
-    <UiButton id="sdr-locate-btn" @click="act('locateSdr')" v-class-toggle="{ active: sdr?.locateActive }" :title="t('Use your location for faster ADS-B position decoding')" :disabled="sdr?.locateDisabled">{{ sdr ? sdr.locateLabel : t('LOCATE') }}</UiButton>
-    <UiButton id="sdr-change-device-btn" @click="act('changeSdrDevice')" :title="t('Choose a different SDR or receiver channel')" :disabled="sdr?.changeDeviceDisabled">{{ t('CHANGE DEVICE') }}</UiButton>
+    <UiButton id="sdr-connect-btn" variant="action" size="small" @click="act('toggleSdrConnection')" :pressed="sdr?.connectPressed ?? false" pressed-class="active" :disabled="sdr?.connectDisabled">{{ sdr ? sdr.connectLabel : t('CONNECT') }}</UiButton>
+    <UiButton id="sdr-locate-btn" variant="action" size="small" @click="act('locateSdr')" v-class-toggle="{ active: sdr?.locateActive }" :title="t('Use your location for faster ADS-B position decoding')" :disabled="sdr?.locateDisabled">{{ sdr ? sdr.locateLabel : t('LOCATE') }}</UiButton>
+    <UiButton id="sdr-change-device-btn" variant="action" size="small" @click="act('changeSdrDevice')" :title="t('Choose a different SDR or receiver channel')" :disabled="sdr?.changeDeviceDisabled">{{ t('CHANGE DEVICE') }}</UiButton>
   </div>
-  <div class="sdr-mode-row" role="group" :aria-label="t('SDR receiver mode')">
-    <UiButton id="sdr-mode-fm-btn" @click="act('setSdrMode', 'fm')" :pressed="sdr ? sdr.fmActive : true" pressed-class="active" :disabled="sdr?.modeDisabled" translate="no">FM</UiButton>
-    <UiButton id="sdr-mode-adsb-btn" @click="act('setSdrMode', 'adsb')" :pressed="sdr?.adsbActive ?? false" pressed-class="active" :disabled="sdr?.modeDisabled" translate="no">ADS-B · 1090</UiButton>
-  </div>
+  <UiSegmented class="sdr-mode-row" keyboard="none" :label="t('SDR receiver mode')" :options="MODES" :model-value="sdr?.adsbActive ? 'adsb' : 'fm'" :disabled="sdr?.modeDisabled" @update:model-value="act('setSdrMode', $event)" />
   <div v-if="sdr?.receiverKind !== 'hackrf'" class="sdr-gain-row">
     <label for="sdr-gain-select">{{ t('GAIN') }}</label>
     <UiSelect size="small" id="sdr-gain-select" hold :model-value="sdr ? sdr.gain : 'auto'" @update:model-value="act('setSdrGain', $event)" :aria-label="t('RTL-SDR tuner gain for the current mode')" :disabled="sdr?.gainDisabled">
@@ -71,10 +76,7 @@ const tune = () => act('tuneSdr', frequency.value.value);
     </div>
     <div class="sdr-gain-row">
       <label for="sdr-hackrf-amp" translate="no">AMP</label>
-      <UiSelect size="small" id="sdr-hackrf-amp" hold :model-value="sdr.hackrfGain?.amp ? 'on' : 'off'" @update:model-value="act('setHackrfGain', 'amp', $event === 'on')" :disabled="sdr.gainDisabled">
-        <option value="off">{{ t('OFF') }}</option>
-        <option value="on">{{ t('ON') }}</option>
-      </UiSelect>
+      <UiSwitch id="sdr-hackrf-amp" label="AMP" :checked="Boolean(sdr.hackrfGain?.amp)" :disabled="sdr.gainDisabled" @change="act('setHackrfGain', 'amp', $event)" />
     </div>
   </template>
   <div id="sdr-adsb-stats" class="sdr-adsb-stats" role="status" aria-live="off" :hidden="sdr ? sdr.statsHidden : true">
@@ -86,11 +88,11 @@ const tune = () => act('tuneSdr', frequency.value.value);
   <div class="sdr-frequency-row">
     <label for="sdr-frequency-input">{{ t('FM MHZ') }}</label>
     <input ref="frequency" class="gev-field" id="sdr-frequency-input" @keydown.enter.prevent="tune" type="number" min="87.5" max="108" step="0.1" value="98.5" inputmode="decimal" :disabled="sdr?.frequencyDisabled" v-field-value="sdr ? sdr.frequency : '98.5'" />
-    <UiButton id="sdr-tune-btn" @click="tune" :disabled="sdr?.tuneDisabled">{{ t('TUNE') }}</UiButton>
+    <UiButton id="sdr-tune-btn" variant="action" size="small" @click="tune" :disabled="sdr?.tuneDisabled">{{ t('TUNE') }}</UiButton>
   </div>
   <div class="sdr-seek-row" role="group" :aria-label="t('Seek broadcast FM stations')">
-    <UiButton id="sdr-seek-back-btn" :aria-label="t('Seek to a lower frequency')" @click="act('seekSdr', -1)" :disabled="sdr ? sdr.seekDisabled : true"><UiIcon name="arrow_left" :size="14" />{{ t('SEEK') }}</UiButton>
-    <UiButton id="sdr-seek-forward-btn" :aria-label="t('Seek to a higher frequency')" @click="act('seekSdr', 1)" :disabled="sdr ? sdr.seekDisabled : true">{{ t('SEEK') }}<UiIcon name="arrow_right" :size="14" /></UiButton>
+    <UiButton id="sdr-seek-back-btn" variant="action" size="small" :aria-label="t('Seek to a lower frequency')" @click="act('seekSdr', -1)" :disabled="sdr ? sdr.seekDisabled : true"><UiIcon name="arrow_left" :size="14" />{{ t('SEEK') }}</UiButton>
+    <UiButton id="sdr-seek-forward-btn" variant="action" size="small" :aria-label="t('Seek to a higher frequency')" @click="act('seekSdr', 1)" :disabled="sdr ? sdr.seekDisabled : true">{{ t('SEEK') }}<UiIcon name="arrow_right" :size="14" /></UiButton>
   </div>
   <label class="radio-volume-row" for="sdr-volume">
     <span>{{ t('SDR VOL') }}</span>

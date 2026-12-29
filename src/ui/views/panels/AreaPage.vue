@@ -16,6 +16,7 @@ import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -161,9 +162,7 @@ const hidden = computed(() =>
 const hideTitle = computed(() => {
   const found = area.value;
   if (!found) return '';
-  if (drawn.value) return found.mark.labels?.toggle ?? '';
-  const name = found.fileName;
-  return hidden.value ? t('Show {name}', { name }) : t('Hide {name}', { name });
+  return t('Show {name}', { name: drawn.value ? title.value : found.fileName });
 });
 function toggleHidden() {
   const found = area.value;
@@ -328,7 +327,7 @@ function openRun(run) {
       <template v-if="drawn">
         <UiButton variant="action" class="area-page__icon-button" data-area-action="inspect" :label="t('Open on Inspect')" @click="openOnInspect"><UiIcon name="info" :size="null" /></UiButton>
         <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>
-        <UiButton variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiToggle data-area-action="hide" :pressed="!hidden" :label="hideTitle" :title="hideTitle" @click="toggleHidden" />
         <UiButton variant="action" tone="danger" class="area-page__icon-button" data-area-action="remove" :label="t('Remove')" :title="area.mark.labels?.remove" @click="display.act('removeDrawMark', area.mark.id)"><UiIcon name="delete" :size="null" /></UiButton>
       </template>
     </div>
@@ -350,11 +349,11 @@ function openRun(run) {
     </div>
     <div class="area-page__lead">
       <div class="area-page__run-row" data-area-run-row>
-      <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
+      <UiButton v-if="fitting.length" variant="primary" class="entity-card__action area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
         <UiIcon name="play_arrow" :size="null" />{{ t('Run a workflow here') }}<UiIcon class="area-page__caret" name="arrow_drop_down" :size="null" />
       </UiButton>
         <UiButton variant="action" class="area-page__icon-button" data-area-action="zoom" :label="t('Fly to')" @click="zoom"><UiIcon name="my_location" :size="null" /></UiButton>
-        <UiButton v-if="!drawn" variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiToggle v-if="!drawn" data-area-action="hide" :pressed="!hidden" :label="hideTitle" :title="hideTitle" @click="toggleHidden" />
         <UiButton variant="action" class="area-page__icon-button" data-area-action="copy" :label="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" /></UiButton>
       </div>
       <div v-if="menuOpen && fitting.length" :id="`area-workflows-${areaId}`" class="area-page__menu" role="group" :aria-label="t('Workflows')">

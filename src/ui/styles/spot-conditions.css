@@ -196,7 +196,7 @@
 }
 
 .spot-conditions__row-layer.is-on {
-  color: rgba(0, 212, 255, 0.85);
+  color: var(--selected-text);
 }
 
 .spot-conditions__row-layer.is-on .spot-conditions__row-dot {

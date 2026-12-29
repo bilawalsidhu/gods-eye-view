@@ -92,26 +92,9 @@
   color: #ffc46b;
 }
 
-/* A UiCloseButton (close-button.css). */
+/* The kit's close (UiCloseButton), at the end of the card's header. */
 .gev-voice-card-dismiss {
   margin-inline-start: auto;
-  width: 1.1rem;
-  height: 1.1rem;
-  color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(54, 220, 255, 0.24);
-  border-radius: 0.2rem;
-  font-size: 0.72rem;
-  line-height: 1;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.gev-voice-card-dismiss:hover,
-.gev-voice-card-dismiss:focus-visible {
-  color: var(--text-primary);
-  border-color: rgba(54, 220, 255, 0.6);
 }
 
 .gev-voice-card-caption {
@@ -358,11 +341,9 @@
 
 /* The row whose item the Context card shows. */
 .gev-result-row[data-selected] .gev-result-row-button {
-  color: var(--text-primary);
-  background: rgba(54, 220, 255, 0.12);
-  border-color: rgba(54, 220, 255, 0.55);
-  border-inline-start-color: var(--accent);
-  box-shadow: 0 0 0.8rem rgba(0, 212, 255, 0.12);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 .gev-result-row-n {
@@ -394,7 +375,7 @@
 
 .gev-result-row-button:is(:hover, :focus-visible) .gev-result-row-go,
 .gev-result-row[data-selected] .gev-result-row-go {
-  color: var(--accent);
+  color: var(--selected-text);
   opacity: 1;
 }
 
@@ -595,7 +576,10 @@ body.recording-mode .gev-pointer-reticle {
 }
 #gev-voice-control
   .gev-voice-panel
-  :is(.gev-voice-panel-header button, input[type='number']) {
+  :is(
+    .gev-voice-panel-header button:not(.ui-button--icon),
+    input[type='number']
+  ) {
   min-height: 2rem;
   box-sizing: border-box;
   color: var(--text-primary);
@@ -604,7 +588,10 @@ body.recording-mode .gev-pointer-reticle {
   border-radius: 0.3rem;
   font: inherit;
 }
-#gev-voice-control .gev-voice-panel .gev-voice-panel-header button {
+#gev-voice-control
+  .gev-voice-panel
+  .gev-voice-panel-header
+  button:not(.ui-button--icon) {
   padding: 0 0.6rem;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -613,19 +600,17 @@ body.recording-mode .gev-pointer-reticle {
   line-height: 1;
   cursor: pointer;
 }
-#gev-voice-control #gev-voice-settings-close {
-  width: 2rem;
-  padding: 0;
-  font-size: 1rem;
-}
-#gev-voice-control .gev-voice-panel-header button:hover {
+#gev-voice-control
+  .gev-voice-panel-header
+  button:not(.ui-button--icon):hover {
   color: var(--text-primary);
   border-color: var(--voice-panel-accent, var(--accent));
 }
+/* The tab shown: the one selected look (selected.css). */
 #gev-voice-control .gev-voice-panel [role='tab'][aria-selected='true'] {
-  color: var(--voice-panel-accent, var(--accent));
-  border-color: currentColor;
-  box-shadow: 0 -2px 0 currentColor inset;
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 #gev-voice-control .gev-voice-panel [role='tab']:focus,
 #gev-voice-control .gev-voice-panel :focus-visible {
@@ -654,7 +639,6 @@ body.recording-mode .gev-pointer-reticle {
   color: var(--text-primary);
 }
 .gev-voice-preference-toggle {
-  flex-direction: row-reverse;
   justify-content: space-between;
   min-height: 2.75rem;
   font-weight: 600;
@@ -729,16 +713,16 @@ body.recording-mode .gev-pointer-reticle {
   #gev-voice-control
     .gev-voice-panel
     :is(
-      .gev-voice-panel-header button,
+      .gev-voice-panel-header button:not(.ui-button--icon),
       select,
-      input[type='number'],
-      .gev-voice-card-dismiss
+      input[type='number']
     ) {
     min-height: 44px;
   }
   #gev-voice-control
     .gev-voice-panel
-    :is(.gev-voice-panel-header button, .gev-voice-card-dismiss) {
+    .gev-voice-panel-header
+    button:not(.ui-button--icon) {
     min-width: 44px;
   }
 }

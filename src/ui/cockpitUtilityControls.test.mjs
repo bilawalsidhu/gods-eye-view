@@ -121,19 +121,25 @@ test('before RadioControls presents, both popovers are closed and the controls s
   }
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Expand Cockpit display options',
+    'Expand VISUAL',
   );
   assert.equal(
     $('cockpit-radio-toggle-btn').title,
     'Expand Cockpit Radio controls',
   );
   const enable = $('cockpit-radio-enable-btn');
-  assert.equal(enable.textContent, 'ENABLE');
+  assert.equal(enable.textContent, 'OFF');
+  assert.equal(enable.getAttribute('aria-label'), 'Radio');
+  assert.equal(enable.title, 'Enable Radio');
   assert.equal(enable.getAttribute('aria-pressed'), 'false');
   assert.equal(enable.hasAttribute('aria-busy'), false);
-  assert.equal(
-    document.querySelectorAll('[data-cockpit-display-slot]').length,
-    4,
+  assert.equal($('cockpit-radio-status'), null);
+  // The Visual panel's shared groups, the look tiles first.
+  assert.deepEqual(
+    [...document.querySelectorAll('[data-cockpit-display-slot]')].map(
+      (slot) => slot.dataset.cockpitDisplaySlot,
+    ),
+    ['look', 'parameters', 'hud', 'detection', 'models3d'],
   );
 });
 
@@ -147,7 +153,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
   assert.equal($('cockpit-display-toggle-btn').textContent, 'arrow_right');
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Collapse Cockpit display options',
+    'Collapse VISUAL',
   );
   assert.equal(
     control($('cockpit-display-toggle-btn')).classList.contains('is-expanded'),
@@ -194,11 +200,14 @@ test('the Cockpit Radio panel presents power and hosts the shared controls', asy
     volume: 0.35,
   });
   const enable = $('cockpit-radio-enable-btn');
-  assert.equal(enable.textContent, 'DISABLE');
+  // The kit toggle: ON or OFF, with nothing else in it.
+  assert.equal(enable.textContent, 'ON');
   assert.equal(enable.classList.contains('active'), true);
-  assert.equal(enable.classList.contains('panel-layer-toggle'), true);
+  assert.equal(enable.classList.contains('ui-toggle'), true);
+  assert.equal($('cockpit-radio-status'), null);
   assert.equal(enable.getAttribute('aria-pressed'), 'true');
-  assert.equal(enable.getAttribute('aria-label'), 'Disable Radio');
+  assert.equal(enable.getAttribute('aria-label'), 'Radio');
+  assert.equal(enable.title, 'Disable Radio');
   assert.equal(enable.getAttribute('aria-busy'), 'false');
   assert.equal(enable.disabled, false);
   assert.equal($('cockpit-radio-mini').parentElement, $('cockpit-radio-panel'));
@@ -207,7 +216,7 @@ test('the Cockpit Radio panel presents power and hosts the shared controls', asy
     $('cockpit-radio-panel'),
   );
   await render({ enabled: false, selected: null, loading: true });
-  assert.equal(enable.textContent, 'ENABLE');
+  assert.equal(enable.textContent, 'OFF');
   assert.equal(enable.classList.contains('active'), false);
 });
 
@@ -421,7 +430,11 @@ test('collapsing an open panel hands focus to the rail when its toggle is hidden
   $('cockpit-radio-toggle-btn').getClientRects = () => [];
   controls._setCockpitDisclosure('radio', true);
   await nextTick();
-  document.querySelector('.cockpit-utility-collapse').click();
+  const collapse = document.querySelector('.cockpit-utility-collapse');
+  assert.ok(collapse.classList.contains('ui-collapse-button'));
+  assert.equal(collapse.getAttribute('aria-controls'), 'cockpit-radio-panel');
+  assert.equal(collapse.getAttribute('aria-expanded'), 'true');
+  collapse.click();
   await nextTick();
   assert.equal($('cockpit-radio-panel').hidden, true);
   assert.equal(document.activeElement, railItem);

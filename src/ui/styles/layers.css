@@ -379,6 +379,7 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel .mission-replay-transport {
   display: flex;
   flex: 1;
+  align-items: center;
   gap: 0.35rem;
   min-width: 0;
 }
@@ -388,17 +389,17 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel
   .mission-replay-transport.is-paused
   [data-mission-replay-toggle] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #space-mission-panel .entity-card__actions {
   margin: 0.6rem 0;
 }
 #space-mission-panel .entity-card__action--on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 /* The name block as the item card sets it. */
 #space-mission-panel .entity-card__kind {
@@ -668,32 +669,13 @@ body.recording-mode .gev-panel-rail {
   outline: none;
 }
 .panel-layer-toggle.active {
-  border-color: rgba(0, 212, 255, 0.7);
-  color: #fff;
-  background: rgba(0, 212, 255, 0.14);
-  box-shadow: 0 0 12px rgba(0, 212, 255, 0.14);
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 .panel-layer-toggle:disabled {
   opacity: 0.45;
   cursor: wait;
-}
-
-/* ALPR keeps its nearby count in the legend while a wider status chip
-   (including ENABLING / DISABLING) is shown. */
-.data-toggle-row[data-layer-id='alpr-cameras']
-  .data-toggle-right:has(
-    .data-toggle-btn:is(
-      .transitioning,
-      .feed-loading,
-      .feed-degraded,
-      .feed-stale,
-      .feed-partial,
-      .feed-fallback,
-      .feed-unavailable
-    )
-  )
-  .data-count {
-  display: none;
 }
 
 body.ui-clean-view #right-context-rail,
@@ -732,24 +714,25 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   width: 100%;
 }
 
-#utilities-panel .utilities-tools .pp-toggle-btn {
+/* Utilities' rows are a regular button's height: Draw, whose toggle sits at
+   its end, and the Import button. */
+#utilities-panel .utilities-tools .pp-row {
   width: 100%;
-  box-sizing: border-box;
+  min-height: var(--button-height-regular);
   gap: 8px;
   padding-inline: 10px;
   color: var(--text-primary);
-  text-align: left;
+  text-align: start;
   background: transparent;
   border: 0;
   /* Draw keeps all four corners while its options show under it. */
   border-radius: var(--button-radius);
-  box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition: background var(--transition-fast);
 }
 
-#utilities-panel .utilities-tools .pp-toggle-btn:hover {
+#utilities-panel .utilities-tools .pp-row:hover {
   background: rgba(255, 255, 255, 0.03);
 }
 
@@ -769,15 +752,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 0.3px;
   text-transform: none;
   color: var(--text-primary);
-}
-
-/* Draw marks its on state with an accent edge, like an active DISPLAY
-   button. */
-#utilities-panel
-  .utilities-tools
-  .pp-toggle-btn:is([aria-pressed='true'], .active) {
-  background: var(--accent-dim);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 #utilities-panel .utilities-tools :is(.pp-slider-row, .geo-import-hint) {
@@ -819,6 +793,13 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* The workflow whose setup is open: the one selected look (selected.css). */
+#utilities-panel .utilities-tools .workflow-row[aria-pressed='true'] {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
+}
+
 .workflow-row__state {
   flex: none;
   font-size: 10px;
@@ -860,22 +841,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   overflow-wrap: anywhere;
   line-height: 1.25;
 }
-.run-setup__close-word {
+.run-setup__close {
   margin-inline-start: auto;
-  padding: 2px 4px;
-  border: 0;
-  background: none;
-  color: rgba(199, 214, 222, 0.75);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 400;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.run-setup__close-word:hover,
-.run-setup__close-word:focus-visible {
-  color: var(--accent);
 }
 /* New area: the shapes that fit, then Setup waits while Draw takes one. */
 .run-setup__new-area {
@@ -916,12 +883,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 .run-setup__new-area-shapes .material-symbols-outlined {
   font-size: 1.05rem;
-}
-/* The shape being drawn, pressed in the accent as Detail's pick is. */
-.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg-dark);
 }
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    float above it, over the card, as a reaction picker does. */
@@ -1023,8 +984,12 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 4px;
   cursor: pointer;
 }
-.run-setup__place-list > li:is(:hover, [aria-selected='true']) {
-  background: rgba(0, 212, 255, 0.12);
+.run-setup__place-list > li:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.run-setup__place-list > li[aria-selected='true'] {
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .run-setup__place-name {
   color: var(--text-primary);
@@ -1217,10 +1182,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: flex-end;
   gap: 8px;
 }
-.run-setup .run-setup__confirm .ui-button--action.run-setup__confirm-run {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .run-setup__foot {
   position: sticky;
   bottom: 0;
@@ -1244,17 +1205,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-height: 1.9rem;
-  padding: 0 0.6rem;
-  border-radius: var(--gev-tool-radius);
-  font-family: var(--font-mono);
-  font-size: var(--gev-tool-font-size);
-  font-weight: 600;
-  letter-spacing: var(--gev-tool-tracking);
-  text-transform: uppercase;
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.08);
 }
 #global-context-panel .run-setup__run .ui-icon,
 #global-context-panel .run-setup__run .material-symbols-outlined {
@@ -1451,21 +1401,6 @@ body.mobile-shell #smart-layers-row {
 
 .data-toggle-right:has(.data-auto-chip) .data-count {
   min-width: auto;
-}
-
-.data-toggle-right:has(.data-auto-chip):has(
-    .data-toggle-btn:is(
-      .transitioning,
-      .feed-loading,
-      .feed-degraded,
-      .feed-stale,
-      .feed-partial,
-      .feed-fallback,
-      .feed-unavailable
-    )
-  )
-  .data-count:not(.data-count-cap) {
-  display: none;
 }
 
 /* A cap hint ("12K of 18K") stays through a refresh, so it takes its own

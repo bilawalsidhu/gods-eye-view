@@ -103,13 +103,14 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const text = (el) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
 const submit = () => $('.run-setup__form').dispatchEvent(new Event('submit', { cancelable: true }));
 
-test('Setup closes with a word, and no line or × sits in its way', async (t) => {
+test('Setup has one kit close button and keeps Run in the footer', async (t) => {
   const { store } = mount(t);
   store.openSetup('dark_ships');
   await nextTick();
-  assert.equal(Boolean($('.run-setup .ui-close-button, .run-setup__close')), false);
+  assert.equal($$('.run-setup .ui-close-button').length, 1);
   const close = $('[data-setup-action="close"]');
-  assert.equal(text(close), 'Close');
+  assert.equal(close.getAttribute('aria-label'), 'Close setup');
+  assert.ok(close.hasAttribute('data-owns-escape'));
   assert.equal(text($('.run-setup__run-label')), 'Run');
   close.click();
   await nextTick();
@@ -271,9 +272,9 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
-  // The shape being drawn is pressed in the accent, as Detail's pick is;
+  // The pressed shape inherits the kit selection without a local fill.
   // Cancel is a word in the banner's line.
-  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), /background: var\(--accent\);/);
+  assert.equal(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), '');
   assert.match(rule('.run-setup .run-setup__cancel-drawing'), /text-decoration: underline;/);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   await nextTick();
@@ -1145,9 +1146,7 @@ test('a heading names a group of ticks, and goes with them when they hide', asyn
   // Above the first of its ticks, the ticks after it under it.
   assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
   assert.equal($$('.run-setup__heading').length, 1);
-  const drive = $('[data-param="drive"] input');
-  drive.checked = false;
-  drive.dispatchEvent(new Event('change'));
+  $('[data-param="drive"] .ui-switch').click();
   await nextTick();
   assert.equal($('.run-setup__heading'), null);
   assert.equal($('[data-param="avoid_tolls"]'), null);
