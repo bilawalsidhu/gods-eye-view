@@ -3881,6 +3881,24 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
       director.getPlaybackStatus().activeSceneId,
       persistedForNext.id,
     );
+
+    // Selecting a persisted scene while a seek falls back to _loadShot (e.g. cross-shot
+    // seek or param rejection) also preserves runNextScene selection precedence.
+    await director.loadShot(nextTransient.id, 'sp-1', { flyDuration: 0 });
+    const origApplyVisual3 = director.styleManager.applyVisualState.bind(
+      director.styleManager,
+    );
+    director.styleManager.applyVisualState = async (...args) => {
+      director.selectShot(persistedForNext.id, persistedForNext.shots[0].id);
+      return origApplyVisual3(...args);
+    };
+    assert.equal(await director.seekScene(nextTransient.id, 0.99), true);
+    director.styleManager.applyVisualState = origApplyVisual3;
+    await director.runNextScene();
+    assert.equal(
+      director.getPlaybackStatus().activeSceneId,
+      persistedForNext.id,
+    );
   } finally {
     restore();
   }

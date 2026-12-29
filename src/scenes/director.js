@@ -661,7 +661,6 @@ export class SceneDirector {
   _selectPlaybackShot(scene, shot) {
     this._activeSceneId = scene.id;
     this._activeShotId = shot.id;
-    this._nextFromSelection = false;
     if (!this._project.scenes.includes(scene)) return;
     this._selectedSceneId = scene.id;
     this._selectedShotId = scene.shots.includes(shot)
@@ -1483,6 +1482,7 @@ export class SceneDirector {
     const controller = new AbortController();
     this._loadAbort = controller;
     const token = this._loadToken(++this._loadGeneration, controller.signal);
+    if (!sceneSeek) this._nextFromSelection = false;
     this._clock.stopShot();
     this._setProgress(0);
 
@@ -1972,7 +1972,6 @@ export class SceneDirector {
     this._loadAbort?.abort();
     this._loadAbort = null;
     const generation = ++this._loadGeneration;
-    this._nextFromSelection = false;
     this._clock.stopShot();
     const states = this._layerStatesForShot(scene, shot, {
       cameraSettled: seekState.cameraProgress >= 1,
@@ -2094,6 +2093,7 @@ export class SceneDirector {
   async _seekScene(sceneId, progress, generation, reloadShot) {
     let scene = this._findScene(sceneId);
     if (!scene?.shots?.length) return false;
+    this._nextFromSelection = false;
     if (this._running) {
       await this._waitForRunIdle();
     }
