@@ -5,18 +5,11 @@
   "title": "River and stream levels (USGS gage height)",
   "provider": "USGS",
   "description": "Newest gage height at about 12,000 USGS stream gauges across the US, newest readings first.",
-  "icon": "≈",
+  "icon": "water",
   "maintainer": "github:Byrd-IT",
   "coverage": {
-    "countries": [
-      "US"
-    ],
-    "bbox": [
-      -180,
-      13,
-      -64,
-      72
-    ]
+    "countries": ["US"],
+    "bbox": [-180, 13, -64, 72]
   },
   "source": {
     "format": "geojson",
@@ -35,12 +28,7 @@
   "display": {
     "color": "#2b9fd9",
     "label": "monitoring_location_id",
-    "fields": [
-      "value",
-      "unit_of_measure",
-      "time",
-      "parameter_code"
-    ],
+    "fields": ["value", "unit_of_measure", "time", "parameter_code"],
     "rank": {
       "field": "time",
       "order": "desc"

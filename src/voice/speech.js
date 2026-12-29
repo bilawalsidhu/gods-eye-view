@@ -911,10 +911,10 @@ function showStreetLevel(result) {
     };
   if (result.armed === true)
     return {
-      say: sentence(`${source} is ready at ${place}: press OPEN to load it`),
+      say: sentence(`${source} is ready at ${place}: press Open to load it`),
       display: {
         title: shownSource,
-        lines: [isolate(shown), t('Press OPEN to load the photo')],
+        lines: [isolate(shown), t('Press Open to load the photo')],
         sources: [{ label: shownSource }],
       },
     };

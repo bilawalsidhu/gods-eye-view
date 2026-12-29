@@ -172,10 +172,13 @@ export function photonResultLabel(properties) {
  *
  * `properties.country` is deliberately NOT re-exported. Photon answers in the
  * feature's own language ("Việt Nam", "日本", "Россия"), which no consumer in
- * this app can match; the composed label is the only honest use for it.
+ * this app can match; the composed label is the only honest use for it. A
+ * country's code is the same in every language, so a country carries it as
+ * `countryCode`.
  * @param {object} feature - One entry of Photon's `features` array.
  * @returns {?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object, osm:?{type:string, id:number}}}
+ *   types:string[], countryCode?:string, viewport:?object,
+ *   osm:?{type:string, id:number}}}
  */
 export function normalizePhotonFeature(feature) {
   if (
@@ -189,12 +192,16 @@ export function normalizePhotonFeature(feature) {
 
   const properties = feature.properties || {};
   const name = String(properties.name || '');
+  const types = photonResultTypes(properties);
   return {
     lat,
     lng,
     name,
     label: photonResultLabel(properties) || name,
-    types: photonResultTypes(properties),
+    types,
+    ...(types.includes('country') && properties.countrycode
+      ? { countryCode: String(properties.countrycode).toUpperCase() }
+      : {}),
     viewport: photonExtentToBounds(properties.extent),
     osm: osmIdentity(properties.osm_type, properties.osm_id),
   };

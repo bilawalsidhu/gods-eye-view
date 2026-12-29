@@ -102,7 +102,7 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   params calls when it is not `tool`; returning nothing keeps `tool`. `collect(result, { params, scope })` returns
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
   run's frozen input (default: those keys of `result.data`). `setupPanel:
-  { component, params }` adds a panel of the workflow's own under Setup's
+{ component, params }` adds a panel of the workflow's own under Setup's
   controls, such as a list of satellite passes to pick from. It gets `place`
   (the scope Runs on shows, or null), `params` (the values so far) and
   `setParam(name, value)`, and may set only the params it names, none of
@@ -223,15 +223,18 @@ with the horizon in frame a box around the camera, so a name over Austin finds t
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`. A resolved place carries
 `types` when the geocoder says what kind of place it found (Google's type names; the keyless
-geocoder maps its own to them). The local MCP server asks that keyless geocoder in English, as an
-English browser does: asked in no language, it ranks places by their local names. When the first
-answer is a settlement or country under another name ("Cologne" for "Köln") and a later one matches
-the name asked for, the keyless geocoder asks once more for local names, and takes the first answer
-if it is called that there.
+geocoder maps its own to them), `countryCode` when that is a country, and `englishName` when the
+geocoder answers in another language and gives its English name too (`english_name`: the Nominatim
+route does, and a host's own geocoder can). The local MCP server asks that keyless geocoder in
+English, as an English browser does: asked in no language, it ranks places by their local names.
+When the first answer is a settlement or country under another name ("Cologne" for "Köln") and a
+later one matches the name asked for, the keyless geocoder asks once more for local names, and
+takes the first answer if it is called that there.
 
-The `outlines` service gives a place name its boundary: `resolve(name, { point, types, signal })`
-returns `{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or
-province, or null. The default set's, `createBundledOutlineService` in `src/tools/outlines.js`,
+The `outlines` service gives a place name its boundary:
+`resolve(name, { point, types, found, countryCode, signal })` returns
+`{ id, name, level, source, bbox, contains(point) }`, with `country` for a state or province, or
+null. The default set's, `createBundledOutlineService` in `src/tools/outlines.js`,
 reads the bundled Natural Earth packs: countries, states and provinces, and named seas and
 natural regions, matched by the same ladder as the app's area questions, so a name has the same
 area id in both. The packs load on the first lookup, fetched in a browser and read from disk under
@@ -240,8 +243,12 @@ its box must hold the geocoder's point, a name several units share ("Georgia") i
 holds it, and a country's or a state's outline needs a place the geocoder types as one, so "New
 York" the city keeps its box. A country's outline also answers a place typed as a state that lies
 inside it (the packs have England and Puerto Rico as countries), and a natural region's answers no
-town, so "Ibiza" the town keeps its box. `aircraft_in_area` is the tool that counts by it; without the
-service, or without an outline for the name, a place name is counted over its box.
+town, so "Ibiza" the town keeps its box. The packs carry English names, so a name they lack
+("Sverige") is looked up by the geocoder's name for the place it found (`found`: its `englishName`,
+else its `name`, "Sweden"), and a country then by its ISO code (`countryCode`, "SE"), since a
+geocoder may answer in the page's language alone; the same checks apply, and a geocoder that does not say the place is a country or a
+state adds nothing. `aircraft_in_area` is the tool that counts by it; without the service, or
+without an outline for the name, a place name is counted over its box.
 
 ## Views
 
@@ -268,8 +275,8 @@ shows only on the Google 3D map, so a `google` source sets `map` to
 `photoreal` and refuses another; a view cannot both follow an entity and open
 photos. Links carry it as `sl=<source>,<lat>,<lon>`: once restored, the app
 runs `show_street_level`, which flies there and opens the nearest photo. A
-plain link with a `google` source only arms the panel for OPEN GOOGLE STREET
-VIEW; a view posted into the embedded app opens it, and so does the panel
+plain link with a `google` source only arms the panel for Open Google Street
+View; a view posted into the embedded app opens it, and so does the panel
 page's own opening link, but only for a tool result issued in the last five
 minutes (an older one, such as a host remounting the panel, only arms);
 `?embed=1` on a published link does not. Mapillary,
@@ -459,9 +466,9 @@ and the development server's internal routes. See SECURITY.md.
 
 | Tool                          | Reads            | Returns                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_earthquakes`             | `earthquakes`    | USGS M2.5+ events in the last 24 hours, strongest first                                                                                                                                                                                                                                                                                                                                                                       |
+| `get_earthquakes`             | `earthquakes`    | USGS M2.5+ events in the last 24 hours, or the last `days` (up to 30), strongest first                                                                                                                                                                                                                                                                                                                                        |
 | `get_active_fires`            | `fires`          | NASA FIRMS detections in an area, highest radiative power first                                                                                                                                                                                                                                                                                                                                                               |
-| `get_recent_launches`         | `launches`       | Launch Library 2 launches in the last 30 days, newest first                                                                                                                                                                                                                                                                                                                                                                   |
+| `get_recent_launches`         | `launches`       | Launch Library 2 launches in the last 30 days, newest first, or with `days_ahead` those planned for the next days (up to 30), soonest first                                                                                                                                                                                                                                                                                   |
 | `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match; a country, a state or province, or a named sea or natural region is counted inside its outline (the `outlines` service), any other place name over a box around it, as the summary and `counted_over` say                                                                             |
 | `find_aircraft`               | `aircraft`       | Aircraft anywhere by callsign, ICAO address or registration                                                                                                                                                                                                                                                                                                                                                                   |
 | `get_aircraft_track`          | `aircraft`       | Recent positions of one aircraft, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                                       |
@@ -469,8 +476,8 @@ and the development server's internal routes. See SECURITY.md.
 | `vessels_in_area`             | `vessels`        | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match; a place name is counted over a box around it, as the summary and `counted_over` say                                                                                                                                                                                                              |
 | `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                                                                                                                                                                                                    |
 | `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                                                                                                                                                                                      |
-| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category`, or several `categories`, gives the first to rise), with naked-eye visibility                                                                                                                                                                                                                                       |
-| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging), several `categories` or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                                            |
+| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category`, or several `categories`, gives the first to rise), with naked-eye visibility                                                                                                                                                                                                             |
+| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging), several `categories` or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle (and a radar's incidence and side) and track; with `area`, judged by the place's outline                                                                      |
 | `satellites_overhead`         | `satellites`     | Satellites in a group (a CelesTrak group, or `classified`: amateur observers' classified satellites) above a place or point now, highest first                                                                                                                                                                                                                                                                                |
 | `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                                                                                                                                                                                      |
 | `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                                                                                                                                                                                            |

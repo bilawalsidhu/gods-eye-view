@@ -728,14 +728,16 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
 
   assert.match(
     html,
-    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
+    /id="first-run-launcher"[^>]*role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
   );
   assert.equal((html.match(/data-first-run-choice=/g) || []).length, 1);
   assert.match(html, /data-first-run-choice="explore"/);
   assert.doesNotMatch(html, /data-first-run-next/);
   assert.doesNotMatch(html, /data-first-run-mode="analyst"/);
   assert.ok(
-    html.includes('<h2 id="first-run-title">Your window to the world</h2>'),
+    html.includes(
+      '<h2 id="first-run-title" class="ui-dialog-title">Your window to the world</h2>',
+    ),
     'the 1-screen welcome headline uses the unified brand tagline',
   );
   assert.ok(
@@ -858,7 +860,10 @@ test('the welcome backdrop softens the globe and rails without blocking pointer 
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(
+    backdrop,
+    /background: rgb\(var\(--color-surface-recessed-rgb\) \/ 0\.48\);/,
+  );
   assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
 });
@@ -886,36 +891,33 @@ test('the Stories announcement waits behind the welcome card', () => {
   assert.ok(popup > root, 'StoriesView renders #hPop inside #gev-stories');
 });
 
-test('the card closes without a keyboard: the ESC hint is a button, kept on phones', async () => {
+test('the card closes without a keyboard: its header has the shared close button, kept on phones', async () => {
   const html = await renderApplicationHtml(
     fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
   );
   // The whole stylesheet, so a hide rule added in any other file is caught too.
   const css = readStylesheet(new URL('../style.css', import.meta.url));
-  const header = html.slice(
-    html.indexOf('class="first-run-header"'),
-    html.indexOf('id="first-run-title"'),
+  const launcher = html.slice(html.indexOf('id="first-run-launcher"'));
+  const header = launcher.slice(
+    launcher.indexOf('<header class="ui-dialog-header"'),
+    launcher.indexOf('</header>'),
   );
+  // The shared dialog header: the title, then the close button.
   assert.match(
     header,
-    /<button type="button" class="[^"]*\bfirst-run-dismiss\b[^"]*" data-first-run-dismiss>/,
+    /<h2 id="first-run-title" class="ui-dialog-title">Your window to the world<\/h2>\s*<button type="button" class="[^"]*\bui-dialog-close\b[^"]*"[^>]*aria-label="Close"[^>]*data-first-run-dismiss[^>]*>/,
   );
-  assert.match(header, />SKIP · ESC</);
-  assert.match(header, />SKIP</);
   // It closes the way ESC does, through the one dismiss path, so the session
   // flag and focus handling are the same: firstRunLauncherView.test.mjs.
   // Phones used to hide the hint, leaving no way out but picking a mission.
-  assert.doesNotMatch(css, /\.first-run-dismiss\s*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(
+    css,
+    /(?:\.ui-dialog-close|\[data-first-run-dismiss\])\s*\{[^}]*display:\s*none/,
+  );
   // A 44px touch target that does not add to the header row's height.
   assert.match(
     css,
-    /\.first-run-dismiss::before \{[^}]*position: absolute;[^}]*height: 44px;/,
-  );
-  assert.doesNotMatch(css, /\.first-run-dismiss \{[^}]*min-height/);
-  // Touch screens read SKIP rather than a key they do not have.
-  assert.match(
-    css,
-    /@media \(hover: none\) and \(pointer: coarse\) \{\s*\.first-run-dismiss-key \{\s*display: none;/,
+    /\.ui-dialog-close \{[^}]*--tap-area-wide: var\(--tap-area-roomy\);/,
   );
 });
 
@@ -1020,12 +1022,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // annotate_map targets take "referent:n", and osm_query says how to mark
   // the answer to "which one". Its color is left out for the highlight green.
   // set_layer_visibility adds "all", every layer off in one call.
+  // ais-live-vessels adds lengthM to analyst_query's fields.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'da77b691cac34fa0bcb08c13df631d8021f9d7b12b9402327190244224db8570',
+    '8f8d42912b21dfab602d23a4ba3adce83b34d32af2f02a390fe96263e9e69bd7',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1187,10 +1190,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
-  assert.equal(block.length, 32004, 'serialized tool schema length drifted');
+  assert.equal(block.length, 32012, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '88d7847be14d316403117028842f217b1eaac2398c0b03af048b4682782e41af',
+    '522fcc58f910ca9bd3100e8f90a2c7eda5ae069fc464430c48828a62d2930304',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

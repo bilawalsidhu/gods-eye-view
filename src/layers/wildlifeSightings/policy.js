@@ -103,37 +103,37 @@ export const TAXA_PRESETS = Object.freeze([
   Object.freeze({
     value: 'all',
     id: 'taxa-all',
-    label: msg('ALL'),
+    label: msg('All'),
     title: msg('Show all taxa'),
   }),
   Object.freeze({
     value: 'Aves',
     id: 'taxa-birds',
-    label: msg('BIRDS'),
+    label: msg('Birds'),
     title: msg('Show only birds'),
   }),
   Object.freeze({
     value: 'Mammalia',
     id: 'taxa-mammals',
-    label: msg('MAMMALS'),
+    label: msg('Mammals'),
     title: msg('Show only mammals'),
   }),
   Object.freeze({
     value: 'whales',
     id: 'taxa-whales',
-    label: msg('WHALES'),
+    label: msg('Whales'),
     title: msg('Show only whales and dolphins (7 days)'),
   }),
   Object.freeze({
     value: 'Insecta',
     id: 'taxa-insects',
-    label: msg('INSECTS'),
+    label: msg('Insects'),
     title: msg('Show only insects'),
   }),
   Object.freeze({
     value: 'Plantae',
     id: 'taxa-plants',
-    label: msg('PLANTS'),
+    label: msg('Plants'),
     title: msg('Show only plants'),
   }),
 ]);

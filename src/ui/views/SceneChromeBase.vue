@@ -1,6 +1,8 @@
 <script setup>
+import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
+import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
 import { useDisplayStore } from '../stores/display.js';
 import { useLocationStore } from '../stores/location.js';
 import { useRecordingStore } from '../stores/recording.js';
@@ -17,6 +19,7 @@ import CelestialRing from './panels/CelestialRing.vue';
 import ScreenAnnotations from './panels/ScreenAnnotations.vue';
 import AwarenessDirection from './panels/AwarenessDirection.vue';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 import GlobeActions from './panels/GlobeActions.vue';
 import { useGlobeActionsStore } from '../stores/globeActions.js';
 import RenderFailure from './panels/RenderFailure.vue';
@@ -68,14 +71,39 @@ const vToastText = {
     if (value?.shown !== oldValue?.shown) el.textContent = value?.text ?? '';
   },
 };
-// Keep an action toast on screen while hovered or focused, releasing only once
-// neither pointer nor focus remains inside.
+// Keep an action toast on screen while a dialog is open or it is hovered or
+// focused: one timer, three independent reasons to hold it. Each publication
+// is watched after show() starts its timer, a replacement under a dialog too.
+let stopDialogs;
+onMounted(() => {
+  stopDialogs = followOpenDialogs(document);
+});
+onBeforeUnmount(() => stopDialogs?.());
 let toastPointerInside = false;
 let toastFocusInside = false;
+let heldByView = false;
+function syncToastHold() {
+  const current = toast.value;
+  // Without its button nothing in the notice holds focus, and once it hides
+  // nothing is over it: a removed button sends no focusout.
+  if (!current?.visible || !current.action) toastFocusInside = false;
+  if (!current?.visible) {
+    toastPointerInside = false;
+    heldByView = false;
+    return;
+  }
+  const hold =
+    current.action &&
+    (dialogOpen.value || toastPointerInside || toastFocusInside);
+  if (hold) current.hold?.();
+  else if (heldByView) current.release?.();
+  heldByView = Boolean(hold);
+}
+watch([dialogOpen, toast], syncToastHold, { flush: 'post' });
 function onToastEnter(kind) {
   if (kind === 'pointer') toastPointerInside = true;
   else toastFocusInside = true;
-  if (toast.value?.visible && toast.value?.action) toast.value.hold?.();
+  syncToastHold();
 }
 function onToastLeave(kind, event) {
   if (kind === 'pointer') toastPointerInside = false;
@@ -85,7 +113,7 @@ function onToastLeave(kind, event) {
   )
     return;
   else toastFocusInside = false;
-  if (!toastPointerInside && !toastFocusInside) toast.value?.release?.();
+  syncToastHold();
 }
 </script>
 
@@ -249,7 +277,8 @@ function onToastLeave(kind, event) {
       v-if="location?.orbit"
       id="orbit-indicator"
       v-class-toggle="{ active: location.orbit.active }"
-      ><span class="orbit-icon">↻</span> {{ t('ORBIT') }}</div
+      ><UiIcon class="orbit-icon" name="refresh" :size="14" />
+      {{ t('ORBIT') }}</div
     >
   </Teleport>
 

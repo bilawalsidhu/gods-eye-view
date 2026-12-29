@@ -421,7 +421,9 @@ export function createVoiceCommands({
   // A session already gone leaves the omnibar without a runner.
   if (!session.disposed) {
     const omnibar = useOmnibarStore(applicationPinia());
-    omnibar.connectRunner((name, args) => runner(name, args));
+    omnibar.connectRunner((name, args, { signal, onArea } = {}) =>
+      runner(name, args, { signal, onArea }),
+    );
     session.signal.addEventListener(
       'abort',
       () => omnibar.connectRunner(null),

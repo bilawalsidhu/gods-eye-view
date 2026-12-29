@@ -1106,6 +1106,19 @@ const schemas = [
         },
         near: OSM_RELATION,
         farFrom: OSM_RELATION,
+        liveFilters: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              field: { type: 'string' },
+              op: { type: 'string' },
+              value: {},
+            },
+            required: ['field', 'op', 'value'],
+          },
+        },
         sortBy: { type: 'string' },
         sortDir: { type: 'string', enum: ['asc', 'desc'] },
         center: {

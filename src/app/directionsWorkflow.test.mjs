@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { composeCatalog } from '../tools/catalog.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
+import { keptLineOf } from '../workflows/runText.js';
 import { runWorkflowAction } from '../voice/workflowActions.js';
 import {
   DIRECTIONS_WORKFLOW,
@@ -31,7 +32,11 @@ const ROUTE = {
 
 // The Directions layer as the workflow drives it: setParams, placeEndpoint,
 // a snapshot and its listeners. `answer` says how a route request ends.
-function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
+function fakeLayer({
+  answer = 'ready',
+  geometry = ROUTE.geometry,
+  areaWithin,
+} = {}) {
   const calls = [];
   const listeners = new Set();
   const state = {
@@ -99,6 +104,7 @@ function fakeLayer({ answer = 'ready', geometry = ROUTE.geometry } = {}) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ...(areaWithin && { areaWithin }),
   };
   return layer;
 }
@@ -131,11 +137,19 @@ function fakeManager(layer) {
   };
 }
 
-function setup(t, layerOptions, { flyTo = null, openSetup = null } = {}) {
+function setup(
+  t,
+  layerOptions,
+  { flyTo = null, openSetup = null, annotations = null, artifacts } = {},
+) {
   const layer = fakeLayer(layerOptions);
   const dataManager = fakeManager(layer);
   const registry = createWorkflowRegistry();
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [] }),
+    artifacts,
+  });
   const hidden = [];
   const views = [];
   const connected = [];
@@ -147,6 +161,7 @@ function setup(t, layerOptions, { flyTo = null, openSetup = null } = {}) {
     publish: (view) => views.push(view),
     flyTo: flyTo ?? ((frame) => framed.push(frame)),
     openSetup,
+    annotations,
     connect: (actions) => {
       connected.push(actions);
       return () => connected.splice(connected.indexOf(actions), 1);
@@ -625,4 +640,177 @@ test('run_workflow takes a route’s ends as points and looks nothing up', async
     h.runs.list()[0].resolvedInput.params.to.label,
     '38.9400° N, 119.9800° W',
   );
+});
+
+const RING = [
+  [-119.83, 39.51],
+  [-119.79, 39.51],
+  [-119.79, 39.55],
+  [-119.83, 39.55],
+  [-119.83, 39.51],
+];
+const RENO = { ...FROM, label: 'Reno, Nevada, United States' };
+
+/** A setup whose layer answers areas, with the overlays its runs draw. */
+function areaSetup(t, answer = { ring: RING }, options = {}) {
+  const asked = [];
+  const drawn = new Map();
+  const shown = new Set();
+  const f = setup(
+    t,
+    {
+      areaWithin: async (request) => {
+        asked.push(request);
+        return typeof answer === 'function' ? answer(request) : answer;
+      },
+    },
+    {
+      ...options,
+      artifacts: {
+        set: (runId, list) => drawn.set(runId, list),
+        show: (runId) => shown.add(runId),
+        hide: (runId) => shown.delete(runId),
+        clear: (runId) => (shown.delete(runId), drawn.delete(runId)),
+        shown: (runId) => shown.has(runId),
+      },
+    },
+  );
+  const area = async (more = {}) => {
+    const run = f.start('foot', { from: RENO }, { find: 'area', ...more });
+    await f.runs.done(run.runId);
+    return f.runs.get(run.runId);
+  };
+  return { ...f, asked, drawn, shown, area };
+}
+
+test('where the layer answers areas, Setup asks for a route or the area within a time', (t) => {
+  const { controls } = areaSetup(t).registry.get(DIRECTIONS_WORKFLOW);
+  assert.deepEqual(
+    controls.map(({ param }) => param),
+    [
+      'find',
+      'from',
+      'to',
+      'minutes',
+      'mode',
+      'avoid_motorways',
+      'avoid_tolls',
+      'avoid_ferries',
+    ],
+  );
+  const [find, , to, minutes] = controls;
+  assert.equal(find.default, 'route');
+  assert.deepEqual(to.when, { param: 'find', value: 'route' });
+  assert.deepEqual(minutes.when, { param: 'find', value: 'area' });
+  assert.equal(minutes.default, '15');
+});
+
+test('an area run draws one dashed area named for its place, time and travel, with the layer off', async (t) => {
+  const f = areaSetup(t);
+  const route = f.start();
+  await f.tick();
+  f.layer.finish();
+  await f.runs.done(route.runId);
+  const run = await f.area({ avoid_tolls: true });
+  assert.equal(run.status, 'succeeded');
+  assert.match(run.summary, /km²$/);
+  assert.deepEqual(f.asked, [
+    {
+      mode: 'foot',
+      at: { lat: RENO.lat, lon: RENO.lon },
+      minutes: 15,
+      avoid: [],
+    },
+  ]);
+  // The route it took the map from is gone.
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.layer.state.route, null);
+  const [outline, ...more] = f.drawn.get(run.runId);
+  assert.equal(more.length, 0);
+  assert.equal(outline.kind, 'outline');
+  assert.equal(outline.dashed, true);
+  assert.equal(outline.label, 'Reno · 15 min · Walk');
+  assert.equal(outline.positions.length, 4);
+  assert.equal(f.shown.has(run.runId), true);
+  assert.equal(f.framed.length, 2);
+  // Another time in its place; an hour reads as one.
+  const hour = await f.area({ minutes: '60' });
+  assert.equal(f.drawn.get(hour.runId)[0].label, 'Reno · 1 h · Walk');
+  assert.equal(f.shown.has(run.runId), false);
+});
+
+test('an area run keeps its area over a reload, and draws it once', async (t) => {
+  const f = areaSetup(t);
+  const run = await f.area();
+  const records = JSON.parse(JSON.stringify(f.runs.keptRecords()));
+  const after = areaSetup(t, () => assert.fail('asked again'));
+  after.runs.restore(records);
+  after.runs.showArtifacts(run.runId);
+  const drawn = after.drawn.get(run.runId);
+  assert.equal(drawn.length, 1);
+  assert.equal(drawn[0].dashed, true);
+  assert.equal(drawn[0].positions.length, 4);
+  assert.match(keptLineOf(after.runs.get(run.runId)), /for a new result$/);
+});
+
+test('an area the router refuses is said in plain words, and nothing is drawn', async (t) => {
+  for (const [error, said] of [
+    [
+      'Routing failed: no road near that place',
+      'Routing failed: no road near that place',
+    ],
+    ['Routing timed out', 'Routing timed out'],
+  ]) {
+    const f = areaSetup(t, { error });
+    const run = await f.area();
+    assert.equal(run.status, 'failed');
+    assert.equal(run.error.message, said);
+    assert.equal(f.drawn.size, 0);
+  }
+  const f = areaSetup(t);
+  const run = f.start('foot', {}, { find: 'area' });
+  await f.runs.done(run.runId);
+  assert.equal(f.runs.get(run.runId).error.message, 'Set From first.');
+});
+
+test('Add to Areas draws the run’s area as a shape of the person’s own', async (t) => {
+  const specs = [];
+  const f = areaSetup(t, undefined, {
+    annotations: {
+      annotate: async (list, options) => {
+        specs.push([list, options]);
+        return { results: list.map(() => ({ ok: true, id: 'a1' })) };
+      },
+    },
+  });
+  const run = await f.area();
+  const { addDirectionsArea } = f.connected.at(-1);
+  assert.equal(await addDirectionsArea(run.runId), true);
+  const [[spec], options] = specs[0];
+  assert.equal(spec.type, 'area');
+  assert.equal(spec.manual, true);
+  assert.equal(spec.approximate, true);
+  assert.equal(spec.label, 'Reno · 15 min · Walk');
+  assert.equal(spec.ring.length, 4);
+  // Not a run's overlay: it stays when the run goes.
+  assert.equal(options.owner, undefined);
+  assert.equal(await addDirectionsArea('none'), false);
+});
+
+test('the layer switched on during an area run goes off again', async (t) => {
+  const f = areaSetup(t);
+  const run = await f.area();
+  await f.dataManager.setEnabled(LAYER, true, { origin: 'voice' });
+  await f.tick();
+  assert.equal(f.layer.state.enabled, false);
+  assert.equal(f.runs.get(run.runId).liveOn, true);
+});
+
+test('run_workflow asks for the area within a time of one place, without To', async (t) => {
+  const h = areaSetup(t);
+  const { asked, say } = spoken(h, { Reno: RENO }, { together: ['Reno'] });
+  const answer = await say({ find: 'area', from: 'Reno', minutes: '30' });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(asked, ['Reno']);
+  assert.equal(h.asked[0].minutes, 30);
 });

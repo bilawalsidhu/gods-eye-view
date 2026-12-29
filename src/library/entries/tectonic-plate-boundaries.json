@@ -5,7 +5,7 @@
   "title": "Tectonic plate boundaries (PB2002)",
   "provider": "Bird / Nordpil",
   "description": "The boundaries between the Earth's 52 tectonic plates from Peter Bird's PB2002 model (2003), as 241 line segments with the source of each.",
-  "icon": "≋",
+  "icon": "earthquake",
   "maintainer": "github:daikaginza",
   "coverage": {
     "global": true

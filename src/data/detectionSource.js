@@ -189,7 +189,14 @@ export const PARAM_TAKE_FIRST = 13;
  * lifts it: 0, none.
  */
 export const PARAM_HORIZON_LIFT_M = 14;
-export const PARAM_COUNT = 15;
+/**
+ * 1 when a contact the collection left out past the horizon still counts
+ * when a paint asks whether it has any contact at all: the layer hands every
+ * contact, wherever it is, and leaves those out only to save going through
+ * them, so each paint is what it would be with them.
+ */
+export const PARAM_HORIZON_COUNTS = 15;
+export const PARAM_COUNT = 16;
 
 /** A reader's outputs (`DetectionRowReader.out`). */
 export const OUT_HALF_WIDTH = 0;
@@ -309,6 +316,12 @@ export class DetectionColumns {
     this.recordRoom = 0;
     /** Whether detection has it listed as having records. */
     this.recordsListed = false;
+    /**
+     * Detection's own: its contacts noted far past the horizon, made by
+     * its first collection that can note any (`detectionFar.js`; never sent).
+     * @type {import('./detectionFar.js').FarContacts|null}
+     */
+    this.far = null;
   }
 
   /**
@@ -1052,8 +1065,11 @@ export class DetectionSource extends DetectionColumns {
   /**
    * Whether the layer leaves out contacts past the horizon, judging each
    * lifted to at least `liftM` above the ellipsoid as its own test does.
+   * `counts`: those left out still count as contacts of a paint
+   * (`PARAM_HORIZON_COUNTS`).
    */
-  setHorizonCulls(culls, liftM = 0) {
+  setHorizonCulls(culls, liftM = 0, counts = false) {
+    this.params[PARAM_HORIZON_COUNTS] = culls && counts ? 1 : 0;
     this.params[PARAM_HORIZON_CULLS] = culls ? 1 : 0;
     this.params[PARAM_HORIZON_LIFT_M] = liftM > 0 ? liftM : 0;
   }

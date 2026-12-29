@@ -7,6 +7,7 @@
  * command. Bind it to a viewer double before `fakeInput`, so the input port
  * the dispatcher builds is the double's own.
  */
+import { noteFollowClick } from '../data/inputOwnership.js';
 import {
   cross,
   eastNorthUp,
@@ -60,6 +61,8 @@ export function bindClickCamera(
     query = null,
   } = {},
 ) {
+  // No click of an earlier test is the first half of this one's.
+  noteFollowClick(null);
   let pose = poseAt({ lon, lat, height });
   if (own) {
     const at = toLonLatH(own.position);
@@ -214,4 +217,14 @@ export function cockpitDouble(t, viewer, own = {}) {
   };
   t.after(routeSceneDoubleClick.call(cockpit));
   return cockpit;
+}
+
+/**
+ * Where a test's click lands when it names no place, as a click on its own:
+ * every such click is at one point and one instant, which the second click of
+ * a double-click also is (`noteFollowClick`, src/data/inputOwnership.js).
+ */
+export function separateClick() {
+  noteFollowClick(null);
+  return { x: 10, y: 10 };
 }
