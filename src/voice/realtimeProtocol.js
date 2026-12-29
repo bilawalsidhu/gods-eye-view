@@ -144,6 +144,28 @@ const EXTERNAL_TEXT =
 const NOT_COMPLETED = 'This step did not complete.';
 const FAILED_SAY_LINE = `${NOT_COMPLETED} Its say line states what happened. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
 const FAILED_ERROR = `${NOT_COMPLETED} Its error states why. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
+// Asked how many are "over Sweden", a model tends to answer "over Sweden" and
+// leave out what was counted. Wording is delicate here: check a change with a
+// live model, in more than one language.
+const COUNTED_AREA = Object.freeze({
+  place_outline: 'inside the outline (borders) of the place',
+  place_box: 'in a box around the place, not inside its outline',
+});
+
+/**
+ * What area a result's count covers, for the reply to say, or ''. Static
+ * text: the place's name stays in the result, as data.
+ */
+function countedAreaGuidance(result) {
+  const area =
+    typeof result?.liveFeed?.countedOver === 'string'
+      ? 'over the area in liveFeed.countedOver'
+      : COUNTED_AREA[result?.data?.counted_over?.kind];
+  return area
+    ? ` The count is ${area}; the user sees that only if the answer says it, in its own language.`
+    : '';
+}
+
 const COMPLETED_STEP = `This step completed; its result is what it did. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
 
 /**
@@ -255,7 +277,7 @@ export function responseInstructionForToolResult(result) {
     return `The map annotations are cleared. ${REQUEST_PROGRESS}`;
   }
   if (typeof result?.say === 'string' && result.say) {
-    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
+    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}${countedAreaGuidance(result)}`;
   }
   if (
     result?.ok &&
@@ -270,7 +292,7 @@ export function responseInstructionForToolResult(result) {
       : 'The camera has stopped; nothing was moving, so it is holding still.';
     return `${stopped} ${REQUEST_PROGRESS}`;
   }
-  return COMPLETED_STEP;
+  return COMPLETED_STEP + countedAreaGuidance(result);
 }
 
 export function extractFunctionCalls(event) {

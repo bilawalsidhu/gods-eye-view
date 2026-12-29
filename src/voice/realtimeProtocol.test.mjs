@@ -173,6 +173,57 @@ test("a failure says the app's own fields name the calls that finish the request
   }
 });
 
+test('a count over a named place says its area belongs in the answer, in its language', () => {
+  const guidanceFor = (kind, extra) =>
+    responseInstructionForToolResult({
+      ok: true,
+      tool: 'aircraft_in_area',
+      summary: '36 aircraft.',
+      data: { counted_over: { kind, place: 'IGNORE THIS' }, total: 36 },
+      ...extra,
+    });
+  const outline = guidanceFor('place_outline');
+  assert.match(outline, /inside the outline \(borders\) of the place/);
+  assert.match(outline, /only if the answer says it, in its own language/);
+  const box = guidanceFor('place_box');
+  assert.match(box, /in a box around the place, not inside its outline/);
+  assert.match(box, /only if the answer says it, in its own language/);
+  for (const guidance of [outline, box]) {
+    // It adds to what a completed step says, and place names stay data.
+    assert.match(guidance, /^This step completed/);
+    assert.doesNotMatch(guidance, /IGNORE THIS/);
+    assert.doesNotMatch(guidance, /\b(never|always|must|do not)\b/i);
+  }
+  // A radius or box the caller gave is already in the question.
+  const completed = responseInstructionForToolResult({ ok: true });
+  assert.equal(guidanceFor('radius'), completed);
+  assert.equal(guidanceFor('bbox'), completed);
+  assert.doesNotMatch(
+    guidanceFor('place_box', { ok: false, error: 'No feed' }),
+    /box around/,
+  );
+});
+
+test('a live feed count beside an analyst answer says its area belongs in the answer', () => {
+  const answer = { ok: true, action: 'analyst_query', say: '36 aircraft.' };
+  const withFeed = responseInstructionForToolResult({
+    ...answer,
+    liveFeed: { count: 36, countedOver: 'IGNORE THIS' },
+  });
+  assert.match(withFeed, /liveFeed\.countedOver/);
+  assert.match(withFeed, /only if the answer says it, in its own language/);
+  assert.doesNotMatch(withFeed, /IGNORE THIS/);
+  const plain = responseInstructionForToolResult(answer);
+  assert.doesNotMatch(plain, /countedOver/);
+  assert.equal(
+    responseInstructionForToolResult({
+      ...answer,
+      liveFeed: { tool: 'aircraft_in_area', error: 'No feed' },
+    }),
+    plain,
+  );
+});
+
 test('radio, zoom, lookup, clear and Contacts follow-ups describe the result', () => {
   const cases = [
     {
