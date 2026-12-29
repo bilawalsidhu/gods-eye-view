@@ -593,7 +593,8 @@ onBeforeUnmount(() => {
         data-list-back
         :title="backTitle || undefined"
         @click="back"
-        ><span aria-hidden="true">‹</span> {{ t('Back') }}</UiButton
+        ><UiIcon name="chevron_left" directional :size="14" />
+        {{ t('Back') }}</UiButton
       >
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>

@@ -93,7 +93,14 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
     return response;
   };
   const lease = '11111111-1111-4111-8111-111111111111';
-  const result = await request('/media/mp4?lease=' + lease);
+  assert.equal((await request('/media/mp4?lease=' + lease)).status, 403);
+  const catalog = await request('/sources');
+  assert.equal(catalog.status, 200);
+  const grant = JSON.parse(String(catalog.body)).hlsGrant;
+  assert.ok(grant);
+  const playlistUrl = (id, leaseId) =>
+    '/media/' + id + '?lease=' + leaseId + '&grant=' + grant;
+  const result = await request(playlistUrl('mp4', lease));
   assert.equal(result.status, 200);
   assert.equal(result.headers['Content-Type'], 'application/vnd.apple.mpegurl');
   const playlist = String(result.body);
@@ -120,7 +127,7 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
     assert.equal(
       (
         await request(
-          '/media/mp4?lease=' + lease,
+          playlistUrl('mp4', lease),
           'GET',
           '192.0.2.2',
           proxyHeaders,
@@ -161,8 +168,8 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
     { origin: 'https://foreign.example', 'x-forwarded-proto': 'https' },
   ]) {
     for (const [method, url] of [
-      ['GET', '/media/mp4?lease=' + lease],
-      ['DELETE', '/media/mp4?lease=' + lease],
+      ['GET', playlistUrl('mp4', lease)],
+      ['DELETE', playlistUrl('mp4', lease)],
       ['GET', local(initUrl)],
       ['GET', local(segmentUrl)],
     ])
@@ -175,7 +182,7 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
   assert.equal(requests.length, reads);
   const otherLease = '22222222-2222-4222-8222-222222222222';
   const other = await request(
-    '/media/mp4?lease=' + otherLease,
+    playlistUrl('mp4', otherLease),
     'GET',
     '192.0.2.2',
   );
@@ -194,19 +201,19 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
   for (const url of invalid) assert.equal((await request(url)).status, 404);
   assert.equal(requests.length, reads);
   assert.equal(
-    (await request('/media/mp4?lease=' + lease, 'DELETE')).status,
+    (await request(playlistUrl('mp4', lease), 'DELETE')).status,
     204,
   );
   assert.equal((await request(local(initUrl))).status, 404);
   const otherInit = local(initUrl).replace(lease, otherLease);
   assert.equal((await request(otherInit, 'GET', '192.0.2.2')).status, 200);
-  await request('/media/mp4?lease=' + otherLease, 'DELETE', '192.0.2.2', {
+  await request(playlistUrl('mp4', otherLease), 'DELETE', '192.0.2.2', {
     'x-forwarded-for': '192.0.2.9',
     'sec-fetch-site': 'same-origin',
   });
   assert.equal((await request(otherInit, 'GET', '192.0.2.2')).status, 404);
   assert.equal(requests.length, reads);
-  const ts = await request('/media/ts?lease=' + lease);
+  const ts = await request(playlistUrl('ts', lease));
   assert.equal(ts.status, 200);
   const tsUrl = String(ts.body)
     .split('\n')
@@ -235,7 +242,7 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
   };
   let disconnected;
   const opening = request(
-    '/media/mp4?lease=' + lease,
+    playlistUrl('mp4', lease),
     'GET',
     '192.0.2.1',
     {},
@@ -258,7 +265,7 @@ test('MP4 and TS routes enforce proxy-compatible same-site admission and session
     'no write after the consumer leaves',
   );
   pendingInit = null;
-  const reopened = await request('/media/mp4?lease=' + lease);
+  const reopened = await request(playlistUrl('mp4', lease));
   assert.equal(
     reopened.status,
     200,

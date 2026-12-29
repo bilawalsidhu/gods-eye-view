@@ -8,7 +8,7 @@ export function createControls({ state: layerState, parts }) {
 
     name: 'Bikeshare',
 
-    icon: '🚲',
+    icon: 'pedal_bike',
 
     source: 'GBFS',
 

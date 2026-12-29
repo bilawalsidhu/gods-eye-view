@@ -8,11 +8,9 @@ import { updateFrameNow } from '../renderGovernor.js';
 const annotationsFlowNow = () => updateFrameNow('annotations');
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
-import {
-  ANNOTATION_CASING_CSS,
-  ANNOTATION_COLOR_CSS,
-} from './annotationPalette.js';
+import { ANNOTATION_CASING_CSS, MARK_COLOR_CSS } from './annotationPalette.js';
 import { hypot2 } from '../geo/vector.js';
+import { reachRing } from '../data/reachArea.js';
 
 /**
  * World-space annotation renderer: the hybrid renderer's draped area
@@ -42,10 +40,7 @@ import { hypot2 } from '../geo/vector.js';
 
 /** Each palette colour as a renderer colour, derived from the canonical palette. */
 const PALETTE = Object.fromEntries(
-  Object.entries(ANNOTATION_COLOR_CSS).map(([key, css]) => [
-    key,
-    hexColor(css),
-  ]),
+  Object.entries(MARK_COLOR_CSS).map(([key, css]) => [key, hexColor(css)]),
 );
 /** Dark optical casing laid beneath 3D perimeters and routes for terrain contrast. */
 const CASING = hexColor(ANNOTATION_CASING_CSS);
@@ -527,8 +522,11 @@ function itemsOf(anno, options) {
     // Larger area (district / compound / park / state) → calm static translucent
     // fill draped on the tiles + a dark-cased optical outline so boundaries stay
     // legible over bright rooftops, snow, ocean, and FLIR thermal alike.
-    const parts =
-      Array.isArray(anno.polygons) && anno.polygons.length
+    // A flight-time area is drawn as the one circle it is, without the cuts
+    // its counting geometry has at the date line and the poles.
+    const parts = anno.reach
+      ? [[reachRing(anno.reach)]]
+      : Array.isArray(anno.polygons) && anno.polygons.length
         ? anno.polygons
         : [[anno.ring]];
     const fillBase = anno.synthesized ? 0.04 : 0.08;

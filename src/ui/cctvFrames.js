@@ -1,5 +1,10 @@
 import { msg, t } from '../i18n/index.js';
 import { bytesKey } from '../data/bytesKey.js';
+import {
+  CCTV_FRAME_TIME_HEADER,
+  MAX_TIME_MS,
+  cctvFrameTimeMs,
+} from '../data/cctvFrameTime.js';
 
 /**
  * Display text for the CCTV source health the server reports
@@ -81,22 +86,7 @@ export function cctvSourceLabelText(label) {
 /** Longest wait for a loaded frame's decode before it is shown anyway. */
 export const CCTV_FRAME_DECODE_WAIT_MS = 1000;
 
-/**
- * The response header in which a camera source that sets `framesCarryTime`
- * gives each frame's capture time, in milliseconds since the epoch.
- */
-export const CCTV_FRAME_TIME_HEADER = 'X-CCTV-Frame-Time';
-
-/** The latest time a Date can hold. */
-const MAX_TIME_MS = 8.64e15;
-
-/** A frame-time header's value as epoch ms, or null when absent or malformed. */
-export function cctvFrameTimeMs(value) {
-  const text = String(value ?? '').trim();
-  if (!/^\d{1,16}$/.test(text)) return null;
-  const ms = Number(text);
-  return ms > 0 && ms <= MAX_TIME_MS ? ms : null;
-}
+export { CCTV_FRAME_TIME_HEADER, cctvFrameTimeMs };
 
 /** "2026-11-26 18:04:31Z", or '' for no time. */
 export function cctvFrameTimeLabel(ms) {

@@ -23,6 +23,7 @@ import {
   globeTilesDrawn,
   lastRenderTime,
   lastSeenCamera,
+  materialReadImage,
   materialTexture,
   onEngineWorkCompleted,
   orderedGroundLayers,
@@ -71,7 +72,6 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_environmentState'],
     [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
     [ENGINE, 'Renderer/Texture.js', '_texture'],
-    [ENGINE, 'Renderer/CubeMap.js', '_texture'],
     [ENGINE, 'Renderer/Buffer.js', '_gl'],
     [ENGINE, 'Renderer/Buffer.js', '_bufferTarget'],
     [ENGINE, 'Scene/Camera.js', '_currentFlight'],
@@ -121,6 +121,8 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/GroundPolylinePrimitive.js', '_primitive'],
     [ENGINE, 'Scene/ClassificationPrimitive.js', '_primitive'],
     [ENGINE, 'Scene/OrderedGroundPrimitiveCollection.js', '_collectionsArray'],
+    [ENGINE, 'Scene/Material.js', '_texturePaths'],
+    [ENGINE, 'Scene/Material.js', '_loadedImages'],
     [ENGINE, 'Core/TaskProcessor.js', '_workerPath'],
     [ENGINE, 'Scene/ScreenSpaceCameraController.js', '_aggregator'],
     [
@@ -541,6 +543,23 @@ test('private Cesium fields are reached only through internals.js', () => {
         if (cesiumPrivate.has(name)) offenders.push(`${file} ._${name}`);
   }
   assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('materialReadImage: an image is read once it is no longer queued for its texture', () => {
+  const image = {};
+  const material = {
+    uniforms: { image },
+    _texturePaths: {},
+    _loadedImages: [],
+  };
+  assert.equal(materialReadImage(material, 'image'), false, 'not seen yet');
+  material._texturePaths.image = image;
+  material._loadedImages.push({ id: 'image', image });
+  assert.equal(materialReadImage(material, 'image'), false, 'queued');
+  material._loadedImages.length = 0;
+  assert.equal(materialReadImage(material, 'image'), true);
+  material.uniforms.image = {};
+  assert.equal(materialReadImage(material, 'image'), false, 'a newer one');
 });
 
 test('rewriteLoadedGeometry writes geometry that fits over a loaded primitive, and nothing that does not', () => {

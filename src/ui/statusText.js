@@ -129,6 +129,7 @@ const ROUTING_REFUSALS = new Set([
   msg('route too long'),
   msg('routing busy — too many routes at once'),
   msg('route proxy error'),
+  msg('no road near that place'),
 ]);
 const routingRefusal = (text) =>
   ROUTING_REFUSALS.has(text) ? t(text) : translateKnown(text);

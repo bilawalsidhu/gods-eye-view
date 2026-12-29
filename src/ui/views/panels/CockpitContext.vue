@@ -6,7 +6,9 @@ import { createContextState } from '../../cockpitContextState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The Cockpit Contact card. The Cockpit controller presents its scope,
 // navigation, cohort counts, nearest contact and weather toggle; until it
@@ -30,7 +32,7 @@ const directionStyle = computed(() =>
     : { transform: `rotate(${c.value.direction.angle}deg)` },
 );
 const collapsed = computed(() => !!presence.value?.contextCollapsed);
-const weatherLabel = computed(() =>
+const weatherHelp = computed(() =>
   c.value.weather
     ? t('Disable cockpit weather effects')
     : t('Enable cockpit weather effects'),
@@ -51,15 +53,13 @@ function rideFlight(id) {
         <strong id="cockpit-context-subject">{{ c.subject }}</strong>
       </div>
       <nav class="cockpit-card-actions cockpit-context-actions" :aria-label="t('Contact navigation')">
-        <UiButton v-show="!contactUnavailable" id="cockpit-context-previous" :disabled="!c.canPrevious" :label="airlineView ? t('Previous') : t('Previous — prior visited contact in the 250 km window')">
-          <UiIcon name="skip_previous" :size="null" />
+        <UiButton variant="icon" v-show="!contactUnavailable" id="cockpit-context-previous" :disabled="!c.canPrevious" :label="airlineView ? t('Previous') : t('Previous — prior visited contact in the 250 km window')">
+          <UiIcon name="skip_previous" :size="16" />
         </UiButton>
-        <UiButton v-show="!contactUnavailable" id="cockpit-context-next" :disabled="!c.canNext" :label="airlineView ? t('Next') : t('Next — nearest unvisited contact in the 250 km window')">
-          <UiIcon name="skip_next" :size="null" />
+        <UiButton variant="icon" v-show="!contactUnavailable" id="cockpit-context-next" :disabled="!c.canNext" :label="airlineView ? t('Next') : t('Next — nearest unvisited contact in the 250 km window')">
+          <UiIcon name="skip_next" :size="16" />
         </UiButton>
-        <UiButton id="cockpit-context-toggle" ref="contextToggle" :aria-label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')">
-          <UiIcon :name="collapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
-        </UiButton>
+        <UiCollapseButton id="cockpit-context-toggle" ref="contextToggle" :expanded="!collapsed" :label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')" controls="cockpit-context" />
       </nav>
       <span v-if="!contactUnavailable" class="cockpit-context-qualifier">{{ t('CONTEXT ONLY') }}</span>
     </header>
@@ -97,10 +97,10 @@ function rideFlight(id) {
     </template>
     <footer class="cockpit-context-footer">
       <span v-if="showContactDetails" id="cockpit-context-uncertainty">{{ c.uncertainty }}</span>
-      <UiButton id="cockpit-weather-toggle" class="cockpit-context-weather" :aria-label="weatherLabel" :pressed="Boolean(c.weather)" :title="weatherLabel">
+      <label class="cockpit-context-weather">
         <span>{{ t('WX') }}</span>
-        <strong id="cockpit-weather-state">{{ c.weather ? t('ON') : t('OFF') }}</strong>
-      </UiButton>
+        <UiToggle id="cockpit-weather-toggle" :pressed="Boolean(c.weather)" :label="t('Cockpit weather effects')" :title="weatherHelp" />
+      </label>
       <time v-if="showContactDetails" id="cockpit-context-updated">{{ c.updated }}</time>
     </footer>
   </aside>
