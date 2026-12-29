@@ -35,7 +35,7 @@ import {
 } from '../geo/index.js';
 import { findCamera, findQuery } from '../render/rendererOf.js';
 import { worldClock } from '../time/worldClock.js';
-import { cockpitHoldsCamera } from './inputOwnership.js';
+import { cockpitHoldsCamera, noteFollowClick } from './inputOwnership.js';
 import { stopFollowing } from './followed.js';
 import {
   keptViewFrom,
@@ -378,12 +378,19 @@ export function centerOnClick(
  * fresh framing). The Cockpit keeps the camera: nothing changes there.
  * @param {string} layerId The clicked thing's layer.
  * @param {string|number} id The clicked thing's id in that layer.
- * @param {{isFollowed: () => boolean, follow: () => unknown}} layer The
- *   layer's own follow: whether the camera follows the thing now, and
- *   following it.
+ * @param {{isFollowed: () => boolean, follow: () => unknown,
+ *   at?: {x: number, y: number}}} layer The layer's own follow: whether the
+ *   camera follows the thing now, and following it. `at`: where the click
+ *   landed (`event.position`). A follow frames the thing at once, so the rest
+ *   of a double-click would land on whatever is there now: no layer hears it
+ *   (`noteFollowClick`, src/data/inputOwnership.js).
  * @returns {boolean} Whether a follow was started.
  */
-export function followOnSecondClick(layerId, id, { isFollowed, follow }) {
+export function followOnSecondClick(
+  layerId,
+  id,
+  { isFollowed, follow, at = null },
+) {
   if (
     !current ||
     current.layerId !== String(layerId) ||
@@ -394,7 +401,9 @@ export function followOnSecondClick(layerId, id, { isFollowed, follow }) {
   if (isFollowed()) return false;
   // A centring flight still on its way gives way to the follow.
   cancelCentring(current);
-  return Boolean(follow());
+  if (!follow()) return false;
+  noteFollowClick(at);
+  return true;
 }
 
 /** @type {Selection|null} */
@@ -506,6 +515,7 @@ function notify(selection, previous) {
 
 /** Forget the selection and every listener (tests). */
 export function _resetSelectionForTest() {
+  noteFollowClick(null);
   current = null;
   centring = null;
   endSelectionSlide();
