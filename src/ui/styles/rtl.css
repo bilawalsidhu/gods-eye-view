@@ -123,6 +123,28 @@ html[dir='rtl']
   unicode-bidi: plaintext;
 }
 
+/* The names and sizes in Context's Areas list, and the search outline's name
+   beside Keep, take their direction from their own first letter: "30 St Mary
+   Axe", "2.35 km²" and "-122.44" keep their order, and a long English name is
+   cut at its end, not its start. They still line up on the right. */
+html[dir='rtl']
+  :is(
+    .areas-row__name,
+    .areas-row__size,
+    .areas-group__title,
+    .gev-anno-hud-label
+  ) {
+  text-align: right;
+  unicode-bidi: plaintext;
+}
+/* A name on two lines fills the row and starts at its own side: aligned right,
+   an English one would lose the ellipsis past the edge. */
+html[dir='rtl'] .areas-row__name {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: start;
+}
+
 /* Clock readouts (~0:05 / 5:19) are numbers, not prose. */
 html[dir='rtl'] #bhote-koshi-event-panel [data-role='time'] {
   direction: ltr;
