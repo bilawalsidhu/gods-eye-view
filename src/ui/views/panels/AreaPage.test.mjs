@@ -224,7 +224,7 @@ test('Zoom and Copy are icons on Run a workflow here’s row, under Hide and Rem
   assert.equal(zoom.getAttribute('aria-label'), 'Fly to');
   assert.equal(copy.getAttribute('aria-label'), 'Copy as GeoJSON');
   for (const button of [zoom, copy]) {
-    assert.ok(button.classList.contains('area-page__icon-button'), 'the name row’s icon look');
+    assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'), 'the name row’s icon look');
     assert.equal(button.textContent.trim(), button === zoom ? 'my_location' : 'content_copy', 'icon only');
   }
   assert.equal($('[data-area-actions]'), null, 'no row of its own');
@@ -243,7 +243,7 @@ test('with no workflow to run, Zoom and Copy keep their place at the row’s end
   );
 });
 
-test("a drawn shape's name has its colour before it and Open on Inspect, Rename, Hide and Remove as small icons after it", async (t) => {
+test("a drawn shape's name has its colour before it and Open on Inspect, Rename, visibility and Remove after it", async (t) => {
   const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   const head = $('[data-area-title-row]');
@@ -256,12 +256,12 @@ test("a drawn shape's name has its colour before it and Open on Inspect, Rename,
     [
       ['inspect', 'Open on Inspect', 'info'],
       ['rename', 'Rename', 'edit'],
-      ['hide', 'Hide', 'visibility_off'],
+      ['hide', 'Show Box', 'ON'],
       ['remove', 'Remove', 'delete'],
     ],
-    'icons only, named for screen readers',
+    'icons and a named visibility toggle',
   );
-  for (const button of buttons) assert.ok(button.classList.contains('area-page__icon-button'));
+  for (const button of buttons) assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'));
   $('[data-area-title-row] [data-area-action="hide"]').click();
   assert.deepEqual(calls.at(-1), ['toggleDrawMark', 'anno-2']);
   $('[data-area-title-row] [data-area-action="remove"]').click();
@@ -294,12 +294,12 @@ test('Rename: the name becomes a field; Enter keeps the new name, Esc leaves it 
   assert.equal($('[data-area-title]').textContent, 'Box');
 });
 
-test("a hidden drawn area's Hide reads Show, and it still copies", async (t) => {
+test("a hidden drawn area's visibility toggle reads OFF, and it still copies", async (t) => {
   mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, hidden: true }] });
   await settle();
   const hide = $('[data-area-action="hide"]');
-  assert.equal(hide.getAttribute('aria-label'), 'Show');
-  assert.equal(hide.textContent.trim(), 'visibility');
+  assert.equal(hide.getAttribute('aria-label'), 'Show Box');
+  assert.equal(hide.textContent.trim(), 'OFF');
   assert.equal($('[data-area-action="copy"]').disabled, false);
   assert.equal($('[data-area-copy-note]') === null, true);
 });
@@ -490,6 +490,32 @@ test("an area's page counts what each layer has inside it now, in place of a but
     ['vessels', 'Vessels', '14', '100%'],
     ['cameras', 'Cameras', '2', `${(2 / 14) * 100}%`],
   ]);
+});
+
+test('a layer that holds only some of what is inside says so, in its row and its bars', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({
+    on: 2,
+    rows: [
+      { layerId: 'vessels', name: 'Vessels', count: 23, partial: true },
+      { layerId: 'cameras', name: 'Cameras', count: 2 },
+    ],
+  });
+  cards.detailInside = () => ({
+    fields: [{ key: 'kind', title: 'Kind' }],
+    field: 'kind',
+    buckets: [{ key: 'cargo', label: 'Cargo', count: 20 }],
+    bucket: 'cargo',
+    items: [],
+    records: [],
+  });
+  await settle();
+  const counts = () => $$('.area-inside__count').map((node) => node.textContent.trim());
+  assert.deepEqual(counts(), ['23+', '2']);
+  $('[data-area-inside-layer="vessels"] [data-area-inside-open]').click();
+  await settle();
+  assert.deepEqual(counts(), ['23+', '20+', '2']);
 });
 
 test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
@@ -1017,7 +1043,7 @@ test("the file's own fields fold at the foot of the area's block: the first 12, 
   assert.deepEqual(rows()[5], ['POP_EST', '58,005,463'], 'numbers in local numerals');
   assert.deepEqual(rows()[6], ['POP_YEAR', '2019'], 'a year is not grouped');
   const all = $('[data-area-fields-all]');
-  assert.equal(all.textContent.replace('›', '').trim(), 'Show all 20');
+  assert.equal(all.textContent.replace('chevron_right', '').trim(), 'Show all 20');
   all.click();
   await settle();
   assert.equal(rows().length, 20);
@@ -1039,7 +1065,7 @@ test("a file over the field budget says how many of the area's fields it kept", 
   toggle.click();
   await settle();
   assert.equal(
-    $('[data-area-fields-all]').textContent.replace('›', '').trim(),
+    $('[data-area-fields-all]').textContent.replace('chevron_right', '').trim(),
     'Show all 50',
     'all the kept ones',
   );

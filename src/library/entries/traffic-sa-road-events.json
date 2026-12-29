@@ -5,7 +5,7 @@
   "title": "South Australia road incidents (Traffic SA)",
   "provider": "Traffic SA",
   "description": "Live road incidents, collisions, hazards and emergency works across South Australia from the Department for Infrastructure and Transport's Traffic SA Open Data service.",
-  "icon": "⚠",
+  "icon": "traffic",
   "maintainer": "github:bennypixel",
   "coverage": {
     "countries": ["AU"],

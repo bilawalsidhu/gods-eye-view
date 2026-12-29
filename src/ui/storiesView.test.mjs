@@ -1,5 +1,6 @@
 import '../testSupport/registerDom.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -156,6 +157,109 @@ for (const [name, setup] of [
     assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
   });
 
+test('the announcement waits behind a dialog, and once seen a dialog closes it for the visit', async (t) => {
+  // A MutationObserver reports in a microtask.
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  };
+  const mount = () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const pinia = createPinia();
+    useStoriesStore(pinia).connect({ open: async () => false });
+    const app = createApp(StoriesView).use(pinia);
+    app.mount(host);
+    return { host, unmount: () => (app.unmount(), host.remove()) };
+  };
+  const unread = () => localStorage.getItem('gevStoriesPopSeen') === null;
+  localStorage.removeItem('gevStoriesPopSeen');
+  t.after(() => localStorage.removeItem('gevStoriesPopSeen'));
+  // Any dialog: a kit dialog, or a sheet with the dialog role (the welcome,
+  // the keys dialog).
+  const dialogs = document.body.appendChild(document.createElement('div'));
+  dialogs.innerHTML =
+    '<dialog></dialog><aside id="first-run-launcher" role="dialog"></aside>';
+  const [native, sheet] = dialogs.children;
+
+  // Not seen yet: it waits while a dialog is open, then shows.
+  const first = mount();
+  const pop = () => first.host.querySelector('#hPop');
+  await settle();
+  assert.equal(pop(), null, 'it does not open over the welcome');
+  // Another dialog opening and closing meanwhile changes nothing.
+  native.setAttribute('open', '');
+  await settle();
+  native.removeAttribute('open');
+  await settle();
+  assert.equal(pop(), null, 'still waiting: the welcome is open');
+  sheet.hidden = true;
+  await settle();
+  assert.ok(pop(), 'it shows once no dialog is open');
+  assert.ok(unread());
+
+  // Seen: a dialog that opens closes it, and it stays closed afterwards.
+  native.setAttribute('open', '');
+  await settle();
+  assert.equal(pop(), null, 'a dialog closes it');
+  assert.ok(first.host.querySelector('#hStories'), 'the Stories button stays');
+  native.removeAttribute('open');
+  await settle();
+  assert.equal(pop(), null, 'it does not come back when the dialog closes');
+  sheet.hidden = false;
+  await settle();
+  sheet.hidden = true;
+  await settle();
+  assert.equal(pop(), null, 'nor after another dialog');
+  // It was never marked read: the next visit shows it again.
+  assert.ok(unread());
+  first.unmount();
+  const next = mount();
+  await settle();
+  assert.ok(next.host.querySelector('#hPop'), 'the next visit shows it');
+  next.unmount();
+  dialogs.remove();
+  // On a phone the Stories button gives way to a dialog by the same
+  // signal's root class.
+  assert.match(
+    readFileSync(
+      new URL('./styles/stories-entry.css', import.meta.url),
+      'utf8',
+    ),
+    /html\.dialog-open body\.mobile-shell #gev-stories \.gs-entry,\s*html\.dialog-open #gev-stories \.gs-pop \{\s*display: none;/,
+  );
+});
+
+test('right to left, the Stories button and its card count from the line’s end', async (t) => {
+  localStorage.removeItem('gevStoriesPopSeen');
+  const corner = document.body.appendChild(document.createElement('div'));
+  corner.id = 'style-indicator';
+  // The readout is at the top left there, 36px from the edge.
+  corner.getBoundingClientRect = () => ({
+    left: 36, right: 86, top: 32, bottom: 68, width: 50, height: 36,
+  });
+  document.documentElement.dir = 'rtl';
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => false });
+  const app = createApp(StoriesView).use(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    corner.remove();
+    document.documentElement.dir = '';
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+  app.mount(host);
+  await nextTick();
+  const style = (id) => host.querySelector(id).getAttribute('style');
+  // The card is placed once it is drawn and measured.
+  await nextTick();
+  await nextTick();
+  assert.match(style('#hStories'), /inset-inline-end: 96px/);
+  // 96px, the button (110px when it cannot be measured) and a 12px gap.
+  assert.match(style('#hPop'), /inset-inline-end: 218px/);
+});
+
 test('the story screen previews a drag and seeks once on release', async (t) => {
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
@@ -250,4 +354,72 @@ test('closing Stories hands the credit line back to GEV', async (t) => {
   await nextTick();
   assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
   assert.equal(root.getPropertyValue('--gs-credit-left'), '');
+});
+
+test('the first-visit card clears the inward edge of Context, and waits when no room is left', async () => {
+  const { popPlacement } = await import('../stories/format.js');
+  const entry = { top: 32, right: 154 };
+  // Right to left the caller mirrors the boxes, so one direction is both.
+  const context = rect(642, 137, 330, 420);
+  const layout = { size: 300, height: 212, obstacles: [context] };
+  assert.deepEqual(popPlacement(entry, 109, null, 1024, layout), {
+    top: 32,
+    right: 390,
+  });
+  layout.obstacles.push(rect(100, 191, 295, 349));
+  assert.equal(popPlacement(entry, 109, null, 1024, layout).blocked, true);
+});
+
+test('the first-visit announcement stays still with reduced motion', () => {
+  const css = readFileSync(
+    new URL('./styles/stories-entry.css', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#gev-stories \.h-pop[^{]*\{\s*animation: none;/,
+  );
+});
+
+test('a first visit waits for a gap clear of rail controls and Share beside Context', async (t) => {
+  const width = globalThis.innerWidth;
+  globalThis.innerWidth = 721;
+  const host = document.body.appendChild(document.createElement('div'));
+  const chrome = document.body.appendChild(document.createElement('div'));
+  chrome.innerHTML = `
+    <div id="right-context-rail"><aside data-panel-id="context"></aside></div>
+    <div class="gev-panel-rail"><button class="ui-rail__item"><span class="ui-rail__label"></span></button></div>
+    <div id="top-center-actions"></div>`;
+  chrome.querySelector('aside').getBoundingClientRect = () =>
+    rect(339, 207, 330, 602);
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => false });
+  const app = createApp(StoriesView).use(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    chrome.remove();
+    globalThis.innerWidth = width;
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+  app.mount(host);
+  await nextTick();
+  const pop = host.querySelector('#hPop');
+  pop.getBoundingClientRect = () => rect(31, 32, 300, 212);
+  for (const [selector, box] of [
+    ['.ui-rail__item', rect(57, 212, 32, 32)],
+    ['.ui-rail__label', rect(100, 212, 150, 32)],
+    ['#top-center-actions', rect(255, 72, 212, 36)],
+  ]) {
+    const control = chrome.querySelector(selector);
+    control.getBoundingClientRect = () => box;
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+    assert.ok(pop.classList.contains('gs-pop-blocked'), selector);
+    control.getBoundingClientRect = () => rect(0, 0, 0, 0);
+  }
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
+  window.dispatchEvent(new Event('resize'));
+  await nextTick();
+  assert.ok(!pop.classList.contains('gs-pop-blocked'));
 });

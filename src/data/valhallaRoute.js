@@ -49,18 +49,26 @@ export function valhallaRequest({
 }) {
   const body = {
     locations: points.map(([lon, lat]) => ({ lat, lon })),
-    costing: COSTING[profile] ?? 'pedestrian',
+    costing: costingOf(profile),
     directions_options: { units: 'kilometers' },
     // No narrative: the proxy words its own steps, so only maneuvers are asked for.
     directions_type: withSteps ? 'maneuvers' : 'none',
   };
-  if (profile === 'car') {
-    const options = {};
+  return { ...body, ...avoidOptions(profile, avoid) };
+}
+
+/** The costing a travel mode uses. */
+export const costingOf = (profile) => COSTING[profile] ?? 'pedestrian';
+
+/** `avoid` as a request's `costing_options`; empty unless it is a drive's. */
+export function avoidOptions(profile, avoid = []) {
+  const options = {};
+  if (profile === 'car')
     for (const key of avoid)
       if (ROUTE_AVOID[key]) options[ROUTE_AVOID[key]] = 0;
-    if (Object.keys(options).length) body.costing_options = { auto: options };
-  }
-  return body;
+  return Object.keys(options).length
+    ? { costing_options: { auto: options } }
+    : {};
 }
 
 /**

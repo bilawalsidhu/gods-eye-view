@@ -636,9 +636,11 @@ export class CockpitCoordinator {
   _initCockpitDisplayPortal() {
     this._cockpitDisplayPortal?.destroy();
     this._cockpitDisplayPortal = new CockpitDisplayPortal({
-      standardPanel: this._ppToggles,
+      // The part of the Visual panel that scrolls, under its fixed header.
+      standardPanel: this._ppToggles?.querySelector('.pp-panel-body'),
       cockpitPanel: this._cockpitDisplayPanel,
       groups: [
+        ['look', this._ppToggles?.querySelector('.visual-looks')],
         ['hud', this._hudBtn?.closest('.pp-toggle-group')],
         ['detection', this._detectionBtn?.closest('.pp-toggle-group')],
         ['parameters', this._sliderPanel],

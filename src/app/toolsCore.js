@@ -118,6 +118,7 @@ export function createApplicationToolsCore({
   startChrome,
   onSceneDirector,
   sceneDataPacks,
+  sceneFileFormat = null,
   drawMarkActions = [],
   areaPageSection = null,
   areaLayerDetail = null,
@@ -144,6 +145,7 @@ export function createApplicationToolsCore({
   const { dataManager } = data;
   const sceneDirector = new SceneDirector(viewer, styleManager, dataManager, {
     dataPacks: { overlayHost, ...sceneDataPacks },
+    fileFormat: sceneFileFormat,
     isMapStackAvailable: (id) =>
       mapStackController?.isStackAvailable(id) === true,
   });
@@ -369,6 +371,7 @@ export function createApplicationToolsCore({
       ),
     openSetup: () =>
       useRunsStore(applicationPinia()).openSetup(DIRECTIONS_WORKFLOW),
+    annotations,
   });
   defer(() => directionsWorkflow?.destroy());
   const areaHost = installAreaHost(useAreasStore(applicationPinia()), {

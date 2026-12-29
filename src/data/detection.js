@@ -43,6 +43,7 @@ import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import { declareDetectionFields } from './detectionFields.js';
+import { FarContacts } from './detectionFar.js';
 import {
   DetectionRowReader,
   FLAG_ALERT,
@@ -67,6 +68,7 @@ import {
   NUM_STRIDE,
   OUT_HALF_HEIGHT,
   OUT_HALF_WIDTH,
+  PARAM_HORIZON_COUNTS,
   PARAM_HORIZON_CULLS,
   PARAM_HORIZON_LIFT_M,
   PARAM_TAKE_FIRST,
@@ -709,6 +711,11 @@ let _orbitalKeptAt = new Uint32Array(256);
  * no rows at all paints otherwise.
  */
 let _orbitalRowsElided = false;
+/**
+ * Whether the last collection left out a contact past the horizon whose
+ * source counts it all the same (`PARAM_HORIZON_COUNTS`).
+ */
+let _farRowsElided = false;
 
 /** Nothing of a paint's satellites' source kept. */
 function _releaseOrbitalSlots() {
@@ -1339,6 +1346,7 @@ function _endRows() {
 
 function _beginRowsKept() {
   _rowCount = 0;
+  _farRowsElided = false;
   for (let s = 0; s < _spanCount; s++) {
     _spanIds[s] = undefined;
     _spanMods[s] = undefined;
@@ -1550,7 +1558,10 @@ function _slotPastHorizon(source, slot, occluder) {
     (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0
   )
     return false;
-  if (!_liftedVisible(source, occluder)) return true;
+  if (!_liftedVisible(source, occluder)) {
+    if (source.params[PARAM_HORIZON_COUNTS] === 1) _farRowsElided = true;
+    return true;
+  }
   // Kept by the pass's numbers at its own point (`horizonPoint` copies it
   // with no lift): the sweep's first horizon test of the row.
   _slotSeenAbove =
@@ -1579,6 +1590,24 @@ function _liftedVisible(source, occluder) {
 }
 
 /**
+ * The source's contacts noted far past the paint's horizon, for a whole
+ * collection of it, or null where none can be: it leaves none out there, it
+ * is packed anew from objects each paint (its slots not marked as written),
+ * or the horizon is not in numbers.
+ */
+function _farOf(source) {
+  if (
+    _collectOccluder === null ||
+    source.packed ||
+    source.params[PARAM_HORIZON_CULLS] !== 1 ||
+    !_takeRowHorizon(_collectOccluder)
+  )
+    return null;
+  if (source.far === null) source.far = new FarContacts();
+  return source.far.begin(source, _rowHorizon) ? source.far : null;
+}
+
+/**
  * A source's rows, as the layers sample objects: `maxCount` at most, every
  * `ceil(count / maxCount)`-th of its order from `seed` modulo that stride,
  * passing over those hidden and those the layer leaves out.
@@ -1599,11 +1628,20 @@ function _pushSourceRows(source, layerId, query) {
   const seed = query.seed;
   const start =
     seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
+  const far = _farOf(source);
+  const counts = source.params[PARAM_HORIZON_COUNTS] === 1;
   let taken = 0;
   for (let i = start; i < n && taken < cap; i += stride) {
     const slot = order[i];
     if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+    // Known to be past the horizon: not read where it is.
+    if (far !== null && far.has(source, slot)) {
+      if (counts) _farRowsElided = true;
+      continue;
+    }
     if (_collectSourceSlot(source, slot, layerId)) taken++;
+    // Left out as past the horizon, the only reason it is.
+    else if (far !== null) far.note(source, slot, _candXYZ);
   }
 }
 
@@ -8209,8 +8247,9 @@ function _drawOverlay(frame) {
   _collectOccluder = null;
   const rowCount = _rowCount;
   // Whether collecting every row would have made one: the satellites' rows
-  // not made between solves count (`_orbitalRowsElided`).
-  const hasRows = rowCount > 0 || _orbitalRowsElided;
+  // not made between solves count (`_orbitalRowsElided`), as do contacts
+  // left out past the horizon that their source counts (`_farRowsElided`).
+  const hasRows = rowCount > 0 || _orbitalRowsElided || _farRowsElided;
   const sampledCount =
     shouldSolve || allGlyphs
       ? rowCount
@@ -8220,6 +8259,7 @@ function _drawOverlay(frame) {
   // active/fading BoxStates so the final contact completes its 120 ms lost fade.
   if (
     rowCount === 0 &&
+    !_farRowsElided &&
     _boxStatesByLayer.size === 0 &&
     _labelArbiter.states.size === 0
   ) {

@@ -83,12 +83,6 @@ html:lang(he) :is(#intel-hud, #cockpit-hud) {
   }
 }
 
-/* The right rail sits on the left: its expand/collapse arrows point the
-   other way. (The first-run card flips its own arrow in first-run.css.) */
-html[dir='rtl'] #right-context-rail .panel-collapse-btn {
-  transform: scaleX(-1);
-}
-
 /* The cockpit is an aircraft panel, not page chrome: its windows keep their
    physical sides, so the data-layer stack goes back to the left edge instead
    of landing on the utility controls. Gauges, tapes and the roll counters stay
@@ -105,8 +99,7 @@ html[dir='rtl']
     .cockpit-compass,
     .cockpit-pitch-rail,
     .cockpit-altitude-rim,
-    .cockpit-roll-arc,
-    .cockpit-vision-controls
+    .cockpit-roll-arc
   ) {
   direction: ltr;
 }
@@ -200,11 +193,16 @@ html[dir='rtl'] #radio-tuner-value {
 
 /* The select chevron sits at the end of the field, where the text stops
    (form-field.css pads that side through padding-inline-end). */
-html[dir='rtl'] select.gev-field {
+html[dir='rtl'] .ui-select {
   background-position: left 8px center;
 }
-html[dir='rtl'] select.gev-field--compact {
+html[dir='rtl'] .ui-select--small {
   background-position: left 6px center;
+}
+
+/* Keep the time axis LTR, but reserve space on the caret side. */
+html[dir='rtl'] .world-timeline-speed {
+  direction: rtl;
 }
 
 /* A legend's range is printed under its colour ramp, which always runs low

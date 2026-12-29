@@ -149,13 +149,13 @@ test('a key-gated layer with another source ready says how to use it', () => {
     stats: {
       keyRequired: true,
       keyAlternatives: [
-        { id: 'google', label: 'STREET VIEW', requiresKeyId: 'google-maps' },
+        { id: 'google', label: 'Street View', requiresKeyId: 'google-maps' },
       ],
     },
   });
   assert.equal(
     text,
-    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light STREET VIEW to use your Google Maps key',
+    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light Street View to use your Google Maps key',
   );
 });
 

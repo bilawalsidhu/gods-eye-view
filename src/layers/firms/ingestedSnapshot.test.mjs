@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { collectShownAges, MINUTE_MS } from '../../ui/ageTick.js';
+import { layerSnapshot } from '../../data/layerSnapshot.js';
 import { worldClock } from '../../time/worldClock.js';
 import { setLocale } from '../../i18n/index.js';
 
@@ -178,6 +179,29 @@ test('an update asked for while a load reads reads again once it ends, and waits
   assert.equal(reads.length, 0);
   assert.equal(layer.ingestedSnapshot().at, 3);
   assert.deepEqual(heardAt, [1, 3]);
+});
+
+test('a snapshot one satellite’s feed is missing from is partial', async (t) => {
+  let answer = snapshot([fire(30, 75)], {
+    sources: [
+      { source: 'VIIRS_NOAA20_NRT', count: 1, ok: true },
+      { source: 'VIIRS_NOAA21_NRT', count: 0, ok: false },
+    ],
+  });
+  const { layer } = layerOn(t, { getSnapshot: async () => answer });
+  const feedState = () =>
+    layerSnapshot({ id: 'local-firms', enabled: true, stats: layer.getStats() })
+      .feedState;
+  await layer.enable(null);
+  assert.equal(layer.getStats().partial, true);
+  assert.equal(feedState(), 'partial');
+  // A feed that answered with no fires is not missing.
+  answer = snapshot([fire(30, 75)], {
+    sources: [{ source: 'VIIRS_NOAA20_NRT', count: 0, ok: true }],
+  });
+  await layer.update();
+  assert.equal(layer.getStats().partial, false);
+  assert.equal(feedState(), 'nominal');
 });
 
 test('a read that fails after its feed’s timeline moved on is no failure of the layer', async (t) => {

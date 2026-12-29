@@ -1651,16 +1651,22 @@ export function createAnalystEngine(providers) {
      * so a follow-up filters exactly what the user just heard about.
      * @param {string} layerKey Queryable layer the rows belong to.
      * @param {Array<object>} rows Records in that layer's analyst shape.
-     * @param {{scope?: string, presentation?: object|null, truncated?: boolean}} [options]
+     * @param {{scope?: string, presentation?: object|null, truncated?: boolean, recordsAt?: number|null}} [options]
      *   `presentation` is how the set was scoped ("inside Kathmandu"), so a
      *   follow-up names the same scope instead of "anywhere". `truncated`
      *   says the set is only the first part of a larger one, so follow-ups
      *   stay incomplete (a count is a floor) rather than claiming the whole.
+     *   `recordsAt` is the moment the rows show, epoch ms, when it is not now.
      */
     remember(
       layerKey,
       rows,
-      { scope = 'handoff', presentation = null, truncated = false } = {},
+      {
+        scope = 'handoff',
+        presentation = null,
+        truncated = false,
+        recordsAt = null,
+      } = {},
     ) {
       if (!ANALYST_LAYERS[layerKey] || !Array.isArray(rows)) return false;
       const capped = truncated === true;
@@ -1672,6 +1678,7 @@ export function createAnalystEngine(providers) {
           : {}),
         matched: [{ key: layerKey, rows: rows.slice() }],
         layerKeys: [layerKey],
+        recordsAt: new Map([[layerKey, recordsAt]]),
         coverage: {
           layersQueried: [
             {

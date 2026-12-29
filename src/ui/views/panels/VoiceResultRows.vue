@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
+import UiChip from '../../kit/UiChip.vue';
 import UiButton from '../../kit/UiButton.vue';
 import {
   isResultRowSelected,
@@ -57,7 +58,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer));
 
 <template>
   <div class="gev-result-rows" :hidden="rows.length === 0">
-    <div v-if="countText" class="gev-result-rows-count" data-result-count>{{ countText }}</div>
+    <UiChip v-if="countText" class="gev-result-rows-count" data-result-count>{{ countText }}</UiChip>
     <ol :id="props.listId" class="gev-result-rows-list" :aria-label="t('Referenced items')" :hidden="rows.length === 0">
       <li v-for="(row, index) in rows" :key="keyOf(row, index)" :value="row.n" class="gev-result-row" :data-selected="selected(row) ? 'true' : undefined" :data-gone="noticeFor(row, index) === 'gone' ? 'true' : undefined" :data-open-failed="noticeFor(row, index) === 'error' ? 'true' : undefined">
         <UiButton v-if="resultRowIdentity(row)" class="gev-result-row-button" :aria-current="selected(row) ? 'true' : undefined" :data-layer-id="row.layerId" :data-entity-id="row.id" @click="open(row, index)">

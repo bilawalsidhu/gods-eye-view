@@ -7,6 +7,10 @@
  * Data: `local_data/natural_earth/{countries,states_provinces}.json` and
  * `local_data/us_census_counties/counties.json`, public domain and built
  * by `scripts/build-admin-packs.mjs` (provenance in each folder's README).
+ * Countries of a few hundred km² or less take their outline from
+ * `local_data/geoboundaries/small_countries.json` (geoBoundaries, built by
+ * `scripts/build-small-countries.mjs`): Natural Earth draws Monaco eight times
+ * its size.
  * Rings are delta-encoded integers; see `decodeRing`.
  *
  * PURE data module — no Cesium, node-testable. Each pack is fetched through
@@ -313,12 +317,44 @@ function addKey(index, key, entry, tier) {
   else if (!list.some((i) => i.entry === entry)) list.push(item);
 }
 
+/**
+ * The true outlines, or null: without them the units are Natural Earth's. The
+ * URL is built here, not as the module loads, so a runtime with no
+ * `import.meta.url` loses only these.
+ */
+async function loadSmallCountries() {
+  try {
+    return await loadBundledJson(
+      new URL(
+        './local_data/geoboundaries/small_countries.json',
+        import.meta.url,
+      ),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** A country's record with its true outline, where Natural Earth's is too coarse. */
+function withTrueOutline(feature, small) {
+  const polygons = small?.countries?.[feature.iso2];
+  return polygons
+    ? { ...feature, polygons, d: small.meta.decimals, source: 'geoboundaries' }
+    : feature;
+}
+
 const loadAdmin1 = createRetryableLoader(async () => {
   packLoads.admin1 += 1;
-  const pack = await loadBundledJson(PACKS.admin1.url);
+  const [pack, small] = await Promise.all([
+    loadBundledJson(PACKS.admin1.url),
+    loadSmallCountries(),
+  ]);
   const decimals = pack.meta?.decimals ?? 3;
   const index = new Map();
-  for (const feature of pack.features || []) {
+  for (const drawn of pack.features || []) {
+    // A state that is the whole country (Monaco) is drawn as the country.
+    const feature =
+      drawn.name === drawn.country ? withTrueOutline(drawn, small) : drawn;
     const entry = {
       kind: 'state',
       feature,
@@ -363,9 +399,13 @@ const loadCounties = createRetryableLoader(async () => {
 
 const loadCountries = createRetryableLoader(async () => {
   packLoads.countries += 1;
-  const pack = await loadBundledJson(PACKS.countries.url);
+  const [pack, small] = await Promise.all([
+    loadBundledJson(PACKS.countries.url),
+    loadSmallCountries(),
+  ]);
   const index = new Map();
-  for (const feature of pack.features || []) {
+  for (const drawn of pack.features || []) {
+    const feature = withTrueOutline(drawn, small);
     const entry = {
       kind: 'country',
       feature,
@@ -379,6 +419,26 @@ const loadCountries = createRetryableLoader(async () => {
   }
   return { index };
 });
+
+/**
+ * The countries that carry an ISO 3166-1 code ("SE"). Usually one, but a
+ * country's outlying territory can have its code (Australia's islands).
+ * England and the other parts of the United Kingdom are left out: the code
+ * names the whole.
+ * @param {string} code
+ * @returns {Promise<AdminArea[]>}
+ */
+export async function findCountriesByCode(code) {
+  const wanted = String(code || '').toLowerCase();
+  if (!/^[a-z]{2}$/.test(wanted)) return [];
+  const { index } = await loadCountries();
+  const entries = new Set([...index.values()].flat().map(({ entry }) => entry));
+  const found = [...entries].filter(
+    ({ iso2, feature }) =>
+      iso2 === wanted && feature.type !== 'Constituent country',
+  );
+  return found.map((entry) => toResult({ entry }, found.length));
+}
 
 async function countryCandidates(parsed) {
   if (!['any', 'country'].includes(parsed.kind)) return [];
@@ -665,7 +725,7 @@ function toResult(scored, candidateCount) {
     // Serbia).
     ...(entry.kind === 'country' ? { altNames: feature.alt || [] } : {}),
     id: feature.iso || null,
-    source: 'natural-earth',
+    source: feature.source || 'natural-earth',
     polygons,
     ring: polygons[0][0],
     bbox: geometry.bbox,
@@ -786,7 +846,7 @@ async function stateCandidates(parsed, { allowAmbiguous = false } = {}) {
  *
  * @typedef {{kind:'country'|'state'|'county', name:string, region:string|null,
  *   regionCode:string|null, country:string, id:string|null,
- *   source:'natural-earth'|'us-census',
+ *   source:'natural-earth'|'geoboundaries'|'us-census',
  *   polygons:Array<Array<Array<[number,number]>>>, ring:Array<[number,number]>,
  *   bbox:number[], areaKm2:number, label:{lat:number, lon:number},
  *   candidates:number, altNames?:string[]}} AdminArea

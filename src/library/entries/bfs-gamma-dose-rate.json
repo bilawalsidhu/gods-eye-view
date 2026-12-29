@@ -5,7 +5,7 @@
   "title": "Gamma dose rate, Germany (BfS ODL network)",
   "provider": "BfS",
   "description": "About 1,700 probes of Germany's ambient gamma dose rate network with their latest one-hour mean in µSv/h, partly still unchecked. Natural background varies by site; probes out of service report no value.",
-  "icon": "☢",
+  "icon": "science",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": ["DE"],

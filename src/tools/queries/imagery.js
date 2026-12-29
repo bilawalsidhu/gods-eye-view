@@ -64,7 +64,7 @@ export const getRecentImagery = defineTool({
     if (box.west > box.east)
       throw new ToolError(
         'invalid_arguments',
-        'The area must not cross the antimeridian',
+        'The area must not cross the 180° line',
       );
     // The 10 m day is named, not drawn: its picture would be rendered from
     // COGs, which this tool leaves to the browser.

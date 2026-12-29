@@ -1245,6 +1245,22 @@ test('a rightward swipe on the Context sheet steps back to the previous card', (
   }
 });
 
+test('forced colors keep a tab selection and search focus visible', () => {
+  const styles = (name) =>
+    readFileSync(
+      new URL('./styles/' + name + '.css', import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+  assert.match(
+    styles('mobile-shell'),
+    /@media \(forced-colors: active\) \{ body\.mobile-shell \.mobile-tab\[aria-expanded='true'\] \.mobile-tab-label \{[^}]*text-decoration: underline double/,
+  );
+  assert.match(
+    styles('omnibar-dock'),
+    /@media \(forced-colors: active\) \{ #gev-omnibar \.omnibar-field:focus-within \{[^}]*outline: 2px solid Highlight/,
+  );
+});
+
 test("the Layers sheet's open Tools and Authoring keep their height, so neither runs under the next", () => {
   const read = (name) =>
     readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
@@ -1279,6 +1295,9 @@ ${read('mobile-shell.css')}`;
   // Data Layers scrolls inside itself: it gives way, but keeps a few rows.
   assert.equal(shrink(data) === '0', false);
   assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
+  // Its list takes the panel's height and scrolls, not running on under Tools.
+  assert.equal(page.getComputedStyle(data).display, 'flex');
+  assert.equal(page.getComputedStyle(data).flexDirection, 'column');
   page.close();
 });
 

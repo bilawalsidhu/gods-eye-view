@@ -214,7 +214,7 @@ export function createUsTfrLayer({
   const layer = {
     id: 'us-tfr',
     name: 'Temporary Flight Restrictions (US)',
-    icon: '⛔',
+    icon: 'block',
     source: 'FAA TFR',
     updateInterval: 5 * 60_000,
 

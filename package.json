@@ -688,6 +688,14 @@
     "./render/cesium/common": "./src/render/cesium/common.js",
     "./render/cesium/draw-points": "./src/render/cesium/drawPoints.js",
     "./data/icon-set": "./src/data/iconSet.js",
-    "./data/grown-column": "./src/data/grownColumn.js"
+    "./data/grown-column": "./src/data/grownColumn.js",
+    "./ui/stores": "./src/ui/stores/index.js",
+    "./ui/setup-place": "./src/ui/setupPlace.js",
+    "./search/place-suggestions": "./src/search/placeSuggestions.js",
+    "./sources/reference/core": "./src/sources/referenceCore.js",
+    "./tools/services/core": "./src/tools/servicesCore.js",
+    "./layers/wind/source": "./src/layers/wind/source.js",
+    "./layers/cyclones/source": "./src/layers/cyclones/source.js",
+    "./layers/weather/source": "./src/layers/weather/source.js"
   }
 }

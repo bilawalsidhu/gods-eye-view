@@ -14,7 +14,7 @@ function surfaces(stats) {
   const row = presentLayerRow({ id: 'traffic', stats });
   const snapshot = layerSnapshot(layer, { now: NOW });
   return {
-    chip: presentLayerToggle(layer, NOW).text,
+    chip: presentLayerToggle(layer, NOW).status?.text,
     inspector: inspectorFeedLabel(row.tone, row, NOW),
     hud: staleAgeToken(snapshot.ageSec).full,
     ageSec: snapshot.ageSec,
@@ -30,7 +30,7 @@ test('row chip, inspector, HUD and snapshot agree on tiles loaded now that are 2
     oldestTileAt: NOW - 2 * HOUR,
   });
   assert.deepEqual(shown, {
-    chip: '2H AGO',
+    chip: 'Updated 2 h ago',
     inspector: 'Updated 2 h ago',
     hud: '2H AGO',
     ageSec: 7200,
@@ -47,7 +47,7 @@ test('row chip, inspector, HUD and snapshot agree on a layer following the clock
     atMs: scene,
   });
   assert.deepEqual(shown, {
-    chip: '10M AGO',
+    chip: 'Updated 10 min ago',
     inspector: 'Updated 10 min ago',
     hud: '10M AGO',
     ageSec: 600,
