@@ -31,6 +31,7 @@ import {
 } from './policy.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { createLightPoints } from '../../data/lightPoints.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 import { IconSizer } from '../../data/iconTrueSize.js';
 
@@ -584,7 +585,7 @@ export function createQueries({
 
     name: 'Live AIS Vessels',
 
-    icon: '◭',
+    icon: 'directions_boat',
 
     source: 'AISStream',
     // Without an AISStream key the feed cannot start; the panel names the key.
@@ -855,6 +856,26 @@ export function createQueries({
       }
       return result;
     },
+
+    /**
+     * Where each vessel `getAnalystRecords` lists is, its record built only
+     * when asked for (src/data/lightPoints.js).
+     */
+    getNearbyRecords: createLightPoints({
+      ids: () => (state.feed.enabled && state.records.all) || [],
+      place(record, point) {
+        if (
+          !Number.isFinite(record?.lat) ||
+          !Number.isFinite(record.lon) ||
+          !components.rendering.categoryShown(record)
+        )
+          return false;
+        point.lat = record.lat;
+        point.lon = record.lon;
+        return true;
+      },
+      record: mapAnalystRecord,
+    }),
 
     // A Context card refresh names a specific source vessel. A bare legacy
     // lookup can still try the MMSI when the key does not identify a row.

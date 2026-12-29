@@ -110,16 +110,16 @@ test('the kept line sits under the place line and above the action buttons', asy
   if (place) assert.ok(place.compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING, 'after the place line');
 });
 
-test('a kept live run reads Hide while its kept result is shown, Show once hidden', async (t) => {
+test('the Show on map of a kept live run is on while its kept result is shown, off once hidden', async (t) => {
   const h = await mount(t);
   const id = h.keep('recent_imagery');
   h.store.select(id);
   await nextTick();
   assert.equal(h.runs.get(id).artifactsShown, true);
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Hide');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-pressed'), 'true');
   h.store.toggleOnMap(id);
   await nextTick();
-  assert.equal(text($('[data-run-action="overlays"] .run-detail__caption')), 'Show');
+  assert.equal($('[data-run-action="overlays"]').getAttribute('aria-pressed'), 'false');
 });
 
 test('a run that is not kept has no kept line', async (t) => {

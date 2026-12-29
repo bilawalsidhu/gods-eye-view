@@ -85,7 +85,11 @@ test('updates during a mixed-provider read coalesce and retain the newest source
   await flush();
   assert.equal(reads.length, 2);
   assert.equal(finished, 0);
-  assert.match(state._error, /PARTIAL.*NASA FIRMS/);
+  assert.equal(state._error, null);
+  assert.equal(
+    state._sources.find((source) => source.source === 'NASA FIRMS').ok,
+    false,
+  );
   assert.equal(state._count, 0);
   const payload = {
     fires: [conae, nasa],

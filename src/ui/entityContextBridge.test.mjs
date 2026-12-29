@@ -1544,6 +1544,7 @@ test('the map’s Esc leaves the pick to an Esc another owner takes', (t) => {
   esc(document.body);
   assert.equal(store.card?.key, key, 'a playing scene owns this Escape');
   scenes.publishPanel({ running: false });
+  add({ role: 'dialog', 'aria-modal': 'true', hidden: '' });
   assert.equal(esc(document.body).defaultPrevented, true);
   assert.equal(store.card, null, 'an unowned Esc clears the photo card');
   assert.equal(store.wasDismissed(key), false, 'Esc keeps the photo open');

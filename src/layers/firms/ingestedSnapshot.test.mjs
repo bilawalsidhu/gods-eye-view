@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { collectShownAges, MINUTE_MS } from '../../ui/ageTick.js';
+import { layerSnapshot } from '../../data/layerSnapshot.js';
 import { worldClock } from '../../time/worldClock.js';
 import { fireDetectionKey } from '../../data/firmsLabels.js';
 import { setLocale } from '../../i18n/index.js';
@@ -185,6 +186,29 @@ test('an update asked for while a load reads reads again once it ends, and waits
   assert.equal(reads.length, 0);
   assert.equal(layer.ingestedSnapshot().at, 3);
   assert.deepEqual(heardAt, [1, 3]);
+});
+
+test('a snapshot one satellite’s feed is missing from is partial', async (t) => {
+  let answer = snapshot([fire(30, 75)], {
+    sources: [
+      { source: 'VIIRS_NOAA20_NRT', count: 1, ok: true },
+      { source: 'VIIRS_NOAA21_NRT', count: 0, ok: false },
+    ],
+  });
+  const { layer } = layerOn(t, { getSnapshot: async () => answer });
+  const feedState = () =>
+    layerSnapshot({ id: 'local-firms', enabled: true, stats: layer.getStats() })
+      .feedState;
+  await layer.enable(null);
+  assert.equal(layer.getStats().partial, true);
+  assert.equal(feedState(), 'partial');
+  // A feed that answered with no fires is not missing.
+  answer = snapshot([fire(30, 75)], {
+    sources: [{ source: 'VIIRS_NOAA20_NRT', count: 0, ok: true }],
+  });
+  await layer.update();
+  assert.equal(layer.getStats().partial, false);
+  assert.equal(feedState(), 'nominal');
 });
 
 test('a read that fails after its feed’s timeline moved on is no failure of the layer', async (t) => {
@@ -554,7 +578,14 @@ test('queued mixed-source reads preserve partial status, attribution and unknown
   assert.equal(layer.ingestedSnapshot(), partial);
   assert.equal(layer.source, 'CONAE GOES');
   assert.deepEqual(layer.getStats().sources, partial.sources);
-  assert.match(layer.getStats().error, /PARTIAL.*NASA FIRMS/);
+  assert.equal(layer.getStats().error, null);
+  assert.equal(layer.getStats().partial, true);
+  assert.equal(layer.getStats().loading, true);
+  assert.equal(
+    layerSnapshot({ id: 'local-firms', enabled: true, stats: layer.getStats() })
+      .feedState,
+    'loading',
+  );
   assert.equal(layer.getStats().keyRequired, false);
   assert.equal(layer.getShownFires()[0].provider, 'conae-goes');
   assert.equal(layer.getShownFires()[0].frp, null);
@@ -636,7 +667,9 @@ test('a broken subscriber cannot turn a partial feed into a failed read', async 
   await layer.enable(null);
   assert.equal(seen.length, 1);
   assert.equal(seen[0].loading, false);
-  assert.match(seen[0].error, /PARTIAL.*CONAE GOES/);
+  assert.equal(seen[0].error, null);
+  assert.equal(seen[0].partial, true);
+  assert.match(seen[0].loadingLabel, /PARTIAL.*CONAE GOES/);
   assert.equal(layer.getStats().error, seen[0].error);
   assert.equal(layer.source, 'NASA FIRMS');
   answer = null;

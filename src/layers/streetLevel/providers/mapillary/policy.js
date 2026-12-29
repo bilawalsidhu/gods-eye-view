@@ -7,7 +7,7 @@ const msg = (text) => text;
 /** Identity and tuning for the Mapillary street-level provider. */
 export const MAPILLARY_PROVIDER_ID = 'mapillary';
 export const MAPILLARY_NAME = 'Mapillary';
-export const MAPILLARY_LABEL = 'MAPILLARY';
+export const MAPILLARY_LABEL = 'Mapillary';
 export const MAPILLARY_KEY_ID = 'mapillary';
 export const MAPILLARY_GRAPH_HOST = 'https://graph.mapillary.com';
 

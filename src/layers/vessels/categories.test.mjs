@@ -27,6 +27,7 @@ import { vesselModelSpec } from '../../data/fleetModels.js';
 import { cssColor } from '../../render/color.js';
 import { setLocale, t } from '../../i18n/index.js';
 import { formatFact } from '../../data/entityContext.js';
+import { assertLightReaders } from '../../testSupport/lightReaders.mjs';
 import {
   createDefaultLayerState,
   decodeLayerStateParams,
@@ -398,7 +399,7 @@ test('the vessels row has seven chips in order, all on', async () => {
   );
   assert.deepEqual(
     chips.map((chip) => chip.label),
-    ['TANKERS', 'CARGO', 'PASSENGER', 'FISHING', 'SERVICE', 'LEISURE', 'OTHER'],
+    ['Tankers', 'Cargo', 'Passenger', 'Fishing', 'Service', 'Leisure', 'Other'],
   );
   assert.ok(chips.every((chip) => chip.active));
   const other = chips.at(-1);
@@ -479,26 +480,26 @@ test("the chips read as plural category names, apart from the card's ship type w
   try {
     setLocale('ru');
     assert.deepEqual(labels(), [
-      'ТАНКЕРЫ',
-      'ГРУЗОВЫЕ',
-      'ПАССАЖИРСКИЕ',
-      'РЫБОЛОВНЫЕ',
-      'СЛУЖЕБНЫЕ',
-      'ПРОГУЛОЧНЫЕ',
-      'ПРОЧИЕ',
+      'Танкеры',
+      'Грузовые',
+      'Пассажирские',
+      'Рыболовные',
+      'Служебные',
+      'Прогулочные',
+      'Прочие',
     ]);
     assert.equal(cardWord(70), 'Грузовое');
     assert.equal(cardWord(60), 'Пассажирское');
     setLocale('uk');
-    assert.equal(labels()[1], 'ВАНТАЖНІ');
+    assert.equal(labels()[1], 'Вантажні');
     assert.equal(cardWord(70), 'Вантажне');
     setLocale('de');
-    assert.equal(labels()[2], 'PASSAGIERSCHIFFE');
+    assert.equal(labels()[2], 'Passagierschiffe');
     assert.equal(cardWord(60), 'Passagierschiff');
   } finally {
     setLocale('en');
   }
-  assert.equal(labels()[1], 'CARGO');
+  assert.equal(labels()[1], 'Cargo');
 });
 
 test('stations, aircraft and beacons get no ship model', () => {
@@ -600,4 +601,11 @@ test('the card of what is not a vessel names what it is', async () => {
     selected('111244100').details[0],
     /^SAR AIRCRAFT · .*KT · 180°$/,
   );
+});
+
+test('its light points are the vessels its list shows, without a hidden category', async () => {
+  const { layer } = await setup();
+  assert.equal(assertLightReaders(layer).placed.length, FLEET.length);
+  layer.setParams({ fishing: false });
+  assert.equal(assertLightReaders(layer).placed.length, FLEET.length - 1);
 });
