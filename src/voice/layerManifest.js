@@ -142,6 +142,7 @@ const layers = [
       fields: {
         speedKts: ['n', 'kn'],
         courseDeg: ['n', 'deg'],
+        lengthM: ['n', 'm'],
         name: ['t'],
         mmsi: ['t'],
         shipType: ['t'],

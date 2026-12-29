@@ -190,10 +190,6 @@ body.scene-playback-mode .gev-anno-hud-bar {
   background: transparent;
   color: var(--gev-anno-text, rgb(var(--color-text-primary-rgb) / 0.96));
   opacity: 0.84;
-  font: inherit;
-  letter-spacing: inherit;
-  padding: 2px 5px;
-  border-radius: 2px;
   cursor: pointer;
   transition:
     opacity 120ms ease,
@@ -204,7 +200,6 @@ body.scene-playback-mode .gev-anno-hud-bar {
 .gev-anno-hud-btn:focus-visible {
   opacity: 1;
   background: rgb(var(--color-white-rgb) / 0.12);
-  outline: none;
 }
 .gev-anno-hud-btn.is-primary {
   opacity: 1;

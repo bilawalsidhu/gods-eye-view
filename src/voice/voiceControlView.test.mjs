@@ -140,3 +140,32 @@ test('Preview is not reported visible while the error tray replaces the card', a
   ui.update('root', { status: 'error' });
   assert.equal(panel.snapshot().previewVisible, false);
 });
+
+test('the dock Settings button is in the tab order and regains focus on Back', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  document.body.firstElementChild.id = 'command-dock';
+  const ui = createTestVoiceUi({ panel: true, pinia });
+  const panel = createManualVoicePanel({
+    ui,
+    card: { setPresented() {} },
+    getPreviewEnabled: () => true,
+    copy: { previewEmpty: 'Empty', previewDisabled: 'Off' },
+  });
+  t.after(() => panel.destroy());
+  panel.select('preview');
+  await settle();
+  const settings = $('#gev-voice-settings-tab');
+  assert.equal(settings.tabIndex, 0);
+  assert.equal(settings.hasAttribute('role'), false);
+  assert.equal(settings.hasAttribute('aria-selected'), false);
+  assert.equal($('#gev-voice-preview-tab'), null);
+  settings.focus();
+  settings.click();
+  await settle();
+  const back = $('#gev-voice-back');
+  assert.ok(document.activeElement === back);
+  back.click();
+  await settle();
+  assert.ok(document.activeElement === settings);
+  assert.equal(settings.tabIndex, 0);
+});

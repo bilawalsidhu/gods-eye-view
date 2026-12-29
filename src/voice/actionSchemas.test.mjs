@@ -116,8 +116,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area adds reach: a flight time, its aircraft, there and back.
     // set_layer_visibility adds "all".
     // osm_query adds liveFilters, for a live layer as one side.
+    // ais-live-vessels adds lengthM.
     // INFONA adds source and estimated-area fields to the fire perimeter query.
-    '5bcde6a87890982a93178f8f0fc76b6ef884218fcfe45838097569f2cbedca69',
+    'c5182e0d6ee01f198cdb1459b8386d635774575f4ca0c0305c99aee1b247bc2e',
   );
 });
 

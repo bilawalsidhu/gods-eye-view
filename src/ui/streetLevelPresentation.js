@@ -183,9 +183,7 @@ function presentViewer(state) {
     captionRight: right.join(' · '),
     captionDate: date,
     link: street.externalUrl || null,
-    linkLabel: street.providerLabel
-      ? `${translateKnown(street.providerLabel)} ↗`
-      : '',
+    linkLabel: street.providerLabel ? translateKnown(street.providerLabel) : '',
   };
 }
 
