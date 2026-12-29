@@ -139,7 +139,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
     [...document.querySelectorAll('[data-cockpit-display-slot]')].map(
       (slot) => slot.dataset.cockpitDisplaySlot,
     ),
-    ['look', 'hud', 'detection', 'parameters', 'models3d'],
+    ['look', 'parameters', 'hud', 'detection', 'models3d'],
   );
 });
 

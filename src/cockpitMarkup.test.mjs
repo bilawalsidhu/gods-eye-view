@@ -393,11 +393,11 @@ test('Cockpit holds back routine loading lines but never a failure, retry or mis
   );
   assert.ok(orbitRule, 'orbit moves it down');
   const banner = css.match(
-    /\.cockpit-orbital-over \{[^}]*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);/,
+    /\.cockpit-orbital-over \{[^}]*top: clamp\(18px, 3vh, 34px\);/,
   );
-  assert.ok(banner);
+  assert.ok(banner, 'CURRENTLY OVER sits level with the topline');
   // The banner is one 12px line with 4px padding and a border: under 30px.
-  assert.ok(Number(orbitRule[1]) >= Number(banner[1]) + 30);
+  assert.ok(Number(orbitRule[1]) >= 30);
 });
 
 test('in orbit the Intel HUD corners read at full size; other cockpits keep the visor scale', () => {

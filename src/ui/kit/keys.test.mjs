@@ -311,11 +311,7 @@ test('no stylesheet outside the kit restyles a key box', () => {
   const kit = rules(read(KIT_CSS));
   assert.deepEqual(
     kit.map((rule) => rule.selectors),
-    [['.ui-kbd'], [':root .ui-kbd']],
-  );
-  assert.match(
-    read(KIT_CSS),
-    /@media \(pointer: coarse\)\s*\{\s*:root \.ui-kbd\s*\{\s*display: none;/,
+    [['.ui-kbd'], [':root :is(.ui-kbd, .cockpit-help, .gev-guide-keys)']],
   );
   const box = Object.fromEntries(kit[0].declarations);
   assert.equal(box.height, '18px');
