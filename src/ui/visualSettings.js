@@ -522,6 +522,8 @@ export class VisualSettings {
     }
     if (!this._cockpitDisclosureOpen?.('display')) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
+    // Picked from a tile: the tiles stay where they are for the next pick.
+    if (document.activeElement?.closest?.('.visual-looks')) return;
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         this._sliderPanel?.scrollIntoView?.({ block: 'nearest' });

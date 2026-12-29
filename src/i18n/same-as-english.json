@@ -70,7 +70,8 @@
     "▲ {frp} MW",
     "{n} MW",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "de": [
     "1 min/s",
@@ -353,7 +354,8 @@
     "{h} h {m} min",
     "{n} min",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key hint|NADIR"
   ],
   "es": [
     "1 min/s",
@@ -582,7 +584,8 @@
     "Visible",
     "Visual",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "fr": [
     "1 min/s",
@@ -894,7 +897,8 @@
     "HUD",
     "Guide",
     "Style",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "it": [
     "1 min/s",
@@ -1181,7 +1185,8 @@
     "REPLAY",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "ja": [
     "1090 MHz",
@@ -1292,7 +1297,8 @@
     "Wikidata",
     "Wikipedia",
     "HUD",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "pt": [
     "1 min/s",
@@ -1528,7 +1534,8 @@
     "Status",
     "HUD",
     "{n} ac",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "ru": [
     "1900–1945",
@@ -1590,7 +1597,8 @@
     "{time} UTC",
     "{utc} UTC",
     "KEYHOLE",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "sv": [
     "1 min/s",
@@ -1815,7 +1823,9 @@
     "satellite class|Nav",
     "satellite class|Starlink",
     "{time} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key hint|NADIR",
+    "key|Home"
   ],
   "uk": [
     "1900–1945",
@@ -1869,7 +1879,8 @@
     "{region}, {country}",
     "{time} UTC",
     "{utc} UTC",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1975,7 +1986,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2081,7 +2093,8 @@
     "{value} km²",
     "km²",
     "{n} mm",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ],
   "he": [
     "1090 MHz",
@@ -2208,6 +2221,7 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "{area} · {span}"
+    "{area} · {span}",
+    "key|Home"
   ]
 }

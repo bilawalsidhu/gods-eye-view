@@ -207,12 +207,7 @@
 
 /* Square panels and buttons. */
 #cockpit-hud[data-subject='vessel']
-  :is(
-    .cockpit-vision-controls,
-    .cockpit-vision-controls button,
-    .cockpit-utility-glyph,
-    .cockpit-route-direction small
-  ) {
+  :is(.cockpit-utility-glyph, .cockpit-route-direction small) {
   border-radius: 2px;
 }
 body.cockpit-bridge #view-switcher button {

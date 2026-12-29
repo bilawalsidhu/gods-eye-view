@@ -141,7 +141,7 @@ export const useDisplayStore = defineStore('gev-display', () => {
   const [parameters, publishParameters] = presented();
 
   /**
-   * The Cockpit's Display popover slots while Cockpit shows the Display
+   * The Cockpit's Visual panel slots while Cockpit shows the Display
    * controls, `{hud, detection, parameters, models3d}` (elements); null while
    * they stay in the Display panel. The panel teleports its groups there.
    */

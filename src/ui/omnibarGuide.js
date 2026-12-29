@@ -385,7 +385,7 @@ export const FEATURE_GUIDES = Object.freeze({
         $('.visual-presets__grid')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('.visual-presets__grid')],
       text: () =>
-        t('Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)'),
+        t('Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)'),
     },
   ],
   'map-source': () => [
