@@ -69,6 +69,7 @@ import {
   inspectorHasLayers,
   MISSIONS_LAYER,
   presentLayerRow,
+  rowOn,
   showsPointWeather,
   splitBar,
 } from './layerRowState.js';
@@ -1180,8 +1181,12 @@ function viewLists(cards, missionsOn, query, counts, smart, now) {
   if (!center) return { lists: [], omitted: 0 };
   const globe = cards.scopeTier?.globe ?? false;
   const live = cards.liveLayers();
+  // On their first load, layers have a card in Inspect but no records to read.
+  const rows = cards.allLayers();
+  const starting = rows.filter((row) => !row.enabled && rowOn(row));
+  const shown = [...live, ...starting];
   // Satellites stay in: they are read apart only for the shown view's lists.
-  const excluded = viewExcluded(cards, live, { query, globe, missionsOn });
+  const excluded = viewExcluded(cards, shown, { query, globe, missionsOn });
   excluded.delete('satellites');
   let groups;
   if (query || cards.readViewContextShown()) {
@@ -1209,9 +1214,18 @@ function viewLists(cards, missionsOn, query, counts, smart, now) {
   } else {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
-  const rank = (id) => countLayerRank(id, live);
+  const rank = (id) => countLayerRank(id, rows);
   const autoRank = (id) => smart?.autoRank(id) ?? 0;
-  const lists = groups
+  const loading = starting
+    .filter(({ id }) => !excluded.has(id))
+    .map((row) => ({
+      layerId: row.id,
+      layerName: row.name,
+      count: null,
+      items: [],
+      loading: true,
+    }));
+  const lists = [...groups, ...loading]
     .map((group) => {
       const listed = layerList(cards, group, center, {
         remembers: !query,
@@ -1223,7 +1237,7 @@ function viewLists(cards, missionsOn, query, counts, smart, now) {
       const summary = query ? null : areaSummary(cards, group.layerId, group);
       const { classes, ...plain } = listed;
       const list = summary ? { ...plain, summary } : listed;
-      const row = live.find(({ id }) => id === group.layerId);
+      const row = shown.find(({ id }) => id === group.layerId);
       const presentation = row ? presentLayerRow(row) : null;
       const tone = presentation?.tone ?? null;
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
@@ -1561,7 +1575,8 @@ export function sameShared(a, b) {
 /**
  * Read what the Context panel shows now.
  * @param {object} cards The entity card store.
- * @param {{missions?: object|null, counts?: object|null, lastLoaded?: object,
+ * @param {{missions?: object|null, counts?: object|null,
+ *   smart?: {autoRank: (id: string) => number}|null, lastLoaded?: object,
  *   radiusKm?: number, hazards?: Function, waitMs?: number, now?: number, ready?: Promise<unknown>}} [options]
  */
 export async function readPanelContext(cards, options = {}) {

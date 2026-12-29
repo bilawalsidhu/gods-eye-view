@@ -3383,3 +3383,53 @@ test("a mission export reads its pad's local scopes as its card does", async () 
   assert.equal(o.limit, LIST_ROWS);
   assert.deepEqual([o.anchor.lat, o.anchor.lon], [28.5, -80.6]);
 });
+
+test('the view export lists a layer on its first load where its card stands', async () => {
+  const rows = [
+    { id: 'volcanoes', name: 'Volcanoes', enabled: true, stats: { count: 1 } },
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: false,
+      lifecycleState: 'enabling',
+      stats: { loading: true },
+    },
+    {
+      id: 'shipwrecks',
+      name: 'Shipwrecks',
+      enabled: true,
+      stats: { count: 1 },
+    },
+    {
+      id: 'cctv',
+      name: 'Cameras',
+      enabled: false,
+      lifecycleState: 'enabling',
+      stats: { loading: true },
+    },
+    { id: 'local-dams', name: 'Dams', enabled: false, stats: {} },
+  ];
+  const live = rows.filter((row) => row.enabled);
+  const c = cards({
+    readViewContextShown: () => true,
+    allLayers: () => rows,
+    liveLayers: () => live,
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    inspectorGroups: () =>
+      live.map(({ id }) => ({
+        layerId: id,
+        scope: 'view',
+        count: 1,
+        items: [{ title: id, identity: { layerId: id, id } }],
+      })),
+  });
+  const { view } = await readPanelContext(c, opts());
+  assert.deepEqual(
+    view.layers.map(({ layerId, status, count }) => [layerId, status, count]),
+    [
+      ['volcanoes', 'ok', 1],
+      ['earthquakes', 'loading', null],
+      ['shipwrecks', 'ok', 1],
+    ],
+  );
+});
