@@ -7,9 +7,11 @@
  * Every tile's volume holds its content and its descendants, so a volume
  * out of reach leaves out all that is under it, and only those around the
  * point are opened. A tile in reach whose children are not known is counted
- * as surface, loaded or not: the answer errs towards "within". A coarse tile
- * drawn in its children's place may stand outside their volumes, so the
- * tiles drawn now are asked about too.
+ * as surface, loaded or not: the answer errs towards "within". A tile's own
+ * content may stand outside its children's volumes, so it counts too where it
+ * can be drawn: beside its children, or in their place while any is not
+ * loaded. So do the tiles drawn last (a tileset that skips levels draws
+ * coarse tiles among finer ones); a pick leaves only its own in that list.
  */
 import * as Cesium from 'cesium';
 import { selectedTiles, tileVolume } from './internals.js';
@@ -23,10 +25,20 @@ function volumeWithin(tile, point, reach2) {
   return !(volume.distanceSquaredTo(point) > reach2);
 }
 
+/** Whether `tile`, with `children`, may be drawn itself. */
+function drawsItself(tile, children) {
+  if (!tile.contentReady || tile.hasEmptyContent || tile.hasTilesetContent)
+    return false;
+  if (tile.refine !== Cesium.Cesium3DTileRefine.REPLACE) return true;
+  for (let i = 0; i < children.length; i++)
+    if (!children[i].contentReady) return true;
+  return false;
+}
+
 function treeWithin(tile, point, reach2) {
   if (!volumeWithin(tile, point, reach2)) return false;
   const children = tile.children;
-  if (!children?.length) return true;
+  if (!children?.length || drawsItself(tile, children)) return true;
   for (let i = 0; i < children.length; i++)
     if (treeWithin(children[i], point, reach2)) return true;
   return false;
