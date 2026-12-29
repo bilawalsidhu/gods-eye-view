@@ -25,14 +25,22 @@ export function createScenePlaybackAdapter(
         token,
         releaseAuthority,
       );
-      if (!token || released) director._loadedSceneId = null;
+      if (!token || released) {
+        if (typeof director._setLoadedScene === 'function')
+          director._setLoadedScene(null);
+        else director._loadedSceneId = null;
+      }
       return released;
     },
     selectShot({ scene, shot, index, total }) {
-      director._selectedSceneId = scene.id;
-      director._selectedShotId = shot.id;
-      director._renderSceneSelect();
-      director._renderShotList();
+      if (typeof director._selectPlaybackShot === 'function') {
+        director._selectPlaybackShot(scene, shot);
+      } else {
+        director._selectedSceneId = scene.id;
+        director._selectedShotId = shot.id;
+        director._renderSceneSelect();
+        director._renderShotList();
+      }
       director._updateStatus(() =>
         t('Running {index}/{total}: {scene} / {shot}', {
           index: index + 1,
@@ -73,7 +81,9 @@ export function createScenePlaybackAdapter(
       return result;
     },
     travel({ scene, shot, token, resume }) {
-      director._loadedSceneId = scene.id;
+      if (typeof director._setLoadedScene === 'function')
+        director._setLoadedScene(scene);
+      else director._loadedSceneId = scene.id;
       const duration = shot.durationSec || defaultShotDurationSec;
       const cameraProgress = resume?.cameraProgress ?? 0;
       timing = director._startSceneClockTicker(
@@ -125,7 +135,12 @@ export function createScenePlaybackAdapter(
     complete() {
       director._setProgress(1);
       director._updateStatus(() => t('Scene run complete'));
-      director._logEvent('scene_run_complete', {});
+      director._logEvent('scene_run_complete', {
+        sceneId: director._activeSceneId ?? director._selectedSceneId,
+        shotId: director._activeSceneId
+          ? director._activeShotId
+          : director._selectedShotId,
+      });
     },
   };
 }

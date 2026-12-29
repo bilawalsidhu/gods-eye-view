@@ -7,6 +7,8 @@ import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
+import { poseAt } from '../../testSupport/cameraPoses.mjs';
+import { recordFrameTest, viewFrameOf } from '../../geo/viewFrame.js';
 import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
 import {
   FLEET_TEST_POLICY,
@@ -615,4 +617,25 @@ test('deep zoom brackets follow hull length, beam and heading on both query path
   const far = layer.getDetectableObjectById('111');
   assert.equal(far.bracketHalfWidth, far.bracketHalfHeight);
   assert.ok(far.bracketHalfWidth >= 5 && far.bracketHalfWidth < halfBeam);
+});
+
+test('following the clock, a vessel is in view where it is drawn at the time', (t) => {
+  const { layer, viewer } = setup(t);
+  layer.testing._followClockForTest(T + 10_000);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [row(minuteFixes)]);
+  layer.testing._runClockPassForTest(T + 10_000);
+  const record = layer.testing.vesselState.state.records.byId.get('111');
+  const analystRow = {
+    id: 'PACIFIC STAR',
+    vesselId: '111',
+    lat: record.lat,
+    lon: record.lon,
+  };
+  // About 700 m of water, north to south.
+  const over = (lat) => recordFrameTest(viewFrameOf(poseAt(lat, 4.05, 600)));
+  for (const layerId of ['ais-live-vessels', 'vessels'])
+    for (const item of [record, analystRow]) {
+      assert.equal(over(51.9317)(layerId, item), true);
+      assert.equal(over(51.95)(layerId, item), false, 'its last report');
+    }
 });

@@ -18,7 +18,7 @@ import {
   VIEW_CENTRE_LABEL,
   attachVoiceResult,
 } from './speech.js';
-import { resolveDeicticArgs } from './deixis.js';
+import { goneName, resolveDeicticArgs } from './deixis.js';
 import { isStoriesOpen } from './realtimeInputPolicy.js';
 export { readLayerLifecycleSummary } from './layerSummary.js';
 import { msg, englishText } from '../i18n/marker.js';
@@ -80,7 +80,10 @@ import {
   streetLevelCardKey,
 } from '../ui/streetLevelEvents.js';
 import {
+  acosClamped,
   distance as chordM,
+  dot,
+  fromDegrees,
   fromRadians,
   toCartographicRadians,
   toDegrees,
@@ -89,6 +92,8 @@ import {
 } from '../geo/index.js';
 import { sphereFromPoints } from '../geo/sphere.js';
 import { eyeZoomed } from '../geo/eyeMoves.js';
+import { isViewFrame, viewFrameOf } from '../geo/viewFrame.js';
+import { loadViewGround, viewGroundHeight } from '../queries/heights.js';
 import {
   cameraOf,
   canvasOf,
@@ -614,6 +619,7 @@ export function createGevActionRunner({
   const ensureAnalystEngine = () =>
     (analystEngine ||= createAnalystEngine(
       analystProviders(viewer, dataManager, {
+        floorServices,
         placeSearch,
         resolveRegionRing,
         resolveAreaScope: voiceAreas.resolveAreaScope,
@@ -1127,6 +1133,7 @@ export function createGevActionRunner({
       // last answer.
       answer = await createAnalystEngine(
         analystProviders(viewer, dataManager, {
+          floorServices,
           placeSearch,
           resolveRegionRing,
         }),
@@ -1610,20 +1617,24 @@ export function createGevActionRunner({
       reportProgress('nearest', location.label);
       const nearestEngine = createAnalystEngine(
         analystProviders(viewer, dataManager, {
+          floorServices,
           recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
           placeSearch,
           resolveRegionRing,
         }),
       );
       const nearestIn = (scope) =>
-        nearestEngine.query({
-          layers: [layerId],
-          scope,
-          filters: [{ field: 'onGround', op: 'eq', value: false }],
-          sortBy: 'distance',
-          sortDir: 'asc',
-          limit: 1,
-        });
+        nearestEngine.query(
+          {
+            layers: [layerId],
+            scope,
+            filters: [{ field: 'onGround', op: 'eq', value: false }],
+            sortBy: 'distance',
+            sortDir: 'asc',
+            limit: 1,
+          },
+          { signal: runOptions.signal, isCurrent: current },
+        );
       let nearest = await nearestIn({ kind: 'view' });
       // A city view can hold no airborne aircraft while one is just beyond
       // it: the nearest within reach of the place itself is taken then.
@@ -2815,7 +2826,7 @@ export function createGevActionRunner({
           return {
             ok: false,
             action: 'fly_to_location',
-            error: `${args.entity.label || args.entity.id} is no longer loaded`,
+            error: `${goneName(args.entity)} is no longer loaded`,
           };
         }
         const { entity: _entity, ...rest } = args;
@@ -3554,6 +3565,7 @@ export function createGevActionRunner({
           preResolvedRegion || preResolvedArea
             ? createAnalystEngine(
                 analystProviders(viewer, dataManager, {
+                  floorServices,
                   placeSearch,
                   resolveRegionRing: resolveRegionForRun,
                   resolveAreaScope: resolveAreaForRun,
@@ -3905,6 +3917,7 @@ export function createGevActionRunner({
           const outside = await ask(
             createAnalystEngine(
               analystProviders(viewer, dataManager, {
+                floorServices,
                 placeSearch,
                 resolveRegionRing,
                 resolveAreaScope: voiceAreas.resolveAreaScope,
@@ -4688,6 +4701,7 @@ export function createGevActionRunner({
           osmPlaces()
             ?.getAnalystRecords?.()
             .find((record) => record.id === id) || null,
+        locate: (target) => locateLayerEntity(dataManager, target),
         imageFrame: deixis?.imageFrame?.() || null,
         cameraKey: deixis?.cameraKey?.() || null,
       });
@@ -6140,6 +6154,13 @@ function extractTargetFromRegion(region) {
   return null;
 }
 
+/**
+ * A camera this many times higher than a place is framed from shows too little
+ * of it: a layer loaded by view holds only a few of its contacts from there.
+ */
+const TOO_HIGH_TO_SHOW = 4;
+
+/** Whether the view does not show `target`: it is off to a side, or far below. */
 function isTargetOutsideView(viewer, target) {
   if (
     !viewer ||
@@ -6173,6 +6194,8 @@ function isTargetOutsideView(viewer, target) {
         { lat: target.lat, lon: target.lon },
       );
       if (distKm > viewRadiusKm) return true;
+      const rangeM = computeAutoFlyRangeM(target);
+      if (rangeM && pose.height > TOO_HIGH_TO_SHOW * rangeM) return true;
     }
   } catch {
     /* Minimal test viewer without camera pose */
@@ -6217,6 +6240,7 @@ function computeAutoFlyRangeM(target) {
 
 function buildSpotlightRegionFromScope(resolvedScope, rawScope = null) {
   if (resolvedScope && typeof resolvedScope === 'object') {
+    if (isViewFrame(resolvedScope.frame)) return { frame: resolvedScope.frame };
     const label =
       typeof resolvedScope.name === 'string' && resolvedScope.name.trim()
         ? resolvedScope.name.trim().slice(0, 80)
@@ -8797,6 +8821,7 @@ async function getEntityContext(
   // A different card, surface or location permission makes the panel read stale.
   const subjectAtStart = panelSubject();
   const sharedAtStart = openCardShared();
+  const viewAtStart = panelView();
   const [scene, read] = await Promise.all([
     scenePromise,
     contextPanel(scenePromise),
@@ -8830,6 +8855,7 @@ async function getEntityContext(
       panelSubject() !== subjectAtStart ||
       !sameShared(sharedAtStart, read.shared) ||
       !sameShared(sharedAtStart, openCardShared()) ||
+      !samePanelView(viewAtStart, panelView()) ||
       openSightingMoved(dataManager, sightingsAfter));
   const panel = changed
     ? { shows: 'changed', searchActive: read.panel?.searchActive === true }
@@ -8856,6 +8882,7 @@ async function getEntityContext(
     selected: selected || null,
     visible,
     count: visible.length,
+    ...(selected ? {} : aircraftInViewFields(viewer, dataManager)),
     visibleScanSkipped: !shouldScanVisibleEntities(cameraHeightM),
     panel,
   };
@@ -8894,7 +8921,10 @@ export function fitEntityContextResult(result, budget = TEXT_TOOL_MAX_BYTES) {
   return result;
 }
 
-/** Identify the card, surface, mission and location permission for this panel read. */
+/**
+ * Identify the card, surface, mission and location permission for this panel
+ * read. The view itself is compared apart (samePanelView).
+ */
 function panelSubject() {
   try {
     const pinia = applicationPinia();
@@ -8914,10 +8944,6 @@ function panelSubject() {
       contextNeedle.value,
       cards.panelSurface === 'view'
         ? [
-            cards.view?.center,
-            cards.view?.rect,
-            cards.view?.heightM,
-            cards.view?.pose,
             cards.inspectorLists.cameras ?? null,
             cards.inspectorLists.radio ?? null,
           ]
@@ -8931,6 +8957,38 @@ function panelSubject() {
   } catch {
     return null;
   }
+}
+
+/** The view the overview is read from and whether its camera is moving; null on another surface. */
+function panelView() {
+  try {
+    const cards = useEntityCardStore(applicationPinia());
+    return cards.panelSurface === 'view'
+      ? { where: cards.view, moving: cards.viewMoving }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether an overview read in view `a` still holds in view `b`. A camera
+ * already moving (following, an orbit) may go on during the read, by up to the
+ * camera port's own default `changed` measure: half its height, or a quarter
+ * of the vertical field of view. Any other difference is another view.
+ */
+function samePanelView(a, b) {
+  if (!a || !b) return a === b;
+  const fields = ({ where }) =>
+    JSON.stringify([where?.center, where?.rect, where?.heightM, where?.pose]);
+  if (fields(a) === fields(b)) return true;
+  const from = a.where?.frustum;
+  const to = b.where?.frustum;
+  if (!a.moving || !b.moving || !from || !to) return false;
+  return (
+    chordM(from.position, to.position) <= a.where.heightM / 2 &&
+    acosClamped(dot(from.direction, to.direction)) <= Math.atan(from.tanY) / 2
+  );
 }
 
 /**
@@ -8967,10 +9025,20 @@ async function contextPanel(sceneReady) {
 
 const AIRCRAFT_LAYERS = new Set(['flights', 'military']);
 
-/** Live position of a layer record by id, or null when it is gone. */
-function locateLayerEntity(dataManager, { layerId, id, lat, lon }) {
+/**
+ * Live position of a layer record by id, or null when it is gone. A `pointed`
+ * target (typed chat's pointer) is a train or a vehicle where it is drawn, not
+ * where it last reported, by the key its pick carries.
+ */
+function locateLayerEntity(dataManager, { layerId, id, lat, lon, pointed }) {
   if (!layerId || !id) return null;
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return null;
+  if (pointed) {
+    const drawn = dataManager?.layers
+      ?.get(layerId)
+      ?.module?.drawnPlaceOf?.(String(id));
+    if (drawn) return drawn;
+  }
   let found = null;
   try {
     found =
@@ -9284,6 +9352,7 @@ async function getTargetContext(
       : {}),
     visible,
     count: visible.length,
+    ...aircraftInViewFields(viewer, dataManager),
   };
 }
 
@@ -9646,6 +9715,82 @@ function visibleEntityContexts(
     .sort((a, b) => a.distancePx - b.distancePx)
     .slice(0, limit)
     .map((item) => item.summary);
+}
+
+/** Aircraft an in-view answer lists, and how far from the camera they are looked for. */
+const IN_VIEW_AIRCRAFT = 3;
+const IN_VIEW_AIRCRAFT_KM = 300;
+/** The types a feed gives airport vehicles and ground stations, and their emitter categories. */
+const GROUND_TYPES = new Set(['ZVEH', 'GRND', 'TWR', 'GND']);
+const GROUND_CATEGORY = /^(C[1-5]|1[6-9]|20)$/i;
+
+/** Whether a Flights record is an airport vehicle or a transmitter, not an aircraft. */
+const isGroundContact = (row) =>
+  row.transmitter === true ||
+  Boolean(row.stationType) ||
+  GROUND_TYPES.has(String(row.typeCode ?? '').toUpperCase()) ||
+  GROUND_CATEGORY.test(String(row.category ?? ''));
+
+/**
+ * The aircraft on screen nearest its middle, first the nearest: what "this
+ * plane" means when none is selected or pointed at. The scan of visible
+ * entities holds no aircraft. Empty from as high as that scan is skipped.
+ */
+function aircraftInView(viewer, dataManager) {
+  const query = findQuery(viewer);
+  const camera = cameraOf(viewer).pose();
+  if (!query || !shouldScanVisibleEntities(camera.height)) return [];
+  const canvas = canvasOf(viewer);
+  const width = canvas.clientWidth || canvas.width || 0;
+  const height = canvas.clientHeight || canvas.height || 0;
+  // Not the point looked at: a view tilted up to an aircraft may have none.
+  const center = { lat: camera.lat, lon: camera.lon };
+  const nearest = new Map();
+  for (const layerId of AIRCRAFT_LAYERS) {
+    if (!dataManager.isEnabled?.(layerId)) continue;
+    const module = dataManager.layers?.get(layerId)?.module;
+    for (const row of module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || []) {
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
+      if (isGroundContact(row)) continue;
+      if (greatCircleKm(center, row) > IN_VIEW_AIRCRAFT_KM) continue;
+      const screen = query.project(
+        fromDegrees(row.lon, row.lat, Number(row.altitudeM) || 0),
+      );
+      if (
+        !screen ||
+        screen.x < 0 ||
+        screen.y < 0 ||
+        screen.x > width ||
+        screen.y > height
+      )
+        continue;
+      const distancePx = Math.hypot(
+        screen.x - width / 2,
+        screen.y - height / 2,
+      );
+      const id = String(row.icao24 ?? row.id);
+      // One in both feeds is listed once.
+      if (!(nearest.get(id)?.distancePx <= distancePx))
+        nearest.set(id, { layerId, id, label: row.callsign, distancePx });
+    }
+  }
+  return [...nearest.values()]
+    .sort((a, b) => a.distancePx - b.distancePx)
+    .slice(0, IN_VIEW_AIRCRAFT)
+    .map((item) => describeTargetEntity(dataManager, item))
+    .filter(Boolean);
+}
+
+/** `aircraftInView` as an answer's fields; none without an aircraft. */
+function aircraftInViewFields(viewer, dataManager) {
+  const aircraft = aircraftInView(viewer, dataManager);
+  return aircraft.length
+    ? {
+        aircraft,
+        aircraftNote:
+          'Nearest the middle of the screen first. "This plane" with none selected is the first: name it and say it is the one nearest the middle.',
+      }
+    : {};
 }
 
 function insertNearestRecord(records, candidate, limit) {
@@ -10294,6 +10439,7 @@ function analystProviders(
   viewer,
   dataManager,
   {
+    floorServices,
     recordLimitByLayer = null,
     placeSearch = unavailablePlaceSearch,
     resolveRegionRing = (name) =>
@@ -10430,17 +10576,28 @@ function analystProviders(
         label: subject.label || subject.id || null,
       };
     },
-    getViewContext() {
+    getViewContext({ signal = null } = {}) {
       const pose = findCamera(viewer)?.pose?.();
       if (!pose) return null;
       const altKm = pose.height / 1000;
-      // View radius scales with altitude: street-level asks stay local,
-      // country-level asks sweep wide. Clamped so "in view" is never absurd.
+      // Fall back to a labelled radius when the camera has no usable frame.
       const viewRadiusKm = Math.max(25, Math.min(2500, altKm * 1.6));
       return {
         lat: pose.lat,
         lon: pose.lon,
         viewRadiusKm,
+        get frame() {
+          // The ground can take seconds to load, and moving records are tested
+          // where they are drawn when it has: read the camera each time.
+          const frameOn = (groundAt) =>
+            viewFrameOf(findCamera(viewer)?.pose?.(), groundAt);
+          return loadViewGround(viewer, frameOn, floorServices, signal).then(
+            (waitedM) =>
+              frameOn((at) =>
+                viewGroundHeight(viewer, at, floorServices, waitedM),
+              ),
+          );
+        },
       };
     },
   };
@@ -11240,6 +11397,7 @@ const NUMERIC_FILTER_UNITS = Object.freeze({
   speedKts: 'kt',
   speedMps: 'm/s',
   altitudeM: 'm',
+  lengthM: 'm',
   ageHours: 'h',
   depthKm: 'km',
 });

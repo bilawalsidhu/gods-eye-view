@@ -371,3 +371,36 @@ test('a card listing rows that open their items stays past the idle timeout', ()
   assert.equal(card.snapshot().visible, true);
   card.destroy();
 });
+
+test('names on the cards are isolated, so a leading number stays first in right-to-left text', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  stubCards(pinia);
+  const ui = createTestVoiceUi({ panel: true, pinia });
+  const card = result({
+    referents: [TANKER, { n: 2, label: '30 St Mary Axe' }],
+  });
+  ui.replace('card', {
+    ...ui.state.card,
+    visible: true,
+    pointer: { visible: true, kind: 'THIS', text: '30 St Mary Axe' },
+    result: card,
+  });
+  ui.setChatMessages([
+    {
+      id: 1,
+      role: 'assistant',
+      text: 'Done.',
+      results: [{ tool: 'annotate_map', callId: 'call-1', ...card }],
+    },
+  ]);
+  await settle();
+  const names = (selector) => $$(selector).map((name) => name.textContent);
+  for (const root of ['#gev-voice-card-referents', '#gev-chat-messages'])
+    assert.deepEqual(names(`${root} .gev-result-row-label > bdi`), [
+      '1 MR TANKER 1',
+      '30 St Mary Axe',
+    ]);
+  assert.deepEqual(names('#gev-voice-card-pointer-text > bdi'), [
+    '30 St Mary Axe',
+  ]);
+});

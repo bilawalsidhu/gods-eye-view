@@ -1,3 +1,4 @@
+import { loadedSurfaceHeight } from '../../queries/heights.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from 'cesium';
@@ -7,7 +8,6 @@ import {
   detailBand,
   EYE_LOOK_MS,
   eyeMoved,
-  loadedSurfaceHeight,
   renderedRoadHeight,
   prepareRoadSurfaces,
   roadSurfaceChunks,

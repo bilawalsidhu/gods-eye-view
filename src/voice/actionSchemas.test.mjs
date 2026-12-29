@@ -118,7 +118,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area adds reach: a flight time, its aircraft, there and back.
     // set_layer_visibility adds "all".
     // osm_query adds liveFilters, for a live layer as one side.
-    '6d48a5e161b59bb910dbc2e21401d9bc6d794c0f6a7b8159693eed06178b86db',
+    // ais-live-vessels adds lengthM.
+    '00567e6f662fa811b04596e13c498ece3615e62c6a416ea73f06777540c322b0',
   );
 });
 

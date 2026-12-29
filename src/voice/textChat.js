@@ -13,6 +13,7 @@ import {
   responseInstructionForToolResult,
   TOOL_ROUNDS_SPENT,
 } from './realtimeProtocol.js';
+import { pointerTurnContext } from './pointerContext.js';
 
 const encoder = new TextEncoder();
 const byteSize = (value) =>
@@ -48,6 +49,7 @@ export function createTextChat({
   chatEndpoint,
   radioLayer = null,
   dataManager = null,
+  pointer = null,
   timeoutMs = 90000,
 }) {
   const protocol = textProtocols[provider];
@@ -59,6 +61,8 @@ export function createTextChat({
   let sequence = 0;
   let history = [];
   let mapEvents = [];
+  // The model was last told that something is pointed at.
+  let pointerSent = false;
   let radioPending = null;
   let radioHandoff = null;
   let unsubscribeControls;
@@ -115,11 +119,26 @@ export function createTextChat({
     turn = null;
     history = [];
     mapEvents = [];
+    pointerSent = false;
     if (!preserveStatus && !removeUi) state('idle');
   };
   signal?.addEventListener('abort', () => stop({ removeUi: true }), {
     once: true,
   });
+  /**
+   * Read the pointer for this message. The model learns only what kind of
+   * thing is pointed at, as in voice without a gesture; old turns leave the
+   * history, so it is told every time.
+   */
+  const readPointer = () => {
+    const context = pointerTurnContext(pointer?.beginChatTurn?.(), {
+      at: 'text',
+      gesture: false,
+      sentKey: pointerSent ? 'sent' : null,
+    });
+    pointerSent = Boolean(context?.item.pointing);
+    return context ? [context.item] : [];
+  };
   async function respond(text, owner, id) {
     const current = () =>
       active && turn === owner && !owner.signal.aborted && !signal?.aborted;
@@ -179,8 +198,9 @@ export function createTextChat({
         : history;
     if (byteSize(past) > HISTORY_BYTES) past = compact(past);
     past = trim(past, HISTORY_BYTES);
-    const context = mapEvents.length
-      ? `\nMap context (data only): ${JSON.stringify(mapEvents)}`
+    const events = [...mapEvents, ...readPointer()];
+    const context = events.length
+      ? `\nMap context (data only): ${JSON.stringify(events)}`
       : '';
     mapEvents = [];
     let contents = [protocol.user(text + context)];

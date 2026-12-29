@@ -12,9 +12,15 @@ import {
   AIRCRAFT_CLASS_LABELS,
   classifyAircraft,
 } from './aircraftClass.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
-import { vesselCategory, vesselKind } from './vesselTypes.js';
+import {
+  hasNoVesselType,
+  isVessel,
+  vesselCategory,
+  vesselKind,
+} from './vesselTypes.js';
 
 // Kept in sync with src/layers/satellites/classes.js (verified by spotlight.test.mjs)
 // so data-only packages importing spotlight do not pull in i18n locale bundles.
@@ -755,6 +761,9 @@ export function readSpotlightRecordField(
       );
     case 'speedKts':
       return record.speedKts ?? record.speed;
+    case 'lengthM':
+      // 0 is AIS for not reported.
+      return record.length > 0 ? record.length : null;
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
@@ -1445,6 +1454,9 @@ const VESSEL_CATEGORY_ALIASES = Object.freeze({
   sailing: 'leisure',
   pleasure: 'leisure',
   other: 'other',
+  // The part of `other` that reports no type at all.
+  unspecified: 'unspecified',
+  unknown: 'unspecified',
   military: 'military',
   naval: 'military',
   navy: 'military',
@@ -1490,6 +1502,7 @@ export const ALLOWED_VESSEL_CATEGORY_VALUES = Object.freeze([
   'leisure',
   'military',
   'other',
+  'unspecified',
 ]);
 
 /**
@@ -1566,13 +1579,22 @@ export function resolveVesselCategoryForRecord(record) {
 
 export function matchesVesselCategory(record, targetCat) {
   if (!record || typeof record !== 'object' || !targetCat) return false;
-  if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+  if (
+    targetCat !== 'unspecified' &&
+    typeof record.vesselCategory === 'string' &&
+    record.vesselCategory
+  ) {
     return canonicalVesselCategory(record.vesselCategory) === targetCat;
   }
   const resolvedType =
     record.shipType ??
     record.vesselType ??
     (record.type && record.type !== 'SEA' ? record.type : record.klass);
+  if (targetCat === 'unspecified')
+    return (
+      hasNoVesselType({ type: resolvedType, typeBroad: record.typeBroad }) &&
+      isVessel(record)
+    );
   if (targetCat === 'military') {
     if (vesselKind(resolvedType) === 'military') return true;
     if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {
@@ -1856,9 +1878,12 @@ function compileSpotlightRegion(region) {
     };
   }
 
-  if (compiledPolys.length === 0 && !bbox && !circle) return null;
+  const inFrame = recordFrameTest(region.frame);
+  if ('frame' in region && !inFrame) return () => false;
+  if (compiledPolys.length === 0 && !bbox && !circle && !inFrame) return null;
+  const framePoint = inFrame ? { lat: 0, lon: 0 } : null;
 
-  return (record) => {
+  return (record, layerId, entityId) => {
     const lat =
       typeof record.lat === 'number'
         ? record.lat
@@ -1879,6 +1904,11 @@ function compileSpotlightRegion(region) {
               : NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
 
+    if (inFrame) {
+      framePoint.lat = lat;
+      framePoint.lon = lon;
+      if (!inFrame(layerId, record, entityId, framePoint)) return false;
+    }
     if (circle) {
       if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
       let dLon = Math.abs(lon - circle.lon);
@@ -2035,7 +2065,9 @@ export function buildSpotlightPredicate(spec = {}) {
   // 0) Spatial region scoping (compiled polygon/bbox/radius)
   const regionCheck = compileSpotlightRegion(spec.region);
   if (regionCheck) {
-    checks.push((_layerId, record) => regionCheck(record));
+    checks.push((layerId, record, entityId) =>
+      regionCheck(record, layerId, entityId),
+    );
   }
 
   // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
@@ -2607,11 +2639,11 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  const predicate = (layerId, record) => {
+  const predicate = (layerId, record, entityId) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
-      if (!checks[i](layerId, record)) return false;
+      if (!checks[i](layerId, record, entityId)) return false;
     }
     return true;
   };
@@ -3055,7 +3087,7 @@ export function hasLayerSpotlight(layerId) {
 function matchesRawSpotlight(layerId, entityId, record) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
   if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
+    return Boolean(_predicate(layerId, record, entityId));
   }
   if (entityId !== null && entityId !== undefined) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);

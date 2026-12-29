@@ -5,7 +5,10 @@ import {
   readResponseTextCapped,
   coalesceProxyRequest,
 } from '../common/http.js';
-import { launchLibraryRecentUrl } from '../../../src/data/spaceProviderRequests.js';
+import {
+  launchLibraryRecentUrl,
+  launchLibraryUpcomingUrl,
+} from '../../../src/data/spaceProviderRequests.js';
 
 export const LL2_CACHE_TTL_MS = 15 * 60_000;
 
@@ -20,100 +23,101 @@ export function launchLibraryRequestHeaders(token = process.env.LL2_API_TOKEN) {
   };
 }
 
-/** Proxy the public Launch Library 2 recent-launch feed server-side. */
+/**
+ * Proxy the public Launch Library 2 feeds server-side: the last 30 days'
+ * launches, and at `/upcoming` those planned for the next 30.
+ */
 export function rocketLaunchesProxy() {
-  const ttlMs = LL2_CACHE_TTL_MS;
-  const maxResponseBytes = 12 * 1024 * 1024;
-  const maxDiskCacheBytes = 24 * 1024 * 1024;
-  const cachePath = path.join(
-    process.cwd(),
-    '.gev-cache',
-    'launch-library-2-v2.3.json',
-  );
-  let cache = null;
-  let cooldownUntil = 0;
-  let cooldownStatus = 502;
-  let diskLoaded = false;
-  const inFlight = new Map();
+  /** One feed's handler, with its own cache, cooldown and disk copy. */
+  function launchFeed(urlAt, cacheFile) {
+    const ttlMs = LL2_CACHE_TTL_MS;
+    const maxResponseBytes = 12 * 1024 * 1024;
+    const maxDiskCacheBytes = 24 * 1024 * 1024;
+    const cachePath = path.join(process.cwd(), '.gev-cache', cacheFile);
+    let cache = null;
+    let cooldownUntil = 0;
+    let cooldownStatus = 502;
+    let diskLoaded = false;
+    const inFlight = new Map();
 
-  async function loadDiskCache() {
-    if (diskLoaded) return;
-    diskLoaded = true;
-    try {
-      const stat = await fsp.stat(cachePath);
-      if (stat.size > maxDiskCacheBytes)
-        throw new Error('cache file too large');
-      const parsed = JSON.parse(await fsp.readFile(cachePath, 'utf8'));
-      if (Number.isFinite(parsed?.at) && typeof parsed?.body === 'string') {
-        const body = JSON.parse(parsed.body);
-        if (Array.isArray(body?.results)) cache = parsed;
+    async function loadDiskCache() {
+      if (diskLoaded) return;
+      diskLoaded = true;
+      try {
+        const stat = await fsp.stat(cachePath);
+        if (stat.size > maxDiskCacheBytes)
+          throw new Error('cache file too large');
+        const parsed = JSON.parse(await fsp.readFile(cachePath, 'utf8'));
+        if (Number.isFinite(parsed?.at) && typeof parsed?.body === 'string') {
+          const body = JSON.parse(parsed.body);
+          if (Array.isArray(body?.results)) cache = parsed;
+        }
+      } catch {
+        /* first run or invalid cache */
       }
-    } catch {
-      /* first run or invalid cache */
     }
-  }
 
-  async function saveDiskCache(entry) {
-    try {
-      await fsp.mkdir(path.dirname(cachePath), { recursive: true });
-      await fsp.writeFile(cachePath, JSON.stringify(entry), 'utf8');
-    } catch (error) {
-      console.warn('[launch-library-proxy] cache write failed');
-    }
-  }
-
-  function send(res, status, body, cacheState) {
-    res.writeHead(status, {
-      'Content-Type': 'application/json',
-      'Cache-Control':
-        status === 200 && cacheState !== 'STALE-ERROR'
-          ? 'public, max-age=900'
-          : 'no-store',
-      ...(cache ? { 'X-GEV-Cached-At': new Date(cache.at).toISOString() } : {}),
-      ...(Date.now() < cooldownUntil
-        ? {
-            'Retry-After': String(
-              Math.ceil((cooldownUntil - Date.now()) / 1000),
-            ),
-          }
-        : {}),
-      'X-GEV-Cache': cacheState,
-    });
-    res.end(body);
-  }
-
-  async function refreshUpstream() {
-    const end = new Date();
-    const url = launchLibraryRecentUrl(end);
-    const upstream = await fetch(url, {
-      signal: AbortSignal.timeout(20000),
-      headers: launchLibraryRequestHeaders(),
-    });
-    if (!upstream.ok) {
-      const deadline = Date.now() + providerCooldownMs(upstream);
-      // Never shorten a longer cooldown that is already in force.
-      if (deadline >= cooldownUntil) {
-        cooldownUntil = deadline;
-        cooldownStatus = upstream.status;
+    async function saveDiskCache(entry) {
+      try {
+        await fsp.mkdir(path.dirname(cachePath), { recursive: true });
+        await fsp.writeFile(cachePath, JSON.stringify(entry), 'utf8');
+      } catch (error) {
+        console.warn('[launch-library-proxy] cache write failed');
       }
-      void upstream.body?.cancel().catch(() => {});
-      const error = new Error(`upstream HTTP ${upstream.status}`);
-      error.upstreamStatus = upstream.status;
-      throw error;
     }
-    const body = await readResponseTextCapped(upstream, maxResponseBytes);
-    const parsed = JSON.parse(body);
-    if (!Array.isArray(parsed?.results))
-      throw new Error('malformed upstream response');
-    const fresh = { at: Date.now(), body };
-    cache = fresh;
-    cooldownUntil = 0;
-    void saveDiskCache(fresh);
-    return fresh;
-  }
 
-  function install(middlewares) {
-    middlewares.use('/api/launches', async (req, res) => {
+    function send(res, status, body, cacheState) {
+      res.writeHead(status, {
+        'Content-Type': 'application/json',
+        'Cache-Control':
+          status === 200 && cacheState !== 'STALE-ERROR'
+            ? 'public, max-age=900'
+            : 'no-store',
+        ...(cache
+          ? { 'X-GEV-Cached-At': new Date(cache.at).toISOString() }
+          : {}),
+        ...(Date.now() < cooldownUntil
+          ? {
+              'Retry-After': String(
+                Math.ceil((cooldownUntil - Date.now()) / 1000),
+              ),
+            }
+          : {}),
+        'X-GEV-Cache': cacheState,
+      });
+      res.end(body);
+    }
+
+    async function refreshUpstream() {
+      const url = urlAt(new Date());
+      const upstream = await fetch(url, {
+        signal: AbortSignal.timeout(20000),
+        headers: launchLibraryRequestHeaders(),
+      });
+      if (!upstream.ok) {
+        const deadline = Date.now() + providerCooldownMs(upstream);
+        // Never shorten a longer cooldown that is already in force.
+        if (deadline >= cooldownUntil) {
+          cooldownUntil = deadline;
+          cooldownStatus = upstream.status;
+        }
+        void upstream.body?.cancel().catch(() => {});
+        const error = new Error(`upstream HTTP ${upstream.status}`);
+        error.upstreamStatus = upstream.status;
+        throw error;
+      }
+      const body = await readResponseTextCapped(upstream, maxResponseBytes);
+      const parsed = JSON.parse(body);
+      if (!Array.isArray(parsed?.results))
+        throw new Error('malformed upstream response');
+      const fresh = { at: Date.now(), body };
+      cache = fresh;
+      cooldownUntil = 0;
+      void saveDiskCache(fresh);
+      return fresh;
+    }
+
+    return async function handle(req, res) {
       if (req.method !== 'GET') {
         send(res, 405, JSON.stringify({ error: 'Method Not Allowed' }), 'NONE');
         return;
@@ -137,7 +141,7 @@ export function rocketLaunchesProxy() {
       }
       const request = coalesceProxyRequest(
         inFlight,
-        'recent-launches',
+        'launches',
         refreshUpstream,
       );
       try {
@@ -167,7 +171,24 @@ export function rocketLaunchesProxy() {
           'NONE',
         );
       }
-    });
+    };
+  }
+
+  const recent = launchFeed(
+    launchLibraryRecentUrl,
+    'launch-library-2-v2.3.json',
+  );
+  const upcoming = launchFeed(
+    launchLibraryUpcomingUrl,
+    'launch-library-2-upcoming-v2.3.json',
+  );
+
+  function install(middlewares) {
+    middlewares.use('/api/launches', (req, res) =>
+      /^\/upcoming(?:$|[/?])/.test(req.url || '')
+        ? upcoming(req, res)
+        : recent(req, res),
+    );
   }
 
   return {

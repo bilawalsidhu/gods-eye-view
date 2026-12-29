@@ -8,7 +8,7 @@ import {
 import { analystHeadline } from './speech.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
-import { createPointerPicker } from './pointerPick.js';
+import { createPickKeeper, createPointerPicker } from './pointerPick.js';
 import { createReferentRegistry } from './referents.js';
 import { canvasOf } from '../render/rendererOf.js';
 import { viewBounds as viewBoundsOf } from './viewBounds.js';
@@ -159,6 +159,7 @@ export function initGevVoiceCommands(options) {
     ? createPointerTracker({
         element: canvas,
         cameraKey,
+        keepsEntity: createPickKeeper(options.dataManager),
         pick: createPointerPicker({
           viewer: options.viewer,
           dataManager: options.dataManager,
