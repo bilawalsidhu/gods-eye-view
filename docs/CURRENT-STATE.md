@@ -2226,11 +2226,12 @@ Quality with stations to list has a card there too; at globe it has only that
 card.
 
 Flights, Satellites and Cameras lead the layer cards, followed by the other
-layers in Data Layers order. What a card holds never moves it. The order
-changes only when a layer is switched or a count tile is clicked. Layers
-held on by Smart Layers (marked AUTO) follow the layers switched on by
-hand, in the order they arrived, including the Cameras list. Switching one
-by hand puts it back in layer order.
+layers in Data Layers order. What a card holds never moves it: an empty card
+keeps its place, even above cards with items in view. The order changes only
+when a layer is switched or a count tile is clicked. Layers held on by Smart
+Layers (marked AUTO) follow the layers switched on by hand, in the order they
+arrived, including the Cameras list. Switching one by hand puts it back in
+layer order.
 
 A layer has its card as soon as it is switched on. A card opened from its
 count tile leads for the session until another tile is clicked. With three
@@ -2293,7 +2294,8 @@ be read.
 | Pick an item (map, row, search, voice) | Inspect comes forward with the card and the panel scrolls to its top. The view's count tiles and lists go. |
 | Close the card (×) | The layer lets go of the item and any follow ends (a followed satellite returns the camera to the globe). The ring goes. Back history is dropped. The view shows for the camera where it is. An open Context search stays, with its text, and now searches the view. |
 | Esc in Context, on Inspect | One step a press: back from an overview, back to the mission a mission was opened from, close a mission, clear the pick, close the search (text kept), fold the panel. |
-| Esc in Context, on another tab or folded | The pick stays. |
+| Esc in Context, on another tab | The pick stays and the panel folds; on Camera settings, an open search closes first. |
+| Esc on a folded Context | The pick stays. |
 | Esc on a phone | Closes the sheet first. |
 | Esc on the map | Goes back from or closes a mission, else clears the pick. Not in Cockpit, during scene playback or with a phone sheet open. |
 | Click open ground, sea or sky | Clears the pick. A click on a drawn shape opens the shape's card. A click on a label or a trail leaves the card. |
