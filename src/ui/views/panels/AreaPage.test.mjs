@@ -1146,6 +1146,21 @@ for (const locale of ['ar', 'he', 'en'])
     assert.equal($('[data-area-rename]').value, name, 'the name to edit stays plain');
   });
 
+for (const locale of ['ar', 'he', 'en'])
+  test(`the line under an area's name keeps the file's name and the size in order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const pieces = () => $('[data-area-subtitle]').textContent.trim().split(' · ');
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    mount(t, 'drawn:anno-2');
+    await settle();
+    assert.equal(pieces().at(-1), whole('5000 m²'));
+    mount(t, 'import:i1:1', { files: [{ ...FILE, name: '30 zones.geojson' }] });
+    await settle();
+    assert.equal(pieces()[0], whole('30 zones.geojson'));
+    assert.match(pieces().at(-1), locale === 'en' ? /^\d/ : /^\u2068\d.+\u2069$/);
+  });
+
 test("a flight-time area's page says its time and aircraft, and offers a switch only when it was assumed", async (t) => {
   const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 60, by: 'jetliner', roundTrip: false, assumed: true };
   const row = (of) =>
