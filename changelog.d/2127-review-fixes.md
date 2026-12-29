@@ -1,9 +1,9 @@
-- On phones, Language results stay above the keyboard and tabs, closing Chat
-  or Voice Settings leaves Stories and Keys alone, Orbital View, Data Layers
-  and Recent Imagery separate neighbouring touch targets, and the Stories
-  strip clears the World Timeline. On tablets and narrow desktops, side rails,
-  Chat/Voice, Bridge radar, attribution and Stories clear each other and open
-  dialogs. Confirmations focus Cancel, handle Escape and Tab, and clear when a
-  sheet hides. Panel headers, Data Library, confirmations, forced-colors mode
-  and reduced motion follow the kit, with remaining post-Dec-4 controls and
-  labels unified across all 13 locales (Mazeyar Moeini Feizabadi, #2127).
+- Visual and Authoring keep their header in place while the settings below it
+  scroll. Panels stand on darker glass, and small labels, search hints and OFF
+  switches are easier to read over bright imagery. On phones, Language results
+  stay above the keyboard and tabs, and neighbouring touch targets no longer
+  overlap. The Stories button and its card keep clear of Chat, search results
+  and open dialogs. A question such as Remove or Run anyway focuses Cancel and
+  answers to Escape. High-contrast and reduced-motion settings are followed, an
+  icon whose font is blocked shows a dot instead of its name, and
+  `npm run dev` loads every language (Mazeyar Moeini Feizabadi, #2127).

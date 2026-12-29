@@ -523,7 +523,10 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
   const visible = ref(true);
   app.provide('contextVisible', visible);
-  app.mount(document.body.appendChild(document.createElement('div')));
+  const context = document.body.appendChild(document.createElement('div'));
+  context.id = 'global-context-panel';
+  const beside = context.appendChild(document.createElement('button'));
+  app.mount(context.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
   store.openSetup('dark_ships');
   await nextTick();
@@ -549,8 +552,10 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
     assert.ok(tab.defaultPrevented);
     assert.ok(document.activeElement === target);
   }
+  beside.focus();
+  assert.ok(document.activeElement === cancel, 'the rest of Context gives focus back');
   outside.focus();
-  assert.ok(document.activeElement === cancel);
+  assert.ok(document.activeElement === outside, 'the rest of the page keeps it');
   cancel.click();
   await nextTick();
   assert.equal($('.run-setup__confirm'), null);
