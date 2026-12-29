@@ -1210,13 +1210,6 @@ function viewLists(cards, missionsOn, query, counts, now) {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
   const rank = (id) => countLayerRank(id, live);
-  const scopeRank = (list) =>
-    cardScopeRank(
-      list.scope,
-      list.beyond.length,
-      list.count,
-      list.status === 'unavailable',
-    );
   const lists = groups
     .map((group) => {
       const listed = layerList(cards, group, center, {
@@ -1294,7 +1287,9 @@ function viewLists(cards, missionsOn, query, counts, now) {
     })
     .sort(
       (a, b) =>
-        scopeRank(a) - scopeRank(b) || rank(a.layerId) - rank(b.layerId),
+        cardScopeRank(a.scope, a.beyond.length) -
+          cardScopeRank(b.scope, b.beyond.length) ||
+        rank(a.layerId) - rank(b.layerId),
     );
   if (cards.leadLayer) {
     const lead = lists.findIndex((list) => list.layerId === cards.leadLayer);
