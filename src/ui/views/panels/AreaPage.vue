@@ -21,7 +21,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
-import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText } from '../../reachText.js';
+import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText, reachPlace } from '../../reachText.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -56,7 +56,7 @@ const reachOptions = computed(() =>
 );
 const title = computed(() =>
   // Its time and aircraft are rows below: the place alone, until it is renamed.
-  reach.value?.place && area.value.mark.title === reach.value.title ? reach.value.place : drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',
+  (reach.value && reachPlace(area.value.mark.title, reach.value)) || (drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : ''),
 );
 // What a shape is, in the words an imported feature's kind uses: a drawn
 // area is a polygon, as a file's is.

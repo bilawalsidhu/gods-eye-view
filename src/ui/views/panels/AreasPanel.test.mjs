@@ -177,9 +177,11 @@ test('groups show drawn shapes, then files; a row opens its area', async (t) => 
 for (const locale of ['ar', 'he', 'en'])
   test(`a flight-time area's place keeps its own order in the list in ${locale}`, async (t) => {
     t.after(() => setLocale('en'));
+    const flight = { place: '-85, 20', minutes: 45, by: 'helicopter' };
+    setLocale(locale === 'he' ? 'ar' : 'he');
+    const older = reachTitle(flight);
     setLocale(locale);
     const { display } = mount(t);
-    const flight = { place: '-85, 20', minutes: 45, by: 'helicopter' };
     const name = reachTitle(flight);
     const renamed = `${flight.place} · West`;
     const reach = reachView(flight);
@@ -188,6 +190,8 @@ for (const locale of ['ar', 'he', 'en'])
       marks: [
         { ...mark('a1', name), reach },
         { ...mark('a2', renamed), reach },
+        // Named before the language was switched.
+        { ...mark('a3', older), reach },
       ],
     });
     await settle();
@@ -197,6 +201,7 @@ for (const locale of ['ar', 'he', 'en'])
     assert.equal(row('a1').textContent, name.replace(flight.place, place));
     assert.equal(row('a1').title, name);
     assert.equal(row('a2').textContent, renamed);
+    assert.equal(row('a3').textContent, older.replace(flight.place, place));
   });
 
 test('a 5,000-feature file renders one page of rows', async (t) => {

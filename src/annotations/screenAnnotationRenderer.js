@@ -19,7 +19,7 @@ import { t } from '../i18n/index.js';
 import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
-import { reachTitle } from '../ui/reachText.js';
+import { reachPlace, reachView } from '../ui/reachText.js';
 import { heightsOf } from '../queries/heights.js';
 import { isUpdateFrame } from '../renderGovernor.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
@@ -1381,7 +1381,7 @@ function bubbleView(label) {
  */
 function labelName(anno) {
   const { name = null, reach } = anno ?? {};
-  return reach?.place && name === reachTitle(reach) ? reach.place : name;
+  return (reach && reachPlace(name, reachView(reach))) || name;
 }
 
 function makeCallout(text, c, anno = null) {

@@ -10,6 +10,7 @@ import { pathLengthM, ringAreaM2 } from '../annotations/drawMode.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { formatNumber, t } from '../i18n/index.js';
 import { matchesNeedle } from './contextSearch.js';
+import { reachPlace } from './reachText.js';
 
 /** The kinds of drawn shape the Drawn group lists. */
 export const DRAWN_KINDS = Object.freeze(['area', 'line', 'point']);
@@ -268,7 +269,7 @@ export function areaGroups({
         icon: DRAWN_KIND_ICONS[mark.kind],
         name: mark.title,
         // The place its name starts with, until the person renames the area.
-        place: mark.reach?.title === mark.title ? mark.reach.place : '',
+        place: mark.reach ? reachPlace(mark.title, mark.reach) : '',
         color: mark.color,
         sizeText:
           mark.kind === 'area'

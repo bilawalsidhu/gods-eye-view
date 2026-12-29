@@ -11,6 +11,7 @@ import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import { rendererOf } from '../render/rendererOf.js';
 import { setLocale } from '../i18n/index.js';
 import { applicationI18n } from '../ui/i18n.js';
+import { reachTitle } from '../ui/reachText.js';
 
 /**
  * The renderer over a viewer double with the camera, query and frame ports
@@ -374,6 +375,11 @@ test('a label keeps its name and each part after it in order in right-to-left te
   const place = '37.78, -122.44';
   const flight = `${place} · 45 min · Helicopter`;
   const reach = { place, minutes: 45, by: 'helicopter' };
+  // Made in another language, and cut to the 80 characters a name keeps.
+  const airport = { place: 'Hartsfield-Jackson Atlanta International Airport', minutes: 90, by: 'jetliner', roundTrip: true };
+  setLocale('ru');
+  const cut = reachTitle(airport).slice(0, 80);
+  setLocale('en');
   const marks = [
     { name: '30 St Mary Axe', label: '30 St Mary Axe — 1.07 km²' },
     // The separators inside a name are the name's own.
@@ -381,6 +387,7 @@ test('a label keeps its name and each part after it in order in right-to-left te
     { name: flight, label: flight, reach },
     // Renamed, it is one name, even if it starts with the place.
     { name: 'Arusha · West', label: 'Arusha · West', reach: { ...reach, place: 'Arusha' } },
+    { name: cut, label: cut, reach: airport },
     { name: null, label: '1.07 km²' },
     { name: null, label: '30 Main St — 1.2 km · 15 min walk' },
   ];
@@ -406,6 +413,7 @@ test('a label keeps its name and each part after it in order in right-to-left te
         '[7 East · 5 West] — [840 m²]',
         '[37.78, -122.44] · [45 min] · [Helicopter]',
         '[Arusha · West]',
+        `[${cut.split(' · ').join('] · [')}]`,
         '[1.07 km²]',
         '[30 Main St — 1.2 km · 15 min walk]',
         '[30 St Mary Axe] / [180 m]',

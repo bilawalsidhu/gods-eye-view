@@ -44,6 +44,17 @@ export const reachTitle = (reach) =>
     .filter(Boolean)
     .join(' · ');
 
+/**
+ * The place a flight-time area's name starts with, or '' once the person has
+ * renamed it. A name keeps the language it was made in and may be cut short, so
+ * it is told by the first number of its time, the same in every language.
+ */
+export function reachPlace(name, { place, title }) {
+  const number = (text) =>
+    /^ · [\u2068\p{Script=Han} ]*(\d+)/u.exec(text.slice(place.length))?.[1];
+  return name?.startsWith(place) && number(name) === number(title) ? place : '';
+}
+
 function reachRadiusText(reach) {
   const { value, unit, digits } = distanceParts(reachRadiusKm(reach) * 1000);
   return formatQuantity(value, unit, {
