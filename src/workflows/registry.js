@@ -193,7 +193,8 @@ function defineControl(id, control) {
  * - `tool`: the catalog tool a run calls; or
  * - `live: {start, stop, panel}`: a run that holds something on the map
  *   until it is removed (see src/workflows/runs.js). `start({place, params,
- *   run, signal})` resolves `{summary?}`, or `{refused}` with the reason the
+ *   run, signal})` resolves `{summary?, artifacts?}` (overlays of its
+ *   own, kept with the run), or `{refused}` with the reason the
  *   place cannot be used; `stop(run)` takes it off the map; `panel` is the
  *   component its run shows in place of the evidence list; `mapToggle`
  *   (optional boolean, default true) is false where Hide and Show on map
@@ -660,6 +661,10 @@ export function controlProblem(control, value) {
       : `must be a list of any of ${listed}`;
   return values.includes(value) ? null : `must be one of ${listed}`;
 }
+
+/** Whether a control shows with these settings: its `when`, where it has one. */
+export const controlShown = ({ when }, params) =>
+  !when || params?.[when.param] === when.value;
 
 /** Whether a place field's value has its point on the globe. */
 export function placeIsSet(value) {

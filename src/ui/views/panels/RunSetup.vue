@@ -19,7 +19,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
-import { cleanControlValue, placeIsSet } from '../../../workflows/registry.js';
+import { cleanControlValue, controlShown, placeIsSet } from '../../../workflows/registry.js';
 import { runnableScope } from '../../../workflows/placeScope.js';
 import { formatCoordinateLabel } from '../../../search/coordinateParser.js';
 import { PLACE_SUGGESTER, defaultPlaceSuggester, placeOfSuggestion } from '../../setupPlace.js';
@@ -60,7 +60,7 @@ const def = computed(() => workflows.value.find((item) => item.workflowId === se
 const values = computed(() => (def.value ? store.settingsOf(def.value) : {}));
 // Placed by its own fields: no Runs on, no New area, no Buffer.
 const placed = computed(() => Boolean(def.value?.placedByFields));
-const placeControls = computed(() => (def.value?.controls ?? []).filter((control) => control.kind === 'place'));
+const placeControls = computed(() => (def.value?.controls ?? []).filter((control) => control.kind === 'place' && controlShown(control, values.value)));
 const hasText = (value) => Boolean(value?.label?.trim());
 const suggester = inject(PLACE_SUGGESTER, null) ?? defaultPlaceSuggester();
 const chosen = computed(() => scopeOptions.value.find((option) => option.key === setupScopeKey.value) ?? scopeOptions.value[0] ?? null);
@@ -151,6 +151,10 @@ function cancelPick() {
   display.act('cancelGroundPick');
 }
 onBeforeUnmount(cancelPick);
+// A place field that another choice hides stops waiting for its pick.
+watch(placeControls, (shown) => {
+  if (!shown.some((control) => control.param === pickingParam.value)) cancelPick();
+});
 // The other fields as Setup opened: changing one holds the run for Run.
 const openedWith = ref('');
 const otherFields = () => JSON.stringify((def.value?.controls ?? []).filter((control) => control.kind !== 'place').map((control) => values.value[control.param]));
@@ -184,7 +188,7 @@ function typedIn() {
 // A control for unbuffered runs only (a point's radius) hides while a Buffer
 // is set: the buffered outline is the area then.
 const shownControls = computed(() =>
-  (def.value?.controls ?? []).filter((control) => (!control.when || values.value[control.when.param] === control.when.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
+  (def.value?.controls ?? []).filter((control) => controlShown(control, values.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
 );
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
 const labelOf = (control) => (control.labelContext ? t(control.label ?? control.param, { context: control.labelContext }) : translateKnown(control.label ?? control.param));
@@ -405,7 +409,9 @@ async function runPlaced(workflow) {
     values.value[control.param] = placeOfSuggestion(hit);
   }
   const params = values.value;
-  const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  // A place typed and then hidden by another choice is not the run's.
+  const taken = (c) => params[c.param] !== undefined && (c.kind !== 'place' || places.includes(c));
+  const clean = Object.fromEntries(workflow.controls.filter(taken).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
   Object.assign(clean, panelParams(workflow));
   const name = places.map((control) => clean[control.param].label).join(' → ');
   // Its places' points box the run, for the camera to frame it.
