@@ -315,8 +315,6 @@ const ALLOWED = {
   // the small dropdown grows with.
   'src/ui/styles/touch-targets.css': [
     'select { font-size: max(16px, 1em) !important }',
-    'body:not(.mobile-shell) .ui-select--small { height: auto }',
-    'body:not(.mobile-shell) .ui-select--small { min-height: 24px }',
   ],
 };
 

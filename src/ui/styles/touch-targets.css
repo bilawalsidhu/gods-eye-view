@@ -57,7 +57,7 @@
     inset-inline: auto 4px;
   }
 
-  /* The footer's Data attribution link: a 24px press around the text
+  /* The footer's Data attribution link: the tap area around the text
      (phones fill their footer band instead, mobile-shell.css). */
   body:not(.mobile-shell) #gev-credits .gev-credits-expand {
     position: relative;
@@ -68,9 +68,9 @@
     top: 50%;
     left: 50%;
     width: 100%;
-    min-width: 24px;
+    min-width: var(--tap-area);
     height: 100%;
-    min-height: 24px;
+    min-height: var(--tap-area);
     transform: translate(-50%, -50%);
     content: '';
   }

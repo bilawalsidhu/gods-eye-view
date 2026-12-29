@@ -2784,12 +2784,7 @@
     row-gap: 20px;
   }
   #gev-stories .fopt {
-    position: relative;
-  }
-  #gev-stories .fopt::after {
-    position: absolute;
-    inset: -11px -4px;
-    content: '';
+    --tap-area-tall: var(--tap-area-roomy);
   }
 }
 #gev-stories .ex-filter .fact {
