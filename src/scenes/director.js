@@ -570,13 +570,11 @@ export class SceneDirector {
     this._loadedScene = scene ?? null;
   }
 
-  /** Resolve the currently loaded scene, keeping release metadata even if a transient scene was cleared. */
+  /** Resolve the currently loaded scene, keeping the loaded snapshot authoritative for release. */
   _resolveLoadedScene() {
     if (!this._loadedSceneId) return null;
-    return (
-      this._findScene(this._loadedSceneId) ||
-      (this._loadedScene?.id === this._loadedSceneId ? this._loadedScene : null)
-    );
+    if (this._loadedScene?.id === this._loadedSceneId) return this._loadedScene;
+    return this._findScene(this._loadedSceneId);
   }
 
   /**
@@ -1451,7 +1449,12 @@ export class SceneDirector {
     this._clock.stopShot();
     this._setProgress(0);
 
-    if (previousScene && previousScene.id !== scene.id) {
+    if (
+      previousScene &&
+      (previousScene.id !== scene.id ||
+        (!this._project.scenes.includes(previousScene) &&
+          previousScene !== scene))
+    ) {
       const released = await this._releaseSceneLayers(
         previousScene,
         token,
@@ -1878,7 +1881,8 @@ export class SceneDirector {
   ) {
     if (this._destroyed) return null;
     const shot = seekState?.shot;
-    const currentShotId = this._project.scenes.includes(scene)
+    const isPersisted = this._project.scenes.includes(scene);
+    const currentShotId = isPersisted
       ? this._selectedShotId
       : this._activeShotId;
     if (
@@ -1887,6 +1891,7 @@ export class SceneDirector {
       shot.dataPackIds?.length ||
       shot.interactions?.length ||
       this._loadedSceneId !== scene.id ||
+      (!isPersisted && this._loadedScene !== scene) ||
       currentShotId !== shot.id
     )
       return null;

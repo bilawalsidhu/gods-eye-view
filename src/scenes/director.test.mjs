@@ -3082,21 +3082,48 @@ test('transient scene lifecycle: release after clear, mid-run clear, same-shot s
     assert.equal(await director.seekScene(transientId, 0.35), true);
     assert.equal(visualApplies, 0);
 
-    // Clearing the loaded transient scene before switching to a project scene
-    // must still release its releaseLayerIds layers.
+    // Replacing the loaded transient scene under the SAME ID must invalidate the
+    // same-shot seek fast path (reapplying visual state) and release the previous
+    // loaded scene's layers rather than the replacement's.
     const disabled = [];
     const origSetEnabled = dataManager.setEnabled.bind(dataManager);
     dataManager.setEnabled = async (id, enabled, opts) => {
       if (!enabled) disabled.push(id);
       return origSetEnabled(id, enabled, opts);
     };
+    const replacementScene = {
+      ...transientScene,
+      releaseLayerIds: ['traffic'],
+      shots: transientScene.shots.map((s) => ({
+        ...s,
+        visual: { style: 'crt' },
+        layers: { traffic: { enabled: true } },
+      })),
+    };
+    assert.equal(director.setTransientScene(transientId, replacementScene), true);
+    assert.equal(await director.seekScene(transientId, 0.35), true);
+    assert.equal(visualApplies, 1, 'replacement scene must not reuse stale fast path');
+    assert.ok(disabled.includes('flights'), 'previous loaded transient layers released');
+    assert.equal(disabled.includes('traffic'), false, 'replacement layers not prematurely released');
+
+    // Clearing a loaded transient scene and registering another under the same ID
+    // before switching to a project scene must still release the loaded scene's layers.
+    disabled.length = 0;
     assert.equal(director.setTransientScene(transientId, null), true);
+    assert.equal(
+      director.setTransientScene(transientId, {
+        ...transientScene,
+        releaseLayerIds: ['satellites'],
+      }),
+      true,
+    );
     const projectScene = director._project.scenes[0];
     assert.equal(
       (await director.loadShot(projectScene.id, projectScene.shots[0].id)).started,
       true,
     );
-    assert.ok(disabled.includes('flights'), 'loaded transient scene layers released');
+    assert.ok(disabled.includes('traffic'), 'loaded transient snapshot released');
+    assert.equal(disabled.includes('satellites'), false);
 
     // Clearing a running transient scene mid-run preserves panel selection and
     // still publishes running: false on the scene clock when finished.
