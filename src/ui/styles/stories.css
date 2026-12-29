@@ -2,6 +2,15 @@
 #gev-stories * {
   box-sizing: border-box;
   margin: 0;
+}
+/* The resets below leave the kit's chips (chip.css) and its search box,
+   dropdown and key cap (search-field.css, form-field.css) alone, so they look
+   in Stories as they do in the rest of GEV. */
+#gev-stories,
+#gev-stories
+  :where(
+    :not(.ui-chip, .ui-button--chip, .ui-search-field, .ui-select, .ui-kbd)
+  ) {
   padding: 0;
 }
 #gev-stories [hidden] {
@@ -11,7 +20,7 @@
 #gev-stories {
   height: 100%;
 }
-#gev-stories button {
+#gev-stories button:where(:not(.ui-button--chip, .ui-search-field__clear)) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -79,7 +88,7 @@
 }
 #gev-stories .ibtn:hover {
   border-color: var(--glass-border-hover);
-  background: rgba(24, 24, 36, 0.8);
+  background: rgb(var(--color-surface-raised-rgb) / 0.8);
 }
 #gev-stories .ibtn svg {
   width: 18px;
@@ -127,7 +136,7 @@
 #gev-stories .s-home .eye {
   width: 52px;
   height: 35px;
-  filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
+  filter: drop-shadow(0 0 12px rgb(var(--color-accent-pale-rgb) / 0.5));
 }
 #gev-stories .h-word {
   font: 600 26px var(--font-mono);
@@ -164,7 +173,7 @@
 #gev-stories .vk {
   font-size: 7.4px;
   letter-spacing: 1.2px;
-  color: rgba(190, 221, 230, 0.52);
+  color: rgb(var(--color-text-primary-rgb) / 0.52);
 }
 #gev-stories .vs {
   font-size: 6.9px;
@@ -182,9 +191,9 @@
 #gev-stories .vc em {
   font-style: normal;
   padding: 0 3px;
-  border: 1px solid rgba(0, 212, 255, 0.34);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.34);
   border-radius: 4px;
-  color: rgba(190, 221, 230, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
 }
 #gev-stories .vm {
   grid-row: 2 / 4;
@@ -200,9 +209,9 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(232, 234, 237, 0.04);
-  border: 1px solid rgba(232, 234, 237, 0.36);
-  color: #9aa3ab;
+  background: rgb(var(--color-text-primary-rgb) / 0.04);
+  border: 1px solid rgb(var(--color-text-primary-rgb) / 0.36);
+  color: var(--color-text-muted);
   opacity: 0.9;
 }
 #gev-stories .orbit svg {
@@ -287,7 +296,7 @@
     right: 0;
     width: var(--ctxw);
     height: var(--hh);
-    background: rgba(10, 10, 16, 0.94);
+    background: rgb(var(--color-background-rgb) / 0.94);
     border-left: 1px solid var(--glass-border);
     pointer-events: none;
   }
@@ -323,10 +332,10 @@
   font: 500 11px/1.6 var(--font-mono);
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: rgba(0, 255, 255, 0.7);
+  color: rgb(var(--color-accent-pale-rgb) / 0.7);
   text-shadow:
-    0 0 4px rgba(0, 255, 255, 0.4),
-    0 1px 3px rgba(0, 0, 0, 0.9);
+    0 0 4px rgb(var(--color-accent-pale-rgb) / 0.4),
+    0 1px 3px rgb(var(--color-black-rgb) / 0.9);
 }
 #gev-stories .st-map .ov-clock b {
   color: inherit;
@@ -436,8 +445,8 @@
   z-index: 6;
   background: linear-gradient(
     180deg,
-    rgba(10, 10, 15, 0.82),
-    rgba(10, 10, 15, 0.45) 65%,
+    rgb(var(--color-background-rgb) / 0.82),
+    rgb(var(--color-background-rgb) / 0.45) 65%,
     transparent
   );
 }
@@ -474,7 +483,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#gev-stories .s-head .tbtn.accent[aria-current] {
+#gev-stories .s-head .tbtn.gs-back[aria-current] {
   cursor: default;
 }
 #gev-stories .s-back,
@@ -589,7 +598,7 @@
   grid-area: feed;
   min-height: 0;
   overflow: auto;
-  background: rgba(10, 10, 16, 0.94);
+  background: rgb(var(--color-background-rgb) / 0.94);
   border-right: 1px solid var(--glass-border);
 }
 #gev-stories .ex-body[data-side='right'] .ex-feed {
@@ -604,7 +613,7 @@
   align-items: baseline;
   justify-content: space-between;
   padding: 16px 16px 10px;
-  background: rgba(10, 10, 16, 0.96);
+  background: rgb(var(--color-background-rgb) / 0.96);
 }
 #gev-stories .ex-feed-head h1 {
   font: 600 12px var(--font-mono);
@@ -634,11 +643,11 @@
     border-color var(--transition-fast);
 }
 #gev-stories .card:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
 }
 #gev-stories .card[aria-pressed='true'] {
-  background: rgba(0, 212, 255, 0.07);
-  border-color: rgba(0, 212, 255, 0.4);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #gev-stories {
   /* A story without a picture: a globe with a pin on a dark gradient. */
@@ -647,10 +656,14 @@
       center / auto 46% no-repeat,
     radial-gradient(
       120% 100% at 72% 18%,
-      rgba(0, 212, 255, 0.2),
+      rgb(var(--color-accent-rgb) / 0.2),
       transparent 60%
     ),
-    linear-gradient(160deg, #0d1b26, #04070a 72%);
+    linear-gradient(
+      160deg,
+      var(--color-accent-ink),
+      var(--color-surface-recessed) 72%
+    );
 }
 #gev-stories .thumb {
   position: relative;
@@ -667,21 +680,8 @@
   height: 100%;
   object-fit: cover;
 }
-#gev-stories .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 6px;
-  font: 600 11px var(--font-mono);
-  letter-spacing: 0.1em;
-  background: rgba(6, 12, 16, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #eaf6f9;
-  white-space: nowrap;
-}
-#gev-stories .thumb .chip {
+/* A story's STORY / DRAFT label is a read-only chip (UiChip, chip.css). */
+#gev-stories .thumb .story-kind {
   position: absolute;
   top: 6px;
   left: 6px;
@@ -693,7 +693,7 @@
   padding: 1px 6px;
   border-radius: 4px;
   font: 400 12px var(--font-mono);
-  background: rgba(4, 8, 11, 0.8);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.8);
 }
 #gev-stories .c-title {
   font-size: 14px;
@@ -713,7 +713,7 @@
   font: 400 11px var(--font-mono);
   padding: 2px 6px;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
   color: var(--text-secondary);
 }
 #gev-stories .c-play {
@@ -730,11 +730,12 @@
   display: none;
 }
 #gev-stories .morph {
+  --gs-morph-bg: var(--color-surface-recessed);
   position: absolute;
   z-index: 40;
   pointer-events: none;
   background: var(--gs-thumb-ph);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 60px rgb(var(--color-black-rgb) / 0.6);
 }
 #gev-stories .card.flash {
   animation: gsx-cardFlash 0.9s ease-out;
@@ -778,8 +779,8 @@
   aspect-ratio: 16 / 9;
   border-radius: 7px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
+  box-shadow: 0 8px 20px rgb(var(--color-black-rgb) / 0.5);
   background: var(--gs-thumb-ph);
 }
 #gev-stories .pin .pin-thumb img {
@@ -793,8 +794,8 @@
   letter-spacing: 0.08em;
   padding: 2px 6px;
   border-radius: 5px;
-  background: rgba(6, 12, 16, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgb(var(--color-background-rgb) / 0.85);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   white-space: nowrap;
 }
 #gev-stories .pin .pin-dot {
@@ -803,17 +804,17 @@
   border-radius: 50%;
   background: var(--accent);
   box-shadow:
-    0 0 0 3px rgba(0, 212, 255, 0.25),
+    0 0 0 3px rgb(var(--color-accent-rgb) / 0.25),
     0 0 14px var(--accent-glow);
 }
 #gev-stories .pin[aria-pressed='true'] .pin-thumb {
   border-color: var(--accent);
   box-shadow:
     0 0 0 2px var(--accent),
-    0 10px 24px rgba(0, 0, 0, 0.6);
+    0 10px 24px rgb(var(--color-black-rgb) / 0.6);
 }
 #gev-stories .pin[aria-pressed='true'] .pin-dot {
-  background: #fff;
+  background: var(--color-white);
 }
 #gev-stories .pin.hidden {
   opacity: 0;
@@ -927,7 +928,7 @@
     height: 4px;
     margin-left: -19px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.28);
+    background: rgb(var(--color-white-rgb) / 0.28);
     transition:
       width 0.2s,
       margin 0.2s,
@@ -941,6 +942,13 @@
   }
   #gev-stories .feed-grip:focus-visible {
     outline-offset: -2px;
+  }
+  /* Touch: the grip answers over the kit's tap area (tap-area.css); its bar
+     stays where it is. */
+  @media (pointer: coarse) {
+    #gev-stories .feed-grip {
+      height: var(--tap-area);
+    }
   }
   #gev-stories .ex-feed,
   #gev-stories .ex-body[data-side='right'] .ex-feed {
@@ -1010,7 +1018,7 @@
   min-height: 0;
   overflow: auto;
   padding: 16px 12px;
-  background: rgba(10, 10, 16, 0.94);
+  background: rgb(var(--color-background-rgb) / 0.94);
   border-right: 1px solid var(--glass-border);
 }
 #gev-stories .st-main {
@@ -1030,7 +1038,7 @@
   grid-area: ctx;
   min-height: 0;
   overflow: auto;
-  background: rgba(10, 10, 16, 0.94);
+  background: rgb(var(--color-background-rgb) / 0.94);
   border-left: 1px solid var(--glass-border);
 }
 #gev-stories .ch-credit {
@@ -1063,7 +1071,7 @@
   color: var(--text-secondary);
 }
 #gev-stories .ch-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   color: var(--text-primary);
 }
 #gev-stories .ch-item .n {
@@ -1082,17 +1090,17 @@
   margin-top: 1px;
 }
 #gev-stories .ch-item.done .n {
-  border-color: rgba(0, 212, 255, 0.5);
+  border-color: rgb(var(--color-accent-rgb) / 0.5);
   color: var(--accent);
 }
 #gev-stories .ch-item[aria-current='step'] {
-  background: rgba(0, 212, 255, 0.08);
+  background: var(--selected-fill);
   color: var(--text-primary);
 }
 #gev-stories .ch-item[aria-current='step'] .n {
-  background: var(--accent);
-  color: #001820;
-  border-color: var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 #gev-stories .ch-item b {
   font-weight: 600;
@@ -1119,9 +1127,9 @@
   cursor: grabbing;
 }
 #gev-stories .ov-chapter.glass {
-  background: rgba(12, 12, 20, 0.94);
+  background: rgb(var(--color-surface-rgb) / 0.94);
   border-color: var(--glass-border-hover);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgb(var(--color-black-rgb) / 0.45);
 }
 #gev-stories .pg-track {
   display: flex;
@@ -1157,7 +1165,7 @@
   color: var(--text-secondary);
 }
 #gev-stories .pg-min:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
   color: var(--text-primary);
 }
 #gev-stories .pg-min svg {
@@ -1221,7 +1229,7 @@
   font: 600 11px var(--font-mono);
   letter-spacing: 0.04em;
   color: var(--text-primary);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 3px rgb(var(--color-black-rgb) / 0.8);
   opacity: 0.5;
   filter: saturate(0.6);
   transition:
@@ -1241,7 +1249,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(12, 12, 20, 0.7);
+  background: rgb(var(--color-surface-rgb) / 0.7);
   border: 1px solid var(--glass-border-hover);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -1251,8 +1259,8 @@
     border-color 0.15s;
 }
 #gev-stories .rail-btn:hover .ic {
-  background: rgba(24, 24, 36, 0.85);
-  border-color: rgba(255, 255, 255, 0.3);
+  background: rgb(var(--color-surface-raised-rgb) / 0.85);
+  border-color: rgb(var(--color-white-rgb) / 0.3);
 }
 #gev-stories .rail-btn:active .ic {
   transform: scale(0.92);
@@ -1275,7 +1283,7 @@
 #gev-stories .rail-gev .ic .eye {
   width: 26px;
   height: 18px;
-  filter: drop-shadow(0 0 6px rgba(0, 246, 255, 0.45));
+  filter: drop-shadow(0 0 6px rgb(var(--color-accent-pale-rgb) / 0.45));
 }
 @container app (max-width: 720px) {
   #gev-stories .h-toast {
@@ -1291,7 +1299,7 @@
   height: 6px;
   padding: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgb(var(--color-white-rgb) / 0.3);
   transition:
     width 0.2s,
     background 0.2s;
@@ -1303,6 +1311,19 @@
 #gev-stories .pg-dots button[aria-current='true'] {
   width: 16px;
   background: var(--accent);
+}
+/* For a finger the dots stand 24px apart, each area ending at the next. */
+@media (pointer: coarse) {
+  #gev-stories .pg-dots {
+    gap: 18px;
+  }
+  #gev-stories .pg-dots button {
+    overflow: clip;
+    overflow-clip-margin: 16px;
+  }
+  #gev-stories .pg-dots button::after {
+    width: calc(100% + 18px);
+  }
 }
 #gev-stories .pg-legend {
   display: grid;
@@ -1453,9 +1474,9 @@
   border-radius: 22px;
   display: grid;
   place-items: center;
-  background: rgba(0, 212, 255, 0.16);
-  border: 1px solid rgba(0, 212, 255, 0.6);
-  color: #fff;
+  background: rgb(var(--color-accent-rgb) / 0.16);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.6);
+  color: var(--color-white);
   box-shadow: 0 0 30px -6px var(--accent-glow);
   backdrop-filter: blur(10px);
 }
@@ -1475,8 +1496,8 @@
 #gev-stories .ov-play button svg {
   width: 40px;
   height: 40px;
-  filter: drop-shadow(0 0 10px rgba(0, 212, 255, 0.55))
-    drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+  filter: drop-shadow(0 0 10px rgb(var(--color-accent-rgb) / 0.55))
+    drop-shadow(0 2px 6px rgb(var(--color-black-rgb) / 0.8));
   transition: transform 0.15s;
 }
 #gev-stories .ov-play button:hover svg {
@@ -1509,7 +1530,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  background: rgba(10, 10, 16, 0.94);
+  background: rgb(var(--color-background-rgb) / 0.94);
   border-top: 1px solid var(--glass-border);
 }
 #gev-stories .tl-track {
@@ -1528,8 +1549,8 @@
   height: 8px;
   margin: -4px 0 0 -4px;
   border-radius: 50%;
-  border: 1.5px solid #0a0a10;
-  box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  border: 1.5px solid var(--color-background);
+  box-shadow: 0 0 6px rgb(var(--color-black-rgb) / 0.6);
   pointer-events: none;
 }
 #gev-stories .tl-knob {
@@ -1539,10 +1560,10 @@
   height: 18px;
   margin: -9px 0 0 -9px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--color-white);
   box-shadow:
-    0 0 0 4px rgba(0, 212, 255, 0.35),
-    0 2px 8px rgba(0, 0, 0, 0.5);
+    0 0 0 4px rgb(var(--color-accent-rgb) / 0.35),
+    0 2px 8px rgb(var(--color-black-rgb) / 0.5);
   transition: transform 0.12s;
 }
 #gev-stories .tl-track.dragging .tl-knob {
@@ -1578,7 +1599,7 @@
   margin: 0 auto 6px;
   border-radius: 6px;
   border: 1px solid var(--glass-border-hover);
-  background: #04070a;
+  background: var(--color-surface-recessed);
 }
 #gev-stories .tl-track.dragging .tl-bubble {
   padding: 6px;
@@ -1602,17 +1623,17 @@
   place-items: center;
   color: var(--text-primary);
   border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   transition:
     background var(--transition-fast),
     border-color var(--transition-fast);
 }
 #gev-stories .tl-vol:hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: rgb(var(--color-white-rgb) / 0.09);
 }
 #gev-stories .tl-vol[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.5);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 #gev-stories .tl-vol svg {
   width: 18px;
@@ -1626,15 +1647,15 @@
   padding: 10px 14px;
   background: linear-gradient(
     180deg,
-    rgba(10, 12, 18, 0.9),
-    rgba(8, 9, 14, 0.96)
+    rgb(var(--color-surface-rgb) / 0.9),
+    rgb(var(--color-background-rgb) / 0.96)
   );
   border-top: 1px solid transparent;
   border-image: linear-gradient(
       90deg,
       transparent,
-      rgba(0, 212, 255, 0.28) 30%,
-      rgba(255, 255, 255, 0.08) 70%,
+      rgb(var(--color-accent-rgb) / 0.28) 30%,
+      rgb(var(--color-white-rgb) / 0.08) 70%,
       transparent
     )
     1;
@@ -1646,18 +1667,18 @@
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: rgba(0, 212, 255, 0.14);
+  background: rgb(var(--color-accent-rgb) / 0.14);
   color: var(--accent);
-  border: 1px solid rgba(0, 212, 255, 0.5);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.5);
   box-shadow:
     0 0 18px -8px var(--accent-glow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.06);
   transition:
     background 0.15s,
     transform 0.12s;
 }
 #gev-stories .tl-play:hover {
-  background: rgba(0, 212, 255, 0.24);
+  background: rgb(var(--color-accent-rgb) / 0.24);
 }
 #gev-stories .tl-play:active {
   transform: scale(0.94);
@@ -1692,22 +1713,26 @@
   top: 0;
   bottom: 0;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgb(var(--color-white-rgb) / 0.14);
   overflow: hidden;
   transition: background 0.15s;
 }
 #gev-stories .tl-seg.now {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgb(var(--color-white-rgb) / 0.2);
 }
 #gev-stories .tl-seg i {
   position: absolute;
   inset: 0 auto 0 0;
   width: 0;
-  background: linear-gradient(90deg, rgba(0, 212, 255, 0.55), var(--accent));
-  box-shadow: 0 0 10px rgba(0, 212, 255, 0.45);
+  background: linear-gradient(
+    90deg,
+    rgb(var(--color-accent-rgb) / 0.55),
+    var(--accent)
+  );
+  box-shadow: 0 0 10px rgb(var(--color-accent-rgb) / 0.45);
 }
 #gev-stories .tl-seg.snap {
-  background: rgba(255, 255, 255, 0.4);
+  background: rgb(var(--color-white-rgb) / 0.4);
 }
 #gev-stories .tl-pip {
   width: 6px;
@@ -1715,18 +1740,18 @@
   margin: -12px 0 0 -3px;
   border: 0;
   box-shadow:
-    0 0 0 2px rgba(8, 9, 14, 0.9),
+    0 0 0 2px rgb(var(--color-background-rgb) / 0.9),
     0 0 6px currentColor;
 }
 #gev-stories .tl-knob {
   width: 12px;
   height: 12px;
   margin: -6px 0 0 -6px;
-  background: #fff;
+  background: var(--color-white);
   box-shadow:
-    0 0 0 3px rgba(0, 212, 255, 0.28),
-    0 0 12px rgba(0, 212, 255, 0.6),
-    0 2px 6px rgba(0, 0, 0, 0.6);
+    0 0 0 3px rgb(var(--color-accent-rgb) / 0.28),
+    0 0 12px rgb(var(--color-accent-rgb) / 0.6),
+    0 2px 6px rgb(var(--color-black-rgb) / 0.6);
   transition: transform 0.12s;
 }
 #gev-stories .tl-track:hover .tl-knob {
@@ -1741,7 +1766,7 @@
 #gev-stories .tl-track:focus-visible .tl-knob {
   box-shadow:
     0 0 0 3px var(--text-primary),
-    0 0 12px rgba(0, 212, 255, 0.6);
+    0 0 12px rgb(var(--color-accent-rgb) / 0.6);
 }
 #gev-stories .tl-time {
   flex: none;
@@ -1765,13 +1790,13 @@
   color: var(--text-secondary);
 }
 #gev-stories .tl-vol:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.07);
   color: var(--text-primary);
 }
 #gev-stories .tl-vol[aria-pressed='true'] {
   border-color: transparent;
-  background: rgba(0, 212, 255, 0.1);
-  color: var(--accent);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 #gev-stories .tl-vol svg {
   width: 17px;
@@ -1796,7 +1821,7 @@
   margin-top: -3px;
   width: 0;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-white-rgb) / 0.12);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s;
@@ -1809,10 +1834,10 @@
   opacity: 0;
 }
 #gev-stories .tl-seg.hov {
-  background: rgba(255, 255, 255, 0.26);
+  background: rgb(var(--color-white-rgb) / 0.26);
 }
 #gev-stories .tl-seg.now.hov {
-  background: rgba(255, 255, 255, 0.3);
+  background: rgb(var(--color-white-rgb) / 0.3);
 }
 #gev-stories .tl-head {
   position: absolute;
@@ -1868,12 +1893,21 @@
   cursor: pointer;
   z-index: 2;
 }
+/* A finger's area grows up from the moment's dot: down, it would take the
+   scrub bar and its knob, and sideways the next moment's dot. */
+@media (pointer: coarse) {
+  #gev-stories .tl-pip::after {
+    inset: auto 0 0;
+    width: auto;
+    transform: none;
+  }
+}
 #gev-stories .tl-pip i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   box-shadow:
-    0 0 0 2px rgba(8, 9, 14, 0.9),
+    0 0 0 2px rgb(var(--color-background-rgb) / 0.9),
     0 0 6px currentColor;
   transition: transform 0.15s;
 }
@@ -1899,7 +1933,7 @@
   border-radius: 9px;
   background: var(--glass-strong);
   border: 1px solid var(--glass-border-hover);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.5);
   font: 500 11px var(--font-mono);
   white-space: nowrap;
   pointer-events: none;
@@ -1923,7 +1957,7 @@
 }
 #gev-stories .tl-bubble {
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 30px rgb(var(--color-black-rgb) / 0.5);
 }
 #gev-stories .tl-bubble::after {
   content: '';
@@ -2026,7 +2060,7 @@
   text-align: left;
 }
 #gev-stories .cx-anchors button:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 #gev-stories .cx-anchors button.past .al {
   color: var(--text-secondary);
@@ -2050,15 +2084,15 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.08);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
+  background: rgb(var(--color-accent-rgb) / 0.08);
   color: var(--accent);
   font: 500 11px var(--font-mono);
   white-space: nowrap;
   cursor: pointer;
 }
 #gev-stories .tchip:hover {
-  background: rgba(0, 212, 255, 0.16);
+  background: rgb(var(--color-accent-rgb) / 0.16);
 }
 #gev-stories .cx-list li {
   position: relative;
@@ -2072,43 +2106,8 @@
   z-index: 2;
   flex: none;
   padding: 12px 12px 10px;
-  background: rgba(10, 10, 16, 0.97);
+  background: rgb(var(--color-background-rgb) / 0.97);
   border-bottom: 1px solid var(--glass-border);
-}
-#gev-stories .cx-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 5px 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.04);
-}
-#gev-stories .cx-search:focus-within {
-  border-color: rgba(0, 212, 255, 0.55);
-}
-#gev-stories .cx-search > svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  color: var(--text-dim);
-}
-#gev-stories .cx-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font: 400 14px var(--font-sans);
-}
-#gev-stories .cx-search input::placeholder {
-  color: var(--text-dim);
-}
-#gev-stories .cx-search input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
 }
 #gev-stories .cx-ic {
   width: 30px;
@@ -2120,7 +2119,7 @@
   color: var(--text-secondary);
 }
 #gev-stories .cx-ic:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.07);
   color: var(--text-primary);
 }
 #gev-stories .cx-ic:disabled {
@@ -2149,9 +2148,11 @@
   border-radius: 8px;
   text-align: left;
 }
-#gev-stories .cx-results button:hover,
-#gev-stories .cx-results button[aria-selected='true'] {
+#gev-stories .cx-results button:hover {
   background: var(--accent-dim);
+}
+#gev-stories .cx-results button[aria-selected='true'] {
+  background: var(--selected-fill);
 }
 #gev-stories .cx-results .ic {
   width: 26px;
@@ -2160,7 +2161,7 @@
   display: grid;
   place-items: center;
   font: 600 11px var(--font-mono);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 #gev-stories .cx-results b {
   display: block;
@@ -2193,8 +2194,8 @@
 #gev-stories .cx-h .flag {
   padding: 1px 6px;
   border-radius: 5px;
-  border: 1px dashed #f2c14e;
-  color: #f2c14e;
+  border: 1px dashed var(--color-warning);
+  color: var(--color-warning);
   letter-spacing: 0.04em;
   text-transform: none;
   font-weight: 500;
@@ -2241,7 +2242,7 @@
   border-radius: 9px;
 }
 #gev-stories .cx-related button:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
 }
 #gev-stories .cx-related .thumb {
   border-radius: 6px;
@@ -2276,7 +2277,7 @@
   width: 340px;
   transform: translateX(100%);
   transition: transform var(--transition-smooth);
-  box-shadow: -20px 0 40px rgba(0, 0, 0, 0.45);
+  box-shadow: -20px 0 40px rgb(var(--color-black-rgb) / 0.45);
 }
 #gev-stories .scr-story.expanded.ctx-open .st-ctx {
   transform: none;
@@ -2296,7 +2297,7 @@
   }
   #gev-stories .scr-story.expanded.ctx-open .st-map .ov-ctxbtn {
     right: 354px;
-    border-color: rgba(0, 212, 255, 0.55);
+    border-color: rgb(var(--color-accent-rgb) / 0.55);
     color: var(--accent);
   }
   #gev-stories .scr-story.expanded.ctx-open .st-map .ov-clock {
@@ -2351,9 +2352,9 @@
     border: 0;
     border-top: 1px solid var(--glass-border-hover);
     border-radius: 18px 18px 0 0;
-    background: rgba(12, 12, 20, 0.96);
+    background: rgb(var(--color-surface-rgb) / 0.96);
     backdrop-filter: blur(18px);
-    box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 -16px 40px rgb(var(--color-black-rgb) / 0.5);
     transition: height var(--transition-smooth);
     overflow: hidden;
     display: flex;
@@ -2390,7 +2391,7 @@
     height: 4px;
     margin-left: -19px;
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.28);
+    background: rgb(var(--color-white-rgb) / 0.28);
     transition:
       width 0.2s,
       margin 0.2s,
@@ -2441,9 +2442,9 @@
     padding: 8px 14px;
     border-radius: 999px;
     background: var(--glass-strong);
-    border: 1px solid rgba(0, 212, 255, 0.5);
+    border: 1px solid rgb(var(--color-accent-rgb) / 0.5);
     box-shadow:
-      0 10px 30px rgba(0, 0, 0, 0.5),
+      0 10px 30px rgb(var(--color-black-rgb) / 0.5),
       0 0 20px -8px var(--accent-glow);
     font: 600 12px var(--font-mono);
     letter-spacing: 0.06em;
@@ -2509,7 +2510,7 @@
     height: 26px;
     padding: 0 9px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgb(var(--color-white-rgb) / 0.05);
     border: 1px solid var(--glass-border);
     font: 500 11px var(--font-mono);
     color: var(--text-dim);
@@ -2614,7 +2615,7 @@
     border-radius: 16px;
     border-image: none;
     border: 1px solid var(--glass-border-hover);
-    background: rgba(12, 12, 20, 0.9);
+    background: rgb(var(--color-surface-rgb) / 0.9);
     backdrop-filter: blur(14px);
     transition:
       opacity 0.3s,
@@ -2663,7 +2664,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: rgba(10, 10, 16, 0.97);
+  background: rgb(var(--color-background-rgb) / 0.97);
   border-bottom: 1px solid var(--glass-border);
 }
 #gev-stories .ex-feed-top .ex-feed-head {
@@ -2678,7 +2679,7 @@
   margin-right: auto;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
   font: 500 11px var(--font-mono);
   color: var(--text-secondary);
 }
@@ -2710,67 +2711,50 @@
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  margin-right: -16px;
+  margin-inline-end: -16px;
   scrollbar-width: none;
-  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-  mask: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
-  padding-right: 14px;
+  padding-inline-end: 14px;
+}
+/* The row's end fades while more chips are out of view there (ExploreScreen
+   measures it), and not once the last chip is in view. */
+#gev-stories .fh-chips.is-clipped {
+  -webkit-mask: linear-gradient(
+    var(--fade-direction, 90deg),
+    var(--color-black) calc(100% - 48px),
+    transparent
+  );
+  mask: linear-gradient(
+    var(--fade-direction, 90deg),
+    var(--color-black) calc(100% - 48px),
+    transparent
+  );
+}
+:root[dir='rtl'] #gev-stories .fh-chips {
+  --fade-direction: 270deg;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
 }
-#gev-stories .chip {
+/* Touch: the scroller clips, so it gives each chip's tap area (tap-area.css)
+   room above and below without moving the row. */
+@media (pointer: coarse) {
+  #gev-stories .fh-chips {
+    margin-block: -4px;
+    padding-block: 4px;
+  }
+}
+/* The topics are pressable chips (chip.css), one line that scrolls. */
+#gev-stories .fh-chips > * {
   flex: none;
-  height: 28px;
-  padding: 0 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.03);
-  font: 500 11px var(--font-mono);
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
   white-space: nowrap;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
-}
-#gev-stories .chip:hover {
-  color: var(--text-primary);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-#gev-stories .chip[aria-pressed='true'] {
-  background: rgba(0, 212, 255, 0.14);
-  border-color: rgba(0, 212, 255, 0.6);
-  color: var(--accent);
 }
 #gev-stories .fh-sort {
   flex: none;
-  height: 28px;
-  padding: 0 22px 0 9px;
-  border-radius: 8px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.03)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")
-    right 5px center / 12px no-repeat;
-  color: var(--text-secondary);
-  font: 500 11px var(--font-mono);
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
 }
-#gev-stories .fh-sort:focus-visible,
 #gev-stories .fh-filter:focus-visible,
-#gev-stories .chip:focus-visible {
+#gev-stories .fh-chips > :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-#gev-stories .fh-sort option {
-  background: #10121a;
-  color: var(--text-primary);
 }
 #gev-stories .fh-filter {
   position: relative;
@@ -2781,7 +2765,7 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
   color: var(--text-secondary);
 }
 #gev-stories .fh-filter svg {
@@ -2790,9 +2774,9 @@
 }
 #gev-stories .fh-filter.on,
 #gev-stories .fh-filter[aria-expanded='true'] {
-  color: var(--accent);
-  border-color: rgba(0, 212, 255, 0.6);
-  background: rgba(0, 212, 255, 0.1);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 #gev-stories .fh-filter b {
   position: absolute;
@@ -2803,7 +2787,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent);
-  color: #001820;
+  color: var(--color-accent-ink);
   font: 700 10px/16px var(--font-sans);
 }
 #gev-stories .ex-filter {
@@ -2814,9 +2798,9 @@
   width: min(280px, calc(100% - 32px));
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(14, 15, 24, 0.98);
+  background: rgb(var(--color-surface-rgb) / 0.98);
   border: 1px solid var(--glass-border-hover);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 20px 50px rgb(var(--color-black-rgb) / 0.6);
   display: grid;
   gap: 10px;
   animation: gsx-popIn 0.18s ease;
@@ -2828,7 +2812,7 @@
   border: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 #gev-stories .ex-filter legend {
   width: 100%;
@@ -2838,34 +2822,15 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
-#gev-stories .fopt {
-  position: relative;
-  cursor: pointer;
-}
-#gev-stories .fopt input {
-  position: absolute;
-  opacity: 0;
-  inset: 0;
-  cursor: pointer;
-}
-#gev-stories .fopt span {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--glass-border-hover);
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-#gev-stories .fopt input:checked + span {
-  background: rgba(0, 212, 255, 0.14);
-  border-color: rgba(0, 212, 255, 0.6);
-  color: var(--accent);
-}
-#gev-stories .fopt input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+/* The options are pressable chips (chip.css), as the topics are; on touch a
+   finger's 44px surrounds each. */
+@media (pointer: coarse) {
+  #gev-stories .ex-filter fieldset {
+    row-gap: 20px;
+  }
+  #gev-stories .fopt {
+    --tap-area-tall: var(--tap-area-roomy);
+  }
 }
 #gev-stories .ex-filter .fact {
   display: flex;
@@ -2879,78 +2844,6 @@
 #gev-stories .ex-filter .fact .tbtn {
   height: 32px;
 }
-#gev-stories .fh-search,
-#gev-stories .ex-msearch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 8px 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text-dim);
-}
-#gev-stories .fh-search svg,
-#gev-stories .ex-msearch > svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-#gev-stories .fh-search:focus-within,
-#gev-stories .ex-msearch:focus-within {
-  border-color: rgba(0, 212, 255, 0.6);
-  color: var(--accent);
-}
-#gev-stories .ex-q {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font: 400 13px var(--font-sans);
-}
-#gev-stories .ex-q:focus {
-  outline: none;
-}
-#gev-stories .ex-q::-webkit-search-cancel-button {
-  display: none;
-}
-#gev-stories .ex-q::placeholder {
-  color: var(--text-dim);
-}
-#gev-stories .ex-qx {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-#gev-stories .ex-qx svg {
-  width: 13px;
-  height: 13px;
-}
-#gev-stories .ex-qx:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-#gev-stories .ex-msearch kbd {
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  border: 1px solid var(--glass-border-hover);
-  font: 500 11px var(--font-mono);
-  color: var(--text-dim);
-}
-#gev-stories .ex-msearch:focus-within kbd {
-  display: none;
-}
 #gev-stories .ex-msearch {
   position: absolute;
   z-index: 5;
@@ -2958,10 +2851,8 @@
   left: calc(50% + var(--feedw) / 2 * var(--fs));
   transform: translateX(-50%);
   width: min(440px, calc(100% - var(--feedw) - 48px));
-  height: 44px;
-  border-radius: 14px;
-  background: rgba(12, 12, 20, 0.82);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--color-surface-rgb) / 0.82);
+  box-shadow: 0 10px 30px rgb(var(--color-black-rgb) / 0.45);
 }
 #gev-stories .pin.out {
   display: none;
@@ -3026,12 +2917,12 @@
   }
 }
 #gev-stories .pin .pin-thumb {
-  border: 2px solid rgba(0, 212, 255, 0.85);
+  border: 2px solid rgb(var(--color-accent-rgb) / 0.85);
   border-radius: 8px;
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.7),
-    0 0 16px rgba(0, 212, 255, 0.55),
-    0 8px 20px rgba(0, 0, 0, 0.65);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.7),
+    0 0 16px rgb(var(--color-accent-rgb) / 0.55),
+    0 8px 20px rgb(var(--color-black-rgb) / 0.65);
   transition:
     transform 0.2s,
     box-shadow 0.2s,
@@ -3044,21 +2935,21 @@
 #gev-stories .pin:focus-visible .pin-thumb {
   transform: translateY(-2px) scale(1.06);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.7),
-    0 0 22px rgba(0, 212, 255, 0.8),
-    0 10px 24px rgba(0, 0, 0, 0.7);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.7),
+    0 0 22px rgb(var(--color-accent-rgb) / 0.8),
+    0 10px 24px rgb(var(--color-black-rgb) / 0.7);
 }
 #gev-stories .pin[aria-pressed='true'] .pin-thumb {
-  border-color: #fff;
+  border-color: var(--color-white);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.7),
-    0 0 0 4px rgba(0, 212, 255, 0.45),
-    0 0 26px rgba(0, 212, 255, 0.9),
-    0 10px 24px rgba(0, 0, 0, 0.7);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.7),
+    0 0 0 4px rgb(var(--color-accent-rgb) / 0.45),
+    0 0 26px rgb(var(--color-accent-rgb) / 0.9),
+    0 10px 24px rgb(var(--color-black-rgb) / 0.7);
 }
 #gev-stories .pin .pin-lbl {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(0, 212, 255, 0.45);
+  box-shadow: 0 4px 12px rgb(var(--color-black-rgb) / 0.6);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
 }
 #gev-stories .card .c-play {
   display: none !important;
@@ -3073,12 +2964,12 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #001820;
-  background: rgba(0, 212, 255, 0.94);
+  color: var(--color-accent-ink);
+  background: rgb(var(--color-accent-rgb) / 0.94);
   box-shadow:
-    0 0 0 3px rgba(0, 0, 0, 0.45),
-    0 0 24px rgba(0, 212, 255, 0.7),
-    0 8px 18px rgba(0, 0, 0, 0.5);
+    0 0 0 3px rgb(var(--color-black-rgb) / 0.45),
+    0 0 24px rgb(var(--color-accent-rgb) / 0.7),
+    0 8px 18px rgb(var(--color-black-rgb) / 0.5);
   opacity: 0;
   transform: scale(0.8);
   transition:
@@ -3099,24 +2990,24 @@
   transform: none;
 }
 #gev-stories .thumb-play:hover {
-  background: #5fe6ff;
+  background: var(--color-accent-pale);
   transform: scale(1.06);
 }
 #gev-stories .card[aria-pressed='true'] .thumb {
-  box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.7);
+  box-shadow: 0 0 0 2px rgb(var(--color-accent-rgb) / 0.7);
 }
 #gev-stories .thumb-play,
 #gev-stories .thumb-play:hover {
   background: none;
-  color: #fff;
-  border: 1.5px solid rgba(255, 255, 255, 0.7);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: var(--color-white);
+  border: 1.5px solid rgb(var(--color-white-rgb) / 0.7);
+  box-shadow: 0 2px 10px rgb(var(--color-black-rgb) / 0.35);
 }
 #gev-stories .thumb-play svg {
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 1px 3px rgb(var(--color-black-rgb) / 0.6));
 }
 #gev-stories .thumb-play:hover {
-  border-color: #fff;
+  border-color: var(--color-white);
 }
 @container app (max-width: 720px) {
   #gev-stories .thumb-play {
@@ -3141,10 +3032,10 @@
 #gev-stories .pin .pin-thumb::after {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.5v11l9-5.5z' fill='white'/%3E%3C/svg%3E")
     55% center / 16px no-repeat !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border: 1.5px solid rgb(var(--color-white-rgb) / 0.75);
   box-sizing: border-box;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4) !important;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+  box-shadow: 0 2px 10px rgb(var(--color-black-rgb) / 0.4) !important;
+  filter: drop-shadow(0 1px 2px rgb(var(--color-black-rgb) / 0.5));
 }
 @container app (max-width: 720px) {
   #gev-stories .thumb-play {
@@ -3170,11 +3061,11 @@
     height: 42px;
     aspect-ratio: auto;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.8);
-    background: rgba(9, 11, 15, 0.45);
+    border: 1.5px solid rgb(var(--color-white-rgb) / 0.8);
+    background: rgb(var(--color-background-rgb) / 0.45);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 4px 14px rgb(var(--color-black-rgb) / 0.5);
     overflow: visible;
   }
   #gev-stories .pin[aria-pressed='true'] .pin-thumb img {
@@ -3209,12 +3100,12 @@
   height: 30px;
   margin: -15px 0 0 -15px;
   border-radius: 50%;
-  background: rgba(0, 212, 255, 0.92)
+  background: rgb(var(--color-accent-rgb) / 0.92)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.5v11l9-5.5z' fill='%23001820'/%3E%3C/svg%3E")
     center / 18px no-repeat;
   box-shadow:
-    0 0 0 2px rgba(0, 0, 0, 0.55),
-    0 0 14px rgba(0, 212, 255, 0.8);
+    0 0 0 2px rgb(var(--color-black-rgb) / 0.55),
+    0 0 14px rgb(var(--color-accent-rgb) / 0.8);
   opacity: 0;
   transform: scale(0.7);
   transition:
@@ -3235,8 +3126,8 @@
   transform: translateX(-50%);
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(9, 11, 15, 0.92);
-  border: 1px solid rgba(0, 212, 255, 0.45);
+  background: rgb(var(--color-background-rgb) / 0.92);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
   font: 600 10px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3297,7 +3188,7 @@
     font: 600 12px var(--font-mono);
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #fff;
+    color: var(--color-white);
     opacity: 1;
   }
 }
@@ -3324,18 +3215,18 @@
 @keyframes gsx-pinPulse {
   0% {
     box-shadow:
-      0 6px 18px rgba(0, 0, 0, 0.55),
-      0 0 0 0 rgba(0, 212, 255, 0.55);
+      0 6px 18px rgb(var(--color-black-rgb) / 0.55),
+      0 0 0 0 rgb(var(--color-accent-rgb) / 0.55);
   }
   70% {
     box-shadow:
-      0 6px 18px rgba(0, 0, 0, 0.55),
-      0 0 0 12px rgba(0, 212, 255, 0);
+      0 6px 18px rgb(var(--color-black-rgb) / 0.55),
+      0 0 0 12px rgb(var(--color-accent-rgb) / 0);
   }
   100% {
     box-shadow:
-      0 6px 18px rgba(0, 0, 0, 0.55),
-      0 0 0 0 rgba(0, 212, 255, 0);
+      0 6px 18px rgb(var(--color-black-rgb) / 0.55),
+      0 0 0 0 rgb(var(--color-accent-rgb) / 0);
   }
 }
 @container app (max-width: 720px) {
@@ -3351,14 +3242,14 @@
     height: 40px;
     padding: 0 18px !important;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.9);
+    border: 1px solid rgb(var(--color-white-rgb) / 0.9);
     background:
       linear-gradient(
         180deg,
-        rgba(255, 255, 255, 0.14),
-        rgba(255, 255, 255, 0.04)
+        rgb(var(--color-white-rgb) / 0.14),
+        rgb(var(--color-white-rgb) / 0.04)
       ),
-      rgba(8, 10, 16, 0.62);
+      rgb(var(--color-background-rgb) / 0.62);
     backdrop-filter: blur(10px) saturate(1.3);
     -webkit-backdrop-filter: blur(10px) saturate(1.3);
     animation: gsx-pinPulse 2s ease-out infinite;
@@ -3382,7 +3273,7 @@
     align-items: center !important;
   }
 }
-#gev-stories #scrStory .s-head .h-right .tbtn[aria-label='Share'] {
+#gev-stories #scrStory .s-head .h-right .tbtn.gs-share {
   display: none !important;
 }
 /* GEV: the story's way back to Explore keeps its label at every width. */
@@ -3398,7 +3289,7 @@
   display: none !important;
 }
 @container app (max-width: 720px) {
-  #gev-stories #scrExplore .s-head .h-right .tbtn.hide-m:not(.accent) {
+  #gev-stories #scrExplore .s-head .h-right .tbtn.gs-share {
     display: grid !important;
     place-items: center;
     width: 38px;
@@ -3411,11 +3302,11 @@
     #scrExplore
     .s-head
     .h-right
-    .tbtn.hide-m:not(.accent)
+    .tbtn.gs-share
     span:not(.share-icon) {
     display: none;
   }
-  #gev-stories #scrExplore .s-head .h-right .tbtn.hide-m:not(.accent) svg {
+  #gev-stories #scrExplore .s-head .h-right .tbtn.gs-share svg {
     width: 18px;
     height: 18px;
   }
@@ -3444,7 +3335,7 @@
     height: 44px;
     margin-top: -22px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.18);
+    background: rgb(var(--color-white-rgb) / 0.18);
     transition:
       background 0.15s,
       height 0.15s,
@@ -3480,23 +3371,9 @@
 #gev-stories .m-only-search {
   display: flex;
 }
-#gev-stories .ex-tools .fh-search kbd {
-  flex: none;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  border: 1px solid var(--glass-border-hover);
-  font: 500 11px var(--font-mono);
-  color: var(--text-dim);
-}
-#gev-stories .ex-tools .fh-search:focus-within kbd {
-  display: none;
-}
+/* A phone has no `/` key to hint at. */
 @container app (max-width: 720px) {
-  #gev-stories .ex-tools .fh-search kbd {
+  #gev-stories .ex-tools .fh-search .ui-kbd {
     display: none;
   }
 }
@@ -3517,8 +3394,8 @@
     bottom: 22px;
   }
   #gev-stories .pk-facts {
-    -webkit-mask: linear-gradient(90deg, #000 85%, transparent);
-    mask: linear-gradient(90deg, #000 85%, transparent);
+    -webkit-mask: linear-gradient(90deg, var(--color-black) 85%, transparent);
+    mask: linear-gradient(90deg, var(--color-black) 85%, transparent);
   }
 }
 @container app (min-width: 701px) and (max-width: 1000px) {
@@ -3527,10 +3404,10 @@
   }
 }
 #gev-stories .ex-filter {
-  background: rgb(14, 15, 24);
+  background: var(--color-surface);
   box-shadow:
-    0 0 0 100vmax rgba(0, 0, 0, 0.35),
-    0 20px 50px rgba(0, 0, 0, 0.6);
+    0 0 0 100vmax rgb(var(--color-black-rgb) / 0.35),
+    0 20px 50px rgb(var(--color-black-rgb) / 0.6);
 }
 @media (prefers-reduced-motion: reduce) {
   #gev-stories,
@@ -3550,14 +3427,14 @@
   max-width: min(92%, 420px);
   padding: 10px 16px;
   border-radius: 12px;
-  background: rgba(10, 14, 20, 0.92);
-  border: 1px solid rgba(0, 212, 255, 0.35);
-  color: #e8eaed;
+  background: rgb(var(--color-surface-rgb) / 0.92);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.35);
+  color: var(--color-text-primary);
   font:
     500 13px/1.4 Inter,
     sans-serif;
   text-align: center;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.45);
   pointer-events: none;
 }
 #gev-stories .ux-toast[hidden] {
@@ -3566,7 +3443,7 @@
 #gev-stories .app button:focus-visible,
 #gev-stories .app [tabindex]:focus-visible,
 #gev-stories .app select:focus-visible {
-  outline: 2px solid #00d4ff;
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
@@ -3771,7 +3648,7 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
     height: 44px;
     margin-top: -22px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.18);
+    background: rgb(var(--color-white-rgb) / 0.18);
     transition:
       background 0.15s,
       height 0.15s,
@@ -3790,12 +3667,12 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
    tokens (src/overlays/worldOverlayTokens.js) — dark glass, a thin border,
    the cyan accent, a mono title, a leader down to a small anchor dot. */
 #gev-stories .pin {
-  --pin-bg: rgba(4, 12, 16, 0.82);
-  --pin-border: rgba(190, 232, 242, 0.18);
-  --pin-selected-border: rgba(107, 232, 255, 0.72);
-  --pin-title: rgba(232, 240, 244, 0.96);
-  --pin-leader: rgba(147, 213, 228, 0.58);
-  --pin-accent: #6be8ff;
+  --pin-bg: rgb(var(--color-background-rgb) / 0.82);
+  --pin-border: rgb(var(--color-text-cool-rgb) / 0.18);
+  --pin-selected-border: rgb(var(--color-accent-pale-rgb) / 0.72);
+  --pin-title: rgb(var(--color-text-primary-rgb) / 0.96);
+  --pin-leader: rgb(var(--color-accent-bright-rgb) / 0.58);
+  --pin-accent: var(--color-accent-pale);
   gap: 0;
 }
 /* A card on the map is imagery over imagery: a light frame and a dark halo
@@ -3806,9 +3683,9 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
   border: 1.5px solid var(--pin-title);
   background-color: var(--pin-bg);
   box-shadow:
-    0 0 0 1px rgba(4, 12, 16, 0.85),
-    0 0 14px rgba(4, 12, 16, 0.75),
-    0 8px 18px rgba(0, 0, 0, 0.55);
+    0 0 0 1px rgb(var(--color-background-rgb) / 0.85),
+    0 0 14px rgb(var(--color-background-rgb) / 0.75),
+    0 8px 18px rgb(var(--color-black-rgb) / 0.55);
 }
 #gev-stories .pin .pin-thumb img {
   filter: none;
@@ -3848,14 +3725,14 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
   height: 6.4px;
   margin-top: 10px;
   background: var(--pin-accent);
-  box-shadow: 0 0 0 1px rgba(4, 12, 16, 0.96);
+  box-shadow: 0 0 0 1px rgb(var(--color-background-rgb) / 0.96);
 }
 #gev-stories .pin:is(:hover, [aria-pressed='true']) .pin-thumb,
 #gev-stories .pin:is(:hover, [aria-pressed='true']) .pin-lbl {
   border-color: var(--pin-selected-border);
 }
 #gev-stories .pin[aria-pressed='true'] .pin-lbl {
-  background: rgba(5, 18, 24, 0.94);
+  background: rgb(var(--color-surface-blue-rgb) / 0.94);
 }
 
 /* Story page: the header's buttons start at the context panel's left edge,
@@ -3875,9 +3752,9 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
 #gev-stories .pin[aria-pressed='true'] .pin-thumb {
   border: 1.5px solid var(--pin-accent);
   box-shadow:
-    0 0 0 1px rgba(4, 12, 16, 0.9),
-    0 0 18px rgba(107, 232, 255, 0.55),
-    0 6px 16px rgba(0, 0, 0, 0.45);
+    0 0 0 1px rgb(var(--color-background-rgb) / 0.9),
+    0 0 18px rgb(var(--color-accent-pale-rgb) / 0.55),
+    0 6px 16px rgb(var(--color-black-rgb) / 0.45);
 }
 #gev-stories .pin[aria-pressed='true'] .pin-lbl {
   border-color: var(--pin-accent);
@@ -3888,13 +3765,13 @@ body.stories-mode.stories-scene:not(#gs-a):not(#gs-b):not(#gs-c)
 }
 #gev-stories .pin[aria-pressed='true'] .pin-dot {
   box-shadow:
-    0 0 0 1px rgba(4, 12, 16, 0.96),
-    0 0 0 4px rgba(107, 232, 255, 0.35);
+    0 0 0 1px rgb(var(--color-background-rgb) / 0.96),
+    0 0 0 4px rgb(var(--color-accent-pale-rgb) / 0.35);
 }
 
 /* A card's STORY / DRAFT label reads on bright imagery (snow, desert). */
-#gev-stories .card .thumb .chip {
-  background: rgba(4, 12, 16, 0.72);
-  border-color: rgba(190, 232, 242, 0.28);
-  color: rgba(232, 240, 244, 0.96);
+#gev-stories .card .thumb .story-kind {
+  background: rgb(var(--color-background-rgb) / 0.72);
+  border-color: rgb(var(--color-text-cool-rgb) / 0.28);
+  color: rgb(var(--color-text-primary-rgb) / 0.96);
 }

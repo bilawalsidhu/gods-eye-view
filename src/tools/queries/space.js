@@ -12,7 +12,7 @@ import {
   satrecFromElements,
 } from '../../sources/orbitalElements.js';
 import { POINT_SCHEMA, resolvePoint } from '../area.js';
-import { defineTool, ToolError } from '../catalog.js';
+import { defineTool, fromSourceError, ToolError } from '../catalog.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { classifySatellite } from '../../layers/satellites/classify.js';
@@ -34,25 +34,52 @@ import { matchImagingSensor } from '../../layers/satellites/sensors.js';
 
 const text = (value) => (typeof value === 'string' && value ? value : null);
 
+/** `date_known_to` for a launch whose date is only a month or a quarter; nothing for a dated one. */
+function vagueDate(launch) {
+  const precision = String(launch?.net_precision?.name ?? '').toLowerCase();
+  if (precision === 'month') return { date_known_to: 'month' };
+  if (precision.startsWith('quarter')) return { date_known_to: 'quarter' };
+  return {};
+}
+
+/** As far as the upcoming launches are asked for (spaceProviderRequests.js). */
+const MAX_LAUNCH_DAYS_AHEAD = 30;
+
 export const getRecentLaunches = defineTool({
   name: 'get_recent_launches',
-  title: 'Recent launches',
+  title: 'Recent and upcoming launches',
   description:
-    'Orbital launches from Launch Library 2 over the last 30 days, newest ' +
-    'first, with provider, rocket, pad, mission and outcome.',
+    'Rocket launches from Launch Library 2 over the last 30 days, newest ' +
+    'first, with provider, rocket, pad, mission and outcome. With days_ahead, ' +
+    'the launches planned for that many days from now instead, soonest first.',
   inputSchema: {
     type: 'object',
-    properties: { limit: LIMIT_SCHEMA },
+    properties: {
+      days_ahead: {
+        type: 'integer',
+        minimum: 1,
+        maximum: MAX_LAUNCH_DAYS_AHEAD,
+      },
+      limit: LIMIT_SCHEMA,
+    },
     additionalProperties: false,
   },
   requires: ['launches'],
   async run(args, { services, signal }) {
-    const { payload, stale } = services.launches.getLaunchSnapshot
-      ? await services.launches.getLaunchSnapshot({ signal })
-      : {
-          payload: await services.launches.getLaunches({ signal }),
-          stale: false,
-        };
+    const ahead = args.days_ahead;
+    if (ahead && !services.launches.getUpcomingSnapshot)
+      throw new ToolError(
+        'unsupported',
+        'Upcoming launches cannot be read here',
+      );
+    const { payload, stale } = ahead
+      ? await services.launches.getUpcomingSnapshot({ signal })
+      : services.launches.getLaunchSnapshot
+        ? await services.launches.getLaunchSnapshot({ signal })
+        : {
+            payload: await services.launches.getLaunches({ signal }),
+            stale: false,
+          };
     const launches = Array.isArray(payload) ? payload : payload.results;
     if (!Array.isArray(launches))
       throw new ToolError('malformed', 'The launch feed returned no launches');
@@ -61,6 +88,7 @@ export const getRecentLaunches = defineTool({
         id: text(launch?.id),
         name: text(launch?.name),
         time: text(launch?.net),
+        ...vagueDate(launch),
         status: text(launch?.status?.name),
         provider: text(launch?.launch_service_provider?.name),
         rocket: text(
@@ -74,6 +102,40 @@ export const getRecentLaunches = defineTool({
       }))
       .filter((launch) => launch.name)
       .sort((a, b) => String(b.time).localeCompare(String(a.time)));
+    if (ahead) {
+      const from = Date.now();
+      const to = from + ahead * 86_400_000;
+      const soonest = [...rows].reverse();
+      const planned = soonest.filter(
+        ({ time, date_known_to }) =>
+          !date_known_to && Date.parse(time) >= from && Date.parse(time) <= to,
+      );
+      // A launch with only a month or a quarter carries that period's last day as its time.
+      const undated = soonest
+        .filter(({ time, date_known_to }) => {
+          const end = new Date(time);
+          if (!date_known_to || !(end.getTime() + 86_400_000 >= from))
+            return false;
+          const months = date_known_to === 'quarter' ? 2 : 0;
+          return (
+            Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, 1) <= to
+          );
+        })
+        .map((row) => ({ ...row, time: row.time.slice(0, 7) }));
+      return {
+        summary:
+          `${countNoun(planned.length, 'launch', 'launches')} planned in the next ${countNoun(ahead, 'day')}` +
+          (planned[0]
+            ? `; next ${planned[0].name} at ${planned[0].time}. Times can still change`
+            : '') +
+          (undated.length
+            ? `. ${undated.length} more may fall in them, with only a month or quarter given`
+            : '') +
+          (stale ? ' (data may be stale).' : '.'),
+        // No view: the Space Missions layer draws past launches only.
+        data: { ...capRows([...planned, ...undated], args.limit), stale },
+      };
+    }
     const result = capRows(rows, args.limit);
     return {
       summary:
@@ -190,12 +252,20 @@ function followSatellite(services, point, satellite) {
 }
 
 async function readCatalog(services, group, signal) {
-  const result = await services.satellites.readGroup(group, { signal });
-  if (!result.ok)
-    throw new ToolError(
+  const unread = () =>
+    new ToolError(
       'unavailable',
       `The satellite list (${group}) could not be read. Try again in a moment.`,
     );
+  let result;
+  try {
+    result = await services.satellites.readGroup(group, { signal });
+  } catch (error) {
+    const known = fromSourceError(error);
+    if (signal?.aborted || known?.name === 'ToolError') throw known;
+    throw unread(); // the connection dropped
+  }
+  if (!result.ok) throw unread();
   const entries = parseOrbitalElements(result.text).flatMap((entry) => {
     try {
       return [
@@ -209,6 +279,9 @@ async function readCatalog(services, group, signal) {
       return [];
     }
   });
+  // A page, an error body or a cut-off answer sent as a success is no list;
+  // only `[]` is an empty one.
+  if (!entries.length && !/^\s*\[\s*\]\s*$/.test(result.text)) throw unread();
   // The proxy serves its last copy when CelesTrak is down; old orbital
   // elements make predictions drift.
   return {
@@ -785,9 +858,16 @@ export const nextSatellitePass = defineTool({
     const listed = ` ${passes.length} pass${passes.length === 1 ? '' : 'es'} in the next ${hours} hours${list.capped ? ` (the first ${PASS_LIST_MAX} listed)` : ''}.`;
     const searched = candidates.entries.length;
     const only = searched === 1 ? candidates.entries[0] : null;
+    // With every pass listed under way, none is still to rise; it is no
+    // answer to say there is none.
+    const under = list.found.every(({ upNow }) => upNow)
+      ? [...new Set(list.found.map(({ entry }) => entry.name))]
+      : [];
     if (!found)
       return {
-        summary: `${only ? only.name : `No satellite in ${candidates.where}`} has no ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
+        summary: under.length
+          ? `${andList(under)} ${under.length === 1 ? 'is' : 'are'} over ${point.label} now; no other ${args.visible_only ? 'visible ' : ''}pass starts in the next ${hours} hours${staleNote}.`
+          : `${only ? `${only.name} has no` : `No satellite in ${candidates.where} has a`} ${args.visible_only ? 'visible ' : ''}pass over ${point.label} in the next ${hours} hours${staleNote}.`,
         data: {
           view: only ? followSatellite(services, point, only) : null,
           stale,

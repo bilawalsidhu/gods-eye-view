@@ -1289,7 +1289,7 @@ test('legend keeps semantic order, omits zero groups and puts one blurb first; s
   await h.update();
   const controls = h.layer.getRowControls();
   assert.equal(controls.chips.length, 7);
-  assert.equal(controls.chips.filter((chip) => chip.label === 'ALL').length, 1);
+  assert.equal(controls.chips.filter((chip) => chip.label === 'All').length, 1);
   assert.deepEqual(
     controls.legend.map((entry) => entry.label),
     ['Birds', 'Fungi', 'Other or unknown'],

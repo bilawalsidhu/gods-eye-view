@@ -29,7 +29,7 @@ const settle = async () => {
   }
 };
 
-function mount(t, { runWhenSet = true, suggestions = {} } = {}) {
+function mount(t, { runWhenSet = true, suggestions = {}, find = false } = {}) {
   const registry = createWorkflowRegistry();
   const started = [];
   registry.register({
@@ -39,8 +39,22 @@ function mount(t, { runWhenSet = true, suggestions = {} } = {}) {
     appliesTo: { scopes: ['global'] },
     runWhenSet,
     controls: [
+      ...(find
+        ? [
+            {
+              param: 'find',
+              kind: 'segmented',
+              label: 'Show',
+              options: [
+                { value: 'route', label: 'Route' },
+                { value: 'area', label: 'Area within' },
+              ],
+              default: 'route',
+            },
+          ]
+        : []),
       { param: 'from', kind: 'place', label: 'From', pickOnOpen: true },
-      { param: 'to', kind: 'place', label: 'To' },
+      { param: 'to', kind: 'place', label: 'To', ...(find ? { when: { param: 'find', value: 'route' } } : {}) },
       {
         param: 'mode',
         kind: 'select',
@@ -225,6 +239,28 @@ test('typed text with no point is looked up on Run; nothing found says so and ru
   assert.equal(f.started[0].params.from.label, 'South Lake Tahoe');
 });
 
+test('Run pressed twice looks a place up once, and text typed meanwhile stays', async (t) => {
+  let answer;
+  const waiting = new Promise((resolve) => (answer = resolve));
+  const f = mount(t, { runWhenSet: false, suggestions: { Tahoe: waiting } });
+  f.store.openSetup('route_here');
+  await settle();
+  await f.click(1, 2);
+  await type('to', 'Tahoe');
+  f.asked.length = 0;
+  submit();
+  submit();
+  await settle();
+  assert.deepEqual(f.asked, ['Tahoe']);
+  const input = field('to');
+  input.value = 'Reno';
+  input.dispatchEvent(new Event('input'));
+  answer([{ name: 'South Lake Tahoe', latitude: 38.94, longitude: -119.98 }]);
+  await settle();
+  assert.equal(field('to').value, 'Reno');
+  assert.equal(f.started.length, 0);
+});
+
 test('Run with a place left empty asks for it', async (t) => {
   const f = mount(t, { runWhenSet: false });
   f.store.openSetup('route_here');
@@ -292,4 +328,28 @@ test('on a touch screen the waiting pick asks to pick the place, not to click', 
   const hint = text($('[data-place-picking]'));
   assert.equal(/Pick From on the globe/.test(hint), true, hint);
   assert.equal(/click/i.test(hint), false, hint);
+});
+
+test('a choice that hides To ends its pick, and Run needs From alone', async (t) => {
+  const f = mount(t, { find: true });
+  f.store.openSetup('route_here');
+  await settle();
+  await f.click(1, 2);
+  assert.equal(f.picks.length, 1, 'To waits for its pick');
+  f.store.settingsOf(f.store.workflows[0]).to = { label: 'B', lat: 3, lon: 4 };
+  const area = [...document.querySelectorAll('[data-param="find"] button')].find((button) => /Area within/.test(button.textContent));
+  area.click();
+  await settle();
+  assert.equal(f.picks.length, 0);
+  assert.equal(field('to'), null);
+  assert.equal(f.started.length, 0);
+  submit();
+  await settle();
+  assert.equal(f.started.length, 1);
+  const [{ params, scope }] = f.started;
+  assert.equal(params.find, 'area');
+  // The To set before it hid is not the run's.
+  assert.equal(params.to ?? null, null);
+  assert.equal(scope.positions.length, 1);
+  assert.doesNotMatch(scope.name, /→/);
 });

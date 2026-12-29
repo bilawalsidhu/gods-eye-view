@@ -16,10 +16,12 @@
 // it runs once both are set, unless another field was changed first.
 import { computed, inject, markRaw, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useContextConfirmation } from '../../openDialogs.js';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { drawHint } from '../../../annotations/drawMode.js';
 import { BUFFER_LIMITS, bufferable, bufferProblem, bufferStart, bufferStops } from '../../../workflows/bufferRules.js';
-import { cleanControlValue, placeIsSet, scopeFits } from '../../../workflows/registry.js';
+import { cleanControlValue, controlShown, placeIsSet } from '../../../workflows/registry.js';
+import { runnableScope } from '../../../workflows/placeScope.js';
 import { formatCoordinateLabel } from '../../../search/coordinateParser.js';
 import { PLACE_SUGGESTER, defaultPlaceSuggester, placeOfSuggestion } from '../../setupPlace.js';
 import { runName } from '../../../workflows/runText.js';
@@ -29,8 +31,9 @@ import { useRunsStore } from '../../stores/runs.js';
 import RowSlider from '../../layerPanel/RowSlider.vue';
 import RowSwitch from '../../layerPanel/RowSwitch.vue';
 import RailChips from '../../rail/RailChips.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiSwitch from '../../kit/UiSwitch.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
@@ -58,7 +61,7 @@ const def = computed(() => workflows.value.find((item) => item.workflowId === se
 const values = computed(() => (def.value ? store.settingsOf(def.value) : {}));
 // Placed by its own fields: no Runs on, no New area, no Buffer.
 const placed = computed(() => Boolean(def.value?.placedByFields));
-const placeControls = computed(() => (def.value?.controls ?? []).filter((control) => control.kind === 'place'));
+const placeControls = computed(() => (def.value?.controls ?? []).filter((control) => control.kind === 'place' && controlShown(control, values.value)));
 const hasText = (value) => Boolean(value?.label?.trim());
 const suggester = inject(PLACE_SUGGESTER, null) ?? defaultPlaceSuggester();
 const chosen = computed(() => scopeOptions.value.find((option) => option.key === setupScopeKey.value) ?? scopeOptions.value[0] ?? null);
@@ -149,6 +152,10 @@ function cancelPick() {
   display.act('cancelGroundPick');
 }
 onBeforeUnmount(cancelPick);
+// A place field that another choice hides stops waiting for its pick.
+watch(placeControls, (shown) => {
+  if (!shown.some((control) => control.param === pickingParam.value)) cancelPick();
+});
 // The other fields as Setup opened: changing one holds the run for Run.
 const openedWith = ref('');
 const otherFields = () => JSON.stringify((def.value?.controls ?? []).filter((control) => control.kind !== 'place').map((control) => values.value[control.param]));
@@ -182,7 +189,7 @@ function typedIn() {
 // A control for unbuffered runs only (a point's radius) hides while a Buffer
 // is set: the buffered outline is the area then.
 const shownControls = computed(() =>
-  (def.value?.controls ?? []).filter((control) => (!control.when || values.value[control.when.param] === control.when.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
+  (def.value?.controls ?? []).filter((control) => controlShown(control, values.value) && !(control.unbuffered && bufferKind.value && bufferKm.value !== 0)),
 );
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
 const labelOf = (control) => (control.labelContext ? t(control.label ?? control.param, { context: control.labelContext }) : translateKnown(control.label ?? control.param));
@@ -277,13 +284,26 @@ const bufferSlider = computed(() => {
 });
 
 // The select shows the place a run uses: when the chosen one goes, the first.
+// One the workflow cannot run on gives way to one it can, a new one first: a
+// fire outline just picked, a line just drawn.
 watch(
   scopeOptions,
-  (options) => {
+  (options, before = []) => {
     if (!options.some((option) => option.key === setupScopeKey.value)) setupScopeKey.value = options[0]?.key ?? '';
+    const workflow = def.value;
+    if (!workflow || placed.value) return;
+    const places = store.setupScopes();
+    const now = places.find((option) => option.key === setupScopeKey.value);
+    if (!now || runnableScope(workflow, now.scope)) return;
+    const fits = places.filter((option) => runnableScope(workflow, option.scope));
+    const isNew = (option) => !before.some(({ key, label }) => key === option.key && label === option.label);
+    const place = fits.find(isNew) ?? fits[0];
+    if (place) setupScopeKey.value = place.key;
   },
   { immediate: true },
 );
+// What was said of the place before is not true of the next one.
+watch(setupScopeKey, () => (message.value = ''));
 watch(setupWorkflowId, () => {
   message.value = '';
   newAreaOpen.value = false;
@@ -312,7 +332,8 @@ async function focusRun(runId, from) {
 // The place Runs on shows, as Run takes it, for the workflow's own Setup panel.
 const panelPlace = computed(() => {
   const shown = chosen.value;
-  return shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+  const scope = shown ? (store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label)?.scope ?? null) : null;
+  return runnableScope(def.value, scope) ?? scope;
 });
 // What the workflow's own Setup panel picked for the place shown; another
 // place has its own picks.
@@ -338,9 +359,10 @@ function run() {
   const shown = chosen.value;
   // The place as it is now, and only the one the select shows.
   const now = shown ? store.setupScopes().find((option) => option.key === shown.key && option.label === shown.label) : null;
-  const scope = now?.scope;
-  if (!scopeFits(workflow, scope)) {
-    message.value = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+  const scope = runnableScope(workflow, now?.scope);
+  if (!scope) {
+    const refusal = t('{name} cannot run on {place}.', { name: translateKnown(workflow.title), place: shown?.label ?? t('this place') });
+    message.value = workflow.needs ? `${refusal} ${translateKnown(workflow.needs)}` : refusal;
     return;
   }
   const params = values.value;
@@ -360,6 +382,7 @@ function run() {
 }
 // Run on the fields' places: each set or typed, a typed one looked up now
 // (the place search's first answer); the run's place is their names.
+let lookingUp = false;
 async function runPlaced(workflow) {
   const places = placeControls.value;
   const empty = places.find((control) => !hasText(values.value[control.param]));
@@ -367,14 +390,19 @@ async function runPlaced(workflow) {
     message.value = t('Set {name} first.', { name: labelOf(empty) });
     return;
   }
+  // A second Run while the first looks its places up adds nothing.
+  if (lookingUp) return;
   cancelPick();
   for (const control of places) {
     const value = values.value[control.param];
     if (placeIsSet(value)) continue;
     const text = value.label.trim();
+    lookingUp = true;
     const found = (await suggester.suggest(text).catch(() => [])) ?? [];
+    lookingUp = false;
     const hit = found.find((each) => Number.isFinite(each?.latitude) && Number.isFinite(each?.longitude));
-    if (def.value !== workflow) return;
+    // The field changed meanwhile: what it holds now waits for its own Run.
+    if (def.value !== workflow || values.value[control.param]?.label?.trim() !== text) return;
     if (!hit) {
       message.value = t('No place found for “{text}”.', { text });
       return;
@@ -382,7 +410,9 @@ async function runPlaced(workflow) {
     values.value[control.param] = placeOfSuggestion(hit);
   }
   const params = values.value;
-  const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
+  // A place typed and then hidden by another choice is not the run's.
+  const taken = (c) => params[c.param] !== undefined && (c.kind !== 'place' || places.includes(c));
+  const clean = Object.fromEntries(workflow.controls.filter(taken).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
   Object.assign(clean, panelParams(workflow));
   const name = places.map((control) => clean[control.param].label).join(' → ');
   // Its places' points box the run, for the camera to frame it.
@@ -411,7 +441,6 @@ function proceed(workflow, clean, scope) {
           confirming.value = { ...confirming.value, ...better };
       })
       .catch(() => {});
-  void nextTick(() => document.querySelector('[data-confirm-action="cancel"]')?.focus?.());
 }
 function startRun(workflow, params, scope, from) {
   const { run: started, error } = store.runFromSetup({ workflowId: workflow.workflowId, params, scope, origin: 'ui' });
@@ -421,22 +450,45 @@ function startRun(workflow, params, scope, from) {
 }
 // The card a slow run shows before it starts: { title, detail, go, counting }.
 const confirming = ref(null);
+const { confirmTrigger, cancelButton, cancelConfirm } = useContextConfirmation(() => {
+  confirming.value = null;
+});
 // Closing the card stops its count.
 watch(confirming, (now, before) => {
   if (before?.counting && now?.counting !== before.counting) before.counting.abort();
 });
 // So does closing Setup, which takes this panel away before watchers run.
 onBeforeUnmount(() => confirming.value?.counting?.abort());
-function cancelConfirm() {
-  confirming.value = null;
-  void nextTick(() => document.querySelector('.run-setup__run')?.focus?.());
-}
+const confirmDialog = ref(null);
+watch(confirmDialog, (dialog, _, onCleanup) => {
+  if (!dialog) return;
+  const doc = dialog.ownerDocument;
+  function keepFocus(event) {
+    if (!confirming.value || dialog.contains(event.target)) return;
+    // The question covers Context only: the search, Chat and the rest of the
+    // page still take focus, as does a dialog opened above it.
+    if (!dialog.closest('#global-context-panel')?.contains(event.target)) return;
+    if (event.target.closest?.('dialog[open], [role="dialog"], [role="alertdialog"]')) return;
+    cancelButton.value?.$el.focus();
+  }
+  doc.addEventListener('focusin', keepFocus);
+  onCleanup(() => doc.removeEventListener('focusin', keepFocus));
+}, { flush: 'post' });
 function confirmRun() {
   const pending = confirming.value;
   confirming.value = null;
   pending?.go();
 }
 function onConfirmKey(event) {
+  if (event.isComposing) return;
+  if (event.key === 'Tab') {
+    const buttons = [...confirmDialog.value.querySelectorAll('[data-confirm-action]:not([disabled])')];
+    const index = buttons.indexOf(event.target);
+    event.preventDefault();
+    event.stopPropagation();
+    buttons[(index + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+    return;
+  }
   if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
@@ -448,11 +500,11 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
 
 <template>
   <section v-if="def" class="view-context__block run-setup" :data-workflow="def.workflowId" :data-editing="editing ? '' : undefined" :aria-labelledby="`run-setup-head-${def.workflowId}`">
-    <UiButton v-if="editing" class="run-detail__back run-setup__back" data-setup-action="back" @click="store.backToResults()"><span aria-hidden="true">‹</span> {{ t('Back to the results') }}</UiButton>
+    <UiButton v-if="editing" class="run-detail__back run-setup__back" data-setup-action="back" @click="store.backToResults()"><UiIcon name="chevron_left" :size="null" />{{ t('Back to the results') }}</UiButton>
     <h4 :id="`run-setup-head-${def.workflowId}`" class="view-context__block-head run-setup__head">
       <UiIcon class="entity-mark entity-mark--glyph" :name="def.icon ?? 'play_circle'" :size="null" />
       <span class="view-context__block-name">{{ heading }}</span>
-      <UiButton v-if="!editing" class="run-setup__close-word" data-setup-action="close" data-owns-escape :title="t('Close setup')" @click="store.closeSetup()">{{ t('Close') }}</UiButton>
+      <UiCloseButton v-if="!editing" class="run-setup__close" data-setup-action="close" data-owns-escape :label="t('Close setup')" :title="t('Close setup')" @click="store.closeSetup()" />
     </h4>
     <p v-if="def.summary && !editing" class="run-setup__summary">{{ translateKnown(def.summary) }}</p>
     <form :id="`workflow-setup-${def.workflowId}`" class="run-setup__form" @submit.prevent="run">
@@ -482,9 +534,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         <p v-if="!scopeOptions.length && !placed" class="run-setup__hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
         <template v-for="control in shownControls" :key="control.param">
           <p v-if="control.heading" class="run-setup__heading" :data-heading-for="control.param">{{ translateKnown(control.heading) }}</p>
-          <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
+          <label v-if="control.kind === 'toggle'" class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-          </UiCheckbox>
+            <UiSwitch :label="translateKnown(control.label ?? control.param)" :checked="Boolean(values[control.param])" @change="values[control.param] = $event" />
+          </label>
           <SetupPlace
             v-else-if="control.kind === 'place'"
             :id="`run-setup-place-${def.workflowId}-${control.param}`"
@@ -509,10 +562,10 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
           </div>
           <label v-else class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
-            <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
+            <input v-if="control.kind === 'number'" v-model.number="values[control.param]" class="gev-field" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
             <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
-            <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-            <input v-else v-model="values[control.param]" type="text" spellcheck="false" :placeholder="control.placeholder" />
+            <input v-else-if="control.kind === 'date'" v-model="values[control.param]" class="gev-field" type="date" />
+            <input v-else v-model="values[control.param]" class="gev-field" type="text" spellcheck="false" :placeholder="control.placeholder" />
           </label>
         </template>
         <div v-if="def.setupPanel && !placed" class="run-setup__panel" data-setup-panel>
@@ -522,18 +575,18 @@ watch([setupWorkflowId, setupScopeKey], () => (confirming.value = null));
         </template>
       </div>
       <div v-if="!drawing" class="run-setup__foot" :class="{ 'run-setup__foot--edit': editing }" :inert="confirming ? true : undefined">
-        <UiButton type="submit" variant="primary" class="run-setup__run" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
+        <UiButton type="submit" size="regular" :variant="confirming ? 'action' : 'primary'" class="run-setup__run" ref="confirmTrigger" data-workflow-action="run" :disabled="(placed ? !placeControls.some((control) => hasText(values[control.param])) : !scopeOptions.length) || running">
           <UiIcon name="play_arrow" :size="null" /><span class="run-setup__run-label">{{ running ? t('Running') : editing ? t('Update this run') : t('Run') }}</span>
         </UiButton>
-        <UiButton v-if="editing" variant="action" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
+        <UiButton v-if="editing" variant="action" size="regular" class="run-setup__cancel" data-setup-action="cancel" @click="store.backToResults()">{{ t('Cancel') }}</UiButton>
       </div>
       <div v-if="confirming" class="run-setup__veil" @keydown="onConfirmKey">
-        <div class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
+        <div ref="confirmDialog" class="run-setup__confirm" role="alertdialog" aria-modal="true" data-owns-escape :aria-labelledby="`run-setup-confirm-${def.workflowId}`" :aria-describedby="`run-setup-confirm-detail-${def.workflowId}`">
           <p :id="`run-setup-confirm-${def.workflowId}`" class="run-setup__confirm-title">{{ confirming.title }}</p>
           <p :id="`run-setup-confirm-detail-${def.workflowId}`" class="run-setup__confirm-detail">{{ confirming.detail }}</p>
           <div class="run-setup__confirm-actions">
-            <UiButton variant="action" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
-            <UiButton variant="action" class="run-setup__confirm-run" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
+            <UiButton variant="action" ref="cancelButton" size="regular" data-confirm-action="cancel" @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
+            <UiButton variant="primary" size="regular" data-confirm-action="run" @click="confirmRun">{{ t('Run anyway') }}</UiButton>
           </div>
         </div>
       </div>

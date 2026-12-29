@@ -252,8 +252,8 @@ export function createRendering({ state, services, parts }) {
     );
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
-    // One marker per covered feed, shown while the camera is too high for
-    // trains (viewport.js): the globe shows where the layer has trains.
+    // One marker per covered feed, shown until a feed is in range
+    // (`coverageShown`): the globe shows where the layer has trains.
     state._coverage = createCoverageMarkers({
       viewer,
       id: `rail:${instance}:coverage`,

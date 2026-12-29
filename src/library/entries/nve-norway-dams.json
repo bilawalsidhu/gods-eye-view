@@ -5,7 +5,7 @@
   "title": "Norway registered dams (NVE)",
   "provider": "NVE",
   "description": "Operational dams in Norway's national hydropower register (about 4,100), read live from the Norwegian Water Resources and Energy Directorate's Vannkraft1 service.",
-  "icon": "▰",
+  "icon": "water_drop",
   "maintainer": "github:trygvehhh",
   "coverage": {
     "countries": ["NO"],

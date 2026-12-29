@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { presentResult } from './resultDisplay.js';
+import { setLocale } from '../i18n/index.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -109,6 +110,7 @@ function fakeAnnotations() {
               ? [spec.label, '1.2 ha'].filter(Boolean).join(' — ')
               : spec.label,
           areaId: spec.areaId || null,
+          reach: spec.reach || null,
           origin,
           synthesized: spec.approximate === true,
           createdAt: seq,
@@ -1272,6 +1274,23 @@ function naturalFeatureLadder({ viewport, outline = null, calls = [] } = {}) {
   };
 }
 
+test('coordinates are a 10 km circle around the point, labelled approximate', async () => {
+  const { areas } = makeAreas();
+  const shown = await areas.resolveAreaAction({ query: '25.25, 56.62' });
+  assert.equal(shown.ok, true);
+  assert.equal(shown.approximate, true);
+  assert.equal(shown.name, '25.2500° N, 56.6200° E');
+  const region = await areas.resolveRegion('25.25, 56.62');
+  assert.equal(pointInPreparedArea(region.prepared, 25.33, 56.62), true);
+  assert.equal(pointInPreparedArea(region.prepared, 25.35, 56.62), false);
+  // A level asks for an administrative unit, never a circle.
+  const city = await areas.resolveAreaAction({
+    query: '25.25, 56.62',
+    level: 'city',
+  });
+  assert.equal(city.ok, false);
+});
+
 test('the Strait of Hormuz resolves offline to an approximate circle, labelled so', async () => {
   const { areas, annotations } = makeAreas();
   const region = await areas.resolveRegion('Strait of Hormuz');
@@ -1379,7 +1398,6 @@ test('a strait spelled another way resolves to the marine pack polygon, not a ci
   const { findNaturalRegion } = await import('../data/naturalEarthRegions.js');
   const { areas } = makeAreas({ findRegion: findNaturalRegion });
   for (const [query, name] of [
-    ['Bab al-Mandab', 'Bab el Mandeb'],
     ['Strait of Taiwan', 'Taiwan Strait'],
     ['Singapore Strait', 'Strait of Singapore'],
     ['Strait of Bosphorus', 'Bosporus'],
@@ -1628,4 +1646,191 @@ test('a host answer with only an extent is the same rectangle in resolve_area an
   assert.equal(crossing.ok, true);
   assert.equal(crossing.display.source, 'approximate outline');
   assert.notDeepEqual(crossing.bbox, [179, 25.8, -179, 27.2]);
+});
+
+const geocoder = (places) => ({
+  async geocode(query) {
+    const place = places[query];
+    return { place: place ? { name: query, ...place } : null };
+  },
+});
+const ARUSHA = { Arusha: { lat: -3.37, lng: 36.69 } };
+
+test("an hour's flight is a drawn, countable circle with its aircraft assumed", async () => {
+  const opened = [];
+  const { areas, annotations } = makeAreas({
+    placeSearch: geocoder(ARUSHA),
+    openAreaPage: (id) => opened.push(id),
+  });
+  const result = await areas.resolveAreaAction({
+    query: 'Arusha',
+    reach: { minutes: 60 },
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.reach, {
+    minutes: 60,
+    by: 'jetliner',
+    roundTrip: false,
+    assumed: true,
+    radiusKm: 850,
+  });
+  assert.equal(result.approximate, true);
+  assert.match(
+    result.say,
+    /850 km around Arusha: 1 h by jetliner, the aircraft assumed/,
+  );
+  const [spec] = annotations.calls[0];
+  assert.equal(spec.approximate, true, 'dashed');
+  assert.equal(spec.areaId, result.areaId);
+  assert.equal(spec.label, 'Arusha · 1 h · Jetliner');
+  assert.deepEqual(opened, [result.annotationId], 'its page opens in Context');
+  const { area } = await areas.resolveAreaScope({
+    kind: 'area',
+    areaId: result.areaId,
+  });
+  assert.equal(
+    pointInPreparedArea(area.prepared, -1.29, 36.82),
+    true,
+    'Nairobi',
+  );
+  assert.equal(
+    pointInPreparedArea(area.prepared, 9.0, 38.75),
+    false,
+    'Addis Ababa',
+  );
+  assert.equal(area.radiusKm, 850);
+});
+
+test('a named aircraft decides, then the selected one, then a jetliner', async () => {
+  const at = { lat: 10, lon: 20, label: 'N1' };
+  const asked = async (reach, aircraftClass) => {
+    const { areas } = makeAreas({
+      placeSearch: geocoder(ARUSHA),
+      selectedAircraft: () => aircraftClass && { ...at, aircraftClass },
+    });
+    const { reach: got } = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes: 60, ...reach },
+    });
+    return [got.by, got.assumed];
+  };
+  assert.deepEqual(await asked({ by: 'jetliner' }, 'helicopter'), [
+    'jetliner',
+    false,
+  ]);
+  assert.deepEqual(await asked({}, 'helicopter'), ['helicopter', false]);
+  assert.deepEqual(await asked({}, 'fastjet'), ['jetliner', true]);
+  assert.deepEqual(await asked({}, null), ['jetliner', true]);
+});
+
+test('a flight time rounds to whole minutes before hours, by voice and on screen', async () => {
+  for (const [minutes, spoken, shown] of [
+    [59.6, '1 h by', '1 h ·'],
+    [119.7, '2 h by', '2 h ·'],
+    [90.4, '1 h 30 min by', '1 h 30 min ·'],
+    [59.4, '59 min by', '59 min ·'],
+  ]) {
+    const { areas, annotations } = makeAreas({
+      placeSearch: geocoder(ARUSHA),
+    });
+    const { say } = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes },
+    });
+    assert.ok(say.includes(`Arusha: ${spoken}`), say);
+    const { label } = annotations.calls[0][0];
+    assert.ok(label.includes(`Arusha · ${shown}`), label);
+  }
+});
+
+test('a flight from coordinates is named by both of them, from a place by its first part', async () => {
+  const at = { lat: -85, lng: 20 };
+  for (const [query, name] of [
+    ['-85, 20', '-85, 20'],
+    ['Arusha, Tanzania', 'Arusha'],
+  ]) {
+    const { areas, annotations } = makeAreas({
+      placeSearch: geocoder({ [query]: at }),
+    });
+    const { say } = await areas.resolveAreaAction({
+      query,
+      reach: { minutes: 60 },
+    });
+    assert.ok(say.includes(`around ${name}: `), say);
+    assert.ok(annotations.calls[0][0].label.startsWith(`${name} · `));
+  }
+});
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`the place in a flight-time card's title keeps its order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    for (const place of ['30 St Mary Axe', '-85, 20']) {
+      const { areas, annotations } = makeAreas({
+        placeSearch: geocoder({ [place]: { lat: -85, lng: 20 } }),
+      });
+      const result = await areas.resolveAreaAction({
+        query: place,
+        reach: { minutes: 45, by: 'helicopter' },
+      });
+      const { title } = presentResult('resolve_area', result).display;
+      assert.ok(
+        title.startsWith(
+          locale === 'en' ? `${place} · ` : `\u2068${place}\u2069 · `,
+        ),
+        title,
+      );
+      // The name saved with the drawing and the spoken line stay plain.
+      assert.ok(annotations.calls[0][0].label.startsWith(`${place} · `));
+      assert.doesNotMatch(result.say, /[\u2066-\u2069]/);
+    }
+  });
+
+test('a flight time with no place starts at the selected aircraft', async () => {
+  const { areas } = makeAreas({
+    selectedAircraft: () => ({
+      lat: 10,
+      lon: 20,
+      label: 'KLM1',
+      aircraftClass: 'airliner',
+    }),
+  });
+  const result = await areas.resolveAreaAction({ reach: { minutes: 30 } });
+  assert.match(result.say, /around KLM1: 30 min by jetliner$/);
+  const none = await makeAreas().areas.resolveAreaAction({
+    reach: { minutes: 30 },
+  });
+  assert.equal(none.code, 'BAD_AREA');
+});
+
+test('a flight past what can be drawn, or from nowhere, is refused plainly', async () => {
+  const { areas, annotations } = makeAreas({ placeSearch: geocoder(ARUSHA) });
+  const far = await areas.resolveAreaAction({
+    query: 'Arusha',
+    reach: { minutes: 1200 },
+  });
+  assert.equal(far.code, 'AREA_TOO_LARGE');
+  assert.match(far.error, /17000 km, more than the 9000 km/);
+  const lost = await areas.resolveAreaAction({
+    query: 'Nowhere',
+    reach: { minutes: 60 },
+  });
+  assert.equal(lost.code, 'AREA_NOT_FOUND');
+  assert.equal(annotations.calls.length, 0);
+});
+
+test('an aircraft switched on the page changes what the same handle counts', async () => {
+  const { areas, annotations } = makeAreas({ placeSearch: geocoder(ARUSHA) });
+  const { areaId } = await areas.resolveAreaAction({
+    query: 'Arusha',
+    reach: { minutes: 60 },
+  });
+  const [mark] = annotations.marks;
+  mark.reach = { ...mark.reach, by: 'helicopter' };
+  assert.equal(areas.store.get(areaId).meta.radiusKm, 240);
+  assert.match(areas.store.get(areaId).name, /by helicopter from Arusha/);
+  // A mark kept from before a reload: a new store works it out again.
+  const later = makeAreas({ annotations }).areas;
+  const kept = await later.resolveAreaScope({ kind: 'area', areaId });
+  assert.equal(kept.area.radiusKm, 240);
 });

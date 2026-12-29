@@ -5,7 +5,7 @@
   "title": "Vessel traffic density 2023, European seas (EMODnet)",
   "provider": "EMODnet",
   "description": "Where ships sailed in 2023: the annual average of all vessel types in hours per square kilometre a month, on a 1 km grid of EU waters and their neighbours, made by EMODnet from AIS data. Not live traffic.",
-  "icon": "⛴",
+  "icon": "directions_boat",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "bbox": [-42, 24, 68, 84]

@@ -1318,6 +1318,80 @@ test('a regional feed count replaces the zero of a layer still loading only when
   runner.dispose();
 });
 
+/**
+ * Asks for the aircraft within `km` of 37.8, -122.3 while the flights layer,
+ * which has loaded none there, is still loading; the live feed has `coverage`
+ * and one aircraft near that point.
+ */
+async function radiusWhileFlightsLoad(coverage, km) {
+  let loading = false;
+  const flights = fakeLayer('flights', 'Flights', {
+    getAnalystRecords: () => [{ id: 'far', lat: 0, lon: -160 }],
+    getStats: () => ({ count: 1, lastUpdate: Date.now(), loading }),
+  });
+  const { runner } = await runnerWith([flights]);
+  const on = await runner('set_layer_visibility', {
+    layerId: 'flights',
+    enabled: true,
+  });
+  assert.equal(on.ok, true, on.error);
+  loading = true;
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: {
+        getSnapshot: async () => ({
+          source: 'test',
+          coverage,
+          freshness: 'live',
+          observedAtMs: Date.now(),
+          records: [{ id: 'near', latitude: 37.9, longitude: -122.4 }],
+        }),
+      },
+    },
+  });
+  const answer = await withToolCatalog(runner, async () => catalog)(
+    'analyst_query',
+    {
+      layers: ['flights'],
+      scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km },
+    },
+  );
+  runner.dispose();
+  return answer;
+}
+
+test('a regional feed count does not replace the zero of a layer still loading over a radius its circle does not hold', async () => {
+  // The feed's circle is 463 km around 37.75, -122.25, 7 km from the centre
+  // asked about: it misses the edge of 460 km too.
+  for (const km of [1500, 460]) {
+    const answer = await radiusWhileFlightsLoad('250nm regional fallback', km);
+    assert.equal(answer.ok, false, `${km} km: ${answer.say}`);
+    assert.equal(answer.code, 'NOT_READY');
+    assert.equal(answer.count, undefined);
+    assert.equal(answer.say, undefined);
+    assert.equal(answer.liveFeed.count, 1);
+    assert.match(
+      answer.liveFeed.summary,
+      /regional feed: 250nm regional fallback/,
+    );
+  }
+});
+
+test('a feed count replaces the zero of a layer still loading over a radius when the feed holds all of it', async () => {
+  for (const [coverage, km] of [
+    ['250nm regional fallback', 450],
+    ['worldwide upstream snapshot', 1500],
+  ]) {
+    const answer = await radiusWhileFlightsLoad(coverage, km);
+    assert.equal(answer.ok, true, `${coverage}: ${answer.error}`);
+    assert.equal(answer.count, 1);
+    assert.equal(answer.loadedCount, 0);
+    assert.match(answer.say, /^1 aircraft/);
+    assert.equal(answer.liveFeed.countedOver, `${km} km around 37.8, -122.3`);
+  }
+});
+
 test('a feed count beside an answer names the state or province it was counted in with its country', async () => {
   const run = withToolCatalog(
     async () => ({

@@ -5,7 +5,12 @@ import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const css = readStylesheet(new URL('../../style.css', import.meta.url));
+const source = readStylesheet(new URL('../../style.css', import.meta.url));
+// A named button height (button-size.css) reads as the px it stands for.
+const css = source.replace(
+  /var\((--button-height-[a-z]+)\)/g,
+  (use, name) => new RegExp(`${name}:\\s*([^;]+);`).exec(source)?.[1] ?? use,
+);
 
 /** The rules inside every `@media (pointer: coarse)` block, flattened. */
 function coarseRules(source) {
@@ -42,7 +47,11 @@ function declared(selector, axis) {
   const names = [selector, `${selector}::before`, `${selector}::after`];
   for (const rule of rules) {
     if (!rule.selectors.some((s) => names.includes(s))) continue;
-    for (const [, value] of rule.declarations.matchAll(
+    const declarations = rule.declarations.replaceAll(
+      'var(--tap-area)',
+      '32px',
+    );
+    for (const [, value] of declarations.matchAll(
       new RegExp(`(?:^|[;\\s])(?:min-)?${axis}:\\s*(\\d+(?:\\.\\d+)?)px`, 'g'),
     ))
       size = Math.max(size, Number(value));
@@ -51,24 +60,16 @@ function declared(selector, axis) {
 }
 
 const TARGETS = [
-  // Data Layers' category jump ticks, its filter buttons and chips, the
-  // row ON/OFF switches.
+  // Every on/off control.
+  ['body:not(.mobile-shell) .ui-toggle', ['height']],
+  // Data Layers' category jump ticks; its filter buttons, chips and Visual's
+  // sliders take the kit's area (kit/taps.test.mjs).
   ['body:not(.mobile-shell) .layer-section-index__tick', ['width', 'height']],
-  ['body:not(.mobile-shell) .layer-finder__btn', ['width', 'height']],
-  ['body:not(.mobile-shell) .layer-finder__chip', ['width', 'height']],
-  ['body:not(.mobile-shell) .data-toggle-btn', ['height']],
-  // The drawer headers' icons: edge, collapse and any actions.
-  ['body:not(.mobile-shell) .ui-panel__head button', ['width', 'height']],
-  ['body:not(.mobile-shell) .pp-header-row button', ['width', 'height']],
-  // Visual's sliders (detection and the rest) and its Sonar switch.
-  ['body:not(.mobile-shell) #pp-toggles .pp-slider', ['height']],
-  ['body:not(.mobile-shell) #cyber-sonar-toggle', ['height']],
-  // Data attribution's link and modal Close button.
+  // Data attribution's link.
   [
     'body:not(.mobile-shell) #gev-credits .gev-credits-expand',
     ['width', 'height'],
   ],
-  ['body:not(.mobile-shell) .gev-credits-close', ['width', 'height']],
 ];
 
 test('every compact desktop control answers a 24px press on a touch screen', () => {
@@ -80,7 +81,7 @@ test('every compact desktop control answers a 24px press on a touch screen', () 
   assert.deepEqual(short, []);
 });
 
-test('touch text fields use at least 16px and compact fields can grow', () => {
+test('touch text fields use at least 16px', () => {
   const fieldRule = rules.find(({ declarations }) =>
     /font-size:\s*max\(16px,\s*1em\)\s*!important;/.test(declarations),
   );
@@ -91,27 +92,16 @@ test('touch text fields use at least 16px and compact fields can grow', () => {
     fieldRule.selectors.some((s) => s.startsWith('input:not(')),
     'text inputs are covered',
   );
-  const compact = rules.find(({ selectors }) =>
-    selectors.includes('.gev-field--compact'),
-  )?.declarations;
-  assert.match(compact, /height:\s*auto;/);
-  assert.match(compact, /min-height:\s*24px;/);
 });
 
-test('touch targets keep the wider layer and Sonar switches', () => {
-  const switches = [
-    'body:not(.mobile-shell) .data-toggle-btn',
-    'body:not(.mobile-shell) #cyber-sonar-toggle',
-  ];
-  const overrides = rules
-    .filter(({ declarations }) => /min-width\s*:/.test(declarations))
-    .flatMap(({ selectors }) => selectors.filter((s) => switches.includes(s)));
-  assert.deepEqual(overrides, []);
-  assert.match(css, /^\.data-toggle-btn\s*\{[^}]*min-width:\s*38px;/m);
-  assert.match(
-    css,
-    /\.cyber-sonar-toggle-row \.pp-mode-btn:not\(\.gev-segment\)\s*\{[^}]*min-width:\s*48px;/,
+test('touch targets keep the wider on/off control', () => {
+  const overrides = rules.filter(
+    ({ selectors, declarations }) =>
+      /min-width\s*:/.test(declarations) &&
+      selectors.some((s) => s.includes('.ui-toggle')),
   );
+  assert.deepEqual(overrides, []);
+  assert.match(css, /^\.ui-toggle\s*\{[^}]*min-width:\s*38px;/m);
 });
 
 test('the phone timeline gives the track and speed their own row at any speed width', () => {

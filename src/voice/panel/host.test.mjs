@@ -14,6 +14,7 @@ import { createGevActionRunner } from '../gevActions.js';
 import { createVoiceCommands as bind } from '../sessionCommands.js';
 import { createVoiceCommands as compose } from '../commands.js';
 import { createProviderCommands } from '../providerCommands.js';
+import { attachVoiceResult } from '../speech.js';
 import { createVoicePanelHost } from './host.js';
 import { createTestVoiceUi } from '../../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../../testSupport/voiceView.mjs';
@@ -140,6 +141,7 @@ function mounted(t, options = {}) {
   const commands = bind({
     runner: options.runner ?? (async () => ({ ok: true })),
     dataManager: { layers: new Map() },
+    annotations: options.annotations ?? null,
     createSession: factory(instances, options),
     createControl: (control) => createTestVoiceUi({ ...control, pinia }),
     panelHost: host,
@@ -315,7 +317,10 @@ test('actual facade remount keeps failed-save live preferences/view and manual c
     timeoutPersisted: false,
   });
   assert.equal(commands.ui.state.preferences.previewChecked, false);
-  assert.equal($('#gev-voice-preview-enabled').checked, false);
+  assert.equal(
+    $('#gev-voice-preview-enabled').getAttribute('aria-pressed'),
+    'false',
+  );
   assert.match(commands.ui.state.preferences.timeoutNote, /could not be saved/);
   assert.equal(preferenceWrites(), 2);
   assert.equal(active(), 'gev-voice-provider');
@@ -1099,9 +1104,10 @@ test('with Preview off, chat Settings reach the voice preferences', async (t) =>
     assert.equal(shown(selector), true, selector);
   // Chat's frame keeps the voice tabs and dock layout buttons away.
   assert.equal(shown('.gev-voice-panel-tabs'), false);
+  // The preference is the kit toggle: it reads OFF, and a press turns it on.
   const preview = $('#gev-voice-preview-enabled');
-  preview.checked = true;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(preview.textContent, 'OFF');
+  preview.click();
   assert.equal(f.commands.getVoicePreferences().previewEnabled, true);
   const timeout = $('#gev-voice-timeout-select');
   timeout.value = '10';
@@ -1549,4 +1555,115 @@ test('a slow voice selection never replaces a card clicked since it was asked', 
     location: 'Boston',
   });
   assert.equal(context.card.key, 'flights:a1b2c3');
+});
+
+test('a chat error read in the open chat never covers it, nor what is opened next', async (t) => {
+  // command-dock-trays.css shows the tray on [data-status='error']:not(.error-dismissed).
+  const trayShows = () => {
+    const root = $('#gev-voice-control');
+    return (
+      root.dataset.status === 'error' &&
+      !root.classList.contains('error-dismissed')
+    );
+  };
+  for (const [button, open] of [
+    ['[data-layout-minimize]', true],
+    ['#gev-voice-settings-button', true],
+    [null, false],
+  ])
+    await t.test(button ?? 'the chat is closed', async (t) => {
+      const f = await directActions(t, { typed: true, view: true });
+      await f.settle();
+      const toggleChat = () => $('#gev-chat-button').click();
+      toggleChat();
+      const fail = async () => {
+        f.ui.emit('chat-input', 'Fly to Tokyo');
+        f.ui.emit('chat-submit');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!open) toggleChat();
+        f.instances[0].hooks.emit({
+          type: 'state',
+          state: 'error',
+          detail: 'The provider account is out of credit.',
+        });
+        await f.settle();
+      };
+      await fail();
+      assert.equal(trayShows(), !open);
+      if (!open) return;
+      assert.match($('#gev-chat-status').textContent, /out of credit/);
+      $(button).click();
+      await f.settle();
+      assert.equal(trayShows(), false);
+    });
+});
+
+test('outline outcomes reach the voice card and the chat card that list the marks', async (t) => {
+  const board = new Map();
+  let tellOutline;
+  let tellChange;
+  const { ui, commands, instances } = mounted(t, {
+    annotations: {
+      list: () => [...board.values()],
+      onOutlineEvent(listener) {
+        tellOutline = listener;
+        return () => {};
+      },
+      onChange(listener) {
+        tellChange = listener;
+        return () => {};
+      },
+    },
+  });
+  await commands.session.start();
+  const [adapter] = instances;
+  const sent = [];
+  adapter.sendMapEvent = (event) => sent.push(event);
+  const places = { a1: 'Presidio', a2: 'Barajas', a3: 'Alcatraz' };
+  for (const id of ['a1', 'a2']) board.set(id, { id, pendingOutline: true });
+  // This trace ended before the results that call it pending arrive.
+  board.set('a3', { id: 'a3', pendingOutline: false, ring: null });
+  const mark = (callId) => {
+    const call = { callId, name: 'annotate_map' };
+    adapter.hooks.emit({ type: 'action-call', ...call, arguments: {} });
+    adapter.hooks.emit({
+      type: 'action-result',
+      ...call,
+      result: attachVoiceResult('annotate_map', {
+        ok: true,
+        outlinePending: true,
+        items: Object.entries(places).map(([id, label]) => ({
+          ok: true,
+          id,
+          label,
+          outlinePending: true,
+        })),
+      }),
+    });
+  };
+  mark('spoken');
+  adapter.getStartOptions = () => ({ textOnly: true });
+  mark('typed');
+  adapter.hooks.emit({ type: 'completion', status: 'completed' });
+  // The spoken turn's card, then the typed turn's.
+  const notes = () => [
+    ui.state.card.result.notes,
+    ui.chatMessages.at(-1).results[0].notes,
+  ];
+  const both = (...lines) => [lines, lines];
+  assert.deepEqual(
+    notes(),
+    both('Tracing outlines', 'No outline: Alcatraz'),
+    'both cards hold a result before its marks are read from the board',
+  );
+  board.delete('a1');
+  tellChange();
+  board.set('a2', { id: 'a2', pendingOutline: false, ring: null });
+  tellOutline({ id: 'a2', status: 'failed' });
+  assert.deepEqual(notes(), both('No outline: Barajas, Alcatraz'));
+  assert.deepEqual(
+    sent,
+    [{ type: 'map_annotation_outline', id: 'a2', status: 'failed' }],
+    'the model hears only what the engine reports',
+  );
 });

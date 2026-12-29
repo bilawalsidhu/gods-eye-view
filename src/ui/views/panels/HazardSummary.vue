@@ -1,4 +1,7 @@
 <script setup>
+import UiChip from '../../kit/UiChip.vue';
+import UiIcon from '../../kit/UiIcon.vue';
+
 defineProps({
   model: { type: Object, required: true },
   part: { type: String, default: 'head' },
@@ -11,8 +14,8 @@ const percent = (n) => n == null ? undefined : `${n}%`;
     <div class="quake-summary__lead">
       <strong class="quake-summary__mag">{{ model.lead.value }}<small v-if="model.lead.unit" class="fire-summary__unit"> {{ model.lead.unit }}</small></strong>
       <div class="quake-summary__meta">
-        <span v-if="model.lead.chip" class="quake-summary__class">{{ model.lead.chip }}</span>
-        <span class="quake-summary__ago">{{ model.lead.meta.text }}<template v-if="model.lead.meta.text && model.lead.meta.link"> · </template><a v-if="model.lead.meta.link" :href="model.lead.meta.link.href" target="_blank" rel="noopener noreferrer">{{ model.lead.meta.link.text }}</a></span>
+        <UiChip v-if="model.lead.chip" class="quake-summary__class">{{ model.lead.chip }}</UiChip>
+        <span class="quake-summary__ago">{{ model.lead.meta.text }}<template v-if="model.lead.meta.text && model.lead.meta.link"> · </template><a v-if="model.lead.meta.link" :href="model.lead.meta.link.href" target="_blank" rel="noopener noreferrer">{{ model.lead.meta.link.text }} <UiIcon name="arrow_outward" :size="12" /></a></span>
       </div>
     </div>
     <div v-if="model.bar" class="quake-summary__depth">
@@ -28,6 +31,6 @@ const percent = (n) => n == null ? undefined : `${n}%`;
     </div>
   </div>
   <dl v-else-if="part === 'rows'" class="mission-card__rows quake-summary__rows">
-    <div v-for="row in model.rows" :key="row.label" class="mission-card__row"><dt>{{ row.label }}</dt><dd><a v-if="row.link" :href="row.link.href" target="_blank" rel="noopener noreferrer">{{ row.value }}</a><template v-else>{{ row.value }}</template></dd></div>
+    <div v-for="row in model.rows" :key="row.label" class="mission-card__row"><dt>{{ row.label }}</dt><dd><a v-if="row.link" :href="row.link.href" target="_blank" rel="noopener noreferrer">{{ row.value }} <UiIcon name="arrow_outward" :size="12" /></a><template v-else>{{ row.value }}</template></dd></div>
   </dl>
 </template>

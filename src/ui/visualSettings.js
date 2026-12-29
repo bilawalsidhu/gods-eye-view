@@ -522,6 +522,8 @@ export class VisualSettings {
     }
     if (!this._cockpitDisclosureOpen?.('display')) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
+    // Picked from a tile: the tiles stay where they are for the next pick.
+    if (document.activeElement?.closest?.('.visual-looks')) return;
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         this._sliderPanel?.scrollIntoView?.({ block: 'nearest' });
@@ -1564,11 +1566,21 @@ export class VisualSettings {
     });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
-        const scrollOwner = this._ppToggles;
+        // The panel's header stays put; its body scrolls (left-tools.css).
+        const scrollOwner = this._ppToggles?.querySelector('.pp-panel-body');
         if (!scrollOwner) return;
-        const ownerRect = scrollOwner.getBoundingClientRect();
+        // Keyboard activation leaves focus on the look. Keep that focus
+        // visible after layout instead of scrolling past it to Parameters.
+        const tile = scrollOwner.querySelector(
+          '.visual-presets__style:focus-visible',
+        );
+        if (tile) {
+          tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return;
+        }
+        const top = scrollOwner.getBoundingClientRect().top;
         const panelRect = this._sliderPanel.getBoundingClientRect();
-        scrollOwner.scrollTop += panelRect.top - ownerRect.top - 8;
+        scrollOwner.scrollTop += panelRect.top - top - 8;
       }),
     );
   }

@@ -3,8 +3,11 @@ import { timedReadFailures } from '../../time/timedReads.js';
 import { viewAreaMovedEnough } from './viewArea.js';
 import { KNOT_MPS } from '../../data/units.js';
 
-/** Longest a vessel request may take before it is given up. */
-const REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * Longest a vessel request may take before it is given up: time for a slow
+ * connection to download every vessel, and well inside the 60 s between polls.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 // A portable export (package.json): no i18n here. The text stays English data
 // and the layer panel shows it translated.
@@ -336,10 +339,20 @@ export function createIngestion({
         }
       }
       if (timed) applying?.();
-      const applied = applyAisFeedSnapshot(viewer, payload, {
+      let applied = applyAisFeedSnapshot(viewer, payload, {
         classified,
         prepared,
       });
+      if (typeof applied.then === 'function') {
+        applied = await applied;
+        // Dropped meanwhile: its time is asked for again.
+        if (
+          !applied ||
+          signal?.aborted ||
+          !ownsAisRequest(requestController, requestSessionId)
+        )
+          return false;
+      }
       if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
         // Track the footprint and clock that actually landed in records, never
         // the pre-fetch `lastArea`, so callers waiting on a destination move
@@ -439,7 +452,9 @@ export function createIngestion({
    * Apply a classified snapshot while preserving warm state on zero accepted
    * rows. `classified`: the payload already classified (`classifySnapshot`);
    * `prepared`: its accepted rows worked out by `prepareRows`, passed on to
-   * `applyRows`.
+   * `applyRows`. Where `applyRows` answers a promise, the rows applied over
+   * several frames, so does this: of the same, once they are, or null when
+   * they were dropped (it resolved false), which changes nothing more.
    */
   function applyAisFeedSnapshot(viewer, payload, options) {
     const snapshot = options?.classified ?? classifySnapshot(payload);
@@ -480,12 +495,21 @@ export function createIngestion({
     }
 
     settleFirstConnect('ready');
-    applyRows(viewer, snapshot.acceptedRows, {
+    const applying = applyRows(viewer, snapshot.acceptedRows, {
       complete: payload?.complete !== false,
       ...(payload?.replace && { replace: true }),
       ...(payload?.handover && { handover: true }),
       ...(prepared && { prepared }),
     });
+    return typeof applying?.then === 'function'
+      ? applying.then((applied) =>
+          applied === false ? null : snapshotApplied(payload, snapshot),
+        )
+      : snapshotApplied(payload, snapshot);
+  }
+
+  /** What the feed says of a snapshot whose rows were applied. */
+  function snapshotApplied(payload, snapshot) {
     feed.count = readCount();
     feed.stale =
       Boolean(payload?.refreshing) ||

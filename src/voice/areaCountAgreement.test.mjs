@@ -126,3 +126,58 @@ test('for one feed snapshot, aircraft_in_area and the count of loaded aircraft a
   }
   runner.dispose();
 });
+
+test('a country named in another language is one area for both counts, with one id', async () => {
+  const { createVoiceAreas } = await import('./areaActions.js');
+  const annotationResolver =
+    await import('../annotations/annotationResolver.js');
+  for (const { asked, found, lat, lon, type } of [
+    { asked: 'Sverige', found: 'Sweden', lat: 62, lon: 15, type: 'country' },
+    {
+      asked: 'Deutschland',
+      found: 'Germany',
+      lat: 51.16,
+      lon: 10.45,
+      type: 'country',
+    },
+    {
+      asked: 'Kalifornien',
+      found: 'California',
+      lat: 36.78,
+      lon: -119.42,
+      type: 'administrative_area_level_1',
+    },
+    // The packs have this name too, as the state's local one.
+    {
+      asked: 'Bayern',
+      found: 'Bavaria, Germany',
+      lat: 48.95,
+      lon: 11.4,
+      type: 'administrative_area_level_1',
+    },
+  ]) {
+    const viewer = fakeVoiceViewer();
+    bindFakeCesiumCamera(viewer);
+    const types = [type, 'political'];
+    const areas = createVoiceAreas({
+      viewer,
+      annotationResolver,
+      placeSearch: {
+        textSearch: async () => ({ places: [] }),
+        geocode: async () => ({
+          answered: true,
+          place: { lat, lng: lon, name: found, label: found, types },
+        }),
+      },
+    });
+    const loaded = await areas.resolveRegion(asked);
+    const outline = await createBundledOutlineService().resolve(asked, {
+      point: { lat, lon },
+      types,
+      found,
+    });
+    assert.match(outline.id, /^ne:/);
+    assert.equal(loaded.areaId, outline.id, asked);
+    assert.deepEqual(loaded.bbox, outline.bbox);
+  }
+});
