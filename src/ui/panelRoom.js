@@ -6,6 +6,12 @@ const openPanel = (stack) =>
     ':scope > [data-panel-id]:not(.collapsed):not([hidden])',
   ) ?? null;
 
+/** Whether `panel` stands on the window's left: its right edge faces in. */
+const onLeft = (rect, width) => rect.left + rect.right < width;
+/** How far `panel` reaches in from its own side of the window. */
+const reach = (rect, width) =>
+  onLeft(rect, width) ? rect.right : width - rect.left;
+
 /**
  * Keep the open panels of the two sides off each other. Where a window (a
  * tablet held upright) has no room for both, the one opened last stays and
@@ -14,12 +20,17 @@ const openPanel = (stack) =>
  * so saved and shared preferences still report the panel as open.
  */
 export class PanelRoom {
-  /** The panel this folded and the window width both need, or null. */
+  /** The panel this folded and how far in it reaches, or null. */
   held = null;
 
   /** Let go of the fold without opening it: another layout owns the panels. */
   release() {
     this.held = null;
+  }
+
+  /** Whether `panel` is closed only for want of room. */
+  holds(panel) {
+    return this.held?.panel === panel;
   }
 
   /**
@@ -37,22 +48,27 @@ export class PanelRoom {
       this.held = null;
     const panels = [openPanel(left), openPanel(right)];
     if (this.held) {
-      const { panel, need } = this.held;
-      const other = panels[panel.parentElement === left ? 1 : 0];
-      if (other && width < need) return;
+      const { panel, extent } = this.held;
+      const side = panel.parentElement === left ? 0 : 1;
+      const other = panels[1 - side];
+      if (!panels[side]) {
+        const rect = other?.getBoundingClientRect();
+        if (rect && extent + GAP + reach(rect, width) > width) return;
+        this.held = null;
+        present(panel, { collapsed: false, auto: null });
+        return;
+      }
+      // Another panel has opened on its side and takes its place.
       this.held = null;
-      present(panel, { collapsed: false, auto: null });
-      return;
     }
     if (!panels[0] || !panels[1]) return;
-    const [a, b] = panels
-      .map((panel) => panel.getBoundingClientRect())
-      .sort((one, two) => one.left - two.left);
-    if (!a.width || !b.width) return;
-    const short = a.right + GAP - b.left;
-    if (short <= 0) return;
-    const panel = latest === left ? panels[1] : panels[0];
-    this.held = { panel, need: Math.ceil(width + short) };
+    const rects = panels.map((panel) => panel.getBoundingClientRect());
+    if (!rects[0].width || !rects[1].width) return;
+    const extents = rects.map((rect) => reach(rect, width));
+    if (extents[0] + GAP + extents[1] <= width) return;
+    const side = latest === left ? 1 : 0;
+    const panel = panels[side];
+    this.held = { panel, extent: extents[side] };
     present(panel, { collapsed: true, auto: 'accordion' });
   }
 }

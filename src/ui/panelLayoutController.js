@@ -1,7 +1,9 @@
 /** Own rail measurement and layout scheduling. */
+import { watch } from 'vue';
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
 import { PanelRoom } from './panelRoom.js';
+import { panelEdge } from './panelEdge.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -78,6 +80,10 @@ export class PanelLayoutController {
     this._panelRoom = new PanelRoom();
     /** The side's stack a panel last opened in. */
     this.latestStack = null;
+    // A panel moved over its rail, or back, changes the room beside it.
+    this._stopPanelEdge = watch(panelEdge, () =>
+      this._scheduleAdaptivePanelLayout({ settle: true }),
+    );
     this.destroyed = false;
     this._adaptivePanelSettleTimer = null;
     this._leftStackCockpitModeHandler = null;
@@ -223,6 +229,11 @@ export class PanelLayoutController {
     });
   }
 
+  /** Whether a panel is closed only because the window has no room for it. */
+  foldedForRoom(panel) {
+    return this._panelRoom.holds(panel);
+  }
+
   /** Fold one side's panel where the window has no room for both. */
   _settlePanelRoom() {
     const { body } = document;
@@ -232,6 +243,9 @@ export class PanelLayoutController {
       this._panelRoom.release();
       return;
     }
+    // Shrunk back to its panel, Context is the one in use: it stays.
+    if (body.classList.contains('context-docked'))
+      this.latestStack = this._rightPanelStack;
     // These lay the panels out, or hide them, on their own.
     if (body.matches(OWN_PANEL_LAYOUT)) return;
     this._panelRoom.settle({
@@ -459,6 +473,7 @@ export class PanelLayoutController {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this._stopPanelEdge();
     for (const field of [
       '_leftStackLayoutFrame',
       '_rightStackLayoutFrame',

@@ -18,12 +18,22 @@ function sides({ width = 768, rtl = false } = {}) {
       if (panel.classList.contains('collapsed'))
         return { left: 0, right: 0, width: 0 };
       const from = start();
-      const at = rtl ? size.width - from - wide : from;
-      return { left: at, right: at + wide, width: wide };
+      const across = wide();
+      const at = rtl ? size.width - from - across : from;
+      return { left: at, right: at + across, width: across };
     };
   };
-  box(layers, () => 100, 288);
-  box(context, () => size.width - 52 - 330, 330);
+  const reach = { layers: 288 };
+  box(
+    layers,
+    () => 100,
+    () => reach.layers,
+  );
+  box(
+    context,
+    () => size.width - 52 - 330,
+    () => 330,
+  );
   const room = new PanelRoom();
   const present = (panel, { collapsed, auto }) => {
     panel.classList.toggle('collapsed', collapsed);
@@ -36,6 +46,7 @@ function sides({ width = 768, rtl = false } = {}) {
     layers,
     context,
     size,
+    reach,
     present,
     room,
     settle: (latest = null) =>
@@ -102,4 +113,30 @@ test('a folded panel the person then closes stays closed', () => {
   f.present(f.context, { collapsed: true, auto: null });
   f.settle(f.right);
   assert.deepEqual(f.shown(), [false, false]);
+});
+
+test('a narrower panel taking the place of the one that stayed lets the other back', () => {
+  const f = sides({ width: 800 });
+  f.reach.layers = 360;
+  f.settle(f.left);
+  assert.deepEqual(f.shown(), [true, false]);
+  assert.equal(f.room.holds(f.context), true);
+  f.reach.layers = 288;
+  f.settle(f.left);
+  assert.deepEqual(f.shown(), [true, true]);
+});
+
+test('another panel opened beside a folded one is settled in its place', () => {
+  const f = sides();
+  f.settle(f.right);
+  const visual = document.createElement('section');
+  visual.setAttribute('data-panel-id', 'visual');
+  visual.getBoundingClientRect = () =>
+    visual.classList.contains('collapsed')
+      ? { left: 0, right: 0, width: 0 }
+      : { left: 100, right: 388, width: 288 };
+  f.left.append(visual);
+  f.settle(f.right);
+  assert.equal(visual.classList.contains('collapsed'), true);
+  assert.deepEqual(f.shown(), [false, true]);
 });

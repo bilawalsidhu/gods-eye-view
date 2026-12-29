@@ -321,7 +321,16 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const beside = expanded
       ? context
       : context?.querySelector?.(OPEN_SIDE_PANEL);
-    const column = docked && beside && onScreen(beside);
+    const besideRect = docked && beside && onScreen(beside);
+    // How far a panel starting at `start` can reach. The expanded Context
+    // always stays clear; its panel only while MIN_WIDTH fits before it, so
+    // a docked panel lies over that rather than over the start side.
+    const reachFrom = (start) => {
+      if (!besideRect) return w;
+      const edge = rtl ? w - besideRect.right : besideRect.left;
+      return expanded || edge - start - EDGE >= MIN_WIDTH ? edge : w;
+    };
+    const column = expanded && besideRect;
     const columnLimit = column ? (rtl ? w - column.right : column.left) : w;
     // When contextDockTop shifts the globe actions beside expanded Context in a
     // short window, keep Reset clear horizontally if the panel rises across it.
@@ -344,7 +353,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
         MIN_ROOM;
     const limit = reserveReset
       ? Math.min(columnLimit, rtl ? w - reset.right : reset.left)
-      : columnLimit;
+      : reachFrom(dockOrigin);
     const origin = column
       ? Math.min(dockOrigin, Math.max(EDGE, limit - EDGE - MIN_WIDTH))
       : dockOrigin;
@@ -397,14 +406,15 @@ function layOut({ ui, name, placement = null, handle = null }) {
         if (end + EDGE > start) {
           start = end + 12;
           // Narrow beside the drawer when MIN_WIDTH fits; overlap it only if not.
-          const roomBesideDrawer = limit - start - EDGE;
+          const stop = expanded ? limit : reachFrom(start);
+          const roomBesideDrawer = stop - start - EDGE;
           if (roomBesideDrawer >= MIN_WIDTH && rect.width > roomBesideDrawer) {
             panel.style.maxWidth = `${roomBesideDrawer}px`;
             rect = panel.getBoundingClientRect();
             height = rect.height;
           }
-          // Context stays clear when both cannot fit.
-          start = Math.min(start, limit - rect.width - EDGE);
+          // The expanded Context stays clear when both cannot fit.
+          start = Math.min(start, stop - rect.width - EDGE);
           floor = Math.min(
             base,
             readoutsTop(toX(start), toX(start) + rect.width),

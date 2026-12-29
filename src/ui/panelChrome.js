@@ -343,7 +343,13 @@ export class PanelChrome {
         }
       }
     }
-    if (!restore && !nextCollapsed && sideStack)
+    if (
+      !restore &&
+      !nextCollapsed &&
+      sideStack &&
+      // The phone shell borrows panels for its sheets.
+      !document.body?.classList?.contains('mobile-shell')
+    )
       this._panelLayout.latestStack = sideStack;
     const leftOwnerPanel = this._leftPanelStack?.contains(panelEl)
       ? panelEl
@@ -451,13 +457,16 @@ export class PanelChrome {
     // panels once on entry; NEXT/PREVIOUS never reaches this callback, so
     // panels the operator opens while already inside remain untouched.
     this._cockpitPanelRestore = new Map();
+    this._cockpitLatestStack = this._panelLayout.latestStack;
     this._cockpitContextCollapsedForDataPanel = false;
     for (const panelId of COCKPIT_ENTRY_COLLAPSE_PANEL_IDS) {
       const panel = document.getElementById(panelId);
       if (panel) {
         this._cockpitPanelRestore.set(
           panelId,
-          this._shownPanel(panel).collapsed,
+          // One folded for want of room is still the person's open panel.
+          this._shownPanel(panel).collapsed &&
+            !this._panelLayout.foldedForRoom(panel),
         );
       }
       this.setPanelCollapsed(panelId, true, {
@@ -479,6 +488,7 @@ export class PanelChrome {
         syncShare: false,
       });
     }
+    this._panelLayout.latestStack = this._cockpitLatestStack;
   }
   destroy() {
     if (this._disposed) return;
