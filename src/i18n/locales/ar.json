@@ -6338,5 +6338,18 @@
     "few": "{count} إشعارات من FAA لا تظهر كاملة على الخريطة",
     "many": "{count} إشعارًا من FAA لا يظهر كاملًا على الخريطة",
     "other": "{count} إشعار من FAA لا يظهر كاملًا على الخريطة"
-  }
+  },
+  "Estimate: no live traffic or closures": "تقدير: دون احتساب حركة المرور الحالية أو الطرق المغلقة",
+  "A street route from one place to another, with its turns, distance and time, or the area you can reach from one place within a time.": "مسار في الشوارع من مكان إلى آخر، مع منعطفاته ومسافته ومدته، أو المنطقة التي يمكن بلوغها من مكان واحد خلال مدة محددة.",
+  "Area within": "منطقة الوصول",
+  "Within": "خلال",
+  "no road near that place": "لا يوجد طريق قرب هذا المكان",
+  "Added to Areas": "أُضيفت إلى المناطق",
+  "Add to Areas": "إضافة إلى المناطق",
+  "5 min": "5 د",
+  "10 min": "10 د",
+  "15 min": "15 د",
+  "30 min": "30 د",
+  "45 min": "45 د",
+  "1 h": "1 س"
 }

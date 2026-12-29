@@ -5586,5 +5586,18 @@
   "{count} FAA notices not fully shown on the map": {
     "one": "{count} FAA-meddelande visas inte helt på kartan",
     "other": "{count} FAA-meddelanden visas inte helt på kartan"
-  }
+  },
+  "Estimate: no live traffic or closures": "Uppskattning: utan aktuell trafik eller avstängningar",
+  "A street route from one place to another, with its turns, distance and time, or the area you can reach from one place within a time.": "En vägrutt från en plats till en annan, med svängar, sträcka och tid, eller området som kan nås från en plats inom en viss tid.",
+  "Area within": "Område inom räckhåll",
+  "Within": "Inom",
+  "no road near that place": "ingen väg nära den platsen",
+  "Added to Areas": "Tillagt i Områden",
+  "Add to Areas": "Lägg till i Områden",
+  "5 min": "5 min",
+  "10 min": "10 min",
+  "15 min": "15 min",
+  "30 min": "30 min",
+  "45 min": "45 min",
+  "1 h": "1 h"
 }

@@ -5774,5 +5774,18 @@
     "one": "{count} aviso da FAA não aparece por completo no mapa",
     "many": "{count} de avisos da FAA não aparecem por completo no mapa",
     "other": "{count} avisos da FAA não aparecem por completo no mapa"
-  }
+  },
+  "Estimate: no live traffic or closures": "Estimativa: sem trânsito em tempo real nem interdições",
+  "A street route from one place to another, with its turns, distance and time, or the area you can reach from one place within a time.": "Uma rota pelas ruas de um lugar a outro, com as conversões, a distância e o tempo, ou a área alcançável a partir de um lugar em um determinado tempo.",
+  "Area within": "Área alcançável",
+  "Within": "Em até",
+  "no road near that place": "nenhuma via perto desse lugar",
+  "Added to Areas": "Adicionada a Áreas",
+  "Add to Areas": "Adicionar a Áreas",
+  "5 min": "5 min",
+  "10 min": "10 min",
+  "15 min": "15 min",
+  "30 min": "30 min",
+  "45 min": "45 min",
+  "1 h": "1 h"
 }

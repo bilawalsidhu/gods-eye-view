@@ -8232,3 +8232,7 @@ button.airport-link:focus-visible {
   display: flex;
   gap: 0.4rem;
 }
+.directions-area__field {
+  display: grid;
+  gap: 0.25rem;
+}
