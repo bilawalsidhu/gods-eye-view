@@ -2094,10 +2094,12 @@ test('Starlink and every other satellite class round-trip on the satellites laye
   for (const satelliteClass of [
     'starlink',
     'imaging',
+    'nav',
     'stations',
     'telecom',
     'probes',
     'debris',
+    'classified',
   ]) {
     const spotlight = {
       layers: ['satellites'],

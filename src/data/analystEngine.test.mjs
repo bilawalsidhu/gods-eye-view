@@ -1665,3 +1665,20 @@ test('analyst: a follow-up after a radius around a place measures from that plac
     first.items.map((item) => [item.id, item.distanceKm]),
   );
 });
+
+test('analyst: unknown satelliteClass refusal lists nav among allowed classes', async () => {
+  const eng = createAnalystEngine({
+    getRecords: () => [],
+    resolveRegionRing: async () => null,
+    getViewContext: () => ({ lat: 30.27, lon: -97.74, viewRadiusKm: 150 }),
+  });
+  const res = await eng.query({
+    layers: ['satellites'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'satelliteClass', op: 'eq', value: 'deathstar' }],
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'BAD_VALUE');
+  assert.ok(res.allowed.includes('nav'));
+  assert.match(res.error, /\bnav\b/);
+});
