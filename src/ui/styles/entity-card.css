@@ -2151,8 +2151,10 @@ body.mobile-shell .areas-tick {
   vertical-align: 1px;
   border-radius: 50%;
 }
-/* The translated workflow label has a full line. Zoom, Hide and Copy
-   share the next line, with the menu below both. */
+/* Run a workflow here leads, full width, with Inspect's lead look; its menu
+   opens under it; Zoom, Hide and Copy share the row under that, as
+   Inspect's Fly to row does. Every button on the page is 30px tall, as the
+   name row's icons. */
 .area-page__lead {
   display: flex;
   flex-direction: column;
@@ -2161,20 +2163,28 @@ body.mobile-shell .areas-tick {
 }
 .area-page__run-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
+/* A long translation wraps; on a phone it is as tall as the icons beside it. */
 .area-page .entity-card__action.area-page__run-menu {
-  flex: 1 1 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: auto;
-  min-height: var(--button-height-regular);
+  min-height: 30px;
+  padding-block: 4px;
+  line-height: 1.3;
+  text-wrap: balance;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
-.area-page__run-menu > .ui-icon {
-  flex: none;
+@media (pointer: coarse) {
+  .area-page .entity-card__action.area-page__run-menu {
+    min-height: 44px;
+  }
+}
+body.mobile-shell .area-page .entity-card__action.area-page__run-menu {
+  min-height: 44px;
 }
 .area-page .entity-card__action-row .entity-card__action,
 .area-page .drawn-shape-controls .drawn-shape-controls__action {
