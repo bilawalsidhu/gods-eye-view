@@ -1,11 +1,9 @@
 /** Navigation-integrity cells from one ADS-B snapshot: aircraft-reported accuracy, not proof of jamming or spoofing. */
 import {
   GNSS_WINDOW_MS,
-  accumulateGnssObservations,
-  binGnssCells,
-  gnssCellKey,
+  createGnssH3Records,
   gnssProvenance,
-} from '../../layers/gnss/records.js';
+} from '../../layers/gnss/model.js';
 import { defineTool, ToolError } from '../catalog.js';
 import {
   POINT_SCHEMA,
@@ -67,6 +65,11 @@ export const getGnssIntegrity = defineTool({
       );
     }
     const now = Date.now();
+    const h3 = services.gnss?.loadH3
+      ? await services.gnss.loadH3()
+      : await import('h3-js');
+    const { accumulateGnssObservations, binGnssCells, gnssCellKey } =
+      createGnssH3Records(h3);
     const assessed = snapshot.ageMs <= GNSS_WINDOW_MS;
     const stale = snapshot.stale === true || !assessed;
     const anchor = snapshot.anchor ?? null;

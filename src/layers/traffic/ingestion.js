@@ -8,6 +8,7 @@ import {
 } from './roadModes.js';
 import { phaseTiming } from '../../sources/phaseTiming.js';
 import { RoadRequestError, roadRequestError } from './source.js';
+import { createSlices, passSliceMs } from './slices.js';
 import { viewerRoadSurface } from './surface.js';
 import {
   isUnavailableCapability,
@@ -18,6 +19,9 @@ import {
   TILE_CACHE_MAX_ENTRIES,
   FAST_FETCH_ALTITUDE,
 } from './policy.js';
+
+/** Records parsed between two looks at the clock. */
+const PARSE_SLICE_RECORDS = 50;
 
 /** Evict oldest cached road tile snapshots to fit entry and byte limits. */
 export function pruneRoadTileCache(
@@ -363,32 +367,54 @@ export function createIngestion({
     layerState._retainedPreview = false;
     layerState._detailRoadsReady = false;
     let paintRevision = 0;
+    let replacedBy = 0;
     // A replacing snapshot reuses roads parsed earlier in this pass; only
     // records new to it are parsed: clipped coarse roads, TomTom lines, and in
     // Hybrid the fill copies published when flow lands after tiles.
     let parsedBySource = new WeakMap();
-    const onTile = (data, passSignal, preview) => {
-      if (generation !== layerState._loadGeneration || passSignal.aborted)
-        return;
+    // Parsed in slices, each tile after the ones before it: a pass the view
+    // has left stops at its next turn. One budget for the whole load, so
+    // small tiles waiting in a row share it.
+    const slices = createSlices(passSliceMs(layerState));
+    const parseTile = async (data, wanted) => {
       const start = performance.now();
-      const parsed = layerState._parseRoads(data, trace, parsedBySource);
+      const parsed = [];
+      const records = data.roads || [];
+      for (let i = 0; i < records.length; i += PARSE_SLICE_RECORDS) {
+        if (slices.spent()) {
+          await slices.turn();
+          if (!wanted()) return null;
+        }
+        const roads = records.slice(i, i + PARSE_SLICE_RECORDS);
+        for (const road of layerState._parseRoads(
+          { ...data, roads },
+          trace,
+          parsedBySource,
+        ))
+          parsed.push(road);
+      }
       phaseTiming('parse', start, { roads: parsed.length, incremental: true });
-      if (data.replace) streamed = parsed;
-      else streamed.push(...parsed);
+      return parsed;
+    };
+    const onTile = (data, passSignal, preview) => {
+      const wanted = () =>
+        generation === layerState._loadGeneration && !passSignal.aborted;
+      if (!wanted()) return;
       const revision = ++paintRevision;
+      if (data.replace) replacedBy = revision;
       layerState._roadSource =
         data.roadSource || defaultRoadSource(layerState._roadModes);
-      const snapshot = streamed.slice();
       tilePaint = tilePaint.then(async () => {
-        if (
-          generation !== layerState._loadGeneration ||
-          revision !== paintRevision ||
-          passSignal.aborted
-        )
-          return;
+        // A whole snapshot already waiting replaces this one unread.
+        if (!wanted() || revision < replacedBy) return;
+        const parsed = await parseTile(data, wanted);
+        if (!parsed) return;
+        if (data.replace) streamed = parsed;
+        else for (const road of parsed) streamed.push(road);
+        if (revision !== paintRevision) return;
         renderedSomething =
           (await parts.flow.applyFlowThenRender(
-            snapshot,
+            streamed.slice(),
             clamped,
             generation,
             altitude,
@@ -520,6 +546,9 @@ export function createIngestion({
         // Discard stale response if a newer load was triggered while waiting
         if (generation !== layerState._loadGeneration) return;
         await tilePaint;
+        // Left while its tiles were parsed: nothing of it is wanted.
+        if (generation !== layerState._loadGeneration || requestSignal.aborted)
+          return;
         const parseStart = performance.now();
         cache.major = streamed.length
           ? streamed
@@ -578,6 +607,8 @@ export function createIngestion({
       layerState._detailLimited = Boolean(fullData.detailLimited);
       cache.detailLimited = layerState._detailLimited;
       await tilePaint;
+      if (generation !== layerState._loadGeneration || requestSignal.aborted)
+        return;
       const parseStart = performance.now();
       cache.full = streamed.length
         ? streamed

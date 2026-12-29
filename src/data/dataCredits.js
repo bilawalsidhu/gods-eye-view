@@ -210,6 +210,13 @@ export const DATA_CREDITS = [
       ' (prohibited and restricted zones; informational only)',
   },
   {
+    key: 'faa-tfr',
+    html:
+      'Temporary flight restrictions (US): ' +
+      '<a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA</a>' +
+      ' (may be incomplete; informational only)',
+  },
+  {
     key: 'inaturalist',
     html: 'Wildlife sightings: <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a> contributors (licences per record; photos credited on each card)',
   },
@@ -451,6 +458,13 @@ export const DATA_CREDITS = [
       '<a href="https://kartverket.no/en/api-and-data/terrengdata" target="_blank" rel="noopener">Kartverket</a> ' +
       '(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); ' +
       'modified: heights over water set to 0 m and rounded to 0.1 m',
+  },
+  {
+    key: 'auckland-cctv',
+    html:
+      'CCTV cameras &amp; frames (Auckland, when enabled): ' +
+      '<a href="https://nzta.govt.nz/about-us/our-data-and-official-information/use-our-data/terms-of-use" target="_blank" rel="noopener">Waka Kotahi NZ Transport Agency — Traffic and Travel API</a>. ' +
+      'Projection requires operator permission; retain source rights notices.',
   },
   {
     key: 'nyc-cctv',

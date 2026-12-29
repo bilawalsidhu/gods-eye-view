@@ -5,7 +5,7 @@
   "title": "US aviation G-AIRMET hazards (NOAA AWC)",
   "provider": "NOAA AWC",
   "description": "Active contiguous-US Graphical AIRMET aviation advisories from the NOAA Aviation Weather Center: turbulence, icing, IFR, freezing levels, low-level wind shear and mountain obscuration.",
-  "icon": "✈",
+  "icon": "flight",
   "maintainer": "github:jhairgallardo",
   "coverage": {
     "countries": ["US"],
