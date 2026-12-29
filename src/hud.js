@@ -83,16 +83,16 @@ const HUD_COLORS = {
     border: 'rgb(var(--color-white-rgb) / 0.15)',
   },
   retro: {
-    highlight: 'rgb(var(--color-feed-stale-rgb) / 0.87)',
+    highlight: 'rgb(var(--color-amber-pale-rgb) / 0.87)',
     main: 'rgb(var(--color-amber-strong-rgb) / 0.8)',
     glow: 'rgb(var(--color-amber-strong-rgb) / 0.5)',
     border: 'rgb(var(--color-amber-strong-rgb) / 0.2)',
   },
   _default: {
-    highlight: 'rgb(var(--color-accent-pale-rgb) / 0.74)',
-    main: 'rgb(var(--color-accent-pale-rgb) / 0.6)',
-    glow: 'rgb(var(--color-accent-pale-rgb) / 0.4)',
-    border: 'rgb(var(--color-accent-pale-rgb) / 0.15)',
+    highlight: 'rgb(var(--color-accent-bright-rgb) / 0.74)',
+    main: 'rgb(var(--color-accent-bright-rgb) / 0.6)',
+    glow: 'rgb(var(--color-accent-bright-rgb) / 0.4)',
+    border: 'rgb(var(--color-accent-bright-rgb) / 0.15)',
   },
 };
 

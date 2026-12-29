@@ -106,9 +106,9 @@
   transition:
     opacity 0.4s ease,
     visibility 0.4s ease;
-  --hud-color: rgb(var(--color-accent-pale-rgb) / 0.6);
-  --hud-glow: rgb(var(--color-accent-pale-rgb) / 0.4);
-  --hud-border: rgb(var(--color-accent-pale-rgb) / 0.15);
+  --hud-color: rgb(var(--color-accent-bright-rgb) / 0.6);
+  --hud-glow: rgb(var(--color-accent-bright-rgb) / 0.4);
+  --hud-border: rgb(var(--color-accent-bright-rgb) / 0.15);
 }
 
 #intel-hud.active {

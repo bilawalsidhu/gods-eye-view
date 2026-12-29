@@ -49,12 +49,14 @@
   --color-warning-rgb: 255 181 71;
   --color-amber-pale-rgb: 255 210 122;
   --color-orange-pale-rgb: 255 173 114;
+  --color-orange-rgb: 255 122 69;
   --color-amber-strong-rgb: 255 179 0;
   --color-amber-deep-rgb: 158 134 95;
   --color-amber-muted-rgb: 213 168 99;
   --color-warning: rgb(var(--color-warning-rgb));
   --color-amber-pale: rgb(var(--color-amber-pale-rgb));
   --color-orange-pale: rgb(var(--color-orange-pale-rgb));
+  --color-orange: rgb(var(--color-orange-rgb));
   --color-amber-strong: rgb(var(--color-amber-strong-rgb));
   --color-amber-deep: rgb(var(--color-amber-deep-rgb));
   --color-amber-muted: rgb(var(--color-amber-muted-rgb));
@@ -101,9 +103,9 @@
 
   /* Semantic roles with shared colors and opacity. */
   --color-accent-ink: var(--color-surface-blue);
-  --color-on: var(--color-accent-bright);
-  --color-on-glow: rgb(var(--color-accent-bright-rgb) / 0.15);
-  --color-on-hover: rgb(var(--color-accent-bright-rgb) / 0.24);
+  --color-on: var(--color-accent);
+  --color-on-glow: rgb(var(--color-accent-rgb) / 0.15);
+  --color-on-hover: rgb(var(--color-accent-rgb) / 0.24);
   --color-off-text: rgb(var(--color-text-primary-rgb) / 0.88);
   --color-off-fill: rgb(var(--color-white-rgb) / 0.06);
   --color-off-border: rgb(var(--color-white-rgb) / 0.32);
@@ -111,7 +113,7 @@
   --color-border-rest: rgb(var(--color-white-rgb) / 0.08);
   --color-border-hover: rgb(var(--color-white-rgb) / 0.15);
   --color-accent-wash: rgb(var(--color-accent-rgb) / 0.15);
-  --color-on-fill: rgb(var(--color-accent-bright-rgb) / 0.15);
+  --color-on-fill: rgb(var(--color-accent-rgb) / 0.15);
   --color-accent-tint: var(--color-accent-pale);
   --color-action-hover: var(--color-accent-pale);
   --color-text-secondary: rgb(var(--color-text-primary-rgb) / 0.5);

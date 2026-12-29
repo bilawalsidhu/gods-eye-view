@@ -156,7 +156,12 @@
   visibility: hidden;
   opacity: 0;
   color: rgb(var(--color-red-soft-rgb) / 0.92);
-  background: rgb(var(--color-surface-raised-rgb) / 0.96);
+  background:
+    linear-gradient(
+      rgb(var(--color-danger-rgb) / 0.1),
+      rgb(var(--color-danger-rgb) / 0.1)
+    ),
+    rgb(var(--color-surface-rgb) / 0.96);
   border: 1px solid rgb(var(--color-danger-rgb) / 0.5);
   border-radius: 0.42rem;
   box-shadow:

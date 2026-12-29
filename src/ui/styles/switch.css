@@ -36,12 +36,12 @@
 }
 
 .ui-switch[aria-checked='true'] {
-  background: rgb(var(--color-accent-bright-rgb) / 0.22);
-  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
+  background: color-mix(in srgb, var(--color-on) 22%, transparent);
+  border-color: color-mix(in srgb, var(--color-on) 70%, transparent);
 }
 
 .ui-switch[aria-checked='true'] .ui-switch__knob {
-  background: var(--color-accent-bright);
+  background: var(--color-on);
   transform: translateX(14px);
 }
 

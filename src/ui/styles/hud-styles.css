@@ -996,12 +996,12 @@ html:not([dir='rtl'])
    ═══════════════════════════════════════════════════════════════════════════ */
 
 #intel-hud[data-hud-style='classic'] {
-  --hud-c-ink: var(--hud-color, rgb(var(--color-accent-pale-rgb) / 0.66));
-  --hud-c-hot: var(--hud-highlight, rgb(var(--color-accent-pale-rgb) / 0.779));
+  --hud-c-ink: var(--hud-color, rgb(var(--color-accent-bright-rgb) / 0.66));
+  --hud-c-hot: var(--hud-highlight, rgb(var(--color-accent-bright-rgb) / 0.779));
   --hud-c-glow: 0 0 5px
-    var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.42));
+    var(--hud-glow, rgb(var(--color-accent-bright-rgb) / 0.42));
   --hud-c-glow-hot: 0 0 9px
-    var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.5));
+    var(--hud-glow, rgb(var(--color-accent-bright-rgb) / 0.5));
   --hud-c-amber: var(--color-amber-strong);
   --hud-c-red: var(--color-red-strong);
 }
@@ -1018,7 +1018,7 @@ html:not([dir='rtl'])
 
 #intel-hud[data-hud-style='classic'] .hud-bracket::before,
 #intel-hud[data-hud-style='classic'] .hud-bracket::after {
-  box-shadow: 0 0 6px var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.35));
+  box-shadow: 0 0 6px var(--hud-glow, rgb(var(--color-accent-bright-rgb) / 0.35));
 }
 
 #intel-hud[data-hud-style='classic'] .hud-bracket::before {

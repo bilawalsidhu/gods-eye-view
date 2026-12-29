@@ -605,7 +605,7 @@ body.cockpit-orbit #view-switcher button {
   letter-spacing: 0.32em;
 }
 .cockpit-orbital-geo-label[data-kind='sea'] {
-  color: rgb(var(--color-info-rgb) / 0.58);
+  color: rgb(var(--color-info-rgb) / 0.64);
   font-size: 11.5px;
   font-style: italic;
   letter-spacing: 0.36em;

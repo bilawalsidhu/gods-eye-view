@@ -95,9 +95,9 @@
   left: calc(7px + (100% - 14px) * var(--radio-tuner-ratio, 0));
   width: 3px;
   border-radius: 1px;
-  background: var(--color-coral);
+  background: var(--color-orange);
   box-shadow:
-    0 0 4px var(--color-coral),
+    0 0 4px var(--color-orange),
     0 0 10px rgb(var(--color-red-strong-rgb) / 0.65);
   pointer-events: none;
   transform: translateX(-50%);

@@ -4093,7 +4093,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 #cctv-quality-chip[data-cal-badge='edited'] {
-  color: var(--color-amber-pale);
+  color: var(--color-warning);
   border-color: rgb(var(--color-warning-rgb) / 0.5);
   background: rgb(var(--color-warning-rgb) / 0.14);
 }
@@ -5581,7 +5581,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 0.9rem;
   color: var(--color-text-tint);
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-blue-deep);
+  border: 1px solid rgb(var(--color-text-muted-rgb) / 0.6);
   border-radius: 5px;
   cursor: pointer;
   pointer-events: auto;
@@ -5723,7 +5723,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .item-charts__chart rect.is-last {
-  fill: var(--color-coral);
+  fill: var(--color-orange);
 }
 
 .item-charts__chart polyline {

@@ -303,6 +303,13 @@ function inspect(file, css, allowed, startLine = 0) {
         found.push(
           `${file}:${startLine + node.source.start.line} ${property}: ${name} is not in the palette`,
         );
+    if (
+      property.startsWith('--') === false &&
+      /(?<!rgb\(\s*)var\(\s*--color-[\w-]+-rgb\b/i.test(value)
+    )
+      found.push(
+        `${file}:${startLine + node.source.start.line} ${property}: a bare channel is no color`,
+      );
     for (const { color, embedded } of rawColors(value)) {
       const permitted = allowed.indexOf(
         signature(file, rule, property, color, embedded),
@@ -315,7 +322,7 @@ function inspect(file, css, allowed, startLine = 0) {
     }
   }
   root.walkDecls((decl) => {
-    if (channelName.test(decl.prop))
+    if (channelName.test(decl.prop) || palette.names.has(decl.prop))
       found.push(
         `${file}:${startLine + decl.source.start.line} define ${decl.prop} in the palette`,
       );
@@ -426,6 +433,9 @@ test('the color guard detects one-offs and accepts palette variants', () => {
     'sample.css:7 background: rgba(1, 2, 3, 0.4)',
     'sample.css:7 background: rebeccapurple',
     'sample.css:8 --fallback: hsl(15 40% 50%)',
+    'sample.css:9 color: --color-accent-r is not in the palette',
+    'sample.css:9 color: --color-accent-g is not in the palette',
+    'sample.css:9 color: --color-accent-b is not in the palette',
     'sample.css:9 color: rgb(calc(var(--color-accent-r) + 1) var(--color-accent-g) var(--color-accent-b))',
     'sample.css:10 color: color-mix(in srgb, var(--color-accent) 20%, var(--color-white))',
   ]);
@@ -445,6 +455,17 @@ test('the color guard detects one-offs and accepts palette variants', () => {
     ['sample.css:1 color: --color-dnager is not in the palette'],
   );
   assert.deepEqual(
+    inspect(
+      'sample.css',
+      '.a { color: var(--color-accent-rgb); --color-danger: var(--color-accent) }',
+      [],
+    ),
+    [
+      'sample.css:1 color: a bare channel is no color',
+      'sample.css:1 define --color-danger in the palette',
+    ],
+  );
+  assert.deepEqual(
     inspectVueCode(
       'Sample.vue',
       `<script setup>
@@ -455,6 +476,17 @@ const id = '#account';
     ),
     ['Sample.vue: #e3faff', 'Sample.vue: rgb(1, 2, 3)'],
   );
+});
+
+test('scripts and views name only colours the palette has', () => {
+  const unknown = ['.js', '.vue']
+    .flatMap((extension) => files('src', extension))
+    .flatMap((file) =>
+      [...read(file).matchAll(/var\(\s*(--color-[\w-]+)/g)]
+        .filter(([, name]) => !palette.names.has(name))
+        .map(([, name]) => `${file}: ${name}`),
+    );
+  assert.deepEqual(unknown, []);
 });
 
 test('a Vue view writes no colour in its script or an inline style', () => {

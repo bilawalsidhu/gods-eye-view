@@ -148,7 +148,7 @@
 }
 .spot-conditions__hazard--wildfire,
 .spot-conditions__hazard--hotspots {
-  --hazard-tone: var(--color-coral);
+  --hazard-tone: var(--color-orange);
 }
 .spot-conditions__hazard--alert {
   --hazard-tone: var(--color-danger);
