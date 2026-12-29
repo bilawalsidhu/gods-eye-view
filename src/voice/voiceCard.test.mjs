@@ -70,7 +70,7 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
       },
     ],
   );
-  const done = [
+  const doneEvents = [
     {
       type: 'action-result',
       name: 'annotate_map',
@@ -89,11 +89,19 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
       },
     },
     { type: 'outline', id: 'anno-1', status: 'resolved' },
-  ].reduce(reduceVoiceCard, state);
+  ];
+  const done = doneEvents.reduce(reduceVoiceCard, state);
   view = voiceCardView(done);
   assert.equal(view.phase, 'DONE');
   assert.equal(view.steps[0].detail, 'Outline traced');
   assert.equal(view.result.title, 'Marked 1 place');
+  // A resolved outline that is only a drawn disc (OpenStreetMap has no polygon
+  // for it, HAL-2010) is an approximate area, never "Outline traced".
+  const approximate = [
+    ...doneEvents.slice(0, -1),
+    { type: 'outline', id: 'anno-1', status: 'resolved', approximate: true },
+  ].reduce(reduceVoiceCard, state);
+  assert.equal(voiceCardView(approximate).steps[0].detail, 'Approximate area');
   assert.deepEqual(view.result.referents, [
     {
       n: 1,

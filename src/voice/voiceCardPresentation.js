@@ -296,9 +296,12 @@ export function reduceVoiceCard(state, event) {
           annotationIds: remaining,
           detail: remaining.length
             ? t('Tracing outline')
-            : event.status === 'resolved'
-              ? t('Outline traced')
-              : t('Outline unavailable'),
+            : event.status !== 'resolved'
+              ? t('Outline unavailable')
+              : event.approximate === true
+                ? // No mapped outline: the dashed disc is an estimate, not a trace.
+                  t('Approximate area')
+                : t('Outline traced'),
         };
         return reveal({ ...state, steps });
       }

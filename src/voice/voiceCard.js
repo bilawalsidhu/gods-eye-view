@@ -86,9 +86,18 @@ export class VoiceCardControls {
     this.state = { ...this.state, dismissed: false };
   }
 
-  /** An annotation outline resolved or failed after its tool result. */
+  /**
+   * An annotation outline resolved or failed after its tool result. A resolved
+   * outline that is only an approximate area (no mapped polygon, a drawn disc)
+   * says so.
+   */
   outline(event) {
-    this.handle({ type: 'outline', id: event?.id, status: event?.status });
+    this.handle({
+      type: 'outline',
+      id: event?.id,
+      status: event?.status,
+      approximate: event?.approximate === true,
+    });
   }
 
   /** Change presentation only; session events and the idle deadline continue. */
