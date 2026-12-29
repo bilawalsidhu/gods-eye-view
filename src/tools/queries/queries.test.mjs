@@ -317,6 +317,61 @@ test('upcoming launches are soonest first, within the days asked for', async () 
   );
 });
 
+test('an upcoming launch with only a month or quarter is counted apart, never given a time', async () => {
+  const now = new Date();
+  const ends = (months) =>
+    new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months + 1, 0),
+    ).toISOString();
+  const soon = new Date(now.getTime() + 3_600_000).toISOString();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      launches: {
+        getUpcomingSnapshot: async () => ({
+          payload: {
+            results: [
+              {
+                id: 'month',
+                name: 'Some day this month',
+                net: ends(0),
+                net_precision: { name: 'Month' },
+              },
+              {
+                id: 'quarter',
+                name: 'Next year',
+                net: ends(12),
+                net_precision: { name: 'Quarter 1' },
+              },
+              {
+                id: 'dated',
+                name: 'Dated',
+                net: soon,
+                net_precision: { name: 'Minute' },
+              },
+            ],
+          },
+          stale: false,
+        }),
+      },
+    },
+  });
+  const { data, summary } = await catalog.call('get_recent_launches', {
+    days_ahead: 30,
+  });
+  assert.deepEqual(
+    data.rows.map(({ id, time }) => [id, time]),
+    [
+      ['dated', soon],
+      ['month', ends(0).slice(0, 7)],
+    ],
+  );
+  assert.match(
+    summary,
+    /^1 launch planned in the next 30 days; .*1 more may fall in them, with only a month or quarter given\.$/,
+  );
+});
+
 test('every core tool is a read-only query with a unique name', () => {
   const names = coreTools.map((tool) => tool.name);
   assert.equal(new Set(names).size, names.length);

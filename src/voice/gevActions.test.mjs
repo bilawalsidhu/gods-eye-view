@@ -13010,9 +13010,16 @@ test('with no aircraft selected, get_entity_context lists those nearest the midd
   const edge = plane('a1', -97.9, 'Airbus A320');
   const middle = plane('a2', -97.74, 'Boeing 777-300ER');
   const offScreen = plane('a3', -97.1, 'Cessna 172');
+  // Airport vehicles and transmitters are in the feed too, and are no plane.
+  const ground = [
+    { ...plane('b1', -97.74), typeCode: 'GRND' },
+    { ...plane('b2', -97.74), stationType: 'TWR' },
+    { ...plane('b3', -97.74), category: 'C1' },
+    { ...plane('b4', -97.74), transmitter: true },
+  ];
   const far = plane('a4', -60, 'Airbus A380');
   const manager = panelManager({
-    flights: feed([edge, offScreen, far, middle]),
+    flights: feed([...ground, edge, offScreen, far, middle]),
     military: feed([middle]),
   });
   // The screen is 1200 px wide; -97.74 is its middle and 0.1 degrees 300 px.
