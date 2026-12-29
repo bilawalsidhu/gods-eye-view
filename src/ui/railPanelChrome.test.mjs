@@ -73,9 +73,8 @@ test('no later rule dims the open Context title below its siblings', () => {
 test('collapsed launchers on both rails keep titles inside the card', () => {
   const ellipsis = railRules.find(
     ({ selector, body }) =>
-      selector.endsWith(
-        ':is(.panel-header > .panel-title, .pp-header-label)',
-      ) && /text-overflow:\s*ellipsis/.test(body),
+      selector.endsWith('.panel-header > .panel-title') &&
+      /text-overflow:\s*ellipsis/.test(body),
   );
   assert.ok(
     ellipsis,
@@ -123,14 +122,27 @@ test('a collapsed launcher drops its divider so English titles fit whole', () =>
     /margin-left:\s*auto/,
     'the launcher toggle',
   );
-  // The kit's icon button shares the toggle's rule.
-  const button = rules.find(({ selector }) =>
+  // The kit's icon button shares the toggle's rules: its size
+  // (button-size.css) and its surface, which keeps it from shrinking.
+  const button = rules.filter(({ selector }) =>
     selector.split(', ').includes('.panel-collapse-btn'),
   );
-  assert.match(
-    button?.body || '',
-    /flex-shrink:\s*0/,
+  assert.ok(
+    button.every(({ selector }) =>
+      selector.split(', ').includes('.ui-button--icon'),
+    ),
+  );
+  assert.ok(
+    button.some(({ body }) => /flex-shrink:\s*0/.test(body)),
     'a long title must not squeeze the toggle',
+  );
+  assert.ok(
+    button.some(({ body }) =>
+      /width:\s*var\(--button-height-small\);\s*height:\s*var\(--button-height-small\)/.test(
+        body,
+      ),
+    ),
+    'the toggle is the small button size on both sides',
   );
 });
 
@@ -151,11 +163,11 @@ test('the default theme geometry change leaves the base gutters alone', () => {
     );
     assert.match(base?.body || '', /padding:\s*14px 16px 12px/, surface);
   }
-  const display = rules.find(
-    ({ selector }) =>
-      selector === '#pp-toggles > .pp-header-row .pp-collapse-btn',
+  // Display's header button is the kit's, as every panel's is: no rule of
+  // its own (headers.test.mjs).
+  assert.ok(
+    !rules.some(({ selector }) => selector.includes('.pp-collapse-btn')),
   );
-  assert.match(display?.body || '', /font-size:\s*12px/);
 });
 
 test('Data Layers and Context share the 14px side gutters', () => {

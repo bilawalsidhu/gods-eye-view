@@ -1,4 +1,4 @@
-import { formatNumber, getLocale, msg, t } from '../i18n/index.js';
+import { formatNumber, msg, sentenceCase, t } from '../i18n/index.js';
 import { layerFeedState } from '../data/feedState.js';
 import { updatedAgoText } from './dataAge.js';
 import { layerDataAgeMs, layerDataTime } from '../time/ageUnit.js';
@@ -53,9 +53,7 @@ export function inspectorFeedLabel(tone, times = {}, now = Date.now()) {
     );
     return age === null ? t('Cached') : updatedAgoText(age);
   }
-  const locale = getLocale();
-  const label = t(FEED_STATE_LABEL_KEYS[tone]).toLocaleLowerCase(locale);
-  return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
+  return sentenceCase(t(FEED_STATE_LABEL_KEYS[tone]));
 }
 
 /** Why Flights lists no aircraft, as a feed tone: 'unavailable', 'loading' (also before its first update), 'stale' (its data stopped updating) or 'degraded'; '' when none is near. */

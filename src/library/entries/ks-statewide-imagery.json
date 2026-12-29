@@ -5,7 +5,7 @@
   "title": "Kansas Statewide Imagery (2021)",
   "provider": "Kansas DASC / KGS",
   "description": "Aerial orthophotos: Statewide coverage of Kansas.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

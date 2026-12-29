@@ -4005,11 +4005,11 @@ function frameCoverage(core, world, diag, seen, overlay, draw) {
     dodges: dodgeCount(diag, overlay),
     cards: Object.values(overlay?.cards ?? {}).filter(Boolean).length,
     // Callouts cut open around satellites crossing them on a paint between
-    // solves: the fly-over aperture's punches, each a radial gradient from
-    // opaque black.
+    // solves: the fly-over aperture's punches, each filled with a radial
+    // gradient about (0, 0), kept and moved to its satellite.
     flyOver:
       diag?.didSolve === false &&
-      draw.some((line) => line.endsWith('.stop(0,rgba(0,0,0,1))')),
+      draw.some((line) => /\.fillStyle=radial#\d+\(0,0,[^,]+,0,0,/.test(line)),
   };
 }
 

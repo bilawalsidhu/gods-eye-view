@@ -38,8 +38,23 @@ const PRESETS = {
  * Auto takes Balanced where High would draw more pixels than this on a
  * full-screen canvas. Above density 1.5 Balanced also draws fewer pixels;
  * at or below it, only antialiasing and tile and terrain detail drop.
+ *
+ * Not on a large monitor of ordinary density, which keeps High: Balanced
+ * draws it as many pixels, and its map a level of detail too coarse, which
+ * shows most there. The limit is for dense screens, mostly laptops'.
  */
 const AUTO_HIGH_MAX_PIXELS = 4e6;
+/**
+ * The longer side (CSS px, at the system's scaling) a large monitor has: past
+ * a laptop's 3200 x 2000 at 150 %, 2,133.
+ */
+const LARGE_MONITOR_MIN_SIDE = 2200;
+/**
+ * Pixels per CSS px, zooming out undone, below which density is ordinary: a
+ * Retina screen's 2 at 80 % zoom is 1.579 in Firefox, whose screen and window
+ * sizes hide the zoom.
+ */
+const LARGE_MONITOR_MAX_DENSITY = 1.55;
 
 const isPreset = (value) =>
   typeof value === 'string' &&
@@ -136,8 +151,20 @@ export function createViewQuality({ quality, store, storage }) {
     (browser?.screen?.height || 0) *
     (toPage * Math.min(nativeDpr, PRESETS.high.dprCap)) ** 2;
   const tier = resolveAutoQuality(browser);
+  // Zooming out makes the page wider than its window, which nothing else
+  // does; zooming in narrows it, as a panel beside the page does too. So only
+  // zooming out is undone here, and with the widths unknown no monitor counts.
+  const density = Math.max(1, toPage) * nativeDpr;
+  const largeMonitor =
+    view?.innerWidth > 0 &&
+    view?.outerWidth > 0 &&
+    Math.max(browser?.screen?.width || 0, browser?.screen?.height || 0) >=
+      LARGE_MONITOR_MIN_SIDE &&
+    density < LARGE_MONITOR_MAX_DENSITY;
   const auto =
-    tier === 'high' && highPixels > AUTO_HIGH_MAX_PIXELS ? 'balanced' : tier;
+    tier === 'high' && highPixels > AUTO_HIGH_MAX_PIXELS && !largeMonitor
+      ? 'balanced'
+      : tier;
   const knobs = probe?.knobs ?? quality?.knobs?.();
   let available = typeof quality?.set === 'function';
 

@@ -461,7 +461,11 @@ test('annotation speech names only what failed and never announces drawing', () 
     items: [{ ok: true, label: 'Presidio' }],
   });
   assert.equal(pending.say, null);
-  assert.deepEqual(pending.display.notes, ['Tracing outlines']);
+  assert.deepEqual(
+    pending.display.notes,
+    [],
+    'outlines change after the result, so the cards word them, not this text',
+  );
 });
 
 test('annotation speech names far matches and an unmeasured line', () => {
@@ -896,12 +900,12 @@ test('street-level speech names the source and the place, and says which step fa
   });
   assert.equal(
     armed.say,
-    'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.',
+    'Google Street View is ready at 10th St, Sacramento: press Open to load it.',
   );
   assertSpeakable(armed.say);
   assert.deepEqual(armed.display.lines, [
     '10th St, Sacramento',
-    'Press OPEN to load the photo',
+    'Press Open to load the photo',
   ]);
   const unfound = envelope('show_street_level', {
     ok: false,

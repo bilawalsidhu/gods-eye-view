@@ -12,6 +12,7 @@ import {
 import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
+import { _setFollowClickClockForTest } from '../../data/inputOwnership.js';
 import {
   _resetSelectionForTest,
   claimSelection,
@@ -27,6 +28,7 @@ import {
   dragOnMap,
   slideClock,
   slidingQuery,
+  separateClick,
 } from '../../testSupport/clickCamera.mjs';
 import { createSelection } from './selection.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
@@ -130,7 +132,7 @@ function vesselsLayer(t, { query = null } = {}) {
     },
     input,
     focusRequests,
-    click(id, at = { x: 10, y: 10 }) {
+    click(id, at = separateClick()) {
       picked = id ? { id: { set: 'vessels:icons', id } } : null;
       input.tap(at);
       picked = null;
@@ -140,7 +142,7 @@ function vesselsLayer(t, { query = null } = {}) {
       const trail = { id: { set: 'trail:1', id: 'gev-trail:1:head' } };
       picked = trail;
       drilled = [trail, { id: { set: 'vessels:icons', id } }];
-      input.tap({ x: 10, y: 10 });
+      input.tap(separateClick());
       picked = null;
       drilled = [];
     },
@@ -287,7 +289,7 @@ test('a click on another vessel or the map while following ends the follow', (t)
   assert.equal(app.camera.flights.length, 2, 'centred once');
   app.click('v2');
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v2');
-  app.click(null);
+  app.click(null, { x: 500, y: 500 });
   assert.equal(app.state.selectedRecord, null);
   assert.equal(app.camera.followed, null);
 });
@@ -337,7 +339,24 @@ test('a second click where the ship was, during its centring, follows it', (t) =
   assert.equal(currentSelection()?.id, 'v1');
 });
 
-test('a fast double-click where the ship was, as its centring slides it away, follows it and enters the bridge once', (t) => {
+test('a double-click on a ship already selected follows it: the second click, where it stood, keeps it', (t) => {
+  const { app, clock } = slidingVessels(t);
+  _setFollowClickClockForTest(() => clock.ms);
+  t.after(() => _setFollowClickClockForTest());
+  app.click('v1', SLIDE_START);
+  // Long after its centring, somewhere else on screen.
+  clock.ms = 60_000;
+  const at = { x: SLIDE_START.x + 200, y: SLIDE_START.y };
+  app.click('v1', at);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+  // The follow has framed it: another ship is under the pointer now.
+  clock.ms += 300;
+  app.click('v2', at);
+  assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+});
+
+test('a fast double-click where the ship was, as its centring slides it away, follows it; a new double-click enters the bridge once', (t) => {
   const { app, clock, drawn } = slidingVessels(t);
   // The Cockpit's scene double-click routing beside the layer, with the
   // selected ship as the bridge's subject.
@@ -358,7 +377,12 @@ test('a fast double-click where the ship was, as its centring slides it away, fo
   assert.equal(app.state.selectedRecord, app.vessel, 'selected');
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
   app.input.dblclick(SLIDE_START);
-  assert.equal(cockpit.entered, 1, 'the bridge, once');
+  assert.equal(cockpit.entered, 0, 'the pair that follows stays on the map');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+  app.click('v1', SLIDE_START);
+  app.click('v1', SLIDE_START);
+  app.input.dblclick(SLIDE_START);
+  assert.equal(cockpit.entered, 1, 'a pair on the followed ship enters once');
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
 });
 

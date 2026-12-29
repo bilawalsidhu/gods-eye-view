@@ -268,7 +268,7 @@ const grouped = (failing = []) => ({
   async readGroup(group) {
     this.calls.push(group);
     if (failing.includes(group)) return { ok: false, status: 503, text: '' };
-    return { ok: true, status: 200, text: GROUPED[group] ?? '' };
+    return { ok: true, status: 200, text: GROUPED[group] ?? '[]' };
   },
 });
 const passOf = (services, args) =>
@@ -386,6 +386,17 @@ test('a satellite already overhead is not the first to rise among several', asyn
   assert.equal(alone.data.pass.rise, lone.peak, 'asked alone: overhead now');
   const among = await passOf(during, { satellite: 'Sentinel-2' });
   assert.ok(Date.parse(among.data.pass.rise) > Date.parse(lone.set));
+  // A high pass under way, and none so high in the hour after it.
+  const soon = await passOf(
+    {
+      satellites: grouped(),
+      clock: { now: () => Date.parse('2024-01-01T17:50:24Z') },
+    },
+    { satellite: 'Sentinel-2', hours: 1, min_elevation_deg: 40 },
+  );
+  assert.equal(soon.data.pass, null, 'none is still to rise');
+  assert.equal(soon.data.passes.length, 1);
+  assert.match(soon.summary, /is over .+ now; no other pass starts in the/);
 });
 
 test('a pass that never comes is a normal answer, and catalog failures are unavailable', async () => {
@@ -411,6 +422,61 @@ test('a pass that never comes is a normal answer, and catalog failures are unava
     down.call('next_satellite_pass', { location: { lat: 0, lon: 0 } }),
     (error) =>
       error.code === 'unavailable' && /could not be read/.test(error.message),
+  );
+});
+
+test('an answer that is no satellite list is unavailable, and an empty list is still empty', async () => {
+  const ask = (readGroup, tool = 'next_satellite_pass') =>
+    composeCatalog({
+      tools: coreTools,
+      services: { satellites: { readGroup }, clock: CLOCK },
+    }).call(tool, { location: { lat: 0, lon: 0 }, category: 'imaging' });
+  const unavailable = (error) =>
+    error.code === 'unavailable' &&
+    /satellite list \(resource\) could not be read/.test(error.message);
+  for (const text of [
+    '<!DOCTYPE html><html><body>Sign in</body></html>',
+    '{}',
+    '{"error":"Internal error"}',
+    '',
+    '[{"OBJECT_NAME":"SENTINEL-2A","NORAD_CAT',
+  ])
+    for (const tool of ['next_satellite_pass', 'satellite_passes'])
+      await assert.rejects(
+        ask(async () => ({ ok: true, status: 200, text }), tool),
+        unavailable,
+        `${tool}: ${text}`,
+      );
+  await assert.rejects(
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        satellites: {
+          readGroup: async () => ({ ok: true, status: 200, text: '{}' }),
+        },
+        clock: CLOCK,
+      },
+    }).call('satellites_overhead', { location: { lat: 0, lon: 0 } }),
+    (error) =>
+      error.code === 'unavailable' && /could not be read/.test(error.message),
+    'not "0 satellites overhead"',
+  );
+  await assert.rejects(
+    ask(async () => {
+      throw new TypeError('Failed to fetch');
+    }),
+    unavailable,
+  );
+  // One group unread among others that answer is skipped, as before.
+  const one = await ask(async (group) => ({
+    ok: true,
+    status: 200,
+    text: group === 'resource' ? GROUPED.resource : '{}',
+  }));
+  assert.ok(one.data.searched > 0);
+  await assert.rejects(
+    ask(async () => ({ ok: true, status: 200, text: '[]' })),
+    /No satellite in the imaging category passes over a place/,
   );
 });
 

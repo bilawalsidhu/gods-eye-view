@@ -9,6 +9,16 @@
  */
 
 /**
+ * The shader code Cesium places a polyline's corners with. Used by
+ * `drawLineRuns.js`, whose lines are drawn as Cesium's own.
+ * @param {object} Cesium The Cesium module.
+ * @returns {string} GLSL.
+ */
+export function polylineShaderCommon({ _shadersPolylineCommon }) {
+  return _shadersPolylineCommon;
+}
+
+/**
  * The scene's main view, whose per-pass command arrays outlive a frame.
  * Used by `sceneCommandRelease.js` to drop references to destroyed commands.
  * @param {object} scene Cesium Scene.
@@ -841,4 +851,19 @@ export function orderedGroundLayers(collection) {
  */
 export function onEngineTask({ TaskProcessor }, cb) {
   return TaskProcessor.taskCompletedEvent.addEventListener(cb);
+}
+
+/**
+ * Whether a material has read the image its uniform `id` names into a texture,
+ * and will not read it again. An update of the material queues a new image
+ * (`_loadedImages`, with the image as its `_texturePaths`), the next uploads it.
+ * @param {object} material Cesium Material.
+ * @param {string} id The uniform's name.
+ * @returns {boolean}
+ */
+export function materialReadImage(material, id) {
+  return (
+    material._texturePaths?.[id] === material.uniforms[id] &&
+    material._loadedImages?.length === 0
+  );
 }

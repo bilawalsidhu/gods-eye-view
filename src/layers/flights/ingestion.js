@@ -17,6 +17,10 @@ function countRecords(snapshot) {
  * Own acquisition, cancellation, freshness and backoff independently of
  * rendering.
  *
+ * `applySnapshot(snapshot, viewer, options)` applies a snapshot. One at a time
+ * that moves on (not `replace`) may be applied over several frames: it then
+ * returns a promise, asks `options.wanted()` before each part, and answers null
+ * once it was dropped.
  * `applyLive(snapshot, viewer, wanted)`, when given, applies a live poll (not
  * one at a time, nor the handover) in place of `applySnapshot`, and may do so
  * later: it resolves what `applySnapshot` returns, or null when it dropped
@@ -169,7 +173,13 @@ export function createIngestion({
       if (timed) applying?.();
       const live = !timed && !handover ? applyLive : null;
       const accepted = timed
-        ? applySnapshot(snapshot, viewer, { replace })
+        ? await applySnapshot(
+            snapshot,
+            viewer,
+            replace
+              ? { replace }
+              : { replace, wanted: () => !updateSignal.aborted },
+          )
         : handover
           ? applySnapshot(snapshot, viewer, { handover: true })
           : live
@@ -187,6 +197,9 @@ export function createIngestion({
                 return true;
               })
             : applySnapshot(snapshot, viewer);
+      // A snapshot at a time may be applied over several frames; one dropped
+      // meanwhile answers nothing, and its time is asked for again.
+      if (timed && !accepted) throw new DOMException('Dropped', 'AbortError');
       if (live) {
         // Applied later, a poll can be dropped meanwhile: aborted, a
         // later-started one applied first, or the clock left the live edge.

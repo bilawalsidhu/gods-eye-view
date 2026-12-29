@@ -71,6 +71,7 @@ export const LAYER_PROTOCOL_CODES = Object.freeze({
   'osm-places': 'OSM',
   'recent-imagery': 'SATIMG',
   'drone-airspace': 'NOTAM',
+  'us-tfr': 'TFR',
   'wildlife-sightings': 'BIO',
   's2-ghostmaps': 'S2',
   news: 'NEWS',

@@ -1760,6 +1760,14 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
         ship('v2', '353136000', 'EVER GIVEN', 8.2, 295, 'Cargo', 'ROTTERDAM'),
         // SART beacon carries shipType 'Cargo' but projects vesselCategory 'service'.
         ship('b1', '970123456', 'SART', 0, 0, 'Cargo', 'SART'),
+        // No type reported, in the feed's words, as a code, and with a hull length.
+        {
+          ...ship('u1', '244123456', 'STIL', 0, 200, 'Unspecified', null),
+          length: 40,
+        },
+        { ...ship('u2', '244123457', 'WIT', 0, 200, null, null), length: 399 },
+        // A type no rule places is other, but it is a type.
+        ship('o1', '244123458', 'MYSTERY', 0, 200, 'Mystery Hull', null),
       ],
       map: (r) => mapVesselAnalystRecord(r),
       filters: [
@@ -1771,6 +1779,9 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
         ['vesselCategory', 'eq', 'tankers'],
         ['vesselCategory', 'eq', 'cargo', ['EVER GIVEN']],
         ['vesselCategory', 'eq', 'service', ['SART']],
+        ['vesselCategory', 'eq', 'other', ['STIL', 'WIT', 'MYSTERY']],
+        ['vesselCategory', 'eq', 'unspecified', ['STIL', 'WIT']],
+        ['lengthM', 'gte', 100, ['WIT']],
         ['flag', 'eq', 'Russian'],
         ['destination', 'eq', 'FUJAIRAH'],
       ],

@@ -296,6 +296,19 @@ const PRESETS = {
       ['landuse', 'port'],
     ],
   },
+  traffic_signals: {
+    noun: 'traffic lights',
+    terms: [
+      'traffic light',
+      'traffic signal',
+      'stoplight',
+      'stop light',
+      'signalised intersection',
+      'signalized intersection',
+      'signalised junction',
+    ],
+    tags: [['highway', 'traffic_signals']],
+  },
   bridge: {
     noun: 'bridges',
     terms: ['bridge'],

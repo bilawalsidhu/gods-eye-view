@@ -5305,7 +5305,7 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
   await nextTick();
   assert.deepEqual(labels().slice(0, 2), ['my_locationFly to', 'keepPin']);
   assert.ok(
-    $('.entity-card__action-row .entity-card__action--primary'),
+    $('.entity-card__action-row .ui-button--primary'),
     'Fly to leads when nothing else does',
   );
 });
@@ -6290,6 +6290,16 @@ test('the tab row is one line: Inspect holds its start, the other tabs scroll be
     [...strip.querySelectorAll('[role="tab"]')].map((tab) => tab.id),
     ['context-tab-camera', 'context-tab-pinned'],
   );
+  Object.defineProperties(strip, {
+    clientWidth: { value: 271, configurable: true },
+    scrollWidth: { value: 313, configurable: true },
+  });
+  for (const left of [0, 40, 42, -40, -41, -42]) {
+    strip.scrollLeft = left;
+    strip.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    assert.equal(strip.classList.contains('is-clipped'), Math.abs(left) < 41);
+  }
   // Arrows go from Inspect into the strip and on.
   const inspect = $('#context-tab-inspect');
   inspect.focus();
@@ -9431,15 +9441,11 @@ test('globe view: each block lists a page of its items nearest the centre, on th
     false,
     'no Nearest badge',
   );
-  // The block's head wears its layer's map sprite, not a glyph.
+  // The block's head wears its layer's icon, as its Data Layers row does.
   const mark = $(
     '.view-context__block[data-layer="flights"] .view-context__block-head .entity-mark',
   );
-  assert.equal(
-    mark?.style.getPropertyValue('--mark'),
-    `url("${aircraftIcon('airliner')}")`,
-  );
-  assert.equal(mark.textContent, '');
+  assert.equal(mark?.textContent, 'flight');
   const block = () => $('.view-context__block[data-layer="flights"]');
   assert.equal(
     block().querySelector('strong').textContent,
