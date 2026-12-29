@@ -137,7 +137,6 @@
   }
 
   .recent-imagery-readout .ri-slot [data-unpin] {
-    --tap-area-tall: var(--tap-area);
     justify-self: center;
   }
 
@@ -148,22 +147,6 @@
     grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) var(
         --tap-area
       );
-  }
-
-  .view-context__imagery
-    #ri-controls.ri-controls
-    .ri-swap:not(.is-reserved, [aria-hidden='true']) {
-    border-start-end-radius: 999px;
-    border-end-end-radius: 999px;
-  }
-  .view-context__imagery
-    #ri-controls.ri-controls
-    .ri-swap:not(.is-reserved, [aria-hidden='true'])
-    + .ri-exports
-    .data-toggle-chip {
-    margin-inline-start: 0;
-    border-start-start-radius: 999px;
-    border-end-start-radius: 999px;
   }
 
   /* Joined controls clip pseudo-elements. Make each cell a full target. */

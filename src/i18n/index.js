@@ -42,18 +42,6 @@ const CATALOGS = new Map();
 /** Catalog loads in flight by locale. */
 const catalogLoads = new Map();
 
-// Vite's dev server answers a JSON import with JavaScript, which a browser
-// refuses for an import that says `type: 'json'`. In dev the catalog is asked
-// for as the module Vite makes of it; a build and Node keep the loaders above.
-function devLoader(code) {
-  if (!import.meta.env?.DEV || !import.meta.url.startsWith('http')) return null;
-  const url = import.meta.url.replace(
-    /index\.js.*$/,
-    `locales/${code}.json?import`,
-  );
-  return () => import(/* @vite-ignore */ url);
-}
-
 /**
  * Load a locale's catalog, once. English needs none and resolves at once, as
  * does a catalog already loaded. A failed load can be tried again.
@@ -63,8 +51,7 @@ function devLoader(code) {
 export function loadCatalog(locale) {
   const code = normalizeLocale(locale);
   if (CATALOGS.has(code)) return Promise.resolve(CATALOGS.get(code));
-  const loader =
-    CATALOG_LOADERS[code] && (devLoader(code) ?? CATALOG_LOADERS[code]);
+  const loader = CATALOG_LOADERS[code];
   if (!loader) return Promise.resolve(null);
   let load = catalogLoads.get(code);
   if (!load) {

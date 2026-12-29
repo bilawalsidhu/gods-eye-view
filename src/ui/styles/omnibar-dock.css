@@ -489,12 +489,3 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
   }
 }
-
-/* Settings inherits Chat's measured frame, including its height limit. */
-@media (min-width: 721px) {
-  #command-dock
-    #gev-voice-control
-    #gev-voice-panel[data-context='chat']:not([data-minimized]) {
-    max-height: min(34rem, var(--gev-assistant-room, calc(100dvh - 10rem)));
-  }
-}
