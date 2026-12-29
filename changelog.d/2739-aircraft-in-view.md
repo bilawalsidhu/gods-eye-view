@@ -1,0 +1,1 @@
+- "What is this plane?" works without selecting it: the assistant names the one nearest the middle of the view (#2739).

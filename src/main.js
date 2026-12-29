@@ -3,6 +3,11 @@ import { startPageLocale } from './i18n/page.js';
 import { describeError } from './app/errors.js';
 import { t } from './i18n/index.js';
 import { PHOTON_SETTING as photonSetting } from './search/photonSetting.js';
+import { watchIconFont } from './ui/iconFont.js';
+
+// The icons wait under `<html data-icons-pending>` for their font, and stay
+// empty boxes where it cannot load.
+void watchIconFont(document);
 
 // The page's language loads before any view renders: its catalog, then the
 // application that renders in it.

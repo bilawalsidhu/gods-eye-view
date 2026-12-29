@@ -491,6 +491,32 @@ test("an area's page counts what each layer has inside it now, in place of a but
   ]);
 });
 
+test('a layer that holds only some of what is inside says so, in its row and its bars', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({
+    on: 2,
+    rows: [
+      { layerId: 'vessels', name: 'Vessels', count: 23, partial: true },
+      { layerId: 'cameras', name: 'Cameras', count: 2 },
+    ],
+  });
+  cards.detailInside = () => ({
+    fields: [{ key: 'kind', title: 'Kind' }],
+    field: 'kind',
+    buckets: [{ key: 'cargo', label: 'Cargo', count: 20 }],
+    bucket: 'cargo',
+    items: [],
+    records: [],
+  });
+  await settle();
+  const counts = () => $$('.area-inside__count').map((node) => node.textContent.trim());
+  assert.deepEqual(counts(), ['23+', '2']);
+  $('[data-area-inside-layer="vessels"] [data-area-inside-open]').click();
+  await settle();
+  assert.deepEqual(counts(), ['23+', '20+', '2']);
+});
+
 test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
   mount(t, 'drawn:anno-2');
   const pinia = getActivePinia();
