@@ -619,7 +619,6 @@ export class SceneDirector {
     if (
       this._activeSceneId === sceneId &&
       !this._running &&
-      previous !== normalized &&
       !normalized.shots.some((item) => item.id === this._activeShotId)
     ) {
       this._activeShotId = null;
@@ -1510,10 +1509,15 @@ export class SceneDirector {
       }
     }
 
-    if (this._findScene(sceneId) !== scene || !scene.shots.includes(shot)) {
+    const targetValid = () =>
+      this._findScene(sceneId) === scene && scene.shots.includes(shot);
+    const abortSuperseded = () => {
+      this._clock.stopShot();
+      this._setSceneMediaPlayback();
       if (this._loadAbort === controller) this._loadAbort = null;
       return { started: false, reason: 'superseded' };
-    }
+    };
+    if (!targetValid()) return abortSuperseded();
 
     this._selectPlaybackShot(scene, shot);
 
@@ -1521,6 +1525,7 @@ export class SceneDirector {
       isCurrent: () => !token.cancelled,
     });
     if (token.cancelled) return;
+    if (!targetValid()) return abortSuperseded();
     const seekState =
       sceneSeek && typeof sceneSeek === 'object' ? sceneSeek : null;
     // Previous-scene disable revokes media ownership. Grant the target only
@@ -1535,6 +1540,7 @@ export class SceneDirector {
       token,
     );
     if (token.cancelled) return;
+    if (!targetValid()) return abortSuperseded();
     // Layer state is already user-visible before the camera flight settles.
     // Record its owner now so a newer cross-scene LOAD can release it even if
     // it supersedes this request during the flight.
@@ -1546,6 +1552,7 @@ export class SceneDirector {
     if (!(await this._applyDataPacks(scene, shot, token)))
       return { started: false, reason: 'data-packs-unavailable' };
     if (token.cancelled) return;
+    if (!targetValid()) return abortSuperseded();
     if (seekState) {
       this._setCameraView(
         seekState.camera || resolveCameraPose(scene, shot.camera),
@@ -1596,6 +1603,7 @@ export class SceneDirector {
       throw error;
     }
     if (token.cancelled) return;
+    if (!targetValid()) return abortSuperseded();
     this._settleShotLayerStates(scene, shot, token, cameraTravel);
     if (token.cancelled) return;
     this._startShotProgress(

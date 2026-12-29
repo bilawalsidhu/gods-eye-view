@@ -3670,6 +3670,68 @@ test('transient scenes work with runNextScene and findSceneByQuery, and active I
       reason: 'superseded',
     });
     assert.notEqual(director.getPlaybackStatus().activeSceneId, transientPrev);
+
+    // Deleting target shot during applyVisualState refuses as superseded instead of
+    // publishing a deleted-shot clock or succeeding.
+    const visualTarget = {
+      id: 'scene-visual-delete',
+      title: 'Visual Delete',
+      shots: [
+        {
+          id: 'vd-1',
+          title: 'VD1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 4, lon: 5, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    director._project.scenes.push(visualTarget);
+    const origApplyVisual = director.styleManager.applyVisualState.bind(
+      director.styleManager,
+    );
+    let deletedInVisual = false;
+    director.styleManager.applyVisualState = async (...args) => {
+      if (!deletedInVisual) {
+        deletedInVisual = true;
+        director.deleteShot(visualTarget.id, 'vd-1');
+      }
+      return origApplyVisual(...args);
+    };
+    const visualRace = await director.loadShot(visualTarget.id, 'vd-1', {
+      flyDuration: 0,
+    });
+    director.styleManager.applyVisualState = origApplyVisual;
+    assert.deepEqual(visualRace, { started: false, reason: 'superseded' });
+
+    // Mutating a registered transient scene's shots in place and re-registering the same
+    // object clears stale activeShotId when the active shot was removed.
+    const mutScene = {
+      id: 'transient-inplace-mutate',
+      title: 'Inplace',
+      shots: [
+        {
+          id: 'im-1',
+          title: 'IM1',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 1, lon: 2, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+        {
+          id: 'im-2',
+          title: 'IM2',
+          durationSec: 0.01,
+          holdSec: 0,
+          camera: { lat: 2, lon: 3, alt: 500, heading: 0, pitch: -45, roll: 0 },
+        },
+      ],
+    };
+    assert.equal(director.setTransientScene(mutScene.id, mutScene), true);
+    await director.loadShot(mutScene.id, 'im-1', { flyDuration: 0 });
+    assert.equal(director.getPlaybackStatus().activeShotId, 'im-1');
+    mutScene.shots.shift();
+    assert.equal(director.setTransientScene(mutScene.id, mutScene), true);
+    assert.equal(director.getPlaybackStatus().activeShotId, null);
   } finally {
     restore();
   }
