@@ -42,7 +42,6 @@ import {
   captureCockpitVisionBaseline,
   cockpitVisionModeForStyle,
   cockpitVisionTargetStyle,
-  cockpitVisionModeForStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
 import {
