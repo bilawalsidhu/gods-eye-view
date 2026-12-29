@@ -490,8 +490,9 @@ these components; initial state and action results retain their existing shape.
 `ui/context/card` lets a custom layer open and close the Context panel's item
 card, and hear when the map selection changes
 (`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). An
-application can also add its own section under an item card's actions
-(`addContextCardSection(component)`, which returns its removal); the
+application can also add its own section to an item's card
+(`addContextCardSection(component)`, which returns its removal): under its
+actions, or with `{ place: 'head' }` under its name, above its figures. The
 component gets the card's `item` as `{layerId, id, label, lat, lon}`: `id` is
 null when the layer has none, and `lat`/`lon` are null while the card
 withholds or blurs the position. The section is not shown on a drawn shape's
@@ -846,17 +847,16 @@ DOM and platform middleware.
 ### Native form fields
 
 Native numeric inputs are rendered by the views that own them; the CCTV pose
-chip renders its inline input in `src/ui/cctv/CctvCalValue.vue`. Static
-selects and number inputs use the same `gev-field` surface, with explicit
-compact and inline densities. Feature owners retain
+chip renders its inline input in `src/ui/cctv/CctvCalValue.vue`. Dropdowns
+are the kit's `UiSelect` and number inputs the `gev-field` surface, with an
+inline density; both take the same field palette. Feature owners retain
 option identity/order, bounds, parsing, draft values, input/change timing and
 teardown. CCTV effective-pose conversion and tuner/device operations remain
 feature responsibilities.
 
 The shared stylesheet owns field surfaces and disabled opacity; feature and theme
 palettes use `--gev-field-background`, `--gev-field-border-color`,
-`--gev-field-color` and `--gev-field-disabled-opacity`. Radio retains its own
-compact density and arrow space. CCTV owns calibration editor width in
+`--gev-field-color` and `--gev-field-disabled-opacity`. CCTV owns calibration editor width in
 `cctv.css`; the shared inline density does not impose a feature-specific width.
 Radio's palette remains an intentional exception.
 

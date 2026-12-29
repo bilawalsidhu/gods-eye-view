@@ -98,7 +98,7 @@ watch(
         <h3 class="entity-card__title" data-mission-title>{{ m?.title }}</h3>
         <span v-if="m?.status" class="mission-card__status" data-mission-status>{{ m.status }}</span>
       </div>
-      <UiCloseButton v-if="props.standalone" class="entity-card__close" glyph="icon" data-missions-close :label="t('Close card')" :title="t('Close card')" @click="layer?.deselectMission()" />
+      <UiCloseButton v-if="props.standalone" class="entity-card__close" data-missions-close :label="t('Close card')" :title="t('Close card')" @click="layer?.deselectMission()" />
     </header>
 
     <div v-if="m" class="entity-card__actions mission-card__actions">
@@ -107,8 +107,8 @@ watch(
           <UiIcon name="replay" :size="null" />{{ t('Replay') }}
         </UiButton>
         <div v-if="replaying" class="mission-replay-transport" :class="{ 'is-paused': m.replay.paused }" data-mission-replay-transport role="group" :aria-label="m.replay.transportLabel || t('Ascent replay')">
-          <UiButton class="entity-card__action" data-mission-replay-toggle :label="m.replay.toggleLabel" @click="layer?.toggleReplayPause()">{{ m.replay.toggleText }}</UiButton>
-          <UiCloseButton class="entity-card__action" data-mission-replay-cancel glyph="icon" bare :title="t('Cancel replay')" :label="t('Cancel replay')" @click="layer?.cancelReplay()" />
+          <UiButton class="entity-card__action" data-mission-replay-toggle :label="m.replay.toggleLabel" @click="layer?.toggleReplayPause()"><UiIcon :name="m.replay.toggleIcon" :size="14" /></UiButton>
+          <UiCloseButton data-mission-replay-cancel :title="t('Cancel replay')" :label="t('Cancel replay')" @click="layer?.cancelReplay()" />
         </div>
         <UiButton class="entity-card__action" data-mission-focus @click="layer?.focusSelectedLaunchSite()">
           <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}

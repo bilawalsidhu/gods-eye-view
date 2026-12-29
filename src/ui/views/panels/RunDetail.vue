@@ -29,7 +29,9 @@ import { nearestCity } from '../../../data/wikidataCities.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RunPassList from './RunPassList.vue';
 
@@ -192,7 +194,7 @@ const nextPass = computed(() =>
     <div class="run-detail__label-line">
       <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><UiIcon name="chevron_left" :size="null" />{{ t('All runs') }}</UiButton>
       <span class="run-detail__ran" data-run-when>
-        <span v-if="fresh" class="run-detail__live" data-run-live>{{ t('Live') }}</span>
+        <UiChip v-if="fresh" selected class="run-detail__live" data-run-live>{{ t('Live') }}</UiChip>
         <span v-if="fresh" aria-hidden="true">·</span>
         <span dir="ltr">{{ ranText }}</span>
       </span>
@@ -208,18 +210,13 @@ const nextPass = computed(() =>
       <p v-if="headLine" class="run-detail__place" data-run-place>{{ headLine }}</p>
       <p v-if="run.kept" class="run-detail__kept" data-run-kept>{{ keptLineOf(run) }}</p>
       <div class="run-detail__actions">
-        <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="close" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
+        <UiButton v-if="active" class="run-detail__action" data-run-action="cancel" @click="store.cancel(run.runId)"><UiIcon name="cancel" :size="18" /><span class="run-detail__caption">{{ t('Cancel') }}</span></UiButton>
         <UiButton v-else class="run-detail__action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)"><UiIcon name="refresh" :size="18" /><span class="run-detail__caption">{{ t('Run again') }}</span></UiButton>
         <UiButton class="run-detail__action" data-run-action="edit" @click="store.editRun(run.runId, placeText)"><UiIcon name="tune" :size="18" /><span class="run-detail__caption">{{ t('Edit') }}</span></UiButton>
-        <UiButton
-          v-if="mapToggle"
-          class="run-detail__action"
-          data-run-action="overlays"
-          :disabled="run.live && active"
-          :label="onMap ? t('Hide on map') : t('Show on map')"
-          @click="store.toggleOnMap(run.runId)"
-          ><UiIcon :name="onMap ? 'visibility' : 'visibility_off'" :size="18" /><span class="run-detail__caption">{{ onMap ? t('Hide') : t('Show') }}</span></UiButton
-        >
+        <label v-if="mapToggle" class="run-detail__visibility">
+          <UiToggle data-run-action="overlays" :disabled="run.live && active" :pressed="onMap" :label="t('Show on map')" @click="store.toggleOnMap(run.runId)" />
+          <span class="run-detail__caption">{{ t('Show on map') }}</span>
+        </label>
         <UiButton class="run-detail__action" data-run-action="clear" @click="store.clear(run.runId)"><UiIcon name="delete" :size="18" /><span class="run-detail__caption">{{ t('Remove') }}</span></UiButton>
       </div>
     </div>
@@ -247,6 +244,7 @@ const nextPass = computed(() =>
       <li
         v-for="({ item, index }, position) in shownEntries(group, cluster)"
         :key="index"
+        :id="position ? `run-evidence-${index}` : undefined"
         class="run-detail__item"
         :data-run-group="cluster.name || undefined"
       >
@@ -254,10 +252,14 @@ const nextPass = computed(() =>
           ><span class="run-detail__label">{{ runText(item.label) }}</span
           ><UiButton
             v-if="folds(cluster) && position === 0"
+            variant="chip"
+            size="compact"
             class="run-detail__cluster-toggle"
+            :class="{ 'ui-chip--selected': isOpen(group, cluster) }"
             data-run-action="group"
             :data-run-group="cluster.name"
             :aria-expanded="String(isOpen(group, cluster))"
+            :aria-controls="isOpen(group, cluster) ? cluster.entries.slice(1).map(entry => `run-evidence-${entry.index}`).join(' ') : undefined"
             :title="isOpen(group, cluster) ? t('Show only the first {name} satellite', { name: cluster.name }) : t('Show every {name} satellite', { name: cluster.name })"
             @click="toggleCluster(group, cluster)"
             ><UiIcon :name="isOpen(group, cluster) ? 'arrow_drop_down' : 'arrow_right'" :size="14" /><span class="run-detail__cluster-name">{{ cluster.name }}</span

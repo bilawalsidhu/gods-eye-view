@@ -462,7 +462,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
         options.signal,
       )
     : null;
-  const range = requestedRange || defaultRangeForNavigationMode(navigationMode);
+  const range =
+    requestedRange ||
+    defaultRangeForNavigationMode(navigationMode, options.forceClose);
   // Resolve the real ground height before framing, for the same reason as the
   // coordinate branch: with no detailed outline, a searched place on elevated
   // ground would otherwise be framed against sea level. Resolved before the
@@ -769,10 +771,12 @@ export function regionFramingPlan(viewport) {
   };
 }
 
-function defaultRangeForNavigationMode(mode) {
+function defaultRangeForNavigationMode(mode, forceClose) {
   // Fallback ranges when the geocode has no usable viewport to frame.
   if (mode === 'area-overview') return 1400;
   if (mode === 'street-corridor') return 900;
+  if (!forceClose && (mode === 'city-overview' || mode === 'region-overview'))
+    return PICKED_PLACE_RANGE_M[mode];
   return 250;
 }
 
@@ -780,7 +784,8 @@ function defaultRangeForNavigationMode(mode) {
  * Ranges for a place picked from the search box's suggestions that has no
  * extent to frame, or is better seen close than whole (an airport's extent,
  * padded as a city's is, would be seen from over 10 km up). A picked house or
- * shop keeps the 250 m a typed coordinate gets.
+ * shop keeps the 250 m a typed coordinate gets. A searched city or region
+ * without bounds takes its range from here too.
  */
 const PICKED_PLACE_RANGE_M = Object.freeze({
   'region-overview': 400000,

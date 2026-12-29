@@ -127,12 +127,9 @@ test('before the controller presents, the card shows the state it starts in', (t
   assert.equal(text('#cockpit-context-updated'), '--:--:--Z');
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'false');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Enable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Enable cockpit weather effects');
-  assert.equal(text('#cockpit-weather-state'), 'OFF');
+  assert.equal(text('#cockpit-weather-toggle'), 'OFF');
 });
 
 test('a snapshot fills the card and keeps classes other code sets', async (t) => {
@@ -558,12 +555,9 @@ test('the weather toggle renders its state and the action it offers', async (t) 
   await nextTick();
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'true');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Disable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Disable cockpit weather effects');
-  assert.equal(text('#cockpit-weather-state'), 'ON');
+  assert.equal(text('#cockpit-weather-toggle'), 'ON');
   assert.equal(owner.contextView.weather, true);
 });
 
@@ -584,7 +578,9 @@ test('re-renders keep the collapse the controller presents and leave it the layo
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(toggle.getAttribute('aria-label'), 'Expand Contact panel');
   assert.equal(toggle.title, 'Expand contact panel');
-  assert.equal(toggle.textContent.trim(), 'chevron_right');
+  // The kit's collapse button: a plus while collapsed.
+  assert.equal(toggle.textContent.trim(), 'add');
+  assert.ok(toggle.classList.contains('ui-collapse-button'));
 });
 
 test('the card is labelled in the UI language', async (t) => {
@@ -594,13 +590,13 @@ test('the card is labelled in the UI language', async (t) => {
   const subject = translate('CONTACTS · 250 KM');
   assert.notEqual(subject, 'CONTACTS · 250 KM');
   assert.equal(text('#cockpit-context-subject'), subject);
-  assert.equal(text('#cockpit-weather-state'), translate('OFF'));
+  assert.equal(text('#cockpit-weather-toggle'), translate('OFF'));
   syncWeatherToggle.call(owner, true);
   await nextTick();
-  assert.equal(text('#cockpit-weather-state'), translate('ON'));
+  assert.equal(text('#cockpit-weather-toggle'), translate('ON'));
   assert.equal(
     $('#cockpit-weather-toggle').getAttribute('aria-label'),
-    translate('Disable cockpit weather effects'),
+    translate('Cockpit weather effects'),
   );
 });
 

@@ -5,7 +5,7 @@
   "title": "Offshore wind farm areas, European seas (EMODnet)",
   "provider": "EMODnet",
   "description": "Outlines of about 600 offshore wind farms and development zones in European seas from EMODnet, from planned to dismantled, with capacity in MW where known. Coloured by status. Farms EMODnet holds only as points are in the sites entry.",
-  "icon": "✣",
+  "icon": "air",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": [

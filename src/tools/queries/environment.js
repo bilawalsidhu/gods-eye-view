@@ -438,7 +438,7 @@ export const findMilitaryInstallations = defineTool({
     )
       throw new ToolError(
         'invalid_arguments',
-        `The area must be at most ${MAX_SITE_BOX_DEGREES}° on each side and not cross the antimeridian`,
+        `The area must be at most ${MAX_SITE_BOX_DEGREES}° on each side and not cross the 180° line`,
       );
     const center = areaCenter(area);
     let result = await services.installations.getMappedSites(area, {

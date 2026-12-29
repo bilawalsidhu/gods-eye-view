@@ -315,7 +315,10 @@ test('actual facade remount keeps failed-save live preferences/view and manual c
     timeoutPersisted: false,
   });
   assert.equal(commands.ui.state.preferences.previewChecked, false);
-  assert.equal($('#gev-voice-preview-enabled').checked, false);
+  assert.equal(
+    $('#gev-voice-preview-enabled').getAttribute('aria-pressed'),
+    'false',
+  );
   assert.match(commands.ui.state.preferences.timeoutNote, /could not be saved/);
   assert.equal(preferenceWrites(), 2);
   assert.equal(active(), 'gev-voice-provider');
@@ -1099,9 +1102,10 @@ test('with Preview off, chat Settings reach the voice preferences', async (t) =>
     assert.equal(shown(selector), true, selector);
   // Chat's frame keeps the voice tabs and dock layout buttons away.
   assert.equal(shown('.gev-voice-panel-tabs'), false);
+  // The preference is the kit toggle: it reads OFF, and a press turns it on.
   const preview = $('#gev-voice-preview-enabled');
-  preview.checked = true;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(preview.textContent, 'OFF');
+  preview.click();
   assert.equal(f.commands.getVoicePreferences().previewEnabled, true);
   const timeout = $('#gev-voice-timeout-select');
   timeout.value = '10';
@@ -1549,4 +1553,45 @@ test('a slow voice selection never replaces a card clicked since it was asked', 
     location: 'Boston',
   });
   assert.equal(context.card.key, 'flights:a1b2c3');
+});
+
+test('a chat error read in the open chat never covers it, nor what is opened next', async (t) => {
+  // command-dock-trays.css shows the tray on [data-status='error']:not(.error-dismissed).
+  const trayShows = () => {
+    const root = $('#gev-voice-control');
+    return (
+      root.dataset.status === 'error' &&
+      !root.classList.contains('error-dismissed')
+    );
+  };
+  for (const [button, open] of [
+    ['[data-layout-minimize]', true],
+    ['#gev-voice-settings-button', true],
+    [null, false],
+  ])
+    await t.test(button ?? 'the chat is closed', async (t) => {
+      const f = await directActions(t, { typed: true, view: true });
+      await f.settle();
+      const toggleChat = () => $('#gev-chat-button').click();
+      toggleChat();
+      const fail = async () => {
+        f.ui.emit('chat-input', 'Fly to Tokyo');
+        f.ui.emit('chat-submit');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (!open) toggleChat();
+        f.instances[0].hooks.emit({
+          type: 'state',
+          state: 'error',
+          detail: 'The provider account is out of credit.',
+        });
+        await f.settle();
+      };
+      await fail();
+      assert.equal(trayShows(), !open);
+      if (!open) return;
+      assert.match($('#gev-chat-status').textContent, /out of credit/);
+      $(button).click();
+      await f.settle();
+      assert.equal(trayShows(), false);
+    });
 });

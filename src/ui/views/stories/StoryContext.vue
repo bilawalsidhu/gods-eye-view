@@ -4,6 +4,8 @@ import { storeToRefs } from 'pinia';
 import { t, tn } from '../../../i18n/index.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import { chapterAt } from '../../../stories/format.js';
 import {
   anchorStamp,
@@ -55,7 +57,11 @@ const related = computed(() =>
 const thumbOf = (s) => store.thumbs?.[s.id] || '';
 
 // ── Search this story: its chapters, key moments and sources ──
-const GLYPH = { ch: '#', ev: '•', src: '↗' };
+const RESULT_ICONS = {
+  ch: 'tag',
+  ev: 'fiber_manual_record',
+  src: 'arrow_outward',
+};
 const query = ref('');
 const active = ref(-1);
 const results = computed(() => {
@@ -113,6 +119,14 @@ function onSearchKey(e) {
     choose(list[active.value]);
   } else if (e.key === 'Escape') query.value = '';
 }
+// The search box is a combobox over the results list below it.
+const searchAttrs = computed(() => ({
+  role: 'combobox',
+  'aria-expanded': results.value ? 'true' : 'false',
+  'aria-controls': 'cxResults',
+  onInput: onQuery,
+  onKeydown: onSearchKey,
+}));
 
 // ── Phone sheet: follows the finger, snaps to peek / half / full ──
 const SNAPS = ['peek', 'half', 'full'];
@@ -245,31 +259,17 @@ defineExpose({ dragging });
       </span>
     </UiButton>
     <div class="cx-search-wrap">
-      <div class="cx-search">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-        <input
-          id="cxQ"
-          v-model="query"
-          type="search"
-          :placeholder="t('Search this story')"
-          autocomplete="off"
-          spellcheck="false"
-          :aria-label="t('Search this story')"
-          role="combobox"
-          :aria-expanded="!!results"
-          aria-controls="cxResults"
-          @input="onQuery"
-          @keydown="onSearchKey"
-        />
+      <UiSearchField
+        v-model="query"
+        class="cx-search"
+        input-id="cxQ"
+        autocomplete="off"
+        spellcheck="false"
+        :label="t('Search this story')"
+        :placeholder="t('Search this story')"
+        :clear-label="t('Clear search')"
+        :input-attrs="searchAttrs"
+      >
         <UiButton
           class="cx-ic"
           disabled
@@ -287,7 +287,7 @@ defineExpose({ dragging });
             <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
           </svg>
         </UiButton>
-      </div>
+      </UiSearchField>
       <ul
         v-if="results"
         id="cxResults"
@@ -301,7 +301,7 @@ defineExpose({ dragging });
             :aria-selected="i === active"
             @click="choose(x)"
           >
-            <span class="ic" aria-hidden="true">{{ GLYPH[x.type] }}</span>
+            <UiIcon class="ic" :name="RESULT_ICONS[x.type]" :size="14" />
             <span
               ><b>{{ x.title }}</b
               ><span class="sub">{{ x.sub }}</span></span
@@ -341,7 +341,8 @@ defineExpose({ dragging });
         </div>
         <p class="cx-p">
           <b>{{ titleOf(story) }}</b
-          ><br />{{ t('by {creator}', { creator: story.creator }) }} ·
+          ><br />{{ t('by {creator}', { creator: story.creator }) }}
+          ·
           {{ windowText(story) }}
         </p>
         <p v-if="story.description" class="cx-p">{{
@@ -372,8 +373,8 @@ defineExpose({ dragging });
         <ul class="cx-list">
           <li v-for="src in story.sources" :key="src[0]">
             <a :href="src[2] || '#'" target="_blank" rel="noopener"
-              >{{ storyText(src[0]) }} ↗</a
-            >
+              >{{ storyText(src[0]) }} <UiIcon name="arrow_outward" :size="12"
+            /></a>
             <span>{{ storyText(src[1]) }}</span>
           </li>
         </ul>

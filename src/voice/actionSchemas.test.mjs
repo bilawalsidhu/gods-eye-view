@@ -105,11 +105,19 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool, then areaId and buffer_km.
-    // find_imagery adds beforeDate: an earlier day beside the pick (A/B).
+    // find_imagery adds beforeDate: an earlier day beside the pick (A/B);
+    // then kind and show: an imagery kind, a display preset.
     // run_workflow's where names drawn ("my area").
-    // run_workflow adds satellite, for a workflow whose Setup takes one.
+    // run_workflow adds satellite, for a workflow whose Setup takes one,
+    // then params, for any other input a workflow takes.
     // analyst_query's drawn scope names "my area" and the selected one.
-    'd64f896206f26b0498b62156d2753d4e5b84d346bb50354f253edd9e61935906',
+    // osm_query adds conditions, near, farFrom, sortBy, sortDir and center;
+    // osm-places gains the facts they read as analyst fields.
+    // resolve_area adds reach: a flight time, its aircraft, there and back.
+    // set_layer_visibility adds "all".
+    // osm_query adds liveFilters, for a live layer as one side.
+    // INFONA adds source and estimated-area fields to the fire perimeter query.
+    '5bcde6a87890982a93178f8f0fc76b6ef884218fcfe45838097569f2cbedca69',
   );
 });
 
@@ -528,6 +536,22 @@ test('run_workflow accepts a satellite name', () => {
   assert.ok(
     validateArgs(schema, { workflow: 'satellite_pass', satellite: 9 }).length >
       0,
+  );
+});
+
+test('run_workflow accepts params by name, checked against the workflow when it runs', () => {
+  const schema = GEV_ACTION_SCHEMAS.find(
+    (tool) => tool.name === 'run_workflow',
+  ).parameters;
+  assert.deepEqual(
+    validateArgs(schema, {
+      workflow: 'directions',
+      params: { from: 'Reno', to: { lat: 38.94, lon: -119.98 } },
+    }),
+    [],
+  );
+  assert.ok(
+    validateArgs(schema, { workflow: 'directions', params: 'Reno' }).length > 0,
   );
 });
 

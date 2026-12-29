@@ -5,7 +5,7 @@
   "title": "Offshore wind farm sites, European seas (EMODnet)",
   "provider": "EMODnet",
   "description": "About 630 offshore wind farms in European seas that EMODnet holds as points, most of them planned, with capacity in MW where known. Coloured by status. EMODnet's outlined farms, mostly different ones, are in the areas entry.",
-  "icon": "✣",
+  "icon": "air",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": [

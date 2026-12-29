@@ -5,7 +5,7 @@
   "title": "Iceland road weather stations (Vegagerðin)",
   "provider": "Vegagerðin",
   "description": "About 200 live roadside weather stations across Iceland reporting air and pavement temperature, wind speed, gusts and traffic counts.",
-  "icon": "◈",
+  "icon": "partly_cloudy_day",
   "maintainer": "github:git-crackin",
   "coverage": { "countries": ["IS"], "bbox": [-25, 63, -13, 67] },
   "source": {
