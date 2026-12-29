@@ -239,18 +239,18 @@ mouse nothing changes.
 
 **A dialog is open** is one signal (`src/ui/openDialogs.js`): `dialogOpen`,
 and the root class `dialog-open`, are on while the page has a native
-`<dialog>` that is open (a `UiDialog`) or an element with the dialog role
-that is not `hidden` (key setup, the data attribution sheet, the welcome
-card, a camera's enlarged view, a guide's callout). It reads the page, so a
+`<dialog>` that is open (a `UiDialog`) or a rendered `dialog` or
+`alertdialog` (Keys, attribution, Welcome or a confirmation). A confirmation
+inside a closed phone sheet should release the guard. It reads the page, so a
 dialog needs no code to take part. The Stories first-visit card
 (`StoriesView.vue`) gives way to it. Until a person has seen the card it
 waits: it never opens over a dialog (the welcome too) and appears once none
 is open. Once seen, a dialog that opens closes it for the rest of the
 visit; it does not come back when the dialog closes, and it is not marked
 read, so the next visit shows it again. On a
-desktop page the card sits beside the Stories button, left of the HUD clock
-(`popPlacement`); on a phone it docks above the search bar as a short strip,
-and gives way to an open sheet and to the keyboard too.
+desktop page the card moves inward from Stories to clear the clock and open
+drawers. On a phone it sits above the raised search bar and gives way to
+sheets, search results, the assistant and the keyboard.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at

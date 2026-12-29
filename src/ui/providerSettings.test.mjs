@@ -101,6 +101,14 @@ test('an unavailable setup endpoint removes the chip and the dialog', async (t) 
   assert.ok($('#corner-actions'));
 });
 
+test('an unknown billing tier gets no misleading free-key marker', async (t) => {
+  const { $ } = await fixture(t, {
+    status: { ...STATUS, keys: [{ ...STATUS.keys[0], tier: 'unknown' }] },
+  });
+  assert.ok($('[data-key-id="google-maps"]'));
+  assert.equal($('.key-setup-tier'), null);
+});
+
 test('the chip counts what is missing and the rows render from the status', async (t) => {
   const { $, text } = await fixture(t);
   const chip = $('#key-setup-chip');
@@ -118,7 +126,24 @@ test('the chip counts what is missing and the rows render from the status', asyn
   assert.equal(google.dataset.set, 'false');
   assert.equal(google.hasAttribute('data-managed'), false);
   assert.equal(google.querySelector('strong').textContent, 'Google Maps');
-  assert.equal(google.querySelector('.key-setup-tier').textContent, '🔴');
+  for (const key of STATUS.keys) {
+    const row = $(`[data-key-id="${key.id}"]`);
+    const tier = row.querySelector('.key-setup-tier');
+    assert.equal(tier.dataset.tier, key.tier);
+    assert.equal(tier.getAttribute('role'), 'img');
+    assert.ok(tier.title);
+    assert.equal(tier.getAttribute('aria-label'), tier.title);
+    const link = row.querySelector('.key-setup-get');
+    assert.equal(link.href, key.getUrl);
+    const icons = link.querySelectorAll('.ui-icon');
+    assert.equal(icons.length, 1);
+    assert.equal(icons[0].getAttribute('aria-hidden'), 'true');
+    assert.equal(icons[0].textContent, 'arrow_outward');
+    assert.equal(
+      link.firstChild.textContent.trim(),
+      key.set ? 'MANAGE' : 'GET KEY',
+    );
+  }
   assert.equal(
     google.querySelector('.key-setup-tier').title,
     'Metered — a billing-enabled account',
@@ -127,7 +152,6 @@ test('the chip counts what is missing and the rows render from the status', asyn
     google.querySelector('.key-setup-exposed').textContent,
     'browser-side',
   );
-  assert.equal(google.querySelector('.key-setup-get').textContent, 'GET KEY ↗');
   assert.equal(
     google.querySelector('.key-setup-get').getAttribute('rel'),
     'noopener noreferrer',
@@ -142,7 +166,6 @@ test('the chip counts what is missing and the rows render from the status', asyn
 
   const openai = $('[data-key-id="openai"]');
   assert.equal(openai.dataset.managed, 'file');
-  assert.equal(openai.querySelector('.key-setup-get').textContent, 'MANAGE ↗');
   assert.equal(
     openai.querySelector('input').placeholder,
     'OPENAI_API_KEY saved — paste to replace',
@@ -224,10 +247,6 @@ test('the dialog’s controls are the kit’s: close, main action, chips, fields
     has($('[data-key-id="firms"] .key-setup-external'), 'ui-chip'),
     'an external key keeps its link and has no fields',
   );
-  assert.equal(
-    $('[data-key-id="firms"] .key-setup-get').textContent,
-    'MANAGE ↗',
-  );
 });
 
 test('on a phone the dialog fits the screen and its labels wrap', () => {
@@ -278,9 +297,7 @@ test('a provider closed to new keys has no free-key tooltip and no sign-up link'
   const { $ } = await fixture(t, { status: keySetupStatus({}) });
   const closed = $('[data-key-id="aisstream"]');
   assert.equal(closed.querySelector('.key-setup-get') === null, true);
-  const tier = closed.querySelector('.key-setup-tier');
-  assert.equal(tier.textContent, '');
-  assert.equal(tier.title, '');
+  assert.equal(closed.querySelector('.key-setup-tier') === null, true);
   assert.equal(
     closed.querySelector('input[data-env-var="AISSTREAM_API_KEY"]') !== null,
     true,

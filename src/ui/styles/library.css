@@ -35,10 +35,11 @@
 }
 
 .data-library-dialog {
-  /* Frosted rather than opaque: a lighter surface than the rail panels
-     (0.72) keeps the globe's colour visible, and the blur stops the HUD text
-     behind the dialog from competing with the dialog's own. */
-  --glass-bg: rgb(var(--color-surface-rgb) / 0.55);
+  /* Keep labels and control edges legible over sunlit terrain. */
+  --glass-bg: rgb(var(--color-surface-rgb) / 0.84);
+  --text-secondary: rgb(var(--color-text-primary-rgb) / 0.76);
+  --gev-field-border-color: rgb(var(--color-white-rgb) / 0.5);
+  --gev-action-border-color: var(--gev-field-border-color);
   width: min(560px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 48px));
   margin: auto;

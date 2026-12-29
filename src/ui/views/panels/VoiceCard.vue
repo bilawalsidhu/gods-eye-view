@@ -47,7 +47,7 @@ const stepMark = (status) => STEP_ICONS[status] ?? STEP_ICONS.pending;
           <component :is="Body" v-if="Body" :card="card.result" surface="voice" />
           <template v-else>
           <div id="gev-voice-card-result-title" class="gev-voice-card-result-title">{{ card.result.title }}</div>
-          <div id="gev-voice-card-chips" class="gev-voice-card-chips" :hidden="card.result.chips.length === 0"><UiChip v-for="(chip, index) in card.result.chips" :key="index" class="gev-voice-card-chip" :data-tone="chip">{{ chip }}</UiChip></div>
+          <div id="gev-voice-card-chips" class="gev-voice-card-chips" :hidden="card.result.chips.length === 0"><UiChip v-for="(chip, index) in card.result.chips" :key="index" class="gev-voice-card-chip" :data-tone="card.result.chipTones?.[index] ?? chip">{{ chip }}</UiChip></div>
           <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li v-for="(line, index) in card.result.lines" :key="index">{{ line }}</li></ul>
           </template>
           <VoiceResultRows :result="card.result" list-id="gev-voice-card-referents" />

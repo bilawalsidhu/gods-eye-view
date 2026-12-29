@@ -5,8 +5,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { preferredFirst } from './ui/panelRailGeometry.js';
 import test from 'node:test';
-const leftRail = readFileSync(new URL('./ui/leftPanelRail.js', import.meta.url), 'utf8');
-const rightRail = readFileSync(new URL('./ui/rightPanelRail.js', import.meta.url), 'utf8');
+const leftRail = readFileSync(
+  new URL('./ui/leftPanelRail.js', import.meta.url),
+  'utf8',
+);
+const rightRail = readFileSync(
+  new URL('./ui/rightPanelRail.js', import.meta.url),
+  'utf8',
+);
 const rails = leftRail + rightRail;
 import {
   allocatePanelStackHeights,
@@ -29,17 +35,11 @@ const cockpitLane = {
 };
 
 test('every left-lane obstacle shortens the corridor', () => {
-  assert.equal(
-    resolveLeftStackBottomBoundary(cockpitLane),
-    531.7,
-  );
+  assert.equal(resolveLeftStackBottomBoundary(cockpitLane), 531.7);
 });
 
 test('an expanded Cockpit panel remains above the Contact and HUD surfaces', () => {
-  assert.equal(
-    resolveLeftStackBottomBoundary(cockpitLane),
-    531.7,
-  );
+  assert.equal(resolveLeftStackBottomBoundary(cockpitLane), 531.7);
 });
 
 test('the Cesium credit line limits the corridor even in Cockpit', () => {
@@ -64,10 +64,13 @@ test('an empty or malformed obstacle set leaves the viewport inset intact', () =
 });
 
 test('multiple expanded panels retain natural heights when the corridor fits', () => {
-  assert.deepEqual(allocatePanelStackHeights({
-    naturalHeights: [280, 160],
-    availableHeight: 500,
-  }), [280, 160]);
+  assert.deepEqual(
+    allocatePanelStackHeights({
+      naturalHeights: [280, 160],
+      availableHeight: 500,
+    }),
+    [280, 160],
+  );
 });
 
 test('multiple expanded panels share a constrained corridor without overflow', () => {
@@ -75,7 +78,10 @@ test('multiple expanded panels share a constrained corridor without overflow', (
     naturalHeights: [520, 300],
     availableHeight: 600,
   });
-  assert.equal(Math.round(allocated.reduce((sum, height) => sum + height, 0)), 600);
+  assert.equal(
+    Math.round(allocated.reduce((sum, height) => sum + height, 0)),
+    600,
+  );
   assert.ok(allocated.every((height) => height >= 96));
   assert.ok(allocated[0] > allocated[1]);
 });
@@ -85,44 +91,59 @@ test('very short corridors remain bounded with every panel represented', () => {
     naturalHeights: [420, 260, 180],
     availableHeight: 150,
   });
-  assert.equal(Math.round(allocated.reduce((sum, height) => sum + height, 0)), 150);
+  assert.equal(
+    Math.round(allocated.reduce((sum, height) => sum + height, 0)),
+    150,
+  );
   assert.ok(allocated.every((height) => height > 0));
 });
 
 test('later panels below half their natural height auto-collapse while the first is preserved', () => {
-  assert.deepEqual(panelStackAutoCollapseIndices({
-    naturalHeights: [520, 300, 180],
-    allocatedHeights: [180, 149, 120],
-  }), [1]);
+  assert.deepEqual(
+    panelStackAutoCollapseIndices({
+      naturalHeights: [520, 300, 180],
+      allocatedHeights: [180, 149, 120],
+    }),
+    [1],
+  );
 });
 
 test('the half-height boundary remains expanded', () => {
-  assert.deepEqual(panelStackAutoCollapseIndices({
-    naturalHeights: [520, 300],
-    allocatedHeights: [100, 150],
-  }), []);
+  assert.deepEqual(
+    panelStackAutoCollapseIndices({
+      naturalHeights: [520, 300],
+      allocatedHeights: [100, 150],
+    }),
+    [],
+  );
 });
 
 test('Tactical focus preserves the primary panel and collapses later competitors', () => {
-  assert.deepEqual(panelStackAutoCollapseIndices({
-    naturalHeights: [320, 240, 180],
-    allocatedHeights: [220, 180, 140],
-    collapseLaterPanels: true,
-  }), [1, 2]);
+  assert.deepEqual(
+    panelStackAutoCollapseIndices({
+      naturalHeights: [320, 240, 180],
+      allocatedHeights: [220, 180, 140],
+      collapseLaterPanels: true,
+    }),
+    [1, 2],
+  );
 });
 
 test('viewport growth retains the aligned corridor when midpoint centering would cross Cockpit panels', () => {
-  assert.deepEqual(resolvePanelStackCorridor({
-    viewportHeight: 1026,
-    safeTop: 266.76,
-    safeBottom: 515.24,
-    obstacleSafeTop: 41.04,
-    obstacleSafeBottom: 515.24,
-    minimumHeight: 164.16,
-  }), {
-    safeTop: 266.76,
-    safeBottom: 515.24,
-  });
+  assert.deepEqual(
+    resolvePanelStackCorridor({
+      viewportHeight: 1026,
+      safeTop: 266.76,
+      safeBottom: 515.24,
+      obstacleSafeTop: 41.04,
+      obstacleSafeBottom: 515.24,
+      minimumHeight: 164.16,
+    }),
+    {
+      safeTop: 266.76,
+      safeBottom: 515.24,
+    },
+  );
 });
 
 test('minimum panel corridor expands upward without crossing the lower obstacle boundary', () => {
@@ -142,8 +163,17 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
   const ui = readShellSource();
   const css = readStylesheet(new URL('../style.css', import.meta.url));
   assert.doesNotMatch(ui, /_enforce(?:Left|Right)PanelAccordion/);
-  assert.match(rails, /onCollapse\(panel, \{ collapsed: true, auto: 'layout' \}\)/);
-  assert.match(readFileSync(new URL('./ui/panelLayoutController.js', import.meta.url), 'utf8'), /_presentPanel\(panel, \{ collapsed: false, auto: null \}\)/);
+  assert.match(
+    rails,
+    /onCollapse\(panel, \{ collapsed: true, auto: 'layout' \}\)/,
+  );
+  assert.match(
+    readFileSync(
+      new URL('./ui/panelLayoutController.js', import.meta.url),
+      'utf8',
+    ),
+    /_presentPanel\(panel, \{ collapsed: false, auto: null \}\)/,
+  );
   assert.match(ui, /reconsiderAutoCollapse/);
   assert.match(
     ui,
@@ -153,14 +183,23 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
     ui,
     /_scheduleLeftPanelLayout\(\{[\s\S]*?reconsiderAutoCollapse: this\._leftPanelStack\?\.contains\(panelEl\) === true/,
   );
-  assert.match(rails, /collapseLaterPanels: shouldFocus && hud\.variant === 'tactical'/);
-  assert.match(ui, /this\._panelLayout\._leftStackPreferredPanelId = leftOwnerPanel\.id;/);
+  assert.match(
+    rails,
+    /collapseLaterPanels: shouldFocus && hud\.variant === 'tactical'/,
+  );
+  assert.match(
+    ui,
+    /this\._panelLayout\._leftStackPreferredPanelId = leftOwnerPanel\.id;/,
+  );
   assert.match(
     leftRail,
     /preferredExpandedPanel[\s\S]*?preferredFirst\(\s*expandedPanelsInDomOrder,\s*preferredExpandedPanel,?\s*\)/,
     'the latest explicitly opened left panel must receive primary allocation',
   );
-  assert.match(ui, /this\._panelLayout\._rightStackPreferredPanelId = rightOwnerPanel\.id;/);
+  assert.match(
+    ui,
+    /this\._panelLayout\._rightStackPreferredPanelId = rightOwnerPanel\.id;/,
+  );
   assert.match(
     rightRail,
     /panel\.id === preferredPanelId[\s\S]*?preferredFirst\(\s*expandedPanelsInDomOrder,\s*preferredExpandedPanel,?\s*\)/,
@@ -168,10 +207,16 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
   );
   assert.deepEqual(preferredFirst(['a', 'b', 'c'], 'b'), ['b', 'a', 'c']);
   assert.deepEqual(preferredFirst(['a', 'b'], undefined), ['a', 'b']);
-  assert.match(rightRail, /focusedExpandedPanel = expandedPanelsInDomOrder\.find\(\s*\(panel\) =>\s*panel\.contains\(documentRef\.activeElement\),?\s*\)/);
+  assert.match(
+    rightRail,
+    /focusedExpandedPanel = expandedPanelsInDomOrder\.find\(\s*\(panel\) =>\s*panel\.contains\(documentRef\.activeElement\),?\s*\)/,
+  );
   // Collapse buttons render aria-expanded from the state the chrome presents
   // (panelChromeButtons.test.mjs covers the views).
-  assert.match(ui, /this\._presentPanel\(panelEl, \{ collapsed: nextCollapsed, auto: null \}\)/);
+  assert.match(
+    ui,
+    /this\._presentPanel\(panelEl, \{ collapsed: nextCollapsed, auto: null \}\)/,
+  );
   assert.match(leftRail, /--left-panel-allocated-height/);
   assert.match(rightRail, /--right-panel-allocated-height/);
   assert.match(
@@ -191,14 +236,23 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
     /#left-panel-stack\.layout-focus > \[data-panel-id\]\.collapsed\s*\{\s*display:\s*none;/,
     'focus mode must hide every collapsed sibling, including presentation-only auto-collapses',
   );
-  assert.doesNotMatch(css, /layout-focus > \[data-panel-id\]\.collapsed:not\(\.layout-auto-collapsed\)/);
-  assert.match(leftRail, /if \(exclusive && panel\.classList\.contains\('collapsed'\)\)\s*panel\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.doesNotMatch(
+    css,
+    /layout-focus > \[data-panel-id\]\.collapsed:not\(\.layout-auto-collapsed\)/,
+  );
+  assert.match(
+    leftRail,
+    /if \(exclusive && panel\.classList\.contains\('collapsed'\)\)\s*panel\.setAttribute\('aria-hidden', 'true'\)/,
+  );
 });
 
 test('share-panel state excludes responsive collapse and preserves recipient preferences', () => {
   const ui = readShellSource();
   // The long form spells the share format's panel table (one source of truth).
-  const panels = readFileSync(new URL('./share/viewCodec.js', import.meta.url), 'utf8');
+  const panels = readFileSync(
+    new URL('./share/viewCodec.js', import.meta.url),
+    'utf8',
+  );
 
   assert.match(
     ui,
@@ -206,16 +260,28 @@ test('share-panel state excludes responsive collapse and preserves recipient pre
     'responsive auto-collapse must serialize the explicit expanded preference',
   );
   assert.match(ui, /\{ id: 'param-slider-panel' \}/);
-  assert.match(panels, /id: 'param-slider-panel',\s*token: 'm',\s*pinnable: false,/);
+  assert.match(
+    panels,
+    /id: 'param-slider-panel',\s*token: 'm',\s*pinnable: false,/,
+  );
 });
 
 test('parameterized Display presets keep one stable scroll owner', () => {
   const ui = readShellSource();
   const css = readStylesheet(new URL('../style.css', import.meta.url));
 
-  assert.match(css, /#pp-toggles:not\(\.collapsed\) > \.pp-panel-body > #param-slider-panel\.active\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?max-height:\s*none;[\s\S]*?overflow-y:\s*visible;/);
-  assert.match(ui, /readDisplayScrollTop: \(\) =>\s*this\._displayPortalScrollRestoreOwner === 'standard'[\s\S]*?this\._standardDisplayScrollTop[\s\S]*?this\._ppToggles\?\.scrollTop \|\| 0/);
-  assert.match(rightRail, /scroller\.scrollTop = Math\.min\(displayScrollTop, maxScrollTop\);/);
+  assert.match(
+    css,
+    /#pp-toggles:not\(\.collapsed\) > \.pp-panel-body > #param-slider-panel\.active\s*\{[\s\S]*?flex:\s*0 0 auto;[\s\S]*?max-height:\s*none;[\s\S]*?overflow-y:\s*visible;/,
+  );
+  assert.match(
+    ui,
+    /readDisplayScrollTop: \(\) =>\s*this\._displayPortalScrollRestoreOwner === 'standard'[\s\S]*?this\._standardDisplayScrollTop[\s\S]*?this\._ppToggles\?\.scrollTop \|\| 0/,
+  );
+  assert.match(
+    rightRail,
+    /scroller\.scrollTop = Math\.min\(displayScrollTop, maxScrollTop\);/,
+  );
   // The panel's parameters change, and the rail lays out again.
   assert.match(
     ui,
@@ -251,7 +317,7 @@ test('expanded left panels integrate their headers with the container shell', ()
 
   assert.match(
     css,
-    /#left-panel-stack > \[data-panel-id\]:not\(\.collapsed\) \.panel-header\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?background:\s*transparent;/,
+    /#left-panel-stack > \[data-panel-id\]:not\(\.collapsed, #pp-toggles\) \.panel-header\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?background:\s*transparent;/,
   );
   assert.match(
     css,
@@ -260,7 +326,9 @@ test('expanded left panels integrate their headers with the container shell', ()
 });
 
 test('expanded right panels highlight the title divider without changing collapsed launchers', async () => {
-  const html = await renderApplicationHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
+  const html = await renderApplicationHtml(
+    readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
+  );
   const css = readStylesheet(new URL('../style.css', import.meta.url));
 
   assert.match(
@@ -279,21 +347,41 @@ test('expanded right panels highlight the title divider without changing collaps
 
 test('Tools sits between Data Layers and Scenes and follows the left panels through every mode', () => {
   const css = readStylesheet(new URL('../style.css', import.meta.url));
-  const order = (id) => Number(new RegExp(`#left-panel-stack > #${id} \\{\\s*order: (\\d+);`).exec(css)?.[1]);
+  const order = (id) =>
+    Number(
+      new RegExp(`#left-panel-stack > #${id} \\{\\s*order: (\\d+);`).exec(
+        css,
+      )?.[1],
+    );
   assert.ok(order('data-panel') < order('utilities-panel'));
   assert.ok(order('utilities-panel') < order('scene-panel'));
   assert.match(css, /body\.ui-clean-view #utilities-panel,/);
   assert.match(css, /body\.recording-mode #utilities-panel,/);
   // Directions stays reachable in Cockpit; only Draw and Import step aside.
-  assert.match(css, /body\.cockpit-mode #utilities-panel \.utilities-tools \{\s*display: none !important;/);
-  assert.doesNotMatch(css, /body\.cockpit-mode #left-panel-stack > #utilities-panel[,\s{]/);
-  assert.match(css, /body\.mobile-shell\[data-mobile-sheet='layers'\]\s+#left-panel-stack\s+> #utilities-panel,/);
+  assert.match(
+    css,
+    /body\.cockpit-mode #utilities-panel \.utilities-tools \{\s*display: none !important;/,
+  );
+  assert.doesNotMatch(
+    css,
+    /body\.cockpit-mode #left-panel-stack > #utilities-panel[,\s{]/,
+  );
+  assert.match(
+    css,
+    /body\.mobile-shell\[data-mobile-sheet='layers'\]\s+#left-panel-stack\s+> #utilities-panel,/,
+  );
 });
 
 test('every left panel has its rail item, Tools with its own icon', async () => {
   const { PANEL_RAIL_ITEMS } = await import('./ui/panelRailCatalog.js');
-  const view = readFileSync(new URL('./ui/views/LayerPanelsView.vue', import.meta.url), 'utf8');
-  const ids = [...view.matchAll(/<RailPanel id="([\w-]+)"/g)].map(([, id]) => id);
+  const view = readFileSync(
+    new URL('./ui/views/LayerPanelsView.vue', import.meta.url),
+    'utf8',
+  );
+  const ids = [...view.matchAll(/<RailPanel id="([\w-]+)"/g)].map(
+    ([, id]) => id,
+  );
   assert.ok(ids.includes('utilities-panel'));
-  for (const id of ids) assert.ok(PANEL_RAIL_ITEMS[id], `${id} has a rail item`);
+  for (const id of ids)
+    assert.ok(PANEL_RAIL_ITEMS[id], `${id} has a rail item`);
 });

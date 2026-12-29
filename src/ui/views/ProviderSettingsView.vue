@@ -62,11 +62,11 @@ const removeTitle = (title) =>
         <div class="key-setup-row-head">
           <span class="key-setup-led" aria-hidden="true"></span>
           <strong>{{ key.title }}</strong>
-          <span class="key-setup-tier" :title="key.tierTitle">{{ key.tierDot }}</span>
+          <span v-if="key.tier" class="key-setup-tier" :data-tier="key.tier" role="img" :aria-label="key.tierTitle" :title="key.tierTitle"></span>
           <UiChip v-if="key.clientExposed" class="key-setup-exposed" :title="t('This key runs in the browser by design — restrict it at the provider (see SECURITY.md)')">{{ t('browser-side') }}</UiChip>
           <UiChip v-if="key.external" class="key-setup-external" :title="t('Supplied by your environment, Keychain, or launcher — change it where it was set')">{{ t('configured externally') }}</UiChip>
         </div>
-        <a v-if="key.getUrl" class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE ↗') : t('GET KEY ↗') }}</a>
+        <a v-if="key.getUrl" class="ui-chip key-setup-get" :href="key.getUrl" target="_blank" rel="noopener noreferrer">{{ key.set ? t('MANAGE') : t('GET KEY') }} <UiIcon name="arrow_outward" :size="14" /></a>
         <p class="key-setup-unlocks">{{ key.unlocks }}</p>
         <div v-if="!key.external" class="key-setup-fields">
           <input v-for="envVar in key.envVars" :key="envVar" class="gev-field" type="password" autocomplete="off" spellcheck="false" :data-env-var="envVar" :aria-label="envVar" :placeholder="key.set ? t('{envVar} saved — paste to replace', { envVar }) : t('paste {envVar}', { envVar })" v-field-value="view.fields[envVar] ?? ''" @input="controls?.setField(envVar, $event.target.value)" />

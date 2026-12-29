@@ -95,3 +95,23 @@ export function localeChunksPlugin() {
     },
   };
 }
+
+/**
+ * In dev, load a catalog as the module Vite makes of it. Vite's dev server
+ * answers a JSON import with JavaScript, which a browser refuses for an import
+ * that says `type: 'json'`, so no language but English would load. A build and
+ * Node keep the attribute.
+ */
+export function devCatalogsPlugin() {
+  return {
+    name: 'dev-catalogs',
+    apply: 'serve',
+    transform(code, id) {
+      if (!I18N_ID.test(id)) return null;
+      return {
+        code: code.replaceAll(/, \{ with: \{ type: 'json' \} \}/g, ''),
+        map: null,
+      };
+    },
+  };
+}
