@@ -29,10 +29,14 @@ export function createScenePlaybackAdapter(
       return released;
     },
     selectShot({ scene, shot, index, total }) {
-      director._selectedSceneId = scene.id;
-      director._selectedShotId = shot.id;
-      director._renderSceneSelect();
-      director._renderShotList();
+      if (typeof director._selectPlaybackShot === 'function') {
+        director._selectPlaybackShot(scene, shot);
+      } else {
+        director._selectedSceneId = scene.id;
+        director._selectedShotId = shot.id;
+        director._renderSceneSelect();
+        director._renderShotList();
+      }
       director._updateStatus(() =>
         t('Running {index}/{total}: {scene} / {shot}', {
           index: index + 1,

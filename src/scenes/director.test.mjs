@@ -2909,3 +2909,108 @@ test('THUMBNAIL stores only a credited Esri frame on the selected scene', async 
     restore();
   }
 });
+
+test('setTransientScene plays, seeks, and updates status without persisting or polluting project lists', async () => {
+  const { director, restore } = makeDirector();
+  try {
+    const originalSceneId = director._selectedSceneId;
+    const originalCount = director.listScenes().length;
+    const transientId = 'transient-story-scene';
+    const transientScene = {
+      id: transientId,
+      title: 'Transient Story',
+      releaseLayerIds: ['flights'],
+      shots: [
+        {
+          id: 't-shot-1',
+          title: 'Opening',
+          durationSec: 0.2,
+          holdSec: 0.3,
+          camera: {
+            lon: -122.4,
+            lat: 37.8,
+            alt: 12000,
+            heading: 0,
+            pitch: -45,
+            roll: 0,
+          },
+          visual: { style: 'normal' },
+          layers: { flights: { enabled: true } },
+        },
+        {
+          id: 't-shot-2',
+          title: 'Follow-up',
+          durationSec: 0.2,
+          holdSec: 0.3,
+          camera: {
+            lon: -74.0,
+            lat: 40.7,
+            alt: 12000,
+            heading: 0,
+            pitch: -45,
+            roll: 0,
+          },
+          visual: { style: 'normal' },
+          layers: { flights: { enabled: true } },
+        },
+      ],
+    };
+
+    // Cannot shadow an existing persisted project scene.
+    assert.equal(
+      director.setTransientScene(originalSceneId, transientScene),
+      false,
+    );
+    assert.equal(director.setTransientScene('', transientScene), false);
+
+    assert.equal(director.setTransientScene(transientId, transientScene), true);
+    assert.equal(director.getScene(transientId)?.title, 'Transient Story');
+    assert.equal(director.listScenes().length, originalCount);
+    assert.equal(director.listShots(transientId).length, 2);
+
+    // Persisting the project must never write the transient scene to localStorage.
+    assert.equal(director._saveProject(), true);
+    const saved = JSON.parse(
+      localStorage.getItem('godsEyeView.sceneProject.v2'),
+    );
+    assert.equal(
+      saved.scenes.some((scene) => scene.id === transientId),
+      false,
+    );
+
+    // Loading a shot from the transient scene succeeds without clobbering panel selection.
+    const loadResult = await director.loadShot(transientId, 't-shot-1');
+    assert.equal(loadResult.started, true);
+    assert.equal(director._selectedSceneId, originalSceneId);
+
+    // Seeking the transient scene works.
+    const seekOk = await director.seekScene(transientId, 0.5);
+    assert.equal(seekOk, true);
+
+    // Running the transient scene (including fromProgress) completes, sets hasRun,
+    // and preserves panel selection.
+    assert.equal(director.hasRun, false);
+    const runResult = await director.startScene(transientId, {
+      single: true,
+      fromProgress: 0.35,
+      preview: false,
+    });
+    assert.equal(runResult.started, true, JSON.stringify(runResult));
+    assert.equal(director.hasRun, true);
+    assert.equal(director._selectedSceneId, originalSceneId);
+
+    // Public setStatus updates presentation status and becomes a no-op after destroy.
+    director.setStatus('Loading story...');
+    assert.equal(director._presentation.status, 'Loading story...');
+
+    // Clearing the transient scene removes it cleanly.
+    assert.equal(director.setTransientScene(transientId, null), true);
+    assert.equal(director.getScene(transientId), null);
+
+    director.destroy();
+    director.setStatus('Ignored after destroy');
+    assert.equal(director._presentation.status, 'Loading story...');
+  } finally {
+    restore();
+  }
+});
