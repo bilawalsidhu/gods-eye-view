@@ -171,8 +171,12 @@ test('the console owns the styling for its own resize handles', () => {
   assert.doesNotMatch(css, /panel-resize-(edge|grip)/);
 });
 
-test('the template adds no icon glyph, so the font subset stays untouched', () => {
-  // src/materialSymbolsSubset.test.mjs fails on a glyph missing from
-  // index.html's icon_names; a text caret needs no entry at all.
-  assert.doesNotMatch(template, /material-symbols-outlined/);
+test('the console only uses the existing shared close icon', () => {
+  // Upstream UiCloseButton now renders the shared Material close glyph.
+  const glyphs = [
+    ...template.matchAll(
+      /<[^>]*class="[^"]*material-symbols-outlined[^"]*"[^>]*>([^<]+)<\//g,
+    ),
+  ].map((match) => match[1].trim());
+  assert.deepEqual(glyphs, ['close']);
 });

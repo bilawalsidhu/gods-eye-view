@@ -99,7 +99,7 @@ function pick() {
 
 <template>
   <div class="pp-toggle-group" id="geo-import-group">
-    <UiButton class="pp-toggle-btn" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
+    <UiButton size="regular" class="pp-row" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
       <UiIcon class="pp-icon" name="upload_file" :size="null" />
       <span class="pp-label">{{ t('Import') }}</span>
     </UiButton>
@@ -109,9 +109,9 @@ function pick() {
     <section v-if="over" ref="card" class="geo-import-over" data-geo-import-over role="group" aria-labelledby="geo-import-over-title" aria-describedby="geo-import-hint">
       <h4 id="geo-import-over-title" class="geo-import-over__title" data-geo-import-over-title>{{ t('OVER THE LIMIT') }}</h4>
       <p class="geo-import-over__text" data-geo-import-over-text aria-hidden="true">{{ overText }}</p>
-      <UiButton v-if="over.simplify" variant="primary" class="geo-import-over__choice" data-geo-import-fit="simplify" @click="fit('simplify')">{{ simplifyText }}</UiButton>
-      <UiButton v-if="over.first" variant="action" class="geo-import-over__choice" data-geo-import-fit="first" @click="fit('first')">{{ firstText }}</UiButton>
-      <UiButton variant="action" class="geo-import-over__choice" data-geo-import-fit="cancel" @click="fit('cancel')">{{ t('Cancel') }}</UiButton>
+      <UiButton v-if="over.simplify" variant="primary" size="regular" class="geo-import-over__choice" data-geo-import-fit="simplify" @click="fit('simplify')">{{ simplifyText }}</UiButton>
+      <UiButton v-if="over.first" variant="action" size="regular" class="geo-import-over__choice" data-geo-import-fit="first" @click="fit('first')">{{ firstText }}</UiButton>
+      <UiButton variant="action" size="regular" class="geo-import-over__choice" data-geo-import-fit="cancel" @click="fit('cancel')">{{ t('Cancel') }}</UiButton>
     </section>
   </div>
 </template>

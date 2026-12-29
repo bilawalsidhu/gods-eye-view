@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 const props = defineProps({
   /** [{ value, label }], labels already translated. */
@@ -156,7 +157,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 
 <template>
   <div ref="root" class="run-setup__picks-wrap" :data-owns-escape="open ? '' : null" @keydown="onKey" @focusout="onFocusOut">
-    <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></UiButton>
+    <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span><UiIcon class="run-setup__picks-caret" name="arrow_drop_down" :size="null" /></UiButton>
     <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label">
       <template v-for="section in sections" :key="section.key">
         <UiCheckbox v-if="section.label" class="run-setup__picks-group" trailing :model-value="allTicked(section.values)" :indeterminate="partlyTicked(section.values)" @update:model-value="set(section.values, $event)">

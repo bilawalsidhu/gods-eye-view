@@ -519,7 +519,7 @@ export function createRuns({
           }),
         });
       }
-      const outlines = bufferArtifacts(area);
+      const outlines = [...bufferArtifacts(area), ...listOf(result?.artifacts)];
       if (artifacts && outlines.length) {
         artifacts.set(runId, outlines);
         artifacts.show(runId);

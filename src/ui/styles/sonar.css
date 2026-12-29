@@ -15,15 +15,15 @@
     var(--cyber-sonar-size-vh, 104vh)
   );
   aspect-ratio: 1;
-  border: 1px solid rgba(226, 235, 236, 0.2);
+  border: 1px solid rgb(var(--color-text-primary-rgb) / 0.2);
   border-radius: 50%;
   opacity: var(--cyber-sonar-visual-intensity, 0.57);
   overflow: hidden;
   pointer-events: none;
   transform: translate(-50%, -50%);
   box-shadow:
-    0 0 0 1px rgba(196, 84, 84, 0.12),
-    inset 0 0 48px rgba(196, 84, 84, 0.035);
+    0 0 0 1px rgb(var(--color-red-strong-rgb) / 0.12),
+    inset 0 0 48px rgb(var(--color-red-strong-rgb) / 0.035);
 }
 
 :root[data-cyber-sonar='on'] #intel-hud .hud-sonar::before,
@@ -39,7 +39,8 @@
   background: repeating-radial-gradient(
     circle,
     transparent 0 calc(var(--cyber-sonar-ring-step, 12.5%) - 1px),
-    rgba(226, 235, 236, 0.17) calc(var(--cyber-sonar-ring-step, 12.5%) - 1px)
+    rgb(var(--color-text-primary-rgb) / 0.17)
+      calc(var(--cyber-sonar-ring-step, 12.5%) - 1px)
       var(--cyber-sonar-ring-step, 12.5%)
   );
 }
@@ -47,17 +48,19 @@
 :root[data-cyber-sonar='on'] #intel-hud .hud-sonar::after {
   background: conic-gradient(
     from 0deg,
-    rgba(245, 250, 250, 0.3) 0deg,
-    rgba(235, 116, 116, 0.14) 0.55deg,
-    rgba(196, 84, 84, 0.075) var(--cyber-sonar-sector-quarter, 6deg),
-    rgba(150, 206, 215, 0.035) var(--cyber-sonar-sector-middle, 14.4deg),
+    rgb(var(--color-text-tint-rgb) / 0.3) 0deg,
+    rgb(var(--color-danger-rgb) / 0.14) 0.55deg,
+    rgb(var(--color-red-strong-rgb) / 0.075)
+      var(--cyber-sonar-sector-quarter, 6deg),
+    rgb(var(--color-accent-bright-rgb) / 0.035)
+      var(--cyber-sonar-sector-middle, 14.4deg),
     transparent var(--cyber-sonar-sector-width, 24deg) 360deg
   );
-  filter: drop-shadow(0 0 4px rgba(226, 235, 236, 0.1));
+  filter: drop-shadow(0 0 4px rgb(var(--color-text-primary-rgb) / 0.1));
   mask-image: radial-gradient(
     circle,
-    #000 0 84%,
-    rgba(0, 0, 0, 0.65) 92%,
+    var(--color-black) 0 84%,
+    rgb(var(--color-black-rgb) / 0.65) 92%,
     transparent 100%
   );
   transform-origin: 50% 50%;

@@ -5,7 +5,7 @@
   "title": "MARIS Imagery, Mississippi",
   "provider": "MARIS",
   "description": "Aerial orthophotos: MARIS Imagery, Mississippi jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -7,11 +7,21 @@
  * route and frames it. Its panel in Context ▸ Runs is the turn list and FLY
  * (DirectionsRunPanel.vue), presented from the layer's snapshot. The layer's
  * own row stays out of TOOLS; switched off elsewhere, it lets the run go.
+ * Where the layer can answer it (`areaWithin`), Setup also offers the area
+ * within a time of From: the run draws it itself and the layer stays off.
  */
+import { ringAreaM2 } from '../annotations/drawMode.js';
+import { formatAreaText } from '../data/distanceFormat.js';
 import { msg, onLocaleChange, t } from '../i18n/index.js';
 import { directionsStats } from '../layers/directions/index.js';
 import { directionsRunView } from '../ui/directionsRunView.js';
 import { translateFeedError } from '../ui/statusText.js';
+import {
+  TRAVEL_MODES,
+  WITHIN_DEFAULT,
+  WITHIN_TIMES,
+  withinTitle,
+} from '../ui/withinText.js';
 import DirectionsRunPanel from '../ui/views/panels/DirectionsRunPanel.vue';
 import { placeIsSet } from '../workflows/registry.js';
 import { runFrame } from './workflows.js';
@@ -55,6 +65,17 @@ const AVOID_PARAMS = Object.freeze({
 });
 const DIRECTIONS_LAYER = 'directions';
 
+/** The road kinds to avoid; the ticks are hidden, and count, only for Drive. */
+const avoidOf = (params, mode) =>
+  mode === 'car'
+    ? Object.entries(AVOID_PARAMS)
+        .filter(([param]) => params[param] === true)
+        .map(([, kind]) => kind)
+    : [];
+
+/** Whether a run is of the area within a time, not of a route. */
+const isArea = (run) => run?.resolvedInput?.params?.find === 'area';
+
 /**
  * @param {{
  *   workflows: {registry: object, runs: object},
@@ -65,8 +86,10 @@ const DIRECTIONS_LAYER = 'directions';
  *   connect: (actions: object) => () => void,
  *   flyTo?: ?(frame: {lat: number, lon: number, rangeM: number}) => void,
  *   openSetup?: ?() => void,
+ *   annotations?: ?{annotate: Function},
  * }} deps `flyTo` frames a route that has come (runFrame's framing);
- *   `openSetup` opens Directions' Setup when voice turns the layer on.
+ *   `openSetup` opens Directions' Setup when voice turns the layer on;
+ *   `annotations` takes an area the person adds to Areas.
  * @returns {?{destroy: () => void}} null without a Directions layer.
  */
 export function installDirectionsWorkflow({
@@ -77,10 +100,12 @@ export function installDirectionsWorkflow({
   connect,
   flyTo = null,
   openSetup = null,
+  annotations = null,
 }) {
   const layer = dataManager.layers.get(DIRECTIONS_LAYER)?.module;
   if (!workflows || typeof layer?.subscribe !== 'function') return null;
   const { registry, runs } = workflows;
+  const areas = typeof layer.areaWithin === 'function';
 
   // The holding run's route as the layer last showed it: switched off
   // elsewhere, the layer clears it before the manager says so.
@@ -138,15 +163,8 @@ export function installDirectionsWorkflow({
       };
     // A route already shown goes; A then B makes one route request.
     const mode = params.mode ?? 'car';
-    // Avoid's ticks are hidden unless Travel is Drive, and count only then.
-    const avoid =
-      mode === 'car'
-        ? Object.entries(AVOID_PARAMS)
-            .filter(([param]) => params[param] === true)
-            .map(([, kind]) => kind)
-        : [];
     lastRoute = null;
-    layer.setParams({ clear: true, mode, avoid });
+    layer.setParams({ clear: true, mode, avoid: avoidOf(params, mode) });
     layer.placeEndpoint('a', { lat: from.lat, lon: from.lon });
     layer.placeEndpoint('b', { lat: to.lat, lon: to.lon });
     const state = await routed(signal);
@@ -169,12 +187,59 @@ export function installDirectionsWorkflow({
     return { summary: directionsStats(state).coverage };
   }
 
+  /** The area within a time of From, as the run's own dashed overlay. */
+  async function area({ params, signal }) {
+    const { from } = params;
+    if (!placeIsSet(from))
+      return {
+        refused: t('Set {name} first.', {
+          name: t('From', { context: 'route' }),
+        }),
+      };
+    // A route the last run left on goes.
+    await turnOff();
+    if (signal.aborted) return {};
+    const mode = params.mode ?? 'car';
+    const minutes = Number(params.minutes ?? WITHIN_DEFAULT);
+    const { ring, error } = await layer.areaWithin(
+      {
+        mode,
+        at: { lat: from.lat, lon: from.lon },
+        minutes,
+        avoid: avoidOf(params, mode),
+      },
+      { signal },
+    );
+    if (signal.aborted) return {};
+    if (!ring) return { refused: translateFeedError(error) || t(error) };
+    // The overlay closes itself: no closing point.
+    const positions = ring.slice(0, -1).map(([lon, lat]) => ({ lat, lon }));
+    const travel = t(TRAVEL_MODES.find(({ value }) => value === mode).label);
+    const frame = runFrame('place', {
+      resolvedInput: { scope: { kind: 'global', positions } },
+    });
+    if (frame) flyTo?.(frame);
+    return {
+      summary: formatAreaText(ringAreaM2(positions)),
+      artifacts: [
+        {
+          kind: 'outline',
+          positions,
+          dashed: true,
+          label: withinTitle({ place: from.label, minutes, travel }),
+        },
+      ],
+    };
+  }
+
   // The run takes the map before `start` runs (runs.js), from a run that
   // may have a route drawn: a refusal or an error leaves the layer off,
   // never a route that no run holds.
   async function start(context) {
     try {
-      const outcome = await route(context);
+      const outcome = await (areas && context.params.find === 'area'
+        ? area(context)
+        : route(context));
       if (outcome.refused) await turnOff();
       return outcome;
     } catch (error) {
@@ -186,9 +251,13 @@ export function installDirectionsWorkflow({
   const def = {
     workflowId: DIRECTIONS_WORKFLOW,
     title: msg('Directions'),
-    summary: msg(
-      'A street route from one place to another, with its turns, distance and time.',
-    ),
+    summary: areas
+      ? msg(
+          'A street route from one place to another, with its turns, distance and time, or the area you can reach from one place within a time.',
+        )
+      : msg(
+          'A street route from one place to another, with its turns, distance and time.',
+        ),
     icon: 'directions',
     group: 'monitor',
     section: 'map',
@@ -196,6 +265,20 @@ export function installDirectionsWorkflow({
     runWhenSet: true,
     appliesTo: { scopes: ['global'] },
     controls: [
+      ...(areas
+        ? [
+            {
+              param: 'find',
+              kind: 'segmented',
+              label: msg('Show'),
+              options: [
+                { value: 'route', label: msg('Route') },
+                { value: 'area', label: msg('Area within') },
+              ],
+              default: 'route',
+            },
+          ]
+        : []),
       // A route's ends, not a date range's: Setup translates them as
       // t('From', { context: 'route' }), the catalog's `route|From`.
       {
@@ -212,17 +295,27 @@ export function installDirectionsWorkflow({
         // i18n-ignore: translated with its labelContext
         label: 'To',
         labelContext: 'route',
+        ...(areas ? { when: { param: 'find', value: 'route' } } : {}),
       },
+      ...(areas
+        ? [
+            {
+              param: 'minutes',
+              kind: 'slider',
+              label: msg('Within'),
+              head: true,
+              options: WITHIN_TIMES,
+              default: WITHIN_DEFAULT,
+              when: { param: 'find', value: 'area' },
+            },
+          ]
+        : []),
       {
         param: 'mode',
         kind: 'select',
         label: msg('Travel'),
         head: true,
-        options: [
-          { value: 'car', label: msg('Drive') },
-          { value: 'foot', label: msg('Walk') },
-          { value: 'bike', label: msg('Bike') },
-        ],
+        options: TRAVEL_MODES,
         default: 'car',
       },
       // A drive only, as the agreed Setup shows them: three ticks under one
@@ -262,8 +355,9 @@ export function installDirectionsWorkflow({
       ownOff
     )
       return;
+    const holder = runs.liveRun(DIRECTIONS_WORKFLOW);
     if (change.enabled === false) runs.release(DIRECTIONS_WORKFLOW);
-    else if (change.enabled && !runs.liveRun(DIRECTIONS_WORKFLOW)) {
+    else if (change.enabled && (!holder || isArea(holder))) {
       void turnOff().catch(() => {});
       if (change.origin === 'voice') openSetup?.();
     }
@@ -282,6 +376,25 @@ export function installDirectionsWorkflow({
   // The panel's turns and FLY come back as the layer's params.
   const disconnect = connect({
     setDirectionsParams: (params) => layer.setParams(params),
+    // As a shape of the person's own: every workflow can then run on it.
+    addDirectionsArea: async (runId) => {
+      const drawn = runs.get(runId)?.mapArtifacts?.[0];
+      if (!drawn || !annotations) return false;
+      const result = await annotations.annotate(
+        [
+          {
+            type: 'area',
+            manual: true,
+            ring: drawn.positions.map(({ lat, lon }) => [lon, lat]),
+            label: drawn.label,
+            approximate: true,
+            color: 'cyan',
+          },
+        ],
+        { persist: true, flyTo: false },
+      );
+      return Boolean(result?.results?.[0]?.ok);
+    },
   });
   present();
 

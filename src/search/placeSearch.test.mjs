@@ -108,3 +108,46 @@ test('a Google-shaped answer keeps its partial_match mark, and an exact one has 
   assert.equal((await place(true)).place.partial_match, true);
   assert.equal('partial_match' in (await place(false)).place, false);
 });
+
+test('a slow Photon costs a lookup the local names, not the place already found', async (t) => {
+  const named = (osm_id, name, lng, lat) => ({
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+    properties: { osm_type: 'R', osm_id, osm_key: 'place', name },
+  });
+  const cologne = named(62578, 'Cologne', 6.96, 50.94);
+  const kolno = named(2, 'Kolno', 21.93, 53.41);
+  // A clock the requests move: a deadline fires once a request runs past it.
+  let clock = Date.now();
+  const deadlines = [];
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    const controller = new AbortController();
+    deadlines.push({ at: clock + ms, controller });
+    return controller.signal;
+  });
+  for (const [latency, asksPerLookup] of [[4500, 3], [5500, 2]]) {
+    const asked = [];
+    const service = createPlaceSearch({ providers: [createPhotonGeocoder({
+      fetchImpl: async (input, { signal }) => {
+        const { searchParams } = new URL(input);
+        asked.push(searchParams.get('lang') ?? (searchParams.has('lat') ? 'nearby' : 'anywhere'));
+        const done = clock + latency;
+        for (const { at, controller } of deadlines.sort((a, b) => a.at - b.at)) {
+          if (at > done || controller.signal.aborted) continue;
+          clock = Math.max(clock, at);
+          controller.abort(new DOMException('timed out', 'TimeoutError'));
+          signal.throwIfAborted();
+        }
+        clock = done;
+        return Response.json({ features: searchParams.has('lat') ? [] : [cologne, kolno] });
+      },
+    })] });
+    const search = () => service.geocode('Köln', { bias: '52,20|54,22' });
+    const { place, answered } = await search();
+    assert.equal(place?.name, 'Kolno', `Photon answering in ${latency} ms`);
+    assert.equal(answered, true);
+    assert.deepEqual(asked, ['nearby', 'anywhere', 'default'].slice(0, asksPerLookup));
+    await search();
+    assert.equal(asked.length, 2 * asksPerLookup, 'a place chosen without the local names is not cached');
+  }
+});

@@ -450,6 +450,67 @@ const NOTE_PATTERNS = [
       t('no {kind} mapped around here', { kind: spokenLabel(kind, 32) }),
   ],
   [
+    /^no (.+) in (.+) or within ([\d.]+) km of it$/,
+    ([, kind, area, km]) => {
+      const values = { kind: spokenLabel(kind, 32), distance: shownRadius(km) };
+      return area === 'the view'
+        ? t('no {kind} in the view or within {distance} of it', values)
+        : t('no {kind} in {area} or within {distance} of it', {
+            ...values,
+            area: spokenLabel(area, 48),
+          });
+    },
+  ],
+  [
+    /^only part of the (.+) feed loaded$/,
+    ([, kind]) =>
+      t('only part of the {kind} feed loaded', {
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
+    /^the (.+) feed was last updated (?:(\d+)([smh]) ago|just now|an unknown time ago), so newer ones are missing$/,
+    ([, name, n, unit]) => {
+      const kind = spokenLabel(name, 32);
+      return n
+        ? t(
+            'the {kind} feed was last updated {age}, so newer ones are missing',
+            {
+              kind,
+              age: dataAgeText(Number(n) * { s: 1e3, m: 6e4, h: 36e5 }[unit]),
+            },
+          )
+        : t('the {kind} feed is not updating, so newer ones are missing', {
+            kind,
+          });
+    },
+  ],
+  [
+    // When a live layer's side of the answer is from.
+    /^(.+): (.+) as of (\d{4}-\S+Z)$/,
+    ([, kind, window, time]) =>
+      t('{kind}: {window} as of {time}', {
+        kind: spokenLabel(kind, 32),
+        window: shownWindow(window),
+        time: shownSnapshotTime(time),
+      }),
+  ],
+  [
+    /^(.+) are as they are now, not at the map's time$/,
+    ([, kind]) =>
+      t('{kind} are as they are now, not at the map’s time', {
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
+    /^the layer's own filter hides ([\d,]+) (.+)$/,
+    ([, n, kind]) =>
+      t('the layer’s own filter hides {count} {kind}', {
+        count: formatNumber(countOf(n)),
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
     /^checked the first ([\d,]+)$/,
     ([, limit]) =>
       t('checked the first {limit}', { limit: formatNumber(countOf(limit)) }),
@@ -812,7 +873,9 @@ function osmCard(result) {
         shownLine(display.merged),
       ].filter(Boolean),
       notes: notesOf(display.caveat).map(shownNote),
-      sources: display.source ? [{ label: display.source }] : [],
+      sources: (display.sources || [display.source])
+        .filter(Boolean)
+        .map((label) => ({ label })),
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
     totalCount: Number.isFinite(count) ? count : null,

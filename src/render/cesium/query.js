@@ -18,6 +18,7 @@ import {
   releaseFrameCredits,
   restoreFrameCamera,
 } from './heights.js';
+import { canvasSizeOf } from './canvasSize.js';
 import { findDraw, provideUnboundQuery } from '../rendererOf.js';
 import { pickEllipsoidAt, pickRayAt, toCartesian } from './common.js';
 import { unboundDrawPart } from './draw.js';
@@ -456,6 +457,22 @@ export function createCesiumQuery({
   /** `project`'s scratch point and window position. */
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
+  /** The scene as `worldToWindowCoordinates` reads it, its canvas size read
+   *  once a tick (`canvasSize.js`), not up to three times a point. */
+  const projectedScene = {
+    get canvas() {
+      return canvasSizeOf(scene);
+    },
+    get camera() {
+      return scene.camera;
+    },
+    get frameState() {
+      return scene.frameState;
+    },
+    get mapProjection() {
+      return scene.mapProjection;
+    },
+  };
 
   /**
    * `worldToWindowCoordinates` for a batch in 3D: the same operations in
@@ -465,9 +482,9 @@ export function createCesiumQuery({
    * @param {Float64Array|number[]} out - x, y per point.
    */
   function projectMany3d(source, out) {
-    const canvas = scene.canvas;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
+    const size = canvasSizeOf(scene);
+    const width = size.clientWidth;
+    const height = size.clientHeight;
     const v = scene.camera.viewMatrix;
     const frustum = scene.camera.frustum;
     const m = frustum.projectionMatrix;
@@ -571,7 +588,7 @@ export function createCesiumQuery({
       projectedPoint.y = position.y;
       projectedPoint.z = position.z;
       const s = Cesium.SceneTransforms.worldToWindowCoordinates(
-        scene,
+        projectedScene,
         projectedPoint,
         projectedWindow,
       );
@@ -596,7 +613,11 @@ export function createCesiumQuery({
         p.x = source[i];
         p.y = source[i + 1];
         p.z = source[i + 2];
-        const w = Cesium.SceneTransforms.worldToWindowCoordinates(scene, p, s);
+        const w = Cesium.SceneTransforms.worldToWindowCoordinates(
+          projectedScene,
+          p,
+          s,
+        );
         out[j] = w ? w.x : NaN;
         out[j + 1] = w ? w.y : NaN;
       }

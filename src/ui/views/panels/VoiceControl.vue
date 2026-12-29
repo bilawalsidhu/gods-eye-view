@@ -12,10 +12,10 @@ import ChatPanel from './ChatPanel.vue';
 import ChatAccountSettings from './ChatAccountSettings.vue';
 import PanelLayoutButtons from './PanelLayoutButtons.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The voice control in the command dock, as its presenter
 // (src/voice/control.js) holds it. The session owners write the presenter;
@@ -34,9 +34,6 @@ watch(
   { immediate: true },
 );
 
-// The Voice Preview box's note, as one object, so the panel's other renders
-// do not render the box again.
-const previewBoxAttrs = { 'aria-describedby': 'gev-voice-preview-note' };
 // "5 minutes" in the UI language, with the count's plural form ("15 دقيقة").
 const minutesLabel = (count) =>
   formatNumber(count, { style: 'unit', unit: 'minute', unitDisplay: 'long' });
@@ -67,7 +64,7 @@ const frameStyle = (panel) => ({
       <span class="gev-active-border" aria-hidden="true"></span>
       <label v-if="!view.panel" id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
         <span>{{ t('Voice provider') }}</span>
-        <UiSelect id="gev-voice-provider" class="gev-field" :aria-label="t('Voice provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
+        <UiSelect id="gev-voice-provider" :aria-label="t('Voice provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
       </label>
       <div class="gev-voice-heading">
         <div class="gev-voice-kicker">{{ t('AI AGENT') }}</div>
@@ -120,21 +117,21 @@ const frameStyle = (panel) => ({
           <section id="gev-voice-settings-panel" role="tabpanel" aria-labelledby="gev-voice-settings-tab" :hidden="view.voicePanel.settingsHidden">
             <label id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
               <span>{{ t('AI Provider') }}</span>
-              <UiSelect id="gev-voice-provider" class="gev-field" :aria-label="t('AI Provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
+              <UiSelect id="gev-voice-provider" :aria-label="t('AI Provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
             </label>
             <p class="gev-voice-settings-note">{{ view.chat.accountSettings?.provider === 'chatgpt' ? t('ChatGPT authorization is separate from voice.') : t('The selected AI provider is shared by voice and chat.') }}</p>
             <div id="gev-settings-chat">
               <ChatAccountSettings v-if="view.chat.accountSettings" :settings="view.chat.accountSettings" @action="emit" />
-              <UiCheckbox class="gev-voice-preference gev-voice-preference-toggle" input-id="gev-chat-quick" restore :model-value="view.chat.quickChecked" @update:model-value="emit('chat-quick-change', $event)"><span>{{ t('Show quick commands') }}</span></UiCheckbox>
+              <label class="gev-voice-preference gev-voice-preference-toggle"><span>{{ t('Show quick commands') }}</span><UiToggle id="gev-chat-quick" :label="t('Show quick commands')" :pressed="Boolean(view.chat.quickChecked)" @change="emit('chat-quick-change', $event)" /></label>
               <p>{{ t('Chat replies are silent. No microphone access is needed.') }}</p>
             </div>
             <div id="gev-settings-voice">
-            <UiCheckbox class="gev-voice-preference gev-voice-preference-toggle" input-id="gev-voice-preview-enabled" :input-attrs="previewBoxAttrs" restore :model-value="view.preferences.previewChecked" @update:model-value="emit('preview-change', $event)"><span>{{ t('Show Voice Preview') }}</span></UiCheckbox>
+            <label class="gev-voice-preference gev-voice-preference-toggle"><span>{{ t('Show Voice Preview') }}</span><UiToggle id="gev-voice-preview-enabled" aria-describedby="gev-voice-preview-note" :label="t('Show Voice Preview')" :pressed="Boolean(view.preferences.previewChecked)" @change="emit('preview-change', $event)" /></label>
             <p id="gev-voice-preview-note" class="gev-voice-settings-note">{{ view.preferences.previewNote }}</p>
             <div class="gev-voice-timeout-group">
             <label class="gev-voice-preference gev-voice-setting-title" for="gev-voice-timeout-select">{{ t('Voice inactivity timeout') }}</label>
             <div class="gev-voice-timeout-controls">
-            <UiSelect id="gev-voice-timeout-select" class="gev-field" aria-describedby="gev-voice-timeout-note gev-voice-timeout-status" :model-value="view.preferences.timeoutChoice" @update:model-value="emit('timeout-select', $event)">
+            <UiSelect id="gev-voice-timeout-select" aria-describedby="gev-voice-timeout-note gev-voice-timeout-status" :model-value="view.preferences.timeoutChoice" @update:model-value="emit('timeout-select', $event)">
               <option value="3">{{ minutesLabel(3) }}</option><option value="5">{{ minutesLabel(5) }}</option><option value="10">{{ minutesLabel(10) }}</option><option value="15">{{ minutesLabel(15) }}</option>
               <option value="custom">{{ t('Custom') }}</option><option value="0">{{ t('None') }}</option>
             </UiSelect>

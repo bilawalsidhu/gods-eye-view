@@ -23,7 +23,8 @@ import {
 } from '../../../stories/storyMeta.js';
 import StoriesHeader from './StoriesHeader.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiChip from '../../kit/UiChip.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
 
 /**
@@ -116,11 +117,13 @@ const filterCount = computed(() =>
     0,
   ),
 );
-function toggleFilter(key, value, on) {
+function toggleFilter(key, value) {
   const list = filters.value[key] ?? [];
   filters.value = {
     ...filters.value,
-    [key]: on ? [...list, value] : list.filter((v) => v !== value),
+    [key]: list.includes(value)
+      ? list.filter((v) => v !== value)
+      : [...list, value],
   };
 }
 function clearFilters() {
@@ -449,7 +452,7 @@ defineExpose({
             >
             <div class="fh-tools">
               <label class="sr" for="exSort">{{ t('Sort stories') }}</label>
-              <UiSelect id="exSort" v-model="sort" class="fh-sort">
+              <UiSelect id="exSort" v-model="sort" class="fh-sort" size="small">
                 <option value="new">{{ t('Newest') }}</option>
                 <option value="long">{{ t('Longest') }}</option>
                 <option value="az">{{ t('A–Z') }}</option>
@@ -484,51 +487,19 @@ defineExpose({
             </div>
           </div>
           <div id="exTools" class="ex-tools" @pointerdown.stop @wheel.stop>
-            <div class="fh-search m-only-search" role="search">
-              <label class="sr" for="exQm">{{ t('Search stories') }}</label>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m16 16 4.5 4.5" />
-              </svg>
-              <input
-                id="exQm"
-                ref="searchEl"
-                v-model="query"
-                class="ex-q"
-                type="search"
-                :placeholder="t('Search stories, places, creators')"
-                autocomplete="off"
-                @keydown="onSearchKey"
-              />
-              <UiButton
-                v-if="query"
-                class="ex-qx"
-                :aria-label="t('Clear search')"
-                @click="
-                  query = '';
-                  searchEl?.focus();
-                "
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M6 6l12 12M18 6 6 18" />
-                </svg>
-              </UiButton>
-              <kbd class="hide-m">/</kbd>
-            </div>
+            <UiSearchField
+              ref="searchEl"
+              v-model="query"
+              class="fh-search m-only-search"
+              role="search"
+              input-id="exQm"
+              shortcut="/"
+              autocomplete="off"
+              :label="t('Search stories')"
+              :placeholder="t('Search stories, places, creators')"
+              :clear-label="t('Clear search')"
+              :input-attrs="{ onKeydown: onSearchKey }"
+            />
             <div class="fh-row">
               <div
                 id="exChips"
@@ -537,7 +508,7 @@ defineExpose({
                 :aria-label="t('Topics')"
               >
                 <UiButton
-                  class="chip"
+                  variant="chip"
                   :pressed="!chips.length"
                   @click="toggleChip('')"
                   >{{ t('All') }}</UiButton
@@ -545,7 +516,7 @@ defineExpose({
                 <UiButton
                   v-for="c in topics"
                   :key="c"
-                  class="chip"
+                  variant="chip"
                   :pressed="chips.includes(c)"
                   @click="toggleChip(c)"
                   >{{ t(c) }}</UiButton
@@ -562,22 +533,23 @@ defineExpose({
             >
               <fieldset v-for="[key, label, opts] in filterGroups" :key="key">
                 <legend>{{ t(label) }}</legend>
-                <UiCheckbox
+                <UiButton
                   v-for="[value, text] in opts"
                   :key="value"
+                  variant="chip"
                   class="fopt"
-                  :model-value="Boolean(filters[key]?.includes(value))"
-                  @change="toggleFilter(key, value, $event.target.checked)"
+                  :pressed="Boolean(filters[key]?.includes(value))"
+                  @click="toggleFilter(key, value)"
+                  >{{ t(text) }}</UiButton
                 >
-                  <span>{{ t(text) }}</span>
-                </UiCheckbox>
               </fieldset>
               <div class="fact">
                 <UiButton class="tbtn" @click="clearFilters">{{
                   t('Clear')
                 }}</UiButton>
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click="
                     filterOpen = false;
                     filterBtn?.$el?.focus();
@@ -620,9 +592,9 @@ defineExpose({
                   alt=""
                   loading="lazy"
                 />
-                <span class="chip">{{
-                  s.draft ? t('DRAFT') : t('STORY')
-                }}</span>
+                <UiChip class="story-kind">{{
+                  s.draft ? t('Draft') : t('Story', { context: 'kind' })
+                }}</UiChip>
                 <span class="dur">{{ fmtDur(s.durationMs) }}</span>
                 <UiButton
                   class="thumb-play"
@@ -641,7 +613,8 @@ defineExpose({
               >
               <span class="c-play">
                 <UiButton
-                  class="tbtn solid"
+                  variant="primary"
+                  class="tbtn"
                   @click.stop="
                     play(
                       s.id,
@@ -686,47 +659,18 @@ defineExpose({
             <span class="pin-dot"></span>
           </UiButton>
         </div>
-        <div class="ex-msearch glass" role="search">
-          <label class="sr" for="exQ">{{ t('Search stories') }}</label>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
-          <input
-            id="exQ"
-            v-model="query"
-            class="ex-q"
-            type="search"
-            :placeholder="t('Search stories, places, creators')"
-            autocomplete="off"
-            @keydown="onSearchKey"
-          />
-          <UiButton
-            v-if="query"
-            class="ex-qx"
-            :aria-label="t('Clear search')"
-            @click="query = ''"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
-          </UiButton>
-          <kbd>/</kbd>
-        </div>
+        <UiSearchField
+          v-model="query"
+          class="ex-msearch glass"
+          role="search"
+          input-id="exQ"
+          shortcut="/"
+          autocomplete="off"
+          :label="t('Search stories')"
+          :placeholder="t('Search stories, places, creators')"
+          :clear-label="t('Clear search')"
+          :input-attrs="{ onKeydown: onSearchKey }"
+        />
         <div
           v-if="pickedStory"
           id="exPreview"
@@ -743,7 +687,11 @@ defineExpose({
               l
             }}</span></span
           >
-          <UiButton class="tbtn solid" @click="play(pickedStory.id, null)">
+          <UiButton
+            variant="primary"
+            class="tbtn"
+            @click="play(pickedStory.id, null)"
+          >
             <svg viewBox="0 0 24 24" fill="currentColor">
               <path d="M7 4.5v15l12.5-7.5z" /></svg
             >{{ t('Play story') }}

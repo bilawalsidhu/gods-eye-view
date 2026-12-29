@@ -362,3 +362,48 @@ test('with the capability every set has a ready, true for any but background lin
   assert.equal(shapes.ready, true);
   shapes.dispose();
 });
+
+test('a line in runs that moved is told from one sent again as it was, short or long', () => {
+  /** A coast of `points` points in two runs, packed, `shift` degrees on. */
+  const coast = (points, shift, color) => {
+    const positions = new Float64Array(points * 3);
+    for (let k = 0; k < points; k++) {
+      const p = at(shift + k * 0.01, 5);
+      positions.set([p.x, p.y, p.z], k * 3);
+    }
+    return {
+      id: 'coast',
+      positions,
+      breaks: [points / 2],
+      widthPx: 1.5,
+      mode: 'draped',
+      style: { kind: 'solid', color },
+    };
+  };
+  const white = [1, 1, 1, 1];
+  const red = [1, 0, 0, 1];
+  for (const points of [4, 400]) {
+    const { scene, draw } = backgroundDraw();
+    const set = draw.lines({
+      id: `borders ${points}`,
+      clampTo: 'overlay',
+      pickable: false,
+    });
+    const drawn = () => {
+      const all = scene.added.flatMap((host) => overlayPrimitives(host));
+      assert.equal(all.length, 1);
+      return all[0];
+    };
+    set.upsert([coast(points, 0, white)]);
+    const first = drawn();
+    set.upsert([coast(points, 0, white)]);
+    assert.equal(drawn(), first, 'sent again as it was: not built anew');
+    set.upsert([coast(points, 1, white)]);
+    const moved = drawn();
+    assert.notEqual(moved, first, 'moved: built anew');
+    set.upsert([coast(points, 1, red)]);
+    assert.equal(drawn(), moved, 'then recoloured where it is');
+    assert.equal(moved.appearance.material.uniforms.color.green, 0);
+    set.dispose();
+  }
+});

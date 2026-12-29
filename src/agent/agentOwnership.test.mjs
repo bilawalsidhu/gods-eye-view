@@ -12,17 +12,22 @@ import { readFileSync } from 'node:fs';
  */
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const appTools = read('../app/tools.js');
+const appTools = read('../app/toolsCore.js');
+const defaultTools = read('../app/tools.js');
 const consoleSource = read('./agentConsole.js');
 const loopSource = read('./agentLoop.js');
 const routes = read('../../server/providers/agent/routes.js');
 
 test('the console runs the same action runner voice and views already drive', () => {
-  // src/app/tools.js composes voiceCommands once; the console takes its
+  // src/app/toolsCore.js composes voiceCommands once; the console takes its
   // runner rather than constructing an action runner of its own.
   assert.match(
     appTools,
-    /mountAgentConsole\(\{\s*runAction: \(name, args, options = \{\}\) =>\s*voiceCommands\.runner\(name, args,/,
+    /mountTypedAgent\?\.\(\{\s*runAction: \(name, args, options = \{\}\) =>\s*voiceCommands\.runner\(name, args,/,
+  );
+  assert.match(
+    defaultTools,
+    /mountTypedAgent: options\?\.mountTypedAgent \?\? mountAgentConsole/,
   );
   assert.doesNotMatch(consoleSource, /createGevActionRunner/);
   assert.doesNotMatch(loopSource, /createGevActionRunner/);

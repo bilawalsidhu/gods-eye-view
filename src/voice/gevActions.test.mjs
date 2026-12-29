@@ -753,6 +753,18 @@ test('a partial match that still names the place asked flies as approximate; one
       },
       false,
     ],
+    // Only the address has a word of the query.
+    [
+      'Port of Hamburg',
+      {
+        lat: 53.55,
+        lng: 9.98,
+        name: 'Church of St. Michael',
+        label: 'Church of St. Michael, Neustadt, Hamburg, Germany',
+        types: ['place_of_worship'],
+      },
+      false,
+    ],
     // Nothing of the query in the place found.
     [
       'Springfield Gorge',
@@ -8567,7 +8579,7 @@ test('show_street_level with autoOpen:false arms a billed source and leaves the 
     ],
     'map and source are ready, the lookup is armed at the point, nothing is loaded',
   );
-  assert.match(armed.say, /^Google Street View is ready at .*press OPEN/);
+  assert.match(armed.say, /^Google Street View is ready at .*press Open/);
   assert.deepEqual(
     { ...armed, say: undefined, display: undefined },
     {

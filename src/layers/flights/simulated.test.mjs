@@ -13,6 +13,7 @@ import {
   recordFacts,
   searchEntities,
 } from '../../data/entityContext.js';
+import { assertLightReaders } from '../../testSupport/lightReaders.mjs';
 
 const REAL = 'abc123';
 const SIM = 'sim001';
@@ -236,4 +237,35 @@ test('search finds it by its callsign, while counts and answers still leave it o
     queries.getAnalystRecords().map((record) => record.icao24),
     [REAL],
   );
+});
+
+test('its light readers give the records its list does, simulated ones left out', () => {
+  const { flightState, queries } = fixture();
+  const { data } = flightState.records;
+  data.set('sos001', {
+    callsign: 'SOS1',
+    rawLat: 3,
+    rawLon: 4,
+    squawk: '7700',
+    emergency: { kind: 'general', severity: 'emergency', squawk: '7700' },
+  });
+  data.set('low001', {
+    callsign: 'LOW1',
+    rawLat: 5,
+    rawLon: 6,
+    emergency: { kind: 'minfuel', severity: 'priority' },
+  });
+  data.set('raw001', { callsign: 'RAW1', squawk: '7600' });
+  data.set('simsos', { ...data.get('sos001'), simulated: true });
+  const { placed, warning } = assertLightReaders(queries);
+  assert.deepEqual(
+    placed.map((record) => record.icao24),
+    [REAL, 'sos001', 'low001'],
+  );
+  assert.deepEqual(
+    warning.map((record) => record.icao24),
+    ['sos001', 'low001', 'raw001'],
+  );
+  flightState._icons = null;
+  assert.deepEqual(assertLightReaders(queries).placed, []);
 });

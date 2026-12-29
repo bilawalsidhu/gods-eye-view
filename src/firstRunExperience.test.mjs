@@ -858,7 +858,10 @@ test('the welcome backdrop softens the globe and rails without blocking pointer 
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(
+    backdrop,
+    /background: rgb\(var\(--color-surface-recessed-rgb\) \/ 0\.48\);/,
+  );
   assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
 });
@@ -1025,7 +1028,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'da77b691cac34fa0bcb08c13df631d8021f9d7b12b9402327190244224db8570',
+    '0fda97264c97c103a9147a2bc8614dd1020889028e50d1a6db1320b7c02e9673',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

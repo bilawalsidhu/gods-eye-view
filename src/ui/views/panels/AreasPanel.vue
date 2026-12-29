@@ -15,6 +15,7 @@ import { storeToRefs } from 'pinia';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf, pictureAreaId } from '../../areaList.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -430,7 +431,7 @@ function pick() {
         </div>
         <div v-else class="areas-panel__summary">
           <span data-areas-summary>{{ summary }}</span>
-          <UiSelect :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
+          <UiSelect size="small" :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
           <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="remove" :label="t('Remove')" @click="startSelecting"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
         <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">
@@ -452,7 +453,7 @@ function pick() {
               <span v-if="picture.warning" class="areas-row__warning" role="img" :aria-label="picture.warning" :title="picture.warning"><UiIcon name="warning" :size="null" /></span>
             </UiButton>
             <template v-if="!selecting">
-              <UiButton v-if="picture.hasPlace" class="areas-group__action" data-area-visibility :pressed="!picture.hidden" :label="picture.hidden ? t('Show {name}', { name: picture.name }) : t('Hide {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)"><UiIcon :name="picture.hidden ? 'visibility_off' : 'visibility'" :size="null" /></UiButton>
+              <UiToggle v-if="picture.hasPlace" data-area-visibility :pressed="!picture.hidden" :label="t('Show {name}', { name: picture.name })" @click="display.act('toggleGeoImport', picture.id)" />
               <UiButton class="areas-group__action areas-row__more" data-area-more :aria-expanded="String(menuFor === picture.id)" :label="t('More for {name}', { name: picture.name })" @click="toggleMenu(picture)"><UiIcon name="more_vert" :size="null" /></UiButton>
             </template>
             <div v-if="menuFor === picture.id" class="areas-group__menu areas-row__menu">
@@ -465,29 +466,29 @@ function pick() {
           <div class="areas-group__head">
             <UiCheckbox v-if="selecting && group.type === 'file'" class="areas-tick" :model-value="tickedFiles.has(group.id)" :input-attrs="{ 'data-area-tick-file': group.id, 'aria-label': t('Select {name}', { name: group.title }) }" @update:model-value="(on) => setTick('file', group.id, on)" />
             <input v-if="naming && group.folderId === naming" v-model="nameDraft" class="areas-group__name" data-area-group-name data-owns-escape :aria-label="t('Group name')" maxlength="80" @keydown="nameKey" @blur="finishNaming(true)">
-            <UiButton v-else class="areas-group__fold" data-area-fold :aria-expanded="String(isOpen(group))" :label="isOpen(group) ? t('Fold {name}', { name: group.title }) : t('Open {name}', { name: group.title })" @click="areas.toggleGroup(group.id, group.foldedByDefault)">
+            <UiButton v-else class="areas-group__fold" data-area-fold :aria-controls="isOpen(group) && group.rows.length ? `area-rows-${encodeURIComponent(group.id)}` : undefined" :aria-expanded="String(isOpen(group))" :label="isOpen(group) ? t('Fold {name}', { name: group.title }) : t('Open {name}', { name: group.title })" @click="areas.toggleGroup(group.id, group.foldedByDefault)">
               <UiIcon name="chevron_right" :size="null" />
               <UiIcon class="areas-group__mark" :name="group.icon" :size="null" />
               <span class="areas-group__title" :title="group.title">{{ group.title }}</span>
               <span v-if="group.note" class="areas-group__note" data-area-group-note>{{ group.note }}</span>
               <span class="areas-group__count">{{ countText(group) }}</span>
             </UiButton>
-            <UiButton class="areas-group__action" data-area-visibility :pressed="groupVisible(group)" :label="groupVisible(group) ? t('Hide {name}', { name: group.title }) : t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)"><UiIcon :name="groupVisible(group) ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+            <UiToggle data-area-visibility :pressed="groupVisible(group)" :label="t('Show {name}', { name: group.title })" @click="toggleGroupVisible(group)" />
             <UiButton v-if="group.type === 'file' || group.type === 'folder'" class="areas-group__action" data-area-more :aria-expanded="String(menuFor === group.id)" :aria-controls="linesFor === group.id ? `area-lines-${group.id}` : undefined" :label="t('More for {name}', { name: group.title })" @click="toggleMenu(group)"><UiIcon name="more_vert" :size="null" /></UiButton>
           </div>
           <p v-if="group.converted" class="areas-group__converted" data-area-group-converted>{{ group.converted }}</p>
           <div v-if="menuFor === group.id && group.type === 'folder'" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="rename" @click="renameGroup(group)"><UiIcon name="edit" :size="null" />{{ t('Rename') }}</UiButton>
-            <UiButton variant="action" data-area-menu="remove-group" @click="removeGroup(group)"><UiIcon name="close" :size="null" />{{ t('Remove group') }}</UiButton>
+            <UiButton variant="action" data-area-menu="remove-group" @click="removeGroup(group)"><UiIcon name="delete" :size="null" />{{ t('Remove group') }}</UiButton>
           </div>
           <div v-else-if="menuFor === group.id" class="areas-group__menu">
             <UiButton variant="action" data-area-menu="zoom" @click="fromMenu('flyToGeoImport', group)"><UiIcon name="my_location" :size="null" />{{ t('Zoom to all') }}</UiButton>
             <UiButton v-if="fieldNamesOf(group).length" variant="action" data-area-menu="lines" :aria-controls="`area-lines-${group.id}`" @click="chooseLines(group)"><UiIcon name="edit" :size="null" />{{ t('Choose lines for this file') }}</UiButton>
-            <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="close" :size="null" />{{ t('Remove file') }}</UiButton>
+            <UiButton variant="action" data-area-menu="remove" @click="fromMenu('removeGeoImport', group)"><UiIcon name="delete" :size="null" />{{ t('Remove file') }}</UiButton>
           </div>
           <FileLinesPicker v-if="linesFor === group.id && group.type === 'file'" :id="`area-lines-${group.id}`" :names="fieldNamesOf(group)" :model-value="fileOf(group.id)?.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="(names) => display.act('setGeoImportLines', group.id, names)" @close="linesFor = null" />
           <template v-if="isOpen(group)">
-            <ul v-if="group.rows.length" class="areas-group__rows view-context__block-rows">
+            <ul v-if="group.rows.length" :id="`area-rows-${encodeURIComponent(group.id)}`" class="areas-group__rows view-context__block-rows">
               <li v-for="row in pageRows(group)" :key="row.id" class="areas-rows__item" :class="{ 'areas-row--hidden': row.hidden }">
                 <UiCheckbox v-if="selecting && row.source === 'drawn'" class="areas-tick" :model-value="tickedShapes.has(row.id)" :input-attrs="{ 'data-area-tick': row.id, 'aria-label': t('Select {name}', { name: row.name }) }" @update:model-value="(on) => setTick('shape', row.id, on)" />
                 <!-- Away from its file's group, a feature shows its file's tick: the file goes whole. -->
