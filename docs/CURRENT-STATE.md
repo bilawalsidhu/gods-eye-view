@@ -2496,6 +2496,9 @@ See [tools and the MCP server](TOOLS.md).
 Aircraft altitude-band queries require a reported barometric or geometric altitude
 for each match, so a grounded contact that reports none is left out of a band too.
 Queries without an altitude band retain unknown-altitude contacts.
+Thirteen countries too small for Natural Earth's scale (Monaco, Vatican City,
+Gibraltar, Nauru, Singapore and others) take their outline from
+`src/data/local_data/geoboundaries/` wherever a country is outlined or counted.
 `aircraft_in_area` counts a country, a state or province, or a named sea or
 natural region inside its outline, from the bundled Natural Earth packs (the
 `outlines` service; the feed is read as before and its rows are kept by the

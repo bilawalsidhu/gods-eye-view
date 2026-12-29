@@ -153,17 +153,20 @@ export function headSettingsText(def, params = {}) {
 }
 
 /**
- * The line under a run's name: where (the nearest town, else the
- * coordinates; a view, an item or a pin also gets its coordinates), how big,
- * then its head settings.
+ * The line under a run's name: where (a place found by its name, else the
+ * nearest town, else the coordinates; a view, an item or a pin also gets its
+ * coordinates), how big, then its head settings.
  * @param {{scope: object, def?: object, params?: object, city?: ?string}} input
  */
 export function runHeadLine({ scope, def, params, city }) {
   const centre = scopeCentre(scope);
   const parts = [];
-  if (city) parts.push(city);
+  // The town nearest the middle of London is Lambeth.
+  const where =
+    scope?.resolvedAreaId && scope.name ? runText(scope.name) : city;
+  if (where) parts.push(where);
   const drawnShape = scope?.kind === 'aoi' && scope.geometry !== 'point';
-  if (centre && (!city || !drawnShape)) parts.push(coordsText(centre));
+  if (centre && (!where || !drawnShape)) parts.push(coordsText(centre));
   const size = scopeSizeText(scope);
   if (size) parts.push(size);
   const settings = headSettingsText(def, params);
