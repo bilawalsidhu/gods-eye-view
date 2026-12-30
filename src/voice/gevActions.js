@@ -4085,7 +4085,32 @@ export function createGevActionRunner({
 
     if (name === 'spotlight_entities') {
       invalidateAnalystQueries();
-      return runSpotlightEntities(dataManager, args);
+      if (args.region?.view !== true)
+        return runSpotlightEntities(dataManager, args);
+      // What the camera shows, as an in-view question's highlight covers. The
+      // ground can take seconds to load: a later request or a clear wins.
+      const epoch = analystEpoch;
+      const clears = getSpotlightClearEpoch();
+      const region = await viewSpotlightRegion(
+        analystProviders(viewer, dataManager, {
+          floorServices,
+        }).getViewContext({ signal: runOptions.signal }),
+        args.region.label,
+      );
+      if (
+        runOptions.signal?.aborted ||
+        !current() ||
+        analystEpoch !== epoch ||
+        getSpotlightClearEpoch() !== clears
+      )
+        return {
+          ok: false,
+          action: 'spotlight_entities',
+          code: 'CANCELLED',
+          cancelled: true,
+          error: 'This request was superseded.',
+        };
+      return runSpotlightEntities(dataManager, { ...args, region });
     }
 
     if (name === 'clear_spotlight') {
@@ -6208,6 +6233,24 @@ function computeAutoFlyRangeM(target) {
     }
   }
   return null;
+}
+
+/**
+ * A highlight's area for the camera's view: its frame, or a circle around the
+ * view's centre while the camera has no usable frame. Without a camera it is
+ * empty, which the highlight refuses.
+ */
+async function viewSpotlightRegion(view, label) {
+  const frame = await view?.frame;
+  return {
+    ...(label ? { label } : {}),
+    ...(isViewFrame(frame)
+      ? { frame }
+      : view && {
+          center: { lat: view.lat, lon: view.lon },
+          radiusKm: view.viewRadiusKm,
+        }),
+  };
 }
 
 function buildSpotlightRegionFromScope(resolvedScope, rawScope = null) {
@@ -11714,7 +11757,10 @@ function sanitizeSpotlightRegion(raw) {
         : null;
     if (radiusKm !== null && radiusKm > 0) out.radiusKm = radiusKm;
   }
-  return out.bbox || out.polygons || (out.center && out.radiusKm) ? out : null;
+  if (isViewFrame(raw.frame)) out.frame = raw.frame;
+  return out.bbox || out.polygons || out.frame || (out.center && out.radiusKm)
+    ? out
+    : null;
 }
 
 function runSpotlightEntities(dataManager, args = {}) {
@@ -11780,7 +11826,7 @@ function runSpotlightEntities(dataManager, args = {}) {
       ok: false,
       action: 'spotlight_entities',
       error:
-        'Region requires bbox, polygons, or center+radiusKm; call resolve_area first for a named place.',
+        'Region requires bbox, polygons, center+radiusKm, or view: true; call resolve_area first for a named place.',
     };
   }
   const rawFilters = (Array.isArray(args.filters) ? args.filters : []).slice(
