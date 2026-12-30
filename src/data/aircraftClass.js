@@ -661,7 +661,8 @@ const designator = (value) =>
  * glider, light aircraft, helicopter or balloon and the aircraft flies higher
  * and faster than any of them can, else `held`, the one found before. A layer
  * keeps the answer on the aircraft's record (`wrongType`) and gives it back
- * as `held`, so the class does not change back when the aircraft slows down.
+ * as `held`: from then on every such type is wrong for that aircraft at any
+ * speed, so the class does not change back when the aircraft slows down.
  * @param {string|null|undefined} typeCode
  * @param {number|null|undefined} speedMps Speed over the ground.
  * @param {number|null|undefined} altitudeM
@@ -669,9 +670,12 @@ const designator = (value) =>
  * @returns {string|null}
  */
 export function wrongAircraftType(typeCode, speedMps, altitudeM, held = null) {
-  // Below the lowest limit there is nothing to look up.
-  if (!(altitudeM > OUTFLOWN_ABOVE_M && speedMps > OUTFLOWN_MPS.balloon))
-    return held;
+  // With none held, below the lowest limit there is nothing to look up.
+  if (
+    !held &&
+    !(altitudeM > OUTFLOWN_ABOVE_M && speedMps > OUTFLOWN_MPS.balloon)
+  )
+    return null;
   const code = designator(typeCode);
   const klass = GLIDER.has(code)
     ? 'glider'
@@ -682,7 +686,7 @@ export function wrongAircraftType(typeCode, speedMps, altitudeM, held = null) {
         : BALLOON.has(code)
           ? 'balloon'
           : null;
-  return klass && speedMps > OUTFLOWN_MPS[klass] ? typeCode : held;
+  return klass && (held || speedMps > OUTFLOWN_MPS[klass]) ? typeCode : held;
 }
 
 /** The class an OpenSky integer or ADS-B emitter category names, if any. */
@@ -773,8 +777,7 @@ export function classifyAircraft({
   const code = designator(typeCode);
   // With no type left but one found wrong, the aircraft still has a wrong one.
   const wrong = code
-    ? code === designator(wrongType) ||
-      wrongAircraftType(code, speedMps, altitudeM) !== null
+    ? wrongAircraftType(code, speedMps, altitudeM, wrongType) === code
     : Boolean(wrongType);
   if (wrong) {
     if (isJetCategory(category)) return categoryClass(category);

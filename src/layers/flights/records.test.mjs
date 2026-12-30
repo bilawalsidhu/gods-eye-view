@@ -907,9 +907,15 @@ test('an airliner its feed types as a glider stops being one at cruise, and stay
     { speedMps: 70, baroAltitudeM: 300 },
   ])
     assert.equal(report(fields).klass, 'airliner');
+  // The feed now names another small aircraft: no better than the first.
+  const slow = { speedMps: 70, baroAltitudeM: 300 };
+  const second = report({ ...slow, typeCode: 'EC35', category: 'A7' });
+  assert.equal(second.klass, 'airliner');
+  assert.equal(second.typeCode, null);
+  assert.equal(second.category, null);
   // Kept with the airframe across a time jump.
   store.reset();
-  assert.equal(report({ speedMps: 70, baroAltitudeM: 300 }).klass, 'airliner');
+  assert.equal(report(slow).klass, 'airliner');
   // A type that can be right decides again.
   const typed = report({ typeCode: 'A333', category: 'A5' });
   assert.equal(typed.klass, 'widebody');
@@ -931,6 +937,22 @@ test('a looked-up type the flight proves wrong gives way to the feed type', () =
   const next = store.receive(observation(fast), view()).meta;
   assert.equal(next.typeCode, 'B738');
   assert.equal(next.klass, 'airliner');
+});
+
+test('a hidden airliner found not to be a glider takes no other small type from a lookup', () => {
+  const store = records();
+  const id = observation().id;
+  const report = (fields) => store.receive(observation(fields), view()).meta;
+  report({ typeCode: 'GLID', speedMps: 240, baroAltitudeM: 11000 });
+  store.reset();
+  store.keepLookedUpType(id, { typeCode: 'EC35', typeName: 'EC135' });
+  const slow = { typeCode: 'B738', speedMps: 70, baroAltitudeM: 300 };
+  const shown = report(slow);
+  assert.equal(shown.typeCode, 'B738', 'the feed type is used at once');
+  assert.equal(shown.typeName, null);
+  store.reset();
+  store.keepLookedUpType(id, { typeCode: 'A333', typeName: 'Airbus A330' });
+  assert.equal(report(slow).klass, 'widebody');
 });
 
 test('a slow glider in high wave stays a glider', () => {

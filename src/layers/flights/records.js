@@ -755,11 +755,14 @@ export class FlightRecords {
   keepLookedUpType(id, { typeCode, typeName, registration } = {}) {
     const facts = this.airframes.get(id);
     if (!facts) return false;
-    if (typeCode) {
+    // Beside a type found wrong, no small aircraft's is taken.
+    const wrongType = wrongAircraftType(typeCode, null, null, facts.wrongType);
+    const believed = !typeCode || typeCode !== wrongType;
+    if (typeCode && believed) {
       facts.typeCode = typeCode;
       facts.typeLookedUp = true;
     }
-    facts.typeName = typeName || facts.typeName;
+    if (believed) facts.typeName = typeName || facts.typeName;
     facts.registration = registration || facts.registration;
     return true;
   }

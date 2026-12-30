@@ -356,7 +356,10 @@ test('a small aircraft type the flight proves wrong decides nothing', () => {
     classifyAircraft({ ...landing, callsign: 'SAA366' }),
     'airliner',
   );
-  // Another type, found since, decides as any does.
+  // Another small aircraft's type, found since, is no better.
+  for (const typeCode of ['EC35', 'C172', 'BALL', 'DISC'])
+    assert.equal(classifyAircraft({ ...landing, typeCode }), 'unknown');
+  // Any other type decides as it always does.
   assert.equal(classifyAircraft({ ...landing, typeCode: 'A333' }), 'widebody');
 });
 
@@ -394,6 +397,11 @@ test('a type found wrong is held for the aircraft', () => {
   assert.equal(wrongAircraftType('GLID', 246.9, 9982), 'GLID');
   assert.equal(wrongAircraftType('GLID', 70, 900, 'GLID'), 'GLID');
   assert.equal(wrongAircraftType('B738', 240, 11000, 'GLID'), 'GLID');
+  assert.equal(wrongAircraftType('B738', 70, 900, 'GLID'), 'GLID');
+  assert.equal(wrongAircraftType(null, 70, 900, 'GLID'), 'GLID');
+  // Another small aircraft's type is wrong too, at any speed or with none.
+  assert.equal(wrongAircraftType('EC35', 70, 900, 'GLID'), 'EC35');
+  assert.equal(wrongAircraftType('C172', null, null, 'GLID'), 'C172');
 });
 
 test('jet emitter categories', () => {

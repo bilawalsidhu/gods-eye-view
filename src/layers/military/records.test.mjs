@@ -696,6 +696,10 @@ test('a small aircraft type the flight proves wrong is dropped for good', () => 
   const landing = report({ speedMps: 80, baroAltitudeM: 500 });
   assert.equal(landing.klass, 'widebody');
   assert.equal(landing.category, 'A5');
+  // Another small aircraft's type is no better.
+  const second = { typeCode: 'C172', speedMps: 75, baroAltitudeM: 400 };
+  assert.equal(report(second).klass, 'widebody');
+  assert.equal(report(second).type, '');
   // A small aircraft's category is no better than its type: the callsign is
   // left, an airline's or not.
   const small = { speedMps: 80, baroAltitudeM: 500, category: 'B1' };

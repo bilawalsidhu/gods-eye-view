@@ -110,8 +110,9 @@ export function createLocalAdsbEnrichment({ source, onChange, now }) {
         value.typeCode,
         record.groundSpeedKt * KNOT_MPS,
         record.altitudeFt * FOOT_M,
+        value.wrongType,
       );
-      if (wrongType === null) return;
+      if (value.typeCode !== wrongType) return;
       value.wrongType = wrongType;
       value.typeCode = null;
       value.typeName = null;
@@ -130,10 +131,8 @@ export function createLocalAdsbEnrichment({ source, onChange, now }) {
         { kind: 'type', id: icao },
         (data) => {
           const value = entry(icao);
-          if (!data.typeCode || data.typeCode !== value.wrongType) {
-            value.typeCode = stickyText(data.typeCode, value.typeCode) || null;
-            value.typeName = stickyText(data.typeName, value.typeName) || null;
-          }
+          value.typeCode = stickyText(data.typeCode, value.typeCode) || null;
+          value.typeName = stickyText(data.typeName, value.typeName) || null;
           value.registration =
             stickyText(data.registration, value.registration) || null;
         },

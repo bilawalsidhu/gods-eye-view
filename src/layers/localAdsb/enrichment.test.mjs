@@ -113,8 +113,18 @@ test('a looked-up type the flight proves wrong is dropped for good', async (t) =
   assert.equal(classNow(at(3000, 120)).klass, 'helicopter');
   assert.equal(classNow(at(35_000, 470)).klass, 'airliner');
   assert.equal(app.enrichment.get('abc123').typeCode, null);
-  assert.deepEqual(classNow(at(3000, 140)), {
-    klass: 'airliner',
-    evidence: true,
-  });
+  const approach = at(3000, 140);
+  const airliner = { klass: 'airliner', evidence: true };
+  assert.deepEqual(classNow(approach), airliner);
+  // Another small aircraft's type for it is dropped too, at any speed.
+  const meta = app.enrichment.get('abc123');
+  meta.typeCode = 'C172';
+  meta.typeName = 'Cessna 172';
+  assert.deepEqual(classNow(approach), airliner);
+  assert.equal(meta.typeCode, null);
+  assert.equal(meta.typeName, null);
+  // One that can be right is kept.
+  meta.typeCode = 'A333';
+  assert.equal(classNow(approach).klass, 'widebody');
+  assert.equal(meta.typeCode, 'A333');
 });
