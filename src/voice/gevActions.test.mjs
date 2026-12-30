@@ -15441,38 +15441,73 @@ test('a boundary that arrives while the place is searched is used', async (t) =>
     });
 });
 
-test('a timed-out boundary moves the camera only for a place that is asked to be shown, found and out of view', async (t) => {
-  // Fort Canning at a distance from a turned or tilted camera, inside the
-  // rectangle around each view.
-  const seenFrom = (height, heading, pitch, northKm, eastKm, groundM = 0) => {
-    const pose = poseAt(1.35, 103.8, height, heading, pitch, {
-      fovy: Math.PI / 5,
-    });
-    const { position, direction, up, right, fovy, aspectRatio } = pose;
-    return {
-      camera: {
-        lat: 1.35,
-        lon: 103.8,
-        height,
-        pose: {
-          positionWC: position,
-          directionWC: direction,
-          upWC: up,
-          rightWC: right,
-          frustum: { fovy, aspectRatio, near: 1, far: 1e10 },
-        },
-        ports: {
-          globe: { isGlobeVisible: () => true },
-          query: { sampleHeightNow: () => groundM },
-        },
+/**
+ * A camera over Singapore, turned or tilted, and a place at a distance from
+ * it, inside the rectangle around the view.
+ */
+function seenFrom(height, heading, pitch, northKm, eastKm, groundM = 0) {
+  const pose = poseAt(1.35, 103.8, height, heading, pitch, {
+    fovy: Math.PI / 5,
+  });
+  const { position, direction, up, right, fovy, aspectRatio } = pose;
+  return {
+    camera: {
+      lat: 1.35,
+      lon: 103.8,
+      height,
+      pose: {
+        positionWC: position,
+        directionWC: direction,
+        upWC: up,
+        rightWC: right,
+        frustum: { fovy, aspectRatio, near: 1, far: 1e10 },
       },
-      place: {
-        ...SINGAPORE,
-        lat: 1.35 + northKm / 111.32,
-        lng: 103.8 + eastKm / 111.32,
+      ports: {
+        globe: { isGlobeVisible: () => true },
+        query: { sampleHeightNow: () => groundM },
       },
-    };
+    },
+    place: {
+      ...SINGAPORE,
+      lat: 1.35 + northKm / 111.32,
+      lng: 103.8 + eastKm / 111.32,
+    },
   };
+}
+
+test('a place on the screen is not flown to when the middle of its boundary is off it', async (t) => {
+  // The middle of each boundary is over 10 km to the side of a tilted camera.
+  for (const [name, west, east, flights] of [
+    ['the view is inside the boundary', 103.7, 104.1, 0],
+    ['the view is outside the boundary', 103.85, 103.99, 1],
+  ])
+    await t.test(name, async (t) => {
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        camera: seenFrom(2_600, 0, -20, 0, 0).camera,
+        outline: Promise.resolve({
+          ring: [
+            [west, 1.3],
+            [east, 1.3],
+            [east, 1.5],
+            [west, 1.5],
+            [west, 1.3],
+          ],
+          outlineSource: 'nominatim',
+        }),
+        modules: {
+          'ais-live-vessels': [
+            vesselRow('SG-1', '563000001', { lat: 1.4, lon: 103.9 }),
+          ],
+        },
+      });
+      const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+      assert.equal(answer.ok, true, answer.error);
+      assert.equal(answer.count, 1);
+      assert.equal(viewer.flights.length, flights);
+    });
+});
+
+test('a timed-out boundary moves the camera only for a place that is asked to be shown, found and out of view', async (t) => {
   const cases = [
     { name: 'list only', args: { show: 'list' }, says: null },
     {
