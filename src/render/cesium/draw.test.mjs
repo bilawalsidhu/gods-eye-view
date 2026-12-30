@@ -5850,6 +5850,84 @@ test('flow lines run their dashes toward the end, draped or not, on the frame cl
     set.dispose();
   }));
 
+test('a geodesic line turned about the axis draws as one cut anew there', () =>
+  withImageClasses(() => {
+    const { scene, draw } = drawOver();
+    // An inclined ring of long legs, at an orbit's height and below it.
+    const ring = (turnDeg, { lift = 0, n = 24 } = {}) => {
+      const flat = new Float64Array((n + 1) * 3);
+      const turn = Cesium.Matrix3.fromRotationZ(Cesium.Math.toRadians(turnDeg));
+      for (let i = 0; i <= n; i++) {
+        const u = (i / n) * 2 * Math.PI;
+        const p = Cesium.Cartesian3.fromRadians(
+          Math.atan2(Math.sin(u) * 0.6, Math.cos(u)),
+          Math.asin(Math.sin(u) * 0.78),
+          420_000 + 9_000 * Math.sin(u) + (i === 3 ? lift : 0),
+        );
+        Cesium.Cartesian3.pack(
+          Cesium.Matrix3.multiplyByVector(turn, p, p),
+          flat,
+          i * 3,
+        );
+      }
+      return {
+        id: 'ring',
+        positions: flat,
+        widthPx: 2,
+        mode: 'geodesic',
+        style: { kind: 'solid', color: [1, 1, 1, 0.5] },
+      };
+    };
+    const set = draw.lines({ id: 'moved' });
+    set.set([ring(0)]);
+    const drawnBy = (index) =>
+      scene.added[index]
+        .get(0)
+        .get(0)
+        .positions.map((p) => ({ ...p }));
+    const anew = (item) => {
+      const other = draw.lines({ id: `anew-${scene.added.length}` });
+      other.set([item]);
+      return drawnBy(scene.added.length - 1);
+    };
+    const check = (item, what) => {
+      set.upsert([item]);
+      const got = drawnBy(0);
+      const want = anew(item);
+      assert.equal(got.length, want.length, what);
+      const off = Math.max(
+        ...got.map((p, i) => Cesium.Cartesian3.distance(p, want[i])),
+      );
+      assert.ok(off < 1e-3, `${what}: ${off} m`);
+    };
+    check(ring(1), 'cut where it moved');
+    const cut = scene.added[0].get(0).get(0).positions;
+    for (const turn of [1.001, 1.3, 40, 180, -170, 0])
+      check(ring(turn), `turned to ${turn}`);
+    assert.equal(
+      scene.added[0].get(0).get(0).positions,
+      cut,
+      'turned in the points it has',
+    );
+    check(ring(0, { lift: 50 }), 'one position lifted');
+    check(ring(5, { lift: 50 }), 'and turned');
+    check(ring(5, { lift: 0.5 }), 'and lowered by half a metre');
+    check(ring(5, { n: 30 }), 'other legs');
+    const flipped = ring(5);
+    for (let i = 1; i < flipped.positions.length; i += 3)
+      flipped.positions[i] *= -1;
+    check(flipped, 'mirrored, not turned');
+    check(ring(5), 'cut anew');
+    const wider = ring(5);
+    for (let i = 0; i < wider.positions.length; i++)
+      if (i % 3 !== 2) wider.positions[i] *= 1.01;
+    check(wider, 'stretched, not turned');
+    check(ring(5), 'cut anew again');
+    const higher = ring(5);
+    higher.positions[8] += 40_000;
+    check(higher, 'one position moved along the axis');
+  }));
+
 test('a line with a depth-fail colour draws it behind the surface, and moves in place', () =>
   withImageClasses(() => {
     const { scene, draw } = drawOver();
