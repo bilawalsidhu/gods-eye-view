@@ -3,12 +3,13 @@
 // on a canvas and handed to the renderer as a data URL, so its texture atlas keeps
 // one copy per look however often the layer re-renders.
 
+import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import { NEWS_CATEGORIES, NEWS_SEVERITY } from './model.js';
 
 const CANVAS = 64;
 const BODY = 52; // disc diameter inside the canvas; the rest is rim and ring
 const INK = 'rgba(10, 10, 15, 0.92)';
-const SELECTED = '#00d4ff';
+const SELECTED = WORLD_OVERLAY_STYLE.mark;
 const COUNT_INK = '#e8eaed';
 
 /** Canvas pixels per marker pixel: the billboard is drawn at this ratio. */

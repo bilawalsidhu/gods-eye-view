@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DETECTION_THEME_MAP,
   NATIVE_CARD_STYLE,
@@ -77,4 +78,110 @@ test('normalizeOverlayColor and mixColorTowardWhite support hex, rgb triplets, a
     mixColorTowardWhite('rgb(100, 150, 200)', 0),
     'rgb(100, 150, 200)',
   );
+});
+
+const MAP_CARDS = readFileSync(
+  new URL('../ui/styles/map-cards.css', import.meta.url),
+  'utf8',
+);
+const [[, PROPERTIES], ...THEMES] = [
+  ...MAP_CARDS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(
+    /([^{}]+)\{([^{}]*)\}/g,
+  ),
+].map(([, selector, body]) => [
+  selector.trim(),
+  new Map(
+    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [
+      name,
+      value.trim(),
+    ]),
+  ),
+]);
+
+/** The tokens as a page with these custom properties loads them. */
+async function tokensWith(properties, page) {
+  const before = {
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+  };
+  globalThis.document = { documentElement: {} };
+  globalThis.getComputedStyle = () => ({
+    getPropertyValue: (name) => properties.get(name) ?? '',
+  });
+  try {
+    return await import(`./worldOverlayTokens.js?${page}`);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+}
+
+const STYLES = [
+  'WORLD_OVERLAY_STYLE',
+  'NEWS_CARD_FONTS',
+  'CCTV_THUMBNAIL_STYLE',
+  'NATIVE_CARD_STYLE',
+  'DETECTION_THEME_MAP',
+  'NATIVE_CARD_THEME_PLATES',
+  'DETECTION_STYLE',
+];
+const words = (value) => JSON.stringify(value).toLowerCase();
+
+test('the sheet and the defaults without it draw the same cards', async () => {
+  const bare = await tokensWith(new Map(), 'bare');
+  const page = await tokensWith(PROPERTIES, 'page');
+  for (const name of STYLES)
+    assert.equal(
+      words(page[name]).replaceAll("'", '\\"'),
+      words(bare[name]),
+      name,
+    );
+});
+
+test('every property of the sheet changes a card, and none a sensor view', async () => {
+  const bare = await tokensWith(PROPERTIES, 'plain');
+  const drawn = (tokens) => words(STYLES.map((name) => tokens[name]));
+  for (const name of PROPERTIES.keys()) {
+    const value = name.endsWith('-rgb')
+      ? '1 2 3'
+      : name.endsWith('-radius')
+        ? '7px'
+        : 'Themed';
+    const themed = await tokensWith(new Map(PROPERTIES).set(name, value), name);
+    assert.notEqual(drawn(themed), drawn(bare), name);
+    for (const view of ['retro', 'surveillance', 'thermal'])
+      assert.deepEqual(
+        themed.DETECTION_THEME_MAP[view],
+        bare.DETECTION_THEME_MAP[view],
+      );
+  }
+});
+
+test('a value the canvas could not use keeps the default', async () => {
+  const tokens = await tokensWith(
+    new Map([
+      ['--map-accent-rgb', 'tomato'],
+      ['--map-bracket-rgb', '300 1 1'],
+      ['--map-card-radius', '1rem'],
+    ]),
+    'broken',
+  );
+  assert.equal(tokens.WORLD_OVERLAY_STYLE.accent, '#6be8ff');
+  assert.equal(tokens.WORLD_OVERLAY_STYLE.radius, 4);
+  assert.match(tokens.DETECTION_THEME_MAP._default.line, /\(0, 244, 255,/);
+});
+
+test('a theme changes only what the sheet has, in a form the canvas takes', () => {
+  for (const [selector, properties] of THEMES) {
+    assert.match(selector, /^:root\[data-theme='[\w-]+'\]$/);
+    for (const [name, value] of properties) {
+      assert.ok(PROPERTIES.has(name), `${selector} ${name}`);
+      if (name.endsWith('-rgb'))
+        assert.ok(
+          /^\d+ \d+ \d+$/.test(value) &&
+            value.split(' ').every((one) => one <= 255),
+          `${selector} ${name}: ${value}`,
+        );
+      if (name.endsWith('-radius')) assert.match(value, /^\d+px$/);
+    }
+  }
 });

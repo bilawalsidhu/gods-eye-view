@@ -213,3 +213,34 @@ test('Realtime adapter routes text through the injected engine and keeps voice s
   assert.equal(starts, 1);
   assert.equal(adapter.getStartOptions().textOnly, undefined);
 });
+
+test('ChatGPT captures the current typed pointer without exporting its identity or location', async () => {
+  let snapshot = {
+    fresh: true,
+    entity: { kind: 'flight', id: 'private-id', label: 'private-label' },
+    lat: 12.34,
+    lon: 56.78,
+  };
+  let captures = 0;
+  const f = fixture({
+    pointer: {
+      beginChatTurn() {
+        captures++;
+        return snapshot;
+      },
+    },
+  });
+  assert.equal(f.chat.start(), true);
+  assert.equal(f.chat.sendText('What is this?'), true);
+  await tick();
+  const first = f.requests[0].body.messages.at(-1).content;
+  assert.match(first, /"pointing":"flight"/);
+  assert.doesNotMatch(first, /private-id|private-label|12\.34|56\.78/);
+  snapshot = null;
+  assert.equal(f.chat.sendText('What is here?'), true);
+  await tick();
+  assert.match(f.requests[1].body.messages.at(-1).content, /"target":"none"/);
+  assert.equal(captures, 2);
+  assert.equal(f.chat.sendText('x'.repeat(7801)), false);
+  assert.equal(captures, 2);
+});

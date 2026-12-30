@@ -29,7 +29,7 @@
   color: var(--text-secondary);
   background: transparent;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: calc(0.5rem * var(--corner-scale));
   cursor: pointer;
   box-shadow: none;
 }
@@ -39,7 +39,7 @@
   height: 2.45rem;
   padding: 0.48rem;
   border: 1px solid rgb(var(--color-text-primary-rgb) / 0.36);
-  border-radius: 0.65rem;
+  border-radius: calc(0.65rem * var(--corner-scale));
   background: rgb(var(--color-text-primary-rgb) / 0.04);
   box-shadow:
     0 0 0 0.18rem rgb(var(--color-text-primary-rgb) / 0.04),
@@ -86,7 +86,7 @@
   color: var(--text-primary);
   background: rgb(var(--color-surface-blue-rgb) / 0.97);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
-  border-radius: 0.9rem;
+  border-radius: calc(0.9rem * var(--corner-scale));
   box-shadow: 0 1rem 3rem rgb(var(--color-black-rgb) / 0.533333333333);
   text-align: left;
   font: 0.8rem/1.5 var(--font-sans);
@@ -169,7 +169,7 @@
   /* Shown only in short windows, where #gev-chat-suggestions is hidden. */
   display: none;
   border: 1px solid var(--glass-border);
-  border-radius: 1rem;
+  border-radius: calc(1rem * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.019607843137);
   color: rgb(var(--color-text-primary-rgb) / 0.78);
   padding: 0.35rem 0.65rem;
@@ -181,7 +181,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 0.65rem 0.8rem;
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.019607843137);
 }
 .gev-chat-message[data-role='user'] {
@@ -220,7 +220,7 @@
   margin: 0.4rem 0.8rem 0.8rem;
   padding: 0.65rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.250980392157);
-  border-radius: 0.65rem;
+  border-radius: calc(0.65rem * var(--corner-scale));
   background: rgb(var(--color-surface-recessed-rgb) / 0.501960784314);
 }
 #gev-chat-input {
@@ -259,7 +259,7 @@
   /* Chat's one main action: the kit's primary button fills it
      (action-button.css). */
   padding: 0;
-  border-radius: 0.4rem;
+  border-radius: calc(0.4rem * var(--corner-scale));
   cursor: pointer;
 }
 #gev-chat-send:disabled {
@@ -330,7 +330,7 @@
   flex: 0 0 2rem;
   height: 2rem;
   border: 0;
-  border-radius: 0.4rem;
+  border-radius: calc(0.4rem * var(--corner-scale));
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
@@ -347,7 +347,7 @@
   margin: 0.4rem 0.8rem;
   padding: 0.7rem;
   border: 1px solid var(--glass-border);
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   background: var(--color-surface-recessed);
 }
 #gev-chat-attach-menu label {
@@ -398,7 +398,7 @@
   white-space: nowrap;
   padding: 0.3rem 0.5rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.250980392157);
-  border-radius: 1rem;
+  border-radius: calc(1rem * var(--corner-scale));
   background: rgb(var(--color-accent-bright-rgb) / 0.078431372549);
   color: var(--accent);
   font: inherit;
@@ -431,7 +431,7 @@
 #gev-chat-panel[data-minimized='true'] {
   width: min(15rem, calc(100vw - 1.5rem));
   transition: width 180ms ease;
-  border-radius: 1rem;
+  border-radius: calc(1rem * var(--corner-scale));
   overflow: visible;
 }
 #gev-chat-panel[data-minimized='true'] > :not(#gev-chat-form) {
@@ -493,7 +493,7 @@
   box-sizing: border-box;
   padding: 0.65rem 0.8rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.149019607843);
-  border-radius: 0.85rem;
+  border-radius: calc(0.85rem * var(--corner-scale));
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   box-shadow: 0 0.5rem 1.5rem rgb(var(--color-black-rgb) / 0.333333333333);
   animation: gev-reply-slide 180ms ease-out;
@@ -614,7 +614,7 @@
   min-height: 2rem;
   padding: 0.3rem 0.75rem 0.3rem 0.45rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.4);
-  border-radius: 0.45rem;
+  border-radius: calc(0.45rem * var(--corner-scale));
   background: rgb(var(--color-accent-bright-rgb) / 0.121568627451);
   color: var(--accent);
   font: 600 0.75rem var(--font-sans);
@@ -651,7 +651,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 0.45rem;
+  border-radius: calc(0.45rem * var(--corner-scale));
   background: var(--color-white);
   color: var(--color-surface-overlay);
   font-size: 0;
@@ -670,7 +670,7 @@
 .gev-chat-message[data-role='user'] > span {
   min-width: 0;
   padding: 0.65rem 0.8rem;
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   background: rgb(var(--color-accent-bright-rgb) / 0.078431372549);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.125490196078);
 }
@@ -688,7 +688,7 @@
   grid-column: 2;
   min-width: 0;
   padding: 0.65rem 0.8rem;
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.019607843137);
 }
 .gev-chat-message[data-role='assistant'] > .gev-chat-results {
@@ -707,7 +707,7 @@
   width: 1.75rem;
   height: 1.75rem;
   margin: 0.4rem 0 0;
-  border-radius: 0.45rem;
+  border-radius: calc(0.45rem * var(--corner-scale));
   background: var(--color-surface-overlay) url('/logo.svg') center / 1.45rem
     1.45rem no-repeat;
   font-size: 0;
@@ -724,7 +724,7 @@
   gap: 1rem;
   padding: 0.65rem 0.9rem 0.85rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.32);
-  border-radius: 1.35rem;
+  border-radius: calc(1.35rem * var(--corner-scale));
   background: linear-gradient(
     155deg,
     rgb(var(--color-surface-overlay-rgb) / 0.98),
@@ -906,7 +906,7 @@
   white-space: nowrap;
   padding: 5px 8px;
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.149019607843);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   color: var(--color-text-cool);
   background: rgb(var(--color-accent-bright-rgb) / 0.03137254902);
   font: 11px var(--font-sans);
@@ -1082,7 +1082,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-radius: 1.35rem;
+  border-radius: calc(1.35rem * var(--corner-scale));
 }
 #command-dock #gev-voice-control[data-status='error'] > .gev-voice-readout {
   display: none;
@@ -1187,7 +1187,7 @@
   gap: 0;
   padding: 0.65rem 0.8rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.149019607843);
-  border-radius: 0.85rem;
+  border-radius: calc(0.85rem * var(--corner-scale));
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   box-shadow: 0 0.5rem 1.5rem rgb(var(--color-black-rgb) / 0.333333333333);
 }
@@ -1410,7 +1410,7 @@
 .gev-voice-hints q {
   padding: 0.25rem 0.6rem;
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 0.45rem;
+  border-radius: calc(0.45rem * var(--corner-scale));
   color: var(--text-primary);
 }
 #gev-voice-preview-empty[hidden] + .gev-voice-hints,
@@ -1440,7 +1440,7 @@
   min-height: 2rem;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 0.45rem;
+  border-radius: calc(0.45rem * var(--corner-scale));
   color: var(--text-secondary);
   background: transparent;
   box-shadow: none;
@@ -1596,7 +1596,7 @@
   padding: 0.55rem 0.6rem;
   background: rgb(var(--color-surface-blue-rgb) / 0.62);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.24);
-  border-radius: 0.5rem;
+  border-radius: calc(0.5rem * var(--corner-scale));
   text-align: start;
 }
 .gev-chat-result [hidden] {

@@ -26,7 +26,7 @@
 
 .gev-status-badge--box {
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   font-size: 9px;
   letter-spacing: 1px;
   text-transform: uppercase;

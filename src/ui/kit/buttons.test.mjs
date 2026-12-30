@@ -29,7 +29,10 @@ const HEIGHTS = {
   regular: '32px',
   large: '40px',
 };
-const RADII = { '--button-radius-small': '6px', '--button-radius': '8px' };
+const RADII = {
+  '--button-radius-small': 'calc(6px * var(--corner-scale))',
+  '--button-radius': 'calc(8px * var(--corner-scale))',
+};
 
 // The components that draw the four panels and their rows.
 const PANEL_VIEWS = [

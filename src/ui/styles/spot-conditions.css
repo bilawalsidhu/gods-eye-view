@@ -17,7 +17,7 @@
     rgb(var(--color-white-rgb) / 0.025)
   );
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.16);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .spot-conditions__weather-icon {
@@ -122,7 +122,7 @@
   border: 1px solid rgb(var(--color-white-rgb) / 0.06);
   border-left: 2px solid
     var(--hazard-tone, rgb(var(--color-accent-bright-rgb) / 0.5));
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -240,7 +240,7 @@
   padding: 0.45rem 0.55rem;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .spot-conditions__field > .material-symbols-outlined {

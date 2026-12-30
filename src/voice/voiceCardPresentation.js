@@ -7,6 +7,7 @@ import {
 } from './speech.js';
 import { MAX_SHOWN_LINE as MAX_LINE, presentResult } from './resultDisplay.js';
 import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
+import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 
 import { getLocale, msg, t } from '../i18n/index.js';
 /**
@@ -109,10 +110,33 @@ function patchStep(state, event, match, patch) {
   return state;
 }
 
-function annotationIds(result) {
-  return (Array.isArray(result.items) ? result.items : [])
-    .filter((item) => item?.ok && item.outlinePending && item.id)
-    .map((item) => String(item.id));
+/** Names the marks that stay points; '' when there are none to name. */
+function missingOutlines(marks) {
+  const places = marks
+    .filter((mark) => mark.status === 'failed')
+    .map((mark) => spokenLabel(mark.label, 40))
+    .filter(Boolean)
+    .join(', ');
+  return places && cardLine(t('No outline: {places}', { places }), 96);
+}
+
+/** What a result card says about its marks' outlines; a traced one, nothing. */
+function outlineNotes(marks = []) {
+  return [
+    marks.some((mark) => mark.status === 'pending') && t('Tracing outlines'),
+    missingOutlines(marks),
+  ].filter(Boolean);
+}
+
+/** The same for the plan step that drew the marks, in one line. */
+function outlineDetail(marks = []) {
+  if (!marks.length) return '';
+  const has = (status) => marks.some((mark) => mark.status === status);
+  if (has('pending')) return t('Tracing outline');
+  if (!has('failed')) return t('Outline traced');
+  return (
+    (has('resolved') && missingOutlines(marks)) || t('Outline unavailable')
+  );
 }
 
 /**
@@ -208,7 +232,7 @@ export function reduceVoiceCard(state, event) {
             label: planStepLabel(event.name, event.arguments || {}),
             status: 'running',
             detail: '',
-            annotationIds: [],
+            outlines: [],
             args: event.arguments || {},
           },
         ].slice(-MAX_STEPS),
@@ -236,8 +260,8 @@ export function reduceVoiceCard(state, event) {
             : result.ok || result.needsClarification
               ? 'done'
               : 'failed',
-          detail: result.outlinePending ? t('Tracing outline') : '',
-          annotationIds: result.outlinePending ? annotationIds(result) : [],
+          detail: '',
+          outlines: outlineMarksOf(result),
         }),
       );
       // A result for a call this turn never showed is stale.
@@ -279,38 +303,34 @@ export function reduceVoiceCard(state, event) {
           show: shown.show ?? null,
           kind: shown.kind ?? null,
           extra: shown.extra ?? null,
+          outlines: outlineMarksOf(result),
         },
         announce: spokenLabel(shown.display.title, titleMax()),
       });
     }
     case 'outline': {
-      const id = event.id == null ? null : String(event.id);
-      if (!id) return state;
-      for (let index = state.steps.length - 1; index >= 0; index--) {
-        const step = state.steps[index];
-        if (!step.annotationIds?.includes(id)) continue;
-        const remaining = step.annotationIds.filter((other) => other !== id);
-        const steps = state.steps.slice();
-        steps[index] = {
-          ...step,
-          annotationIds: remaining,
-          detail: remaining.length
-            ? t('Tracing outline')
-            : event.status === 'resolved'
-              ? t('Outline traced')
-              : t('Outline unavailable'),
-        };
-        return reveal({ ...state, steps });
-      }
-      return state;
+      let changed = false;
+      const settle = (part) => {
+        const outlines = settleOutline(part?.outlines, event);
+        if (outlines === part?.outlines) return part;
+        changed = true;
+        return { ...part, outlines };
+      };
+      const steps = state.steps.map(settle);
+      const result = settle(state.result);
+      if (!changed) return state;
+      const next = { ...state, steps, result };
+      // Clearing the map does not bring a hidden card back.
+      return event.status === 'removed' ? next : reveal(next);
     }
     default:
       return state;
   }
 }
 
-// The title and lines keep the bidi isolates t() puts around values (U+2066–U+2069),
-// so a Latin name keeps its order and stays apart from its source in RTL text.
+// The title, lines and notes keep the bidi isolates t() puts around values
+// (U+2066–U+2069), so a Latin name keeps its order and stays apart from its
+// source in RTL text.
 function cardLine(line, max) {
   const text = boundedLabel(
     String(line ?? '').replace(/(?:(?![\u2066-\u2069])[\p{Cc}\p{Cf}])+/gu, ' '),
@@ -332,6 +352,7 @@ export function formatResultCardView(resultState) {
   const display = resultState?.display || null;
   const allNotes = [
     ...(display?.notes || []),
+    ...outlineNotes(resultState?.outlines),
     ...(display?.sources || []).map((source) =>
       t('Source: {label}', { label: source.label }),
     ),
@@ -354,7 +375,7 @@ export function formatResultCardView(resultState) {
           completeNotes.slice(MAX_NOTES - 1).join('; '),
         ]
       : completeNotes
-    : allNotes.map((note) => spokenLabel(note, 96)).slice(0, MAX_NOTES);
+    : allNotes.map((note) => cardLine(note, 96)).slice(0, MAX_NOTES);
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
@@ -418,7 +439,7 @@ export function voiceCardView(state) {
       label: step.label,
       status: step.status,
       statusText: STATUS_TEXT[step.status] ? t(STATUS_TEXT[step.status]) : '',
-      detail: step.detail || '',
+      detail: step.detail || outlineDetail(step.outlines),
     })),
     result: formatResultCardView(state.result),
     turnResults: state.turnResults || [],

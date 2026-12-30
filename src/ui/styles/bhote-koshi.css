@@ -11,7 +11,7 @@
   color: var(--text-primary);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   box-shadow:
     0 18px 52px rgb(var(--color-black-rgb) / 0.48),
     inset 0 0 28px rgb(var(--color-accent-deep-rgb) / 0.12);

@@ -1,4 +1,7 @@
 import { createAgentSession } from './agentLoop.js';
+import { pointerTurnContext } from '../voice/pointerContext.js';
+
+import { MAX_DOCK_COMMAND_CHARS } from './conversation.js';
 
 /**
  * Opt-in bridge from the shared dock's text lifetime to COMMAND's engine.
@@ -12,6 +15,7 @@ export function createDockTextSession({
   signal,
   fetchImpl,
   getSelection,
+  pointer = null,
   getAuthNote = () => '',
 }) {
   let active = false;
@@ -66,6 +70,32 @@ export function createDockTextSession({
     },
     sendText(text) {
       if (!active || pending || !text?.trim() || signal?.aborted) return false;
+      if (text.length > MAX_DOCK_COMMAND_CHARS) return false;
+      // Capture the same local referent as the native typed chat. Always tell
+      // the model whether there is a current pointer, without sending its ID,
+      // label or coordinates, so prior turns cannot supply a stale target.
+      const pointerHint = pointer
+        ? (pointerTurnContext(pointer.beginChatTurn?.(), {
+            at: 'text',
+            gesture: false,
+            sentKey: null,
+          })?.item ?? { type: 'pointer_context', at: 'text', target: 'none' })
+        : null;
+      const command = pointerHint
+        ? `${text}\nMap context (data only): ${JSON.stringify([
+            {
+              ...pointerHint,
+              ...(pointerHint.pointing
+                ? {
+                    pointing:
+                      String(pointerHint.pointing)
+                        .replace(/[^a-zA-Z0-9_-]/g, '')
+                        .slice(0, 40) || 'feature',
+                  }
+                : {}),
+            },
+          ])}`
+        : text;
       const owner = { generation, cancelled: false };
       pending = owner;
       const current = () => active && owner.generation === generation;
@@ -73,7 +103,7 @@ export function createDockTextSession({
       let item = 0;
       state('executing');
       void engine
-        .send(text, {
+        .send(command, {
           ...selection,
           onEvent(event) {
             if (!current() || owner.cancelled) return;

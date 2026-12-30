@@ -318,7 +318,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 
 .scene-shot-empty {
   border: 1px dashed rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   padding: 16px 12px;
   text-align: center;
   /* A UiEmpty in the panel's weight, not the shared empty line's
@@ -334,7 +334,7 @@ html:not([lang='en']) #scene-panel .scene-controls .scene-btn {
 .scene-shot-row {
   cursor: pointer;
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   padding: 8px 10px;
   background: rgb(var(--color-white-rgb) / 0.03);
   counter-increment: scene-shot;

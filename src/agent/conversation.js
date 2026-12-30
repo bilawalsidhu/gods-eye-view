@@ -26,6 +26,8 @@ const MAX_HISTORY_MESSAGES = 40;
 
 /** Per-message content ceiling. Tool results are the usual offender. */
 const MAX_CONTENT_CHARS = 8000;
+// Leave room for the dock's bounded, provider-neutral pointing hint.
+const MAX_DOCK_COMMAND_CHARS = MAX_CONTENT_CHARS - 200;
 
 /** Serialized tool-result ceiling, kept well inside MAX_CONTENT_CHARS. */
 const MAX_TOOL_RESULT_CHARS = 6000;
@@ -559,6 +561,7 @@ export {
   CHARS_PER_TOKEN,
   ESSENTIAL_RESULT_KEYS,
   MAX_CONTENT_CHARS,
+  MAX_DOCK_COMMAND_CHARS,
   MAX_HISTORY_MESSAGES,
   MAX_TOOL_RESULT_CHARS,
   boundedResultJson,
