@@ -136,7 +136,6 @@ import {
   selectAnalystRows,
   validateAnalystSpec,
 } from '../data/analystEngine.js';
-import { findApproximateStrait } from '../data/approximateStraits.js';
 import { isSharedAreaName } from '../data/areaResolver.js';
 import { worldClock } from '../time/worldClock.js';
 import {
@@ -3239,10 +3238,9 @@ export function createGevActionRunner({
       });
 
       // A named scope's place, or null when it is not found or the search fails.
-      const geocodeScope = async (text, options = {}) => {
+      const geocodeScope = async (text) => {
         try {
           const outcome = await placeSearch.geocode(text, {
-            ...options,
             signal: queryAbort.signal,
           });
           return exactPlace(outcome, text).place;
@@ -3514,26 +3512,27 @@ export function createGevActionRunner({
                     region = late.found;
                   return Boolean(region) && region.error !== 'region-timeout';
                 };
-                const strait = findApproximateStrait(placeName);
-                let place = null;
+                let known = null;
                 // A name several places share is asked about: the camera does
                 // not choose one of them.
-                if (!strait)
-                  await waitAtMost(
-                    isSharedAreaName(placeName)
-                      ? lateLookup
-                      : geocodeScope(String(placeName).trim(), {
-                          bias: defaultAnnotationResolver.viewportBias(viewer),
-                        }).then((found) => {
-                          place = found;
+                await waitAtMost(
+                  isSharedAreaName(placeName)
+                    ? lateLookup
+                    : voiceAreas
+                        .placeWithoutBoundary(placeName, {
+                          signal: queryAbort.signal,
+                        })
+                        .then((found) => {
+                          known = found;
                         }),
-                    LATE_REGION_WAIT_MS,
-                    queryAbort.signal,
-                  );
+                  LATE_REGION_WAIT_MS,
+                  queryAbort.signal,
+                );
                 if (!queryStillCurrent()) return cancelledAnswer();
                 if (!takeLate()) {
-                  const target = strait
-                    ? extractTargetFromRegion(strait)
+                  const place = known?.place ?? null;
+                  const target = known?.region
+                    ? extractTargetFromRegion(known.region)
                     : extractTargetFromPlace(place, placeName);
                   const inView =
                     Boolean(target) &&

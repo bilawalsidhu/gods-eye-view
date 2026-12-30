@@ -991,6 +991,27 @@ export function createVoiceAreas({
   }
 
   /**
+   * Where a named place is while its boundary still loads, as `region` or as
+   * the place search's `place`; null when nothing knows it. The host's answer
+   * comes first and the built-in straits second, as in `resolveRegion`.
+   */
+  async function placeWithoutBoundary(name, { signal } = {}) {
+    const bias = viewportBias(viewer);
+    const region =
+      (await namedScopeRegion(name, signal)) ?? findApproximateStrait(name);
+    if (signal?.aborted) return null;
+    if (region) return { region };
+    const query = String(name).trim();
+    try {
+      const outcome = await placeSearch.geocode(query, { bias, signal });
+      const { place } = exactPlace(outcome, query);
+      return place ? { place } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * A city the place search knows, as a centre and a radius sized to the
    * place (`CITY_RADIUS_KM` when it gives no extent), or null for anything
    * that is not a city, a partial match, or no answer. `bias` is the box it is
@@ -1500,6 +1521,7 @@ export function createVoiceAreas({
     resolveAreaAction,
     resolveAreaScope,
     resolveRegion,
+    placeWithoutBoundary,
     viewCenter,
     drawArea,
     dispose: () => resolver.dispose(),

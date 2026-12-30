@@ -15346,6 +15346,102 @@ test('a bundled strait is framed as a strait while its boundary is slow', async 
   assert.equal(searches, 0, 'the strait is known without a search');
 });
 
+test('a slow boundary asks an embedding application about the place first', async (t) => {
+  const circle = (name, lat, lon, radiusKm) => ({
+    name,
+    center: { lat, lon },
+    radiusKm,
+  });
+  const box = (name, west, south, east, north) => ({
+    name,
+    bbox: [west, south, east, north],
+  });
+  for (const { title, name, known, found, searched, over, says } of [
+    {
+      title: 'a circle it knows',
+      name: 'Harbour Approach',
+      known: circle('Harbour Approach', 4, 100, 400),
+      over: { lat: 4, lng: 100 },
+      says: /map moved to Harbour Approach/,
+    },
+    {
+      title: 'a box it knows',
+      name: 'Northern Sector',
+      known: box('Northern Sector', 30, 12, 60, 40),
+      over: { lat: 26, lng: 45 },
+      says: /map moved to Northern Sector/,
+    },
+    {
+      title: 'its own circle for a built-in strait',
+      name: 'Strait of Hormuz',
+      known: circle('Strait of Hormuz', 24, 60, 300),
+      over: { lat: 24, lng: 60 },
+      says: /map moved to Strait of Hormuz/,
+    },
+    {
+      title: 'a built-in strait it does not know',
+      name: 'Strait of Hormuz',
+      over: { lat: 26.57, lng: 56.25 },
+      says: /map moved to Strait of Hormuz/,
+    },
+    {
+      title: 'a place only its search knows',
+      name: 'Singapore',
+      found: SINGAPORE,
+      searched: ['Singapore'],
+      over: SINGAPORE,
+      says: /map moved to Singapore/,
+    },
+    {
+      title: 'a name its search refuses',
+      name: 'area:1',
+      searched: ['area:1'],
+      says: /map did not move/,
+    },
+  ])
+    await t.test(title, async (t) => {
+      const searches = [];
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        geocode: async () => assert.fail('the runner searched around it'),
+        areaOptions: {
+          findRegion: () => NEVER,
+          resolveNamedScope: async () => known ?? null,
+          placeSearch: {
+            geocode: async (query) => {
+              searches.push(query);
+              return { place: found ?? null, answered: true };
+            },
+          },
+        },
+      });
+      const answer = await askPastBoundaryWaits(t, run, showIn(name));
+      assert.equal(answer.code, 'region-timeout');
+      assert.match(answer.error, says);
+      assert.equal(answer.autoFlew, over ? true : undefined);
+      assert.equal(viewer.flights.length, over ? 1 : 0);
+      if (over) assertCameraOver(viewer, over);
+      assert.deepEqual(searches, searched ?? []);
+    });
+});
+
+test('a shared name is asked about, not shown where an embedding application has it', async (t) => {
+  let asked = 0;
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    areaOptions: {
+      findRegion: () => NEVER,
+      resolveNamedScope: async () => {
+        asked += 1;
+        return { center: { lat: 42, lon: 43.5 }, radiusKm: 250 };
+      },
+    },
+  });
+  const answer = await askPastBoundaryWaits(t, run, showIn('Georgia'));
+  assert.equal(answer.code, 'region-timeout');
+  assert.match(answer.error, /map did not move/);
+  assert.equal(viewer.flights.length, 0);
+  assert.equal(asked, 0);
+});
+
 test('analyst_query with show answers in full when the boundary arrives during the flight', async (t) => {
   const outline = Promise.withResolvers();
   const { run, viewer, outlineCalls } = makeSlowBoundaryRunner(t, {
