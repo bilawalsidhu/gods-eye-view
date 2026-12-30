@@ -36,8 +36,9 @@ const TOP_ACTIONS = '#top-center-actions';
 const RESET_ACTION = '#reset-globe-view';
 const MIN_ROOM = 240;
 const MIN_PANEL_HEIGHT = 120;
-/** The least a panel above chat needs; with less room chat covers it. */
-const MIN_ABOVE = 200;
+/** The least a panel above chat needs, with less room chat covers it: Data
+    Layers' own controls take 195px of it while its search is open. */
+const MIN_ABOVE = 260;
 const MIN_WIDTH = 280;
 /** The lane the side panels' icons take (--panel-rail-clearance). */
 const RAIL_LANE = 48;
@@ -362,8 +363,11 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const room = Math.floor(bottom - top);
     if (room < MIN_ROOM) return null;
     // Half the column, where a panel fits in the rest.
-    const half = Math.max(MIN_ROOM, Math.floor((room - SIDE_GAP) / 2));
-    const split = lane && room - SIDE_GAP - half >= MIN_ABOVE ? half : null;
+    const half = Math.min(
+      Math.floor((room - SIDE_GAP) / 2),
+      room - SIDE_GAP - MIN_ABOVE,
+    );
+    const split = lane && half >= MIN_ROOM ? half : null;
     const column = lane && {
       top,
       bottom: split ? bottom - split - SIDE_GAP : bottom,

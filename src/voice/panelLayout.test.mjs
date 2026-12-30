@@ -680,6 +680,31 @@ function lowPage(t) {
   return fixture;
 }
 
+test('chat shares the column only where Data Layers can show search results', async (t) => {
+  const fixture = besideDockPage(t);
+  const dock = fixture.rects.get(fixture.$('#command-dock'));
+  // The column runs from 96 to 8px under the dock.
+  Object.assign(dock, box(486, 519, 428, 80));
+  await bind(t, fixture);
+  assert.equal(document.body.dataset.chatBesideDock, 'panel', '511px');
+  Object.assign(dock, box(486, 520, 428, 80));
+  globalThis.dispatchEvent(new Event('resize'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(document.body.dataset.chatBesideDock, 'split', '512px');
+  assert.equal(startColumn.value.bottom - startColumn.value.top, 260);
+});
+
+test('Authoring keeps to the column it shares with chat', (t) => {
+  const fixture = besideDockPage(t);
+  styleFixture(t, ['scenes'], '');
+  const stack = fixture.$('#left-panel-stack');
+  const authoring = stack.appendChild(document.createElement('div'));
+  authoring.id = 'scene-panel';
+  assert.equal(getComputedStyle(authoring).width, '360px');
+  stack.style.setProperty('--start-column-width', '304px');
+  assert.equal(getComputedStyle(authoring).width, '304px');
+});
+
 test('asking for a panel in a low window steps chat down to its bar', async (t) => {
   const fixture = lowPage(t);
   let steps = 0;

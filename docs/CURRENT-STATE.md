@@ -10896,7 +10896,7 @@ panel open chat keeps its height. Expand in chat's header gives it the whole
 column over the open panel (`panel`), Shrink gives the panel its place back, and
 the choice is kept for the next opening. Asking for a left panel while chat
 covers it, from the rail, by a shortcut, a command or a guide, shrinks chat
-until it next opens. A column with under 452px has no room for both: there chat
+until it next opens. A column with under 512px has no room for both: there chat
 takes all of it, without Expand, and asking for a panel minimizes chat. While
 chat is open the readout under the title and the bottom-start readout are out of
 sight, and the left panels stay beside their rail whatever their edge switch

@@ -471,6 +471,7 @@ export class PanelLayoutController {
       ],
       ['width', column && `${column.width}px`],
       ['--side-panel-min-expanded-width', column && `${column.width}px`],
+      ['--start-column-width', column && `${column.width}px`],
     ])
       if (value) stack.style.setProperty(name, value);
       else stack.style.removeProperty(name);

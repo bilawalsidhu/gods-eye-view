@@ -186,6 +186,7 @@ test('the left stack lines up with chat while they share a column', async () => 
       stack.style.getPropertyValue('--side-panel-min-expanded-width'),
       '394px',
     );
+    assert.equal(stack.style.getPropertyValue('--start-column-width'), '394px');
     assert.equal(r.settle(), 1);
     const before = r.layouts();
     const finished = [];

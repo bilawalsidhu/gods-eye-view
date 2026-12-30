@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { startColumn } from './coveredStartPanels.js';
 import { PanelChrome } from './panelChrome.js';
 
 function fakePanelChrome() {
@@ -66,4 +67,34 @@ test('suspendPanelPersistence suppresses storage writes across nested holds and 
   owner.setPanelCollapsed('pp-toggles', false, { explicit: true });
   assert.equal(saves.length, 2);
   assert.deepEqual(saves[1], { panelId: 'pp-toggles', collapsed: false });
+});
+
+test('a held or unsaved Data Layers change leaves whether it opens with chat as it was', (t) => {
+  const savedDoc = globalThis.document;
+  const panelEl = {
+    id: 'data-panel',
+    classList: { contains: () => false, add() {}, remove() {}, toggle() {} },
+    closest: () => null,
+  };
+  globalThis.document = {
+    getElementById: (id) => (id === 'data-panel' ? panelEl : null),
+  };
+  startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+  t.after(() => {
+    globalThis.document = savedDoc;
+    startColumn.value = null;
+  });
+  const { owner } = fakePanelChrome();
+  const kept = [];
+  owner._panelPosition = { saveCompanionClosed: (closed) => kept.push(closed) };
+  const release = owner.suspendPanelPersistence();
+  owner.setPanelCollapsed('data-panel', false, { explicit: true });
+  release();
+  owner.setPanelCollapsed('data-panel', true, {
+    explicit: true,
+    persist: false,
+  });
+  assert.deepEqual(kept, []);
+  owner.setPanelCollapsed('data-panel', true, { explicit: true });
+  assert.deepEqual(kept, [true]);
 });

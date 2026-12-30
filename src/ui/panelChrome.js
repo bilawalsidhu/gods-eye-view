@@ -374,6 +374,8 @@ export class PanelChrome {
       explicit &&
       !restore &&
       !peer &&
+      persist !== false &&
+      !this._persistenceHolds &&
       panelId === 'data-panel' &&
       startColumn.value &&
       !(nextCollapsed && startPanelsCovered.value)
