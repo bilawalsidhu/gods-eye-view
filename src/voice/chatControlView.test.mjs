@@ -1383,6 +1383,43 @@ test('Recent lists past questions behind its button and puts one in the input', 
   assert.equal(list.hidden, true);
 });
 
+test('Escape closes an open Recent list from its button or a question, and is the page’s when closed', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, send } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await send('Fly to Tokyo');
+  session.emit({ type: 'completion', status: 'completed' });
+  await settle();
+  const list = $('#gev-chat-recent-list');
+  const button = $('#gev-chat-recent-button');
+  let reachedPage = 0;
+  const count = () => reachedPage++;
+  document.addEventListener('keydown', count);
+  t.after(() => document.removeEventListener('keydown', count));
+  const escape = (element) => {
+    element.focus();
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  for (const from of [() => button, () => list.querySelector('button')]) {
+    button.click();
+    await settle();
+    assert.equal(list.hidden, false);
+    escape(from());
+    await settle();
+    assert.equal(list.hidden, true);
+    assert.equal(reachedPage, 0);
+    assert.equal(document.activeElement, button);
+  }
+  escape(button);
+  assert.equal(reachedPage, 1);
+});
+
 test('the empty chat turns through example questions until the first message', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { pinia, settle } = mountVoiceView(t);
@@ -1402,6 +1439,19 @@ test('the empty chat turns through example questions until the first message', a
   ui.update('chat', { minimized: false, empty: false });
   await settle();
   assert.equal(shown(), 'Ask GEV anything about the map…');
+  // Nothing turns behind a conversation, a minimized or a closed chat: the
+  // question is the one that was showing.
+  for (const away of [{ empty: false }, { minimized: true }, { open: false }]) {
+    ui.update('chat', { open: true, minimized: false, empty: true });
+    await settle();
+    const before = shown();
+    ui.update('chat', away);
+    await settle();
+    t.mock.timers.tick(6000);
+    ui.update('chat', { open: true, minimized: false, empty: true });
+    await settle();
+    assert.equal(shown(), before, JSON.stringify(away));
+  }
 });
 
 test('a closed chat opens docked; the bar and Settings keep its place', (t) => {

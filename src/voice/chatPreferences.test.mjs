@@ -140,6 +140,11 @@ test('picking a past question keeps the unsent draft for Down', (t) => {
   type('A long question I am still writing', 5);
   prefs.recall('Fly to Tokyo');
   assert.equal(field.value, 'Fly to Tokyo');
+  assert.equal(field.selectionStart, 12, 'typing goes on after it');
   assert.equal(press('ArrowDown').used, true);
   assert.equal(field.value, 'A long question I am still writing');
+  // Inside the text, Down stays the text's own.
+  prefs.recall('Fly to Tokyo');
+  type('Fly to Tokyo', 5);
+  assert.equal(press('ArrowDown').used, false);
 });

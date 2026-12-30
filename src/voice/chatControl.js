@@ -627,6 +627,16 @@ export function bindChatControl({
     ui.on('chat-recent-toggle', () =>
       ui.update('chat', { recentOpen: !chat().recentOpen }),
     ),
+    // Escape closes the list and returns to its Recent button.
+    ui.on('chat-recent-keydown', (event) => {
+      if (event.key !== 'Escape' || !chat().recentOpen) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ui.update('chat', { recentOpen: false });
+      ui.element('chatPanel')
+        ?.querySelector?.('#gev-chat-recent-button')
+        ?.focus?.();
+    }),
     ui.on('chat-close', dismiss),
     ui.on('chat-input', (value) => {
       if (draft !== value) draftReference = null;

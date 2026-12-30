@@ -139,14 +139,14 @@ function inlineRuns(value) {
   <section id="gev-chat-panel" :hidden="!props.view.chat.open" :data-minimized="props.view.chat.minimized ? 'true' : undefined" :data-floating="props.view.placement?.floating ? 'true' : undefined" :data-dragging="props.view.placement?.dragging ? 'true' : undefined" :aria-label="t('AI chat')">
     <UiPanelHeader tag="header" class="gev-chat-header" :title="t('GEV CHAT')">
       <template #actions>
-        <UiButton variant="icon" id="gev-chat-recent-button" :aria-label="t('Recent')" :title="t('Recent')" aria-controls="gev-chat-recent-list" :aria-expanded="String(props.view.chat.recentOpen)" @click="emit('chat-recent-toggle')" @keydown.esc.stop="props.view.chat.recentOpen && emit('chat-recent-toggle')"><UiIcon name="history" :size="16" /></UiButton>
+        <UiButton variant="icon" id="gev-chat-recent-button" :aria-label="t('Recent')" :title="t('Recent')" aria-controls="gev-chat-recent-list" :aria-expanded="String(props.view.chat.recentOpen)" @click="emit('chat-recent-toggle')" @keydown="emit('chat-recent-keydown', $event)"><UiIcon name="history" :size="16" /></UiButton>
         <UiButton v-if="props.view.panel" variant="icon" id="gev-voice-settings-button" :aria-label="t('Settings')" :title="t('Settings')" aria-controls="gev-voice-panel" :aria-expanded="String(props.view.voicePanel.settingsExpanded)" @click="emit('settings-button')"><UiIcon name="settings" :size="16" /></UiButton>
         <UiButton v-if="props.view.placement?.expandable" variant="icon" id="gev-chat-expand" :pressed="Boolean(props.view.placement.expanded)" :aria-label="t('Expand chat to a full-height column')" :title="props.view.placement.expanded ? t('Shrink') : t('Expand')" @click="emit('panel-expand')"><UiIcon :name="props.view.placement.expanded ? 'close_fullscreen' : 'open_in_full'" :size="16" /></UiButton>
       </template>
       <template #collapse><PanelLayoutButtons :floating="props.view.placement?.floating" @dock="emit('panel-dock')" :minimized="props.view.chat.minimized" @minimize="emit('chat-minimize')" /></template>
       <template #close><UiCloseButton id="gev-chat-close" :label="t('Close chat')" :title="t('Close chat')" @click="emit('chat-close')" /></template>
     </UiPanelHeader>
-    <div id="gev-chat-recent-list" role="group" :aria-label="t('Recent')" :hidden="!props.view.chat.recentOpen">
+    <div id="gev-chat-recent-list" role="group" :aria-label="t('Recent')" :hidden="!props.view.chat.recentOpen" @keydown="emit('chat-recent-keydown', $event)">
       <UiButton v-for="question in props.view.chat.recent" :key="question" :title="question" @click="emit('chat-recent-pick', question)">{{ question }}</UiButton>
       <UiEmpty v-if="!props.view.chat.recent.length" :title="t('No recent questions')" />
     </div>

@@ -92,7 +92,7 @@ export function bindChatPreferences({
       if (historyIndex < 0)
         saved = { text: getDraft(), reference: getReference() };
       historyIndex = index;
-      setDraft(text, { caret: 0 });
+      setDraft(text, { caret: text.length });
       render();
     },
     /**
@@ -114,9 +114,16 @@ export function bindChatPreferences({
       )
         return false;
       const up = event.key === 'ArrowUp';
-      // Keep history navigation at the start of recalled text. Moving the
+      // Keep history navigation at the start of recalled text, and for Down
+      // also at its end, where a picked question leaves the caret. Moving the
       // caret into a message returns arrow keys to native textarea editing.
-      if (input.selectionStart !== 0 || (!up && historyIndex < 0)) return false;
+      const caret = input.selectionStart;
+      if (
+        up
+          ? caret !== 0
+          : historyIndex < 0 || (caret !== 0 && caret !== input.value.length)
+      )
+        return false;
       event.preventDefault();
       if (up) {
         if (historyIndex < 0)
