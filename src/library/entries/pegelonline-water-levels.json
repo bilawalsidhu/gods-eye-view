@@ -5,7 +5,7 @@
   "title": "German waterway gauges, water levels (PEGELONLINE)",
   "provider": "WSV PEGELONLINE",
   "description": "About 690 gauges on Germany's federal waterways and coasts with their latest water level: cm at most, metres above datum at some canals and reservoirs. Coloured by state against mean low and high water; stale values marked. Raw data.",
-  "icon": "≈",
+  "icon": "water",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": ["DE", "NL", "CH"],

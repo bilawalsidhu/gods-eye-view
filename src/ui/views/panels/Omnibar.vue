@@ -7,7 +7,10 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
-import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
+import {
+  CONTEXT_SHOW_VIEW_EVENT,
+  isVisibleDialogElement,
+} from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
 import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
@@ -23,9 +26,10 @@ import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
-import { defaultParams, scopeFits } from '../../../workflows/registry.js';
+import { defaultParams } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { drawnOption, namedAreaOption, placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { namedPlaceScope } from '../../../workflows/placeOutline.js';
+import { drawnOption, namedAreaOption, runnableScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -36,6 +40,7 @@ import {
 } from '../../../data/spotlight.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiKbd from '../../kit/UiKbd.vue';
 import { vRootClass } from '../../rail/rootClass.js';
 
 // One field for places, layers and questions. Places run through the location
@@ -1076,6 +1081,12 @@ async function runWorkflowRow(item, signal, current) {
   const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
   const name = translateKnown(def?.title ?? '');
   const refuse = (text) => new ActionFailed(text, { translated: true });
+  if (item.setup) {
+    // A phrase that sets params ("next iss pass") sets them in Setup too.
+    const params = def?.phraseParams?.[item.phrase] ? defaultParams(def, item.phrase) : undefined;
+    if (!runsStore.openSetup(item.workflowId, { params })) throw refuse(workflowRefusal('not_started', { name }));
+    return;
+  }
   let place = null;
   let scope = null;
   const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
@@ -1094,12 +1105,20 @@ async function runWorkflowRow(item, signal, current) {
     }
     if (current !== generation || signal.aborted) return;
     if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
-    scope = placeScope({ ...place, name: place.name || item.place });
+    const findArea = async (ask) => {
+      let record = null;
+      await runner.value('resolve_area', { ...ask, draw: false }, { signal, onArea: (area) => (record = area) });
+      return record;
+    };
+    ({ scope } = await namedPlaceScope(def, { ...place, name: place.name || item.place }, runner.value && findArea));
+    if (current !== generation || signal.aborted) return;
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => runnableScope(def, option.scope));
     scope = chosen?.scope ?? null;
   }
+  // A view runs as its rectangle where the workflow takes areas alone.
+  scope = runnableScope(def, scope) ?? scope;
   if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
@@ -1516,12 +1535,6 @@ function onKeydown(event) {
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
 
-/** Whether an element is on screen: neither it nor a container is hidden. */
-function isShown(element) {
-  if (element.closest('[hidden]')) return false;
-  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
-}
-
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
   if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
@@ -1530,7 +1543,7 @@ function onGlobalKeydown(event) {
   // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
   const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
-  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  if ([...modals].some(isVisibleDialogElement) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
@@ -1612,14 +1625,15 @@ watch(
       <span class="omnibar-spotlight-pill__dot" aria-hidden="true"></span>
       <span class="omnibar-spotlight-pill__label">{{ sayWords(spotlightState.labelWords, spotlightState.label) }}</span>
       <span v-if="Number.isFinite(spotlightState.matchCount)" class="omnibar-spotlight-pill__count">{{ spotlightState.matchCount }}</span>
-      <UiCloseButton class="omnibar-spotlight-pill__clear" bare :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
+      <UiCloseButton class="omnibar-spotlight-pill__clear" :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
     </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
-      <UiIcon class="omnibar-search-icon" name="search" :size="null" />
+      <UiIcon class="omnibar-search-icon" name="search" :size="16" />
       <input
         ref="input"
         id="gev-omnibar-input"
+        class="ui-search-field__input"
         type="text"
         maxlength="300"
         role="combobox"
@@ -1642,7 +1656,7 @@ watch(
         @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
         @blur="focused = false"
       />
-      <kbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
+      <UiKbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</UiKbd>
       <UiButton class="omnibar-mic" :pressed="voiceOn" pressed-class="active" :disabled="!voice.controls" :label="t('Talk to GEV')" @click="onMic(true)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
       </UiButton>
@@ -1706,7 +1720,7 @@ watch(
   transform: translateX(-50%);
   z-index: 150;
   width: clamp(20rem, calc(100vw - 56rem), 34rem);
-  color: var(--text-primary, #e6f5ff);
+  color: var(--text-primary, var(--color-text-tint));
   font-family: var(--font-mono);
   font-size: 13px;
 }
@@ -1721,11 +1735,11 @@ watch(
   max-width: min(92vw, 340px);
   padding: 0.24rem 0.5rem 0.24rem 0.62rem;
   border-radius: 999px;
-  background: rgba(5, 16, 26, 0.88);
-  border: 1px solid rgba(54, 220, 255, 0.55);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--color-surface-blue-rgb) / 0.88);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.55);
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(18px);
-  color: #e6fbff;
+  color: var(--color-text-tint);
   font: 600 0.7rem var(--font-mono, monospace);
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -1735,8 +1749,8 @@ watch(
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #36dcff;
-  box-shadow: 0 0 8px rgba(54, 220, 255, 0.85);
+  background: var(--color-accent-bright);
+  box-shadow: 0 0 8px rgb(var(--color-accent-bright-rgb) / 0.85);
   flex: none;
 }
 .omnibar-spotlight-pill__label {
@@ -1746,24 +1760,13 @@ watch(
 .omnibar-spotlight-pill__count {
   padding: 0.05rem 0.36rem;
   border-radius: 999px;
-  background: rgba(54, 220, 255, 0.22);
-  color: #7eeeff;
+  background: rgb(var(--color-accent-bright-rgb) / 0.22);
+  color: var(--color-accent-pale);
   font-size: 0.66rem;
 }
+/* The kit's close button (close-button.css); the pill only places it. */
 .omnibar-spotlight-pill__clear {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  color: rgba(199, 235, 245, 0.85);
-  font-size: 0.9rem;
-  line-height: 1;
-}
-.omnibar-spotlight-pill__clear:hover {
-  color: #041018;
-  background: #36dcff;
+  flex: none;
 }
 .omnibar-field {
   position: relative;
@@ -1775,47 +1778,27 @@ watch(
   padding-inline: 0.75rem 0.3rem;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  border-radius: calc(10px * var(--corner-scale));
+  box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.4);
   backdrop-filter: blur(24px) saturate(1.4);
 }
 .omnibar-field:focus-within {
-  border-color: rgba(54, 220, 255, 0.6);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(54, 220, 255, 0.16);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.6);
+  box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.4), 0 0 0 3px rgb(var(--color-accent-bright-rgb) / 0.16);
 }
 .has-results .omnibar-field { border-end-start-radius: 0; border-end-end-radius: 0; }
+/* The input, its glyph and its key cap are the kit search box's
+   (search-field.css): the frame around them is the Omnibar's own. */
 .omnibar-search-icon {
   flex: none;
-  width: 1.1rem;
+  width: 16px;
   overflow: hidden;
-  color: rgba(199, 225, 231, 0.65);
-  font-size: 1.1rem;
+  color: rgb(var(--color-text-cool-rgb) / 0.65);
   pointer-events: none;
 }
-#gev-omnibar-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  font: 0.82rem var(--font-sans, sans-serif);
-  background: none;
-  border: 0;
-}
-#gev-omnibar-input::placeholder { color: rgba(199, 225, 231, 0.65); }
-#gev-omnibar-input:focus-visible { outline: none !important; }
-.omnibar-kbd {
-  flex: none;
-  padding: 0.12rem 0.38rem;
-  color: rgba(199, 225, 231, 0.72);
-  font: 0.58rem var(--font-mono);
-  border: 1px solid rgba(199, 225, 231, 0.2);
-  border-radius: 4px;
-}
-.omnibar-field:focus-within .omnibar-kbd { display: none; }
-button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
+button:where(:not(.ui-button--icon)) { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
-button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: -2px; }
 .omnibar-mic {
   display: grid;
   flex: none;
@@ -1823,16 +1806,20 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   width: var(--omnibar-mic-size, 2rem);
   height: var(--omnibar-mic-size, 2rem);
   padding: 0;
-  color: #30c2e0;
-  background: rgba(29, 69, 81, 0.25);
-  border: 1px solid rgba(48, 194, 224, 0.4);
-  border-radius: 8px;
+  color: var(--color-accent-mid);
+  background: rgb(var(--color-accent-deep-rgb) / 0.25);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.4);
+  border-radius: calc(8px * var(--corner-scale));
 }
-.omnibar-mic.active,
 .omnibar-mic:not(:disabled):is(:hover, :focus-visible) {
-  color: #36dcff;
-  background: rgba(25, 151, 178, 0.2);
-  border-color: #36dcff;
+  color: var(--color-accent-bright);
+  background: rgb(var(--color-accent-muted-rgb) / 0.2);
+  border-color: var(--color-accent-bright);
+}
+.omnibar-mic.active {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 .omnibar-edge {
   display: none;
@@ -1841,8 +1828,8 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   padding: 1.5px;
   border-radius: inherit;
   pointer-events: none;
-  background: conic-gradient(from var(--gev-edge-angle), transparent, #36dcffb3 25%, #b6f5ff 29%, transparent 41%, transparent 61%, #36dcff70 75%, transparent 86%);
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  background: conic-gradient(from var(--gev-edge-angle), transparent, rgb(var(--color-accent-bright-rgb) / 0.701960784314) 25%, var(--color-accent-pale) 29%, transparent 41%, transparent 61%, rgb(var(--color-accent-bright-rgb) / 0.439215686275) 75%, transparent 86%);
+  mask: linear-gradient(var(--color-white) 0 0) content-box, linear-gradient(var(--color-white) 0 0);
   mask-composite: exclude;
 }
 @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
@@ -1870,11 +1857,11 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
     ))
   );
   overflow: auto;
-  background: rgba(50, 54, 62, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(var(--color-text-steel-rgb) / 0.86);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-top: 0;
-  border-radius: 0 0 10px 10px;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 0 0 calc(10px * var(--corner-scale)) calc(10px * var(--corner-scale));
+  box-shadow: 0 14px 32px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(26px) saturate(1.2);
 }
 ul, p { margin: 0; }
@@ -1885,16 +1872,16 @@ p { padding: var(--omnibar-message-padding, 0.55rem) 0.7rem; }
   align-items: center;
   gap: 0.6rem;
   padding: var(--omnibar-item-padding, 0.45rem) 0.55rem;
-  color: rgba(214, 220, 226, 0.92);
+  color: rgb(var(--color-text-cool-rgb) / 0.92);
   font-size: 0.74rem;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
-  border-radius: 6px;
+  text-shadow: 0 1px 0 rgb(var(--color-black-rgb) / 0.45);
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
-.omnibar-item[aria-selected=true] { color: #f0f4f8; background: rgba(255, 255, 255, 0.08); }
+.omnibar-item[aria-selected=true] { color: var(--selected-text); background: var(--selected-fill); box-shadow: inset 0 0 0 1px var(--selected-border); }
 /* Hover is a lighter mark than the row Enter runs. */
 @media (hover: hover) {
-  .omnibar-item:hover:not([aria-selected=true]) { color: #e6ebf0; background: rgba(255, 255, 255, 0.04); }
+  .omnibar-item:hover:not([aria-selected=true]) { color: var(--color-text-primary); background: rgb(var(--color-white-rgb) / 0.04); }
 }
 .omnibar-item-icon {
   display: inline-grid;
@@ -1913,7 +1900,7 @@ small {
   flex: 0 1 auto;
   max-width: 45%;
   overflow: hidden;
-  color: rgba(214, 220, 226, 0.8);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.58rem;
   letter-spacing: 0.06em;
   text-overflow: ellipsis;
@@ -1925,12 +1912,12 @@ small {
   gap: 6px;
   padding: 0.45rem 0.55rem 0.55rem;
   margin-bottom: 0.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 
 .omnibar-strip__title {
   /* At least 4.5:1 on the results panel. */
-  color: rgba(214, 220, 226, 0.88);
+  color: rgb(var(--color-text-cool-rgb) / 0.88);
   font-size: 0.58rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
@@ -1941,7 +1928,7 @@ small {
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, var(--color-black) calc(100% - 24px), transparent);
 }
 
 .omnibar-strip__chips::-webkit-scrollbar {
@@ -1954,38 +1941,38 @@ small {
   align-items: center;
   gap: 5px;
   padding: 5px 10px 5px 7px;
-  color: rgba(225, 232, 238, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
   font: 500 0.72rem/1.2 var(--font-sans, inherit);
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-radius: 999px;
   cursor: pointer;
 }
 
 .omnibar-strip__chip .material-symbols-outlined {
-  color: rgba(214, 220, 226, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-size: 0.95rem;
 }
 
 .omnibar-strip__chip:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.12);
+  border-color: rgb(var(--color-white-rgb) / 0.18);
 }
 
 .omnibar-strip__chip.active {
-  color: #fff;
-  background: rgba(54, 220, 255, 0.16);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* The chip the arrow keys are on. */
 .omnibar-strip__chip.focused {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 1px rgba(54, 220, 255, 0.35);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.14);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
+  box-shadow: 0 0 0 1px rgb(var(--color-accent-bright-rgb) / 0.35);
 }
 
 

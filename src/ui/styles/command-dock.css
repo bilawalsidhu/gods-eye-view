@@ -42,7 +42,7 @@
   margin: -14px 0;
   padding: 19px 14px 12px;
   /* Its glass is the voice control's own (foundation.css). */
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
 }
 
 #command-dock .gev-voice-kicker {
@@ -51,7 +51,7 @@
   right: 14px;
   left: 14px;
   overflow: hidden;
-  color: rgba(190, 221, 230, 0.52);
+  color: rgb(var(--color-text-primary-rgb) / 0.52);
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 1.5px;

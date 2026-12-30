@@ -114,6 +114,33 @@ test('a failed classification source preserves known identities and makes no fal
   assert.equal(registry.isMilitaryIcao('abc123'), false);
 });
 
+test('a classification request has 30 seconds, with or without AbortSignal.any', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const any = AbortSignal.any;
+  t.after(() => {
+    AbortSignal.any = any;
+  });
+  for (const supported of [any, undefined]) {
+    AbortSignal.any = supported;
+    let asked;
+    const registry = createMilitaryRegistry({
+      source: identitySource((_query, { signal }) => {
+        asked = signal;
+        return new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        );
+      }),
+    });
+    const refresh = registry.refreshMilitaryRegistryIfStale();
+    t.mock.timers.tick(29_999);
+    assert.equal(asked.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(asked.reason.name, 'TimeoutError');
+    await refresh;
+    registry.dispose();
+  }
+});
+
 test('disposing a registry fed directly by its layer also clears classification', () => {
   const registry = createMilitaryRegistry();
   registry.registerMilitaryIcaos(['abc123']);

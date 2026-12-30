@@ -10,7 +10,15 @@ import {
   usesInput,
 } from '../cameraScripts.js';
 import { contractDriver, runCameraScript } from '../cameraRunner.js';
-import { deepEqual, equal, near, nearAngle, nearVec, ok } from '../expect.js';
+import {
+  deepEqual,
+  equal,
+  near,
+  nearAngle,
+  nearVec,
+  ok,
+  throws,
+} from '../expect.js';
 import { eyeMoved } from '../../../geo/eyeMoves.js';
 import {
   cross,
@@ -698,6 +706,65 @@ export function cameraChecks() {
             ok(dot(f.z, unit(at)) > 0.99, `orbit: z is up ${i}`);
           }
         }
+        r.camera.follow(null);
+        r.destroy();
+      },
+    },
+    {
+      id: 'camera.followLift',
+      port: 'camera',
+      title:
+        'a lifted follow shows its target above the middle from the user’s own eye, straight down too',
+      async run(h) {
+        const r = await fresh(h);
+        if (!r.capabilities.has('followLift')) {
+          r.destroy();
+          return { skip: 'no followLift' };
+        }
+        const { width, height } = SCRIPT_VIEWPORT;
+        const at = h.toEcef({ lon: -97.74, lat: 30.27, height: 9000 });
+        const target = {
+          key: 'test:lifted',
+          position: () => at,
+          frame: 'enu',
+          viewFrom: { x: 0, y: -8000, z: 5500 },
+        };
+        const range = Math.hypot(8000, 5500);
+        const shownAt = (y, what) => {
+          const p = r.query.project(at);
+          near(p.x, width / 2, 0.5, `${what}: across`);
+          near(p.y, height * y, 0.5, `${what}: down`);
+        };
+        equal(r.camera.followLift, 0, 'no lift at first');
+        for (const bad of [-0.1, 0.5, NaN])
+          throws(() => (r.camera.followLift = bad), `a lift of ${bad}`);
+        r.camera.follow(target);
+        await h.frame(r);
+        shownAt(0.5, 'without a lift');
+        const own = r.camera.pose();
+        const offset = r.camera.followOffset.get();
+
+        r.camera.followLift = 0.25;
+        await h.frame(r);
+        shownAt(0.25, 'lifted');
+        const lifted = r.camera.pose();
+        nearVec(lifted.position, own.position, 1e-3, 'the eye stays');
+        nearAngle(lifted.heading, own.heading, 1e-6, 'the heading stays');
+        nearVec(r.camera.followOffset.get(), offset, 1e-3, 'offset');
+
+        // Nearly straight down the view cannot turn: it stays as it was.
+        const down = { x: 0, y: -range * 0.01, z: range };
+        r.camera.followOffset.set(down);
+        await h.frame(r);
+        shownAt(0.25, 'straight down');
+        nearAngle(r.camera.pose().heading, own.heading, 1e-3, 'heading, down');
+        nearVec(r.camera.followOffset.get(), down, 1e-3, 'offset, down');
+
+        r.camera.followOffset.set(target.viewFrom);
+        r.camera.followLift = 0;
+        await h.frame(r);
+        shownAt(0.5, 'the lift taken back');
+        nearVec(r.camera.pose().position, own.position, 1e-3, 'the eye again');
         r.camera.follow(null);
         r.destroy();
       },

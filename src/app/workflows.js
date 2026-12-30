@@ -21,6 +21,7 @@ import {
   scopePoint,
 } from '../workflows/coreWorkflows.js';
 import { createRunArtifacts } from '../workflows/artifacts.js';
+import { cardMarkId, isShownDrawing } from '../workflows/placeScope.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
 import { sharedLocation } from '../ui/panelContext.js';
@@ -134,7 +135,7 @@ function marksFor(pathMarks, artifact) {
  * rings apart), which `positions` flattens.
  */
 export function drawnScopeOf(mark) {
-  if (mark?.manual !== true || mark.hidden || mark.owner) return null;
+  if (!isShownDrawing(mark)) return null;
   const name = mark.name || drawMarkFallbackName(mark);
   const own = (scope) => ({
     ...scope,
@@ -213,15 +214,12 @@ export function runScopes({ card, view, marks, selectedMarkId: picked } = {}) {
   const identity = card?.identity;
   const lat = identity?.lat ?? card?.lat;
   const lon = identity?.lon ?? card?.lon;
-  // A drawn shape's own card (src/ui/placeCard.js drawnPlaceIdentity): the
-  // shape is the place, listed first below, not a point at its centre.
-  const cardMarkId =
-    typeof identity?.id === 'string' && identity.id.startsWith('drawn:')
-      ? identity.id.slice('drawn:'.length)
-      : null;
-  const selectedMarkId = picked ?? cardMarkId;
+  // A drawn shape's own card: the shape is the place, listed first below, not
+  // a point at its centre.
+  const shapeOfCard = cardMarkId(card);
+  const selectedMarkId = picked ?? shapeOfCard;
   if (
-    !cardMarkId &&
+    !shapeOfCard &&
     identity?.layerId &&
     identity.id != null &&
     Number.isFinite(lat) &&
@@ -538,7 +536,9 @@ export function installWorkflows({
     start: (request) => store.start(request),
     /**
      * Draw a host's own marks with every path from now on: `marker(artifact)`
-     * gets the track artifact (`positions`, `label`, `band`, `inView`) and
+     * gets the track artifact (`positions`, `label`, `band`, and `inView`:
+     * the stretch from rise to set, `{positions, from, to}`, with `before`
+     * or `after` true where the pass goes on past the window searched) and
      * returns board specs. Returns the removal.
      */
     addPathMarks(marker) {

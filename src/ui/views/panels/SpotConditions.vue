@@ -235,7 +235,6 @@ const nearCards = computed(() => {
       tone,
       toneText: inspectorFeedLabel(tone, feed),
       headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(beyondOnly ? beyond.length : fold.count),
-      stateWord: Boolean(group.readFailed || group.loading),
       scope: group.readFailed || group.loading || inSwath.value ? '' : (fold.overheadOnly ? overheadLabel : fold.both ? [groupLabel('nearby'), overheadLabel].join(' · ') : groupLabel(empty || beyondOnly ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
@@ -573,7 +572,6 @@ const distance = (n) => {
         :tone="card.tone"
         :tone-text="card.toneText"
         :headline="card.headline"
-        :state-word="card.stateWord"
         :scope="card.scope"
         :bar="card.bar"
         :rows="card.rows"

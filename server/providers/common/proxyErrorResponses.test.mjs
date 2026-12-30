@@ -104,6 +104,7 @@ function fixture(name, overrides = {}, preview = false) {
     'celestrakOmmUrl',
     'celestrakSatcatUrl',
     'launchLibraryRecentUrl',
+    'launchLibraryUpcomingUrl',
   ]
     .map(extract)
     .join('\n');

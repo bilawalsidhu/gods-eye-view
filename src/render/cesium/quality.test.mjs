@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { QUALITY_KEYS, checkPortShape } from '../contract/index.js';
-import { createCesiumQuality, errorFactor } from './quality.js';
+import {
+  FAR_ABOVE_M,
+  FAR_FULL_MIN_DETAIL,
+  NEAR_BELOW_M,
+  createCesiumQuality,
+  errorFactor,
+} from './quality.js';
 
 function event() {
   const listeners = new Set();
@@ -209,6 +215,108 @@ test('a tileset added while detail is lowered is lowered on the next tick', () =
   quality.set({ tiles3dDetail: 1 });
   assert.equal(late.maximumScreenSpaceError, 4);
   assert.equal(scene.preRender.size, 1);
+});
+
+test('far out, tilesets draw at their own error; near, lowered again', () => {
+  const { quality, scene, primitives, tick } = fixture();
+  const google = new Tileset(16);
+  primitives.items.push(google);
+  scene.camera = { positionCartographic: { height: 300_000 } };
+  quality.set({ tiles3dDetail: FAR_FULL_MIN_DETAIL });
+  const lowered = 16 * errorFactor(FAR_FULL_MIN_DETAIL);
+  assert.equal(google.maximumScreenSpaceError, lowered);
+  scene.camera.positionCartographic.height = FAR_ABOVE_M;
+  tick();
+  assert.equal(google.maximumScreenSpaceError, 16, 'far: its own error');
+  // Between the two heights it stays as it was, either way.
+  scene.camera.positionCartographic.height = (FAR_ABOVE_M + NEAR_BELOW_M) / 2;
+  tick();
+  assert.equal(google.maximumScreenSpaceError, 16, 'still far in the band');
+  scene.camera.positionCartographic.height = NEAR_BELOW_M - 1;
+  tick();
+  assert.equal(google.maximumScreenSpaceError, lowered, 'near: lowered');
+  scene.camera.positionCartographic.height = (FAR_ABOVE_M + NEAR_BELOW_M) / 2;
+  tick();
+  assert.equal(
+    google.maximumScreenSpaceError,
+    lowered,
+    'still near in the band',
+  );
+});
+
+test('far out, the error is written once, not every frame', () => {
+  const { quality, scene, primitives, tick } = fixture();
+  let writes = 0;
+  let error = 16;
+  const tileset = new Tileset();
+  Object.defineProperty(tileset, 'maximumScreenSpaceError', {
+    get: () => error,
+    set(value) {
+      writes += 1;
+      error = value;
+    },
+  });
+  primitives.items.push(tileset);
+  scene.camera = { positionCartographic: { height: 20_000_000 } };
+  quality.set({ tiles3dDetail: FAR_FULL_MIN_DETAIL });
+  tick();
+  tick();
+  assert.equal(writes, 0, 'far from the start: never lowered');
+  scene.camera.positionCartographic.height = 100_000;
+  tick();
+  tick();
+  assert.equal(writes, 1);
+  assert.equal(error, 16 * errorFactor(FAR_FULL_MIN_DETAIL));
+  scene.camera.positionCartographic.height = 20_000_000;
+  tick();
+  tick();
+  assert.equal(writes, 2);
+  assert.equal(error, 16);
+});
+
+test('an error set while far is the tileset’s own when it is lowered again', () => {
+  const { quality, scene, primitives, tick } = fixture();
+  const tileset = new Tileset(16);
+  primitives.items.push(tileset);
+  scene.camera = { positionCartographic: { height: 20_000_000 } };
+  quality.set({ tiles3dDetail: 1 - 1e-9 });
+  tileset.maximumScreenSpaceError = 4;
+  tick();
+  assert.equal(tileset.maximumScreenSpaceError, 4);
+  scene.camera.positionCartographic.height = 100_000;
+  tick();
+  assert.equal(tileset.maximumScreenSpaceError, 4 * errorFactor(1 - 1e-9));
+  quality.set({ tiles3dDetail: 1 });
+  assert.equal(tileset.maximumScreenSpaceError, 4);
+});
+
+test('below the minimum detail, tilesets stay lowered far out too', () => {
+  const { quality, scene, primitives, tick } = fixture();
+  const google = new Tileset(16);
+  primitives.items.push(google);
+  scene.camera = { positionCartographic: { height: 20_000_000 } };
+  quality.set({ tiles3dDetail: 0.55 });
+  tick();
+  assert.equal(google.maximumScreenSpaceError, 16 * errorFactor(0.55));
+  quality.set({ tiles3dDetail: FAR_FULL_MIN_DETAIL });
+  tick();
+  assert.equal(google.maximumScreenSpaceError, 16, 'at the minimum: its own');
+});
+
+test('a height that is not a number counts as near', () => {
+  const { quality, scene, primitives, tick } = fixture();
+  const google = new Tileset(16);
+  primitives.items.push(google);
+  scene.camera = { positionCartographic: { height: 20_000_000 } };
+  quality.set({ tiles3dDetail: FAR_FULL_MIN_DETAIL });
+  assert.equal(google.maximumScreenSpaceError, 16);
+  scene.camera.positionCartographic.height = NaN;
+  tick();
+  assert.equal(
+    google.maximumScreenSpaceError,
+    16 * errorFactor(FAR_FULL_MIN_DETAIL),
+  );
+  assert.equal(scene.preRender.size, 2, 'still watching while lowered');
 });
 
 test('a tileset taken out while lowered gets its own error back', () => {

@@ -423,7 +423,7 @@ The Weather layers use the separate frame and snapshot sources above.
 `createApplicationControls` accepts an Inspector override in
 `services.fetchSpotWeather` with the same contract.
 
-`createApplicationTools` accepts `smartLayers`: omit it for Core defaults, pass `false` to disable Smart Layers completely (hiding the Data Layers switch and `AUTO` chips), or pass a host configuration object:
+`createApplicationTools` accepts `smartLayers`: omit it for Core defaults, pass `false` to disable Smart Layers completely (hiding the Data Layers switch and `AUTO` chips; such a host also passes `smartLayers: false` to `createApplicationControls`, so the start layers the user cleared stay off), or pass a host configuration object:
 
 ```ts
 smartLayers?: false | {
@@ -477,7 +477,23 @@ such as `provider-settings`, and their hosts are removed. `viewProps` gives a
 view its props by name when it first renders: `{'scene-chrome':
 {worldTimelineControls: false}}` is for a page that draws its own world-time
 controls over the world timeline's bar, which keeps its place and size while
-its own controls stop following the clock. Leaving out
+its own controls stop following the clock. `viewProvide` passes a record of
+string or Symbol keys to `app.provide(key, value)` on every mounted view (for
+example, injecting a custom `PLACE_SUGGESTER` from `./ui/setup-place` built
+with `createPlaceSuggester` from `./search/place-suggestions` so setup panels
+use the host's own endpoint and authenticated fetch without global `fetch`
+interception). Core's public UI Pinia store composables are exported from
+`./ui/stores` and the shell's attached layer manager is exposed via
+`shell.dataManager`. `createApplicationToolsCore` accepts a `sceneFileFormat`
+adapter (`{ accept, exportProject, exportShare, prepareImport }`, also
+updatable via `director.setFileFormat(...)`) so hosts can plug in custom
+project/share file formats without replacing `SceneDirector` methods or DOM
+download links. Hosts that supply their own submarine-cable source without
+bundling Core's default dataset use `./sources/reference/core`
+(`createReferenceSourcesCore({ cables })`), `./tools/services/core`
+(`createToolServicesCore({ cables, ... })`), and the per-layer source exports
+`./layers/wind/source`, `./layers/cyclones/source`, and
+`./layers/weather/source`. Leaving out
 `layer-panels` also leaves out the scene sharing dialogs it draws. If the host
 supplies its own Data Layers markup, Context opens it without applying the
 stock Suggestions filter. Omitting `scene-chrome` removes the before/after
@@ -495,7 +511,8 @@ error. An application that offers its own language choice starts and switches
 the language with the `./i18n` entry (`await startPageLocale(document)`
 before `createApplication`, which renders the views; `followPageLocale`,
 `switchLocale`; see [I18N.md](./I18N.md)) and passes `localePicker: false` to
-`createApplicationControls` instead of editing the markup. Node tests that
+`createApplicationControls` instead of editing the markup. One that offers the
+color themes itself passes `themePicker: false` likewise. Node tests that
 import application modules register the component loader with
 `node --import=<core package>/build/register-vue`.
 

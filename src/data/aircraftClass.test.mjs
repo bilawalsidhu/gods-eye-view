@@ -8,6 +8,8 @@ import {
   aircraftCategory,
   classifyAircraft,
   isGroundTransmitter,
+  isJetCategory,
+  wrongAircraftType,
 } from './aircraftClass.js';
 
 test('type-code classification (military layer path)', () => {
@@ -331,4 +333,80 @@ test('helicopter types and categories', () => {
     assert.equal(classifyAircraft({ typeCode }), 'helicopter', typeCode);
   assert.equal(classifyAircraft({ category: 'A7' }), 'helicopter');
   assert.equal(classifyAircraft({ category: 8 }), 'helicopter');
+});
+
+test('a small aircraft type the flight proves wrong decides nothing', () => {
+  // An airliner whose feed type says glider, at cruise.
+  const cruise = { typeCode: 'GLID', speedMps: 246.9, altitudeM: 9982 };
+  assert.equal(classifyAircraft({ ...cruise, callsign: 'SAA366' }), 'airliner');
+  assert.equal(classifyAircraft({ ...cruise, category: 'A3' }), 'airliner');
+  assert.equal(classifyAircraft({ ...cruise, category: 'A5' }), 'widebody');
+  assert.equal(classifyAircraft({ ...cruise, category: 6 }), 'widebody');
+  assert.equal(classifyAircraft({ ...cruise, category: 'A6' }), 'fastjet');
+  assert.equal(classifyAircraft(cruise), 'unknown');
+  // A small aircraft's category is no better than its type.
+  for (const category of ['A1', 'A2', 'A7', 'B1', 2, 8, 9])
+    assert.equal(classifyAircraft({ ...cruise, category }), 'unknown');
+  for (const typeCode of ['C172', 'EC35', 'BALL'])
+    assert.equal(classifyAircraft({ ...cruise, typeCode }), 'unknown');
+  // Found before, now slow and low: still wrong, with the type or without it.
+  const landing = { wrongType: 'GLID', speedMps: 70, altitudeM: 900 };
+  assert.equal(classifyAircraft({ ...landing, typeCode: 'GLID' }), 'unknown');
+  assert.equal(
+    classifyAircraft({ ...landing, callsign: 'SAA366' }),
+    'airliner',
+  );
+  // Another small aircraft's type, found since, is no better.
+  for (const typeCode of ['EC35', 'C172', 'BALL', 'DISC'])
+    assert.equal(classifyAircraft({ ...landing, typeCode }), 'unknown');
+  // Any other type decides as it always does.
+  assert.equal(classifyAircraft({ ...landing, typeCode: 'A333' }), 'widebody');
+});
+
+test('small aircraft at speeds and heights they do fly keep their type', () => {
+  const cases = [
+    ['a glider', 'glider', 'GLID', 40, 3000],
+    ['a glider in high mountain wave', 'glider', 'GLID', 45, 9000],
+    [
+      'a wave glider with the jet stream behind it',
+      'glider',
+      'GLID',
+      150,
+      9000,
+    ],
+    ['a Cessna with a tailwind', 'light', 'C172', 90, 3500],
+    ['a piston twin with the jet stream behind it', 'light', 'C421', 205, 7600],
+    ['a V-22 with a tailwind', 'helicopter', 'V22', 195, 7300],
+    ['a helicopter', 'helicopter', 'EC35', 70, 1500],
+    ['a balloon in the jet stream', 'balloon', 'BALL', 110, 12000],
+    ['one bad speed low down', 'light', 'C172', 300, 900],
+    ['no height', 'glider', 'GLID', 246.9, null],
+    ['no speed', 'glider', 'GLID', undefined, 9982],
+  ];
+  for (const [what, klass, typeCode, speedMps, altitudeM] of cases) {
+    const record = { typeCode, speedMps, altitudeM, category: 'A3' };
+    assert.equal(classifyAircraft(record), klass, what);
+    assert.equal(wrongAircraftType(typeCode, speedMps, altitudeM), null, what);
+  }
+  // Types of faster classes are never judged.
+  for (const typeCode of ['B738', 'GLF5', 'AT76', 'F16', 'ZZZZ', '', null])
+    assert.equal(wrongAircraftType(typeCode, 300, 11000), null);
+});
+
+test('a type found wrong is held for the aircraft', () => {
+  assert.equal(wrongAircraftType('GLID', 246.9, 9982), 'GLID');
+  assert.equal(wrongAircraftType('GLID', 70, 900, 'GLID'), 'GLID');
+  assert.equal(wrongAircraftType('B738', 240, 11000, 'GLID'), 'GLID');
+  assert.equal(wrongAircraftType('B738', 70, 900, 'GLID'), 'GLID');
+  assert.equal(wrongAircraftType(null, 70, 900, 'GLID'), 'GLID');
+  // Another small aircraft's type is wrong too, at any speed or with none.
+  assert.equal(wrongAircraftType('EC35', 70, 900, 'GLID'), 'EC35');
+  assert.equal(wrongAircraftType('C172', null, null, 'GLID'), 'C172');
+});
+
+test('jet emitter categories', () => {
+  for (const category of ['A3', 'A4', 'A5', 'A6', 'a3', 3, 4, 5, 6, 7])
+    assert.equal(isJetCategory(category), true, String(category));
+  for (const category of ['A0', 'A1', 'A2', 'A7', 'B1', 'C1', 0, 2, 8, null])
+    assert.equal(isJetCategory(category), false, String(category));
 });

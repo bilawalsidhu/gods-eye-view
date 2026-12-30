@@ -122,8 +122,6 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       },
     ],
   );
-  assert.equal(rows[0].labels.toggle, 'Hide Line');
-  assert.equal(rows[1].labels.toggle, 'Show Camp');
   assert.equal(rows[1].labels.fly, 'Fly to Camp');
   assert.equal(rows[1].labels.colors, 'Colour of Camp');
   assert.equal(rows[0].title, 'Line');

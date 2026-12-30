@@ -7,7 +7,7 @@
   --cockpit-radar-size: 240px;
   /* Above and below the scope: the Previous and Next row, the range and
      switches, then the ring spacing and the chart credit, a line each. */
-  --cockpit-radar-label-height: 52px;
+  --cockpit-radar-label-height: 96px;
   /* Side margin of the bridge's corner controls. */
   --cockpit-bridge-edge: clamp(24px, 4vw, 58px);
   /* Look-around sits above the position readout, which sits above the
@@ -16,6 +16,8 @@
 }
 
 :root body.cockpit-bridge {
+  /* Make room for a square scope below Data on short laptops. */
+  --bridge-rail-top: clamp(176px, 100dvh - 500px, max(238px, 24vh));
   --panel-radius: 2px;
   --btn-radius: 2px;
 }
@@ -68,7 +70,11 @@
 #cockpit-hud[data-subject='vessel']
   .cockpit-speed-rim
   .cockpit-altitude-rim-rail {
-  background: linear-gradient(90deg, rgba(0, 7, 12, 0.3), transparent 70%);
+  background: linear-gradient(
+    90deg,
+    rgb(var(--color-surface-recessed-rgb) / 0.3),
+    transparent 70%
+  );
 }
 #cockpit-hud[data-subject='vessel']
   .cockpit-speed-rim
@@ -106,7 +112,7 @@
   padding: 2px 5px;
   border: 1px solid var(--cockpit-accent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.78);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
 }
 
 /* Heading: a straight horizontal tape under flat readouts. */
@@ -126,10 +132,15 @@
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent,
-    #000 12% 88%,
+    var(--color-black) 12% 88%,
     transparent
   );
-  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-black) 12% 88%,
+    transparent
+  );
 }
 #cockpit-hud[data-subject='vessel'] .cockpit-compass-tape::before {
   inset: 0 0 auto;
@@ -149,7 +160,7 @@
         transparent calc(50% + 0.5px)
       )
       50% 0 / calc(14% / 3) 6px repeat-x,
-    rgba(0, 7, 12, 0.34);
+    rgb(var(--color-surface-recessed-rgb) / 0.34);
   /* Scrolled with the divisions (--tape-shift slots of 14% each). */
   background-position:
     calc(50% + var(--tape-shift, 0) * 14cqw) 0,
@@ -207,14 +218,7 @@
 
 /* Square panels and buttons. */
 #cockpit-hud[data-subject='vessel']
-  :is(
-    .cockpit-vision-controls,
-    .cockpit-vision-controls button,
-    .cockpit-card-actions button,
-    .cockpit-utility-glyph,
-    .cockpit-route-direction small,
-    #cockpit-brief-auto
-  ) {
+  :is(.cockpit-utility-glyph, .cockpit-route-direction small) {
   border-radius: 2px;
 }
 body.cockpit-bridge #view-switcher button {
@@ -242,14 +246,18 @@ body.cockpit-bridge #view-switcher button {
   display: grid;
   width: var(--cockpit-radar-size);
   height: calc(var(--cockpit-radar-size) + var(--cockpit-radar-label-height));
+  /* Leave 8px between the 42px Data rail and radar navigation. */
+  max-height: calc(
+    100dvh - var(--cockpit-bottom-rail-safe) - var(--bridge-rail-top) - 50px
+  );
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
   border-top-color: color-mix(in srgb, var(--cockpit-accent) 64%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.68);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.68);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 0 28px rgba(0, 0, 0, 0.26);
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04),
+    0 0 28px rgb(var(--color-black-rgb) / 0.26);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   pointer-events: auto;
@@ -275,13 +283,25 @@ body.cockpit-bridge #view-switcher button {
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
-    --cockpit-radar-label-height: 48px;
+    --cockpit-radar-label-height: 92px;
   }
 }
 @media (max-width: 960px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 152px;
-    --cockpit-radar-label-height: 46px;
+    --cockpit-radar-label-height: 90px;
+  }
+  /* Clear the course label when the briefing extends farther inward. */
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-signal-window:not([data-collapsed='true']) {
+    bottom: calc(var(--cockpit-bottom-rail-safe) + 16px);
+  }
+}
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 601px) {
+  #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
+    height: calc(
+      var(--cockpit-radar-size) + var(--cockpit-radar-label-height) + 18px
+    );
   }
 }
 /* Too small for a scope: the console keeps only its Previous and Next row. */
@@ -289,6 +309,7 @@ body.cockpit-bridge #view-switcher button {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
     width: auto;
     height: auto;
+    max-height: none;
   }
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console .cockpit-radar {
     container-type: normal;
@@ -344,7 +365,7 @@ body.cockpit-bridge #view-switcher button {
   padding: 2px 6px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.62);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.62);
   color: var(--cockpit-accent);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -358,8 +379,8 @@ body.cockpit-bridge #view-switcher button {
   padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 64%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.78);
-  color: #f4fbff;
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
+  color: var(--color-text-tint);
   font: inherit;
   font-size: 10px;
   letter-spacing: 0.14em;
@@ -400,5 +421,23 @@ body.cockpit-bridge #view-switcher button {
 @media (prefers-reduced-motion: reduce) {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-look {
     transition: none;
+  }
+}
+
+/* Keep the AIS line above the Bridge clock even on short screens. */
+body.cockpit-mode.cockpit-bridge #intel-hud .hud-bottom-right {
+  bottom: max(94px, calc(clamp(84px, 11vh, 118px) - 20px));
+}
+
+/* In Bridge the dock is gone. Keep attribution below the coordinates
+   and the LOOK hints even at split-screen widths. */
+body.cockpit-bridge.cockpit-mode:not(.recording-mode):not(.ui-clean-view)
+  #gev-credits {
+  bottom: 1rem;
+}
+
+@media (max-width: 1199px) {
+  body.cockpit-bridge :is(.cockpit-help, .cockpit-position-readout) {
+    bottom: 3.5rem;
   }
 }

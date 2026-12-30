@@ -62,10 +62,13 @@ export function createLifecycle({
       layerState._orbitPaths = new Map();
       layerState._count = 0;
       layerState._lastUpdate = null;
+      layerState._countCompletedAt = null;
       layerState._lastError = null;
       layerState._partialFailedCount = 0;
       layerState._coreStale = false;
       layerState._denseStale = false;
+      layerState._coreCountIncomplete = false;
+      layerState._denseFallback = false;
       layerState._constellationHighlight = null;
       layerState._trackedNorad = null;
       parts.tracking._cancelPendingTrackingRestore();
@@ -159,6 +162,7 @@ export function createLifecycle({
       if (layerState._detectionResult) layerState._detectionResult.length = 0;
       parts.tracking._cancelPendingTrackingRestore();
       layerState._enabled = false;
+      parts.positions?.close();
       parts.rendering._stopPace();
       parts.rendering._setPointsShown(false);
       parts.rendering._setOrbitPathsShown(false);
@@ -194,6 +198,7 @@ export function createLifecycle({
       uncover = null;
       parts.rendering._stopPace();
       layerState._enabled = false;
+      parts.positions?.close();
       parts.tracking._clearTracking();
       parts.tracking._cancelPendingTrackingRestore();
       layerState._clickSubscription?.();
@@ -237,8 +242,11 @@ export function createLifecycle({
       layerState._panel = null;
       layerState._count = 0;
       layerState._lastUpdate = null;
+      layerState._countCompletedAt = null;
       layerState._coreStale = false;
       layerState._denseStale = false;
+      layerState._coreCountIncomplete = false;
+      layerState._denseFallback = false;
       layerState._lastError = null;
       layerState._partialFailedCount = 0;
       layerState._constellationHighlight = null;

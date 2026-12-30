@@ -36,7 +36,7 @@ export const OSM_OVERLAYS = Object.freeze([
   Object.freeze({
     id: 'sea-marks',
     name: 'Sea Marks',
-    icon: '⚓',
+    icon: 'anchor',
     source: 'OpenSeaMap',
     urlTemplate: 'https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png',
     // Chart tiles CC BY-SA 2.0; the underlying data is OpenStreetMap (ODbL).
@@ -49,7 +49,7 @@ export const OSM_OVERLAYS = Object.freeze([
   Object.freeze({
     id: 'ski-pistes',
     name: 'Ski Pistes',
-    icon: '⛷',
+    icon: 'downhill_skiing',
     source: 'OpenSnowMap',
     urlTemplate: 'https://www.opensnowmap.org/pistes/{z}/{x}/{y}.png',
     // OpenSnowMap asks for "(c)www.opensnowmap.org" wherever its tiles appear.
@@ -151,14 +151,17 @@ export function createOsmOverlayLayer(overlay, { globeOf = findGlobe } = {}) {
     update() {
       return true;
     },
+    // Before its first enable the row says the same.
+    getInitialStats: () => ({ pictureOnly: true }),
     getStats() {
       // Without a controller subscription the stats poll doubles as the
       // map-stack watch.
       if (enabled && !unsubscribeMap) surface = drapeSurface();
       // No globe port yet (a viewer whose renderer came later): try again.
       if (enabled && !owned) sync();
+      // Map pictures: there is nothing to count and no update to date.
       return {
-        count: enabled ? 1 : 0,
+        pictureOnly: true,
         error: osmOverlayHiddenReason(enabled, surface),
       };
     },

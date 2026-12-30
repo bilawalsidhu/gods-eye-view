@@ -48,6 +48,7 @@ import {
   MAX_SOURCE_COHORT_LIMIT,
   NATIVE_CARD_STYLE,
   WORLD_OVERLAY_STYLE,
+  onOverlayLook,
 } from './worldOverlayTokens.js';
 import { overlayPixelRatio, watchTouchOnly } from './canvasPixelRatio.js';
 import { t } from '../i18n/index.js';
@@ -1558,6 +1559,29 @@ export function setOverlayTheme(themeName) {
   if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
+/** The card values an entry carries, which a theme decides. */
+const LOOK_FIELDS = [
+  'accent',
+  'thumbnailBackground',
+  'thumbnailTitleColor',
+  'thumbnailTitleFont',
+  'thumbnailLeaderColor',
+  'thumbnailRuleColor',
+];
+let _removeLookListener = null;
+
+/** The page changed theme: every card held takes the new look at once. */
+function applyOverlayLook(renewed) {
+  for (const source of _sources.values())
+    for (const entry of source.entries.values())
+      for (const field of LOOK_FIELDS)
+        if (entry[field]) entry[field] = renewed(entry[field]);
+  // Resolve the plates again under the same visual style.
+  setWorldOverlayDrawTheme(getWorldOverlayDrawTheme());
+  _layoutRevision++;
+  if (_viewer) invalidateHost();
+}
+
 function updateEntryDiagnostics() {
   const entriesBySource = {};
   let entryCount = 0;
@@ -2140,7 +2164,7 @@ function refreshUiOccluders(timestamp, force = false) {
       let targetRect = rect;
       let surfaceRect = rect;
       if (element.matches?.('.ui-rail--expanded')) {
-        // Split icon/name rails render their 170px frosted name card via ::after
+        // Split icon/name rails draw their 172px name card on the rail's host,
         // outside the 32–42px icon rail box; include it so labels never sit behind it.
         const isRightRail = !!element.closest?.('.gev-panel-rail--right');
         const isLeftRail = !!element.closest?.('.gev-panel-rail--left');
@@ -4505,6 +4529,7 @@ export function initWorldOverlay(viewer) {
     setOverlayTheme(event?.detail?.style || 'normal');
   };
   window.addEventListener('gev:style-change', _styleChangeHandler);
+  _removeLookListener = onOverlayLook(applyOverlayLook);
   window.addEventListener('gev:vision-change', _visionChangeHandler);
   _removePostRender = frame.on('postRender', () => drawWorldOverlay());
   // Click handlers read the card painted on top through the pick registry.
@@ -4543,6 +4568,8 @@ export function destroyWorldOverlay() {
   // post-destroy guard: sources are allowed to publish before the first
   // `initWorldOverlay`, and that buffering has to survive a stray destroy.
   const hadHost = _viewer !== null;
+  _removeLookListener?.();
+  _removeLookListener = null;
   _removePostRender?.();
   _removePostRender = null;
   _removeMoveEnd?.();

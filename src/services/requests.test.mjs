@@ -175,6 +175,13 @@ test('boundary throttle status survives empty or invalid error bodies', async ()
   }
 });
 
+test('a refused boundary query is told apart from an outage', async () => {
+  const ask = (status) =>
+    createApplicationRequestServices({ fetchImpl: async () => Response.json({ error: 'x' }, { status }) }).boundaries.query('fixture');
+  await assert.rejects(ask(400), { status: 400 });
+  assert.equal(await ask(502), null);
+});
+
 /** A transport whose status probe behaves as told; queries answer with no elements. */
 function probeTransport(status) {
   const seen = [];

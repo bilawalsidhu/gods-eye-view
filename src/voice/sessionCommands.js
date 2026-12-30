@@ -6,13 +6,15 @@ import {
   createAssistantPanelPlacement,
 } from './panelLayout.js';
 import { bindChatControl } from './chatControl.js';
+import { bindOutlineOutcomes } from './outlineOutcomes.js';
 import { bindVoiceMiniPreview } from './voiceMiniPreview.js';
 import { createVoiceControl, voiceStatusLabel } from './control.js';
 import { createVoiceSession, isStoppable } from './session.js';
 import { VoiceCardControls } from './voiceCard.js';
 import { PointerReticle } from './pointerReticle.js';
 import { VOICE_PROVIDERS } from './providerCapabilities.js';
-import { t, translateKnown } from '../i18n/index.js';
+import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { preloadPlaceNames } from '../ui/placeNames.js';
 
 /**
  * Actions whose success selects an entity on the map, and the identity each
@@ -106,6 +108,9 @@ export function createVoiceCommands({
   });
   const adapter = session.adapter;
   const capabilities = adapter.capabilities || {};
+  // Result cards name countries and seas in the UI language.
+  void preloadPlaceNames();
+  const offLocale = onLocaleChange(() => void preloadPlaceNames());
   const offProvider = onProviderChange
     ? ui.on('provider-change', (value) => onProviderChange(value))
     : null;
@@ -268,10 +273,6 @@ export function createVoiceCommands({
   const forwardEvents = onSessionEvent
     ? session.subscribe(onSessionEvent)
     : null;
-  const annotationUnsubscribe = annotations?.onOutlineEvent?.((event) => {
-    card?.outline(event);
-    session.sendMapEvent({ type: 'map_annotation_outline', ...event });
-  });
   const chat = panelMount
     ? bindChatControl({
         ui,
@@ -280,6 +281,17 @@ export function createVoiceCommands({
         onOpen: () => panelMount?.panel.close(),
       })
     : null;
+  // After the card and chat, which hold a result before its outlines settle.
+  const offOutlines = bindOutlineOutcomes({
+    annotations,
+    session,
+    onOutcome: (outcome) => {
+      card?.outline(outcome);
+      chat?.outline(outcome);
+    },
+    onEvent: (event) =>
+      session.sendMapEvent({ type: 'map_annotation_outline', ...event }),
+  });
   chat?.restorePresentation(presentation);
   controls.chatPresentation = () => chat?.presentation() ?? null;
   function minimizeVoicePanel() {
@@ -381,13 +393,14 @@ export function createVoiceCommands({
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    offLocale();
     offButton();
     offClose();
     offProvider?.();
     for (const off of layouts) off();
     unbindMiniPreview?.();
     chat?.destroy();
-    annotationUnsubscribe?.();
+    offOutlines();
     updateStatus();
     updateCard?.();
     updatePanel?.();
@@ -408,7 +421,9 @@ export function createVoiceCommands({
   // A session already gone leaves the omnibar without a runner.
   if (!session.disposed) {
     const omnibar = useOmnibarStore(applicationPinia());
-    omnibar.connectRunner((name, args) => runner(name, args));
+    omnibar.connectRunner((name, args, { signal, onArea } = {}) =>
+      runner(name, args, { signal, onArea }),
+    );
     session.signal.addEventListener(
       'abort',
       () => omnibar.connectRunner(null),

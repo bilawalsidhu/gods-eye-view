@@ -137,6 +137,7 @@ test('the sheet is registered once a port, at the layer’s asset URL, on a rend
   assert.deepEqual(calls[0][1], {
     ...VESSEL_VIEWS.sheet,
     image: '/gev/sprites/vessel-views.webp',
+    halfImage: '/gev/sprites/vessel-views-half.webp',
   });
   // No capability, no port, or a port without `views`: flat hulls.
   assert.equal(registerVesselViews(port, new Set(), resolve), false);

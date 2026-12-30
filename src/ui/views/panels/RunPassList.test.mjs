@@ -1,4 +1,4 @@
-// src/ui/views/panels/RunPassList.test.mjs — a Next pass of a satellite run in
+// src/ui/views/panels/RunPassList.test.mjs — a Satellite overhead pass run in
 // Context ▸ Runs: a card with the pass to come (or under way), counting
 // down, its facts, Path and Open; then the window's bar and every pass as a
 // row by day, a row's click putting its pass in the card.
@@ -81,7 +81,7 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, ranAt 
   registry.register({
     workflowId: 'satellite_pass',
     tool: 'pass_times',
-    title: 'Next pass of a satellite',
+    title: 'Satellite overhead pass',
     group: 'monitor',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },

@@ -7,14 +7,15 @@ import test from 'node:test';
 const sheet = (name) =>
   readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
 
-/** The declarations of the first rule whose selector is exactly `selector`. */
+/** The declarations of the first standalone rule whose selector is exactly `selector`. */
 function ruleBody(css, selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(
-    css,
-  );
-  assert.ok(match, `no rule for ${selector}`);
-  return match[1];
+  const pattern = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g');
+  for (const match of css.matchAll(pattern)) {
+    const before = css.slice(0, match.index).trimEnd();
+    if (!before.endsWith(',')) return match[1];
+  }
+  assert.fail(`no rule for ${selector}`);
 }
 
 test('the panel rails stay on the outer side of their stacks in right-to-left', () => {
@@ -66,32 +67,67 @@ test('position counters read as a number pair in right-to-left', () => {
   assert.match(counters[2], /direction: ltr;/);
 });
 
+test('names and sizes in the Areas list and the outline bar keep their own order in right-to-left', () => {
+  const rule =
+    /html\[dir='rtl'\]\s*:is\(([^)]*\.areas-row__name[^)]*)\)\s*\{([^}]*)\}/.exec(
+      sheet('rtl.css'),
+    );
+  assert.ok(rule, 'no rule for the names in the Areas list in rtl.css');
+  for (const name of [
+    '.areas-row__size',
+    '.areas-group__title',
+    '.gev-anno-hud-label',
+  ])
+    assert.ok(rule[1].includes(name), name);
+  assert.match(rule[2], /unicode-bidi: plaintext;/);
+  assert.match(
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] .areas-group__fold .areas-group__title",
+    ),
+    /text-align: right;/,
+  );
+});
+
+test('the texts of a result card stand at the side of the page, whatever their own direction', () => {
+  // A start value would follow each text's own dir, and only wrapped texts show it.
+  assert.match(
+    ruleBody(sheet('ai-chat.css'), '.gev-chat-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(sheet('voice-card.css'), '.gev-voice-card-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] :is(.gev-chat-result, .gev-voice-card-result)",
+    ),
+    /text-align: right;/,
+  );
+});
+
 test('select chevrons and legend ranges follow the field and the ramp in right-to-left', () => {
   const field = sheet('form-field.css');
+  assert.match(ruleBody(field, '.ui-select'), /padding-inline-end: 24px;/);
   assert.match(
-    ruleBody(field, 'select.gev-field'),
-    /padding-inline-end: 22px;/,
+    ruleBody(field, '.ui-select--small'),
+    /padding-inline: 6px 20px;/,
   );
-  assert.match(
-    ruleBody(field, 'select.gev-field--compact'),
-    /padding-inline-end: 18px;/,
-  );
-  // Selects that set their own padding keep the chevron's room at the end.
-  for (const [name, selector, inline] of [
-    ['radio.css', '.sdr-gain-row select', '7px 22px'],
-    ['voice-card.css', '#gev-voice-timeout-select', '0.45rem 22px'],
-  ]) {
-    const body = ruleBody(sheet(name), selector);
-    assert.match(body, new RegExp(`padding-inline: ${inline};`));
-    assert.doesNotMatch(body, /(?:^|\s)padding(?:-right)?:/);
-  }
+  // No dropdown sets its own padding, so the chevron's room is the kit's.
+  for (const [name, selector] of [
+    ['radio.css', '.sdr-gain-row select'],
+    ['voice-card.css', '#gev-voice-timeout-select'],
+  ])
+    assert.doesNotMatch(ruleBody(sheet(name), selector), /padding/);
   const rtl = sheet('rtl.css');
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select"),
     /background-position: left 8px center;/,
   );
   assert.match(
-    ruleBody(rtl, "html[dir='rtl'] select.gev-field--compact"),
+    ruleBody(rtl, "html[dir='rtl'] .ui-select--small"),
     /background-position: left 6px center;/,
   );
   assert.match(
@@ -164,4 +200,15 @@ test("the back arrows of 'All runs' and 'All areas' point back in right-to-left"
     css,
     /:root\[dir='rtl'\]\s+:is\(\.run-detail__back, \.area-page__back\)\s+\.material-symbols-outlined\s*\{\s*transform: scaleX\(-1\);/,
   );
+});
+
+test('a long result row name is cut at its own end, whichever way the page reads', () => {
+  // The ellipsis goes to the end side of the box that is cut: the <bdi> takes
+  // the name's direction, the label around it takes the page's.
+  const name = ruleBody(sheet('voice-card.css'), '.gev-result-row-label > bdi');
+  assert.match(name, /display: block;/);
+  assert.match(name, /width: fit-content;/);
+  assert.match(name, /max-width: 100%;/);
+  assert.match(name, /overflow: hidden;/);
+  assert.match(name, /text-overflow: ellipsis;/);
 });

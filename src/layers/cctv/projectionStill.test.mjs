@@ -1063,7 +1063,11 @@ test("the video hold follows the video's events with no animation frame: play, p
     governor.getRenderGovernorDiagnostics().holds.includes('cctv-projection');
 
   const runtime = parts.projection.ensureProjectionRuntime(record);
+  // A plane hidden while the page changed theme takes the new one as it shows.
+  const { color } = runtime.plane.outline;
+  runtime.plane.outline = { color: 'an older look', widthPx: 1 };
   parts.projection.setPlaneVisible(runtime, true);
+  assert.deepEqual(runtime.plane.outline.color, color);
   parts.projection.startProjectionLoop();
 
   // Video starts playing with requestVideoFrameCallback support.
