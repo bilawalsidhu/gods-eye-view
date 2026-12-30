@@ -689,7 +689,7 @@ test('chat shares the column only where Data Layers can show search results', as
   assert.equal(document.body.dataset.chatBesideDock, 'panel', '511px');
   Object.assign(dock, box(486, 520, 428, 80));
   globalThis.dispatchEvent(new Event('resize'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   assert.equal(document.body.dataset.chatBesideDock, 'split', '512px');
   assert.equal(startColumn.value.bottom - startColumn.value.top, 260);
 });
@@ -782,7 +782,7 @@ test('a low window asks for no panel under chat', async (t) => {
     box(486, 790, 428, 56),
   );
   globalThis.dispatchEvent(new Event('resize'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   assert.equal(document.body.dataset.chatBesideDock, 'split');
   assert.equal(asked, 0);
 });
@@ -802,7 +802,7 @@ for (const [name, dock] of [
     assert.equal(document.body.dataset.chatBesideDock, undefined);
     Object.assign(rect, box(486, 790, 428, 80));
     globalThis.dispatchEvent(new Event('resize'));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     assert.equal(document.body.dataset.chatBesideDock, 'split');
     assert.equal(asked, 0);
   });
@@ -819,7 +819,7 @@ test('what cannot tell whether a panel fits leaves the opening to chat', async (
   assert.equal(asked, 0);
   document.body.append(omnibar);
   globalThis.dispatchEvent(new Event('resize'));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
   assert.equal(document.body.dataset.chatBesideDock, 'split');
   assert.equal(asked, 1, 'the page was not ready');
 });
