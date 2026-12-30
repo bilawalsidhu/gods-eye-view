@@ -12,6 +12,7 @@ import { drawCover, roundedRectPath } from '../../overlays/worldOverlayDraw.js';
 import {
   NEWS_CARD_FONTS,
   WORLD_OVERLAY_STYLE,
+  overlayLookRevision,
 } from '../../overlays/worldOverlayTokens.js';
 import { NEWS_SEVERITY } from './model.js';
 import { paintMarker } from './sprites.js';
@@ -176,7 +177,7 @@ function paint(canvas, view, look, pic) {
  * @returns {HTMLCanvasElement|null} null where there is no canvas
  */
 export function eventCard(id, view, look, onChange) {
-  const key = `${look.severity}|${look.category}|${look.rim}|${view.image || ''}|${view.credit || ''}|${view.title}|${view.meta}`;
+  const key = `${look.severity}|${look.category}|${look.rim}|${view.image || ''}|${view.credit || ''}|${view.title}|${view.meta}|${overlayLookRevision()}`;
   let card = cards.get(id);
   if (card) {
     // Most recently drawn last.

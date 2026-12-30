@@ -1,6 +1,6 @@
 /* What the cards and labels drawn on the globe look like. They are painted on
-   a canvas, so src/overlays/worldOverlayTokens.js reads these once, when the
-   page loads. A theme overrides them in a `:root[data-theme]` block here: a
+   a canvas, so src/overlays/worldOverlayTokens.js reads these when the
+   page loads and when its theme changes. A theme overrides them in a `:root[data-theme]` block here: a
    colour as `r g b`, a corner in px. The colours that tell one kind of contact
    from another stay, as do the CRT, NVG and FLIR views' plates and brackets. */
 :root {
@@ -108,4 +108,26 @@
   --map-bracket-rgb: 255 184 107;
   --map-bracket-text-rgb: 244 236 226;
   --map-card-radius: 3px;
+}
+
+:root[data-theme='graphite'] {
+  --map-card-rgb: 28 33 39;
+  --map-card-selected-rgb: 37 42 49;
+  --map-line-rgb: 211 216 222;
+  --map-text-rgb: 246 247 249;
+  --map-detail-rgb: 171 179 191;
+  --map-caption-rgb: 229 232 235;
+  --map-leader-rgb: 171 179 191;
+  --map-accent-rgb: 138 187 255;
+  --map-mark-rgb: 104 162 246;
+  --map-glass-rgb: 28 33 39;
+  --map-glass-line-rgb: 229 232 235;
+  --map-glass-detail-rgb: 211 216 222;
+  --map-glass-muted-rgb: 171 179 191;
+  --map-glass-small-rgb: 211 216 222;
+  --map-bracket-rgb: 171 179 191;
+  --map-bracket-text-rgb: 236 239 243;
+  --map-card-radius: 2px;
+  --map-label-radius: 1px;
+  --map-font: Inter, 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
 }
