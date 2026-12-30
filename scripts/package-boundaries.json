@@ -13839,6 +13839,11 @@
     ],
     "external": ["pinia", "vue"]
   },
+  "ui-theme": {
+    "exports": ["./ui/theme"],
+    "modules": ["src/ui/pageTheme.js"],
+    "external": []
+  },
   "ui-setup-place": {
     "exports": ["./ui/setup-place"],
     "modules": [

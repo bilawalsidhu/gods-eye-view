@@ -683,7 +683,8 @@ export const ACTIVE_COVERAGE_EDGE_DEPTHFAIL = hexColor('#8dff87', 0.18);
 
 export const ACTIVE_COVERAGE_CENTER_DEPTHFAIL = hexColor('#d7ff8d', 0.26);
 
-export const PLANE_OUTLINE_COLOR = hexColor(WORLD_OVERLAY_STYLE.accent, 0.55);
+export const planeOutlineColor = () =>
+  hexColor(WORLD_OVERLAY_STYLE.accent, 0.55);
 
 /**
  * Card budget while the staggered geometry drain is running — the raised

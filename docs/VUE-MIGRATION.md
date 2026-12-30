@@ -60,18 +60,20 @@ so derived roles and existing aliases resolve together, and the guard allows
 only names the palette already has. Check the contrast of the resulting states
 and the native control color scheme when adding a theme.
 
-The themes are Ember, Orchid and Slate, and `?theme=ember` on a link opens one
-(`src/ui/pageTheme.js`); there is no picker. A theme's corners and fonts are in
+The themes are Slate, Graphite, Ember and Orchid. `?theme=ember` on a link opens
+one for that visit; `setPageTheme('ember')` (`src/ui/pageTheme.js`, exported as
+`./ui/theme`) shows one at once and keeps it for the next. There is no picker. A theme's corners and fonts are in
 `foundation.css`: `--corner-scale` multiplies every corner of 5px or more, so
 write one as `calc(8px * var(--corner-scale))`.
 
 The cards and labels drawn on the globe are painted on a canvas, which cannot
 use custom properties. Their look is in `src/ui/styles/map-cards.css` (colors,
-corners, font), and `src/overlays/worldOverlayTokens.js` reads it once as the
-page loads, so painting a frame looks nothing up. A theme overrides them in a
+corners, font), and `src/overlays/worldOverlayTokens.js` reads it as the
+page loads and when `data-theme` changes, so painting a frame looks nothing up.
+What copies one of its values follows a change through `onOverlayLook`. A theme overrides them in a
 `:root[data-theme='name']` block of that sheet: a color as `r g b`, a corner in
 `px`. A value the canvas could not use keeps the default. The sheet must be
-applied and the attribute set on the root before the application's script runs.
+applied before the application's script runs.
 The colors that tell kinds of contact apart are the same in every theme, as are
 the CRT, NVG and FLIR views' plates and brackets.
 

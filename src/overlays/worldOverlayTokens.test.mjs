@@ -170,6 +170,43 @@ test('a value the canvas could not use keeps the default', async () => {
   assert.match(tokens.DETECTION_THEME_MAP._default.line, /\(0, 244, 255,/);
 });
 
+test('a page that changes theme keeps the same objects, with its values', async (t) => {
+  const page = new Map(PROPERTIES);
+  const before = {
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+  };
+  t.after(() => Object.assign(globalThis, before));
+  globalThis.document = { documentElement: {} };
+  globalThis.getComputedStyle = () => ({
+    getPropertyValue: (name) => page.get(name) ?? '',
+  });
+  const tokens = await import('./worldOverlayTokens.js?switch');
+  const card = tokens.WORLD_OVERLAY_STYLE;
+  const plate = tokens.NATIVE_CARD_THEME_PLATES._default;
+  const old = card.accent;
+  let copied = [];
+  const off = tokens.onOverlayLook((renewed) => {
+    copied = [renewed(old), renewed('#123456')];
+  });
+
+  page.set('--map-accent-rgb', '1 2 3').set('--map-glass-rgb', '4 5 6');
+  tokens.refreshOverlayLook();
+  assert.equal(tokens.WORLD_OVERLAY_STYLE, card);
+  assert.equal(card.accent, '#010203');
+  assert.deepEqual(copied, ['#010203', '#123456']);
+  assert.match(tokens.NATIVE_CARD_THEME_PLATES._default, /^rgba\(4, 5, 6, /);
+  assert.match(tokens.GLASS_CALLOUT_THEME_PLATES._default, /^rgba\(4, 5, 6, /);
+
+  off();
+  page.set('--map-accent-rgb', PROPERTIES.get('--map-accent-rgb'));
+  page.set('--map-glass-rgb', PROPERTIES.get('--map-glass-rgb'));
+  tokens.refreshOverlayLook();
+  assert.equal(card.accent, old);
+  assert.equal(tokens.NATIVE_CARD_THEME_PLATES._default, plate);
+  assert.equal(copied[0], '#010203', 'no call after off()');
+});
+
 test('a theme changes only what the sheet has, in a form the canvas takes', () => {
   for (const [selector, properties] of THEMES) {
     assert.match(selector, /^:root\[data-theme='[\w-]+'\]$/);

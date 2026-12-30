@@ -5,7 +5,10 @@ import {
   mergeCountCells,
   withoutLoneCameras,
 } from '../../data/cctvCellCounts.js';
-import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../../overlays/worldOverlayTokens.js';
 import {
   CAMERA_GREEN,
   CCTV_COUNT_RING_HEX,
@@ -40,7 +43,9 @@ const DEFAULT_COUNT_STYLE = Object.freeze({
   glyphTopMaxPx: 4,
   glyphPaddingPx: 2,
   labelDrop: 0.2,
-  font: WORLD_OVERLAY_STYLE.fontTitle,
+  get font() {
+    return WORLD_OVERLAY_STYLE.fontTitle;
+  },
   ringPx: 2,
   rimStroke: 'rgba(8, 14, 20, 0.85)',
   fill: '#0e1720',
@@ -62,7 +67,9 @@ const COMPACT_COUNT_STYLE = Object.freeze({
   glyphTopMaxPx: 0,
   glyphPaddingPx: 0,
   labelDrop: 0,
-  font: WORLD_OVERLAY_STYLE.fontTrack,
+  get font() {
+    return WORLD_OVERLAY_STYLE.fontTrack;
+  },
   ringPx: 1,
   rimStroke: 'rgba(4, 10, 16, 0.72)',
   fill: 'rgba(8, 16, 24, 0.56)',
@@ -109,6 +116,8 @@ export function createCountMarkers(
     sprite.src = style.spriteUrl;
   }
   fonts?.addEventListener?.('loadingdone', fontsLoaded);
+  // A theme may change the font too.
+  const removeLookListener = onOverlayLook(fontsLoaded);
 
   /** Font changes can widen a pill enough to merge it with its neighbor. */
   function fontsLoaded() {
@@ -446,6 +455,7 @@ export function createCountMarkers(
   function dispose() {
     hide();
     fonts?.removeEventListener?.('loadingdone', fontsLoaded);
+    removeLookListener();
     lane?.unregister();
   }
 

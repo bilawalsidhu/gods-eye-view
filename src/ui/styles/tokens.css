@@ -192,3 +192,24 @@
   /* Yellow: the accent is orange, and a warning must not look like it. */
   --color-warning-rgb: 255 226 64;
 }
+
+/* Graphite: neutral greys and a plain blue, tight and flat. */
+:root[data-theme='graphite'] {
+  --color-background-rgb: 17 20 24;
+  --color-surface-rgb: 28 33 39;
+  --color-surface-raised-rgb: 37 42 49;
+  --color-surface-recessed-rgb: 13 15 18;
+  --color-surface-blue-rgb: 24 29 36;
+  --color-surface-overlay-rgb: 56 62 71;
+  --color-text-primary-rgb: 246 247 249;
+  --color-text-tint-rgb: 255 255 255;
+  --color-text-steel-rgb: 47 52 60;
+  --color-text-muted-rgb: 171 179 191;
+  --color-text-cool-rgb: 211 216 222;
+  --color-accent-rgb: 104 162 246;
+  --color-accent-bright-rgb: 138 187 255;
+  --color-accent-mid-rgb: 84 142 232;
+  --color-accent-deep-rgb: 33 74 132;
+  --color-accent-muted-rgb: 112 150 208;
+  --color-accent-pale-rgb: 184 212 255;
+}

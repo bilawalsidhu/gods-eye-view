@@ -6,12 +6,15 @@ import {
 import {
   CCTV_PROJECTION_OVERLAY_SOURCE_ID,
   CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
-  PLANE_OUTLINE_COLOR,
+  planeOutlineColor,
   PROJECTION_CANVAS_WIDTH,
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
 import { findFrame, findQuery } from '../../render/rendererOf.js';
-import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../../overlays/worldOverlayTokens.js';
 
 /**
  * The monitor plane's title card as the overlay host lays it out above its
@@ -82,7 +85,9 @@ function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
     priority: Number.MAX_SAFE_INTEGER - 1,
     title: String(name || cameraId || 'CAMERA'),
     details: [],
-    accent: WORLD_OVERLAY_STYLE.accent,
+    get accent() {
+      return WORLD_OVERLAY_STYLE.accent;
+    },
     interactive: false,
     gapPx: 6,
     verticalOnly: true,
@@ -135,6 +140,7 @@ export function createProjection({
   source,
   attachVideo = attachCctvVideo,
 }) {
+  let removeLookListener = null;
   const videoConsumers = { card: null, dock: null };
   const projectionAllowed = (id) =>
     Boolean(parts.model.isExplicitActiveCamera?.(id)) ||
@@ -388,7 +394,7 @@ export function createProjection({
       cameraId: record.camera.id,
       source: runtime.planeSource || plainPlaneSource(),
       alpha: PLANE_ALPHA,
-      outline: { color: PLANE_OUTLINE_COLOR, widthPx: 1 },
+      outline: { color: planeOutlineColor(), widthPx: 1 },
       show: false,
     };
     placePlane(plane, record.camera, geometry, positions);
@@ -1027,12 +1033,21 @@ export function createProjection({
   function startProjectionLoop() {
     const on = Boolean(layerState._enabled && layerState._viewer);
     if (on) {
+      removeLookListener ??= onOverlayLook(applyLook);
       watchFrame();
       syncVideoHold();
     }
     if (!layerState._projectionRaf && parts.model.projectionLoopIsNeeded())
       runProjectionLoop();
     if (on) serviceStillSoon();
+  }
+
+  /** The page changed theme: the active camera's outline follows. */
+  function applyLook() {
+    const plane = activeRuntime()?.plane;
+    if (!plane) return;
+    plane.outline = { ...plane.outline, color: planeOutlineColor() };
+    parts.drawSets.writePlane(plane);
   }
 
   function runProjectionLoop() {
@@ -1080,6 +1095,8 @@ export function createProjection({
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
+    removeLookListener?.();
+    removeLookListener = null;
     clearStillTimer();
     cancelServiceFrame();
     unwatchFrame();

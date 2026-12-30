@@ -34,6 +34,7 @@ import {
 import {
   DETECTION_STYLE,
   DETECTION_THEME_MAP,
+  onOverlayLook,
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactorInto } from './iconOrientation.js';
@@ -2162,6 +2163,7 @@ let _paintFrameStamp = 0;
 /** The echo paths of a paint, one a band (see `_drawOverlay`). */
 const _echoPaths = new Array(ECHO_ALPHA_STEPS + 1);
 
+let _unsubscribeLook = null;
 /** Bumped by every detection style change (`setDetectionStyle`). */
 let _styleRevision = 0;
 let _boxSolveStamp = 0;
@@ -2996,6 +2998,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
   setLiveContactLookup(_overlapsLiveContact);
   setDetectionStyle('normal');
+  _unsubscribeLook = onOverlayLook(_onOverlayLook);
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
 }
@@ -3369,6 +3372,8 @@ export function destroyDetection() {
   }
   _unsubscribeOpening?.();
   _unsubscribeOpening = null;
+  _unsubscribeLook?.();
+  _unsubscribeLook = null;
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -3789,6 +3794,12 @@ export function setDetectionStyle(styleName) {
   setOverlayTheme(_themeName);
   // Host invalidation is frame-global, so one request repaints both lanes.
   _hostLane?.requestPaint();
+}
+
+/** The page changed theme: its brackets and labels are drawn again in it. */
+function _onOverlayLook() {
+  _styleRevision++;
+  setDetectionStyle(_themeName);
 }
 
 function _applySurfaceTheme() {

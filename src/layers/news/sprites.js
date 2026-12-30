@@ -9,7 +9,6 @@ import { NEWS_CATEGORIES, NEWS_SEVERITY } from './model.js';
 const CANVAS = 64;
 const BODY = 52; // disc diameter inside the canvas; the rest is rim and ring
 const INK = 'rgba(10, 10, 15, 0.92)';
-const SELECTED = WORLD_OVERLAY_STYLE.mark;
 const COUNT_INK = '#e8eaed';
 
 /** Canvas pixels per marker pixel: the billboard is drawn at this ratio. */
@@ -69,7 +68,7 @@ export function paintMarker(ctx, { category, severity, rim }, cx, cy, body) {
  * @param {{category: string, severity: number, rim: 'confirmed'|'claimed'|'thin', selected?: boolean}} look
  */
 export function markerSprite({ category, severity, rim, selected = false }) {
-  const key = `${category}|${severity}|${rim}|${selected ? 1 : 0}`;
+  const key = `${category}|${severity}|${rim}|${selected ? WORLD_OVERLAY_STYLE.mark : ''}`;
   if (cache.has(key)) return cache.get(key);
   const canvas = globalThis.document?.createElement?.('canvas');
   const ctx = canvas?.getContext?.('2d');
@@ -81,7 +80,7 @@ export function markerSprite({ category, severity, rim, selected = false }) {
     ctx.beginPath();
     ctx.arc(c, c, CANVAS / 2 - 2, 0, 2 * Math.PI);
     ctx.lineWidth = 3.5;
-    ctx.strokeStyle = SELECTED;
+    ctx.strokeStyle = WORLD_OVERLAY_STYLE.mark;
     ctx.stroke();
   }
   const url = canvas.toDataURL('image/png');

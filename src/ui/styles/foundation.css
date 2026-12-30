@@ -1040,3 +1040,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 :root[data-theme='slate'] {
   --corner-scale: 0.5;
 }
+
+:root[data-theme='graphite'] {
+  --corner-scale: 0.25;
+  --font-mono: var(--font-sans);
+  --accent-glow: transparent;
+}
