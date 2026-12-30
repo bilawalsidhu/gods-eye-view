@@ -41,7 +41,7 @@ body.cockpit-mode #world-timeline {
   box-sizing: border-box;
   padding: 4px 6px;
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   background: var(--glass-bg);
   backdrop-filter: var(--glass-backdrop);
   -webkit-backdrop-filter: var(--glass-backdrop);
@@ -60,7 +60,7 @@ body.cockpit-mode #world-timeline {
   /* An ordinary action at rest: Live takes the selected look only while the
      timeline is live (below). */
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.05);
   color: var(--text-primary);
   font: inherit;
@@ -100,7 +100,7 @@ body.cockpit-mode #world-timeline {
   left: calc(var(--inset) + (100% - var(--inset)) * var(--at));
   padding: 2px 8px;
   border: 1px solid rgb(var(--color-accent-rgb) / 0.4);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: var(--glass-bg);
   color: var(--text-primary);
   font-family: var(--font-mono);
@@ -214,7 +214,7 @@ body.cockpit-mode #world-timeline {
   z-index: 1;
   padding: 2px 8px;
   border: 1px solid rgb(var(--color-accent-rgb) / 0.4);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: var(--glass-bg);
   color: var(--text-primary);
   font-size: 11px;

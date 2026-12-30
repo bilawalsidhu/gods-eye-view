@@ -60,6 +60,24 @@ so derived roles and existing aliases resolve together, and the guard allows
 only names the palette already has. Check the contrast of the resulting states
 and the native control color scheme when adding a theme.
 
+The themes are Slate, Graphite, Ember and Orchid. `?theme=ember` on a link opens
+one for that visit; `setPageTheme('ember')` (`src/ui/pageTheme.js`, exported as
+`./ui/theme`) shows one at once, keeps it for the next and
+drops the link's. There is no picker. A theme's corners and fonts are in
+`foundation.css`: `--corner-scale` multiplies every corner of 5px or more, so
+write one as `calc(8px * var(--corner-scale))`.
+
+The cards and labels drawn on the globe are painted on a canvas, which cannot
+use custom properties. Their look is in `src/ui/styles/map-cards.css` (colors,
+corners, font), and `src/overlays/worldOverlayTokens.js` reads it as the
+page loads and when `data-theme` changes, so painting a frame looks nothing up.
+What copies one of its values follows a change through `onOverlayLook`. A theme overrides them in a
+`:root[data-theme='name']` block of that sheet: a color as `r g b`, a corner in
+`px`. A value the canvas could not use keeps the default. The sheet must be
+applied before the application's script runs.
+The colors that tell kinds of contact apart are the same in every theme, as are
+the CRT, NVG and FLIR views' plates and brackets.
+
 ## Component kit
 
 `src/ui/kit/` holds the generic components: `UiRail`, `UiTooltip`, `UiIcon`,
@@ -942,8 +960,9 @@ than `body:has(...)`. Chrome checks a `:has()` on body again after every node
 added or removed anywhere on the page and restyles the whole page when it
 does; a class changes only with the state it names. `src/ui/rail/rootClass.js`
 holds them: `v-root-class` on the element whose presence or state it names
-(the Omnibar, the voice control in the dock, `#intel-hud`, the first-run
-launcher, the World Timeline, the language picker), its hooks running inside
+(the Omnibar, the voice control in the dock, `#intel-hud`, a panel rail
+hidden because its one panel is open, the first-run launcher, the World
+Timeline, the language picker), its hooks running inside
 Vue's patch so the class changes with the element; `followSelectorRootClass()`
 for markup Vue does not render (the loading screen, followed by the Stories
 view wherever in body it is added, removed or shown, as `:has()` would); and
@@ -954,6 +973,14 @@ again. A rule selects one as `body:is(.has-omnibar *, #gev-omnibar)`: the
 second argument never matches body and keeps the specificity the
 `:has(#gev-omnibar)` it replaced had. `src/ui/pageRootClasses.test.mjs`
 holds each class to its state and every stylesheet to the pattern.
+
+A `:has()` lower down is fine while the selector's last part names an id, a
+class or an attribute: `.pp-row:has(:disabled) > :is(.pp-icon, .pp-label)`,
+not `.pp-row:has(:disabled) > :not(.ui-toggle)` or `> span`. Chrome looks up
+by that name what an added node may have changed, and where there is none it
+styles every element, or every `span`, on the page again. `canvas` and
+`select` may stand alone: a page has few.
+`src/ui/styles/hasSelectors.test.mjs` holds every stylesheet to it.
 
 ## Verification
 

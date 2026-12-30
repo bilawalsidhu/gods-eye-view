@@ -400,6 +400,5 @@ export function createCctvThumbnailOverlayEntry({
     thumbnailLeaderColor: CCTV_THUMBNAIL_STYLE.leader,
     thumbnailRuleColor: CCTV_THUMBNAIL_STYLE.rule,
     thumbnailRuleHeight: CCTV_THUMBNAIL_STYLE.ruleHeight,
-    thumbnailRadius: CCTV_THUMBNAIL_STYLE.radius,
   };
 }

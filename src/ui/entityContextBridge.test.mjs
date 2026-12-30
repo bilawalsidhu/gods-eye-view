@@ -2658,6 +2658,17 @@ for (const layerId of ['transit', 'rail', 'local-adsb']) {
   });
 }
 
+/**
+ * Add `listener` to a fake camera port's `event`: `events.get(event)()` then
+ * calls every listener the event has. Returns its off.
+ */
+function addListener(events, event, listener) {
+  const listeners = [...(events.get(event)?.listeners ?? []), listener];
+  const fire = () => listeners.forEach((cb) => cb());
+  events.set(event, Object.assign(fire, { listeners }));
+  return () => events.delete(event);
+}
+
 test('a quiet spell between thresholded changes keeps an active camera move unsettled', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
@@ -2667,10 +2678,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
     camera: {
       pose: () => ({ lat: 47, lon: -122, height: 40_000 }),
       viewRectangle: () => null,
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2705,6 +2713,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
   events.get('moveEnd')();
   assert.equal(settled.at(-1), true);
 
+  settled.length = 0;
   events.get('changed')();
   t.mock.timers.tick(1300);
   assert.equal(
@@ -2723,10 +2732,7 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
     camera: {
       pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
       viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2832,6 +2838,7 @@ function asyncViewFixture(
   });
   return {
     store,
+    port,
     emit,
     setPose,
     stepChanged,
@@ -2855,10 +2862,11 @@ test('following a cruising aircraft reads the view about once a second', async (
   let now = 10_000;
   t.mock.method(performance, 'now', () => now);
   const at = (second) => poseAt(45 + (second * 221) / 111_200, 10, 16_400);
-  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+  const { store, port, setPose, stepChanged, emit, reads } = asyncViewFixture(
     t,
     at(0),
   );
+  port.followed = { key: 'flights:abc123' };
   t.mock.timers.tick(0);
   emit('moveStart');
   stepChanged();
@@ -2872,6 +2880,41 @@ test('following a cruising aircraft reads the view about once a second', async (
     assert.deepEqual(store.view.frustum, viewFrameOf(at(second)));
   }
   assert.ok(reads.length <= 12, 'no more than once a second');
+});
+
+test('a drag reads the view when it starts, every five seconds, after a large change and when it ends', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (step) => poseAt(45 + (step * 221) / 111_200, 10, 16_400);
+  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  t.mock.timers.tick(0);
+  const before = reads.length;
+  emit('moveStart');
+  stepChanged();
+  const started = reads.length;
+  assert.equal(started, before + 1, 'the start is read');
+  const move = (step) => {
+    now += 1000;
+    setPose(at(step));
+    stepChanged();
+    t.mock.timers.tick(1000);
+  };
+  for (let second = 1; second <= 4; second++) move(second);
+  assert.equal(reads.length, started, 'no read for each small step');
+  for (let second = 5; second <= 9; second++) move(second);
+  assert.equal(reads.length, started + 1, 'a long move is read again');
+  // Past half the camera's height.
+  move(60);
+  assert.equal(reads.length, started + 2, 'a large change is read');
+  move(61);
+  emit('moveEnd');
+  assert.equal(reads.length, started + 3, 'the end is read');
+  reads.at(-1).answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(at(61)));
 });
 
 // Google 3D over Denver, seen at a slant: the middle of the screen is on a
@@ -3121,10 +3164,7 @@ test('no view reads while the opening plays; one when it ends', (t) => {
     camera: {
       pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
       viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -3680,10 +3720,7 @@ function inspectorFixture(
     camera: {
       pose: () => pose,
       viewRectangle: () => null,
-      on(event, listener) {
-        cameraEvents.set(event, listener);
-        return () => cameraEvents.delete(event);
-      },
+      on: (event, listener) => addListener(cameraEvents, event, listener),
     },
   });
   const weatherRequests = [];

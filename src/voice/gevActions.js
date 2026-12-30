@@ -40,6 +40,7 @@ import { IMAGERY_WORKFLOW } from '../ui/imageryHere.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useAreasStore } from '../ui/stores/areas.js';
 import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
+import { useSmartLayersStore } from '../ui/stores/smartLayers.js';
 import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
 import {
   fitPanel,
@@ -9015,6 +9016,7 @@ async function contextPanel(sceneReady) {
       ready: sceneReady,
       missions: useSpaceMissionsStore(pinia),
       counts: useLayerCountsStore(pinia),
+      smart: useSmartLayersStore(pinia),
     });
     // Capture the subject when its panel read settles.
     return { panel, subject: panelSubject(), shared: openCardShared() };

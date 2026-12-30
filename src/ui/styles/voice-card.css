@@ -20,7 +20,7 @@
   color: rgb(var(--color-text-tint-rgb) / 0.92);
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
-  border-radius: 0.38rem;
+  border-radius: calc(0.38rem * var(--corner-scale));
   box-shadow:
     0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
     0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
@@ -514,7 +514,7 @@ body.recording-mode .gev-pointer-reticle {
   color: rgb(var(--color-text-tint-rgb) / 0.92);
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   box-shadow:
     0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
     0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
