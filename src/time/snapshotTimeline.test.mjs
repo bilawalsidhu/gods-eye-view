@@ -21,6 +21,7 @@ function harness({
   spanMs,
   stepMs = STEP,
   live = () => true,
+  also = [],
 } = {}) {
   const t = {
     wall: WALL,
@@ -88,10 +89,29 @@ function harness({
     now: () => t.mono,
     ...timers,
   });
+  // Other layers following the same clock, and when each asks.
+  const others = also.map((id) => {
+    const asked = [];
+    const layer = createSnapshotTimeline({
+      id,
+      clock,
+      source: () => source,
+      load: async (atMs) => {
+        asked.push({ atMs, at: t.mono });
+        return true;
+      },
+      clear() {},
+      resumeLive: () => true,
+      now: () => t.mono,
+      ...timers,
+    });
+    return { layer, asked };
+  });
   return {
     t,
     clock,
     follower,
+    others,
     calls,
     pending,
     setCoverage(next) {
@@ -1186,4 +1206,54 @@ test('a reload dropped by play is asked for again when paused on the same snapsh
   assert.equal(h.pending.at(-1).atMs, at);
   assert.equal(h.pending.at(-1).replace, true);
   assert.equal(h.pending.at(-1).signal.aborted, false);
+});
+
+test('layers following one clock ask for a snapshot in turns, each step by all; one that stops gives up its turn', async () => {
+  const h = harness({
+    spanMs: 1_200_000,
+    stepMs: 60_000,
+    coverage: { start: WALL - 14_400_000, end: WALL },
+    also: ['ships', 'buses'],
+  });
+  const [ships, buses] = h.others;
+  h.follower.start();
+  ships.layer.start();
+  buses.layer.start();
+  const at = WALL - 7_200_000;
+  h.clock.seek(at);
+  await flush();
+  while (h.pending.length) await h.answer();
+  h.clock.setRate(10);
+  h.clock.play();
+  const planes = [];
+  const play = async (ms) => {
+    for (let k = 0; k < ms; k += 100) {
+      h.advance(100);
+      h.clock.coverageChanged();
+      await flush();
+      while (h.pending.length) {
+        planes.push({ atMs: h.pending[0].atMs, at: h.t.mono });
+        await h.answer();
+      }
+    }
+  };
+  await play(40_000);
+  const askedAt = (list, atMs) => list.find((ask) => ask.atMs === atMs)?.at;
+  const steps = planes.slice(-3).map((ask) => ask.atMs);
+  assert.equal(steps.length, 3);
+  for (const step of steps) {
+    const turns = [buses.asked, ships.asked, planes].map((list) =>
+      askedAt(list, step),
+    );
+    assert.ok(turns.every(Number.isFinite), 'every layer asked for it');
+    assert.ok(turns[1] - turns[0] >= 1_000, 'buses, then ships');
+    assert.ok(turns[2] - turns[1] >= 1_000, 'then planes');
+  }
+  ships.layer.stop();
+  await play(20_000);
+  const last = planes.at(-1);
+  const gap = last.at - askedAt(buses.asked, last.atMs);
+  assert.ok(gap >= 1_000 && gap < 2_000, 'buses are next to planes now');
+  buses.layer.stop();
+  h.follower.stop();
 });
