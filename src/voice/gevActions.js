@@ -6380,13 +6380,15 @@ const SEA_RADIUS_KM = 1000;
 
 /**
  * A geocoded place as a target to frame, or null when it has no point.
- * `asked` is the name it was searched by: the place search gives some seas
- * neither an extent nor a kind.
+ * The place search gives some seas neither an extent nor a kind, so a sea is
+ * told by its name: `asked`, the one searched by, or the one found.
  */
 function extractTargetFromPlace(place, asked) {
   if (!Number.isFinite(place?.lat) || !Number.isFinite(place?.lng)) return null;
   const { southwest, northeast } = place.viewport ?? {};
-  const isSea = !place.types?.length && /\b(sea|ocean|gulf)\b/i.test(asked);
+  const isSea =
+    !place.types?.length &&
+    /\b(sea|ocean|gulf)\b/i.test(`${asked} ${place.name}`);
   return extractTargetFromRegion({
     name: place.name,
     center: { lat: place.lat, lon: place.lng },

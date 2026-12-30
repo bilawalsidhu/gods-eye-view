@@ -15300,6 +15300,12 @@ test('a place shown without its boundary is framed whole, over its own point', a
       1_000_000,
     ],
     ['South China Sea', { lat: 12, lng: 114, viewport: null }, 3_500_000],
+    // The name asked leaves out the word: the place found has it.
+    [
+      'Mediterranean',
+      { name: 'Mediterranean Sea', lat: 35, lng: 20, viewport: null },
+      3_500_000,
+    ],
     // Extents that span every longitude: their middle is another continent.
     [
       'United States',
