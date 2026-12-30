@@ -574,6 +574,28 @@ test('the chat gear is named for the settings it opens', async (t) => {
   );
 });
 
+test('chat offers Expand between Settings and Undock where the column has room', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  assert.equal($('#gev-chat-expand'), null);
+  ui.update('placement', { expandable: true, expanded: false });
+  await settle();
+  const button = $('#gev-chat-expand');
+  assert.equal(button.previousElementSibling.id, 'gev-voice-settings-button');
+  assert.equal(button.title, 'Expand');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  let asked = 0;
+  t.after(ui.on('panel-expand', () => asked++));
+  button.click();
+  assert.equal(asked, 1);
+  ui.update('placement', { expanded: true });
+  await settle();
+  assert.equal(button.title, 'Shrink');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
 test('Settings takes chat’s frame, but none from chat beside the dock', async (t) => {
   const { pinia, settle } = mountVoiceView(t);
   const { ui } = chat(t, { pinia });

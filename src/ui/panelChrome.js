@@ -5,7 +5,11 @@ import { applicationPinia } from './vueRuntime.js';
 import { PanelPositionControls } from './panelPositionControls.js';
 import { PanelLayoutController } from './panelLayoutController.js';
 import { flushPanelContent } from './rail/panelContent.js';
-import { uncoverStartPanels } from './coveredStartPanels.js';
+import {
+  provideStartCompanion,
+  startColumn,
+  uncoverStartPanels,
+} from './coveredStartPanels.js';
 import {
   bindPanelDisclosure,
   collapsePanelOnEscape,
@@ -161,6 +165,33 @@ export class PanelChrome {
       });
     }
     this._maybeNotifyLayoutReset();
+    this._withdrawCompanion?.();
+    this._withdrawCompanion = provideStartCompanion(() =>
+      this._openChatCompanion(),
+    );
+  }
+
+  /**
+   * Chat opens with Data Layers above it, unless another panel is open there
+   * or the person closed Data Layers above chat before. Chat asks for it, not
+   * the person: nothing is saved and no other panel gives way.
+   */
+  _openChatCompanion() {
+    const panel = document.getElementById('data-panel');
+    if (!panel || panel.hidden || this._panelPosition.companionClosed()) return;
+    const open = [...(this._leftPanelStack?.children ?? [])].some(
+      (peer) =>
+        peer.matches('[data-panel-id]') &&
+        !peer.hidden &&
+        !this._shownPanel(peer).collapsed,
+    );
+    if (open) return;
+    // In a window too narrow for both sides, an open Context stays.
+    this._panelLayout.latestStack = this._rightPanelStack;
+    this.setPanelCollapsed('data-panel', false, {
+      restore: true,
+      persist: false,
+    });
   }
 
   _collapsePanelOnEscape(event, panelId) {
@@ -324,6 +355,7 @@ export class PanelChrome {
       persist = true,
       syncShare = true,
       uncover = true,
+      peer = false,
     } = {},
   ) {
     const panelEl = document.getElementById(panelId);
@@ -331,6 +363,15 @@ export class PanelChrome {
     if (explicit && !restore)
       this.shareLinkManager?.claimRestoreLane?.('panel', panelId);
     const nextCollapsed = Boolean(collapsed);
+    // Whether chat may open Data Layers above it next time.
+    if (
+      explicit &&
+      !restore &&
+      !peer &&
+      panelId === 'data-panel' &&
+      startColumn.value
+    )
+      this._panelPosition.saveCompanionClosed(nextCollapsed);
     // Asked for while chat covers it, even if open already: show it.
     if (uncover && !restore && !nextCollapsed) uncoverIfStartPanel(panelEl);
     const wasAutoCollapsed = Boolean(this._shownPanel(panelEl).auto);
@@ -356,6 +397,7 @@ export class PanelChrome {
         ) {
           this.setPanelCollapsed(peer.id, true, {
             explicit,
+            peer: true,
             persist,
             syncShare: false,
           });
@@ -516,6 +558,7 @@ export class PanelChrome {
     this.exitCockpit();
     this._disposed = true;
     this._chromeStore.detach(this._chromeToken);
+    this._withdrawCompanion?.();
     this._panelLayout.destroy();
     for (const control of this._panelDisclosureControls || [])
       control.destroy();

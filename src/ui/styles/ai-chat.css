@@ -1701,10 +1701,13 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
     overscroll-behavior: auto;
   }
   /* Beside the dock (panelLayout.js) chat, and Settings opened from it, take
-     the whole height from the title down to the search bar's line. */
+     the height from the title down to the search bar's line, or the lower half
+     of it under the side panels. */
   #command-dock
     #gev-voice-control
-    :is(#gev-chat-panel, #gev-voice-panel)[data-beside-dock='panel'] {
+    :is(#gev-chat-panel, #gev-voice-panel)[data-beside-dock]:not(
+      [data-beside-dock='bar']
+    ) {
     height: var(--gev-assistant-room);
     max-height: var(--gev-assistant-room);
   }
@@ -1714,30 +1717,50 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
     box-sizing: border-box;
     min-height: 56px;
   }
-  #gev-chat-panel[data-beside-dock='panel'] #gev-chat-form {
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-form {
     margin-bottom: 7px;
   }
   #gev-chat-panel[data-beside-dock='bar'] #gev-chat-form {
     min-height: 54px;
   }
-  #gev-chat-panel[data-beside-dock='panel'] #gev-chat-messages {
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-messages {
     flex: 1 1 auto;
   }
-  #gev-chat-panel[data-beside-dock='panel'] #gev-chat-empty {
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-empty {
     margin-block: auto;
   }
-  /* What it lies over steps out of the way until it closes or minimizes; the
-     minimized bar covers only the bottom readout. The readouts keep their
+  /* At half height the conversation gives way first, so the attachment menu
+     leaves the composer in view. */
+  #gev-chat-panel[data-beside-dock='split'] #gev-chat-messages {
+    min-height: 2.5rem;
+  }
+  /* What it lies over steps out of the way until it closes, minimizes or
+     shrinks; the side panels' icons stay. The minimized bar covers only the
+     bottom readout. The readouts keep their
      sides in right-to-left languages, so the other pair is covered there.
      Clean view and recording hide chat, so nothing is covered. */
   body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
-    :is(#left-panel-stack, #left-panel-stack *) {
+    #left-panel-stack
+    > :not(.gev-panel-rail),
+  body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
+    #left-panel-stack
+    > :not(.gev-panel-rail)
+    * {
     visibility: hidden !important;
+  }
+  /* Sharing the column, the side panels stay beside their icons. */
+  body[data-chat-beside-dock='split'] #left-panel-stack .ui-panel-edge {
+    display: none;
   }
   /* Clipped, not hidden: the left panels still stop above the readouts, so
      opening or minimizing chat never resizes them. */
   html:not([dir='rtl'])
-    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
+      [data-chat-beside-dock='bar']
+    )
     #intel-hud
     :is(.hud-top-left, .hud-top-left *),
   html:not([dir='rtl'])
@@ -1745,7 +1768,9 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
     #intel-hud
     :is(.hud-bottom-left, .hud-bottom-left *),
   html[dir='rtl']
-    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
+      [data-chat-beside-dock='bar']
+    )
     #intel-hud
     :is(.hud-top-right, .hud-top-right *),
   html[dir='rtl']

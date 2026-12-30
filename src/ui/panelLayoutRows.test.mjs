@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
+import { startColumn } from './coveredStartPanels.js';
 import { PanelLayoutController } from './panelLayoutController.js';
 
 function rail() {
@@ -172,41 +173,26 @@ test('the World Timeline coming or going lays the rail out', async () => {
   }
 });
 
-test('the rail keeps its layout under chat, which hides what it measures', async () => {
-  const r = rail();
-  const { body } = r.row.ownerDocument;
-  try {
-    r.settle();
-    body.dataset.chatBesideDock = 'panel';
-    r.mutate({ type: 'attributes', attributeName: 'class', target: body });
-    assert.equal(r.settle(), 0);
-    delete body.dataset.chatBesideDock;
-    r.mutate({
-      type: 'attributes',
-      attributeName: 'data-chat-beside-dock',
-      target: body,
-    });
-    assert.equal(r.settle(), 1);
-  } finally {
-    await r.close();
-  }
-});
-
-test('chat covering or uncovering the start side lays the rail out', async () => {
+test('the left stack lines up with chat while they share a column', async () => {
   const r = rail();
   try {
     r.settle();
-    const body = r.followed.find(({ options }) =>
-      options.attributeFilter?.includes('data-chat-beside-dock'),
+    const stack = r.row.ownerDocument.getElementById('left-panel-stack');
+    startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+    assert.match(stack.style.getPropertyValue('--left-stack-x'), /36px/);
+    assert.equal(stack.style.width, '394px');
+    assert.equal(
+      stack.style.getPropertyValue('--side-panel-min-expanded-width'),
+      '394px',
     );
-    assert.equal(body?.element.localName, 'body');
-    r.mutate({
-      type: 'attributes',
-      attributeName: 'data-chat-beside-dock',
-      target: body.element,
-    });
+    assert.equal(r.settle(), 1);
+    startColumn.value = null;
+    // At once: chat measures the panels as it leaves the column.
+    assert.equal(stack.style.getPropertyValue('--left-stack-x'), '');
+    assert.equal(stack.style.width, '');
     assert.equal(r.settle(), 1);
   } finally {
+    startColumn.value = null;
     await r.close();
   }
 });

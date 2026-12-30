@@ -3,7 +3,8 @@ import { watch } from 'vue';
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
 import { PanelRoom } from './panelRoom.js';
-import { panelEdge } from './panelEdge.js';
+import { holdLeftPanelEdge, panelEdge } from './panelEdge.js';
+import { startColumn } from './coveredStartPanels.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -332,12 +333,6 @@ export class PanelLayoutController {
         attributes: true,
         attributeFilter: ['class'],
       });
-      // Chat beside the dock covers the stack while it is open; it is laid
-      // out again once uncovered.
-      this._leftStackMutationObserver.observe(document.body, {
-        attributes: true,
-        attributeFilter: ['data-chat-beside-dock'],
-      });
       for (const id of ['cesium-credits', 'gev-credits']) {
         const credits = document.getElementById(id);
         if (credits)
@@ -392,6 +387,12 @@ export class PanelLayoutController {
       this._leftStackCockpitModeHandler,
     );
 
+    this._stopStartColumn = watch(
+      startColumn,
+      (column) => this._followStartColumn(column),
+      { flush: 'sync' },
+    );
+    if (startColumn.value) this._followStartColumn(startColumn.value);
     this._scheduleLeftPanelLayout();
   }
 
@@ -402,8 +403,6 @@ export class PanelLayoutController {
     this._leftStackLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
       this._leftStackLayoutFrame = null;
-      // Under chat the panels are hidden and would measure empty.
-      if (document.body.dataset.chatBesideDock === 'panel') return;
       // Whatever showed a panel since (a mode, a class), its content is
       // current before this pass measures it.
       flushDisplayedPanelContent();
@@ -453,6 +452,27 @@ export class PanelLayoutController {
     return Boolean(words) && this._watchedRowWords.has(words);
   }
 
+  /**
+   * Line the left stack up with chat while the two share a column. At once,
+   * not with the next layout pass: chat measures the panels as it leaves.
+   */
+  _followStartColumn(column) {
+    const stack = this._leftPanelStack;
+    if (!stack) return;
+    holdLeftPanelEdge(Boolean(column));
+    for (const [name, value] of [
+      [
+        '--left-stack-x',
+        column && `calc(${column.start}px + var(--panel-rail-clearance))`,
+      ],
+      ['width', column && `${column.width}px`],
+      ['--side-panel-min-expanded-width', column && `${column.width}px`],
+    ])
+      if (value) stack.style.setProperty(name, value);
+      else stack.style.removeProperty(name);
+    this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
+  }
+
   _syncLeftPanelAdaptiveLayout() {
     if (this.destroyed) return;
     this._watchRowWords();
@@ -476,12 +496,15 @@ export class PanelLayoutController {
       onRetry: () => this._scheduleLeftPanelLayout(),
       collapsedHeights: this._leftStackCollapsedHeights,
       onAligned: () => this._scheduleRightPanelLayout(),
+      column: startColumn.value,
     });
   }
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
     this._stopPanelEdge();
+    this._stopStartColumn?.();
+    holdLeftPanelEdge(false);
     for (const field of [
       '_leftStackLayoutFrame',
       '_rightStackLayoutFrame',

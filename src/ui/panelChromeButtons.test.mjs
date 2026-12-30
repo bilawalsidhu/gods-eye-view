@@ -8,7 +8,11 @@ import { createApp, h, nextTick, withDirectives } from 'vue';
 import { createPinia } from 'pinia';
 import { settleSideAccordion } from './panelAccordion.js';
 import { PanelChrome } from './panelChrome.js';
-import { coverStartPanels } from './coveredStartPanels.js';
+import {
+  coverStartPanels,
+  openStartCompanion,
+  startColumn,
+} from './coveredStartPanels.js';
 import { followPanelState, vPanelState } from './rail/panelState.js';
 import PanelCollapseButton from './rail/PanelCollapseButton.vue';
 import RailPanel from './rail/RailPanel.vue';
@@ -325,6 +329,58 @@ test('a panel opened while chat covers it uncovers it, also when open already', 
   revealDataLayers(store);
   assert.equal(steps, 3);
   assert.equal(store.panels['data-panel'].collapsed, false);
+});
+
+test('chat opens Data Layers above it, unless another panel is open or it was closed there', (t) => {
+  localStorage.clear();
+  document.body.innerHTML = `
+    <div id="left-panel-stack">
+      <section id="data-panel" data-panel-id="data-panel" class="collapsed"></section>
+      <section id="utilities-panel" data-panel-id="utilities-panel" class="collapsed"></section>
+    </div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  t.after(() => {
+    startColumn.value = null;
+    chrome.destroy();
+    localStorage.clear();
+  });
+  chrome._leftPanelStack = document.getElementById('left-panel-stack');
+  for (const id of ['data-panel', 'utilities-panel'])
+    followPanelState(store, id, document.getElementById(id));
+  chrome._initPanelChrome();
+  const closed = (id) =>
+    document.getElementById(id).classList.contains('collapsed');
+  const set = (id, collapsed) =>
+    chrome.setPanelCollapsed(id, collapsed, { explicit: true });
+  const saved = () =>
+    localStorage.getItem('godsEyeView.v6.panelCollapsed.data-panel');
+
+  // Closed with no chat under it, it still opens with chat.
+  set('data-panel', false);
+  set('data-panel', true);
+  localStorage.removeItem('godsEyeView.v6.panelCollapsed.data-panel');
+  startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+  openStartCompanion();
+  assert.equal(closed('data-panel'), false);
+  assert.equal(saved(), null, 'chat’s choice is not saved as the person’s');
+
+  // Tools takes its place, and stays where it is.
+  set('utilities-panel', false);
+  openStartCompanion();
+  assert.equal(closed('data-panel'), true);
+  assert.equal(closed('utilities-panel'), false);
+  set('utilities-panel', true);
+  openStartCompanion();
+  assert.equal(closed('data-panel'), false, 'making way is not closing it');
+
+  set('data-panel', true);
+  openStartCompanion();
+  assert.equal(closed('data-panel'), true, 'the person closed it');
+  set('data-panel', false);
+  chrome.setPanelCollapsed('data-panel', true, { persist: false });
+  openStartCompanion();
+  assert.equal(closed('data-panel'), false, 'opened again, it comes back');
 });
 
 test('opening a desktop right panel explicitly claims the rail while Context stays collapsed', (t) => {

@@ -3,7 +3,11 @@
 // where their header is dragged.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
-import { uncoverStartPanels } from '../ui/coveredStartPanels.js';
+import {
+  provideStartCompanion,
+  startColumn,
+  uncoverStartPanels,
+} from '../ui/coveredStartPanels.js';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -18,6 +22,7 @@ import {
   PANEL_OFFSET_KEY,
   bindAssistantPanelLayout,
   createAssistantPanelPlacement,
+  PANEL_EXPANDED_KEY,
 } from './panelLayout.js';
 
 const W = 1400;
@@ -310,20 +315,37 @@ for (const rtl of [false, true])
     await bind(t, fixture);
     const { panel } = fixture;
     const rect = placed(panel);
-    if (rtl) assert.equal(rect.right, W - 36);
-    else assert.equal(rect.left, 36);
+    // The side panels' icons keep their lane under the logo.
+    if (rtl) assert.equal(rect.right, W - 36 - 48);
+    else assert.equal(rect.left, 36 + 48);
     assert.equal(rect.bottom, 790 + 80 + 8, 'its composer level with the dock');
     assert.equal(
       panel.style.getPropertyValue('--gev-assistant-room'),
-      `${878 - (80 + 16)}px`,
+      `${(878 - (80 + 16) - 12) / 2}px`,
+      'half the column',
     );
-    assert.equal(panel.style.maxWidth, `${486 - 12 - 36}px`);
+    assert.equal(panel.style.maxWidth, `${486 - 12 - 84}px`);
+    assert.equal(document.body.dataset.chatBesideDock, 'split');
+    assert.deepEqual(startColumn.value, {
+      top: 96,
+      bottom: 878 - 385 - 12,
+      start: 36,
+      width: PANEL.width,
+    });
+
+    fixture.ui.emit('panel-expand');
     assert.equal(document.body.dataset.chatBesideDock, 'panel');
+    assert.equal(
+      panel.style.getPropertyValue('--gev-assistant-room'),
+      `${878 - 96}px`,
+    );
+    assert.equal(startColumn.value.start, 36, 'the icons stay');
 
     panel.dataset.minimized = 'true';
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(document.body.dataset.chatBesideDock, 'bar');
     assert.equal(placed(panel).bottom, 870);
+    assert.equal(startColumn.value, null);
 
     panel.hidden = true;
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -341,7 +363,7 @@ test('chat beside the dock clears a control hung off the search bar, or docks ab
     await new Promise((resolve) => requestAnimationFrame(resolve));
   };
   await addControl(410);
-  assert.equal(fixture.panel.style.maxWidth, `${410 - 12 - 36}px`);
+  assert.equal(fixture.panel.style.maxWidth, `${410 - 12 - 84}px`);
   await addControl(300);
   assert.equal(document.body.dataset.chatBesideDock, undefined);
   assert.equal(placed(fixture.panel).left, 100, 'the corner above the dock');
@@ -353,14 +375,14 @@ test('undocking chat beside the dock gives the start side back', async (t) => {
   fixture.ui.emit('panel-dock');
   assert.equal(fixture.placement.floating, true);
   assert.equal(document.body.dataset.chatBesideDock, undefined);
-  assert.equal(placed(fixture.panel).left, 36 + 24);
+  assert.equal(placed(fixture.panel).left, 84 + 24);
   assert.equal(
     placed(fixture.panel).bottom,
     790 - 16,
     'above the dock, which its floating width can reach',
   );
   fixture.placement.reset();
-  assert.equal(document.body.dataset.chatBesideDock, 'panel');
+  assert.equal(document.body.dataset.chatBesideDock, 'split');
 });
 
 test('undocked chat lands beside a drawer it was covering', async (t) => {
@@ -379,16 +401,26 @@ test('clean view and recording show what docked chat covered', () => {
   ).replace(/\/\*[\s\S]*?\*\//g, '');
   const covers = [
     ...css.matchAll(/([^{};]*\[data-chat-beside-dock[^{};]*)\{/g),
-  ].map(([, selector]) => selector.trim());
+  ].map(([, selector]) =>
+    selector
+      .trim()
+      .replace(/\s+/g, ' ')
+      .replace(/\( | (?=\))/g, (gap) => gap.trim()),
+  );
   assert.ok(covers.length >= 2);
   document.body.innerHTML =
-    '<div id="left-panel-stack"></div><div id="intel-hud"><div class="hud-top-left"></div><div class="hud-bottom-left"></div></div>';
-  document.body.dataset.chatBesideDock = 'panel';
+    '<div id="left-panel-stack"><div data-panel-id="data-panel"></div></div><div id="intel-hud"><div class="hud-top-left"></div><div class="hud-bottom-left"></div></div>';
+  document.body.dataset.chatBesideDock = 'split';
   const covered = () =>
-    [...document.body.querySelectorAll('div:not(#intel-hud)')].filter(
-      (element) => covers.some((selector) => element.matches(selector)),
-    ).length;
+    [
+      ...document.body.querySelectorAll(
+        'div:not(#intel-hud, #left-panel-stack)',
+      ),
+    ].filter((element) => covers.some((selector) => element.matches(selector)))
+      .length;
   try {
+    assert.equal(covered(), 2, 'only the readouts');
+    document.body.dataset.chatBesideDock = 'panel';
     assert.equal(covered(), 3);
     for (const mode of ['ui-clean-view', 'recording-mode']) {
       document.body.classList.add(mode);
@@ -416,9 +448,10 @@ test('the open supplier list paints above docked chat', () => {
   const dock = readStylesheet(
     new URL('../ui/styles/omnibar-dock.css', import.meta.url),
   );
-  const raised = /#gev-credits:has\(\.gev-credits-popover\)\s*\{\s*z-index:\s*(\d+)/.exec(
-    credits,
-  );
+  const raised =
+    /#gev-credits:has\(\.gev-credits-popover\)\s*\{\s*z-index:\s*(\d+)/.exec(
+      credits,
+    );
   const layer = /z-index:\s*(\d+)/.exec(dock);
   assert.ok(Number(raised?.[1]) > Number(layer[1]));
 });
@@ -456,7 +489,7 @@ test('undocked chat stays clear of expanded Context', async (t) => {
 });
 
 test('chat keeps its cover while Stories hides the page, so Authoring can uncover it', async (t) => {
-  const fixture = besideDockPage(t);
+  const fixture = lowPage(t);
   let steps = 0;
   fixture.ui.on('chat-step-aside', () => steps++);
   await bind(t, fixture);
@@ -529,7 +562,7 @@ test('Settings turning from chat’s to voice’s leaves the search bar’s line
   });
   t.after(off);
   await nextTick();
-  assert.equal(document.body.dataset.chatBesideDock, 'panel');
+  assert.equal(document.body.dataset.chatBesideDock, 'split');
   delete panel.dataset.context;
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(document.body.dataset.chatBesideDock, undefined);
@@ -543,7 +576,7 @@ test('chat dragged off beside the dock follows the pointer at its floating size'
   const measure = panel.getBoundingClientRect;
   panel.getBoundingClientRect = () => {
     const rect = measure();
-    if (panel.dataset.besideDock !== 'panel') return rect;
+    if (!panel.dataset.besideDock) return rect;
     const room = parseFloat(
       panel.style.getPropertyValue('--gev-assistant-room'),
     );
@@ -554,10 +587,10 @@ test('chat dragged off beside the dock follows the pointer at its floating size'
   fixture
     .$('.gev-chat-header strong')
     .dispatchEvent(pointer('pointerdown', { clientX: 150, clientY: 110 }));
-  window.dispatchEvent(pointer('pointermove', { clientX: 350, clientY: 210 }));
+  window.dispatchEvent(pointer('pointermove', { clientX: 350, clientY: 160 }));
   assert.deepEqual(
     { left: placed(panel).left, top: placed(panel).top },
-    { left: start.left + 200, top: start.top + 100 },
+    { left: start.left + 200, top: start.top + 50 },
   );
   window.dispatchEvent(pointer('pointerup', { clientX: 350, clientY: 210 }));
 });
@@ -588,14 +621,14 @@ test('a control on the search bar row changing width narrows chat again', async 
   const watched = watchSizes(t);
   const fixture = besideDockPage(t);
   const nav = document.createElement('div');
-  fixture.place(nav, box(440, 808, 30, 44));
+  fixture.place(nav, box(460, 808, 10, 44));
   fixture.$('#gev-omnibar').append(nav);
   await bind(t, fixture);
-  assert.equal(fixture.panel.style.maxWidth, `${440 - 12 - 36}px`);
+  assert.equal(fixture.panel.style.maxWidth, `${460 - 12 - 84}px`);
   fixture.place(nav, box(400, 808, 70, 44));
   watched.get(nav)();
   await new Promise((resolve) => requestAnimationFrame(resolve));
-  assert.equal(fixture.panel.style.maxWidth, `${400 - 12 - 36}px`);
+  assert.equal(fixture.panel.style.maxWidth, `${400 - 12 - 84}px`);
 });
 
 test('the title growing a line shortens chat under it', async (t) => {
@@ -610,14 +643,14 @@ test('the title growing a line shortens chat under it', async (t) => {
   fixture.place(title, box(left, top, width, height + 20));
   watched.get(title)();
   await new Promise((resolve) => requestAnimationFrame(resolve));
-  assert.equal(room(), before - 20);
+  assert.equal(room(), before - 10, 'half of what the column lost');
 });
 
 test('chat beside the dock marks its watched root, so callouts are placed again', async (t) => {
   const fixture = besideDockPage(t);
   const root = fixture.$('#gev-voice-control');
   await bind(t, fixture);
-  assert.equal(root.dataset.chatBesideDock, 'panel');
+  assert.equal(root.dataset.chatBesideDock, 'split');
   fixture.panel.hidden = true;
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(root.dataset.chatBesideDock, undefined);
@@ -636,15 +669,131 @@ test('the readouts chat hides keep their place for the left panels', (t) => {
   delete document.body.dataset.chatBesideDock;
 });
 
-test('asking for a panel covered by chat steps chat aside once', async (t) => {
+// A window too low for chat and a panel above it, where chat covers them.
+function lowPage(t) {
   const fixture = besideDockPage(t);
+  Object.assign(
+    fixture.rects.get(fixture.$('#command-dock')),
+    box(486, 440, 428, 80),
+  );
+  return fixture;
+}
+
+test('asking for a panel in a low window steps chat down to its bar', async (t) => {
+  const fixture = lowPage(t);
   let steps = 0;
   fixture.ui.on('chat-step-aside', () => steps++);
   const off = await bind(t, fixture);
   assert.equal(uncoverStartPanels(), true);
   assert.equal(steps, 1);
+  assert.equal(fixture.ui.state.placement.expandable, false, 'no Expand');
   off();
   assert.equal(uncoverStartPanels(), false, 'nothing covers them any more');
+  assert.equal(startColumn.value, null);
+});
+
+test('Expand is remembered; a panel asked for shrinks chat this once', async (t) => {
+  const fixture = besideDockPage(t);
+  let steps = 0;
+  fixture.ui.on('chat-step-aside', () => steps++);
+  await bind(t, fixture);
+  const mode = () => document.body.dataset.chatBesideDock;
+  assert.equal(fixture.ui.state.placement.expandable, true);
+  assert.equal(uncoverStartPanels(), false, 'half height covers nothing');
+  fixture.ui.emit('panel-expand');
+  assert.equal(mode(), 'panel');
+  assert.equal(fixture.storage.getItem(PANEL_EXPANDED_KEY), '1');
+
+  assert.equal(uncoverStartPanels(), true);
+  assert.equal(mode(), 'split');
+  assert.equal(steps, 0, 'it shrinks rather than minimizing');
+  fixture.placement.reset();
+  assert.equal(fixture.placement.expanded, true, 'the next opening');
+
+  fixture.ui.emit('panel-expand');
+  fixture.placement.reset();
+  assert.equal(fixture.placement.expanded, false);
+});
+
+test('each opening of chat asks once for the panel above it, where one fits', async (t) => {
+  let asked = 0;
+  t.after(provideStartCompanion(() => asked++));
+  const fixture = besideDockPage(t);
+  fixture.panel.hidden = true;
+  await bind(t, fixture);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const show = async (hidden) => {
+    fixture.panel.hidden = hidden;
+    await settle();
+  };
+  fixture.placement.reset();
+  await show(false);
+  assert.equal(asked, 1);
+  await show(true);
+  await show(false);
+  assert.equal(asked, 1, 'coming back from Settings is no opening');
+
+  await show(true);
+  fixture.placement.setExpanded(true);
+  fixture.placement.reset();
+  await show(false);
+  assert.equal(asked, 1, 'expanded, chat covers it');
+  fixture.ui.emit('panel-expand');
+  assert.equal(asked, 2, 'shrunk, it shows');
+});
+
+test('a low window asks for no panel under chat', async (t) => {
+  let asked = 0;
+  t.after(provideStartCompanion(() => asked++));
+  const fixture = lowPage(t);
+  fixture.placement.reset();
+  await bind(t, fixture);
+  assert.equal(document.body.dataset.chatBesideDock, 'panel');
+  assert.equal(asked, 0);
+});
+
+test('chat opened before the panels are ready still gets its panel', async (t) => {
+  let asked = 0;
+  const fixture = besideDockPage(t);
+  fixture.placement.reset();
+  await bind(t, fixture);
+  t.after(provideStartCompanion(() => asked++));
+  assert.equal(asked, 1);
+});
+
+test('the rail writing its classes every frame never holds up the bar', async (t) => {
+  const fixture = besideDockPage(t);
+  fixture.panel.dataset.minimized = 'true';
+  await bind(t, fixture);
+  const rail = fixture.$('.gev-panel-rail--left');
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const drawer = fixture.$('#layers-panel');
+  fixture.place(drawer, box(100, 200, 360, 660));
+  drawer.hidden = false;
+  let writing = true;
+  const write = () => {
+    rail.className = rail.className;
+    if (writing) requestAnimationFrame(write);
+  };
+  write();
+  for (let i = 0; i < 6; i++) await frame();
+  writing = false;
+  assert.equal(document.body.dataset.chatBesideDock, undefined);
+});
+
+test('a drawer growing after it opens moves the bar beside it', async (t) => {
+  const watched = watchSizes(t);
+  const fixture = besideDockPage(t);
+  fixture.panel.dataset.minimized = 'true';
+  const drawer = fixture.$('#layers-panel');
+  drawer.hidden = false;
+  fixture.place(drawer, box(100, 200, 360, 100));
+  await bind(t, fixture);
+  assert.equal(document.body.dataset.chatBesideDock, 'bar');
+  fixture.place(drawer, box(100, 200, 360, 660));
+  watched.get(drawer)();
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  assert.equal(document.body.dataset.chatBesideDock, undefined);
 });
 
 test('a drawer open on the start side puts the docked panel beside it', async (t) => {

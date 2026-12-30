@@ -156,7 +156,12 @@ function initialState(panel) {
     },
     // Whether the voice and chat panels float where they were dragged, and
     // whether a drag is under way (src/voice/panelLayout.js).
-    placement: { floating: false, dragging: false },
+    placement: {
+      floating: false,
+      dragging: false,
+      expanded: false,
+      expandable: false,
+    },
     // The minimized voice bar's last sentence from each side.
     mini: { user: '', assistant: '' },
     previewEmpty: {

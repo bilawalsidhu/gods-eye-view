@@ -1,12 +1,18 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { coverStartPanels } from '../ui/coveredStartPanels.js';
+import {
+  coverStartPanels,
+  openStartCompanion,
+  startColumn,
+} from '../ui/coveredStartPanels.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
 
 /** Where a floating panel was left, kept in this browser. */
 export const PANEL_OFFSET_KEY = 'gev.assistant.panelOffset';
+/** Whether chat takes its whole column, kept in this browser. */
+export const PANEL_EXPANDED_KEY = 'gev.assistant.panelExpanded';
 /** How far a press moves before it tears the panel off. */
 export const DRAG_THRESHOLD_PX = 6;
 /** The gap kept between a panel and the viewport's edges. */
@@ -30,12 +36,17 @@ const TOP_ACTIONS = '#top-center-actions';
 const RESET_ACTION = '#reset-globe-view';
 const MIN_ROOM = 240;
 const MIN_PANEL_HEIGHT = 120;
+/** The least a panel above chat needs; with less room chat covers it. */
+const MIN_ABOVE = 200;
 const MIN_WIDTH = 280;
+/** The lane the side panels' icons take (--panel-rail-clearance). */
+const RAIL_LANE = 48;
 /** The gap between a panel and what it sits beside. */
 const SIDE_GAP = 12;
 // Where chat docks beside the command dock: under the title, from its logo.
 const TITLE = '#title-bar';
 const TITLE_LOGO = '#title-bar .title-logo';
+const START_RAIL = '#left-panel-stack > .gev-panel-rail';
 // How far the open panel reaches below the dock, so its composer's frame ends
 // level with the dock's: the space ai-chat.css keeps under that frame. The
 // credit line starts 10px below the dock.
@@ -56,6 +67,14 @@ function readOffset(storage) {
   }
 }
 
+function readExpanded(storage) {
+  try {
+    return storage?.getItem(PANEL_EXPANDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether the voice and chat panels are docked at the bottom-start corner or
  * float where the person dragged them. The two panels share one placement,
@@ -71,9 +90,14 @@ export function createAssistantPanelPlacement({
   storage = globalThis.localStorage ?? null,
 }) {
   let offset = readOffset(storage);
+  // Whether chat takes its whole column or leaves the panels room above it.
+  let expanded = readExpanded(storage);
+  let expandable = false;
+  // Chat was opened and has not yet had a panel open above it.
+  let fresh = false;
   const listeners = new Set();
   const publish = (patch) => ui?.update?.('placement', patch);
-  publish({ floating: Boolean(offset), dragging: false });
+  publish({ floating: Boolean(offset), dragging: false, expanded, expandable });
   const placement = {
     /** The floating offset, or null while docked. */
     get offset() {
@@ -106,9 +130,39 @@ export function createAssistantPanelPlacement({
     dock() {
       placement.set(null, { snap: true });
     },
-    /** Dock without easing, for a panel that is about to open. */
+    /** Dock without easing, for a chat that is about to open. */
     reset() {
+      fresh = true;
+      expanded = readExpanded(storage);
+      publish({ expanded });
       if (offset) placement.set(null);
+    },
+    get expanded() {
+      return expanded;
+    },
+    /** `persist: false` leaves how chat opens next time as it was. */
+    setExpanded(next, { persist = true } = {}) {
+      expanded = Boolean(next);
+      if (persist)
+        try {
+          storage?.setItem(PANEL_EXPANDED_KEY, expanded ? '1' : '0');
+        } catch {
+          /* Storage is optional. */
+        }
+      publish({ expanded });
+      for (const listener of [...listeners]) listener({ snap: false });
+    },
+    /** Whether the column is tall enough for chat and a panel above it. */
+    setExpandable(next) {
+      if (expandable === next) return;
+      expandable = next;
+      publish({ expandable });
+    },
+    /** Whether chat was just opened; answers true once for each opening. */
+    takeFresh() {
+      const was = fresh;
+      fresh = false;
+      return was;
     },
     setDragging(dragging) {
       publish({ dragging: Boolean(dragging) });
@@ -284,7 +338,18 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const titleRect = title && onScreen(title);
     const logoRect = logo && onScreen(logo);
     if (!titleRect || !logoRect) return null;
-    const start = Math.max(EDGE, rtl ? w - logoRect.right : logoRect.left);
+    const edge = Math.max(EDGE, rtl ? w - logoRect.right : logoRect.left);
+    // The open panel leaves the side panels' icons a lane under the logo.
+    const rail = minimized ? null : doc.querySelector?.(START_RAIL);
+    const lane =
+      rail && onScreen(rail)
+        ? parseFloat(
+            view
+              .getComputedStyle?.(rail)
+              ?.getPropertyValue('--panel-rail-clearance'),
+          ) || RAIL_LANE
+        : 0;
+    const start = edge + lane;
     const width = dockRowStart(rtl, w, dockRect) - SIDE_GAP - start;
     if (width < MIN_WIDTH) return null;
     const left = rtl ? w - start - width : start;
@@ -295,25 +360,53 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ) + GAP;
     const bottom = dockRect.bottom + (minimized ? 0 : COMPOSER_INSET);
     const room = Math.floor(bottom - top);
-    return room >= MIN_ROOM ? { start, width, room, bottom } : null;
+    if (room < MIN_ROOM) return null;
+    // Half the column, where a panel fits in the rest.
+    const half = Math.max(MIN_ROOM, Math.floor((room - SIDE_GAP) / 2));
+    const split = lane && room - SIDE_GAP - half >= MIN_ABOVE ? half : null;
+    const column = lane && {
+      top,
+      bottom: split ? bottom - split - SIDE_GAP : bottom,
+      start: edge,
+    };
+    return { start, width, room, bottom, split, column };
   };
-  // What chat beside the dock lies over steps out of the way (ai-chat.css):
-  // the start-side panels and readouts for the open panel, only the bottom
-  // readout for the minimized bar.
+  // Uncover the start-side panels: chat shrinks to leave them room, or steps
+  // down to its bar where the column is too short for both.
+  let canSplit = false;
+  const stepAside = () => {
+    if (!canSplit) return void ui.emit?.('chat-step-aside');
+    placement.takeFresh();
+    animateNext = true;
+    placement.setExpanded(false, { persist: false });
+  };
+  const shareColumn = (column) => {
+    const was = startColumn.value;
+    if (
+      column && was
+        ? Object.keys(column).some((key) => column[key] !== was[key])
+        : column !== was
+    )
+      startColumn.value = column;
+  };
+  // What chat beside the dock lies over steps out of the way (ai-chat.css).
+  // `split` shares the column with the start-side panels and hides only the
+  // readouts, `panel` covers the panels too, and the minimized `bar` hides
+  // only the bottom readout.
   let uncovered = null;
   const markBesideDock = (mode) => {
     if ((panel.dataset.besideDock ?? null) === mode) return;
     uncovered?.();
-    uncovered =
-      mode === 'panel'
-        ? coverStartPanels(() => ui.emit?.('chat-step-aside'))
-        : null;
+    uncovered = mode === 'panel' ? coverStartPanels(stepAside) : null;
     if (mode) panel.dataset.besideDock = mode;
     else delete panel.dataset.besideDock;
     const shownModes = [
       ...(root.querySelectorAll?.('[data-beside-dock]') ?? []),
     ].map((element) => element.dataset.besideDock);
-    const current = shownModes.includes('panel') ? 'panel' : shownModes[0];
+    const current =
+      ['panel', 'split'].find((shown) => shownModes.includes(shown)) ??
+      shownModes[0];
+    if (!current || current === 'bar') shareColumn(null);
     // The body's mark hides what chat covers (ai-chat.css); the root's is one
     // the callouts' host watches, so they move off chat (worldOverlay.js).
     for (const element of [doc.body, root]) {
@@ -367,6 +460,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       view.innerHeight,
       placement?.offset?.x,
       placement?.offset?.y,
+      placement?.expanded,
     ].join('|');
     if (
       heightAnimation?.playState === 'running' &&
@@ -408,7 +502,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const title = doc.querySelector?.(TITLE);
     if (
       docked &&
-      panel.dataset.besideDock === (minimized ? 'bar' : 'panel') &&
+      panel.dataset.besideDock &&
+      (panel.dataset.besideDock === 'bar') === minimized &&
       besideDock() &&
       title &&
       !onScreen(title) &&
@@ -421,8 +516,13 @@ function layOut({ ui, name, placement = null, handle = null }) {
         : null;
     // The bar is marked once it is known to fit, below: each write lays the
     // left rail out again.
-    if (!(space && minimized && panel.dataset.besideDock === 'bar'))
-      markBesideDock(space && !minimized ? 'panel' : null);
+    if (!(space && minimized && panel.dataset.besideDock === 'bar')) {
+      canSplit = Boolean(space?.split && placement);
+      const split = canSplit && !placement.expanded;
+      if (split) space.room = space.split;
+      markBesideDock(space && !minimized ? (split ? 'split' : 'panel') : null);
+    }
+    if (besideDock()) placement?.setExpandable(Boolean(space?.split));
     const dockOrigin = docked ? dockStart(rtl, w) : 0;
     // The open Context the panel stops short of: the whole column while it is
     // expanded, else its panel.
@@ -475,6 +575,12 @@ function layOut({ ui, name, placement = null, handle = null }) {
     else panel.style.removeProperty('max-width');
     let rect = panel.getBoundingClientRect();
     let height = rect.height;
+    if (space?.column) {
+      // The panels above chat are as wide as it is.
+      shareColumn({ ...space.column, width: rect.width });
+      if (panel.dataset.besideDock === 'split' && placement.takeFresh())
+        openStartCompanion();
+    }
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();
@@ -689,8 +795,12 @@ function layOut({ ui, name, placement = null, handle = null }) {
     attributeFilter: ['data-chat-open', 'data-assistant-mode'],
   });
   // A drawer opening on the start side, or the HUD turning on, moves the
-  // docked panel beside or above it.
-  const surroundings = new MutationObserver(schedule);
+  // docked panel beside or above it. The rail's own classes, which it can
+  // write every frame, move nothing here.
+  const surroundings = new MutationObserver((records) => {
+    if (!records.every(({ target }) => target.closest?.('.gev-panel-rail')))
+      schedule();
+  });
   surroundings.observe(doc.body, {
     attributes: true,
     attributeFilter: ['class'],
@@ -710,6 +820,10 @@ function layOut({ ui, name, placement = null, handle = null }) {
       attributeFilter: ['class', 'hidden'],
     });
     listen(stack, 'transitionend', schedule);
+    // A drawer gets its height from the stack's own layout, after it opens.
+    for (const drawer of stack.querySelectorAll?.(':scope > [data-panel-id]') ??
+      [])
+      resize.observe(drawer);
   }
   const dataPanel = doc.getElementById?.('data-panel');
   if (dataPanel)
@@ -739,6 +853,16 @@ function layOut({ ui, name, placement = null, handle = null }) {
     x: isRtl() ? view.innerWidth - left - rect.width : left,
     y: view.innerHeight - top - rect.height,
   });
+
+  // Expand and Shrink: chat takes its whole column, or leaves the top half to
+  // the panels.
+  const offExpand = placement
+    ? ui.on('panel-expand', () => {
+        if (panel.hidden || !shown(panel) || !panel.dataset.besideDock) return;
+        animateNext = true;
+        placement.setExpanded(!placement.expanded);
+      })
+    : null;
 
   // Undock and Dock: the shown panel tears off a little toward the middle,
   // or eases back to its corner.
@@ -904,6 +1028,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     surroundings.disconnect();
     offPlacement?.();
     offDock?.();
+    offExpand?.();
     heightAnimation?.cancel();
     snapAnimation?.cancel();
   };
