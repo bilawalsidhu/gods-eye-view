@@ -2290,59 +2290,59 @@ Folded, the panel keeps the selection and reads nothing but the position a
 moving item's ring follows. Open but hidden, a selected item's card still
 refreshes its item and rereads the hazards every five minutes.
 
-| Tab | Shows while |
-| --- | --- |
-| Inspect | always; a new pick brings it forward |
-| Camera settings | a camera's card is open and Cameras is on |
-| Lists | News is on |
-| Areas | a drawn shape or an imported file exists, or Draw is on |
-| Runs | the session has runs, a Setup is open or the host has a note |
-| Pinned | something is pinned |
+| Tab             | Shows while                                                  |
+| --------------- | ------------------------------------------------------------ |
+| Inspect         | always; a new pick brings it forward                         |
+| Camera settings | a camera's card is open and Cameras is on                    |
+| Lists           | News is on                                                   |
+| Areas           | a drawn shape or an imported file exists, or Draw is on      |
+| Runs            | the session has runs, a Setup is open or the host has a note |
+| Pinned          | something is pinned                                          |
 
 Inspect shows one of these:
 
-| State | When | What shows |
-| --- | --- | --- |
-| View | nothing is selected | the view (tables below) |
-| Item | an item is selected | its card |
-| Camera in the list | a camera is selected, Cameras is on, and it was not opened from a pin | the view's header, then the Cameras list with the camera's card in it |
-| Mission | Space Missions is on and a mission is picked | the mission's card alone |
-| Overview | Inspect's weather, imagery, lists or Nearby was asked for over a card or a mission | the view under **Back to {name}**; the selection stays |
-| Missions over a follow | the mission list was opened while an item is followed | the view under **Back to {name}**; the follow stays, and the card closes when the follow ends |
+| State                  | When                                                                               | What shows                                                                                    |
+| ---------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| View                   | nothing is selected                                                                | the view (tables below)                                                                       |
+| Item                   | an item is selected                                                                | its card                                                                                      |
+| Camera in the list     | a camera is selected, Cameras is on, and it was not opened from a pin              | the view's header, then the Cameras list with the camera's card in it                         |
+| Mission                | Space Missions is on and a mission is picked                                       | the mission's card alone                                                                      |
+| Overview               | Inspect's weather, imagery, lists or Nearby was asked for over a card or a mission | the view under **Back to {name}**; the selection stays                                        |
+| Missions over a follow | the mission list was opened while an item is followed                              | the view under **Back to {name}**; the follow stays, and the card closes when the follow ends |
 
 **The view, by zoom.** Globe is the Globe band of the shared zoom ladder
 (camera at 7,000 km or higher). The band follows the camera while it moves, with
 the ladder's 12 % hysteresis. Local time, weather and readings at the centre
 also wait for the camera's first stop below globe height.
 
-| | Globe | Below globe |
-| --- | --- | --- |
-| Heading | **Globe view** | **In view · Nothing selected** (only **In view** while a selection is kept), then **Near {city, country}** or **This view**, with Pin this view. The name always takes two lines. Longer names end in an ellipsis and show in full on hover. |
-| Line under it | `HH:MM UTC · camera N km`; with no layers on, **No layers on** | the centre's coordinates, then local time and UTC |
-| What a layer card counts | the worldwide total where one is known, else what is loaded | what is in view; Satellites within the Overhead range; from Regional band down (camera under 800 km), aircraft overhead as well |
-| Rows | a sample nearest the view centre | in view nearest first, then **Beyond the view** (Satellites: **Beyond N km**); with none in view, the head says **None in view** and the closest items are listed under **Beyond the view** |
+|                          | Globe                                                          | Below globe                                                                                                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Heading                  | **Globe view**                                                 | **In view · Nothing selected** (only **In view** while a selection is kept), then **Near {city, country}** or **This view**, with Pin this view. The name always takes two lines. Longer names end in an ellipsis and show in full on hover. |
+| Line under it            | `HH:MM UTC · camera N km`; with no layers on, **No layers on** | the centre's coordinates, then local time and UTC                                                                                                                                                                                            |
+| What a layer card counts | the worldwide total where one is known, else what is loaded    | what is in view; Satellites within the Overhead range; from Regional band down (camera under 800 km), aircraft overhead as well                                                                                                              |
+| Rows                     | a sample nearest the view centre                               | in view nearest first, then **Beyond the view** (Satellites: **Beyond N km**); with none in view, the head says **None in view** and the closest items are listed under **Beyond the view**                                                  |
 
 **The view, by layers.** "Layers on" means Space Missions or any layer except
 Directions; Radio and Cameras count. Parts show in this order, top to bottom.
 While an item is selected, the view has no count tiles and no Recent Imagery
 row.
 
-| Part | No layers on | Layers on |
-| --- | --- | --- |
-| Back to live | during replay with no Timeline coverage | the same |
-| Count tiles | yes, at every zoom | yes, at every zoom |
-| Weather | below globe: a Weather tile (`…` while it loads), hidden while the reading cannot be read | no, see Weather card |
-| Daylight | below globe | below globe, only during replay |
-| Elevation | below globe, when the ground height is known | no |
-| Camera height | yes | no |
-| Overhead range | no | from Regional band down, with Satellites on, or Flights or Local ADS-B on over a ground footprint smaller than a hemisphere. At other scales or without the required footprint, the range stays dimmed and cannot be used while one of these layers is on. A search removes it |
-| Layers | no | Radio's stations, the Space Missions roster, the Cameras list, then one card per layer |
-| Readings | no | below globe: values at the centre of the view, overlay tiles, a field's areas |
-| Weather card | no | from Regional band down, local conditions, hidden if the reading fails. At any zoom, one row per weather layer that is on, with two exceptions below |
-| Feed problems | no | one line per layer that is neither live nor loading |
-| Hint to click the globe | no | at globe |
-| Recent Imagery row | from Regional band down, when the view fits the layer's 1,000 km limit and a clear day is found | the same, while Recent Imagery is off |
-| Link to Data Layers, while that panel is closed | **Turn on layers to see the world now** at globe, **Turn on layers to see what is around** below it | only during a search |
+| Part                                            | No layers on                                                                                        | Layers on                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Back to live                                    | during replay with no Timeline coverage                                                             | the same                                                                                                                                                                                                                                                                       |
+| Count tiles                                     | yes, at every zoom                                                                                  | yes, at every zoom                                                                                                                                                                                                                                                             |
+| Weather                                         | below globe: a Weather tile (`…` while it loads), hidden while the reading cannot be read           | no, see Weather card                                                                                                                                                                                                                                                           |
+| Daylight                                        | below globe                                                                                         | below globe, only during replay                                                                                                                                                                                                                                                |
+| Elevation                                       | below globe, when the ground height is known                                                        | no                                                                                                                                                                                                                                                                             |
+| Camera height                                   | yes                                                                                                 | no                                                                                                                                                                                                                                                                             |
+| Overhead range                                  | no                                                                                                  | from Regional band down, with Satellites on, or Flights or Local ADS-B on over a ground footprint smaller than a hemisphere. At other scales or without the required footprint, the range stays dimmed and cannot be used while one of these layers is on. A search removes it |
+| Layers                                          | no                                                                                                  | Radio's stations, the Space Missions roster, the Cameras list, then one card per layer                                                                                                                                                                                         |
+| Readings                                        | no                                                                                                  | below globe: values at the centre of the view, overlay tiles, a field's areas                                                                                                                                                                                                  |
+| Weather card                                    | no                                                                                                  | from Regional band down, local conditions, hidden if the reading fails. At any zoom, one row per weather layer that is on, with two exceptions below                                                                                                                           |
+| Feed problems                                   | no                                                                                                  | one line per layer that is neither live nor loading                                                                                                                                                                                                                            |
+| Hint to click the globe                         | no                                                                                                  | at globe                                                                                                                                                                                                                                                                       |
+| Recent Imagery row                              | from Regional band down, when the view fits the layer's 1,000 km limit and a clear day is found     | the same, while Recent Imagery is off                                                                                                                                                                                                                                          |
+| Link to Data Layers, while that panel is closed | **Turn on layers to see the world now** at globe, **Turn on layers to see what is around** below it | only during a search                                                                                                                                                                                                                                                           |
 
 Cyclone advisories always has a card under Layers, never a weather row. Air
 Quality with stations to list has a card there too; at globe it has only that
@@ -2365,15 +2365,15 @@ between globe and closer views starts it at page one.
 
 **A selected item.**
 
-| Part | Rule |
-| --- | --- |
-| Area | the item only: Nearby and hazards are measured from it, never from the view |
-| Count tiles, Recent Imagery row | hidden |
-| Weather | something that stays put: under More details; exceptions below. A moving item: none |
-| Conditions here | each field layer that is on, read at the item |
-| Nearby | the Radius slider (25 to 1,000 km, 250 by default; with no layer on and no hazard found it is hidden until the radius is changed on that card), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers, except on a satellite's card or during a search. A satellite with a known swath lists **Inside the swath** and has no slider |
-| Overhead range | under Radius while Flights or Local ADS-B is on; not on a satellite's card or during a search |
-| Order | image, name and source, figures, buttons, More details, charts, Conditions here, Radius, Nearby, hazards, Broadcast alerts |
+| Part                            | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Area                            | the item only: Nearby and hazards are measured from it, never from the view                                                                                                                                                                                                                                                                                                                                                                                    |
+| Count tiles, Recent Imagery row | hidden                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Weather                         | something that stays put: under More details; exceptions below. A moving item: none                                                                                                                                                                                                                                                                                                                                                                            |
+| Conditions here                 | each field layer that is on, read at the item                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Nearby                          | the Radius slider (25 to 1,000 km, 250 by default; with no layer on and no hazard found it is hidden until the radius is changed on that card), then one card per layer, the item's own layer first: **Within N km of {item}**, else **None nearby** with the closest items listed under **Beyond N km**. Flights always answers, except on a satellite's card or during a search. A satellite with a known swath lists **Inside the swath** and has no slider |
+| Overhead range                  | under Radius while Flights or Local ADS-B is on; not on a satellite's card or during a search                                                                                                                                                                                                                                                                                                                                                                  |
+| Order                           | image, name and source, figures, buttons, More details, charts, Conditions here, Radius, Nearby, hazards, Broadcast alerts                                                                                                                                                                                                                                                                                                                                     |
 
 A place or an airport has its weather in a tile above the buttons instead, and a
 drawn shape has none. A camera in the list also has the view's weather card,
@@ -2382,18 +2382,18 @@ position is withheld show nothing from Conditions here on.
 
 **A layer's state.** The same words are used in the view and in Nearby.
 
-| Layer state | Its card in the view | Its card in Nearby |
-| --- | --- | --- |
-| Not read yet | `…`; **Loading** for Flights, for a layer read by local scope below globe, and while a layer's list is being built | **Loading** |
-| Read, none in scope | **None in view** with `0`, or with the number of closest rows listed past the view | **None nearby**, with the number of closest rows listed past the radius; with no rows at all, see below |
-| Cannot be read | its count while it still holds items, or the number of closest rows past the view; with neither, **Unavailable** | its count while it still holds items, else **Unavailable** |
-| Stopped updating | its count, or the number of closest rows past the view; with neither, **Updated {age}**. A quiet line under the cards gives the source and age | its count |
-| Degraded | its count, or the number of closest rows past the view; with neither, **Degraded** | its count |
-| Fallback or partial | its count, or the number of closest rows past the view; with neither, `0` | its count |
-| Says why it is empty | its sentence under the name ("Zoom in to load mapped cameras") | not shown |
-| Flights with no aircraft | **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, else **No nearby aircraft** | the same, as one line in place of the card |
-| Globe, total known but sample failed | the total, and **Loaded · Unavailable** | not applicable |
-| Display cap | see Worldwide count tiles | not applicable |
+| Layer state                          | Its card in the view                                                                                                                           | Its card in Nearby                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Not read yet                         | `…`; **Loading** for Flights, for a layer read by local scope below globe, and while a layer's list is being built                             | **Loading**                                                                                             |
+| Read, none in scope                  | **None in view** with `0`, or with the number of closest rows listed past the view                                                             | **None nearby**, with the number of closest rows listed past the radius; with no rows at all, see below |
+| Cannot be read                       | its count while it still holds items, or the number of closest rows past the view; with neither, **Unavailable**                               | its count while it still holds items, else **Unavailable**                                              |
+| Stopped updating                     | its count, or the number of closest rows past the view; with neither, **Updated {age}**. A quiet line under the cards gives the source and age | its count                                                                                               |
+| Degraded                             | its count, or the number of closest rows past the view; with neither, **Degraded**                                                             | its count                                                                                               |
+| Fallback or partial                  | its count, or the number of closest rows past the view; with neither, `0`                                                                      | its count                                                                                               |
+| Says why it is empty                 | its sentence under the name ("Zoom in to load mapped cameras")                                                                                 | not shown                                                                                               |
+| Flights with no aircraft             | **Loading**, **Unavailable**, **Updated {age}** or **Degraded**, else **No nearby aircraft**                                                   | the same, as one line in place of the card                                                              |
+| Globe, total known but sample failed | the total, and **Loaded · Unavailable**                                                                                                        | not applicable                                                                                          |
+| Display cap                          | see Worldwide count tiles                                                                                                                      | not applicable                                                                                          |
 
 A degraded, fallback or partial layer also has a line under the view's cards with
 its source and the reason.
@@ -2413,24 +2413,24 @@ here…**, and nothing while the reading cannot be read.
 
 **Transitions.**
 
-| Action | Result |
-| --- | --- |
-| Pick an item (map, row, search, voice) | Inspect comes forward with the card and the panel scrolls to its top. The view's count tiles and lists go. |
-| Close the card (×) | The layer lets go of the item and any follow ends (a followed satellite returns the camera to the globe). The ring goes. Back history is dropped. The view shows for the camera where it is. An open Context search stays, with its text, and now searches the view. |
-| Esc in Context, on Inspect | One step a press: back from an overview, back to the mission a mission was opened from, close a mission, clear the pick, close the search (text kept), fold the panel. |
-| Esc in Context, on another tab | The pick stays and the panel folds; on Camera settings, an open search closes first. |
-| Esc on a folded Context | The pick stays. |
-| Esc on a phone | Closes the sheet first; in the Context search field, closes the search instead. |
-| Esc on the map | Goes back from or closes a mission, else clears the pick. Not in Cockpit, during scene playback or with a phone sheet open. |
-| Click open ground, sea or sky | Clears the pick. A click on a drawn shape opens the shape's card. A click on a label or a trail leaves the card. |
-| The item's layer is turned off | The card closes. A card opened from a pin, or while its layer was off, stays with its last reading and stops following. |
-| The item leaves its feed | The card stays with its last reading; a moving item's card offers Find it. |
-| A layer clears its own selection | The card closes. A feed dropping the item does not close it. |
-| A station is picked on the globe | The pick is cleared and the station list shows. |
-| Fold Context or switch tab | The selection and its ring stay. |
-| Clean View, recording | The selection stays; the ring is hidden. |
-| Cockpit | Context is hidden and reads nothing; the ring goes; a pick opens no card. |
-| After any deselect | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards keep their order, folds and pages for the session. The panel returns to where the view was scrolled to with nothing picked, however many picks came between. Only an overview over the pick that is not at its top stays where it is. |
+| Action                                 | Result                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pick an item (map, row, search, voice) | Inspect comes forward with the card and the panel scrolls to its top. The view's count tiles and lists go.                                                                                                                                                                                                                                                        |
+| Close the card (×)                     | The layer lets go of the item and any follow ends (a followed satellite returns the camera to the globe). The ring goes. Back history is dropped. The view shows for the camera where it is. An open Context search stays, with its text, and now searches the view.                                                                                              |
+| Esc in Context, on Inspect             | One step a press: back from an overview, back to the mission a mission was opened from, close a mission, clear the pick, close the search (text kept), fold the panel.                                                                                                                                                                                            |
+| Esc in Context, on another tab         | The pick stays and the panel folds; on Camera settings, an open search closes first.                                                                                                                                                                                                                                                                              |
+| Esc on a folded Context                | The pick stays.                                                                                                                                                                                                                                                                                                                                                   |
+| Esc on a phone                         | Closes the sheet first; in the Context search field, closes the search instead.                                                                                                                                                                                                                                                                                   |
+| Esc on the map                         | Goes back from or closes a mission, else clears the pick. Not in Cockpit, during scene playback or with a phone sheet open.                                                                                                                                                                                                                                       |
+| Click open ground, sea or sky          | Clears the pick. A click on a drawn shape opens the shape's card. A click on a label or a trail leaves the card.                                                                                                                                                                                                                                                  |
+| The item's layer is turned off         | The card closes. A card opened from a pin, or while its layer was off, stays with its last reading and stops following.                                                                                                                                                                                                                                           |
+| The item leaves its feed               | The card stays with its last reading; a moving item's card offers Find it.                                                                                                                                                                                                                                                                                        |
+| A layer clears its own selection       | The card closes. A feed dropping the item does not close it.                                                                                                                                                                                                                                                                                                      |
+| A station is picked on the globe       | The pick is cleared and the station list shows.                                                                                                                                                                                                                                                                                                                   |
+| Fold Context or switch tab             | The selection and its ring stay.                                                                                                                                                                                                                                                                                                                                  |
+| Clean View, recording                  | The selection stays; the ring is hidden.                                                                                                                                                                                                                                                                                                                          |
+| Cockpit                                | Context is hidden and reads nothing; the ring goes; a pick opens no card.                                                                                                                                                                                                                                                                                         |
+| After any deselect                     | The view reads **Globe view** at globe and **In view · Nothing selected** below it, and the count tiles return. Layer cards keep their order, folds and pages for the session. The panel returns to where the view was scrolled to with nothing picked, however many picks came between. Only an overview over the pick that is not at its top stays where it is. |
 
 ### Worldwide count tiles
 
@@ -10885,7 +10885,29 @@ key changes: `API_KEY_REJECTED` for a `401` or Gemini's `400` with reason
 OpenAI's `429` `insufficient_quota`. Each refusal answers `502` with its code,
 and the chat shows a matching message.
 
-From 721px wide, chat and the voice panel dock at the bottom-start corner
+From 721px wide, chat docks beside the command dock: its composer level with
+the dock and as tall, up to 25rem wide but ending at least 12px before the dock
+or a control an application hangs off the search bar's start. It shares the
+column under the title with the left panels, whose rail moves under the logo and
+stays in view: chat takes the lower half, and the open panel the rest at chat's
+width (`startColumn` in `src/ui/coveredStartPanels.js`, `data-chat-beside-dock`
+is `split` on the body). Opening chat opens no panel, and with none open chat
+keeps its height. When chat turns a layer on, the panel that holds its row opens
+and shows it, unless chat takes the whole column. Expand in chat's header gives it the whole
+column over the open panel (`panel`), Shrink gives the panel its place back, and
+the choice is kept for the next opening. Asking for a left panel while chat
+covers it, from the rail, by a shortcut, a command or a guide, shrinks chat
+until it next opens. A column with under 512px has no room for both: there chat
+takes all of it, without Expand, and asking for a panel minimizes chat. While
+chat is open the readout under the title and the bottom-start readout are out of
+sight, and the left panels stay beside their rail whatever their edge switch
+says; minimized, chat's bar goes under the logo on the dock's line and hides only
+the bottom readout. Opening chat once closed always docks it, and Settings opened
+from chat take the same place. Where under 280px of width or 240px of height is
+left there, without the search bar, and in Cockpit, chat docks as the voice panel
+does.
+
+The voice panel, and chat without that room, dock at the bottom-start corner
 (bottom-left, bottom-right in right-to-left languages): where the left panel
 stack opens its drawers, above the command dock's top edge and the HUD's
 bottom readouts, and beside a drawer open on that side, so the centre of the
@@ -10914,8 +10936,11 @@ when another card was picked while the action ran, the existing card stays.
 Minimized panels sit as a bar at the panels' spot. Panel height animates when one panel replaces the
 other or the voice view changes. Minimized voice shows the last sentence from
 each side, and the empty Voice Preview suggests things to say until voice
-starts. Settings opened from chat keep chat's frame and show the shared AI
-provider, the quick-commands option and then the voice preferences (Voice
+starts. An empty chat turns its input's placeholder through example questions
+every 6 seconds (one, with reduced motion) until the first message. Recent, in
+chat's header, lists up to eight questions sent since the page loaded; picking
+one puts it in the input. Settings opened from floating chat keep chat's frame, at most 34rem tall, and show the shared AI
+provider, the quick-commands option (off by default) and then the voice preferences (Voice
 Preview, inactivity timeout and model tier), so they stay in reach while
 Preview is off, with Back to chat; voice Settings show Back to voice. Switching
 AI Provider keeps that view: Settings opened from chat stay chat's Settings,
@@ -12007,7 +12032,7 @@ apply to `public/` assets or built-preview serving.
 - Panel POSITION keys are versioned `v8` (`godsEyeView.v8.panelPos.<id>`); collapsed-state keys are `v6`. Position keys of earlier versions are ignored, so stale DISPLAY placements that could overlap the Context rail are not restored.
 - Map Source lives in the Visual panel. The left accordion contains no MAP STACK panel, and the share registry has no `k` panel token, so a `ui=k...` state takes the ordinary unknown-token skip.
 - The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur (`--glass-backdrop`) on a layer behind it, so the panels inside it still blur the map.
-- On a phone (under 720px wide) the chat's text box and Send stay in the panel (with up to two rows of attached files on the shortest screens): the conversation, then an open attach menu, give up their height and scroll. Recent and Quick commands share one row that swipes sideways. In a short window (up to 1023px wide and 520px high: a phone held sideways, or with its keyboard up) the header's second line and the suggestions go and the rows are tighter. The corner's language and Stories buttons, drawn above the open sheet, step aside for it until a sheet from the tab bar takes its place (`src/ui/styles/ai-chat.css`).
+- On a phone (under 720px wide) the chat's text box and Send stay in the panel (with up to two rows of attached files on the shortest screens): the conversation, then an open attach menu, give up their height and scroll. Quick commands, when turned on, and suggestions take one row that swipes sideways. In a short window (up to 1023px wide and 520px high: a phone held sideways, or with its keyboard up) the suggestions go and the rows are tighter. The corner's language and Stories buttons, drawn above the open sheet, step aside for it until a sheet from the tab bar takes its place (`src/ui/styles/ai-chat.css`).
 - The HUD has one dark glass, defined once in `src/ui/styles/foundation.css`: `--glass-bg` (and the denser `--glass-bg-strong` for small type), `--glass-well` for fields and round buttons set into it, `--glass-border`, `--glass-border-focus`, `--glass-divider`, `--glass-backdrop` (blur 22px, saturate 1.6) and `--glass-elevation` (a lit top rim and a soft shadow). The panels, the World Timeline, the voice control and the Omnibar dock and its results (`src/ui/styles/omnibar-dock.css`) draw it. The dock's two dividers are background layers, so its `::before` stays the blur layer.
 - The desktop right rail (`#right-context-rail`) holds Context (`#global-context-panel`) and the Bhote Koshi panel while its event is active. The open panel scrolls within the available space between the HUD controls. Cameras, Weather, News, Recent Imagery, Radio, Street Level and Space Missions use Context.
 - Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Tools and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.

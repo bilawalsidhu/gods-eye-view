@@ -1,3 +1,4 @@
+import { coverStartPanels } from '../ui/coveredStartPanels.js';
 import { createReferentRegistry } from './referents.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
@@ -2780,6 +2781,76 @@ test('showing a layer opens the panel that holds its row: Directions lives in To
     globalThis.document = previous.document;
     globalThis.CSS = previous.CSS;
   }
+});
+
+test('a layer chat turns on is shown in its panel, where that leaves chat in view', async (t) => {
+  const previous = { document: globalThis.document, CSS: globalThis.CSS };
+  t.after(() => Object.assign(globalThis, previous));
+  const bodyClasses = new Set();
+  const shown = [];
+  const row = {
+    dataset: { layerName: 'Live Flights' },
+    classList: { add() {}, remove() {}, contains: () => false },
+    scrollIntoView: () => shown.push('row'),
+    closest: () => ({ id: 'data-panel' }),
+  };
+  globalThis.CSS = { escape: (value) => value };
+  globalThis.document = {
+    body: { classList: bodyClasses },
+    querySelector: (selector) =>
+      selector === '#data-toggles [data-layer-id="flights"]' ? row : null,
+  };
+  bodyClasses.contains = bodyClasses.has;
+  let enabled = false;
+  const dataManager = {
+    layers: new Map([['flights', { module: {} }]]),
+    getAll: () => [{ id: 'flights', name: 'Live Flights', enabled, stats: {} }],
+    isEnabled: () => enabled,
+    getLayerLifecycleState: () => ({
+      state: enabled ? 'enabled' : 'disabled',
+      enabled,
+      uncertain: false,
+    }),
+    setEnabled: async (_id, next) => {
+      enabled = next;
+      return true;
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer: fakeVoiceViewer(),
+    styleManager: {
+      setPanelCollapsed: (id, collapsed) => shown.push([id, collapsed]),
+    },
+    dataManager,
+  });
+  const turn = async (next, options = { textChat: true }) => {
+    shown.length = 0;
+    const result = await runner(
+      'set_layer_visibility',
+      { layerId: 'flights', enabled: next },
+      options,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result));
+    await new Promise((resolve) => setImmediate(resolve));
+    return [...shown];
+  };
+  const opened = [['data-panel', false], 'row'];
+  assert.deepEqual(await turn(true), opened);
+  assert.deepEqual(await turn(true), [], 'on already, nothing changed');
+  assert.deepEqual(await turn(false), [], 'turned off');
+  assert.deepEqual(await turn(true, {}), [], 'by voice');
+  for (const mode of ['mobile-shell', 'cockpit-mode']) {
+    await turn(false);
+    bodyClasses.add(mode);
+    assert.deepEqual(await turn(true), [], mode);
+    bodyClasses.delete(mode);
+  }
+  await turn(false);
+  const uncover = coverStartPanels(() => {});
+  assert.deepEqual(await turn(true), [], 'under a chat that covers it');
+  uncover();
+  await turn(false);
+  assert.deepEqual(await turn(true), opened);
 });
 
 test('turning the Radio layer on reports that nothing is playing and which call plays', async () => {

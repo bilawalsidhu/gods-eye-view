@@ -1055,7 +1055,6 @@
   "Ascent path": "Траектория выведения",
   "Ascent replay": "Повтор выведения",
   "ASCENT REPLAY · {mission}": "ПОВТОР ВЫВЕДЕНИЯ · {mission}",
-  "Ask about the map. Tell it where to go.": "Задайте вопрос о карте. Укажите, куда перейти.",
   "Ask GEV about {name}": "Спросить GEV: {name}",
   "Ask GEV anything about the map…": "Задайте GEV вопрос о карте…",
   "Ask GEV: “{query}”": "Спросить GEV: «{query}»",
@@ -1963,6 +1962,7 @@
   "Expand briefing panel": "Развернуть панель брифинга",
   "Expand card": "Развернуть карточку",
   "Expand chat": "Развернуть чат",
+  "Expand chat to a full-height column": "Развернуть чат во всю высоту",
   "Expand cockpit briefing panel": "Развернуть панель брифинга кабины",
   "Expand Cockpit Radio controls": "Развернуть управление радио кабины",
   "Expand contact panel": "Развернуть панель контактов",
@@ -4245,7 +4245,6 @@
   "Signal": "Сигнал",
   "SIGNAL LOST · {time}": "СИГНАЛ ПОТЕРЯН · {time}",
   "Significant": "Значительный",
-  "Silent chat · microphone off": "Текстовый чат · микрофон выключен",
   "SIM TRACK": "СИМ. ТРЕК",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "Имитирует тепловой контраст в стиле FLIR. Для цвета увеличьте Ironbow.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "Имитирует приборы ночного видения с зелёным усилением изображения и виньеткой трубки.",
@@ -5958,5 +5957,12 @@
   "key hint|RESET": "СБРОС",
   "key hint|TILT": "НАКЛОН",
   "key hint|ZOOM": "МАСШТАБ",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "Что сейчас летит над Лондоном?",
+  "Where are the biggest fires today?": "Где сегодня самые крупные пожары?",
+  "Show ships near Rotterdam": "Покажи суда возле Роттердама",
+  "Any strong earthquakes this week?": "Были ли сильные землетрясения на этой неделе?",
+  "Take me to Tokyo": "Перенеси меня в Токио",
+  "Try “{example}”": "Попробуйте «{example}»",
+  "No recent questions": "Недавних вопросов нет"
 }

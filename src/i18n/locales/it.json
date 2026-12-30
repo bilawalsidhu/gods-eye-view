@@ -969,7 +969,6 @@
   "Ascent path": "Traiettoria di salita",
   "Ascent replay": "Replay della salita",
   "ASCENT REPLAY · {mission}": "REPLAY SALITA · {mission}",
-  "Ask about the map. Tell it where to go.": "Fai domande sulla mappa. Digli dove andare.",
   "Ask GEV about {name}": "Chiedi a GEV informazioni su {name}",
   "Ask GEV anything about the map…": "Chiedi a GEV qualsiasi cosa sulla mappa…",
   "Ask GEV: “{query}”": "Chiedi a GEV: \"{query}\"",
@@ -1872,6 +1871,7 @@
   "Expand briefing panel": "Espandi il pannello briefing",
   "Expand card": "Espandi la scheda",
   "Expand chat": "Espandi la chat",
+  "Expand chat to a full-height column": "Espandi la chat in una colonna a tutta altezza",
   "Expand cockpit briefing panel": "Espandi il pannello briefing del cockpit",
   "Expand Cockpit Radio controls": "Espandi i controlli Radio del cockpit",
   "Expand contact panel": "Espandi il pannello contatto",
@@ -4137,7 +4137,6 @@
   "Signal": "Segnale",
   "SIGNAL LOST · {time}": "SEGNALE PERSO · {time}",
   "Significant": "Rilevante",
-  "Silent chat · microphone off": "Chat silenziosa · microfono spento",
   "SIM TRACK": "TRACCIA SIMULATA",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "Simula il contrasto termico in stile FLIR. Alza Ironbow per il colore.",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "Simula la visione notturna con intensificazione verde e vignettatura del tubo.",
@@ -5770,5 +5769,12 @@
   "key hint|RESET": "RIPRISTINA",
   "key hint|TILT": "INCLINA",
   "key hint|ZOOM": "AVVICINA/ALLONTANA",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "Cosa sta volando su Londra in questo momento?",
+  "Where are the biggest fires today?": "Dove sono gli incendi più grandi oggi?",
+  "Show ships near Rotterdam": "Mostra le navi vicino a Rotterdam",
+  "Any strong earthquakes this week?": "Ci sono stati forti terremoti questa settimana?",
+  "Take me to Tokyo": "Portami a Tokyo",
+  "Try “{example}”": "Prova “{example}”",
+  "No recent questions": "Nessuna domanda recente"
 }

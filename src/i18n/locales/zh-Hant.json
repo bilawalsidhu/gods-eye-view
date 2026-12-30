@@ -797,7 +797,6 @@
   "Ascent path": "上升軌跡",
   "Ascent replay": "上升回放",
   "ASCENT REPLAY · {mission}": "上升回放 · {mission}",
-  "Ask about the map. Tell it where to go.": "詢問地圖信息，或指定前往的位置。",
   "Ask GEV about {name}": "向 GEV 詢問 {name}",
   "Ask GEV anything about the map…": "向 GEV 詢問地圖相關問題…",
   "Ask GEV: “{query}”": "問 GEV：“{query}”",
@@ -1690,6 +1689,7 @@
   "Expand briefing panel": "展開簡報面板",
   "Expand card": "展開卡片",
   "Expand chat": "展開聊天",
+  "Expand chat to a full-height column": "將聊天展開為全高欄",
   "Expand cockpit briefing panel": "展開座艙簡報面板",
   "Expand Cockpit Radio controls": "展開座艙電臺控件",
   "Expand contact panel": "展開目標面板",
@@ -3921,7 +3921,6 @@
   "Signal": "信號",
   "SIGNAL LOST · {time}": "信號丟失 · {time}",
   "Significant": "較大",
-  "Silent chat · microphone off": "靜默聊天 · 麥克風已關閉",
   "SIM TRACK": "模擬航跡",
   "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": "模擬 FLIR 風格的熱成像對比。調高 Ironbow 可顯示色彩。",
   "Simulate night-vision goggles with green intensification and a tube vignette.": "模擬夜視儀，帶綠色增強和鏡筒暗角。",
@@ -5394,5 +5393,12 @@
   "key hint|RESET": "復位",
   "key hint|TILT": "傾斜",
   "key hint|ZOOM": "縮放",
-  "key|Home": "Home"
+  "key|Home": "Home",
+  "What's flying over London right now?": "現在有哪些飛機在倫敦上空？",
+  "Where are the biggest fires today?": "今天最大的火災在哪裡？",
+  "Show ships near Rotterdam": "顯示鹿特丹附近的船舶",
+  "Any strong earthquakes this week?": "本週有強震嗎？",
+  "Take me to Tokyo": "帶我去東京",
+  "Try “{example}”": "試試“{example}”",
+  "No recent questions": "暫無最近的提問"
 }

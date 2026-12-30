@@ -32,6 +32,7 @@ import {
   findDataLayerRow,
   scrollDataLayerRow,
 } from '../ui/layerFinderFilter.js';
+import { startPanelsCovered } from '../ui/coveredStartPanels.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
 import { usePanelChromeStore } from '../ui/stores/panelChrome.js';
@@ -103,7 +104,10 @@ import {
 } from '../render/rendererOf.js';
 import { CITY_POIS } from '../cityPois.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from '../exclusiveSurfaces.js';
+import {
+  EXCLUSIVE_SURFACE_CLASSES,
+  exclusiveSurfaceActive,
+} from '../exclusiveSurfaces.js';
 import {
   hudViewportSamples,
   placeLookupView,
@@ -1460,6 +1464,8 @@ export function createGevActionRunner({
       }
       if (!enabled) _layerEnabledAt.delete(layerId);
       else if (!wasEnabled) _layerEnabledAt.set(layerId, Date.now());
+      if (enabled && !wasEnabled && runOptions.textChat === true && current())
+        showLayerChatTurnedOn(styleManager, layerId);
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
       // The Radio layer is its stations on the map; sound is control_radio's.
@@ -2795,10 +2801,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row, Data Layers or Tools.
-      const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
-      setPanelOpen(styleManager, panelId, true);
-      styleManager?.revealPanel?.(panelId);
+      const panelId = openLayerPanel(styleManager, row);
       const focusedLayer = row ? await focusDataLayerRow(row, layerId) : null;
       return {
         ok: true,
@@ -7740,6 +7743,35 @@ function normalizeCockpitAction(value) {
     return 'next';
 
   return null;
+}
+
+/** Open the panel that holds a layer's row, Data Layers or Tools. */
+function openLayerPanel(styleManager, row) {
+  const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
+  setPanelOpen(styleManager, panelId, true);
+  styleManager?.revealPanel?.(panelId);
+  return panelId;
+}
+
+/**
+ * Show the row of a layer chat turned on, so the person sees what changed.
+ * Focus stays in chat. Where that would cover the reply it does nothing: on a
+ * phone, whose sheets lie over chat, under a chat that takes its whole column,
+ * and while another surface owns the screen.
+ */
+function showLayerChatTurnedOn(styleManager, layerId) {
+  const doc = globalThis.document;
+  if (
+    !doc?.querySelector ||
+    doc.body?.classList?.contains('mobile-shell') ||
+    exclusiveSurfaceActive(doc) ||
+    startPanelsCovered.value
+  )
+    return;
+  const row = findDataLayerRow(doc, CSS.escape(layerId));
+  if (!row) return;
+  openLayerPanel(styleManager, row);
+  void focusDataLayerRow(row, layerId).catch(() => {});
 }
 
 async function focusDataLayerRow(row, layerId) {
