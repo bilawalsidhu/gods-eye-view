@@ -1780,7 +1780,7 @@ watch(
   padding-inline: 0.75rem 0.3rem;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.4);
   backdrop-filter: blur(24px) saturate(1.4);
 }
@@ -1811,7 +1811,7 @@ button:focus-visible { outline: 2px solid var(--color-accent-bright); outline-of
   color: var(--color-accent-mid);
   background: rgb(var(--color-accent-deep-rgb) / 0.25);
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.4);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 .omnibar-mic:not(:disabled):is(:hover, :focus-visible) {
   color: var(--color-accent-bright);
@@ -1862,7 +1862,7 @@ button:focus-visible { outline: 2px solid var(--color-accent-bright); outline-of
   background: rgb(var(--color-text-steel-rgb) / 0.86);
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-top: 0;
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 calc(10px * var(--corner-scale)) calc(10px * var(--corner-scale));
   box-shadow: 0 14px 32px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(26px) saturate(1.2);
 }
@@ -1877,7 +1877,7 @@ p { padding: var(--omnibar-message-padding, 0.55rem) 0.7rem; }
   color: rgb(var(--color-text-cool-rgb) / 0.92);
   font-size: 0.74rem;
   text-shadow: 0 1px 0 rgb(var(--color-black-rgb) / 0.45);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
 .omnibar-item[aria-selected=true] { color: var(--selected-text); background: var(--selected-fill); box-shadow: inset 0 0 0 1px var(--selected-border); }

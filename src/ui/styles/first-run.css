@@ -501,7 +501,7 @@
   color: var(--fr-accent);
   background: rgb(var(--color-surface-rgb) / 0.85);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.22);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .first-run-tip-art .material-symbols-outlined {

@@ -328,7 +328,7 @@ test('Cockpit hides the whole bottom-right corner row and the Stories entry', ()
   assert.match(css, /body\.cockpit-mode #key-setup-chip,/);
   assert.doesNotMatch(
     css,
-    /body\.cockpit-mode[^{,]*(?:#corner-actions|\.locale-picker|\.gs-entry)[^{,]*\{[^}]*display:\s*(?:flex|block|inline)/,
+    /body\.cockpit-mode[^{,]*(?:#corner-actions|\.corner-picker|\.gs-entry)[^{,]*\{[^}]*display:\s*(?:flex|block|inline)/,
     'no cockpit rule brings part of the corner back',
   );
   assert.doesNotMatch(

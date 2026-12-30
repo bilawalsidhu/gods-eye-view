@@ -48,6 +48,7 @@ import {
   MAX_SOURCE_COHORT_LIMIT,
   NATIVE_CARD_STYLE,
   WORLD_OVERLAY_STYLE,
+  onOverlayLook,
 } from './worldOverlayTokens.js';
 import { overlayPixelRatio, watchTouchOnly } from './canvasPixelRatio.js';
 import { t } from '../i18n/index.js';
@@ -1556,6 +1557,29 @@ export function setOverlayTheme(themeName) {
   if (next === getWorldOverlayDrawTheme()) return;
   setWorldOverlayDrawTheme(next);
   if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
+}
+
+/** The card values an entry carries, which a theme decides. */
+const LOOK_FIELDS = [
+  'accent',
+  'thumbnailBackground',
+  'thumbnailTitleColor',
+  'thumbnailTitleFont',
+  'thumbnailLeaderColor',
+  'thumbnailRuleColor',
+];
+let _removeLookListener = null;
+
+/** The page changed theme: every card held takes the new look at once. */
+function applyOverlayLook(renewed) {
+  for (const source of _sources.values())
+    for (const entry of source.entries.values())
+      for (const field of LOOK_FIELDS)
+        if (entry[field]) entry[field] = renewed(entry[field]);
+  // Resolve the plates again under the same visual style.
+  setWorldOverlayDrawTheme(getWorldOverlayDrawTheme());
+  _layoutRevision++;
+  if (_viewer) invalidateHost();
 }
 
 function updateEntryDiagnostics() {
@@ -4518,6 +4542,7 @@ export function initWorldOverlay(viewer) {
     setOverlayTheme(event?.detail?.style || 'normal');
   };
   window.addEventListener('gev:style-change', _styleChangeHandler);
+  _removeLookListener = onOverlayLook(applyOverlayLook);
   window.addEventListener('gev:vision-change', _visionChangeHandler);
   _removePostRender = frame.on('postRender', () => drawWorldOverlay());
   // Click handlers read the card painted on top through the pick registry.
@@ -4556,6 +4581,8 @@ export function destroyWorldOverlay() {
   // post-destroy guard: sources are allowed to publish before the first
   // `initWorldOverlay`, and that buffering has to survive a stray destroy.
   const hadHost = _viewer !== null;
+  _removeLookListener?.();
+  _removeLookListener = null;
   _removePostRender?.();
   _removePostRender = null;
   _removeMoveEnd?.();

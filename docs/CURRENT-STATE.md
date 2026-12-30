@@ -4747,7 +4747,13 @@ is stood on the ground under it when it is on the ground, and raised onto it whe
 its barometric altitude is below it, as one rolling out that still reports itself
 in the air is on a high-pressure day.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
-ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
+ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead). At a high
+rate it passes over the steps between, so its loads are about 3 seconds of play
+apart, at most 3 minutes of the timeline (at 60x every third minute; at 10x and
+slower every minute), each asked for no further ahead than a step at a time would
+be: contacts are drawn from the fixes of the snapshots either side. An aircraft a
+snapshot lacks has missed every step it stands for, and goes with the second that
+lacks it. Stopped, the snapshot of the very step is asked for. Play
 holds only a minute short of where the newest snapshot's fixes end (as far as
 nine in ten of its records' fixes reach, at most the declared span; the minute
 at most half of it), not at the step still loading. An aircraft keeps the fixes it holds
@@ -6048,6 +6054,24 @@ Anime band coverage against a Vite dev server.
 `scripts/qa-sky-model-lighting.mjs` compares a lit fleet airliner
 (`public/models/fleet/aircraft/a320.glb`) against black and white environment
 maps in isolated scenes.
+
+## Following a space station
+
+What a followed station made anew every frame, or several times a second:
+
+- **Its light.** Cesium works out the light a model's surroundings give it
+  again once the model has moved 1 km, over several frames, and makes the
+  model's draw commands anew. A station moves that far eight times a second.
+  A model high up now moves a tenth of its height first, up to 50 km (`environmentStepM`,
+  `src/render/cesium/drawModels.js`: 42 km for a station); near the ground it
+  is 1 km, as before.
+- **Its orbit's ring.** The ring only turns about the Earth's axis, so the
+  points it was cut into are turned with it, not cut along the ellipsoid anew
+  (`turnCut`, `src/render/cesium/draw.js`). A geodesic line that moves any
+  other way is cut as before.
+- **Its card's record.** The satellites layer answers `getContextRecord` for
+  one NORAD id, where an open card's reads listed every satellite. A key the
+  list could match otherwise (a name, a hidden satellite) is left to the list.
 
 ## Model atmosphere on Apple Metal
 

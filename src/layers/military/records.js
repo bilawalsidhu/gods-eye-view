@@ -370,9 +370,21 @@ export class MilitaryFlightRecords {
   }
   absence(
     id,
-    { complete, retainIds, likelyLanded, tracked = false, nowMs = this.now() },
+    {
+      complete,
+      retainIds,
+      likelyLanded,
+      tracked = false,
+      nowMs = this.now(),
+      polls = 1,
+    },
   ) {
-    const misses = (this.missingPolls.get(id) || 0) + 1;
+    // A snapshot that stands for several polls (`polls`: a fast play passes
+    // over the steps between) counts for them all, but never alone takes one
+    // in flight away.
+    const misses =
+      (this.missingPolls.get(id) || 0) +
+      Math.min(polls, MISSING_POLL_LIMIT - 1);
     // The tracked contact has missed an update: it is stale from the first
     // one, and kept (so the camera keeps its target) until ten minutes after
     // its newest fix, whatever the snapshot says. With no fix time known it

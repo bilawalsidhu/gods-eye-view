@@ -16,6 +16,18 @@ export const SNAPSHOT_HOLD_MARGIN_MS = 60_000;
  * at a high rate it asks several steps before the time needs them.
  */
 export const SNAPSHOT_PREFETCH_MS = 4_000;
+/**
+ * The least real time between the snapshots play asks for when their records
+ * carry fixes: at a high rate it passes over the steps between, whose
+ * contacts the fixes either side of them place.
+ */
+export const SNAPSHOT_EVERY_MS = 3_000;
+/**
+ * The most of the timeline it passes over so: a layer keeps a contact that an
+ * incomplete snapshot lacks for five minutes, so the next must come sooner,
+ * with time to load; and one first seen between two comes with the later.
+ */
+export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
 
 /**
  * What a layer's `load` answers once it applied `snapshot`: `{ reachMs }`,
@@ -51,6 +63,7 @@ export function snapshotAnswer(snapshot) {
  *   fixes from `spanMs` before a snapshot's time to `spanMs` after it, and
  *   the layer places each contact on them by the clock. Playing on, it asks
  *   for the next step SNAPSHOT_PREFETCH_MS of play ahead (at least a step),
+ *   at a high rate one SNAPSHOT_EVERY_MS of play past the newest (`strideMs`),
  *   and play holds only SNAPSHOT_HOLD_MARGIN_MS short of the end of the
  *   newest snapshot's fixes, not at the step still loading. A seek or a move
  *   back that stays within the fixes the loaded snapshots carry is then no
@@ -207,7 +220,8 @@ export function createSnapshotTimeline({
 
   // `quiet`: a move within the loaded fixes, which shows the contacts
   // already: play does not wait for it, and its failure clears nothing.
-  function request(atMs, replace, quiet = false) {
+  // `steps`: how many steps it stands past the newest.
+  function request(atMs, replace, quiet = false, steps = 1) {
     // One load at a time: an older one is dropped before a newer starts.
     inflight?.controller.abort();
     inflight?.settle(false);
@@ -221,7 +235,7 @@ export function createSnapshotTimeline({
     const done = new Promise((resolve) => {
       settle = resolve;
     });
-    inflight = { atMs, controller, replace, quiet, done, settle };
+    inflight = { atMs, controller, replace, quiet, steps, done, settle };
     const failed = () => {
       settle(false);
       inflight = null;
@@ -451,13 +465,15 @@ export function createSnapshotTimeline({
       return;
     }
     const step = timeline.stepMs;
-    if (lead - timeMs >= prefetchMs(state)) {
+    const stride = strideMs(state);
+    // Asked for as far ahead of the time as a step at a time would be.
+    if (lead + stride - step - timeMs >= prefetchMs(state)) {
       setGate(hold);
       return;
     }
     const next = Math.min(
       covered.end,
-      Math.max(lead + step, stepAtOrBefore(timeMs) + step),
+      Math.max(lead + stride, stepAtOrBefore(timeMs) + step),
     );
     if (next <= lead) {
       setGate(null);
@@ -467,7 +483,12 @@ export function createSnapshotTimeline({
     // Past what the loaded fixes reach (play went on without waiting), the
     // contacts have no fixes for the time between: the step stands in for
     // them all.
-    request(next, timeline.spanMs > 0 && next > lead + 2 * timeline.spanMs);
+    request(
+      next,
+      timeline.spanMs > 0 && next > lead + 2 * timeline.spanMs,
+      false,
+      Math.max(1, Math.round((next - lead) / step)),
+    );
   }
 
   // Where play holds while the next snapshot loads: the newest loaded,
@@ -497,6 +518,25 @@ export function createSnapshotTimeline({
     return Math.max(
       step,
       Math.min(reach - margin, rate * SNAPSHOT_PREFETCH_MS),
+    );
+  }
+
+  // How far past the newest snapshot play asks for the next: a step, or with
+  // fixes past each snapshot, the whole steps SNAPSHOT_EVERY_MS of play covers
+  // at the clock's rate, at most SNAPSHOT_STRIDE_MAX_MS and half of how far
+  // it may play on the newest.
+  function strideMs(state) {
+    const step = timeline.stepMs;
+    const reach = timeline.spanMs || 0;
+    if (reach <= 0) return step;
+    const rate = Number.isFinite(state.rate) ? Math.abs(state.rate) : 1;
+    const margin = Math.min(SNAPSHOT_HOLD_MARGIN_MS, reach / 2);
+    const most = Math.floor(
+      Math.min(SNAPSHOT_STRIDE_MAX_MS, (reach - margin) / 2) / step,
+    );
+    return (
+      step *
+      Math.max(1, Math.min(most, Math.ceil((rate * SNAPSHOT_EVERY_MS) / step)))
     );
   }
 
@@ -609,6 +649,9 @@ export function createSnapshotTimeline({
   }
 
   return {
+    /** How many steps the snapshot being applied stands past the one before:
+     *  a contact it lacks has been missing for as many. 1 for any other. */
+    stepsApplied: () => inflight?.steps ?? 1,
     /** The source's timeline while the layer follows the clock, else null. */
     get timeline() {
       return started ? timeline : null;
