@@ -69,7 +69,7 @@ const frameStyle = (panel) => ({
   <div ref="control" id="gev-voice-control" v-bind="rootData(view.root)" v-class-toggle="{ 'error-dismissed': view.root.errorDismissed }" @pointerleave="emit('pointerleave', $event)" @pointerenter="emit('pointerenter', $event)">
       <span class="gev-active-border" aria-hidden="true"></span>
       <label v-if="!view.panel" id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
-        <span>{{ t('Voice provider') }}</span>
+        <span class="gev-voice-provider-field__name">{{ t('Voice provider') }}</span>
         <UiSelect id="gev-voice-provider" :aria-label="t('Voice provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
       </label>
       <div class="gev-voice-heading">
@@ -122,7 +122,7 @@ const frameStyle = (panel) => ({
           </section>
           <section id="gev-voice-settings-panel" :role="inDock ? 'region' : 'tabpanel'" aria-labelledby="gev-voice-settings-tab" :hidden="view.voicePanel.settingsHidden">
             <label id="gev-voice-provider-field" class="gev-voice-provider-field" :hidden="view.provider.hidden">
-              <span>{{ t('AI Provider') }}</span>
+              <span class="gev-voice-provider-field__name">{{ t('AI Provider') }}</span>
               <UiSelect id="gev-voice-provider" :aria-label="t('AI Provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
             </label>
             <p class="gev-voice-settings-note">{{ t('The selected AI provider is shared by voice and chat.') }}</p>
