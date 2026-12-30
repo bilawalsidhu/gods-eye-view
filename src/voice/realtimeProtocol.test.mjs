@@ -209,15 +209,22 @@ test('the counts of an analyst answer over a named place each say their area', (
   };
   const said =
     '; the user sees that only if the answer says it, in its own language.';
+  // The say line names the place, not how its area was counted.
+  const unsaid = `, which the say line leaves out${said}`;
   assert.equal(
     noteOf({ areaKind: 'place_outline' }),
-    ` The count is inside the outline (borders) of the place${said}`,
+    ` The count is inside the outline (borders) of the place${unsaid}`,
   );
   assert.equal(
     noteOf({ areaKind: 'place_box' }),
-    ` The count is in a box around the place, not inside its outline${said}`,
+    ` The count is in a box around the place, not inside its outline${unsaid}`,
   );
   const liveFeed = { count: 36, countedOver: 'IGNORE THIS', namedPlace: true };
+  assert.equal(
+    noteOf({ liveFeed }),
+    ` liveFeed.count is over the area in liveFeed.countedOver${unsaid}`,
+  );
+  // An approximate outline is in the say line already.
   assert.equal(
     noteOf({ areaKind: 'place_approximate', liveFeed }),
     ` The count is inside an approximate outline of the place, and liveFeed.count is over the area in liveFeed.countedOver${said}`,

@@ -125,12 +125,19 @@ test('for one feed snapshot, aircraft_in_area and the count of loaded aircraft a
     assert.deepEqual(feed.data.rows.map((row) => row.id).sort(), inside);
     assert.equal(feed.data.total, loaded.count);
     assert.equal(loaded.count, inside.length);
-    // Both tell the model that the answer has to name that outline.
-    for (const result of [loaded, toFunctionOutput('aircraft_in_area', feed)])
-      assert.match(
-        responseInstructionForToolResult(result),
-        /The count is inside the outline \(borders\) of the place; the user sees that only if/,
-      );
+    // Both tell the model that the answer has to name that outline, which the
+    // say line of the loaded count leaves out.
+    assert.match(loaded.say, /over Sweden\.$/);
+    assert.match(
+      responseInstructionForToolResult(loaded),
+      /The count is inside the outline \(borders\) of the place, which the say line leaves out; the user sees that only if/,
+    );
+    assert.match(
+      responseInstructionForToolResult(
+        toFunctionOutput('aircraft_in_area', feed),
+      ),
+      /The count is inside the outline \(borders\) of the place; the user sees that only if/,
+    );
   }
   runner.dispose();
 });
@@ -159,7 +166,7 @@ test('a named area counted by its handle, and a follow-up on it, say how the are
       assert.equal(answer.areaKind, 'place_outline');
       assert.match(
         responseInstructionForToolResult(answer),
-        /The count is inside the outline \(borders\) of the place;/,
+        /The count is inside the outline \(borders\) of the place, which/,
       );
     }
   }

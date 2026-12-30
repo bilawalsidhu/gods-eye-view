@@ -170,8 +170,14 @@ export function countedAreaGuidance(result) {
       feed.countedOver &&
       'liveFeed.count is over the area in liveFeed.countedOver',
   ].filter(Boolean);
+  // A model repeats the say line, which has the area only for an approximate
+  // outline ("over Sweden (approximate outline)").
+  const unsaid =
+    hasSayLine(result) && result.areaKind !== 'place_approximate'
+      ? ', which the say line leaves out'
+      : '';
   return counts.length
-    ? ` ${counts.join(', and ')}; the user sees that only if the answer says it, in its own language.`
+    ? ` ${counts.join(', and ')}${unsaid}; the user sees that only if the answer says it, in its own language.`
     : '';
 }
 
