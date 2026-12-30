@@ -583,7 +583,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
         openStartCompanion();
     }
     // Opened where no panel fits above it, chat asks for none later either.
-    if (!minimized && !canSplit) placement?.takeFresh();
+    if (!minimized && space?.column && !space.split) placement?.takeFresh();
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();

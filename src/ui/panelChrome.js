@@ -8,6 +8,7 @@ import { flushPanelContent } from './rail/panelContent.js';
 import {
   provideStartCompanion,
   startColumn,
+  startPanelsCovered,
   uncoverStartPanels,
 } from './coveredStartPanels.js';
 import {
@@ -374,7 +375,8 @@ export class PanelChrome {
       !restore &&
       !peer &&
       panelId === 'data-panel' &&
-      startColumn.value
+      startColumn.value &&
+      !(nextCollapsed && startPanelsCovered.value)
     )
       this._panelPosition.saveCompanionClosed(nextCollapsed);
     // Asked for while chat covers it, even if open already: show it.

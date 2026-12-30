@@ -476,10 +476,15 @@ export class PanelLayoutController {
       else stack.style.removeProperty(name);
     this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
     if (column) return;
+    // Without easing, or the panels would still measure as they were: here,
+    // and for chat.
+    const settle = () => {
+      for (const element of [stack, ...stack.children])
+        for (const easing of element.getAnimations?.() ?? []) easing.finish();
+    };
+    settle();
     this._layoutLeftPanelsNow();
-    // Without easing, or they would still measure as they were.
-    for (const element of [stack, ...stack.children])
-      for (const easing of element.getAnimations?.() ?? []) easing.finish();
+    settle();
   }
 
   _syncLeftPanelAdaptiveLayout() {

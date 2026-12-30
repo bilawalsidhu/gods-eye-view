@@ -517,6 +517,8 @@ test('the conversation follows new messages only while read at the bottom', asyn
     );
     await settle();
   };
+  resized.get(list)();
+  assert.equal(top, 0, 'the welcome text shows from its top');
   await show(['user', 'Fly to Tokyo'], ['assistant', 'Fly']);
   assert.equal(top, 800);
   // Chat gets shorter: the newest message stays in view.

@@ -382,6 +382,13 @@ test('chat opens Data Layers above it, unless another panel is open or it was cl
   openStartCompanion();
   assert.equal(closed('data-panel'), false, 'opened again, it comes back');
 
+  // Closed under a chat that covers it, it was not closed above chat.
+  const uncovered = coverStartPanels(() => {});
+  set('data-panel', true);
+  uncovered();
+  openStartCompanion();
+  assert.equal(closed('data-panel'), false, 'closed out of sight');
+
   // Tools folded for want of room beside Context is still the open panel.
   chrome.setPanelCollapsed('data-panel', true, { persist: false });
   const tools = document.getElementById('utilities-panel');

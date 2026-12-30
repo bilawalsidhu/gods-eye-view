@@ -188,12 +188,14 @@ test('the left stack lines up with chat while they share a column', async () => 
     );
     assert.equal(r.settle(), 1);
     const before = r.layouts();
-    let finished = 0;
-    stack.getAnimations = () => [{ finish: () => finished++ }];
+    const finished = [];
+    stack.getAnimations = () => [
+      { finish: () => finished.push(r.layouts() - before) },
+    ];
     startColumn.value = null;
     // At once: chat measures the panels as it leaves the column.
     assert.equal(r.layouts(), before + 1);
-    assert.equal(finished, 1, 'nothing eases into its new place');
+    assert.deepEqual(finished, [0, 1], 'measured and shown in place');
     assert.equal(stack.style.getPropertyValue('--left-stack-x'), '');
     assert.equal(stack.style.width, '');
     assert.equal(r.settle(), 1);

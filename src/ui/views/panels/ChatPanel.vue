@@ -65,7 +65,7 @@ watch(messages, (next, previous) => {
 watch(list, (el, _, onCleanup) => {
   if (!el || typeof ResizeObserver === 'undefined') return;
   const observer = new ResizeObserver(() => {
-    if (stuck) el.scrollTop = el.scrollHeight;
+    if (stuck && messages.value?.length) el.scrollTop = el.scrollHeight;
   });
   observer.observe(el);
   onCleanup(() => observer.disconnect());

@@ -762,6 +762,23 @@ test('a low window asks for no panel under chat', async (t) => {
   assert.equal(asked, 0);
 });
 
+test('what cannot tell whether a panel fits leaves the opening to chat', async (t) => {
+  let asked = 0;
+  t.after(provideStartCompanion(() => asked++));
+  const fixture = besideDockPage(t);
+  const omnibar = fixture.$('#gev-omnibar');
+  omnibar.remove();
+  fixture.placement.reset();
+  await bind(t, fixture);
+  assert.equal(document.body.dataset.chatBesideDock, undefined);
+  assert.equal(asked, 0);
+  document.body.append(omnibar);
+  globalThis.dispatchEvent(new Event('resize'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(document.body.dataset.chatBesideDock, 'split');
+  assert.equal(asked, 1, 'the page was not ready');
+});
+
 test('chat leaves the column with the panels already showing', async (t) => {
   const fixture = besideDockPage(t);
   await bind(t, fixture);
