@@ -129,7 +129,7 @@
   margin-block: 2px;
   padding: 2px;
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.03);
   color: var(--text-secondary);
   transition:
@@ -141,7 +141,7 @@
   margin-block: 2px;
   padding: 6px 8px;
   border: 1px dashed rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   color: var(--text-secondary);
   opacity: 0.6;
   overflow: hidden;
@@ -324,7 +324,7 @@
   gap: 0;
   overflow: hidden;
   border: 1px solid rgb(var(--color-white-rgb) / 0.18);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 .recent-imagery-readout .ri-days-pager .context-list-card__page-button {
   width: 24px;
@@ -387,7 +387,7 @@ html:not([lang='en'])
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 /* Compare is a segmented tray: a faint track, the chosen option raised, its
    words bright cyan over a cyan underline; normal case. */
@@ -514,7 +514,7 @@ html:not([lang='en'])
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--weather-card-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: var(--color-surface-raised);
   box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
@@ -527,7 +527,7 @@ html:not([lang='en'])
   text-transform: uppercase;
 }
 .recent-imagery-readout .ri-show-option {
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
 }
 .recent-imagery-readout .ri-show-option.is-active {

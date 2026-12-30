@@ -469,7 +469,8 @@ html[data-locale-pending] [data-i18n] {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-top: none;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 calc(8px * var(--corner-scale))
+    calc(8px * var(--corner-scale));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -685,7 +686,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   padding: 0 4px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   outline: none;
 }
 .draw-mark-name::placeholder {
@@ -749,7 +750,7 @@ body.gev-geo-import-drag #cesiumContainer {
   padding: 10px 12px 12px;
   background: rgb(var(--color-warning-rgb) / 0.06);
   border: 1px solid rgb(var(--color-warning-rgb) / 0.45);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 .geo-import-over__title {
   margin: 0;
@@ -875,7 +876,7 @@ body.ui-clean-view #scene-runtime.active {
   -ms-overflow-style: none;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   padding: 14px 16px;
   backdrop-filter: var(--glass-backdrop);
   -webkit-backdrop-filter: var(--glass-backdrop);

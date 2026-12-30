@@ -41,7 +41,7 @@
 }
 
 .ui-rail--expanded::before {
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner-scale));
 }
 
 .ui-rail.ui-rail--glide::before {

@@ -906,7 +906,7 @@
   white-space: nowrap;
   padding: 5px 8px;
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.149019607843);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   color: var(--color-text-cool);
   background: rgb(var(--color-accent-bright-rgb) / 0.03137254902);
   font: 11px var(--font-sans);
