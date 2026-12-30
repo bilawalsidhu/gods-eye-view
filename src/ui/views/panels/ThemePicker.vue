@@ -1,5 +1,5 @@
 <script setup>
-import { computed, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { createCornerPickerModel } from '../../cornerPicker.js';
 import {
@@ -19,6 +19,14 @@ const emit = defineEmits(['open-change']);
 const OWN_LOOK = 'classic';
 
 const theme = shallowRef(getPageTheme());
+// An application may set the theme itself (`setPageTheme`).
+const watcher = new MutationObserver(() => {
+  theme.value = getPageTheme();
+});
+onMounted(() =>
+  watcher.observe(document.documentElement, { attributeFilter: ['data-theme'] }),
+);
+onBeforeUnmount(() => watcher.disconnect());
 const nameOf = (name) => PAGE_THEME_NAMES[name] ?? t('Classic');
 const model = computed(() =>
   createCornerPickerModel({

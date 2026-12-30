@@ -7,6 +7,7 @@ import {
   ref,
   shallowRef,
   useTemplateRef,
+  watch,
 } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { CORNER_PICKER_ICONS } from '../../cornerPicker.js';
@@ -87,15 +88,23 @@ const searchAttrs = computed(() => ({
 }));
 let swallowSpaceKeyup = false;
 
-function close({ restoreFocus = false } = {}) {
-  if (!props.model.open) return;
-  props.model.closeList();
+function close({ restoreFocus = false, model = props.model } = {}) {
+  if (!model.open) return;
+  model.closeList();
   emit('open-change', false);
   render();
   globalThis.removeEventListener('keydown', onWindowKeyDown, true);
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   if (restoreFocus) button.value?.$el.focus({ preventScroll: true });
 }
+
+// New options (another language's words, a theme chosen elsewhere) come as a
+// new model, closed: an open list closes with the one it was opened on.
+watch(
+  () => props.model,
+  (_model, last) =>
+    close({ model: last, restoreFocus: root.value?.contains(document.activeElement) }),
+);
 
 // The list is closed on screen before the choice goes out. Choosing the option
 // in use goes out too: for a language it cancels another still loading.
@@ -124,10 +133,11 @@ function onWindowKeyDown(event) {
   if (!props.model.open || event.isComposing) return;
   const inside = root.value?.contains(event.target);
   if (!inside && event.key !== 'Escape') return;
-  // The search's clear button takes its own press; it chooses no language.
+  // The search's clear button and the picker's own take their press; neither
+  // chooses an option.
   if (
     (event.key === 'Enter' || event.key === ' ') &&
-    event.target.closest?.('.ui-search-field__clear')
+    event.target.closest?.('.ui-search-field__clear, .corner-picker-button')
   ) {
     event.stopImmediatePropagation();
     return;

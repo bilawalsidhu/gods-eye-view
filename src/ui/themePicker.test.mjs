@@ -105,3 +105,58 @@ test('opening one corner picker closes the other', async (t) => {
   assert.equal($('#locale-picker-popup').hidden, false);
   assert.equal($('#corner-actions').dataset.pickerOpen, 'locale');
 });
+
+test('a theme the application sets itself is the one marked', async (t) => {
+  const stores = await corner(t);
+  stores.theme.shown = true;
+  await nextTick();
+  setPageTheme('slate');
+  // The page's attribute is watched; its news comes in a later task.
+  await new Promise((resolve) => setTimeout(resolve));
+  await settle();
+  assert.equal(
+    $('#theme-picker button').getAttribute('aria-label'),
+    'Color theme: Slate',
+  );
+  assert.deepEqual(
+    rows().filter(([, selected]) => selected),
+    [['Slate', true]],
+  );
+});
+
+test('an open list closes when its options change under it', async (t) => {
+  const stores = await corner(t);
+  stores.theme.shown = true;
+  await nextTick();
+  $('#theme-picker button').click();
+  await settle();
+  assert.equal($('#corner-actions').dataset.pickerOpen, 'theme');
+  setPageTheme('slate');
+  await new Promise((resolve) => setTimeout(resolve));
+  await settle();
+  assert.equal($('#theme-picker-popup').hidden, true);
+  assert.equal($('#corner-actions').dataset.pickerOpen, undefined);
+});
+
+test('Enter on the button of an open list chooses nothing', async (t) => {
+  const stores = await corner(t);
+  stores.theme.shown = true;
+  await nextTick();
+  $('#theme-picker button').click();
+  await settle();
+  const press = (selector, key) => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
+    $(selector).dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  press('#theme-picker [role="listbox"]', 'ArrowDown');
+  $('#theme-picker button').focus();
+  // Left to the button, whose own click closes the list.
+  assert.equal(press('#theme-picker button', 'Enter'), false);
+  await settle();
+  assert.equal(document.documentElement.dataset.theme, undefined);
+});

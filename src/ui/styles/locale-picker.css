@@ -29,6 +29,11 @@
   display: flex;
 }
 
+/* Over the button beside it, which a phone's sheet can reach. */
+.corner-picker.is-open {
+  z-index: 1;
+}
+
 /* Same HUD frame as #key-setup-chip, so the two read as one group. */
 .corner-picker-button {
   display: flex;
