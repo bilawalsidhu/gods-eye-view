@@ -1,6 +1,6 @@
 /* What the cards and labels drawn on the globe look like. They are painted on
-   a canvas, so src/overlays/worldOverlayTokens.js reads these once, when the
-   page loads. A theme overrides them in a `:root[data-theme]` block here: a
+   a canvas, so src/overlays/worldOverlayTokens.js reads these when the
+   page loads and when its theme changes. A theme overrides them in a `:root[data-theme]` block here: a
    colour as `r g b`, a corner in px. The colours that tell one kind of contact
    from another stay, as do the CRT, NVG and FLIR views' plates and brackets. */
 :root {

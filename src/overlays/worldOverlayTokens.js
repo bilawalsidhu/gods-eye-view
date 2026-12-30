@@ -474,7 +474,7 @@ function plateWithAlpha(rgba, alpha) {
 /**
  * Precomputed native-card backing plates derived directly from each detection
  * theme's `calloutPlate` hue at `NATIVE_CARD_STYLE.plateAlpha` (0.84), plus a
- * neutral dark glass tone for monochrome Noir. Resolved once at module load so
+ * neutral dark glass tone for monochrome Noir. Resolved as the page's theme is read, so
  * theme switches and per-frame paints allocate nothing.
  */
 export const NATIVE_CARD_THEME_PLATES = {
@@ -610,6 +610,10 @@ export function mixColorTowardWhite(color, pct = 0.28) {
 }
 
 const _lookListeners = new Set();
+let _lookRevision = 0;
+
+/** Changes with the page's theme: a key for what was painted in one. */
+export const overlayLookRevision = () => _lookRevision;
 
 /**
  * Called after the page changes theme, with the new values already in the
@@ -631,7 +635,13 @@ export function refreshOverlayLook() {
     // Bracket colours are looked up as they are drawn, never copied.
     if (name !== 'bracket')
       for (const [key, value] of Object.entries(values))
-        if (typeof value === 'string' && look[name][key] !== value)
+        // Only the news layer uses the mark, and it draws its markers again;
+        // other layers have that colour as their own.
+        if (
+          key !== 'mark' &&
+          typeof value === 'string' &&
+          look[name][key] !== value
+        )
           swaps.set(look[name][key], value);
     Object.assign(look[name], values);
   }
@@ -640,6 +650,7 @@ export function refreshOverlayLook() {
     NATIVE_CARD_STYLE.plateAlpha,
   );
   GLASS_CALLOUT_THEME_PLATES._default = look.bracket.calloutPlate;
+  _lookRevision++;
   const renewed = (value) => swaps.get(value) ?? value;
   for (const listener of _lookListeners) listener(renewed);
 }

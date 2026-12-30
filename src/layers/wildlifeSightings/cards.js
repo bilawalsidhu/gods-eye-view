@@ -238,7 +238,6 @@ export function buildWildlifeThumbnailEntry(
     thumbnailLeaderColor: CCTV_THUMBNAIL_STYLE.leader,
     thumbnailRuleColor: CCTV_THUMBNAIL_STYLE.rule,
     thumbnailRuleHeight: CCTV_THUMBNAIL_STYLE.ruleHeight,
-    thumbnailRadius: CCTV_THUMBNAIL_STYLE.radius,
     ...selectionAction(row, { select, hasRow }),
     // i18n-ignore: the creator is verbatim feed attribution with a copyright mark
     details: [`© ${photoCreator(row.photo)}`],

@@ -97,6 +97,7 @@ export function createCountMarkers(
   const hits = [];
   const textMetrics = new Map();
   const fonts = globalThis.document?.fonts;
+  let font = style.font;
   let measureCtx;
   let hitCount = 0;
   // Paint on the lazy z4 surface canvas so CCTV counts stay strictly below
@@ -117,7 +118,10 @@ export function createCountMarkers(
   }
   fonts?.addEventListener?.('loadingdone', fontsLoaded);
   // A theme may change the font too.
-  const removeLookListener = onOverlayLook(fontsLoaded);
+  const removeLookListener = onOverlayLook(() => {
+    font = style.font;
+    fontsLoaded();
+  });
 
   /** Font changes can widen a pill enough to merge it with its neighbor. */
   function fontsLoaded() {
@@ -135,7 +139,7 @@ export function createCountMarkers(
       measureCtx ??= globalThis.document
         .createElement('canvas')
         .getContext('2d');
-      measureCtx.font = style.font;
+      measureCtx.font = font;
       measureCtx.textBaseline = 'middle';
       metrics = measureCtx.measureText(text);
       textMetrics.set(text, metrics);
@@ -341,7 +345,7 @@ export function createCountMarkers(
     let refresh = false;
     ctx.save();
     try {
-      ctx.font = style.font;
+      ctx.font = font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < markers.length; i++) {

@@ -8,7 +8,10 @@ import {
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
 import { drawCover } from '../overlays/worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../overlays/worldOverlayTokens.js';
 import {
   governorRequestRender,
   holdContinuousRender,
@@ -1025,6 +1028,7 @@ export function createBhoteKoshiEventLayer({
   // opened, until a locale change words them again.
   let _panelFixed = null;
   let _offPanelLocale = null;
+  let _removeLookListener = null;
   let _splitControl = null;
   let _beforeLayer = null;
   let _afterLayer = null;
@@ -2437,6 +2441,13 @@ export function createBhoteKoshiEventLayer({
     }
   }
 
+  /** The page changed theme: the words and plates in the pictures follow. */
+  function repaintEvidence() {
+    for (let index = 0; index < _evidenceFrameSlots.length; index += 1)
+      redrawEvidenceSlot(index);
+    renderHost.request('bhote-koshi-evidence-look');
+  }
+
   function publishEvidenceEntries(event) {
     const observations = _evidenceTimeline.map((beat) => beat.observation);
     _evidenceFrameSlots = observations.map((observation) => ({
@@ -3740,6 +3751,8 @@ export function createBhoteKoshiEventLayer({
       publishPanel();
       _offPanelLocale?.();
       _offPanelLocale = onLocaleChange(relocalizePanel);
+      _removeLookListener?.();
+      _removeLookListener = onOverlayLook(repaintEvidence);
       syncPresentationMode();
       overlayHost.setVisible(
         BHOTE_KOSHI_OVERLAY_SOURCE_ID,
@@ -3831,6 +3844,8 @@ export function createBhoteKoshiEventLayer({
     }
     _offPanelLocale?.();
     _offPanelLocale = null;
+    _removeLookListener?.();
+    _removeLookListener = null;
     _panelOwner = null;
     _panelRefs = null;
     _panelPublished = '';

@@ -39,6 +39,16 @@ export function setPageTheme(name) {
   } catch {
     // Without storage the choice lasts as long as the page.
   }
+  try {
+    // A reload would show the link's theme again.
+    const url = new URL(globalThis.location.href);
+    if (url.searchParams.has('theme')) {
+      url.searchParams.delete('theme');
+      globalThis.history.replaceState(globalThis.history.state, '', url.href);
+    }
+  } catch {
+    // Without an address there is no link to drop.
+  }
   return theme;
 }
 
@@ -53,4 +63,5 @@ function kept() {
 const asked = new URLSearchParams(globalThis.location?.search ?? '').get(
   'theme',
 );
-show(known(asked) || known(kept()));
+const first = known(asked) || known(kept());
+if (first) show(first);

@@ -312,14 +312,14 @@ export function createProjection({
     runtime.titlePointIndex = titleChoice.index;
     if (titleChoice.onBadge === Boolean(runtime.titleOnBadge)) return;
     runtime.titleOnBadge = titleChoice.onBadge;
-    runtime.badgeOverlayEntry ??= {
-      ...createCctvProjectionOverlayEntry({
+    runtime.badgeOverlayEntry ??= Object.assign(
+      createCctvProjectionOverlayEntry({
         cameraId: runtime.cameraId,
         name: title,
         position: () => record.spreadPosition ?? record.position,
       }),
-      anchorRadiusPx: half,
-    };
+      { anchorRadiusPx: half },
+    );
     layerState._cctvOverlayHost.setEntries(
       CCTV_PROJECTION_OVERLAY_SOURCE_ID,
       [titleChoice.onBadge ? runtime.badgeOverlayEntry : runtime.overlayEntry],
@@ -333,10 +333,16 @@ export function createProjection({
    * @param {boolean} visible
    */
 
+  function wearLook(plane) {
+    plane.outline = { color: planeOutlineColor(), widthPx: 1 };
+  }
+
   function setPlaneVisible(runtime, visible) {
     if (!runtime) return;
     if (runtime.plane && runtime.plane.show !== !!visible) {
       runtime.plane.show = !!visible;
+      // It may have been hidden while the page changed theme.
+      if (visible) wearLook(runtime.plane);
       parts.drawSets.writePlane(runtime.plane);
       syncVideoHold();
       if (visible && runtime === activeRuntime()) serviceStillSoon();
@@ -394,9 +400,10 @@ export function createProjection({
       cameraId: record.camera.id,
       source: runtime.planeSource || plainPlaneSource(),
       alpha: PLANE_ALPHA,
-      outline: { color: planeOutlineColor(), widthPx: 1 },
+      outline: null,
       show: false,
     };
+    wearLook(plane);
     placePlane(plane, record.camera, geometry, positions);
     runtime.plane = plane;
     parts.drawSets.writePlane(plane);
@@ -1046,7 +1053,7 @@ export function createProjection({
   function applyLook() {
     const plane = activeRuntime()?.plane;
     if (!plane) return;
-    plane.outline = { ...plane.outline, color: planeOutlineColor() };
+    wearLook(plane);
     parts.drawSets.writePlane(plane);
   }
 

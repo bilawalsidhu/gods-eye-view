@@ -207,6 +207,37 @@ test('a page that changes theme keeps the same objects, with its values', async 
   assert.equal(copied[0], '#010203', 'no call after off()');
 });
 
+test("a card value copied under any theme comes back as the page's own", async (t) => {
+  let page = PROPERTIES;
+  const before = {
+    document: globalThis.document,
+    getComputedStyle: globalThis.getComputedStyle,
+  };
+  t.after(() => Object.assign(globalThis, before));
+  globalThis.document = { documentElement: {} };
+  globalThis.getComputedStyle = () => ({
+    getPropertyValue: (name) => page.get(name) ?? '',
+  });
+  const tokens = await import('./worldOverlayTokens.js?return');
+  const accent = tokens.WORLD_OVERLAY_STYLE.accent;
+  // The page's own mark, which a layer also has as its data's colour.
+  const data = tokens.WORLD_OVERLAY_STYLE.mark;
+  let held = [accent, data];
+  t.after(
+    tokens.onOverlayLook((renewed) => {
+      held = held.map(renewed);
+    }),
+  );
+  for (const [selector, properties] of THEMES) {
+    page = new Map([...PROPERTIES, ...properties]);
+    tokens.refreshOverlayLook();
+    assert.deepEqual(held, [tokens.WORLD_OVERLAY_STYLE.accent, data], selector);
+  }
+  page = PROPERTIES;
+  tokens.refreshOverlayLook();
+  assert.deepEqual(held, [accent, data]);
+});
+
 test('a theme changes only what the sheet has, in a form the canvas takes', () => {
   for (const [selector, properties] of THEMES) {
     assert.match(selector, /^:root\[data-theme='[\w-]+'\]$/);

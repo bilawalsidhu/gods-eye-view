@@ -7,14 +7,19 @@ const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 /** The module as a page at this address loads it, with what it kept before. */
 async function pageAt(search, kept = {}) {
-  const names = ['document', 'location', 'localStorage'];
+  const names = ['document', 'location', 'history', 'localStorage'];
+  const page = { href: `https://gev.test/${search}#at` };
   const before = names.map((name) =>
     Object.getOwnPropertyDescriptor(globalThis, name),
   );
   const dataset = {};
   const values = {
     document: { documentElement: { dataset } },
-    location: { search },
+    location: { search, href: `https://gev.test/${search}#at` },
+    history: {
+      state: null,
+      replaceState: (_state, _title, href) => (page.href = href),
+    },
     localStorage: {
       getItem: (key) => kept[key] ?? null,
       setItem: (key, value) => (kept[key] = value),
@@ -35,7 +40,7 @@ async function pageAt(search, kept = {}) {
     );
   pages += 1;
   const module = await import(`./pageTheme.js?${pages}`);
-  return { ...module, dataset, kept, restore };
+  return { ...module, dataset, kept, page, restore };
 }
 let pages = 0;
 
@@ -69,6 +74,19 @@ test('a choice shows at once and is kept for the next visit', async (t) => {
   assert.equal(next.dataset.theme, undefined);
   assert.deepEqual(next.kept, {});
   next.restore();
+});
+
+test('a link wins over the kept theme, until a choice drops it', async (t) => {
+  const { page, ...tab } = await pageAt('?theme=ember&lang=de', {
+    'gev:theme:v1': 'orchid',
+  });
+  t.after(tab.restore);
+  assert.equal(tab.dataset.theme, 'ember');
+  assert.equal(tab.kept['gev:theme:v1'], 'orchid');
+  tab.setPageTheme('slate');
+  assert.equal(tab.kept['gev:theme:v1'], 'slate');
+  assert.equal(page.href, 'https://gev.test/?lang=de#at');
+  tab.restore();
 });
 
 test('the theme is set before the globe reads its look', () => {
