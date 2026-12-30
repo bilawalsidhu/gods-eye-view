@@ -787,6 +787,26 @@ test('a low window asks for no panel under chat', async (t) => {
   assert.equal(asked, 0);
 });
 
+for (const [name, dock] of [
+  ['narrow', box(360, 790, 428, 80)],
+  ['very low', box(486, 240, 428, 80)],
+])
+  test(`chat opened in a ${name} window opens no panel once it grows`, async (t) => {
+    let asked = 0;
+    t.after(provideStartCompanion(() => asked++));
+    const fixture = besideDockPage(t);
+    const rect = fixture.rects.get(fixture.$('#command-dock'));
+    Object.assign(rect, dock);
+    fixture.placement.reset();
+    await bind(t, fixture);
+    assert.equal(document.body.dataset.chatBesideDock, undefined);
+    Object.assign(rect, box(486, 790, 428, 80));
+    globalThis.dispatchEvent(new Event('resize'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(document.body.dataset.chatBesideDock, 'split');
+    assert.equal(asked, 0);
+  });
+
 test('what cannot tell whether a panel fits leaves the opening to chat', async (t) => {
   let asked = 0;
   t.after(provideStartCompanion(() => asked++));

@@ -351,8 +351,13 @@ function layOut({ ui, name, placement = null, handle = null }) {
           ) || RAIL_LANE
         : 0;
     const start = edge + lane;
+    // Opened where no panel fits above it, chat asks for none later either.
+    const tooSmall = () => {
+      if (lane) placement?.takeFresh();
+      return null;
+    };
     const width = dockRowStart(rtl, w, dockRect) - SIDE_GAP - start;
-    if (width < MIN_WIDTH) return null;
+    if (width < MIN_WIDTH) return tooSmall();
     const left = rtl ? w - start - width : start;
     const top =
       Math.max(
@@ -361,13 +366,14 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ) + GAP;
     const bottom = dockRect.bottom + (minimized ? 0 : COMPOSER_INSET);
     const room = Math.floor(bottom - top);
-    if (room < MIN_ROOM) return null;
+    if (room < MIN_ROOM) return tooSmall();
     // Half the column, where a panel fits in the rest.
     const half = Math.min(
       Math.floor((room - SIDE_GAP) / 2),
       room - SIDE_GAP - MIN_ABOVE,
     );
     const split = lane && half >= MIN_ROOM ? half : null;
+    if (!split) tooSmall();
     const column = lane && {
       top,
       bottom: split ? bottom - split - SIDE_GAP : bottom,
@@ -586,8 +592,6 @@ function layOut({ ui, name, placement = null, handle = null }) {
       if (panel.dataset.besideDock === 'split' && placement.takeFresh())
         openStartCompanion();
     }
-    // Opened where no panel fits above it, chat asks for none later either.
-    if (!minimized && space?.column && !space.split) placement?.takeFresh();
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();
