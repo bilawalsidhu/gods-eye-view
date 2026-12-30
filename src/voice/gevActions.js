@@ -138,6 +138,7 @@ import {
 } from '../data/analystEngine.js';
 import { findApproximateStrait } from '../data/approximateStraits.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
+import { isSharedAreaName } from '../data/areaResolver.js';
 import { worldClock } from '../time/worldClock.js';
 import {
   buildSpotlightPredicate,
@@ -3530,13 +3531,17 @@ export function createGevActionRunner({
                 };
                 const strait = findApproximateStrait(placeName);
                 let place = null;
+                // A name several places share is asked about: the camera does
+                // not choose one of them.
                 if (!strait)
                   await waitAtMost(
-                    geocodeScope(String(placeName).trim(), {
-                      bias: defaultAnnotationResolver.viewportBias(viewer),
-                    }).then((found) => {
-                      place = found;
-                    }),
+                    isSharedAreaName(placeName)
+                      ? lateLookup
+                      : geocodeScope(String(placeName).trim(), {
+                          bias: defaultAnnotationResolver.viewportBias(viewer),
+                        }).then((found) => {
+                          place = found;
+                        }),
                     LATE_REGION_WAIT_MS,
                     queryAbort.signal,
                   );

@@ -65,6 +65,59 @@ export function normalizeAreaQuery(text) {
     .replace(/^the /, '');
 }
 
+/**
+ * The names the resolver asks about, because the bundled packs have several
+ * places of each, for a caller that cannot wait for the packs. Without accents.
+ * A test holds the list to the packs.
+ */
+const SHARED_NAMES = new Set([
+  'adamawa',
+  'almaty',
+  'altai republic',
+  'amazonas',
+  'antananarivo',
+  'bolivar',
+  'buenos aires',
+  'capital',
+  'central',
+  'cordillera oriental',
+  'cordoba',
+  'eastern',
+  'flores',
+  'gaza',
+  'georgia',
+  'huila',
+  'kyiv',
+  'lima',
+  'maputo',
+  'minsk',
+  'minsk oblast',
+  'misiones',
+  'moscow',
+  'niger',
+  'north',
+  'north west',
+  'northern',
+  'northwestern',
+  'parwan',
+  'port louis',
+  'punjab',
+  'santa cruz',
+  'south',
+  'southern',
+  'sucre',
+  'tashkent',
+  'toamasina',
+  'urozgan',
+  'washington',
+  'western',
+]);
+
+/** Whether a name alone means several bundled places ("Georgia", "Punjab"). */
+export function isSharedAreaName(query) {
+  return SHARED_NAMES.has(foldLatinMarks(normalizeAreaQuery(query)));
+}
+
 /** Words that name the kind of area rather than the area. */
 const LEVEL_WORDS = [
   [/\b(province|state|region|oblast|prefecture|canton|governorate)$/, 'admin1'],

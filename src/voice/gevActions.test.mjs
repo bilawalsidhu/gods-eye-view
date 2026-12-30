@@ -15552,7 +15552,7 @@ test('a timed-out boundary moves the camera only for a place that is asked to be
     });
 });
 
-test('a name that means several places is asked about, also when the bundled regions load late', async (t) => {
+test('a name that means several places is asked about, and the camera chooses none of them', async (t) => {
   for (const [name, lat, lng] of [
     ['Georgia', 32.7, -83.2],
     ['Punjab', 31, 75.4],
@@ -15574,16 +15574,20 @@ test('a name that means several places is asked about, also when the bundled reg
           findAdminCandidates: undefined,
         },
       });
+      const slow = await askPastBoundaryWaits(t, run, showIn(name));
+      assert.equal(slow.code, 'region-timeout');
+      assert.match(slow.error, /map did not move/);
+      // Asked again, the regions load after the first wait.
       const pending = run('analyst_query', showIn(name));
       await turns(10);
       t.mock.timers.tick(3_000);
-      await until(() => viewer.flights.length === 1);
+      await turns(10);
       pack.resolve(null);
       const answer = await pending;
       assert.equal(answer.code, 'NEEDS_CLARIFICATION');
       assert.ok(answer.candidates.length > 1);
-      assert.equal(answer.autoFlew, true);
-      assert.match(answer.error, new RegExp(`map moved to ${name}`));
+      assert.equal(answer.autoFlew, undefined);
+      assert.equal(viewer.flights.length, 0);
     });
 });
 
