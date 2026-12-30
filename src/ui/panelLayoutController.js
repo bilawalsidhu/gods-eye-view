@@ -4,7 +4,7 @@ import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
 import { PanelRoom } from './panelRoom.js';
 import { holdLeftPanelEdge, panelEdge } from './panelEdge.js';
-import { startColumn } from './coveredStartPanels.js';
+import { startColumn, startPanelsCovered } from './coveredStartPanels.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -393,6 +393,16 @@ export class PanelLayoutController {
       { flush: 'sync' },
     );
     if (startColumn.value) this._followStartColumn(startColumn.value);
+    // Measured under chat, a panel's hidden content counted for nothing.
+    this._stopCovered = watch(
+      startPanelsCovered,
+      (covered) => {
+        if (covered) return;
+        this._leftPanelsUncovered = true;
+        this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
+      },
+      { flush: 'sync' },
+    );
     this._scheduleLeftPanelLayout();
   }
 
@@ -403,6 +413,8 @@ export class PanelLayoutController {
     this._leftStackLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
       this._leftStackLayoutFrame = null;
+      if (this._leftPanelsUncovered) this._settleLeftEasing();
+      this._leftPanelsUncovered = false;
       this._layoutLeftPanelsNow();
     });
   }
@@ -477,15 +489,27 @@ export class PanelLayoutController {
       else stack.style.removeProperty(name);
     this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
     if (column) return;
-    // Without easing, or the panels would still measure as they were: here,
-    // and for chat.
-    const settle = () => {
-      for (const element of [stack, ...stack.children])
-        for (const easing of element.getAnimations?.() ?? []) easing.finish();
-    };
-    settle();
+    // Twice: for this measurement, and for chat's.
+    this._settleLeftEasing();
     this._layoutLeftPanelsNow();
-    settle();
+    this._settleLeftEasing();
+  }
+
+  /**
+   * End what still eases the left panels into place or into view: until then
+   * they measure as they were, and hidden content measures empty.
+   */
+  _settleLeftEasing() {
+    const stack = this._leftPanelStack;
+    for (const easing of stack.getAnimations?.({ subtree: true }) ?? []) {
+      const target = easing.effect?.target;
+      if (
+        easing.transitionProperty === 'visibility' ||
+        target === stack ||
+        target?.parentElement === stack
+      )
+        easing.finish();
+    }
   }
 
   _syncLeftPanelAdaptiveLayout() {
@@ -519,6 +543,7 @@ export class PanelLayoutController {
     this.destroyed = true;
     this._stopPanelEdge();
     this._stopStartColumn?.();
+    this._stopCovered?.();
     holdLeftPanelEdge(false);
     for (const field of [
       '_leftStackLayoutFrame',

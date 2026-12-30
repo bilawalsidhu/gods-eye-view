@@ -283,6 +283,7 @@ export function createVoiceCommands({
         dataManager,
         onOpen: () => panelMount?.panel.close(),
         onFreshOpen: () => placement?.reset(),
+        placement,
       })
     : null;
   // After the card and chat, which hold a result before its outlines settle.

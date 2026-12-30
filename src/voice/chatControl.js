@@ -47,6 +47,7 @@ export function bindChatControl({
   session,
   onOpen,
   onFreshOpen,
+  placement = null,
   dataManager,
 }) {
   if (!ui?.panel) return { destroy() {}, close() {} };
@@ -727,11 +728,18 @@ export function bindChatControl({
   function presentation() {
     if (!inChatSettings()) return null;
     const { frameWidth: width, frameHeight: height } = ui.state.voicePanel;
-    return { view: 'settings', frame: width ? { width, height } : null };
+    return {
+      view: 'settings',
+      frame: width ? { width, height } : null,
+      // Shrunk for a panel, or expanded, whatever the saved choice.
+      ...(placement ? { expanded: placement.expanded } : {}),
+    };
   }
   // Restored without moving focus: the switch keeps it on the provider choice.
   function restorePresentation(state) {
     if (disposed || state?.view !== 'settings') return;
+    if (typeof state.expanded === 'boolean')
+      placement?.setExpanded(state.expanded, { persist: false });
     showChatSettings(state.frame);
   }
   return {

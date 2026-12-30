@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { startColumn } from './coveredStartPanels.js';
+import { coverStartPanels, startColumn } from './coveredStartPanels.js';
 import { PanelLayoutController } from './panelLayoutController.js';
 
 function rail() {
@@ -191,7 +191,10 @@ test('the left stack lines up with chat while they share a column', async () => 
     const before = r.layouts();
     const finished = [];
     stack.getAnimations = () => [
-      { finish: () => finished.push(r.layouts() - before) },
+      {
+        effect: { target: stack },
+        finish: () => finished.push(r.layouts() - before),
+      },
     ];
     startColumn.value = null;
     // At once: chat measures the panels as it leaves the column.
@@ -200,6 +203,33 @@ test('the left stack lines up with chat while they share a column', async () => 
     assert.equal(stack.style.getPropertyValue('--left-stack-x'), '');
     assert.equal(stack.style.width, '');
     assert.equal(r.settle(), 1);
+  } finally {
+    startColumn.value = null;
+    await r.close();
+  }
+});
+
+test('panels chat uncovers in the same column are measured again', async () => {
+  const r = rail();
+  try {
+    startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+    const uncovered = coverStartPanels(() => {});
+    r.settle();
+    const stack = r.row.ownerDocument.getElementById('left-panel-stack');
+    const finished = [];
+    const easing = (target, transitionProperty) => ({
+      effect: { target },
+      transitionProperty,
+      finish: () => finished.push(transitionProperty),
+    });
+    stack.getAnimations = () => [
+      easing(r.row, 'visibility'),
+      easing(r.row, 'color'),
+    ];
+    // Their content was hidden, and measured as empty.
+    uncovered();
+    assert.equal(r.settle(), 1);
+    assert.deepEqual([...new Set(finished)], ['visibility']);
   } finally {
     startColumn.value = null;
     await r.close();

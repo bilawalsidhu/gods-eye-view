@@ -14,6 +14,10 @@ import { createControls as createInstallationControls } from '../layers/installa
 import { baladSite } from '../testSupport/baladInstallation.mjs';
 import { setLocale } from '../i18n/index.js';
 import { bindChatControl } from './chatControl.js';
+import {
+  createAssistantPanelPlacement,
+  PANEL_EXPANDED_KEY,
+} from './panelLayout.js';
 import { attachVoiceResult } from './speech.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from './cloudVoiceAuth.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
@@ -669,6 +673,34 @@ test('a provider switch carries chat Settings to the next mount', async (t) => {
   open.ui.emit('chat-button');
   assert.equal(open.chat.presentation(), null);
   assert.equal(mount().chat.presentation(), null);
+});
+
+test('a provider switch keeps a chat shrunk for a panel shrunk', async (t) => {
+  const storage = new Map([[PANEL_EXPANDED_KEY, '1']]);
+  const mount = () => {
+    const ui = createTestVoiceUi({ panel: true });
+    const placement = createAssistantPanelPlacement({
+      ui,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value),
+        removeItem: (key) => storage.delete(key),
+      },
+    });
+    const chat = bindChatControl({ ui, session: typedSession(), placement });
+    t.after(() => chat.destroy());
+    return { ui, chat, placement };
+  };
+  const before = mount();
+  before.ui.emit('chat-button');
+  before.placement.setExpanded(false, { persist: false });
+  before.ui.update('voicePanel', { hidden: false });
+  before.ui.emit('settings-button');
+  const after = mount();
+  assert.equal(after.placement.expanded, true);
+  after.chat.restorePresentation(before.chat.presentation());
+  assert.equal(after.placement.expanded, false);
+  assert.equal(storage.get(PANEL_EXPANDED_KEY), '1', 'the choice stays');
 });
 
 test('an Omnibar question is sent alone and leaves the draft and its attached item', async (t) => {
