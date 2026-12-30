@@ -668,3 +668,17 @@ test("military records ask for a flying contact's floor only near the camera, it
     1,
   );
 });
+
+test('a snapshot that stands for several polls counts for them, but two are needed in flight', () => {
+  const judged = (likelyLanded, polls, times) => {
+    const kept = store();
+    kept.receive(observation(), context());
+    return Array.from({ length: times }, () =>
+      kept.absence('aaa001', { complete: true, likelyLanded, polls }),
+    );
+  };
+  assert.deepEqual(judged(false, 1, 3), ['stale', 'stale', 'remove']);
+  assert.deepEqual(judged(false, 2, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(false, 4, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(true, 4, 1), ['remove']);
+});

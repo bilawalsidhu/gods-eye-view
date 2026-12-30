@@ -163,7 +163,7 @@
   gap: 10px;
   max-width: calc(100vw - 32px);
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   border: 1px solid rgb(var(--color-accent-rgb) / 0.24);
   background: rgb(var(--color-surface-recessed-rgb) / 0.78);
   backdrop-filter: blur(14px);
@@ -287,7 +287,7 @@ html:not([lang='en']) #global-loading-detail {
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   border: 1px solid rgb(var(--color-accent-rgb) / 0.24);
   background: rgb(var(--color-surface-recessed-rgb) / 0.78);
   backdrop-filter: blur(14px);
@@ -494,7 +494,7 @@ html:not([lang='en']) #global-loading-detail {
   padding: 20px 22px;
   background: var(--glass-bg);
   border: 1px solid var(--color-red-pale);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 0 24px rgb(var(--color-danger-rgb) / 0.18);
@@ -558,7 +558,7 @@ html:not([lang='en']) #global-loading-detail {
   padding: 10px 24px;
   background: var(--glass-bg);
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   font-family: var(--font-mono);
@@ -619,7 +619,7 @@ body:is(.omnibar-has-results *, #gev-omnibar.has-results) #toast.visible {
   color: var(--bg-dark);
   background: var(--accent);
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
 }
 

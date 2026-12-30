@@ -574,8 +574,8 @@ test('between solves, the satellites a source does not collect as rows still cut
     ],
     'hidden by the spotlight': [
       [
-        '          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
-        '          false &&\n          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
+        '          isSpotlightReconciledHiddenAt(\n            kept.layerId,',
+        '          false &&\n          isSpotlightReconciledHiddenAt(\n            kept.layerId,',
       ],
     ],
     'drawn at level of detail only': [

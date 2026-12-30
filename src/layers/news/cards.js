@@ -9,7 +9,11 @@
 // severity colour with the category icon.
 
 import { drawCover, roundedRectPath } from '../../overlays/worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
+import {
+  NEWS_CARD_FONTS,
+  WORLD_OVERLAY_STYLE,
+  overlayLookRevision,
+} from '../../overlays/worldOverlayTokens.js';
 import { NEWS_SEVERITY } from './model.js';
 import { paintMarker } from './sprites.js';
 
@@ -20,9 +24,6 @@ const PAD = 4;
 const PIC_H = 84;
 const EDGE = 3;
 const SCALE = 2; // canvas pixels per CSS pixel
-const TITLE_FONT = '600 11px Inter, "Noto Sans Arabic", system-ui, sans-serif';
-const META_FONT = '9px "JetBrains Mono", "Noto Sans Arabic", monospace';
-const CREDIT_FONT = '8px Inter, "Noto Sans Arabic", system-ui, sans-serif';
 // The map shows about ten cards plus the clicked one; a few more stay ready
 // for a pan back. The least recently drawn card goes, and its picture with it.
 export const MAX_CARDS = 24;
@@ -144,7 +145,7 @@ function paint(canvas, view, look, pic) {
   if (pic?.state === 'ok') paintMarker(ctx, look, px + 13, PAD + 13, 18);
   // The picture's publisher, always named on it.
   if (pic?.state === 'ok' && view.credit) {
-    ctx.font = CREDIT_FONT;
+    ctx.font = NEWS_CARD_FONTS.credit;
     const w = Math.min(pw - 30, ctx.measureText(view.credit).width + 8);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
     ctx.fillRect(px + pw - w, PAD + PIC_H - 12, w, 12);
@@ -159,12 +160,12 @@ function paint(canvas, view, look, pic) {
 
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
-  ctx.font = TITLE_FONT;
+  ctx.font = NEWS_CARD_FONTS.title;
   wrapLines(ctx, view.title, pw, 2).forEach((line, i) =>
     ctx.fillText(line, px, PAD + PIC_H + 14 + i * 13),
   );
   ctx.fillStyle = WORLD_OVERLAY_STYLE.detail;
-  ctx.font = META_FONT;
+  ctx.font = NEWS_CARD_FONTS.meta;
   ctx.fillText(wrapLines(ctx, view.meta, pw, 1)[0] || '', px, CARD_H - PAD - 2);
 }
 
@@ -176,7 +177,7 @@ function paint(canvas, view, look, pic) {
  * @returns {HTMLCanvasElement|null} null where there is no canvas
  */
 export function eventCard(id, view, look, onChange) {
-  const key = `${look.severity}|${look.category}|${look.rim}|${view.image || ''}|${view.credit || ''}|${view.title}|${view.meta}`;
+  const key = `${look.severity}|${look.category}|${look.rim}|${view.image || ''}|${view.credit || ''}|${view.title}|${view.meta}|${overlayLookRevision()}`;
   let card = cards.get(id);
   if (card) {
     // Most recently drawn last.

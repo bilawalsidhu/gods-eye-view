@@ -6,6 +6,7 @@ import {
 import {
   DETECTION_THEME_MAP,
   WORLD_OVERLAY_STYLE,
+  onOverlayLook,
   nativeCardPlateForTheme,
   resolveOverlayThemeKey,
 } from '../overlays/worldOverlayTokens.js';
@@ -252,6 +253,7 @@ export function createScreenAnnotationRenderer(
   ) {
     window.addEventListener('gev:style-change', onStyleChange);
   }
+  const removeLookListener = onOverlayLook(onStyleChange);
   let removeOverlayClick = null;
   if (typeof onSelectMark === 'function') {
     try {
@@ -1248,6 +1250,7 @@ export function createScreenAnnotationRenderer(
     ) {
       window.removeEventListener('gev:style-change', onStyleChange);
     }
+    removeLookListener();
     globalThis.document?.fonts?.removeEventListener?.(
       'loadingdone',
       onFontsLoaded,

@@ -138,7 +138,7 @@
 
 .news-card {
   border: 1px solid var(--glass-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.02);
 }
 .news-card:hover,
