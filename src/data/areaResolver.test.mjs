@@ -446,12 +446,21 @@ test('the shared names known before the packs load are the ones the packs share'
     findAdminCandidates,
   });
   const wrong = [];
-  for (const query of names) {
-    const { needsClarification } = await resolver.resolve({ query });
-    if (Boolean(needsClarification) !== isSharedAreaName(query))
-      wrong.push(query);
-  }
+  for (const name of names)
+    for (const query of [
+      name,
+      `${name} Province`,
+      `Province of ${name}`,
+      `${name} State`,
+      `State of ${name}`,
+    ]) {
+      const { needsClarification } = await resolver.resolve({ query });
+      if (Boolean(needsClarification) !== isSharedAreaName(query))
+        wrong.push(query);
+    }
   assert.deepEqual(wrong, []);
+  assert.equal(isSharedAreaName('Central Province'), true);
+  assert.equal(isSharedAreaName('State of Georgia'), false);
   assert.equal(isSharedAreaName('the Punjab'), true);
   assert.equal(isSharedAreaName('Georgia, USA'), false);
 });

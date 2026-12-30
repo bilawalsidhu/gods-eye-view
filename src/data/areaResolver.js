@@ -68,18 +68,23 @@ export function normalizeAreaQuery(text) {
 /**
  * The names the resolver asks about, because the bundled packs have several
  * places of each, for a caller that cannot wait for the packs. Without accents.
- * A test holds the list to the packs.
+ * With "province" or "state" a name can mean one place ("Punjab Province"), so
+ * the ones that still mean several are listed too. A test holds the list to the
+ * packs.
  */
 const SHARED_NAMES = new Set([
   'adamawa',
   'almaty',
   'altai republic',
   'amazonas',
+  'amazonas state',
   'antananarivo',
+  'antananarivo province',
   'bolivar',
   'buenos aires',
   'capital',
   'central',
+  'central province',
   'cordillera oriental',
   'cordoba',
   'eastern',
@@ -90,32 +95,41 @@ const SHARED_NAMES = new Set([
   'kyiv',
   'lima',
   'maputo',
+  'maputo province',
   'minsk',
   'minsk oblast',
   'misiones',
   'moscow',
   'niger',
   'north',
+  'north province',
   'north west',
   'northern',
   'northwestern',
   'parwan',
+  'parwan province',
   'port louis',
   'punjab',
   'santa cruz',
   'south',
+  'south province',
   'southern',
   'sucre',
   'tashkent',
   'toamasina',
+  'toamasina province',
   'urozgan',
+  'urozgan province',
   'washington',
   'western',
+  'western province',
 ]);
 
 /** Whether a name alone means several bundled places ("Georgia", "Punjab"). */
 export function isSharedAreaName(query) {
-  return SHARED_NAMES.has(foldLatinMarks(normalizeAreaQuery(query)));
+  const name = foldLatinMarks(normalizeAreaQuery(query));
+  // "State of Amazonas" is "Amazonas State".
+  return SHARED_NAMES.has(name.replace(/^(province|state) of (.+)$/, '$2 $1'));
 }
 
 /** Words that name the kind of area rather than the area. */
