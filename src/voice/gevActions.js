@@ -8,6 +8,7 @@ import { isFollowing, stopFollowing } from '../data/followed.js';
 import { interruptGlobeRotation } from '../cameraVerbs.js';
 import { normalizeDisplayText } from '../data/displayText.js';
 import {
+  layerItemCount,
   layerSnapshot,
   feedProvenanceEnvelope,
 } from '../data/layerSnapshot.js';
@@ -2811,7 +2812,7 @@ export function createGevActionRunner({
             id: layer.id,
             name: layer.name,
             enabled: layer.enabled,
-            count: layer.stats?.count || 0,
+            count: layerItemCount(layer.stats),
           })),
       };
     }
@@ -6437,6 +6438,8 @@ function evaluateLayerCoverage(
   } = {},
 ) {
   if (!stats || typeof stats !== 'object') return 'waiting';
+  // Map pictures load no records to wait for.
+  if (stats.pictureOnly) return 'ready';
   if (stats.keyRequired === true) return 'unavailable';
   if (timeOutsideCoverage(stats, expectedAtMs)) return 'outside_coverage';
   if (stats.status === 'unavailable' || stats.status === 'error') {
@@ -9845,7 +9848,7 @@ async function getSceneContext(
     .map((layer) => ({
       id: layer.id,
       name: layer.name,
-      count: layer.stats?.count || 0,
+      count: layerItemCount(layer.stats),
       source: layer.source,
     }));
   return {
