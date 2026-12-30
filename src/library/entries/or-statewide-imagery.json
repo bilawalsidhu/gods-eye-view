@@ -5,7 +5,7 @@
   "title": "Oregon Statewide Imagery (2000)",
   "provider": "Oregon OSIP (DAS GEO)",
   "description": "Aerial orthophotos: Statewide coverage of Oregon.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -862,3 +862,29 @@ test('a business keeps its name when no district elsewhere answers to it, and a 
   const park = at(-87.63, 41.92, { osm_key: 'leisure', osm_value: 'park', type: 'other', name: 'Lincoln Park', city: 'Chicago' });
   assert.equal((await geocodeKeyless('Lincoln Park', { fetchImpl: photonPair([], [lincoln, park]), cache: new Map() })).name, 'Lincoln Park');
 });
+
+test('a local name is the place nearby answers put first, not a namesake among them', async () => {
+  const named = (osm_id, osm_key, name, lng, lat) => ({
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+    properties: { osm_type: 'R', osm_id, osm_key, name },
+  });
+  const lockGate = named(1, 'waterway', 'Sverige', 11.86, 59.89);
+  const lookup = async (localName) => {
+    const asked = [];
+    const place = await geocodeKeyless('Sverige', {
+      bias: '51.30,-0.50|51.70,0.30',
+      cache: new Map(),
+      fetchImpl: async (url) => {
+        const { searchParams } = new URL(url);
+        const local = searchParams.get('lang') === 'default';
+        asked.push([searchParams.get('lat'), local]);
+        const country = named(52822, 'place', local ? localName : 'Sweden', 14.52, 59.67);
+        return Response.json({ features: [country, lockGate] });
+      },
+    });
+    assert.deepEqual(asked, [['51.5', false], ['51.5', true]], 'local names of the same nearby answers');
+    return place;
+  };
+  assert.equal((await lookup('Sverige')).name, 'Sweden');
+  assert.equal((await lookup('Elsewhere')).name, 'Sverige', 'a first answer not called that stays passed over');
+});

@@ -863,3 +863,17 @@ test('a hidden contact keeps its callsign and category through a dropout, but no
   // Nothing to go on: the default airliner.
   assert.equal(after.klass, 'airliner');
 });
+
+test('a snapshot that stands for several polls counts for them, but two are needed in flight', () => {
+  const judged = (likelyLanded, polls, times) => {
+    const kept = records();
+    kept.receive(observation(), view());
+    return Array.from({ length: times }, () =>
+      kept.absence('abc123', { complete: true, likelyLanded, polls }),
+    );
+  };
+  assert.deepEqual(judged(false, 1, 3), ['stale', 'stale', 'remove']);
+  assert.deepEqual(judged(false, 2, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(false, 4, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(true, 4, 1), ['remove']);
+});

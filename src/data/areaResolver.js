@@ -18,9 +18,10 @@
  *   findAdminCandidates(query) → Array<AdminArea> (see data/adminBoundaries.js)
  *   findApproximateRegion(query) → {name, center, radiusKm, basis?}|null
  *   resolveNamedOutline(query, {level, levelHint, signal}) →
- *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?}
+ *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?, bundledUnit?}
  *     |{ok:false, code, error}
- *     (`adminLevel`, the level of the resolved unit, wins over the level asked for)
+ *     (`adminLevel`, the level of the resolved unit, wins over the level asked for;
+ *     `bundledUnit`, the AdminArea an outline is, keeps that unit's own area id)
  *   viewCenter() → {lat, lon}|null
  *
  * @module data/areaResolver
@@ -328,6 +329,11 @@ export function createAreaResolver({
       identity?.wantedLevel,
     );
     if (refused) return refused;
+    return putAdmin(admin, confidence);
+  }
+
+  /** Store a bundled unit under its own id, however it was found. */
+  function putAdmin(admin, confidence) {
     const record = store.put({
       geometry: admin.polygons,
       name: admin.name,
@@ -517,6 +523,12 @@ export function createAreaResolver({
             : {}),
         }
       );
+    // The geocoder named a bundled country or state ("Sverige" is Sweden):
+    // the area "Sweden" gives, under the same id.
+    if (
+      ['natural-earth', 'geoboundaries'].includes(outline.bundledUnit?.source)
+    )
+      return putAdmin(outline.bundledUnit, 0.8);
     const record = store.put({
       geometry: outline.polygons,
       name: outline.name || query,

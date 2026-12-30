@@ -85,12 +85,17 @@ test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
   assert.doesNotMatch(html, /cockpit-compass-label|>TRACK<\/span>/);
 });
 
-test('Cockpit vision cycle exposes every map preset exactly once', () => {
+test('each Cockpit vision mode lights one look tile, and the HUD has no switcher of its own', () => {
   assert.deepEqual(
-    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).label),
-    ['NORMAL', 'FLIR', 'NVG', 'CRT', 'NOIR', 'ANIME'],
+    COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).style),
+    ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'],
   );
-  assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
+  assert.doesNotMatch(html, /cockpit-vision-/);
+  // The look tiles go first in Cockpit's Visual panel.
+  assert.match(
+    html,
+    /id="cockpit-display-panel"[^>]*>\s*<div[^>]*data-cockpit-display-slot="look"/,
+  );
 });
 
 test('Cockpit owns a focused shared Display portal and compact Radio controls', () => {
@@ -98,7 +103,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-display-toggle-btn"[^>]*aria-controls="cockpit-display-panel"/,
   );
-  assert.match(html, /id="cockpit-display-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-display-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="display"[\s\S]*?id="cockpit-display-toggle-btn"/,
@@ -106,7 +114,7 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
   assert.match(html, /data-cockpit-display-slot="hud"/);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
   assert.doesNotMatch(html, /data-cockpit-display-slot="presets"/);
   assert.match(
@@ -137,7 +145,10 @@ test('Cockpit owns a focused shared Display portal and compact Radio controls', 
     html,
     /id="cockpit-radio-toggle-btn"[^>]*aria-controls="cockpit-radio-panel"/,
   );
-  assert.match(html, /id="cockpit-radio-toggle-btn"[^>]*>◀<\/button>/);
+  assert.match(
+    html,
+    /id="cockpit-radio-toggle-btn"[^>]*><span class="ui-icon material-symbols-outlined"[^>]*>arrow_left<\/span><\/button>/,
+  );
   assert.match(
     html,
     /data-cockpit-launcher="radio"[\s\S]*?id="cockpit-radio-toggle-btn"/,
@@ -178,7 +189,7 @@ test('Cockpit Display portals shared HUD, Detection, Parameters, and 3D controls
   assert.equal((html.match(/id="param-slider-panel"/g) || []).length, 1);
   assert.match(
     html,
-    /data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="models3d"/,
+    /data-cockpit-display-slot="parameters"[\s\S]*?data-cockpit-display-slot="detection"[\s\S]*?data-cockpit-display-slot="models3d"/,
   );
 });
 
@@ -196,9 +207,11 @@ test('cockpit weather control is off before JavaScript restores an explicit opt-
     /<button[^>]*\sid="cockpit-weather-toggle"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit weather toggle markup is missing');
-  assert.match(match[0], /aria-label="Enable cockpit weather effects"/);
+  assert.match(match[0], /aria-label="Cockpit weather effects"/);
   assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], /id="cockpit-weather-state">OFF</);
+  // The kit toggle: it reads OFF and nothing else.
+  assert.match(match[0], /class="[^"]*\bui-toggle\b[^"]*"/);
+  assert.match(match[0], />OFF<\/button>$/);
 });
 
 test('cockpit summary presents the focused item as Contact', () => {
@@ -236,20 +249,20 @@ test('Global Context has no Contacts control, and Space Missions no panel of its
   assert.doesNotMatch(html, /id="space-missions-panel"/);
 });
 
-test('cockpit briefing cycle control keeps its state as the accessible name', () => {
+test('cockpit briefing cycle control names the setting separately from the state', () => {
   const match = html.match(
     /<button[^>]*\sid="cockpit-brief-auto"[\s\S]*?<\/button>/,
   );
   assert.ok(match, 'cockpit briefing cycle toggle is missing');
-  assert.match(match[0], /aria-label="CYCLE OFF"/);
-  assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], />CYCLE OFF<\/button>/);
+  assert.match(match[0], /aria-label="Automatic page cycling"/);
+  assert.match(match[0], /role="switch"/);
+  assert.match(match[0], /aria-checked="false"/);
   assert.match(
     match[0],
     /title="Cycle briefing pages automatically every 9 seconds \(Signals → News → Local\)\./,
   );
 
-  // The presented label is the state; the help is only the tooltip.
+  // The controller presents the state and its help, the tooltip.
   const views = [];
   const owner = {
     brief: createBriefState(),
@@ -259,11 +272,11 @@ test('cockpit briefing cycle control keeps its state as the accessible name', ()
     stopBriefRotation() {},
   };
   setBriefAutoRotate.call(owner, true);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE ON');
+  assert.equal(views.at(-1).autoRotate, true);
   assert.equal(views.at(-1).autoRotate, true);
   assert.match(views.at(-1).autoHelp, /^Stop automatic page cycling\./);
   setBriefAutoRotate.call(owner, false);
-  assert.equal(views.at(-1).autoLabel, 'CYCLE OFF');
+  assert.equal(views.at(-1).autoRotate, false);
   assert.match(views.at(-1).autoHelp, /^Cycle briefing pages automatically/);
 });
 
@@ -315,7 +328,7 @@ test('Cockpit hides the whole bottom-right corner row and the Stories entry', ()
   assert.match(css, /body\.cockpit-mode #key-setup-chip,/);
   assert.doesNotMatch(
     css,
-    /body\.cockpit-mode[^{,]*(?:#corner-actions|\.locale-picker|\.gs-entry)[^{,]*\{[^}]*display:\s*(?:flex|block|inline)/,
+    /body\.cockpit-mode[^{,]*(?:#corner-actions|\.corner-picker|\.gs-entry)[^{,]*\{[^}]*display:\s*(?:flex|block|inline)/,
     'no cockpit rule brings part of the corner back',
   );
   assert.doesNotMatch(
@@ -380,11 +393,11 @@ test('Cockpit holds back routine loading lines but never a failure, retry or mis
   );
   assert.ok(orbitRule, 'orbit moves it down');
   const banner = css.match(
-    /\.cockpit-orbital-over \{[^}]*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);/,
+    /\.cockpit-orbital-over \{[^}]*top: clamp\(18px, 3vh, 34px\);/,
   );
-  assert.ok(banner);
+  assert.ok(banner, 'CURRENTLY OVER sits level with the topline');
   // The banner is one 12px line with 4px padding and a border: under 30px.
-  assert.ok(Number(orbitRule[1]) >= Number(banner[1]) + 30);
+  assert.ok(Number(orbitRule[1]) >= 30);
 });
 
 test('in orbit the Intel HUD corners read at full size; other cockpits keep the visor scale', () => {

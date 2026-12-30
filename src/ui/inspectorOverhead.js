@@ -4,14 +4,6 @@ import { unitVector } from '../geo/vector.js';
 const ENTER_ELEVATION = Math.tan((10 * Math.PI) / 180);
 const LEAVE_ELEVATION = Math.tan((8 * Math.PI) / 180);
 
-// Inspect ranks layers with rows in range first, then those with rows only beyond the range.
-export const cardScopeRank = (scope, beyondRows = 0) =>
-  scope === 'closest' || (scope === 'none' && beyondRows > 0)
-    ? 1
-    : scope === 'none'
-      ? 2
-      : 0;
-
 export const isOverheadLayer = (id) =>
   id === 'satellites' || id === 'flights' || id === 'local-adsb';
 /** An aircraft layer read with the 10°/8° overhead test. */

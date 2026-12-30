@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalToolServices } from '../../server/mcp/services.js';
+import { resolveArea } from '../tools/area.js';
 
 /** Services whose Photon knows one place. */
 const servicesWith = (properties, coordinates) =>
@@ -43,6 +44,26 @@ test('MCP resolves a country to its bundled outline', async () => {
   assert.equal(outline.contains({ lat: 59.33, lon: 18.07 }), true);
   // Copenhagen is inside the geocoder's box, outside the outline.
   assert.equal(outline.contains({ lat: 55.62, lon: 12.65 }), false);
+});
+
+test('a country asked for and answered in another language has the same outline', async () => {
+  const { places, outlines } = servicesWith(
+    {
+      name: 'Sverige',
+      country: 'Sverige',
+      countrycode: 'SE',
+      type: 'country',
+      osm_key: 'place',
+      osm_value: 'country',
+      extent: [10.59, 69.06, 24.18, 55.34],
+    },
+    [14.52, 59.67],
+  );
+  const area = await resolveArea(
+    { place: 'Sverige' },
+    { services: { places, outlines }, outline: true },
+  );
+  assert.equal(area.outline?.id, 'ne:country:sweden-sweden');
 });
 
 test('MCP gives a city that shares a name with its state no outline', async () => {

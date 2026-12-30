@@ -56,7 +56,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     );
     --omnibar-dock-divider-size: 1px calc(100% - 32px);
     border: 1px solid var(--glass-border);
-    border-radius: 18px;
+    border-radius: calc(18px * var(--corner-scale));
     background:
       var(--omnibar-dock-divider) left var(--omnibar-dock-divider-inset, 54px)
         center / var(--omnibar-dock-divider-size) no-repeat,
@@ -127,8 +127,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       [aria-pressed='true'],
       [aria-expanded='true']
     ) {
-    background: var(--glass-well-hover);
-    border-color: var(--glass-border-focus);
+    background: var(--selected-fill);
+    border-color: var(--selected-border);
   }
   #command-dock #gev-voice-control .gev-mic-orbit,
   #command-dock #gev-chat-button > svg {
@@ -198,28 +198,33 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     padding-inline: 9px 6px;
     /* A well in the dock's glass, which already blurs what is under it. */
     border: 1px solid var(--glass-border);
-    border-radius: 10px;
+    border-radius: calc(10px * var(--corner-scale));
     background: var(--glass-well);
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
   #gev-omnibar-input {
-    font-size: 0.86rem;
     text-overflow: ellipsis;
   }
   #gev-omnibar-input::placeholder {
     /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
        idle and focused states while staying visually softer than typed text. */
-    color: #dde2ea;
+    color: var(--color-text-primary);
   }
   #gev-omnibar .omnibar-field:focus-within {
     border-color: var(--glass-border-focus);
     background: var(--glass-well-hover);
     box-shadow: none;
   }
+  @media (forced-colors: active) {
+    #gev-omnibar .omnibar-field:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
   #gev-omnibar .omnibar-search-icon {
-    color: rgba(232, 234, 237, 0.78);
+    color: rgb(var(--color-text-primary-rgb) / 0.78);
   }
   /* While the shared frame is above the Omnibar, the field draws its glass. */
   #gev-omnibar[data-assistant-overlaps-dock] .omnibar-field {
@@ -242,7 +247,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     overflow: auto;
     /* The dock's glass, denser for its small type. It meets the dock's
        squared top edge, whose lit rim is the one line between them. */
-    border-radius: 18px 18px 0 0;
+    border-radius: calc(18px * var(--corner-scale))
+      calc(18px * var(--corner-scale)) 0 0;
     border: 1px solid var(--glass-border);
     border-bottom: 0;
     background: var(--glass-bg-strong);
@@ -282,8 +288,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 16%,
-      #000 84%,
+      var(--color-black) 16%,
+      var(--color-black) 84%,
       transparent
     );
   }
@@ -293,17 +299,17 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     stroke-linejoin: round;
   }
   .gev-voice-wave__main {
-    stroke: #5fe6ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 2;
-    filter: drop-shadow(0 0 4px rgba(54, 220, 255, 0.55));
+    filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.55));
   }
   .gev-voice-wave__echo {
-    stroke: #36dcff;
+    stroke: var(--color-accent-bright);
     stroke-width: 1.2;
     opacity: 0.35;
   }
   .gev-voice-wave__soft {
-    stroke: #9ff1ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 1;
     opacity: 0.6;
   }
@@ -461,9 +467,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
 @keyframes omnibar-listening {
   0%,
   100% {
-    border-color: rgba(54, 220, 255, 0.35);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.35);
   }
   50% {
-    border-color: rgba(54, 220, 255, 0.75);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
   }
 }

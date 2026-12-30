@@ -307,6 +307,22 @@ export function createQueries({ state, parts }) {
       return result;
     },
 
+    /**
+     * Where a vehicle is drawn now, behind its last report. Null when it is
+     * gone or its category is hidden.
+     * @param {string} key The layer's own vehicle key, which a pick carries.
+     * @returns {{lat: number, lon: number}|null}
+     */
+    drawnPlaceOf(key) {
+      const entry = state._vehicles.get(key);
+      if (!entry || parts.rendering?.categoryShown(entry) === false)
+        return null;
+      const { lat, lon } = Number.isFinite(entry.sample?.lat)
+        ? entry.sample
+        : entry.record;
+      return { lat, lon };
+    },
+
     getStats() {
       const active = [...state._activeFeeds.values()];
       const statuses = active.map((feed) =>

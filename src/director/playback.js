@@ -64,7 +64,11 @@ export async function playSceneQueue(
         completedShots,
       };
     }
-    if (previousScene && previousScene.id !== queue[0].scene.id) {
+    if (
+      previousScene &&
+      (previousScene.id !== queue[0].scene.id ||
+        previousScene !== queue[0].scene)
+    ) {
       const released = await adapter.releaseScene(previousScene, token);
       if (!released)
         throw new Error(`Could not leave scene: ${previousScene.title}`);

@@ -1,4 +1,4 @@
-import { formatNumber, getLocale, msg, t } from '../i18n/index.js';
+import { formatNumber, msg, sentenceCase, t } from '../i18n/index.js';
 import { layerFeedState } from '../data/feedState.js';
 import { updatedAgoText } from './dataAge.js';
 import { layerDataAgeMs, layerDataTime } from '../time/ageUnit.js';
@@ -53,9 +53,7 @@ export function inspectorFeedLabel(tone, times = {}, now = Date.now()) {
     );
     return age === null ? t('Cached') : updatedAgoText(age);
   }
-  const locale = getLocale();
-  const label = t(FEED_STATE_LABEL_KEYS[tone]).toLocaleLowerCase(locale);
-  return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
+  return sentenceCase(t(FEED_STATE_LABEL_KEYS[tone]));
 }
 
 /** Why Flights lists no aircraft, as a feed tone: 'unavailable', 'loading' (also before its first update), 'stale' (its data stopped updating) or 'degraded'; '' when none is near. */
@@ -79,8 +77,11 @@ export function flightsFeedStatus(tile, now = Date.now()) {
 export const CONTEXT_EXEMPT = Object.freeze(['radio', 'directions']);
 export const MISSIONS_LAYER = 'rocket-launches';
 
+/** A layer counts as on while its first load is still in progress. */
+export const rowOn = (row) => row.enabled || row.lifecycleState === 'enabling';
+
 export function inspectorLayerRows(rows) {
-  return rows.filter((row) => row.enabled && !CONTEXT_EXEMPT.includes(row.id));
+  return rows.filter((row) => rowOn(row) && !CONTEXT_EXEMPT.includes(row.id));
 }
 
 export function shownApart(id, missionsEnabled) {
@@ -89,8 +90,7 @@ export function shownApart(id, missionsEnabled) {
 
 export function inspectorHasLayers(rows, missionsEnabled) {
   return (
-    missionsEnabled ||
-    rows.some((row) => row.enabled && row.id !== 'directions')
+    missionsEnabled || rows.some((row) => rowOn(row) && row.id !== 'directions')
   );
 }
 

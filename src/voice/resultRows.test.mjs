@@ -287,6 +287,8 @@ test('chat shows each turn its own result card, and an older turn still opens it
           callId: 'call-2',
           ...result({
             title: 'Loading earthquakes',
+            chips: ['teilweise', 'nicht verfügbar', 'NASA'],
+            chipTones: ['partial', 'unavailable', undefined],
             coverageStatus: 'loading',
             referents: [
               { n: 1, label: 'M5.4 Honshu', layerId: 'earthquakes', id: 'us7000eq1' },
@@ -309,6 +311,10 @@ test('chat shows each turn its own result card, and an older turn still opens it
     cardsShown[0].querySelector('[data-result-count]').textContent,
     '2 of 293 shown',
   );
+  const chips = [...cardsShown[1].querySelectorAll('.gev-chat-result-chips .ui-chip')];
+  assert.deepEqual(chips.map((chip) => chip.textContent), ['Teilweise', 'Nicht verfügbar', 'NASA']);
+  assert.equal(chips[0].dataset.tone, 'partial');
+  assert.equal(chips[1].dataset.tone, 'unavailable');
   assert.equal(cardsShown[1].dataset.coverage, 'loading');
   assert.equal(cardsShown[1].querySelector('[data-result-count]'), null);
   // A result-only reply shows the card without an empty text bubble.
@@ -364,4 +370,37 @@ test('a card listing rows that open their items stays past the idle timeout', ()
   assert.equal(timers.length, scheduled, 'no idle timer while rows are held');
   assert.equal(card.snapshot().visible, true);
   card.destroy();
+});
+
+test('names on the cards are isolated, so a leading number stays first in right-to-left text', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  stubCards(pinia);
+  const ui = createTestVoiceUi({ panel: true, pinia });
+  const card = result({
+    referents: [TANKER, { n: 2, label: '30 St Mary Axe' }],
+  });
+  ui.replace('card', {
+    ...ui.state.card,
+    visible: true,
+    pointer: { visible: true, kind: 'THIS', text: '30 St Mary Axe' },
+    result: card,
+  });
+  ui.setChatMessages([
+    {
+      id: 1,
+      role: 'assistant',
+      text: 'Done.',
+      results: [{ tool: 'annotate_map', callId: 'call-1', ...card }],
+    },
+  ]);
+  await settle();
+  const names = (selector) => $$(selector).map((name) => name.textContent);
+  for (const root of ['#gev-voice-card-referents', '#gev-chat-messages'])
+    assert.deepEqual(names(`${root} .gev-result-row-label > bdi`), [
+      '1 MR TANKER 1',
+      '30 St Mary Axe',
+    ]);
+  assert.deepEqual(names('#gev-voice-card-pointer-text > bdi'), [
+    '30 St Mary Axe',
+  ]);
 });

@@ -6,6 +6,7 @@ import {
   PANEL_RAIL_FALLBACK_ICON,
   PANEL_RAIL_ITEMS,
 } from './panelRailCatalog.js';
+import { vRootClass } from './rail/rootClass.js';
 import { usePanelStore } from './stores/panels.js';
 
 const props = defineProps({
@@ -64,6 +65,7 @@ const label = computed(() =>
     :panel-open="active !== null"
     collapsible
     :class="{ 'ui-rail--sole-open': soleOpen }"
+    v-root-class="{ [`${side}-rail-sole-open`]: soleOpen }"
     @select="onSelect"
   />
 </template>

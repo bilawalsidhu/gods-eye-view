@@ -14,6 +14,7 @@
  */
 import * as Cesium from 'cesium';
 import { createCesiumCamera, createPointsVisibility } from './camera.js';
+import { dropCanvasSize, keepCanvasSize } from './canvasSize.js';
 import { createControlledCamera } from './controlledCamera.js';
 import { listenerList, toCartesian, uncaught } from './common.js';
 import { createCesiumCredits } from './credits.js';
@@ -27,6 +28,7 @@ import {
   createCesiumQuery,
   disposeCesiumQuery,
   queryCapabilities,
+  surfaceWithin,
 } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -237,6 +239,8 @@ export function createCesiumPorts(
   let liveTick = null;
   // The time Cesium stamps the frame in `preUpdate` with, while it runs.
   let stampTime = null;
+  // Whether the tick under way draws, once `preRender` says so.
+  let drawsNow = false;
   const settleTick = (drawn) => {
     if (liveTick)
       Object.defineProperty(liveTick, 'rendering', {
@@ -248,8 +252,14 @@ export function createCesiumPorts(
   // The camera's `changed`, measured before any `preUpdate` listener moves
   // the camera, in a frame that had no clock tick to measure it at.
   let measureCameraChanged = null;
-  const settleUndrawn = () => void settleTick(false);
+  const settleUndrawn = () => {
+    // A tick that draws still has its postRender listeners to run.
+    if (!drawsNow) dropCanvasSize(scene);
+    settleTick(false);
+  };
   const tick = () => {
+    drawsNow = false;
+    keepCanvasSize(scene);
     measureCameraChanged?.();
     settleTick(false);
     // A tick that does not draw settles at its end; one that does, at
@@ -305,6 +315,7 @@ export function createCesiumPorts(
   const pendingReasons = [];
   let answering = 0;
   const drawing = () => {
+    drawsNow = true;
     settleTick(true);
     answering = pendingReasons.length;
   };
@@ -337,6 +348,7 @@ export function createCesiumPorts(
     scene.preRender.addEventListener(() => drawPart.beforeRender()),
     scene.postRender.addEventListener(() => drawPart.afterRender()),
     scene.postRender.addEventListener(() => trimGlobeAfterDraw()),
+    scene.postRender.addEventListener(() => dropCanvasSize(scene)),
   ];
 
   // Holds keep the loop drawing every frame; counted per reason.
@@ -516,7 +528,10 @@ export function createCesiumPorts(
           ? { pickPosition: (x, y) => query.pickPosition(x, y) }
           : {}),
         ...(typeof query.sampleHeightNow === 'function'
-          ? { sampleHeightNow: (p, o) => query.sampleHeightNow(p, o) }
+          ? {
+              sampleHeightNow: (p, o) => query.sampleHeightNow(p, o),
+              surfaceWithin: (p, m, o) => surfaceWithin(query, p, m, o),
+            }
           : {}),
       },
       // Where the draw port draws an item, at the scene clock's time.

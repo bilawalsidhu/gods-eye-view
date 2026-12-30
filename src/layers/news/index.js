@@ -94,6 +94,10 @@ import {
   visibleOnMap,
   withinNewsWindow,
 } from './model.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../../overlays/worldOverlayTokens.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
 import { createFloorPins, pinAnchor, pinHeight } from '../../data/floorPins.js';
@@ -147,7 +151,8 @@ const COUNTRY_BADGE_PX = 34;
 // in the primary text colour, the Local section's area a faint line of it.
 const DEVELOPING_COLOR = '#9defff';
 const DISPUTED_COLOR = '#e8eaed';
-const HOTSPOT_COLOR = '#00d4ff';
+/** A hotspot wears the page theme's mark colour. */
+const hotspotColor = () => WORLD_OVERLAY_STYLE.mark;
 // Disputed areas' names are context, not news.
 const DISPUTED_LABEL_SCALE = 0.75;
 // A filtered feed page that shows almost nothing reads the next page by
@@ -619,8 +624,8 @@ export function createNewsLayer({
         id: `${HOTSPOT_PREFIX}${hotspot.id}`,
         pos: position,
         pixelSize: beaconPixelSize(hotspot.last24h),
-        color: rgba(HOTSPOT_COLOR, 0.35),
-        outlineColor: rgba(HOTSPOT_COLOR),
+        color: rgba(hotspotColor(), 0.35),
+        outlineColor: rgba(hotspotColor()),
         outlineWidth: 2,
         disableDepthTest: OVER_TERRAIN,
       });
@@ -633,7 +638,7 @@ export function createNewsLayer({
           details: [
             `${tn(hotspot.last24h, '{count} report today', '{count} reports today')}${trend ? ` ${trend}` : ''}`,
           ],
-          accent: HOTSPOT_COLOR,
+          accent: hotspotColor(),
           priority: 10_000 + hotspot.last24h,
           gapPx: beaconPixelSize(hotspot.last24h) / 2 + 4,
         }),
@@ -661,7 +666,7 @@ export function createNewsLayer({
           mode: 'draped',
           style: {
             kind: 'dash',
-            color: rgba(HOTSPOT_COLOR, active ? 0.95 : 0.55),
+            color: rgba(hotspotColor(), active ? 0.95 : 0.55),
             length: 18,
           },
         });
@@ -679,7 +684,7 @@ export function createNewsLayer({
               '{count} reports today',
             ),
           ],
-          accent: HOTSPOT_COLOR,
+          accent: hotspotColor(),
           priority: 10_000 + hotspot.last24h,
         }),
       );
@@ -907,7 +912,7 @@ export function createNewsLayer({
         thumbnailBackground: 'rgba(0, 0, 0, 0)',
         thumbnailLeaderColor: color,
         thumbnailRuleHeight: 0,
-        thumbnailRadius: 4,
+        thumbnailRadius: WORLD_OVERLAY_STYLE.radius,
       });
     }
   }
@@ -1207,15 +1212,14 @@ export function createNewsLayer({
   // re-render. A hotspot's fill clears when it is the chosen one so its
   // border stays readable over the reports inside.
   const outlineParts = new Map();
+  let removeLookListener = null;
   const outlineRequests = new Set();
   const outlineDisputed = new Map();
-  function addOutline(
-    key,
-    { polygons, borders, disputed = [] },
-    { color, fillAlpha, pickId, lineAlpha = 0.85, width = 2 },
-  ) {
+  function addOutline(key, outline, look) {
     if (!sets || outlineParts.has(key)) return;
-    const parts = { fills: [], borders: [] };
+    const { polygons, borders, disputed = [] } = outline;
+    const { color, fillAlpha, pickId, lineAlpha = 0.85, width = 2 } = look;
+    const parts = { fills: [], borders: [], outline, look };
     const lonLat = (points) => points.map(([lon, lat]) => ({ lon, lat }));
     const closed = (points) =>
       [...points, points[0]].map(([lon, lat]) => fromDegrees(lon, lat));
@@ -1266,6 +1270,14 @@ export function createNewsLayer({
     outlineDisputed.set(key, disputed);
     outlineParts.set(key, parts);
   }
+  /** The page changed theme: hotspots, outlines and the selected marker follow. */
+  function applyLook() {
+    for (const [key, { outline, look }] of [...outlineParts]) {
+      outlineParts.delete(key);
+      addOutline(key, outline, look);
+    }
+    if (enabled) render();
+  }
   function loadOutline(key, fetchOutline, style) {
     if (outlineParts.has(key) || outlineRequests.has(key) || !fetchOutline)
       return;
@@ -1287,7 +1299,9 @@ export function createNewsLayer({
           hotspot.id,
           source.getOutline && (() => source.getOutline(hotspot.id)),
           {
-            color: HOTSPOT_COLOR,
+            get color() {
+              return hotspotColor();
+            },
             fillAlpha: 0.08,
             pickId: `${HOTSPOT_PREFIX}${hotspot.id}`,
           },
@@ -1846,7 +1860,7 @@ export function createNewsLayer({
   const layer = {
     id: NEWS_LAYER_ID,
     name: 'News',
-    icon: '◆',
+    icon: 'newspaper',
     source: 'GEV news',
     updateInterval: 120_000,
 
@@ -1854,6 +1868,8 @@ export function createNewsLayer({
       // The panels' handle: invalidated when the row or readout changed.
       listener = panel ? () => panel.invalidate() : null;
       viewer = nextViewer;
+      removeLookListener?.();
+      removeLookListener = onOverlayLook(applyLook);
       // A scene with no renderer to draw with draws nothing.
       const draw = viewer ? findDraw(viewer) : null;
       if (draw && !sets) {
@@ -2241,6 +2257,8 @@ export function createNewsLayer({
       if (destroyed) return;
       layer.disable();
       destroyed = true;
+      removeLookListener?.();
+      removeLookListener = null;
       if (sets) for (const set of Object.values(sets)) set.dispose();
       sets = null;
       outlineParts.clear();

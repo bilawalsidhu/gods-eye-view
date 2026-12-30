@@ -4,9 +4,10 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
-import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiDialog from '../../kit/UiDialog.vue';
+import UiDialogHeader from '../../kit/UiDialogHeader.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import {
   libraryStatTiles,
   libraryThemeOptions,
@@ -79,7 +80,7 @@ const resetLabel = computed(() =>
   <UiDialog
     id="data-library"
     ref="root"
-    class="data-library-dialog"
+    class="ui-dialog-frame data-library-dialog"
     data-panel-surface
     aria-labelledby="data-library-title"
     aria-describedby="data-library-intro"
@@ -90,16 +91,12 @@ const resetLabel = computed(() =>
     @opened="onOpened"
     @closed="onClosed"
   >
-    <header class="data-library-header" data-panel-header>
-      <h2 id="data-library-title" class="panel-title panel-surface-title">
-        {{ t('DATA LIBRARY') }}
-      </h2>
-      <UiCloseButton
-        class="panel-surface-control data-library-close"
-        :label="t('Close data library')"
-        @click="controls?.close()"
-      />
-    </header>
+    <UiDialogHeader
+      title-id="data-library-title"
+      :close-label="t('Close data library')"
+      @close="controls?.close()"
+      >{{ t('DATA LIBRARY') }}</UiDialogHeader
+    >
     <div class="data-library-body" data-panel-body>
       <dl class="data-library-stats" :aria-label="t('Data Library at a glance')">
         <div
@@ -125,20 +122,19 @@ const resetLabel = computed(() =>
       <div class="data-library-filters">
         <label class="data-library-field">
           <span>{{ t('Search') }}</span>
-          <input
+          <UiSearchField
             ref="search"
-            class="panel-surface-control"
-            type="search"
+            :label="t('Search')"
             autocomplete="off"
             :placeholder="t('Name, provider or country')"
-            :value="view.filter.query"
-            @input="controls?.setQuery($event.target.value)"
+            :clear-label="t('Clear search')"
+            :model-value="view.filter.query"
+            @update:model-value="controls?.setQuery($event)"
           />
         </label>
         <label class="data-library-field">
           <span>{{ t('Theme') }}</span>
           <UiSelect
-            class="panel-surface-control"
             :options="themes"
             :model-value="view.filter.family"
             @update:model-value="controls?.setFamily($event)"
@@ -157,7 +153,10 @@ const resetLabel = computed(() =>
           {{ status }}
         </p>
         <UiButton
-          class="panel-surface-control data-library-reset"
+          variant="action"
+          tone="danger"
+          size="small"
+          class="data-library-reset"
           :class="{ 'is-armed': view.reset.armed }"
           :hidden="!view.reset.visible"
           :disabled="view.reset.busy"

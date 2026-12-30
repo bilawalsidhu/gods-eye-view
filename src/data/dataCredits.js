@@ -460,6 +460,13 @@ export const DATA_CREDITS = [
       'modified: heights over water set to 0 m and rounded to 0.1 m',
   },
   {
+    key: 'auckland-cctv',
+    html:
+      'CCTV cameras &amp; frames (Auckland, when enabled): ' +
+      '<a href="https://nzta.govt.nz/about-us/our-data-and-official-information/use-our-data/terms-of-use" target="_blank" rel="noopener">Waka Kotahi NZ Transport Agency — Traffic and Travel API</a>. ' +
+      'Projection requires operator permission; retain source rights notices.',
+  },
+  {
     key: 'nyc-cctv',
     html:
       'CCTV cameras &amp; frames (New York City, when enabled): ' +
@@ -741,6 +748,17 @@ export const NATURAL_EARTH_CREDIT = {
   html:
     'Country, state/province and physical region boundaries from ' +
     '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain)',
+};
+
+/** Registered when the outline of a small country or territory resolves
+ * (CC BY 4.0, and ODbL for those made from OpenStreetMap). */
+export const GEOBOUNDARIES_CREDIT = {
+  key: 'geoboundaries',
+  html:
+    'Small country boundaries from ' +
+    '<a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a> (CC BY 4.0), ' +
+    '<a href="https://simplemaps.com" target="_blank" rel="noopener">Simple Maps</a> (CC BY 4.0) and ' +
+    '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
 };
 
 /** Registered when an airport from the bundled OurAirports pack is first

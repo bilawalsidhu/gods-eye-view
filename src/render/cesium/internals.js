@@ -491,6 +491,16 @@ export function selectedTiles(tileset) {
 }
 
 /**
+ * The volume a 3D tile and all its descendants lie in: an oriented box (a
+ * region's too) or a sphere, both with `distanceSquaredTo`.
+ * @param {object} tile Cesium3DTile.
+ * @returns {object|undefined}
+ */
+export function tileVolume(tile) {
+  return tile?._boundingVolume?.boundingVolume;
+}
+
+/**
  * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
  * own collision and clamping find it (`Scene#getHeight`, marked private).
  * `anchoredZoom.js` keeps an anchored zoom's eye above it.
@@ -851,4 +861,19 @@ export function orderedGroundLayers(collection) {
  */
 export function onEngineTask({ TaskProcessor }, cb) {
   return TaskProcessor.taskCompletedEvent.addEventListener(cb);
+}
+
+/**
+ * Whether a material has read the image its uniform `id` names into a texture,
+ * and will not read it again. An update of the material queues a new image
+ * (`_loadedImages`, with the image as its `_texturePaths`), the next uploads it.
+ * @param {object} material Cesium Material.
+ * @param {string} id The uniform's name.
+ * @returns {boolean}
+ */
+export function materialReadImage(material, id) {
+  return (
+    material._texturePaths?.[id] === material.uniforms[id] &&
+    material._loadedImages?.length === 0
+  );
 }

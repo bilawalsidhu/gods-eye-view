@@ -4,52 +4,60 @@
    ═══════════════════════════════════════════════ */
 
 :root {
-  --bg-dark: #0a0a0f;
+  --bg-dark: var(--color-background);
   /* The HUD's one glass: a neutral dark fill the globe shows through, blurred
      and saturated so oceans, cloud and city lights read softly behind it,
      with a lit top rim and a soft shadow so it holds over bright cloud and
      black space alike. Panels, the Timeline, the Omnibar dock and its
      results, and Hosted's pills all draw from these. */
-  --glass-bg: rgba(14, 16, 22, 0.72);
+  --glass-bg: var(--color-surface-glass);
   /* Denser glass for lists of small type over the globe (the Omnibar's
      results). */
-  --glass-bg-strong: rgba(14, 16, 22, 0.8);
+  --glass-bg-strong: rgb(var(--color-surface-rgb) / 0.8);
   /* A well set into the glass (a field, a round button): a faint lift, no
      second blur, as the glass under it already blurs. */
-  --glass-well: rgba(255, 255, 255, 0.05);
-  --glass-well-hover: rgba(255, 255, 255, 0.09);
-  --glass-border: rgba(255, 255, 255, 0.1);
-  --glass-border-hover: rgba(255, 255, 255, 0.18);
+  --glass-well: rgb(var(--color-white-rgb) / 0.05);
+  --glass-well-hover: rgb(var(--color-white-rgb) / 0.09);
+  --glass-border: rgb(var(--color-white-rgb) / 0.1);
+  --glass-border-hover: rgb(var(--color-white-rgb) / 0.18);
   /* Focus lights the rim, not the fill. */
-  --glass-border-focus: rgba(170, 232, 255, 0.55);
-  --glass-focus-ring: 0 0 0 3px rgba(150, 225, 255, 0.14);
-  --glass-divider: rgba(255, 255, 255, 0.08);
+  --glass-border-focus: rgb(var(--color-accent-pale-rgb) / 0.55);
+  --glass-focus-ring: 0 0 0 3px rgb(var(--color-accent-pale-rgb) / 0.14);
+  --glass-divider: var(--color-border-rest);
   --glass-blur: 22px;
   --glass-backdrop: blur(var(--glass-blur)) saturate(1.6);
-  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --glass-specular: inset 0 1px 0 rgb(var(--color-white-rgb) / 0.12);
+  --glass-shadow:
+    0 10px 30px rgb(var(--color-black-rgb) / 0.42),
+    0 1px 3px rgb(var(--color-black-rgb) / 0.3);
   --glass-elevation: var(--glass-specular), var(--glass-shadow);
-  --accent: #00d4ff;
+  --accent: var(--color-accent);
   /* Every scrolling surface's scrollbar (the kit's .ui-scroll). */
-  --scroll-thumb: rgba(0, 212, 255, 0.46);
-  --scroll-track: rgba(255, 255, 255, 0.06);
-  --accent-dim: rgba(0, 212, 255, 0.15);
-  --accent-glow: rgba(0, 212, 255, 0.4);
-  --smart-auto-color: #9defff;
-  --smart-auto-border: rgba(0, 212, 255, 0.45);
-  --smart-auto-bg: rgba(0, 212, 255, 0.06);
-  --text-primary: #e8eaed;
-  --text-secondary: rgba(232, 234, 237, 0.5);
-  --text-dim: rgba(232, 234, 237, 0.3);
+  --scroll-thumb: rgb(var(--color-accent-rgb) / 0.46);
+  --scroll-track: rgb(var(--color-white-rgb) / 0.06);
+  --accent-dim: var(--color-accent-wash);
+  --accent-glow: rgb(var(--color-accent-rgb) / 0.4);
+  --smart-auto-color: var(--color-accent-pale);
+  --smart-auto-border: rgb(var(--color-accent-rgb) / 0.45);
+  --smart-auto-bg: rgb(var(--color-accent-rgb) / 0.06);
+  --text-primary: var(--color-text-primary);
+  --text-secondary: var(--color-text-secondary);
+  --text-dim: var(--color-text-dim);
+  /* The glyph of a small square button (close, collapse, search) at rest. */
+  --text-icon: rgb(var(--color-text-primary-rgb) / 0.72);
+  /* The ground a control needs over a photo. */
+  --control-on-photo: rgb(var(--color-surface-recessed-rgb) / 0.72);
   /* Opaque surface for browser-painted menus, which cannot use --glass-bg. */
-  --menu-bg: #12121c;
+  --menu-bg: var(--color-surface-raised);
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --panel-radius: 16px;
-  --btn-radius: 10px;
+  /* Every corner of 5px or more is multiplied by this: 0 is square. */
+  --corner-scale: 1;
+  --panel-radius: calc(16px * var(--corner-scale));
+  --btn-radius: calc(10px * var(--corner-scale));
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   /* Label type shared by the command dock and the side panel titles. */
-  --dock-label-color: rgba(206, 232, 239, 0.72);
+  --dock-label-color: rgb(var(--color-text-primary-rgb) / 0.72);
   --dock-label-font-size: 0.58rem;
   --dock-label-font-weight: 500;
   --dock-label-letter-spacing: 0.13rem;
@@ -276,7 +284,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .celestial-ring-outline {
   position: absolute;
   box-sizing: border-box;
-  border: 0.8px solid rgba(151, 218, 232, 0.095);
+  border: 0.8px solid rgb(var(--color-accent-pale-rgb) / 0.095);
   border-radius: 50%;
   will-change: width, height;
 }
@@ -300,22 +308,17 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 
 .celestial-sun {
-  color: rgba(231, 194, 72, 0.92);
+  color: rgb(var(--color-warning-rgb) / 0.92);
   text-shadow:
-    0 0 7px rgba(231, 194, 72, 0.72),
-    0 0 18px rgba(231, 194, 72, 0.3);
+    0 0 7px rgb(var(--color-warning-rgb) / 0.72),
+    0 0 18px rgb(var(--color-warning-rgb) / 0.3);
 }
 
 .celestial-moon {
-  color: rgba(55, 211, 239, 0.84);
+  color: rgb(var(--color-accent-rgb) / 0.84);
   text-shadow:
-    0 0 7px rgba(55, 211, 239, 0.65),
-    0 0 17px rgba(55, 211, 239, 0.25);
-}
-
-#celestial-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.42;
+    0 0 7px rgb(var(--color-accent-rgb) / 0.65),
+    0 0 17px rgb(var(--color-accent-rgb) / 0.25);
 }
 
 /* Hide Cesium default UI elements */
@@ -347,8 +350,8 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   pointer-events: auto;
   font-family: var(--font-mono);
   font-size: 10px;
-  color: rgba(232, 234, 237, 0.55);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  color: rgb(var(--color-text-primary-rgb) / 0.55);
+  text-shadow: 0 1px 2px rgb(var(--color-black-rgb) / 0.9);
 }
 #cesium-credits .cesium-credit-logoContainer,
 #cesium-credits .cesium-credit-textContainer,
@@ -358,7 +361,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 #cesium-credits a,
 #cesium-credits .cesium-credit-expand-link {
-  color: rgba(232, 234, 237, 0.7);
+  color: rgb(var(--color-text-primary-rgb) / 0.7);
 }
 
 /* The application's unified attribution line (src/ui/creditsView.js), shared
@@ -375,20 +378,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: 90vw;
   white-space: nowrap;
   pointer-events: none;
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 400;
   line-height: 1.35;
   letter-spacing: 0.01em;
-  color: rgba(235, 238, 242, 0.64);
+  color: rgb(var(--color-text-primary-rgb) / 0.64);
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.94),
-    0 0 6px rgba(0, 0, 0, 0.72);
+    0 1px 2px rgb(var(--color-black-rgb) / 0.94),
+    0 0 6px rgb(var(--color-black-rgb) / 0.72);
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -403,9 +401,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #gev-credits a,
 #gev-credits .gev-credits-expand {
   pointer-events: auto;
-  color: rgba(235, 238, 242, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
   text-decoration: none;
-  border-bottom: 1px solid rgba(235, 238, 242, 0.28);
+  border-bottom: 1px solid rgb(var(--color-text-primary-rgb) / 0.28);
   transition:
     color 120ms ease,
     border-color 120ms ease;
@@ -413,14 +411,14 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #gev-credits a:hover,
 #gev-credits .gev-credits-expand:hover,
 #gev-credits .gev-credits-expand[aria-expanded='true'] {
-  color: #ffffff;
-  border-bottom-color: rgba(255, 255, 255, 0.7);
+  color: var(--color-white);
+  border-bottom-color: rgb(var(--color-white-rgb) / 0.7);
 }
 #gev-credits .gev-credit {
   flex-shrink: 0;
 }
 #gev-credits .gev-credit--pinned {
-  color: rgba(235, 238, 242, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
 }
 /* On phones a long linked credit (Sentinel-2's) shrinks to an ellipsis; its
    title holds the full text. Logos and short marks keep their width. */
@@ -455,7 +453,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 #gev-credits .gev-credits-suppliers:hover,
 #gev-credits .gev-credits-suppliers:focus-visible {
-  color: rgba(255, 255, 255, 0.88);
+  color: rgb(var(--color-white-rgb) / 0.88);
   outline: none;
 }
 #gev-credits .gev-credits-sep {
@@ -493,11 +491,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: min(440px, calc(100vw - 3rem));
   white-space: normal;
   padding: 7px 10px;
-  border-radius: 6px;
-  background: rgba(11, 14, 19, 0.94);
-  border: 1px solid rgba(235, 238, 242, 0.14);
+  border-radius: calc(6px * var(--corner-scale));
+  background: rgb(var(--color-surface-rgb) / 0.94);
+  border: 1px solid rgb(var(--color-text-primary-rgb) / 0.14);
   backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
   text-shadow: none;
   pointer-events: none;
 }
@@ -506,13 +504,13 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(103, 212, 232, 0.85);
+  color: rgb(var(--color-accent-bright-rgb) / 0.85);
   margin-bottom: 3px;
 }
 #gev-credits .gev-credits-popover-text {
   font-size: 11px;
   line-height: 1.4;
-  color: rgba(235, 238, 242, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
 }
 /* Keep the native modal above embedded players without dimming the globe. */
 .gev-credits-panel::backdrop {
@@ -524,7 +522,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   z-index: 9000;
   inset: auto;
   bottom: 44px;
-  inset-inline-start: 1.5rem;
   height: auto;
   display: flex;
   flex-direction: column;
@@ -532,45 +529,27 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: calc(100vw - 2rem);
   max-height: min(68dvh, 34rem);
   overflow: hidden;
-  border: 1px solid rgba(235, 238, 242, 0.14);
-  border-radius: 10px;
-  background: rgba(11, 15, 21, 0.94);
+  background: rgb(var(--color-surface-rgb) / 0.94);
   backdrop-filter: blur(16px);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
-  color: rgba(235, 238, 242, 0.88);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  box-shadow: 0 18px 48px rgb(var(--color-black-rgb) / 0.65);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
+  font-family: var(--font-sans);
   font-size: 12px;
+}
+/* Only from here up: the build writes a logical side as a rule stronger than
+   the phone's `inset: 0`, which then pushed the panel off the screen's edge. */
+@media (min-width: 576px) {
+  .gev-credits-panel {
+    inset-inline-start: 1.5rem;
+  }
 }
 .gev-credits-panel[hidden] {
   display: none;
 }
+/* The shared dialog header (dialog.css); the drawer pads it, since its body
+   scrolls edge to edge. */
 .gev-credits-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px 10px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-.gev-credits-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #f3f6fa;
-}
-.gev-credits-close {
-  border: 0;
-  background: none;
-  color: rgba(235, 238, 242, 0.58);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-}
-.gev-credits-close:hover {
-  color: #ffffff;
+  padding: 12px 16px 10px;
 }
 .gev-credits-body {
   flex: 1;
@@ -598,27 +577,27 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(103, 212, 232, 0.88);
+  color: rgb(var(--color-accent-bright-rgb) / 0.88);
 }
 .gev-credits-section-label--muted {
-  color: rgba(235, 238, 242, 0.52);
+  color: rgb(var(--color-text-primary-rgb) / 0.52);
 }
 .gev-credits-count {
   font-family: var(--font-mono);
   font-size: 9px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  color: rgba(235, 238, 242, 0.65);
+  background: rgb(var(--color-white-rgb) / 0.07);
+  color: rgb(var(--color-text-primary-rgb) / 0.65);
 }
 .gev-credits-active-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: calc(7px * var(--corner-scale));
+  background: rgb(var(--color-white-rgb) / 0.035);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.08);
 }
 .gev-credits-active-marks {
   display: flex;
@@ -627,7 +606,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   gap: 6px;
   font-size: 12px;
   font-weight: 500;
-  color: #f3f6fa;
+  color: var(--color-text-tint);
 }
 .gev-credits-active-marks .gev-credit-logo {
   height: 16px;
@@ -639,13 +618,13 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .gev-credits-active-suppliers {
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(235, 238, 242, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
   overflow-wrap: anywhere;
 }
 .gev-credits-empty {
   margin: 0;
   font-size: 11px;
-  color: rgba(235, 238, 242, 0.5);
+  color: rgb(var(--color-text-primary-rgb) / 0.5);
 }
 .gev-credits-list {
   margin: 0;
@@ -656,19 +635,30 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   gap: 7px;
   font-size: 11px;
   line-height: 1.42;
-  color: rgba(235, 238, 242, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
 }
 .gev-credits-list > li {
   overflow-wrap: anywhere;
 }
 .gev-credits-list a {
-  color: rgba(235, 238, 242, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
   text-decoration: underline;
-  text-decoration-color: rgba(235, 238, 242, 0.3);
+  text-decoration-color: rgb(var(--color-text-primary-rgb) / 0.3);
 }
 .gev-credits-list a:hover {
-  color: #ffffff;
-  text-decoration-color: rgba(255, 255, 255, 0.7);
+  color: var(--color-white);
+  text-decoration-color: rgb(var(--color-white-rgb) / 0.7);
+}
+/* An inline box reserves its full line height, including wrapped links. */
+@media (pointer: coarse) {
+  .gev-credits-panel a {
+    display: inline-block;
+    max-width: 100%;
+    min-height: var(--tap-area);
+    line-height: var(--tap-area);
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+  }
 }
 @media (max-width: 575px) {
   #gev-credits .gev-credits-suppliers {
@@ -683,14 +673,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     border: 0;
   }
   .gev-credits-header {
-    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
-  }
-  .gev-credits-close {
-    min-width: 32px;
-    min-height: 32px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 16px 10px;
   }
   .gev-credits-body {
     padding: 12px 16px max(18px, env(safe-area-inset-bottom));
@@ -781,8 +764,8 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   height: 34px;
   flex: 0 0 auto;
   color: var(--accent);
-  background: rgba(0, 212, 255, 0.06);
-  border: 1px solid rgba(0, 212, 255, 0.28);
+  background: rgb(var(--color-accent-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.28);
   border-radius: var(--btn-radius);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -791,9 +774,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 
 #gev-voice-button:hover {
-  color: #ffffff;
+  color: var(--color-white);
   border-color: var(--accent);
-  box-shadow: 0 0 12px rgba(0, 212, 255, 0.22);
+  box-shadow: 0 0 12px rgb(var(--color-accent-rgb) / 0.22);
 }
 
 .gev-voice-readout {
@@ -818,31 +801,31 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 
 #gev-voice-control[data-status='listening'] {
-  border-color: rgba(92, 255, 198, 0.45);
+  border-color: rgb(var(--color-green-pale-rgb) / 0.45);
 }
 
 #gev-voice-control[data-status='listening'] #gev-voice-status {
-  color: #5cffc6;
+  color: var(--color-green-pale);
 }
 
 #gev-voice-control[data-status='executing'] {
-  border-color: rgba(255, 220, 120, 0.55);
+  border-color: rgb(var(--color-amber-pale-rgb) / 0.55);
 }
 
 #gev-voice-control[data-status='executing'] #gev-voice-status {
-  color: #ffdc78;
+  color: var(--color-amber-pale);
 }
 
 #gev-voice-control[data-status='error'] {
   align-items: flex-start;
   width: min(440px, calc(100vw - 72px));
-  border-color: rgba(255, 92, 110, 0.6);
+  border-color: rgb(var(--color-danger-rgb) / 0.6);
   /* Multi-line error block reads as a panel, not a capsule */
   border-radius: var(--panel-radius);
 }
 
 #gev-voice-control[data-status='error'] #gev-voice-status {
-  color: #ff5c6e;
+  color: var(--color-danger);
 }
 
 #gev-voice-control[data-status='error'] .gev-voice-readout {
@@ -853,7 +836,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #gev-voice-control[data-status='error'] #gev-voice-detail {
   max-width: none;
   overflow: visible;
-  color: #ffb4bd;
+  color: var(--color-red-soft);
   line-height: 1.45;
   text-overflow: clip;
   white-space: pre-wrap;
@@ -900,7 +883,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   display: block;
   width: 44px;
   height: auto;
-  filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
+  filter: drop-shadow(0 0 12px rgb(var(--color-accent-pale-rgb) / 0.5));
 }
 
 /* The logo is a button: back to live at the start view. */
@@ -917,7 +900,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar button.title-logo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 #title-bar .title-logo::before,
@@ -998,7 +981,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 4px;
-  color: rgba(232, 234, 237, 0.58);
+  color: rgb(var(--color-text-primary-rgb) / 0.58);
   margin-top: 6px;
   text-transform: uppercase;
 }
@@ -1042,4 +1025,24 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   margin-top: 4px;
   text-shadow: 0 0 20px var(--accent-glow);
   transition: var(--transition-smooth);
+}
+
+/* The themes' corners and fonts; their colours are in tokens.css and
+   map-cards.css. */
+:root[data-theme='ember'] {
+  --corner-scale: 0.1;
+  --font-sans: var(--font-mono);
+}
+:root[data-theme='orchid'] {
+  --corner-scale: 1.4;
+  --font-mono: var(--font-sans);
+}
+:root[data-theme='slate'] {
+  --corner-scale: 0.5;
+}
+
+:root[data-theme='graphite'] {
+  --corner-scale: 0.25;
+  --font-mono: var(--font-sans);
+  --accent-glow: transparent;
 }

@@ -7,7 +7,7 @@
 
 /* ---- the fixed stack ---------------------------------------------------- */
 .recent-imagery-readout {
-  --weather-card-border: rgba(98, 181, 255, 0.28);
+  --weather-card-border: rgb(var(--color-info-rgb) / 0.28);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -26,10 +26,12 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* A chip here keeps the compact chip's height (chip.css) and never wraps: it
+   is a block, so a label too long for its cell ends in an ellipsis. */
 .recent-imagery-readout .data-toggle-chip {
-  box-sizing: border-box;
+  display: block;
   min-width: 0;
-  height: 22px;
+  height: 20px;
   padding: 0 4px;
   overflow: hidden;
   text-align: center;
@@ -43,16 +45,13 @@
 
 /* 1. SELECT BOX · USE VIEW · CLEAR, three equal cells. */
 .recent-imagery-readout .ri-actions-row {
-  height: 22px;
+  height: 20px;
 }
 .recent-imagery-readout .ri-actions-row .rail-card-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
-}
-.recent-imagery-readout .ri-actions-row .data-toggle-chip {
-  height: 22px;
 }
 
 /* A workflow run's readout has no place buttons: no row either. */
@@ -83,12 +82,14 @@
 .recent-imagery-readout .ri-notice.has-action .ri-notice-text {
   padding-right: 52px;
 }
+/* The one chip smaller than the compact size: it sits inside the 14px line. */
 .recent-imagery-readout .ri-zoom-in {
   position: absolute;
   top: 0;
   right: 0;
   width: 46px;
   height: 14px;
+  min-height: 0;
   padding: 0 3px;
   font-size: 8px;
   line-height: 12px;
@@ -97,7 +98,7 @@
   border-color: var(--accent);
 }
 .recent-imagery-readout .ri-notice.warn {
-  color: rgba(255, 196, 120, 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-notice.info {
   color: var(--accent);
@@ -114,8 +115,7 @@
 .recent-imagery-readout .ri-draw-area {
   max-width: 100%;
   height: auto;
-  min-height: 22px;
-  padding: 4px 8px;
+  padding: 2px 8px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -128,9 +128,9 @@
   gap: 6px;
   margin-block: 2px;
   padding: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
+  border-radius: calc(6px * var(--corner-scale));
+  background: rgb(var(--color-white-rgb) / 0.03);
   color: var(--text-secondary);
   transition:
     border-color var(--transition-fast),
@@ -140,8 +140,8 @@
 .recent-imagery-readout .ri-narrow-row {
   margin-block: 2px;
   padding: 6px 8px;
-  border: 1px dashed rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
+  border: 1px dashed rgb(var(--color-white-rgb) / 0.1);
+  border-radius: calc(6px * var(--corner-scale));
   color: var(--text-secondary);
   opacity: 0.6;
   overflow: hidden;
@@ -185,14 +185,14 @@
   border-color: var(--glass-border-hover);
 }
 .recent-imagery-readout .ri-card.focused {
-  border-color: var(--accent);
-  background: var(--accent-dim);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 .recent-imagery-readout .ri-card.preview {
-  box-shadow: inset 0 0 0 1px rgba(139, 233, 255, 0.35);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-pale-rgb) / 0.35);
 }
 .recent-imagery-readout .ri-card.pinned {
-  box-shadow: inset 0 0 0 1px rgba(139, 233, 255, 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-pale-rgb) / 0.75);
 }
 .recent-imagery-readout .ri-thumb {
   position: relative;
@@ -200,10 +200,10 @@
   place-items: center;
   overflow: hidden;
   border-radius: 4px;
-  background: rgba(120, 130, 140, 0.18);
+  background: rgb(var(--color-text-muted-rgb) / 0.18);
 }
 .recent-imagery-readout .ri-thumb[data-status='empty'] {
-  background: rgba(90, 96, 104, 0.22);
+  background: rgb(var(--color-text-steel-rgb) / 0.22);
 }
 .recent-imagery-readout .ri-thumb-img {
   width: 100%;
@@ -221,7 +221,7 @@
   position: absolute;
   padding: 0 4px;
   border-radius: 3px;
-  background: rgba(4, 17, 27, 0.9);
+  background: rgb(var(--color-surface-blue-rgb) / 0.9);
   font-size: 7px;
   font-weight: 700;
   line-height: 12px;
@@ -236,7 +236,7 @@
 .recent-imagery-readout .ri-card-start {
   right: 3px;
   bottom: 3px;
-  color: rgba(255, 196, 120, 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-card-date,
 .recent-imagery-readout .ri-card-sensor,
@@ -272,13 +272,13 @@
   height: 3px;
   overflow: hidden;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(var(--color-white-rgb) / 0.12);
 }
 .recent-imagery-readout .ri-card-cloudbar-fill {
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: rgba(201, 206, 211, 0.85);
+  background: rgb(var(--color-text-cool-rgb) / 0.85);
 }
 /* A section's label in a run (Satellites, Days, Compare, On the map), as
    Context's section labels. */
@@ -290,11 +290,11 @@
   line-height: 1.4;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
 }
 /* "12 of 18 shown · Max cloud 20%": days the cloud limit hides, in amber. */
 .recent-imagery-readout .ri-label__filtered {
-  color: rgba(255, 196, 120, 0.95);
+  color: rgb(var(--color-amber-pale-rgb) / 0.95);
 }
 /* Each part stays whole; a narrow panel breaks only at the dot. */
 .recent-imagery-readout .ri-label__part {
@@ -323,8 +323,8 @@
   flex: none;
   gap: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 6px;
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
+  border-radius: calc(6px * var(--corner-scale));
 }
 .recent-imagery-readout .ri-days-pager .context-list-card__page-button {
   width: 24px;
@@ -339,7 +339,7 @@
   .ri-days-pager
   .context-list-card__page-button
   + .context-list-card__page-button {
-  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 1px solid rgb(var(--color-white-rgb) / 0.18);
 }
 .recent-imagery-readout .ri-days-pager .ui-icon {
   font-size: 14px;
@@ -364,10 +364,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.recent-imagery-readout .ri-card-chips .data-toggle-chip {
-  height: 20px;
-  font-weight: 700;
-}
 /* Outside A / B there is one chip (SHOW): in a translation it takes the
    whole row, so a long label is not cut to a stub. English keeps the
    reserved B half. */
@@ -387,11 +383,11 @@ html:not([lang='en'])
 /* 4. The selection bar: the 36px mode tray, then two stable rows. */
 .recent-imagery-readout .ri-selection {
   display: grid;
-  grid-template-rows: 36px 20px 20px;
+  grid-template-rows: 36px 24px 24px;
   row-gap: 4px;
   padding: 5px;
   border: 1px solid var(--weather-card-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 /* Compare is a segmented tray: a faint track, the chosen option raised, its
    words bright cyan over a cyan underline; normal case. */
@@ -401,7 +397,7 @@ html:not([lang='en'])
   padding: 2px;
   border: 0;
   border-radius: var(--btn-radius);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 .recent-imagery-readout .ri-mode .ri-mode-btn {
   min-height: 32px;
@@ -409,21 +405,21 @@ html:not([lang='en'])
   border: 0;
   border-radius: calc(var(--btn-radius) - 2px);
   background: transparent;
-  color: rgba(232, 234, 237, 0.62);
+  color: rgb(var(--color-text-primary-rgb) / 0.62);
   font: 600 10px var(--font-sans);
   letter-spacing: 0.04em;
   text-transform: none;
 }
-.recent-imagery-readout .ri-mode .ri-mode-btn:hover:not(:disabled) {
+.recent-imagery-readout
+  .ri-mode
+  .ri-mode-btn:hover:not(:disabled, [aria-checked='true']) {
   background: transparent;
   color: var(--text-primary);
 }
 .recent-imagery-readout .ri-mode .ri-mode-btn[aria-checked='true'] {
-  background: rgba(255, 255, 255, 0.04);
-  color: #9defff;
-  box-shadow:
-    inset 0 0 0 1px var(--glass-border),
-    inset 0 -2px 0 var(--accent);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 /* SHOW: one field as tall as Compare's options, the chosen preset with its
    swatch and hint; its list floats over the blocks beneath, every row the same
@@ -459,7 +455,7 @@ html:not([lang='en'])
 .recent-imagery-readout .ri-show-field {
   border: 1px solid var(--weather-card-border);
   border-radius: var(--btn-radius);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   cursor: pointer;
 }
 .recent-imagery-readout .ri-show-field:hover,
@@ -478,7 +474,7 @@ html:not([lang='en'])
   height: 14px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--ri-swatch, rgba(255, 255, 255, 0.2)) center / cover;
+  background: var(--ri-swatch, rgb(var(--color-white-rgb) / 0.2)) center / cover;
 }
 .recent-imagery-readout .ri-show-swatch::after {
   content: '';
@@ -518,9 +514,9 @@ html:not([lang='en'])
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--weather-card-border);
-  border-radius: 8px;
-  background: #151a1f;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  border-radius: calc(8px * var(--corner-scale));
+  background: var(--color-surface-raised);
+  box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
 .recent-imagery-readout .ri-show-group {
   margin: 0;
@@ -531,16 +527,16 @@ html:not([lang='en'])
   text-transform: uppercase;
 }
 .recent-imagery-readout .ri-show-option {
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
 }
 .recent-imagery-readout .ri-show-option.is-active {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 .recent-imagery-readout .ri-show-option.is-chosen {
-  background: rgba(0, 212, 255, 0.08);
-  box-shadow: inset 3px 0 0 var(--accent);
-  color: #9defff;
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .recent-imagery-readout .ri-show-option[aria-disabled='true'] {
   opacity: 0.45;
@@ -595,7 +591,7 @@ html:not([lang='en'])
 .recent-imagery-readout .ri-key-sees {
   display: flex;
   gap: 8px;
-  color: rgba(199, 214, 222, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font: 9px/15px var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -606,7 +602,7 @@ html:not([lang='en'])
   width: 10px;
   height: 10px;
   margin-top: 2.5px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
   border-radius: 2px;
   background: var(--ri-swatch);
 }
@@ -625,20 +621,17 @@ html:not([lang='en'])
   grid-auto-flow: column;
   margin-bottom: 0.25rem;
 }
-.recent-imagery-readout .ri-selection .data-toggle-chip {
-  height: 20px;
-}
 .recent-imagery-readout .ri-slot {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 22px;
+  grid-template-columns: 44px minmax(0, 1fr) 24px;
   align-items: center;
   column-gap: 6px;
-  height: 20px;
+  height: 24px;
 }
 .recent-imagery-readout .ri-slot-tag {
   height: 16px;
   line-height: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 3px;
   text-align: center;
   font-size: 8px;
@@ -668,7 +661,7 @@ html:not([lang='en'])
    the longest tag and both rows align; a long slot line (date · source ·
    resolution · state) takes a second line instead of losing the state. */
 html:not([lang='en']) .recent-imagery-readout .ri-selection {
-  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 22px;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr) 24px;
   column-gap: 6px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-mode {
@@ -678,7 +671,7 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   height: auto;
-  min-height: 20px;
+  min-height: 24px;
 }
 html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
   padding: 0 3px;
@@ -686,11 +679,10 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
 html:not([lang='en']) .recent-imagery-readout .ri-slot-value {
   white-space: normal;
 }
+/* A slot's unpin is the kit's close (UiCloseButton). The rows are close
+   together, so its touch target (tap-area.css) stops half way to the next. */
 .recent-imagery-readout .ri-unpin {
-  width: 22px;
-  padding: 0;
-  font-size: 12px;
-  letter-spacing: 0;
+  --tap-area-tall: 28px;
 }
 
 /* 5. Opacity (both images), SWAP and export, one row. SWAP keeps its slot
@@ -755,7 +747,6 @@ html:not([lang='en']) .recent-imagery-readout .ri-swap {
   color: var(--text-dim);
 }
 .recent-imagery-readout .ri-details .rail-card-actions .data-toggle-chip {
-  height: 20px;
   padding: 0 7px;
 }
 
@@ -774,16 +765,16 @@ body.gev-imagery-box .cesium-widget canvas {
   z-index: 130;
   width: 1px;
   pointer-events: none;
-  background: rgba(218, 241, 247, 0.76);
-  box-shadow: 0 0 12px rgba(94, 216, 239, 0.72);
+  background: rgb(var(--color-text-primary-rgb) / 0.76);
+  box-shadow: 0 0 12px rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 #recent-imagery-split-line span {
   position: absolute;
   top: 14px;
   padding: 2px 6px;
   border-radius: 3px;
-  background: rgba(4, 17, 27, 0.82);
-  color: rgba(239, 247, 249, 0.92);
+  background: rgb(var(--color-surface-blue-rgb) / 0.82);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font: 700 9px/1.4 var(--font-mono);
   letter-spacing: 1.2px;
   white-space: nowrap;
@@ -802,14 +793,14 @@ body.gev-imagery-box .cesium-widget canvas {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid rgba(180, 215, 222, 0.72);
+  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.72);
   border-radius: 50%;
   outline: 0;
-  color: rgba(239, 247, 249, 0.96);
-  background: rgba(4, 17, 27, 0.96);
+  color: rgb(var(--color-text-tint-rgb) / 0.96);
+  background: rgb(var(--color-surface-blue-rgb) / 0.96);
   box-shadow:
-    0 0 0 5px rgba(62, 112, 125, 0.3),
-    0 0 13px rgba(94, 216, 239, 0.3);
+    0 0 0 5px rgb(var(--color-accent-muted-rgb) / 0.3),
+    0 0 13px rgb(var(--color-accent-bright-rgb) / 0.3);
   font: 700 14px/1 var(--font-mono);
   transform: translate(-50%, -50%);
   pointer-events: auto;
@@ -817,7 +808,7 @@ body.gev-imagery-box .cesium-widget canvas {
   cursor: ew-resize;
 }
 #recent-imagery-split-line .recent-imagery-split-handle:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--color-white);
   outline-offset: 4px;
 }
 
@@ -866,7 +857,7 @@ body.gev-imagery-box .cesium-widget canvas {
   height: 24px;
   border: 1px solid var(--glass-border);
   border-radius: 3px;
-  background: rgba(10, 16, 22, 0.6);
+  background: rgb(var(--color-surface-blue-rgb) / 0.6);
   overflow: hidden;
 }
 .recent-imagery-readout .ri-time-step {
@@ -876,7 +867,7 @@ body.gev-imagery-box .cesium-widget canvas {
   cursor: pointer;
 }
 .recent-imagery-readout .ri-time-step:hover {
-  background: rgba(199, 214, 222, 0.08);
+  background: rgb(var(--color-text-cool-rgb) / 0.08);
 }
 .recent-imagery-readout .ri-time-step[data-tick]::before {
   content: '';
@@ -885,12 +876,12 @@ body.gev-imagery-box .cesium-widget canvas {
   bottom: 0;
   width: 1px;
   height: 7px;
-  background: rgba(199, 214, 222, 0.35);
+  background: rgb(var(--color-text-cool-rgb) / 0.35);
 }
 .recent-imagery-readout .ri-time-step[data-tick='day']::before {
   top: 0;
   height: auto;
-  background: rgba(199, 214, 222, 0.8);
+  background: rgb(var(--color-text-cool-rgb) / 0.8);
 }
 .recent-imagery-readout .ri-time-step.is-current::after {
   content: '';
@@ -914,8 +905,9 @@ body.gev-imagery-box .cesium-widget canvas {
 }
 .recent-imagery-readout
   .ri-satellites
-  .run-setup__picks[aria-expanded='true']::after {
-  content: '▴';
+  .run-setup__picks[aria-expanded='true']
+  .run-setup__picks-caret {
+  transform: rotate(180deg);
 }
 .recent-imagery-readout .ri-satellites .run-setup__pick {
   padding: 2px 8px;

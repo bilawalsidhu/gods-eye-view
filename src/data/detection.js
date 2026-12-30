@@ -14,8 +14,8 @@ import {
   appendSnappedHalfBracket,
   appendTransitBracket,
   mixColorTowardWhite,
-  paintDetectionBracket,
-  paintDetectionFrame,
+  strokeDetectionBracket,
+  strokeDetectionFrame,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -34,6 +34,7 @@ import {
 import {
   DETECTION_STYLE,
   DETECTION_THEME_MAP,
+  onOverlayLook,
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactorInto } from './iconOrientation.js';
@@ -43,6 +44,7 @@ import { LabelArbiter, SpatialHash } from './labelArbiter.js';
 import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import { declareDetectionFields } from './detectionFields.js';
+import { FarContacts } from './detectionFar.js';
 import {
   DetectionRowReader,
   FLAG_ALERT,
@@ -67,6 +69,7 @@ import {
   NUM_STRIDE,
   OUT_HALF_HEIGHT,
   OUT_HALF_WIDTH,
+  PARAM_HORIZON_COUNTS,
   PARAM_HORIZON_CULLS,
   PARAM_HORIZON_LIFT_M,
   PARAM_TAKE_FIRST,
@@ -90,8 +93,9 @@ import {
   getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
-  isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -709,6 +713,11 @@ let _orbitalKeptAt = new Uint32Array(256);
  * no rows at all paints otherwise.
  */
 let _orbitalRowsElided = false;
+/**
+ * Whether the last collection left out a contact past the horizon whose
+ * source counts it all the same (`PARAM_HORIZON_COUNTS`).
+ */
+let _farRowsElided = false;
 
 /** Nothing of a paint's satellites' source kept. */
 function _releaseOrbitalSlots() {
@@ -1339,6 +1348,7 @@ function _endRows() {
 
 function _beginRowsKept() {
   _rowCount = 0;
+  _farRowsElided = false;
   for (let s = 0; s < _spanCount; s++) {
     _spanIds[s] = undefined;
     _spanMods[s] = undefined;
@@ -1550,7 +1560,10 @@ function _slotPastHorizon(source, slot, occluder) {
     (source.flags[slot] & (FLAG_TRACKED | FLAG_UNCULLED)) !== 0
   )
     return false;
-  if (!_liftedVisible(source, occluder)) return true;
+  if (!_liftedVisible(source, occluder)) {
+    if (source.params[PARAM_HORIZON_COUNTS] === 1) _farRowsElided = true;
+    return true;
+  }
   // Kept by the pass's numbers at its own point (`horizonPoint` copies it
   // with no lift): the sweep's first horizon test of the row.
   _slotSeenAbove =
@@ -1579,6 +1592,24 @@ function _liftedVisible(source, occluder) {
 }
 
 /**
+ * The source's contacts noted far past the paint's horizon, for a whole
+ * collection of it, or null where none can be: it leaves none out there, it
+ * is packed anew from objects each paint (its slots not marked as written),
+ * or the horizon is not in numbers.
+ */
+function _farOf(source) {
+  if (
+    _collectOccluder === null ||
+    source.packed ||
+    source.params[PARAM_HORIZON_CULLS] !== 1 ||
+    !_takeRowHorizon(_collectOccluder)
+  )
+    return null;
+  if (source.far === null) source.far = new FarContacts();
+  return source.far.begin(source, _rowHorizon) ? source.far : null;
+}
+
+/**
  * A source's rows, as the layers sample objects: `maxCount` at most, every
  * `ceil(count / maxCount)`-th of its order from `seed` modulo that stride,
  * passing over those hidden and those the layer leaves out.
@@ -1599,11 +1630,20 @@ function _pushSourceRows(source, layerId, query) {
   const seed = query.seed;
   const start =
     seed === 0 ? 0 : (Number.isFinite(seed) ? Math.floor(seed) : 0) % stride;
+  const far = _farOf(source);
+  const counts = source.params[PARAM_HORIZON_COUNTS] === 1;
   let taken = 0;
   for (let i = start; i < n && taken < cap; i += stride) {
     const slot = order[i];
     if ((flags[slot] & FLAG_HIDDEN) !== 0 || ids[slot] === undefined) continue;
+    // Known to be past the horizon: not read where it is.
+    if (far !== null && far.has(source, slot)) {
+      if (counts) _farRowsElided = true;
+      continue;
+    }
     if (_collectSourceSlot(source, slot, layerId)) taken++;
+    // Left out as past the horizon, the only reason it is.
+    else if (far !== null) far.note(source, slot, _candXYZ);
   }
 }
 
@@ -1885,7 +1925,53 @@ class SourceRecord {
     this._rev = -1;
     this._dict = -1;
     this._of = null;
+    // The paint frame it was last read in (`_dropUnreadRecords`).
+    this._readFrame = 0;
     declareDetectionFields(this);
+  }
+}
+
+/** Paint frames a source's record is kept for after it was last read. */
+const RECORD_KEPT_FRAMES = 120;
+/** The fewest records a source makes between two looks for unread ones. */
+const RECORD_ROOM_MIN = 256;
+
+/**
+ * Let go of a source's records not read in the last `RECORD_KEPT_FRAMES`
+ * paints: a view moved over the globe made one for every contact it ever
+ * showed, and kept them all. A record is a reading of its slot's columns,
+ * made again when the slot is next read. Called as records are made, once
+ * as many were made as the last call left (`recordRoom`), so a source holds
+ * about twice those in use while its view moves; and every
+ * `RECORD_KEPT_FRAMES` paints (`_dropAllUnreadRecords`), so a view that went
+ * from many contacts to few, and stays, keeps those few. Returns how many
+ * it keeps.
+ */
+function _dropUnreadRecords(cols) {
+  const records = cols.records;
+  const oldest = _paintFrameStamp - RECORD_KEPT_FRAMES;
+  let kept = 0;
+  for (let slot = 0; slot < records.length; slot++) {
+    const rec = records[slot];
+    if (rec === undefined) continue;
+    if (rec._readFrame < oldest) records[slot] = undefined;
+    else kept++;
+  }
+  cols.recordRoom = Math.max(RECORD_ROOM_MIN, kept);
+  return kept;
+}
+
+/** The sources with records (`recordsListed`), held weakly: a layer switched
+ *  off is not kept by it. */
+const _recordSources = new Set();
+
+/** `_dropUnreadRecords` for each source with records, collected or not. */
+function _dropAllUnreadRecords() {
+  for (const ref of _recordSources) {
+    const cols = ref.deref();
+    if (cols !== undefined && _dropUnreadRecords(cols) > 0) continue;
+    if (cols !== undefined) cols.recordsListed = false;
+    _recordSources.delete(ref);
   }
 }
 
@@ -1940,9 +2026,15 @@ function _rowRecord(cols, slot) {
   if (cols.packed) return cols.records[slot];
   let rec = cols.records[slot];
   if (rec === undefined) {
+    if (cols.recordRoom-- <= 0) _dropUnreadRecords(cols);
     rec = new SourceRecord();
     cols.records[slot] = rec;
+    if (!cols.recordsListed) {
+      cols.recordsListed = true;
+      _recordSources.add(new WeakRef(cols));
+    }
   }
+  rec._readFrame = _paintFrameStamp;
   if (
     rec._rev !== cols.rev[slot] ||
     rec._dict !== cols.dictionaryRevision ||
@@ -2071,6 +2163,7 @@ let _paintFrameStamp = 0;
 /** The echo paths of a paint, one a band (see `_drawOverlay`). */
 const _echoPaths = new Array(ECHO_ALPHA_STEPS + 1);
 
+let _unsubscribeLook = null;
 /** Bumped by every detection style change (`setDetectionStyle`). */
 let _styleRevision = 0;
 let _boxSolveStamp = 0;
@@ -2905,6 +2998,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
   setLiveContactLookup(_overlapsLiveContact);
   setDetectionStyle('normal');
+  _unsubscribeLook = onOverlayLook(_onOverlayLook);
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
 }
@@ -3278,6 +3372,8 @@ export function destroyDetection() {
   }
   _unsubscribeOpening?.();
   _unsubscribeOpening = null;
+  _unsubscribeLook?.();
+  _unsubscribeLook = null;
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -3698,6 +3794,12 @@ export function setDetectionStyle(styleName) {
   setOverlayTheme(_themeName);
   // Host invalidation is frame-global, so one request repaints both lanes.
   _hostLane?.requestPaint();
+}
+
+/** The page changed theme: its brackets and labels are drawn again in it. */
+function _onOverlayLook() {
+  _styleRevision++;
+  setDetectionStyle(_themeName);
 }
 
 function _applySurfaceTheme() {
@@ -4277,20 +4379,6 @@ function _isTracked(obj) {
   return obj.skipLabel === true && obj.tracked !== false;
 }
 
-function _detectionSpotlightHidden(
-  spotlightActive,
-  isTracked,
-  layerId,
-  sourceId,
-  obj,
-) {
-  return (
-    spotlightActive &&
-    !isTracked &&
-    isSpotlightReconciledHidden(layerId, sourceId, obj)
-  );
-}
-
 function _detectionSpotlightMatched(
   spotlightActive,
   layerHasSpot,
@@ -4302,6 +4390,22 @@ function _detectionSpotlightMatched(
     spotlightActive &&
     layerHasSpot &&
     isSpotlightReconciledMatch(layerId, sourceId, obj)
+  );
+}
+
+/** `_detectionSpotlightMatched` for a row, whose record is read if needed. */
+function _rowSpotlightMatched(
+  spotlightActive,
+  layerHasSpot,
+  layerId,
+  sourceId,
+  cols,
+  slot,
+) {
+  return (
+    spotlightActive &&
+    layerHasSpot &&
+    isSpotlightReconciledMatchAt(layerId, sourceId, _spotRecord, cols, slot)
   );
 }
 
@@ -4566,13 +4670,16 @@ function _paintBracketMap(ctx, map, coreWidth) {
   _bracketMapKeyCount = 0;
   map.forEach(_collectBracketMapKey);
   const count = _bracketMapKeyCount;
+  if (count === 0) return;
+  // Once for the map, not once a path: Chrome makes an object for each save.
+  ctx.save?.();
   for (let k = 0; k < count; k++) {
     const bands = map.get(keys[k]);
     keys[k] = undefined;
     for (const entry of bands) {
       if (entry) {
         if (entry.isFrame) {
-          paintDetectionFrame(
+          strokeDetectionFrame(
             ctx,
             entry.path,
             entry.color,
@@ -4581,7 +4688,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             coreWidth,
           );
         } else if (entry.strongCasing) {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4591,7 +4698,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
             2.6,
           );
         } else {
-          paintDetectionBracket(
+          strokeDetectionBracket(
             ctx,
             entry.path,
             entry.color,
@@ -4602,6 +4709,7 @@ function _paintBracketMap(ctx, map, coreWidth) {
       }
     }
   }
+  ctx.restore?.();
 }
 
 function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
@@ -5264,12 +5372,13 @@ function _fillOrbitalScreen(splitIdx) {
           continue;
         if (!_insideSensorAperture(sx, sy, width, height)) continue;
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            false,
+          spotlightActive &&
+          isSpotlightReconciledHiddenAt(
             kept.layerId,
             ids[slot],
-            spotlightActive ? _spotRecord(source, slot) : null,
+            _spotRecord,
+            source,
+            slot,
           )
         )
           continue;
@@ -5283,6 +5392,28 @@ function _fillOrbitalScreen(splitIdx) {
     _sensor = sensor;
     _releaseOrbitalSlots();
   }
+}
+
+/** The fly-over aperture's gradients about (0, 0), by radius. */
+const _apertureGradients = new Map();
+const APERTURE_GRADIENTS_MAX = 256;
+
+/**
+ * The feathered hole for a satellite of radius `r`, about (0, 0): kept, since
+ * a gradient made for each satellite of each frame is garbage in Chrome's own
+ * heap, some 700 a second over a busy globe.
+ */
+function _apertureGradient(ctx, r) {
+  let grad = _apertureGradients.get(r);
+  if (grad === undefined) {
+    grad = ctx.createRadialGradient(0, 0, r + 1.4, 0, 0, r + 4.5);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    if (_apertureGradients.size >= APERTURE_GRADIENTS_MAX)
+      _apertureGradients.clear();
+    _apertureGradients.set(r, grad);
+  }
+  return grad;
 }
 
 /**
@@ -5419,13 +5550,12 @@ function _paintCalloutLane(frame) {
         ctx.globalAlpha = 1;
         saved = true;
       }
-      const grad = ctx.createRadialGradient(ox, oy, r + 1.4, ox, oy, outerR);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
+      ctx.translate(ox, oy);
+      ctx.fillStyle = _apertureGradient(ctx, r);
       ctx.beginPath();
-      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.translate(-ox, -oy);
     }
     if (saved) ctx.restore?.();
   }
@@ -6509,12 +6639,13 @@ function _rowAmbientSurface(
   return (
     type !== 'SAT' &&
     !isTracked &&
-    !_detectionSpotlightMatched(
+    !_rowSpotlightMatched(
       spotlightActive,
       hasLayerSpotlight(layerId),
       layerId,
       sourceId,
-      spotlightActive ? _spotRecord(cols, slot) : null,
+      cols,
+      slot,
     )
   );
 }
@@ -8132,8 +8263,9 @@ function _drawOverlay(frame) {
   _collectOccluder = null;
   const rowCount = _rowCount;
   // Whether collecting every row would have made one: the satellites' rows
-  // not made between solves count (`_orbitalRowsElided`).
-  const hasRows = rowCount > 0 || _orbitalRowsElided;
+  // not made between solves count (`_orbitalRowsElided`), as do contacts
+  // left out past the horizon that their source counts (`_farRowsElided`).
+  const hasRows = rowCount > 0 || _orbitalRowsElided || _farRowsElided;
   const sampledCount =
     shouldSolve || allGlyphs
       ? rowCount
@@ -8143,6 +8275,7 @@ function _drawOverlay(frame) {
   // active/fading BoxStates so the final contact completes its 120 ms lost fade.
   if (
     rowCount === 0 &&
+    !_farRowsElided &&
     _boxStatesByLayer.size === 0 &&
     _labelArbiter.states.size === 0
   ) {
@@ -8218,6 +8351,7 @@ function _drawOverlay(frame) {
   for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
   _releasePaths.clear();
   _paintFrameStamp++;
+  if (_paintFrameStamp % RECORD_KEPT_FRAMES === 0) _dropAllUnreadRecords();
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
   const cameraHeadingRad = Number.isFinite(frame.cameraHeading)
@@ -8512,12 +8646,14 @@ function _drawOverlay(frame) {
         // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
         // badges never strobe between solve and non-solve frames.
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            isTracked,
+          spotlightActive &&
+          !isTracked &&
+          isSpotlightReconciledHiddenAt(
             layerId,
             sourceId,
-            spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
+            _spotRecord,
+            cols,
+            slot,
           )
         ) {
           if (state) _retireBoxState(state);
@@ -8766,12 +8902,13 @@ function _drawOverlay(frame) {
           continue;
         }
 
-        const isSpotMatchNonSolve = _detectionSpotlightMatched(
+        const isSpotMatchNonSolve = _rowSpotlightMatched(
           spotlightActive,
           hasLayerSpotlight(layerId),
           layerId,
           sourceId,
-          spotlightActive ? _spotRecord(cols, slot) : obj,
+          cols,
+          slot,
         );
         const nonSolveColor = _detectionSpotlightColor(
           isSpotMatchNonSolve,
@@ -9887,13 +10024,9 @@ function _solveOverlay(pass) {
     // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
     // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
     if (
-      _detectionSpotlightHidden(
-        pass.spotlightActive,
-        isTracked,
-        layerId,
-        sourceId,
-        pass.spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
-      )
+      pass.spotlightActive &&
+      !isTracked &&
+      isSpotlightReconciledHiddenAt(layerId, sourceId, _spotRecord, cols, slot)
     ) {
       if (state) _retireBoxState(state);
       continue;
@@ -10237,12 +10370,13 @@ function _solveOverlay(pass) {
         admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
       _stampCohortHash(obj, layerId, sourceId);
     }
-    const isSpotMatch = _detectionSpotlightMatched(
+    const isSpotMatch = _rowSpotlightMatched(
       pass.spotlightActive,
       layerHasSpot,
       layerId,
       sourceId,
-      pass.spotlightActive ? _spotRecord(cols, slot) : obj,
+      cols,
+      slot,
     );
     const sweepColor = _detectionSpotlightColor(isSpotMatch, obj, color);
     if (state) {

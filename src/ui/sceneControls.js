@@ -5,15 +5,19 @@ import { useSceneStore } from './stores/scenes.js';
 import { applicationPinia } from './vueRuntime.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
 
+const DEFAULT_IMPORT_ACCEPT = 'application/json,.json';
+
 export class SceneControls {
   /**
    * @param {object} options
    * @param {object} [options.store] Scene store the panel views render.
+   * @param {string} [options.importAccept] File input `accept` attribute for import.
    */
   constructor({
     read,
     actions,
     subscribe,
+    importAccept = DEFAULT_IMPORT_ACCEPT,
     store = useSceneStore(applicationPinia()),
   }) {
     this.read = read;
@@ -32,6 +36,7 @@ export class SceneControls {
       status: '',
       progress: 0,
       runtime: '',
+      importAccept: importAccept || DEFAULT_IMPORT_ACCEPT,
       // The radio's PLAY means "listen"; this one plays the scene.
       playLabel: t('PLAY', { context: 'scene' }),
     };
@@ -271,6 +276,10 @@ export class SceneControls {
 
   updateRuntime(text) {
     this.presentPanel({ runtime: text || '' });
+  }
+
+  setImportAccept(accept) {
+    this.presentPanel({ importAccept: accept || DEFAULT_IMPORT_ACCEPT });
   }
 
   setPlaybackActive(active) {

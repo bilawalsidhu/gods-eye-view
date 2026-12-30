@@ -16,6 +16,7 @@ import {
 } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
+  SATELLITE_CLASS_CHIP,
   SATELLITE_CLASS_DISPLAY,
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
@@ -54,6 +55,7 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.altitudeM = Number.NaN;
     this.klass = '';
     this.salience = 0;
     this.cardSourceId = undefined;
@@ -130,7 +132,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   function _spotlightRecord(noradId, posOverride = null) {
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat) return null;
-    if (!getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!region) return sat;
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
@@ -144,6 +147,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       lon: _spotlightGeo.lon,
       latitude: _spotlightGeo.lat,
       longitude: _spotlightGeo.lon,
+      ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
     };
   }
 
@@ -296,10 +300,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     return {
       id: 'catalog',
       label: loading
-        ? t('STARLINK ···')
+        ? t('Starlink ···')
         : failed
-          ? t('STARLINK ⚠')
-          : t('STARLINK'),
+          ? t('Starlink ⚠')
+          : SATELLITE_CLASS_CHIP.starlink(),
       active,
       busy: loading,
       disabled: loading,
@@ -362,7 +366,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     name: 'Satellites',
 
-    icon: '🛰️',
+    icon: 'satellite_alt',
 
     source: 'CelesTrak',
 
@@ -401,6 +405,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
+      const inFrame = Boolean(getSpotlightState()?.spec?.region?.frame);
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
         let cat = layerState._catalog.get(noradId);
@@ -482,6 +487,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         toLonLatInto(markLonLat, markLonLat);
         object.lon = markLonLat.lon;
         object.lat = markLonLat.lat;
+        object.altitudeM =
+          (inFrame ? toLonLatH(position)?.height : null) ?? Number.NaN;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;
@@ -1004,7 +1011,7 @@ export function createControls({ state: layerState, services, parts, source }) {
             ? _starlinkChip()
             : {
                 id: `class-${id}`,
-                label: t(SATELLITE_CLASS_DISPLAY[id].label),
+                label: SATELLITE_CLASS_CHIP[id](),
                 active: classes[id] === true,
                 state: classes[id] === true ? 'active' : 'idle',
                 title: t(SATELLITE_CLASS_DISPLAY[id].blurb),

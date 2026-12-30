@@ -5,7 +5,7 @@
   "title": "Connecticut Statewide Imagery (2019)",
   "provider": "CT ECO (UConn / CT DEEP)",
   "description": "Aerial orthophotos: Statewide coverage of Connecticut.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],
