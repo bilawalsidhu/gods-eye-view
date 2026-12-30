@@ -6055,6 +6055,24 @@ Anime band coverage against a Vite dev server.
 (`public/models/fleet/aircraft/a320.glb`) against black and white environment
 maps in isolated scenes.
 
+## Following a space station
+
+What a followed station made anew every frame, or several times a second:
+
+- **Its light.** Cesium works out the light a model's surroundings give it
+  again once the model has moved 1 km, over several frames, and makes the
+  model's draw commands anew. A station moves that far eight times a second.
+  A model high up now moves a tenth of its height first, up to 50 km (`environmentStepM`,
+  `src/render/cesium/drawModels.js`: 42 km for a station); near the ground it
+  is 1 km, as before.
+- **Its orbit's ring.** The ring only turns about the Earth's axis, so the
+  points it was cut into are turned with it, not cut along the ellipsoid anew
+  (`turnCut`, `src/render/cesium/draw.js`). A geodesic line that moves any
+  other way is cut as before.
+- **Its card's record.** The satellites layer answers `getContextRecord` for
+  one NORAD id, where an open card's reads listed every satellite. A key the
+  list could match otherwise (a name, a hidden satellite) is left to the list.
+
 ## Model atmosphere on Apple Metal
 
 Cesium's per-vertex model atmosphere is kept out of the pipeline on devices
