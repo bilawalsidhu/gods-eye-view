@@ -12,7 +12,7 @@ import { createControls as createWildlifeControls } from '../layers/wildlifeSigh
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { createControls as createInstallationControls } from '../layers/installations/controls.js';
 import { baladSite } from '../testSupport/baladInstallation.mjs';
-import { setLocale } from '../i18n/index.js';
+import { setLocale, t as t18n } from '../i18n/index.js';
 import { bindChatControl } from './chatControl.js';
 import {
   createAssistantPanelPlacement,
@@ -1422,3 +1422,107 @@ test('a closed chat opens docked; the bar and Settings keep its place', (t) => {
   ui.emit('chat-button');
   assert.equal(fresh, 2);
 });
+
+for (const [from, to, dir] of [
+  ['en', 'ar', 'ltr'],
+  ['ar', 'en', 'rtl'],
+])
+  test(`a chat card made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const { session, send, reply } = chat(t, { pinia });
+    await send('How far is 45 minutes by helicopter from Arusha?');
+    session.emit({
+      type: 'action-call',
+      callId: 'call-1',
+      name: 'resolve_area',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId: 'call-1',
+      name: 'resolve_area',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+      },
+    });
+    await reply('Done.', { final: true });
+    await settle();
+    const directions = () => [
+      ...new Set(
+        [
+          ...document.querySelectorAll(
+            '.gev-chat-result :is(.gev-chat-result-title, .ui-chip, li)',
+          ),
+        ].map((el) => el.getAttribute('dir')),
+      ),
+    ];
+    assert.deepEqual(directions(), [dir]);
+    await setLocale(to);
+    await settle();
+    assert.deepEqual(directions(), [dir]);
+    assert.equal($('.gev-chat-result').getAttribute('dir'), null);
+  });
+
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
+])
+  test(`an outline that ends after a switch from ${from} to ${to} gives its note the direction it is worded in`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const { session, control, send, reply } = chat(t, { pinia });
+    await send('Outline Cairo and Atlantis');
+    session.emit({
+      type: 'action-call',
+      callId: 'call-1',
+      name: 'annotate_map',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId: 'call-1',
+      name: 'annotate_map',
+      result: attachVoiceResult('annotate_map', {
+        ok: true,
+        outlinePending: true,
+        failedLabels: ['Atlantis'],
+        items: [{ ok: true, id: 'a1', label: 'Cairo', outlinePending: true }],
+      }),
+    });
+    await reply('Done.', { final: true });
+    await settle();
+    const title = () => $('.gev-chat-result-title').getAttribute('dir');
+    const notes = () =>
+      [...document.querySelectorAll('.gev-chat-result-notes li')].map((li) => [
+        li.textContent,
+        li.getAttribute('dir'),
+      ]);
+    const notFound = [
+      t18n('Not found: {places}', { places: 'Atlantis' }),
+      made,
+    ];
+    const tracing = [t18n('Tracing outlines'), made];
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [notFound, tracing]);
+    await setLocale(to);
+    await settle();
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [notFound, tracing]);
+    control.outline({ id: 'a1', status: 'failed' });
+    await settle();
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [
+      notFound,
+      [
+        `${isolate}${t18n('No outline: {places}', { places: 'Cairo' })}\u2069`,
+        made,
+      ],
+    ]);
+  });

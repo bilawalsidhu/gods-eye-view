@@ -67,6 +67,47 @@ test('position counters read as a number pair in right-to-left', () => {
   assert.match(counters[2], /direction: ltr;/);
 });
 
+test('names and sizes in the Areas list and the outline bar keep their own order in right-to-left', () => {
+  const rule =
+    /html\[dir='rtl'\]\s*:is\(([^)]*\.areas-row__name[^)]*)\)\s*\{([^}]*)\}/.exec(
+      sheet('rtl.css'),
+    );
+  assert.ok(rule, 'no rule for the names in the Areas list in rtl.css');
+  for (const name of [
+    '.areas-row__size',
+    '.areas-group__title',
+    '.gev-anno-hud-label',
+  ])
+    assert.ok(rule[1].includes(name), name);
+  assert.match(rule[2], /unicode-bidi: plaintext;/);
+  assert.match(
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] .areas-group__fold .areas-group__title",
+    ),
+    /text-align: right;/,
+  );
+});
+
+test('the texts of a result card stand at the side of the page, whatever their own direction', () => {
+  // A start value would follow each text's own dir, and only wrapped texts show it.
+  assert.match(
+    ruleBody(sheet('ai-chat.css'), '.gev-chat-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(sheet('voice-card.css'), '.gev-voice-card-result'),
+    /text-align: left;/,
+  );
+  assert.match(
+    ruleBody(
+      sheet('rtl.css'),
+      "html[dir='rtl'] :is(.gev-chat-result, .gev-voice-card-result)",
+    ),
+    /text-align: right;/,
+  );
+});
+
 test('select chevrons and legend ranges follow the field and the ramp in right-to-left', () => {
   const field = sheet('form-field.css');
   assert.match(ruleBody(field, '.ui-select'), /padding-inline-end: 24px;/);
