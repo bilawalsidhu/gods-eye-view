@@ -4733,8 +4733,9 @@ loaded snapshots carry is no jump: nothing is cleared, play does not wait,
 and contacts move to the time smoothly. The snapshot at a step before the
 newest loaded is asked for once and then stands in for every contact: it
 brings back any that had left after it and drops those not there yet, while
-those it has keep their place, as their fixes put them. Paused, a time nearing
-the end of the fixes after the newest asks for the snapshot there. A contact is not drawn more than a minute before its first
+those it has keep their place, as their fixes put them. Paused, a step
+after the newest is asked for the same way once the time has rested there for a
+quarter of a second (`SNAPSHOT_REST_MS`), so a drag loads only where it stops. A contact is not drawn more than a minute before its first
 fix, as it was not there yet. Each vessel keeps at most 240 fixes, at least
 20 seconds apart, and each aircraft at most 960, at least 5 seconds apart, joined
 along the track each reports (`courseDeg`; read from the next fix without one); the loaded snapshot times span at most 20 minutes. An
