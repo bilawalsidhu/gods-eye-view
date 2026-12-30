@@ -84,6 +84,7 @@ function rail() {
     sizes,
     followed,
     settle,
+    layouts: () => layouts,
     owner,
     mutate: (...records) => mutated(records),
     resize: () => resized([]),
@@ -186,8 +187,13 @@ test('the left stack lines up with chat while they share a column', async () => 
       '394px',
     );
     assert.equal(r.settle(), 1);
+    const before = r.layouts();
+    let finished = 0;
+    stack.getAnimations = () => [{ finish: () => finished++ }];
     startColumn.value = null;
     // At once: chat measures the panels as it leaves the column.
+    assert.equal(r.layouts(), before + 1);
+    assert.equal(finished, 1, 'nothing eases into its new place');
     assert.equal(stack.style.getPropertyValue('--left-stack-x'), '');
     assert.equal(stack.style.width, '');
     assert.equal(r.settle(), 1);

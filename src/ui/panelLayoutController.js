@@ -403,20 +403,24 @@ export class PanelLayoutController {
     this._leftStackLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
       this._leftStackLayoutFrame = null;
-      // Whatever showed a panel since (a mode, a class), its content is
-      // current before this pass measures it.
-      flushDisplayedPanelContent();
-      if (this._leftStackReconsiderAutoCollapse) {
-        this._leftStackReconsiderAutoCollapse = false;
-        for (const panel of this._leftPanelStack.querySelectorAll(
-          '.layout-auto-collapsed',
-        )) {
-          this._presentPanel(panel, { collapsed: false, auto: null });
-        }
-      }
-      this._syncLeftPanelAdaptiveLayout();
-      this._settlePanelRoom();
+      this._layoutLeftPanelsNow();
     });
+  }
+
+  _layoutLeftPanelsNow() {
+    // Whatever showed a panel since (a mode, a class), its content is
+    // current before this pass measures it.
+    flushDisplayedPanelContent();
+    if (this._leftStackReconsiderAutoCollapse) {
+      this._leftStackReconsiderAutoCollapse = false;
+      for (const panel of this._leftPanelStack.querySelectorAll(
+        '.layout-auto-collapsed',
+      )) {
+        this._presentPanel(panel, { collapsed: false, auto: null });
+      }
+    }
+    this._syncLeftPanelAdaptiveLayout();
+    this._settlePanelRoom();
   }
 
   /**
@@ -471,6 +475,11 @@ export class PanelLayoutController {
       if (value) stack.style.setProperty(name, value);
       else stack.style.removeProperty(name);
     this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
+    if (column) return;
+    this._layoutLeftPanelsNow();
+    // Without easing, or they would still measure as they were.
+    for (const element of [stack, ...stack.children])
+      for (const easing of element.getAnimations?.() ?? []) easing.finish();
   }
 
   _syncLeftPanelAdaptiveLayout() {

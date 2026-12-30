@@ -406,13 +406,14 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const current =
       ['panel', 'split'].find((shown) => shownModes.includes(shown)) ??
       shownModes[0];
-    if (!current || current === 'bar') shareColumn(null);
     // The body's mark hides what chat covers (ai-chat.css); the root's is one
     // the callouts' host watches, so they move off chat (worldOverlay.js).
     for (const element of [doc.body, root]) {
       if (current) element.dataset.chatBesideDock = current;
       else delete element.dataset.chatBesideDock;
     }
+    // Last: the panels are laid out at once, and hidden they measure empty.
+    if (!current || current === 'bar') shareColumn(null);
   };
   const actionsBottom = (element, left, right) => {
     const rect = element ? onScreen(element) : null;
@@ -581,6 +582,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
       if (panel.dataset.besideDock === 'split' && placement.takeFresh())
         openStartCompanion();
     }
+    // Opened where no panel fits above it, chat asks for none later either.
+    if (!minimized && !canSplit) placement?.takeFresh();
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();

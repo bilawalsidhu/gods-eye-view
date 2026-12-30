@@ -481,6 +481,19 @@ test('a layer attaches with the Attach button or Enter, not as the choice moves'
 });
 
 test('the conversation follows new messages only while read at the bottom', async (t) => {
+  const { ResizeObserver } = globalThis;
+  const resized = new Map();
+  globalThis.ResizeObserver = class {
+    constructor(run) {
+      this.run = run;
+    }
+    observe(element) {
+      resized.set(element, this.run);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  t.after(() => (globalThis.ResizeObserver = ResizeObserver));
   const { pinia, settle } = mountVoiceView(t);
   const { ui } = chat(t, { pinia });
   ui.emit('chat-button');
@@ -506,9 +519,15 @@ test('the conversation follows new messages only while read at the bottom', asyn
   };
   await show(['user', 'Fly to Tokyo'], ['assistant', 'Fly']);
   assert.equal(top, 800);
+  // Chat gets shorter: the newest message stays in view.
+  top = 500;
+  resized.get(list)();
+  assert.equal(top, 800);
   // The reader scrolls up; the reply keeps typing out below them.
   top = 300;
   list.dispatchEvent(new Event('scroll'));
+  resized.get(list)();
+  assert.equal(top, 300);
   await show(['user', 'Fly to Tokyo'], ['assistant', 'Flying to Tokyo.']);
   assert.equal(top, 300);
   // Sending brings them back to the newest message.

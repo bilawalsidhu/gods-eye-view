@@ -8,6 +8,7 @@ import {
   startColumn,
   uncoverStartPanels,
 } from '../ui/coveredStartPanels.js';
+import { watch } from 'vue';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -750,6 +751,31 @@ test('a low window asks for no panel under chat', async (t) => {
   await bind(t, fixture);
   assert.equal(document.body.dataset.chatBesideDock, 'panel');
   assert.equal(asked, 0);
+  // A taller window later is no reason to open one under a chat in use.
+  Object.assign(
+    fixture.rects.get(fixture.$('#command-dock')),
+    box(486, 790, 428, 56),
+  );
+  globalThis.dispatchEvent(new Event('resize'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(document.body.dataset.chatBesideDock, 'split');
+  assert.equal(asked, 0);
+});
+
+test('chat leaves the column with the panels already showing', async (t) => {
+  const fixture = besideDockPage(t);
+  await bind(t, fixture);
+  fixture.ui.emit('panel-expand');
+  let mode = 'not told';
+  const stop = watch(
+    startColumn,
+    () => (mode = document.body.dataset.chatBesideDock),
+    { flush: 'sync' },
+  );
+  t.after(stop);
+  fixture.ui.emit('panel-dock');
+  assert.equal(startColumn.value, null);
+  assert.equal(mode, undefined, 'hidden, they would measure empty');
 });
 
 test('chat opened before the panels are ready still gets its panel', async (t) => {

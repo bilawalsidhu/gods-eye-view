@@ -61,6 +61,16 @@ watch(messages, (next, previous) => {
   });
 });
 
+// A shorter chat (Shrink, a panel opened above it) keeps it in view too.
+watch(list, (el, _, onCleanup) => {
+  if (!el || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    if (stuck) el.scrollTop = el.scrollHeight;
+  });
+  observer.observe(el);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
 // Arrow keys only move the layer choice (a closed select changes on each
 // press on Windows and Linux); the Attach button or Enter attaches it.
 function attachLayer() {

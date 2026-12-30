@@ -381,6 +381,13 @@ test('chat opens Data Layers above it, unless another panel is open or it was cl
   chrome.setPanelCollapsed('data-panel', true, { persist: false });
   openStartCompanion();
   assert.equal(closed('data-panel'), false, 'opened again, it comes back');
+
+  // Tools folded for want of room beside Context is still the open panel.
+  chrome.setPanelCollapsed('data-panel', true, { persist: false });
+  const tools = document.getElementById('utilities-panel');
+  chrome._panelLayout.foldedForRoom = (panel) => panel === tools;
+  openStartCompanion();
+  assert.equal(closed('data-panel'), true, 'Tools keeps its place');
 });
 
 test('opening a desktop right panel explicitly claims the rail while Context stays collapsed', (t) => {

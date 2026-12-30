@@ -14,7 +14,9 @@ import {
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
-import { coverStartPanels } from './coveredStartPanels.js';
+import { coverStartPanels, startColumn } from './coveredStartPanels.js';
+import { useVoiceStore } from './stores/voice.js';
+import { applicationPinia } from './vueRuntime.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { until as untilHolds } from '../testSupport/until.mjs';
@@ -102,6 +104,24 @@ test('a step pointing into side panels that chat covers uncovers them', async (t
   $('.gev-guide-next').click();
   await settle();
   assert.equal(steps, 1);
+});
+
+test('the screen edge step has chat leave the column that hides its switch', async (t) => {
+  fixture(t);
+  const voice = useVoiceStore(applicationPinia());
+  const { controls } = voice;
+  const sent = [];
+  voice.controls = { emit: (name) => sent.push(name) };
+  t.after(() => {
+    startColumn.value = null;
+    voice.controls = controls;
+  });
+  const step = FEATURE_GUIDES.edge().at(-1);
+  await step.prepare();
+  assert.deepEqual(sent, [], 'nothing to leave');
+  startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+  await step.prepare();
+  assert.deepEqual(sent, ['chat-step-aside']);
 });
 
 test('the status line says each step once, and each step draws new progress', async (t) => {

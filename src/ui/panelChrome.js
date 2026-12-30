@@ -87,6 +87,10 @@ export class PanelChrome {
     this._chromeStore = store;
     this._chromeToken = store.connect({
       toggle: (panelId) => this._togglePanel(panelId),
+      close: (panelId) => {
+        if (this._disposed || !this._disclosurePanelIds?.has(panelId)) return;
+        this.setPanelCollapsed(panelId, true, { explicit: true });
+      },
       reveal: (panelId) => {
         uncoverIfStartPanel(document.getElementById(panelId));
         this._revealPanel?.(panelId);
@@ -183,7 +187,8 @@ export class PanelChrome {
       (peer) =>
         peer.matches('[data-panel-id]') &&
         !peer.hidden &&
-        !this._shownPanel(peer).collapsed,
+        (!this._shownPanel(peer).collapsed ||
+          this._panelLayout.foldedForRoom(peer)),
     );
     if (open) return;
     // In a window too narrow for both sides, an open Context stays.
