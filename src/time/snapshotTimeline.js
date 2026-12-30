@@ -30,6 +30,15 @@ export const SNAPSHOT_EVERY_MS = 3_000;
 export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
 
 /**
+ * How far apart, in real time, the layers on one clock ask for their next
+ * snapshots while it plays: they share its steps, and all asking at once
+ * put the work of every layer in the same frames.
+ */
+export const SNAPSHOT_TURN_MS = 1_200;
+/** The layers following each clock, in the order they take turns. */
+const followers = new WeakMap();
+
+/**
  * What a layer's `load` answers once it applied `snapshot`: `{ reachMs }`,
  * how far its records' fixes reach (fixesReachMs), when they carry fixes;
  * else true.
@@ -515,9 +524,20 @@ export function createSnapshotTimeline({
     if (reach <= 0) return step;
     const rate = Number.isFinite(state.rate) ? Math.abs(state.rate) : 1;
     const margin = Math.min(SNAPSHOT_HOLD_MARGIN_MS, reach / 2);
-    return Math.max(
-      step,
-      Math.min(reach - margin, rate * SNAPSHOT_PREFETCH_MS),
+    return Math.min(
+      Math.max(step, reach - margin),
+      Math.max(step, rate * SNAPSHOT_PREFETCH_MS) + turnMs(state, rate),
+    );
+  }
+
+  // How much earlier than the first layer this one asks, in its turn among
+  // those following the clock: spread over the time between two snapshots.
+  function turnMs(state, rate) {
+    const order = followers.get(clock);
+    const turn = order.indexOf(id);
+    if (turn <= 0) return 0;
+    return (
+      turn * Math.min(SNAPSHOT_TURN_MS * rate, strideMs(state) / order.length)
     );
   }
 
@@ -710,7 +730,13 @@ export function createSnapshotTimeline({
       empty = false;
       failedUntil = -Infinity;
       gated = undefined;
+      if (!followers.has(clock)) followers.set(clock, []);
+      followers.get(clock).push(id);
       releases = [
+        () => {
+          const order = followers.get(clock);
+          order.splice(order.indexOf(id), 1);
+        },
         clock.hold(id),
         clock.register({ id, coverage: () => span() }),
         clock.subscribe(follow),

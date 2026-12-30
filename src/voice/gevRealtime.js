@@ -126,6 +126,8 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
     countedOver: outline
       ? `the ${outline.source} outline of ${[outline.place, outline.country].filter(Boolean).join(', ')}${sameOutline ? ', the area asked about' : ''}`
       : search.countedOver,
+    // Asked for by name, not a radius or the view: the reply says its area.
+    ...(search.args.area.place ? { namedPlace: true } : {}),
     source: `${search.tool}, the live feed`,
     summary: found.summary,
   };

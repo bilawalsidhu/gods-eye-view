@@ -11243,6 +11243,7 @@ async function runAnalystQuery(
         }
       : {}),
     ...(result.areaId ? { areaId: result.areaId } : {}),
+    ...(result.areaKind ? { areaKind: result.areaKind } : {}),
     ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
     ...(result.window ? { window: result.window } : {}),
     // Records left out because a filtered field has no value on them (most
