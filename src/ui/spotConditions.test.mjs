@@ -6,6 +6,8 @@ import {
   weatherLook,
 } from './spotConditions.js';
 import { formatUtcDayMonth, t as tr } from '../i18n/index.js';
+import { adaptFirmsRecords } from '../data/firmsAdapt.js';
+import { fireDetectionKey } from '../data/firmsLabels.js';
 
 test('an omitted weather code stays unknown while WMO zero means clear', () => {
   assert.equal(weatherLook(null).label, 'Conditions unknown');
@@ -239,4 +241,83 @@ test('an archived perimeter shows only the times known at its snapshot', async (
     rows.filter(({ kind }) => kind === 'wildfire').map(({ time }) => time),
     [at - 3_600_000, at - 86_400_000, null],
   );
+});
+
+/** A FIRMS record as the source hands it over. */
+const firmsRecord = (lat, lon, extra = {}) => ({
+  lat,
+  lon,
+  frp: 5,
+  confidence: 'n',
+  acqDate: '2026-12-29',
+  acqTime: '1000',
+  satellite: 'N21',
+  instrument: 'VIIRS',
+  ...extra,
+});
+const firmsExcludeKey = (record) =>
+  `local-firms:${fireDetectionKey(adaptFirmsRecords([record])[0])}`;
+
+test('with a satellite fire hit selected, only the hits within the radius are converted', async (t) => {
+  // Only a conversion reads a record's confidence.
+  const converted = new Set();
+  const counted = (lat, lon) =>
+    Object.defineProperty(firmsRecord(lat, lon), 'confidence', {
+      get() {
+        converted.add(this);
+        return 'n';
+      },
+    });
+  const selected = firmsRecord(5, 5);
+  onlySources(t, {
+    fires: {
+      getSnapshot: async () => ({
+        fires: [
+          selected,
+          counted(5.2, 5),
+          counted(5.1, 5),
+          ...Array.from({ length: 500 }, (_, i) => counted(-40, i / 10)),
+        ],
+      }),
+    },
+  });
+  const { rows } = await hazardReadNear(5, 5, 100, {
+    fires: true,
+    excludeKey: firmsExcludeKey(selected),
+  });
+  const [hits] = rows;
+  assert.equal(hits.title, '2 satellite fire hits');
+  assert.deepEqual(hits.at, { lat: 5.1, lon: 5 }, 'the nearest other hit');
+  assert.equal(converted.size, 2);
+});
+
+test('a selected satellite fire hit is left out, its twin from another satellite and unusable records are not mixed up with it', async (t) => {
+  const selected = firmsRecord(0, 0);
+  onlySources(t, {
+    fires: {
+      getSnapshot: async () => ({
+        fires: [
+          null,
+          // A blank coordinate is not a zero: neither is a hit at 0, 0.
+          firmsRecord('', ''),
+          firmsRecord(null, null),
+          firmsRecord(0, 200),
+          selected,
+          firmsRecord('0', '0', { satellite: 'N20' }),
+          firmsRecord(0.5, 0),
+          firmsRecord(20, 0),
+        ],
+      }),
+    },
+  });
+  const read = async (excludeKey) =>
+    (await hazardReadNear(0, 0, 100, { fires: true, excludeKey })).rows.map(
+      ({ title, distanceKm }) => [title, Math.round(distanceKm)],
+    );
+  assert.deepEqual(await read(firmsExcludeKey(selected)), [
+    ['2 satellite fire hits', 0],
+  ]);
+  assert.deepEqual(await read('local-firms:firms:9.0000:9.0000:0:N'), [
+    ['3 satellite fire hits', 0],
+  ]);
 });

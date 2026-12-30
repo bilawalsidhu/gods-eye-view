@@ -224,17 +224,22 @@ export async function hazardReadNear(
   // Satellite fire hits are many small points: count the close ones.
   const fireRows = Array.isArray(fireSnap?.fires) ? fireSnap.fires : [];
   const selectedDetection = excludeKey.startsWith('local-firms:');
-  const hits = (selectedDetection ? adaptFirmsRecords(fireRows) : fireRows)
-    .filter(
-      (fire) =>
-        !selectedDetection ||
-        `local-firms:${fireDetectionKey(fire)}` !== excludeKey,
-    )
-    .map((fire) => ({
-      lat: Number(fire.lat ?? fire.latitude),
-      lon: Number(fire.lon ?? fire.longitude),
-    }))
-    .filter((at) => greatCircleKm(here, at) <= radiusKm);
+  const pointOf = (fire) => ({
+    lat: Number(fire?.lat ?? fire?.latitude),
+    lon: Number(fire?.lon ?? fire?.longitude),
+  });
+  const near = fireRows.filter(
+    (fire) => greatCircleKm(here, pointOf(fire)) <= radiusKm,
+  );
+  // The selected hit is told apart by its key, which only a converted record
+  // has. The feed holds the whole world's hits, so only the close ones are.
+  const hits = (
+    selectedDetection
+      ? adaptFirmsRecords(near).filter(
+          (fire) => `local-firms:${fireDetectionKey(fire)}` !== excludeKey,
+        )
+      : near
+  ).map(pointOf);
   if (hits.length) {
     const nearest = hits.reduce((a, b) =>
       greatCircleKm(here, a) <= greatCircleKm(here, b) ? a : b,
