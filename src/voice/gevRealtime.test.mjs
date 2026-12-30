@@ -4571,7 +4571,7 @@ test('voice runs app actions itself and other tools through the catalog', async 
   const calls = [];
   let loads = 0;
   const catalog = {
-    get: (name) => (name === 'get_wind' ? { name } : undefined),
+    get: (name) => (name === 'get_wind' ? { name, kind: 'query' } : undefined),
     async call(name, args, options) {
       calls.push([name, args, options.signal]);
       return { summary: 'Calm.', data: { calm: true } };
