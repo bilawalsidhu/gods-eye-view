@@ -66,11 +66,11 @@ const CAL_ROWS = [
         <h5 class="cctv-tools__head">{{ t('View') }}</h5>
         <div class="cctv-tools__toggles">
           <label class="gev-tool-toggle">
-            <span>{{ t('Projection') }}</span>
+            <span class="gev-tool-toggle__name">{{ t('Projection') }}</span>
             <UiToggle id="cctv-projection-btn" :pressed="projectionOn" pressed-class="is-on" :label="t('Projection')" :disabled="view?.toggleDisabled" />
           </label>
           <label class="gev-tool-toggle" :title="t('Off, on, then viewshed')">
-            <span>{{ t('Coverage') }}</span>
+            <span class="gev-tool-toggle__name">{{ t('Coverage') }}</span>
             <span v-if="viewshed" class="gev-tool-toggle__state">{{ t('Viewshed') }}</span>
             <UiToggle id="cctv-coverage-btn" :pressed="Boolean(view?.coverage.active)" pressed-class="is-on" :label="coverageName" :title="t('Off, on, then viewshed')" :disabled="view?.toggleDisabled" />
           </label>
@@ -81,7 +81,7 @@ const CAL_ROWS = [
         <h5 class="cctv-tools__head">{{ t('Auto-hop') }}</h5>
         <div class="cctv-tools__toggles">
           <label class="gev-tool-toggle">
-            <span>{{ t('Hop between cameras') }}</span>
+            <span class="gev-tool-toggle__name">{{ t('Hop between cameras') }}</span>
             <UiSwitch id="cctv-auto-hop-btn" :checked="Boolean(view?.autoHop.active)" :label="t('Hop between cameras')" :disabled="view?.toggleDisabled" />
           </label>
           <label class="cctv-tools__interval">

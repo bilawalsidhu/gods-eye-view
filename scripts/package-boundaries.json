@@ -2104,6 +2104,7 @@
       "src/time/frameWait.js",
       "src/time/worldClock.js",
       "src/ui/PanelRailView.vue",
+      "src/ui/rail/rootClass.js",
       "src/ui/aircraftDisplay.js",
       "src/ui/applicationShell.js",
       "src/ui/applicationShortcuts.js",
