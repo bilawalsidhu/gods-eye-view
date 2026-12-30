@@ -1026,3 +1026,19 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   text-shadow: 0 0 20px var(--accent-glow);
   transition: var(--transition-smooth);
 }
+
+/* The themes' corners and fonts; their colours are in tokens.css and
+   map-cards.css. */
+:root[data-theme='ember'] {
+  --corner-scale: 0.1;
+  --font-sans:
+    'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
+}
+:root[data-theme='orchid'] {
+  --corner-scale: 1.4;
+  --font-mono:
+    'Inter', 'Noto Sans Arabic', 'Noto Sans Hebrew', -apple-system, sans-serif;
+}
+:root[data-theme='slate'] {
+  --corner-scale: 0.5;
+}

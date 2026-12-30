@@ -65,6 +65,17 @@ const FONT =
   themed('--map-font') ||
   '"JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace';
 
+const NEWS_FONT =
+  themed('--map-news-font') ||
+  'Inter, "Noto Sans Arabic", system-ui, sans-serif';
+
+/** The fonts of a news card. */
+export const NEWS_CARD_FONTS = Object.freeze({
+  title: `600 11px ${NEWS_FONT}`,
+  meta: `9px ${FONT}`,
+  credit: `8px ${NEWS_FONT}`,
+});
+
 export const WORLD_OVERLAY_STYLE = Object.freeze({
   background: `rgba(${CARD}, 0.82)`,
   selectedBackground: `rgba(${channels('--map-card-selected-rgb', '5, 18, 24')}, 0.94)`,

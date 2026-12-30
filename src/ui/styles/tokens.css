@@ -125,3 +125,66 @@
   --color-feed-degraded: var(--color-orange-pale);
   --color-feed-unavailable: var(--color-red-pale);
 }
+
+/* Ember: warm black and amber, square and mechanical. */
+:root[data-theme='ember'] {
+  --color-background-rgb: 12 8 5;
+  --color-surface-rgb: 20 13 8;
+  --color-surface-raised-rgb: 31 21 13;
+  --color-surface-recessed-rgb: 10 6 3;
+  --color-surface-blue-rgb: 24 14 6;
+  --color-surface-overlay-rgb: 52 33 16;
+  --color-text-primary-rgb: 244 234 222;
+  --color-text-tint-rgb: 255 242 226;
+  --color-text-steel-rgb: 66 54 44;
+  --color-text-muted-rgb: 184 164 143;
+  --color-text-cool-rgb: 222 206 188;
+  --color-accent-rgb: 255 159 67;
+  --color-accent-bright-rgb: 255 178 94;
+  --color-accent-mid-rgb: 226 141 60;
+  --color-accent-deep-rgb: 92 54 22;
+  --color-accent-muted-rgb: 176 108 46;
+  --color-accent-pale-rgb: 255 206 148;
+}
+
+/* Orchid: indigo night and violet, soft and round. */
+:root[data-theme='orchid'] {
+  --color-background-rgb: 11 9 24;
+  --color-surface-rgb: 20 16 40;
+  --color-surface-raised-rgb: 31 25 58;
+  --color-surface-recessed-rgb: 9 7 20;
+  --color-surface-blue-rgb: 22 14 44;
+  --color-surface-overlay-rgb: 48 38 88;
+  --color-text-primary-rgb: 238 234 250;
+  --color-text-tint-rgb: 247 240 255;
+  --color-text-steel-rgb: 62 56 86;
+  --color-text-muted-rgb: 170 162 200;
+  --color-text-cool-rgb: 212 204 236;
+  --color-accent-rgb: 196 140 255;
+  --color-accent-bright-rgb: 211 164 255;
+  --color-accent-mid-rgb: 172 122 230;
+  --color-accent-deep-rgb: 70 46 112;
+  --color-accent-muted-rgb: 132 92 184;
+  --color-accent-pale-rgb: 230 204 255;
+}
+
+/* Slate: cool grey-blue and soft apricot, small corners. */
+:root[data-theme='slate'] {
+  --color-background-rgb: 10 13 18;
+  --color-surface-rgb: 14 19 26;
+  --color-surface-raised-rgb: 22 29 38;
+  --color-surface-recessed-rgb: 7 10 14;
+  --color-surface-blue-rgb: 12 17 24;
+  --color-surface-overlay-rgb: 34 44 58;
+  --color-text-primary-rgb: 230 237 243;
+  --color-text-tint-rgb: 240 246 252;
+  --color-text-steel-rgb: 62 74 88;
+  --color-text-muted-rgb: 146 159 174;
+  --color-text-cool-rgb: 196 208 220;
+  --color-accent-rgb: 255 184 107;
+  --color-accent-bright-rgb: 255 198 130;
+  --color-accent-mid-rgb: 222 160 92;
+  --color-accent-deep-rgb: 84 60 34;
+  --color-accent-muted-rgb: 170 122 70;
+  --color-accent-pale-rgb: 255 210 154;
+}

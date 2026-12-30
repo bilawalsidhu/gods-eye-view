@@ -117,6 +117,7 @@ async function tokensWith(properties, page) {
 
 const STYLES = [
   'WORLD_OVERLAY_STYLE',
+  'NEWS_CARD_FONTS',
   'CCTV_THUMBNAIL_STYLE',
   'NATIVE_CARD_STYLE',
   'DETECTION_THEME_MAP',

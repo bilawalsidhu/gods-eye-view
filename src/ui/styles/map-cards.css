@@ -39,6 +39,72 @@
   --map-label-radius: 2px;
   --map-font:
     'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
+  /* A news card's title and credit. */
+  --map-news-font: Inter, 'Noto Sans Arabic', system-ui, sans-serif;
   /* The labels beside contacts: every letter must be the same width. */
   --map-fixed-font: JetBrains Mono, monospace;
+}
+
+:root[data-theme='ember'] {
+  --map-card-rgb: 24 14 6;
+  --map-card-selected-rgb: 32 19 8;
+  --map-line-rgb: 255 214 160;
+  --map-text-rgb: 255 240 222;
+  --map-detail-rgb: 206 178 146;
+  --map-caption-rgb: 255 228 196;
+  --map-leader-rgb: 255 184 108;
+  --map-accent-rgb: 255 159 67;
+  --map-mark-rgb: 255 159 67;
+  --map-glass-rgb: 34 18 6;
+  --map-glass-line-rgb: 255 226 190;
+  --map-glass-detail-rgb: 240 220 196;
+  --map-glass-muted-rgb: 196 168 138;
+  --map-glass-small-rgb: 244 214 180;
+  --map-bracket-rgb: 255 159 67;
+  --map-bracket-text-rgb: 255 226 190;
+  --map-card-radius: 0px;
+  --map-label-radius: 0px;
+  --map-news-font: 'JetBrains Mono', 'Noto Sans Arabic', monospace;
+}
+
+:root[data-theme='orchid'] {
+  --map-card-rgb: 18 12 36;
+  --map-card-selected-rgb: 26 17 52;
+  --map-line-rgb: 220 200 255;
+  --map-text-rgb: 244 238 255;
+  --map-detail-rgb: 178 168 208;
+  --map-caption-rgb: 234 222 255;
+  --map-leader-rgb: 200 168 250;
+  --map-accent-rgb: 196 140 255;
+  --map-mark-rgb: 196 140 255;
+  --map-glass-rgb: 22 12 46;
+  --map-glass-line-rgb: 236 224 255;
+  --map-glass-detail-rgb: 224 214 244;
+  --map-glass-muted-rgb: 172 160 206;
+  --map-glass-small-rgb: 220 204 248;
+  --map-bracket-rgb: 196 140 255;
+  --map-bracket-text-rgb: 236 220 255;
+  --map-card-radius: 10px;
+  --map-label-radius: 7px;
+  --map-font: Inter, 'Noto Sans Arabic', 'Noto Sans Hebrew', sans-serif;
+}
+
+:root[data-theme='slate'] {
+  --map-card-rgb: 14 19 26;
+  --map-card-selected-rgb: 22 29 38;
+  --map-line-rgb: 206 220 234;
+  --map-text-rgb: 230 237 243;
+  --map-detail-rgb: 146 159 174;
+  --map-caption-rgb: 220 230 240;
+  --map-leader-rgb: 255 206 150;
+  --map-accent-rgb: 255 184 107;
+  --map-mark-rgb: 255 184 107;
+  --map-glass-rgb: 14 20 28;
+  --map-glass-line-rgb: 224 234 244;
+  --map-glass-detail-rgb: 212 222 232;
+  --map-glass-muted-rgb: 146 159 174;
+  --map-glass-small-rgb: 206 218 230;
+  --map-bracket-rgb: 255 184 107;
+  --map-bracket-text-rgb: 244 236 226;
+  --map-card-radius: 3px;
 }

@@ -60,6 +60,11 @@ so derived roles and existing aliases resolve together, and the guard allows
 only names the palette already has. Check the contrast of the resulting states
 and the native control color scheme when adding a theme.
 
+The themes are Ember, Orchid and Slate, and `?theme=ember` on a link opens one
+(`src/ui/pageTheme.js`); there is no picker. A theme's corners and fonts are in
+`foundation.css`: `--corner-scale` multiplies every corner of 5px or more, so
+write one as `calc(8px * var(--corner-scale))`.
+
 The cards and labels drawn on the globe are painted on a canvas, which cannot
 use custom properties. Their look is in `src/ui/styles/map-cards.css` (colors,
 corners, font), and `src/overlays/worldOverlayTokens.js` reads it once as the
