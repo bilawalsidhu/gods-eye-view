@@ -12395,6 +12395,52 @@ test('highlighting an in-view answer keeps a live, shareable frame predicate', a
   );
 });
 
+test('spotlight_entities highlights what an in-view question does', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  const { pose, records } = scenes.tilt;
+  const rows = records.flights.map(({ id, lat, lon, altitudeM }) =>
+    mapAnalystRecord(id, {
+      id,
+      rawLat: lat,
+      rawLon: lon,
+      renderAltitudeM: altitudeM,
+      onGround: false,
+    }),
+  );
+  const run = viewRunner(pose, 'flights', rows);
+  t.after(() => run.dispose());
+  await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  });
+  const asked = getSpotlightState();
+  const highlight = (region) =>
+    run('spotlight_entities', {
+      layers: ['flights'],
+      region,
+      label: 'Flights · current view',
+    });
+  const result = await highlight({ view: true, label: 'current view' });
+  assert.equal(result.ok, true);
+  assert.equal(result.matchedCount, asked.matchCount);
+  assert.equal(result.label, 'Flights · current view');
+  const { region } = getSpotlightState().spec;
+  assert.deepEqual(region, {
+    label: 'current view',
+    frame: asked.spec.region.frame,
+  });
+
+  // A follow-up keeps the area by passing it back.
+  const kept = await highlight(structuredClone(region));
+  assert.equal(kept.matchedCount, asked.matchCount);
+  assert.deepEqual(getSpotlightState().spec.region, region);
+
+  const refused = await highlight({ frame: { position: null } });
+  assert.equal(refused.ok, false);
+});
+
 for (const layerId of ['flights', 'military']) {
   test(`an aircraft is in view where it is drawn, not where it last reported: ${layerId}`, async (t) => {
     clearSpotlight();
@@ -12579,6 +12625,31 @@ test('the first in-view question over Google 3D waits for the ground', async (t)
   assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
   await ask({ kind: 'view' });
   assert.equal(waits, 1);
+});
+
+test('an in-view highlight still waiting for the ground gives way to a clear', async (t) => {
+  let loaded;
+  let started;
+  const waiting = new Promise((resolve) => (started = resolve));
+  const run = coldTowerRunner(t, async (_, load) => {
+    started();
+    await new Promise((resolve) => (loaded = resolve));
+    load();
+    return { late: null };
+  });
+  const highlight = () =>
+    run('spotlight_entities', {
+      layers: ['earthquakes'],
+      region: { view: true },
+    });
+  const first = highlight();
+  await waiting;
+  await run('clear_spotlight');
+  loaded();
+  assert.equal((await first).cancelled, true);
+  assert.equal(isSpotlightActive(), false);
+  assert.equal((await highlight()).matchedCount, 1);
+  assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
 });
 
 test('a view that moves while the ground loads is the one answered', async (t) => {
