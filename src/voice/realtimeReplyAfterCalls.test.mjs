@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { GevRealtimeController } from './realtimeController.js';
-import { responseInstructionForToolResult } from './realtimeProtocol.js';
+import {
+  MAX_TOOL_ROUNDS,
+  responseInstructionForToolResult,
+} from './realtimeProtocol.js';
 import { turns } from '../testSupport/until.mjs';
 
 function harness(runner) {
@@ -69,6 +72,34 @@ test('one reply answers all the calls of a response, once the last has finished'
     sent.filter((e) => e.item?.type === 'function_call_output').length,
     2,
   );
+});
+
+test("a count's output says what area it covers, whatever the reply is told about", async () => {
+  const counted = {
+    ok: true,
+    tool: 'aircraft_in_area',
+    data: { total: 3, counted_over: { kind: 'place_outline' } },
+  };
+  const { controller, sent, call, done, replies } = harness(async (name) =>
+    name === 'aircraft_in_area' ? counted : { ok: true, action: name },
+  );
+  // The turn's last tool round, whose reply is told only that it was.
+  for (let round = 1; round < MAX_TOOL_ROUNDS; round += 1)
+    controller._turns.turnToolResponses.add(`earlier-${round}`);
+  await call('aircraft_in_area');
+  await call('set_visual_style');
+  done();
+  assert.doesNotMatch(replies()[0].response.instructions, /outline/);
+  const [count, style] = sent
+    .filter((e) => e.item?.type === 'function_call_output')
+    .map((e) => JSON.parse(e.item.output));
+  const { responseGuidance, ...result } = count;
+  assert.match(
+    responseGuidance,
+    /^The count is inside the outline \(borders\) of the place;/,
+  );
+  assert.deepEqual(result, counted);
+  assert.deepEqual(style, { ok: true, action: 'set_visual_style' });
 });
 
 test('a reply for several calls is told about the one that failed, though a later one completed', async () => {
