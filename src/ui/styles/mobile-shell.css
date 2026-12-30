@@ -157,7 +157,8 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack {
   background: rgb(var(--color-surface-rgb) / 0.96);
   border: 1px solid var(--glass-border);
   border-bottom: 0;
-  border-radius: 18px 18px 0 0;
+  border-radius: calc(18px * var(--corner-scale))
+    calc(18px * var(--corner-scale)) 0 0;
   transform: none;
 }
 

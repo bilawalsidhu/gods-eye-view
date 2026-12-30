@@ -159,7 +159,7 @@ html:not([lang='en'])
   gap: 4px;
   padding: 8px 6px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: var(--bg-panel, var(--color-surface-blue));
   color: var(--text-secondary);
   font-family: var(--font-mono);

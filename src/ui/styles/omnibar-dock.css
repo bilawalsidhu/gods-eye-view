@@ -56,7 +56,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     );
     --omnibar-dock-divider-size: 1px calc(100% - 32px);
     border: 1px solid var(--glass-border);
-    border-radius: 18px;
+    border-radius: calc(18px * var(--corner-scale));
     background:
       var(--omnibar-dock-divider) left var(--omnibar-dock-divider-inset, 54px)
         center / var(--omnibar-dock-divider-size) no-repeat,
@@ -198,7 +198,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     padding-inline: 9px 6px;
     /* A well in the dock's glass, which already blurs what is under it. */
     border: 1px solid var(--glass-border);
-    border-radius: 10px;
+    border-radius: calc(10px * var(--corner-scale));
     background: var(--glass-well);
     box-shadow: none;
     backdrop-filter: none;
@@ -247,7 +247,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     overflow: auto;
     /* The dock's glass, denser for its small type. It meets the dock's
        squared top edge, whose lit rim is the one line between them. */
-    border-radius: 18px 18px 0 0;
+    border-radius: calc(18px * var(--corner-scale))
+      calc(18px * var(--corner-scale)) 0 0;
     border: 1px solid var(--glass-border);
     border-bottom: 0;
     background: var(--glass-bg-strong);
