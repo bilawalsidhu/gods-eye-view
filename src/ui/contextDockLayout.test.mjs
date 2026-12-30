@@ -36,7 +36,7 @@ function fixture(t) {
     <div id="intel-hud" data-variant="tactical"><div class="hud-bottom-right"></div></div>
     <div id="corner-actions">
       <button id="key-setup-chip"><span class="material-symbols-outlined"></span></button>
-      <button class="locale-picker-button"><span class="locale-picker-globe"></span></button>
+      <button class="corner-picker-button"><span class="corner-picker-icon"></span></button>
     </div>
     <div id="right-context-rail"><section id="global-context-panel">
       <div class="global-context-panel-inner"></div><div class="panel-glow"></div>
@@ -275,8 +275,8 @@ test('at 1280×600 expanded Context clears the corner chips with Tactical hidden
     Math.max(
       chip('#key-setup-chip', parseFloat(css('#key-setup-chip span').fontSize)),
       chip(
-        '.locale-picker-button',
-        parseFloat(css('.locale-picker-globe').height),
+        '.corner-picker-button',
+        parseFloat(css('.corner-picker-icon').height),
       ),
     );
   const dock = css('#right-context-rail');
@@ -303,7 +303,7 @@ test('at 750px the desktop corner chips stack above the bottom edge', (t) => {
   const css = fixture(t);
   document.body.classList.add('context-docked');
   assert.equal(css('#corner-actions').flexDirection, 'column');
-  assert.equal(floorOf(css('#right-context-rail')), 'max(0px,0px,6rem)');
+  assert.equal(floorOf(css('#right-context-rail')), 'max(0px,0px,8.4rem)');
 });
 
 test('expanded Context clears the dock at 800×320 and keeps a control on resize to 800×240', (t) => {

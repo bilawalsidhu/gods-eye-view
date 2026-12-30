@@ -25,7 +25,7 @@ body.context-docked:not(
 /* The two chips stack here, even just above the phone breakpoint. */
 @media (max-width: 767.98px) {
   :root {
-    --context-dock-corner-stack: 6rem;
+    --context-dock-corner-stack: 8.4rem;
   }
 }
 
@@ -97,8 +97,8 @@ body.context-docked #right-context-rail {
   ) !important;
 }
 
-/* Keep the open language picker usable over the expanded column. */
-body.context-docked #corner-actions[data-locale-picker-open] {
+/* Keep an open corner picker usable over the expanded column. */
+body.context-docked #corner-actions[data-picker-open] {
   z-index: 171;
 }
 

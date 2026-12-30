@@ -63,7 +63,9 @@ and the native control color scheme when adding a theme.
 The themes are Slate, Graphite, Ember and Orchid. `?theme=ember` on a link opens
 one for that visit; `setPageTheme('ember')` (`src/ui/pageTheme.js`, exported as
 `./ui/theme`) shows one at once, keeps it for the next and
-drops the link's. There is no picker. A theme's corners and fonts are in
+drops the link's. The palette button in the bottom-right corner, beside the
+language, does that (`ThemePicker.vue`); an application that offers the themes
+elsewhere passes `themePicker: false` to `createApplicationControls`. A theme's corners and fonts are in
 `foundation.css`: `--corner-scale` multiplies every corner of 5px or more, so
 write one as `calc(8px * var(--corner-scale))`.
 
