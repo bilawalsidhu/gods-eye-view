@@ -7,6 +7,7 @@ export const {
   resolveAnnotationTarget,
   isRateLimitedOutcome,
   viewportBias,
+  viewportProximity,
   recoveryCenter,
   placesNearViewRecovery,
   resolveRegionRingForQuery,

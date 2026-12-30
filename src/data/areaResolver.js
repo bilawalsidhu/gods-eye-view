@@ -17,12 +17,13 @@
  *   findNaturalRegion(query) → {name, polygons, kind}|null
  *   findAdminCandidates(query) → Array<AdminArea> (see data/adminBoundaries.js)
  *   findApproximateRegion(query) → {name, center, radiusKm, basis?}|null
- *   resolveNamedOutline(query, {level, levelHint, signal}) →
+ *   resolveNamedOutline(query, {level, levelHint, view, signal}) →
  *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?, bundledUnit?}
  *     |{ok:false, code, error}
  *     (`adminLevel`, the level of the resolved unit, wins over the level asked for;
  *     `bundledUnit`, the AdminArea an outline is, keeps that unit's own area id)
- *   viewCenter() → {lat, lon}|null
+ *   viewCenter() → {lat, lon}|null, read once as a lookup starts and handed to
+ *     `resolveNamedOutline` as `view`, with any other fields it has
  *
  * @module data/areaResolver
  */
@@ -508,6 +509,7 @@ export function createAreaResolver({
     const outline = await resolveNamedOutline(searchText, {
       level,
       levelHint,
+      view: center,
       signal,
     });
     signal?.throwIfAborted?.();
