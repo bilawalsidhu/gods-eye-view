@@ -6308,9 +6308,9 @@ function screenTest(viewer, floorServices) {
 
 /**
  * Whether the view does not show `target`: it is off to a side, or far below.
- * A place known only by its point is tested by `onScreen`, from `screenTest`.
- * A boundary is tested by the rectangle around the view: its middle can be off
- * the screen of a view into it.
+ * A place shown before its boundary loads is tested by `onScreen`, from
+ * `screenTest`. Any other target is tested by the rectangle around the view:
+ * the middle of a boundary can be off the screen of a view into it.
  */
 function isTargetOutsideView(viewer, target, onScreen = null) {
   if (
