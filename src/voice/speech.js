@@ -1060,7 +1060,8 @@ function getCurrentViewState(result) {
       title: t('View state'),
       lines: enabled.map(
         (layer) =>
-          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
+          // A null count is a layer of map pictures: nothing to count.
+          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)}${layer.count === null ? '' : ` · ${layer.count ?? 0}`} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
       ),
     },
     schedule: 'silent',
