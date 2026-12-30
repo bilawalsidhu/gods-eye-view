@@ -3423,7 +3423,8 @@ export function createGevActionRunner({
         // Returns the answer that ends the query (Cockpit, cancelled, no
         // flight), or null to go on.
         const frameTarget = async (target, { always = false } = {}) => {
-          if (!always && !isTargetOutsideView(viewer, target)) return null;
+          if (!always && !isTargetOutsideView(viewer, target, floorServices))
+            return null;
           if (styleManager?.getCockpitState?.()?.active) {
             return {
               ok: false,
@@ -3483,6 +3484,7 @@ export function createGevActionRunner({
               ...(autoFlew ? { autoFlew: true } : {}),
               ...(approximate ? { approximate: true } : {}),
             });
+            const answered = new AbortController();
             try {
               region = await resolveRegionRing(placeName, {
                 signal: queryAbort.signal,
@@ -3498,7 +3500,7 @@ export function createGevActionRunner({
                 // camera moves, because the view decides what a name means.
                 let late = null;
                 const lateLookup = resolveRegionRing(placeName, {
-                  signal: queryAbort.signal,
+                  signal: AbortSignal.any([queryAbort.signal, answered.signal]),
                   budgetMs: Infinity,
                 }).then(
                   (found) => {
@@ -3512,7 +3514,7 @@ export function createGevActionRunner({
                   if (late?.error) throw late.error;
                   if (late && late.found?.error !== 'region-timeout')
                     region = late.found;
-                  return region?.error !== 'region-timeout';
+                  return Boolean(region) && region.error !== 'region-timeout';
                 };
                 const strait = findApproximateStrait(placeName);
                 let place = null;
@@ -3538,7 +3540,8 @@ export function createGevActionRunner({
                   if (autoFlew) shownFrom = target;
                   placeShown =
                     Boolean(target) &&
-                    (didAutoFly || !isTargetOutsideView(viewer, target));
+                    (didAutoFly ||
+                      !isTargetOutsideView(viewer, target, floorServices));
                   approximate = placeShown && place?.partial_match === true;
                   // A partial match is named as what was found.
                   const shownName = approximate
@@ -3567,9 +3570,32 @@ export function createGevActionRunner({
                 return cancelledAnswer();
               }
               throw error;
+            } finally {
+              // The shared lookup still fills the cache; nothing more is asked.
+              answered.abort();
             }
             if (!queryStillCurrent()) return cancelledAnswer();
-            if (region?.error === 'region-timeout') {
+            if (region?.needsClarification) {
+              return {
+                ok: false,
+                action: 'analyst_query',
+                code: 'NEEDS_CLARIFICATION',
+                needsClarification: true,
+                query: effectiveScope.name,
+                candidates: region.candidates || [],
+                error: `${region.error || `"${effectiveScope.name}" names more than one place — ask which one.`}${mapNote}`,
+                ...mapFields(),
+                then: 'After the user picks, call resolve_area with that candidateId, then analyst_query with scope {kind:"area", areaId}.',
+                coverage: {
+                  layersQueried: [],
+                  scope: `region:${effectiveScope.name}:ambiguous`,
+                },
+              };
+            }
+            if (
+              !region ||
+              (!region.prepared && !region.geometry && !region.ring)
+            ) {
               // The place is on screen, so its layers are turned on, or named.
               const off = placeShown ? layersOffNow() : [];
               let layers = {};
@@ -3592,49 +3618,21 @@ export function createGevActionRunner({
                 requestedLayers.some(layerMatchesSpotlightTarget)
                   ? ' An earlier filter still hides some contacts; clear_spotlight removes it.'
                   : '';
+              const timedOut = region?.error === 'region-timeout';
               return {
                 ok: false,
                 action: 'analyst_query',
-                code: 'region-timeout',
-                error: `Looking up the boundary for "${placeName}" is taking too long, so nothing was counted or highlighted — ask again in a moment.${mapNote}${filterNote}`,
+                code: timedOut ? 'region-timeout' : 'REGION_UNRESOLVED',
+                error: `${
+                  timedOut
+                    ? `Looking up the boundary for "${placeName}" is taking too long, so nothing was counted or highlighted — ask again in a moment.`
+                    : `I couldn't resolve a boundary for "${placeName}" — try a state, country, or a named natural region.`
+                }${mapNote}${filterNote}`,
                 ...mapFields(),
                 ...layers,
                 coverage: {
                   layersQueried: [],
-                  scope: `region:${effectiveScope.name}:timeout`,
-                },
-              };
-            }
-            if (region?.needsClarification) {
-              return {
-                ok: false,
-                action: 'analyst_query',
-                code: 'NEEDS_CLARIFICATION',
-                needsClarification: true,
-                query: effectiveScope.name,
-                candidates: region.candidates || [],
-                error: `${region.error || `"${effectiveScope.name}" names more than one place — ask which one.`}${mapNote}`,
-                ...mapFields(),
-                then: 'After the user picks, call resolve_area with that candidateId, then analyst_query with scope {kind:"area", areaId}.',
-                coverage: {
-                  layersQueried: [],
-                  scope: `region:${effectiveScope.name}:ambiguous`,
-                },
-              };
-            }
-            if (
-              !region ||
-              (!region.prepared && !region.geometry && !region.ring)
-            ) {
-              return {
-                ok: false,
-                action: 'analyst_query',
-                code: 'REGION_UNRESOLVED',
-                error: `I couldn't resolve a boundary for "${effectiveScope.name}" — try a state, country, or a named natural region.${mapNote}`,
-                ...mapFields(),
-                coverage: {
-                  layersQueried: [],
-                  scope: `region:${effectiveScope.name}:unresolved`,
+                  scope: `region:${placeName}:${timedOut ? 'timeout' : 'unresolved'}`,
                 },
               };
             }
@@ -6294,7 +6292,7 @@ function extractTargetFromRegion(region) {
 const TOO_HIGH_TO_SHOW = 4;
 
 /** Whether the view does not show `target`: it is off to a side, or far below. */
-function isTargetOutsideView(viewer, target) {
+function isTargetOutsideView(viewer, target, floorServices) {
   if (
     !viewer ||
     !target ||
@@ -6303,7 +6301,11 @@ function isTargetOutsideView(viewer, target) {
   ) {
     return false;
   }
-  const inFrame = viewFrameTest(viewFrameOf(findCamera(viewer)?.pose?.()));
+  const inFrame = viewFrameTest(
+    viewFrameOf(findCamera(viewer)?.pose?.(), (at) =>
+      viewGroundHeight(viewer, at, floorServices),
+    ),
+  );
   if (inFrame && !inFrame(target)) return true;
   // The rectangle around the view, for a camera with no usable frame.
   const viewBox = inFrame ? null : cameraViewBox(viewer);

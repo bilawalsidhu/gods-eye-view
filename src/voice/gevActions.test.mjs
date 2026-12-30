@@ -14568,6 +14568,7 @@ function flyingVoiceViewer({
   height = 500_000,
   holdFlights = false,
   pose = null,
+  ports = {},
 } = {}) {
   const flights = [];
   const positionCartographic = {
@@ -14582,54 +14583,57 @@ function flyingVoiceViewer({
     positionCartographic.longitude = carto.longitude;
     positionCartographic.height = nextHeight ?? carto.height;
   };
-  return bindFakeCesiumCamera({
-    flights,
-    clock: { onTick: { addEventListener: () => () => {} } },
-    scene: {
-      globe: null,
-      canvas: {
-        clientWidth: 1280,
-        clientHeight: 720,
-        addEventListener() {},
-        removeEventListener() {},
+  return bindFakeCesiumCamera(
+    {
+      flights,
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: {
+        globe: null,
+        canvas: {
+          clientWidth: 1280,
+          clientHeight: 720,
+          addEventListener() {},
+          removeEventListener() {},
+        },
+      },
+      camera: {
+        positionCartographic,
+        ...pose,
+        moveEnd: { addEventListener: () => () => {} },
+        cancelFlight() {},
+        computeViewRectangle() {
+          const half = Math.max(
+            1,
+            Math.min(20, positionCartographic.height / 100_000),
+          );
+          const cLat = Cesium.Math.toDegrees(positionCartographic.latitude);
+          const cLon = Cesium.Math.toDegrees(positionCartographic.longitude);
+          return Cesium.Rectangle.fromDegrees(
+            cLon - half,
+            cLat - half,
+            cLon + half,
+            cLat + half,
+          );
+        },
+        flyTo(opts) {
+          flights.push(opts);
+          syncCarto(opts?.destination);
+          opts?.complete?.();
+        },
+        flyToBoundingSphere(sphere, opts) {
+          flights.push({ sphere, ...opts });
+          syncCarto(
+            sphere?.center,
+            opts?.offset?.range || Math.max(200_000, (sphere?.radius || 0) * 2),
+          );
+          if (!holdFlights) opts?.complete?.();
+        },
+        lookAt() {},
+        lookAtTransform() {},
       },
     },
-    camera: {
-      positionCartographic,
-      ...pose,
-      moveEnd: { addEventListener: () => () => {} },
-      cancelFlight() {},
-      computeViewRectangle() {
-        const half = Math.max(
-          1,
-          Math.min(20, positionCartographic.height / 100_000),
-        );
-        const cLat = Cesium.Math.toDegrees(positionCartographic.latitude);
-        const cLon = Cesium.Math.toDegrees(positionCartographic.longitude);
-        return Cesium.Rectangle.fromDegrees(
-          cLon - half,
-          cLat - half,
-          cLon + half,
-          cLat + half,
-        );
-      },
-      flyTo(opts) {
-        flights.push(opts);
-        syncCarto(opts?.destination);
-        opts?.complete?.();
-      },
-      flyToBoundingSphere(sphere, opts) {
-        flights.push({ sphere, ...opts });
-        syncCarto(
-          sphere?.center,
-          opts?.offset?.range || Math.max(200_000, (sphere?.radius || 0) * 2),
-        );
-        if (!holdFlights) opts?.complete?.();
-      },
-      lookAt() {},
-      lookAtTransform() {},
-    },
-  });
+    ports,
+  );
 }
 
 function makeSpotlightRunner(
@@ -15438,9 +15442,9 @@ test('a boundary that arrives while the place is searched is used', async (t) =>
 });
 
 test('a timed-out boundary moves the camera only for a place that is asked to be shown, found and out of view', async (t) => {
-  // Fort Canning, off the screen of a camera turned 45 degrees and of a
-  // tilted one, though inside the rectangle around each view.
-  const offScreen = (height, heading, pitch, northKm, eastKm) => {
+  // Fort Canning at a distance from a turned or tilted camera, inside the
+  // rectangle around each view.
+  const seenFrom = (height, heading, pitch, northKm, eastKm, groundM = 0) => {
     const pose = poseAt(1.35, 103.8, height, heading, pitch, {
       fovy: Math.PI / 5,
     });
@@ -15456,6 +15460,10 @@ test('a timed-out boundary moves the camera only for a place that is asked to be
           upWC: up,
           rightWC: right,
           frustum: { fovy, aspectRatio, near: 1, far: 1e10 },
+        },
+        ports: {
+          globe: { isGlobeVisible: () => true },
+          query: { sampleHeightNow: () => groundM },
         },
       },
       place: {
@@ -15479,15 +15487,20 @@ test('a timed-out boundary moves the camera only for a place that is asked to be
     },
     {
       name: 'off the screen of a turned camera',
-      options: offScreen(2_000, 45, -90, 1, 1),
+      options: seenFrom(2_000, 45, -90, 1, 1),
       says: /map moved to Singapore/,
       flights: 1,
     },
     {
       name: 'off the screen of a tilted camera',
-      options: offScreen(5_000, 0, -20, 10, 15),
+      options: seenFrom(5_000, 0, -20, 10, 15),
       says: /map moved to Singapore/,
       flights: 1,
+    },
+    {
+      name: 'in the middle of a tilted screen over high ground',
+      options: seenFrom(2_600, 0, -20, 2.7, 0, 1_600),
+      says: /Singapore is already in view/,
     },
   ];
   for (const { name, options, args, says, flights = 0 } of cases)
@@ -15539,21 +15552,70 @@ test('a name that means several places is asked about, also when the bundled reg
     });
 });
 
-test('a flight is reported when the late lookup finds no boundary', async (t) => {
+test('a place with no boundary is shown with its layers, whichever answer comes first', async (t) => {
+  for (const first of ['the boundary', 'the place'])
+    await t.test(`${first} answers first`, async (t) => {
+      const outline = Promise.withResolvers();
+      const search = Promise.withResolvers();
+      const { run, viewer, toggled } = makeSlowBoundaryRunner(t, {
+        outline: outline.promise,
+        modules: { 'ais-live-vessels': false },
+        geocode: () => search.promise,
+      });
+      const place = { ...SINGAPORE, name: 'Fort Canning', types: [] };
+      const pending = run('analyst_query', showIn('Fort Canning'));
+      await turns();
+      t.mock.timers.tick(3_000);
+      await turns(10);
+      if (first === 'the boundary') {
+        outline.resolve(null);
+        await turns(10);
+        search.resolve({ place, answered: true });
+      } else {
+        search.resolve({ place, answered: true });
+        await until(() => viewer.flights.length === 1);
+        outline.resolve(null);
+      }
+      const answer = await pending;
+      assert.equal(answer.code, 'REGION_UNRESOLVED');
+      assert.equal(viewer.flights.length, 1);
+      assert.equal(answer.autoFlew, true);
+      assert.match(answer.error, /map moved to Fort Canning/);
+      assert.deepEqual(toggled, [['ais-live-vessels', true]]);
+      assert.deepEqual(answer.layersTurnedOn, ['ais-live-vessels']);
+    });
+});
+
+test('a city with no boundary is counted where the camera flew, not at a namesake', async (t) => {
   const outline = Promise.withResolvers();
+  const illinois = { lat: 39.8, lng: -89.65 };
+  const massachusetts = { lat: 42.1, lng: -72.59 };
   const { run, viewer } = makeSlowBoundaryRunner(t, {
     outline: outline.promise,
-    place: { ...SINGAPORE, name: 'Fort Canning', types: [] },
+    camera: { lat: 39.9, lon: -88.2, height: 60_000 },
+    modules: {
+      'ais-live-vessels': [
+        vesselRow('IL-1', '366000001', { lat: 39.8, lon: -89.65 }),
+      ],
+    },
+    geocode: async (_query, { bias } = {}) => {
+      const west = bias ? Number(bias.split('|')[0].split(',')[1]) : 0;
+      const at = west < -85 ? illinois : massachusetts;
+      return {
+        answered: true,
+        place: { ...at, name: 'Springfield', types: ['locality'] },
+      };
+    },
   });
-  const pending = run('analyst_query', showIn('Fort Canning'));
+  const pending = run('analyst_query', showIn('Springfield'));
   await turns();
   t.mock.timers.tick(3_000);
   await until(() => viewer.flights.length === 1);
   outline.resolve(null);
   const answer = await pending;
-  assert.equal(answer.code, 'REGION_UNRESOLVED');
-  assert.equal(answer.autoFlew, true);
-  assert.match(answer.error, /map moved to Fort Canning/);
+  assert.equal(answer.ok, true, answer.error);
+  assert.equal(answer.count, 1);
+  assertCameraOver(viewer, illinois);
 });
 
 test('a place shown without its boundary is searched near the view, as the boundary is', async (t) => {
