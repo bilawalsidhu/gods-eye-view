@@ -12395,6 +12395,52 @@ test('highlighting an in-view answer keeps a live, shareable frame predicate', a
   );
 });
 
+test('spotlight_entities highlights what an in-view question does', async (t) => {
+  clearSpotlight();
+  t.after(() => clearSpotlight());
+  const { pose, records } = scenes.tilt;
+  const rows = records.flights.map(({ id, lat, lon, altitudeM }) =>
+    mapAnalystRecord(id, {
+      id,
+      rawLat: lat,
+      rawLon: lon,
+      renderAltitudeM: altitudeM,
+      onGround: false,
+    }),
+  );
+  const run = viewRunner(pose, 'flights', rows);
+  t.after(() => run.dispose());
+  await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    show: 'highlight',
+  });
+  const asked = getSpotlightState();
+  const highlight = (region) =>
+    run('spotlight_entities', {
+      layers: ['flights'],
+      region,
+      label: 'Flights · current view',
+    });
+  const result = await highlight({ view: true, label: 'current view' });
+  assert.equal(result.ok, true);
+  assert.equal(result.matchedCount, asked.matchCount);
+  assert.equal(result.label, 'Flights · current view');
+  const { region } = getSpotlightState().spec;
+  assert.deepEqual(region, {
+    label: 'current view',
+    frame: asked.spec.region.frame,
+  });
+
+  // A follow-up keeps the area by passing it back.
+  const kept = await highlight(structuredClone(region));
+  assert.equal(kept.matchedCount, asked.matchCount);
+  assert.deepEqual(getSpotlightState().spec.region, region);
+
+  const refused = await highlight({ frame: { position: null } });
+  assert.equal(refused.ok, false);
+});
+
 for (const layerId of ['flights', 'military']) {
   test(`an aircraft is in view where it is drawn, not where it last reported: ${layerId}`, async (t) => {
     clearSpotlight();
@@ -12579,6 +12625,31 @@ test('the first in-view question over Google 3D waits for the ground', async (t)
   assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
   await ask({ kind: 'view' });
   assert.equal(waits, 1);
+});
+
+test('an in-view highlight still waiting for the ground gives way to a clear', async (t) => {
+  let loaded;
+  let started;
+  const waiting = new Promise((resolve) => (started = resolve));
+  const run = coldTowerRunner(t, async (_, load) => {
+    started();
+    await new Promise((resolve) => (loaded = resolve));
+    load();
+    return { late: null };
+  });
+  const highlight = () =>
+    run('spotlight_entities', {
+      layers: ['earthquakes'],
+      region: { view: true },
+    });
+  const first = highlight();
+  await waiting;
+  await run('clear_spotlight');
+  loaded();
+  assert.equal((await first).cancelled, true);
+  assert.equal(isSpotlightActive(), false);
+  assert.equal((await highlight()).matchedCount, 1);
+  assert.equal(getSpotlightState().spec.region.frame.groundM, -18);
 });
 
 test('a view that moves while the ground loads is the one answered', async (t) => {
@@ -14317,6 +14388,84 @@ for (const change of ['search', 'view']) {
     }
     finish(null);
     assert.equal((await pending).panel.shows, 'changed');
+  });
+}
+
+// The place lookup can take over a second; a moving camera publishes its view
+// about once a second meanwhile.
+for (const [motion, from, to, moving, shows] of [
+  [
+    'following a cruising aircraft',
+    [45, 10, 16_400, 0, -30],
+    [45 + 331 / 111_200, 10, 16_400, 0, -30],
+    [true, true],
+    'view',
+  ],
+  [
+    'a slow orbit',
+    [45, 10, 10_000, 0, -45],
+    [45, 10.02, 10_000, -9, -45],
+    [true, true],
+    'view',
+  ],
+  [
+    'a flight under way',
+    [45, 10, 16_400, 0, -30],
+    [45.1, 10, 16_400, 0, -30],
+    [true, true],
+    'changed',
+  ],
+  [
+    'a turn to another side',
+    [45, 10, 16_400, 0, -30],
+    [45, 10, 16_400, 60, -30],
+    [true, true],
+    'changed',
+  ],
+  [
+    'a move that starts meanwhile',
+    [45, 10, 16_400, 0, -30],
+    [45.003, 10, 16_400, 0, -30],
+    [false, true],
+    'changed',
+  ],
+  [
+    'a move that ends meanwhile',
+    [45, 10, 16_400, 0, -30],
+    [45.003, 10, 16_400, 0, -30],
+    [true, false],
+    'changed',
+  ],
+]) {
+  test(`a Context overview read during ${motion} answers ${shows}`, async (t) => {
+    const { cards, run, finish } = pendingPanelRead(t);
+    cards.panelSurface = 'view';
+    const oldView = cards.view;
+    t.after(() => cards.setView(oldView));
+    const publish = (eye, isMoving) => {
+      const pose = poseAt(...eye);
+      const { lat, lon, height, heading, pitch, roll } = pose;
+      cards.setView(
+        {
+          center: { lat: lat + 0.2, lon },
+          rect: { west: lon - 1, east: lon + 1, south: lat, north: lat + 1 },
+          heightM: height,
+          eye: { lat, lon },
+          frustum: viewFrameOf(pose),
+          pose: { lat, lon, height, heading, pitch, roll },
+        },
+        { settled: !isMoving },
+      );
+    };
+    publish(from, moving[0]);
+    const pending = run('get_entity_context', {});
+    await new Promise((resolve) => setImmediate(resolve));
+    publish(to, moving[1]);
+    finish(null);
+    const { panel } = await pending;
+    assert.equal(panel.shows, shows);
+    if (shows === 'view')
+      assert.deepEqual(panel.view.center, { lat: from[0] + 0.2, lon: from[1] });
   });
 }
 

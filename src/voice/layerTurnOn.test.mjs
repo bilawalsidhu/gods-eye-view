@@ -16,6 +16,7 @@ import { turns } from '../testSupport/until.mjs';
 import { worldClock } from '../time/worldClock.js';
 import { setLocale } from '../i18n/index.js';
 import { composeCatalog, coreTools } from '../tools/index.js';
+import { createOsmOverlayLayers } from '../data/osmOverlays.js';
 import { createBundledOutlineService } from '../tools/outlines.js';
 
 installVoiceWindow();
@@ -1743,6 +1744,42 @@ test('frame_overhead on Flights with a failed read, before its first snapshot, s
   const result = await runner('frame_overhead', { target: 'flights' });
   assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
   runner.dispose();
+});
+
+test('a layer of map pictures gives no count, on or never turned on, and is framed at once', async (t) => {
+  const globe = {
+    imagery: { add: () => ({ remove() {} }) },
+    isGlobeVisible: () => true,
+  };
+  const { runner, dataManager } = await runnerWith(
+    createOsmOverlayLayers({ globeOf: () => globe }),
+    { styleManager: { activeStyle: 'normal' } },
+  );
+  t.after(async () => {
+    runner.dispose();
+    await dataManager.destroyAll();
+  });
+  await dataManager.setEnabled('sea-marks', true, { origin: 'test' });
+
+  const menu = await runner('show_data_layers_menu');
+  assert.deepEqual(
+    menu.layers.map(({ id, count }) => [id, count]),
+    [
+      ['sea-marks', null],
+      ['ski-pistes', null],
+    ],
+  );
+  const view = await runner('get_current_view_state');
+  assert.equal(view.layers[0].count, null);
+  assert.equal(view.feedProvenance.layers[0].count, null);
+  assert.deepEqual(view.display.lines, ['Sea Marks · nominal']);
+  const context = await runner('get_entity_context');
+  assert.deepEqual(
+    context.scene.enabledLayers.map(({ id, count }) => [id, count]),
+    [['sea-marks', null]],
+  );
+  const framed = await runner('frame_overhead', { target: 'sea-marks' });
+  assert.notEqual(framed.code, 'NOT_READY', framed.error);
 });
 
 test('frame_overhead whose layer has not brought data after the wait says it is loading, not zero', async (t) => {

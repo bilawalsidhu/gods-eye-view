@@ -6,6 +6,7 @@ import {
 import {
   DETECTION_THEME_MAP,
   WORLD_OVERLAY_STYLE,
+  onOverlayLook,
   nativeCardPlateForTheme,
   resolveOverlayThemeKey,
 } from '../overlays/worldOverlayTokens.js';
@@ -19,6 +20,7 @@ import { t } from '../i18n/index.js';
 import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { reachPlace, reachView } from '../ui/reachText.js';
 import { heightsOf } from '../queries/heights.js';
 import { isUpdateFrame } from '../renderGovernor.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
@@ -251,6 +253,7 @@ export function createScreenAnnotationRenderer(
   ) {
     window.addEventListener('gev:style-change', onStyleChange);
   }
+  const removeLookListener = onOverlayLook(onStyleChange);
   let removeOverlayClick = null;
   if (typeof onSelectMark === 'function') {
     try {
@@ -1247,6 +1250,7 @@ export function createScreenAnnotationRenderer(
     ) {
       window.removeEventListener('gev:style-change', onStyleChange);
     }
+    removeLookListener();
     globalThis.document?.fonts?.removeEventListener?.(
       'loadingdone',
       onFontsLoaded,
@@ -1339,6 +1343,7 @@ function partViews(parts) {
       key: 'callout',
       tag: 'callout',
       text: label.text,
+      name: label.name,
       fill: label.fill,
       transient: Boolean(label.transient),
       selected: Boolean(label.selected),
@@ -1372,11 +1377,22 @@ function bubbleView(label) {
   };
 }
 
+/**
+ * The name a hand-drawn mark's label starts with. A flight-time area's own name
+ * is the whole title ("Arusha · 45 min · Helicopter"), so there it is the place,
+ * as long as the name starts with the place and time.
+ */
+function labelName(anno) {
+  const { name = null, reach } = anno ?? {};
+  return (reach && reachPlace(name, reachView(reach))) || name;
+}
+
 function makeCallout(text, c, anno = null) {
   if (!text) return null;
   return {
     annoId: anno?.id ?? null,
     text,
+    name: labelName(anno),
     fill: c,
     transient: Boolean(anno?.transient),
     selected: Boolean(anno?.selected),

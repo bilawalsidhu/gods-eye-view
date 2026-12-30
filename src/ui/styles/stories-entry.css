@@ -17,10 +17,6 @@
   --menu-bg: var(--color-surface-raised);
   --warn: var(--color-warning);
   --cable: var(--color-info);
-  --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --panel-radius: 16px;
-  --btn-radius: 10px;
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   --transition-smooth: 300ms cubic-bezier(0.4, 0, 0.2, 1);
   --review-h: 46px;
@@ -125,7 +121,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 16px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.92);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.35);
   box-shadow: 0 16px 40px rgb(var(--color-black-rgb) / 0.5);
@@ -287,7 +283,7 @@ html.assistant-panel-open #gev-stories .gs-pop,
   body.mobile-shell
   #gev-stories
   :is(.gs-entry, .gs-pop),
-.locale-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
+.corner-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
 html.dialog-open body.mobile-shell #gev-stories .gs-entry,
 html.dialog-open #gev-stories .gs-pop {
   display: none;

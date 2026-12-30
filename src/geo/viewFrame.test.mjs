@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { destinationPoint, greatCircleKm, wrapLon } from '../geoDistance.js';
 import { fromDegrees } from './ellipsoid.js';
 import {
   recordFrameTest,
   seenHeightM,
   setDrawnPoint,
   viewFrameOf,
+  viewFrameReachKm,
   viewFrameTest,
 } from './viewFrame.js';
 
@@ -172,4 +174,44 @@ test('a record is tested where its layer draws it, else at its own position', (t
   setDrawnPoint('test-layer', () => outside);
   assert.equal(inView('test-layer', inside), false);
   assert.equal(recordFrameTest(null), null);
+});
+
+test('the reach covers every member up to the lookup ceiling', () => {
+  let seed = 35791;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  for (const [pose, groundM = 0] of [
+    [scenes.tilt.pose],
+    [poseAt(60, 10, 50000, 135, -35)],
+    [scenes.antimeridian.pose],
+    [scenes.nadir.pose],
+    [scenes.flight.pose],
+    [poseAt(39.74, -104.99, 2600, 0, -45), 1600],
+    [poseAt(8, 77, -50, 0, -10), -100],
+  ]) {
+    const frame = viewFrameOf(pose, () => groundM);
+    const visible = viewFrameTest(frame);
+    for (const ceiling of [0, 20000]) {
+      const reach = viewFrameReachKm(frame, ceiling);
+      const heights = ceiling ? [0, 300, 12000, 20000] : [0];
+      for (let i = 0; i < 20000; i++) {
+        const at = destinationPoint(
+          pose.lat,
+          pose.lon,
+          random() * 360,
+          random() * reach * 1300,
+        );
+        at.lon = wrapLon(at.lon);
+        for (const height of heights) {
+          if (visible(at, height)) assert.ok(greatCircleKm(pose, at) <= reach);
+        }
+      }
+    }
+  }
+  const nadir = viewFrameReachKm(viewFrameOf(scenes.nadir.pose));
+  const tilt = viewFrameReachKm(viewFrameOf(scenes.tilt.pose));
+  assert.ok(nadir > 370 && nadir < 371);
+  assert.ok(tilt > 250 && tilt < 256);
 });

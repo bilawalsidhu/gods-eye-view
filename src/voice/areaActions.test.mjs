@@ -1814,6 +1814,37 @@ for (const locale of ['ar', 'he', 'en'])
     }
   });
 
+// Hebrew and German write km as English does.
+for (const [locale, area, basis] of [
+  [
+    'ar',
+    '\u2068101,760 كم²\u2069',
+    '\u2068180 كم\u2069 · \u2068240 كم/س\u2069',
+  ],
+  [
+    'he',
+    '\u2068101,760 קמ"ר\u2069',
+    '\u2068180 km\u2069 · \u2068240 km/h\u2069',
+  ],
+  ['ru', '101 760 км²', '180 км · 240 км/ч'],
+  ['de', '101.760 km²', '180 km · 240 km/h'],
+  ['en', '101,760 km²', '180 km · 240 km/h'],
+])
+  test(`an area card gives each number its unit in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const { areas } = makeAreas({ placeSearch: geocoder(ARUSHA) });
+    const result = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes: 45, by: 'helicopter' },
+    });
+    const { lines } = presentResult('resolve_area', result).display;
+    assert.deepEqual(
+      lines.map((line) => line.replaceAll('\u00a0', ' ')),
+      [area, basis],
+    );
+  });
+
 test('a flight time with no place starts at the selected aircraft', async () => {
   const { areas } = makeAreas({
     selectedAircraft: () => ({

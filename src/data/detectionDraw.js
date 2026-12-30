@@ -9,6 +9,7 @@
  */
 import { formatNumber, t } from '../i18n/index.js';
 import { snapToHalfPixel, strokeCenter } from '../overlays/pixelSnap.js';
+import { NATIVE_CARD_STYLE } from '../overlays/worldOverlayTokens.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -282,7 +283,7 @@ export function strokeDetectionBracket(
   ctx.stroke(path);
   // Dark casing: vanishes on dark ground, holds contrast on sunlit concrete/roofs
   ctx.globalAlpha = alpha * casingAlpha;
-  ctx.strokeStyle = '#05080C';
+  ctx.strokeStyle = NATIVE_CARD_STYLE.shelfCasingColor;
   ctx.lineWidth = casingWidth;
   ctx.stroke(path);
   // Crisp tier-coloured core

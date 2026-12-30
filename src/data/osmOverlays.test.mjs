@@ -7,6 +7,7 @@ import {
   osmOverlayHiddenReason,
   osmOverlaySpec,
 } from './osmOverlays.js';
+import { layerFeedState } from './feedState.js';
 import { NO_IMAGERY_HOST } from '../maps/imageryHost.js';
 
 /** A globe port recording the imagery layers added and removed through it. */
@@ -112,14 +113,16 @@ test('a layer owns no imagery until enabled and removes it on disable', () => {
     maxLevel: 18,
     credit: { text: OSM_OVERLAYS[1].credit },
   });
-  assert.deepEqual(layer.getStats(), { count: 1, error: null });
+  const pictures = { pictureOnly: true, error: null };
+  assert.deepEqual(layer.getStats(), pictures, 'pictures have no count');
+  assert.equal(layer.getInitialStats().pictureOnly, true);
 
   const [first] = globe.layers;
   layer.disable();
   assert.equal(globe.layers.length, 0);
   assert.equal(first.removed, true);
   assert.deepEqual(layer.diagnostics(), { host: 'none', ownedCount: 0 });
-  assert.deepEqual(layer.getStats(), { count: 0, error: null });
+  assert.deepEqual(layer.getStats(), pictures);
 
   layer.enable();
   assert.notEqual(globe.layers[0], first, 're-enabling adds a fresh layer');
@@ -148,10 +151,13 @@ test('with no surface to drape on the row explains itself, and recovers when one
   layer.enable();
   assert.equal(globe.layers.length, 1, 'kept, drawn when a surface is');
   assert.equal(layer.getStats().error, NO_IMAGERY_HOST);
+  // Nothing was ever drawn, so there is no earlier data to call degraded.
+  assert.equal(layerFeedState(layer.getStats()), 'unavailable');
 
   mapStack.surface = 'globe';
   mapStack.emit();
   assert.equal(layer.getStats().error, null);
+  assert.equal(layerFeedState(layer.getStats()), 'nominal');
 });
 
 test('without a map stack, the viewer’s globe decides, polled by the stats', () => {
