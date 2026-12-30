@@ -3544,7 +3544,7 @@ export function createGevActionRunner({
                 if (!takeLate()) {
                   const target = strait
                     ? extractTargetFromRegion(strait)
-                    : extractTargetFromPlace(place);
+                    : extractTargetFromPlace(place, placeName);
                   if (target) {
                     const refusal = await frameTarget(target);
                     if (refusal) return refusal;
@@ -6370,11 +6370,18 @@ function canAutoFlyViewer(viewer) {
  * radius scope that names no distance.
  */
 const POINT_RADIUS_KM = 100;
+/** The same for a sea: most seas fit in it. */
+const SEA_RADIUS_KM = 1000;
 
-/** A geocoded place as a target to frame, or null when it has no point. */
-function extractTargetFromPlace(place) {
+/**
+ * A geocoded place as a target to frame, or null when it has no point.
+ * `asked` is the name it was searched by: the place search gives some seas
+ * neither an extent nor a kind.
+ */
+function extractTargetFromPlace(place, asked) {
   if (!Number.isFinite(place?.lat) || !Number.isFinite(place?.lng)) return null;
   const { southwest, northeast } = place.viewport ?? {};
+  const isSea = !place.types?.length && /\b(sea|ocean|gulf)\b/i.test(asked);
   return extractTargetFromRegion({
     name: place.name,
     center: { lat: place.lat, lon: place.lng },
@@ -6382,7 +6389,7 @@ function extractTargetFromPlace(place) {
       ? {
           bbox: [southwest.lng, southwest.lat, northeast.lng, northeast.lat],
         }
-      : { radiusKm: POINT_RADIUS_KM }),
+      : { radiusKm: isSea ? SEA_RADIUS_KM : POINT_RADIUS_KM }),
   });
 }
 

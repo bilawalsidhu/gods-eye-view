@@ -15299,7 +15299,7 @@ test('a place shown without its boundary is framed whole, over its own point', a
       { lat: 58, lng: 20, viewport: placeBox(9, 53, 30, 66) },
       1_000_000,
     ],
-    ['South China Sea', { lat: 12, lng: 114, viewport: null }, 100_000],
+    ['South China Sea', { lat: 12, lng: 114, viewport: null }, 3_500_000],
     // Extents that span every longitude: their middle is another continent.
     [
       'United States',
