@@ -3548,10 +3548,11 @@ export function createGevActionRunner({
                   if (autoFlew) shownFrom = target;
                   placeShown = inView || didAutoFly;
                   approximate = placeShown && place?.partial_match === true;
-                  // A partial match is named as what was found.
-                  const shownName = approximate
-                    ? place.label || place.name
-                    : placeName;
+                  // A region goes by its own name, a partial match by the name
+                  // of what was found.
+                  const shownName =
+                    known?.region?.name ??
+                    (approximate ? place.label || place.name : placeName);
                   mapNote = autoFlew
                     ? ` The map moved to ${shownName}.`
                     : didAutoFly

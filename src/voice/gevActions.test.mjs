@@ -15372,6 +15372,13 @@ test('a slow boundary asks an embedding application about the place first', asyn
       says: /map moved to Northern Sector/,
     },
     {
+      title: 'a region it gives a name of its own',
+      name: 'sector:7',
+      known: circle('Outer Harbour', 4, 100, 400),
+      over: { lat: 4, lng: 100 },
+      says: /map moved to Outer Harbour\./,
+    },
+    {
       title: 'its own circle for a built-in strait',
       name: 'Strait of Hormuz',
       known: circle('Strait of Hormuz', 24, 60, 300),
