@@ -42,7 +42,7 @@
   padding: 4px;
   background: rgb(var(--color-surface-raised-rgb) / 0.96);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   box-shadow: 0 10px 28px rgb(var(--color-black-rgb) / 0.5);
 }
 

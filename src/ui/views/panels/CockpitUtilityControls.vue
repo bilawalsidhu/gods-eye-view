@@ -95,8 +95,8 @@ const radioLabel = computed(() =>
     </div>
     <div class="cockpit-utility-rail" :class="{ 'is-open': open.display || open.radio }">
       <span class="cockpit-utility-rail__labels" aria-hidden="true">
-        <span>{{ visual }}</span>
-        <span>{{ t('RADIO') }}</span>
+        <span class="cockpit-utility-rail__label">{{ visual }}</span>
+        <span class="cockpit-utility-rail__label">{{ t('RADIO') }}</span>
       </span>
       <span class="cockpit-utility-rail__icons">
         <UiButton class="cockpit-utility-rail__item" data-cockpit-rail-item="display" :class="{ 'is-on': open.display }" :aria-expanded="String(open.display)" aria-controls="cockpit-display-panel" :aria-label="displayLabel" :title="displayLabel" @click="act('toggleCockpitUtility', 'display')"><UiIcon :name="VISUAL.icon" :size="null" /></UiButton>

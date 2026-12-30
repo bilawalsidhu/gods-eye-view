@@ -13,7 +13,8 @@ import {
   scaleToGeodeticSurface,
 } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
-import { distanceSquared } from '../../geo/vector.js';
+import { copyInto, distanceSquared } from '../../geo/vector.js';
+import { setDrawnPoint } from '../../geo/viewFrame.js';
 import {
   approxDistanceKm,
   approxDistanceM,
@@ -252,8 +253,8 @@ export function createRendering({ state, services, parts }) {
     );
     state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
-    // One marker per covered feed, shown while the camera is too high for
-    // trains (viewport.js): the globe shows where the layer has trains.
+    // One marker per covered feed, shown until a feed is in range
+    // (`coverageShown`): the globe shows where the layer has trains.
     state._coverage = createCoverageMarkers({
       viewer,
       id: `rail:${instance}:coverage`,
@@ -930,6 +931,15 @@ export function createRendering({ state, services, parts }) {
   function paintAll() {
     for (const entry of state._trains.values()) paint(entry);
   }
+
+  setDrawnPoint('rail', (record, _id, out) => {
+    const entry = state._trains.get(record?.id);
+    const marker = entry?.marker;
+    if (!marker || (marker.show === false && !entry.modelOwnsVisual))
+      return false;
+    copyInto(marker.position, out);
+    return true;
+  });
 
   function addMarker(entry) {
     const marker = {

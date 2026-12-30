@@ -113,6 +113,7 @@ import {
   layerMatchesSpotlightTarget,
   spotlightVisit,
 } from '../../data/spotlight.js';
+import { setDrawnPoint } from '../../geo/viewFrame.js';
 
 function haversineKm(aLat, aLon, bLat, bLon) {
   const rad = Math.PI / 180;
@@ -503,6 +504,25 @@ export function createRendering({
       visual.position
     );
   }
+
+  // Following the world clock, or placed by a host, an icon moves on from
+  // its record's fix. `record` may be an analyst row, keyed by `vesselId`.
+  function drawnPoint(record, _id, out) {
+    const own = state.records.byId?.get(record?.vesselId ?? record?.id);
+    const visual = own && visualRecords.get(own);
+    if (!visual?.position || visual.groundUnknown === true) return false;
+    const at =
+      (segmentsOn() &&
+        state.icons?.position(visual.iconId, vesselState.worldNow(), out)) ||
+      visual.position;
+    out.x = at.x;
+    out.y = at.y;
+    out.z = at.z;
+    return true;
+  }
+  // The highlight asks under both names.
+  setDrawnPoint('ais-live-vessels', drawnPoint);
+  setDrawnPoint('vessels', drawnPoint);
 
   function prepareRecordVisual(record) {
     let visual = visualRecords.get(record);

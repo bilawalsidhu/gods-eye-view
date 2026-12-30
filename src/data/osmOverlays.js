@@ -151,14 +151,17 @@ export function createOsmOverlayLayer(overlay, { globeOf = findGlobe } = {}) {
     update() {
       return true;
     },
+    // Before its first enable the row says the same.
+    getInitialStats: () => ({ pictureOnly: true }),
     getStats() {
       // Without a controller subscription the stats poll doubles as the
       // map-stack watch.
       if (enabled && !unsubscribeMap) surface = drapeSurface();
       // No globe port yet (a viewer whose renderer came later): try again.
       if (enabled && !owned) sync();
+      // Map pictures: there is nothing to count and no update to date.
       return {
-        count: enabled ? 1 : 0,
+        pictureOnly: true,
         error: osmOverlayHiddenReason(enabled, surface),
       };
     },
