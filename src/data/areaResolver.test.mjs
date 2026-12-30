@@ -419,6 +419,11 @@ test('the view settles an ambiguous name only when it is inside one of them', as
   view = { lat: 31, lon: 71 };
   const again = await moving.resolver.resolve({ query: 'Punjab' });
   assert.equal(again.record.meta.country, 'Pakistan');
+  // The view the question was asked over decides, not a later one.
+  view = { lat: 0, lon: 0 };
+  const late = moving.resolver.resolve({ query: 'Punjab' });
+  view = { lat: 31, lon: 75.5 };
+  assert.equal((await late).needsClarification, true);
 });
 
 test('a qualifier skips the natural-region pack, which cannot check it', async () => {

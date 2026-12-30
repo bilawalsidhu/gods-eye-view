@@ -357,7 +357,7 @@ export function createAreaResolver({
     return { ok: true, record, confidence, rung: 'bundled' };
   }
 
-  async function lookup({ query, level, within }, { signal }) {
+  async function lookup({ query, level, within, center }, { signal }) {
     const { level: levelHint } = splitLevelWord(query);
     const searchText = within ? `${query}, ${within}` : query;
     let bundledRefusal = null;
@@ -479,7 +479,6 @@ export function createAreaResolver({
         return storeAdmin(places[0], 0.95, identity);
       }
       if (places.length > 1) {
-        const center = viewCenter();
         const holding = center
           ? places.filter((admin) => {
               const prepared = prepareArea(admin.polygons);
@@ -620,8 +619,9 @@ export function createAreaResolver({
     // The outline ladder and geocoder pick by the view ("Springfield" over
     // Illinois), so an answer is reused or shared only within the same
     // ~2° view cell. A name that normalizes to nothing is never cached.
+    const center = viewCenter();
     const key = nameKey
-      ? `${nameKey}|${level || ''}|${normalizeAreaQuery(within)}|${viewCell(viewCenter())}`
+      ? `${nameKey}|${level || ''}|${normalizeAreaQuery(within)}|${viewCell(center)}`
       : null;
     const recalled = key ? store.recallQuery(key) : null;
     if (recalled)
@@ -643,7 +643,10 @@ export function createAreaResolver({
       // must not cancel the answer a repeat is waiting on. The resolver's own
       // lifetime still owns the provider work, so final teardown stops it.
       activeLookups += 1;
-      pending = lookup({ query, level, within }, { signal: lifetime.signal })
+      pending = lookup(
+        { query, level, within, center },
+        { signal: lifetime.signal },
+      )
         .then((result) => {
           assertActive();
           if (result.ok && key && !result.byView)

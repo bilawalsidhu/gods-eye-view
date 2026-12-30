@@ -93,7 +93,7 @@ import {
 } from '../geo/index.js';
 import { sphereFromPoints } from '../geo/sphere.js';
 import { eyeZoomed } from '../geo/eyeMoves.js';
-import { isViewFrame, viewFrameOf } from '../geo/viewFrame.js';
+import { isViewFrame, viewFrameOf, viewFrameTest } from '../geo/viewFrame.js';
 import { loadViewGround, viewGroundHeight } from '../queries/heights.js';
 import {
   cameraOf,
@@ -136,13 +136,16 @@ import {
   selectAnalystRows,
   validateAnalystSpec,
 } from '../data/analystEngine.js';
+import { findApproximateStrait } from '../data/approximateStraits.js';
 import { worldClock } from '../time/worldClock.js';
 import {
   buildSpotlightPredicate,
   clearSpotlight,
   getSpotlightClearEpoch,
+  getSpotlightMode,
   getSpotlightState,
   isSpotlightActive,
+  layerMatchesSpotlightTarget,
   NON_TEXT_SPOTLIGHT_FIELDS,
   normalizeSpotlightTextValues,
   refreshSpotlightFromAnalystItems,
@@ -450,6 +453,11 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/**
+ * Once a region's boundary is late, its point gets this long to be found, and
+ * the boundary this long again after the flight there.
+ */
+const LATE_REGION_WAIT_MS = 3000;
 /**
  * Whether a layer's coverage wait ended with it still loading: not ready, not
  * failed, and not at a time outside its data.
@@ -3229,6 +3237,20 @@ export function createGevActionRunner({
         ...extra,
       });
 
+      // A named scope's place, or null when it is not found or the search fails.
+      const geocodeScope = async (text, options = {}) => {
+        try {
+          const outcome = await placeSearch.geocode(text, {
+            ...options,
+            signal: queryAbort.signal,
+          });
+          return exactPlace(outcome, text).place;
+        } catch (error) {
+          if (error?.name === 'AbortError' && queryStillCurrent()) throw error;
+          return null;
+        }
+      };
+
       try {
         // Strip runner-only fields so the engine receives pure query args.
         const asked = { ...args };
@@ -3248,20 +3270,7 @@ export function createGevActionRunner({
           (scope.center === undefined || scope.center === null) &&
           String(scope.name ?? '').trim()
         ) {
-          let place = null;
-          try {
-            ({ place } = exactPlace(
-              await placeSearch.geocode(String(scope.name).trim(), {
-                signal: queryAbort.signal,
-              }),
-              String(scope.name).trim(),
-            ));
-          } catch (error) {
-            if (error?.name === 'AbortError' && !queryStillCurrent()) {
-              return cancelledAnswer();
-            }
-            if (error?.name === 'AbortError') throw error;
-          }
+          const place = await geocodeScope(String(scope.name).trim());
           if (!queryStillCurrent()) return cancelledAnswer();
           if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
             queryArgs = {
@@ -3360,6 +3369,8 @@ export function createGevActionRunner({
         let preResolvedRegion = null;
         let preResolvedArea = null;
         let didAutoFly = false;
+        // Whether a flight ended where it was sent, so the map did move.
+        let autoFlew = false;
         let autoFlyTarget = null;
         const effectiveScope = queryArgs.scope;
         const hasTrackedViewportLayer =
@@ -3402,10 +3413,17 @@ export function createGevActionRunner({
               effectiveScope.center &&
               !effectiveScope.fromPointer));
 
-        // Fly to a target that is out of view. Returns the answer that ends
-        // the query (Cockpit, cancelled, no flight), or null to go on.
-        const frameTarget = async (target, destination) => {
-          if (!isTargetOutsideView(viewer, target)) return null;
+        const layersOffNow = () =>
+          (requestedLayers || []).filter(
+            (id) =>
+              dataManager?.layers?.has?.(id) && !dataManager.isEnabled?.(id),
+          );
+
+        // Fly to a target that is out of view, or to any with `always`.
+        // Returns the answer that ends the query (Cockpit, cancelled, no
+        // flight), or null to go on.
+        const frameTarget = async (target, { always = false } = {}) => {
+          if (!always && !isTargetOutsideView(viewer, target)) return null;
           if (styleManager?.getCockpitState?.()?.active) {
             return {
               ok: false,
@@ -3416,9 +3434,15 @@ export function createGevActionRunner({
             };
           }
           if (!canAutoFlyViewer(viewer)) return null;
+          const rangeM = computeAutoFlyRangeM(target);
           const flyResult = await runGevAction(
             'fly_to_location',
-            { ...destination, waitForArrival: true },
+            {
+              latitude: target.lat,
+              longitude: target.lon,
+              ...(rangeM ? { rangeM } : {}),
+              waitForArrival: true,
+            },
             {
               ...runOptions,
               internalAutoFly: true,
@@ -3440,68 +3464,103 @@ export function createGevActionRunner({
             };
           }
           didAutoFly = true;
+          autoFlew ||= flyResult.arrived === true;
           return null;
         };
 
         if (isNamedVisualTarget || needsCoverageTargetOnly) {
+          // Where the camera went by the place's point, before its boundary.
+          let shownFrom = null;
           if (effectiveScope.kind === 'region') {
             const placeName = effectiveScope.name;
-            const lookUpRegion = () =>
-              resolveRegionRing(placeName, { signal: queryAbort.signal });
             let region = null;
-            // What a timed-out answer says of the map, for a place asked to
-            // be shown.
+            // What the answer says of the map once the place is shown without
+            // its boundary. Empty when that was not tried.
             let mapNote = '';
+            let placeShown = false;
+            let approximate = false;
+            const mapFields = () => ({
+              ...(autoFlew ? { autoFlew: true } : {}),
+              ...(approximate ? { approximate: true } : {}),
+            });
             try {
-              region = await lookUpRegion();
+              region = await resolveRegionRing(placeName, {
+                signal: queryAbort.signal,
+              });
               if (
                 region?.error === 'region-timeout' &&
                 isNamedVisualTarget &&
                 queryStillCurrent()
               ) {
-                // The place is shown without its boundary. It is flown to by
-                // its point, as a picked place is: a flight by name waits for
-                // the same region pack that a slow boundary lookup waits for.
-                // The lookup keeps running during the flight, so it is asked
-                // once more on arrival.
-                const place = await placeSearch
-                  .geocode(String(placeName).trim(), {
-                    signal: queryAbort.signal,
-                  })
-                  .then(
-                    (outcome) => exactPlace(outcome, String(placeName)).place,
-                    () => null,
+                // The place is shown without its boundary, by its point: a
+                // flight by name waits for the same region pack as the
+                // boundary. The lookup still runs. It is joined before the
+                // camera moves, because the view decides what a name means.
+                let late = null;
+                const lateLookup = resolveRegionRing(placeName, {
+                  signal: queryAbort.signal,
+                  budgetMs: Infinity,
+                }).then(
+                  (found) => {
+                    late = { found };
+                  },
+                  (error) => {
+                    late = { error };
+                  },
+                );
+                const takeLate = () => {
+                  if (late?.error) throw late.error;
+                  if (late && late.found?.error !== 'region-timeout')
+                    region = late.found;
+                  return region?.error !== 'region-timeout';
+                };
+                const strait = findApproximateStrait(placeName);
+                let place = null;
+                if (!strait)
+                  await waitAtMost(
+                    geocodeScope(String(placeName).trim(), {
+                      bias: defaultAnnotationResolver.viewportBias(viewer),
+                    }).then((found) => {
+                      place = found;
+                    }),
+                    LATE_REGION_WAIT_MS,
+                    queryAbort.signal,
                   );
                 if (!queryStillCurrent()) return cancelledAnswer();
-                const extent = viewportExtent(place?.viewport);
-                const target =
-                  Number.isFinite(place?.lat) && Number.isFinite(place?.lng)
-                    ? extractTargetFromRegion({
-                        name: placeName,
-                        center: { lat: place.lat, lon: place.lng },
-                        bbox: extent && [
-                          extent[0],
-                          extent[3],
-                          extent[2],
-                          extent[1],
-                        ],
-                      })
-                    : null;
-                if (target) {
-                  const refusal = await frameTarget(target, {
-                    latitude: place.lat,
-                    longitude: place.lng,
-                    placeTypes: place.types || [],
-                    extent,
-                  });
-                  if (refusal) return refusal;
+                if (!takeLate()) {
+                  const target = strait
+                    ? extractTargetFromRegion(strait)
+                    : extractTargetFromPlace(place);
+                  if (target) {
+                    const refusal = await frameTarget(target);
+                    if (refusal) return refusal;
+                  }
+                  if (autoFlew) shownFrom = target;
+                  placeShown =
+                    Boolean(target) &&
+                    (didAutoFly || !isTargetOutsideView(viewer, target));
+                  approximate = placeShown && place?.partial_match === true;
+                  // A partial match is named as what was found.
+                  const shownName = approximate
+                    ? place.label || place.name
+                    : placeName;
+                  mapNote = autoFlew
+                    ? ` The map moved to ${shownName}.`
+                    : didAutoFly
+                      ? ` The map is on its way to ${shownName} but has not arrived.`
+                      : placeShown
+                        ? ` ${shownName} is already in view.`
+                        : ' The map did not move.';
+                  if (didAutoFly) {
+                    await waitAtMost(
+                      lateLookup,
+                      LATE_REGION_WAIT_MS,
+                      queryAbort.signal,
+                    );
+                    if (!queryStillCurrent()) return cancelledAnswer();
+                    takeLate();
+                  }
                 }
-                mapNote = didAutoFly
-                  ? ` The map moved to ${placeName}.`
-                  : target && !isTargetOutsideView(viewer, target)
-                    ? ` ${placeName} is already in view.`
-                    : ' The map did not move.';
-                if (didAutoFly) region = await lookUpRegion();
               }
             } catch (error) {
               if (queryAbort.signal.aborted || !queryStillCurrent()) {
@@ -3511,12 +3570,35 @@ export function createGevActionRunner({
             }
             if (!queryStillCurrent()) return cancelledAnswer();
             if (region?.error === 'region-timeout') {
+              // The place is on screen, so its layers are turned on, or named.
+              const off = placeShown ? layersOffNow() : [];
+              let layers = {};
+              if (off.length && shouldEnableLayers) {
+                const { turnedOn, loading, failed } = await turnLayersOn(off, {
+                  ...runOptions,
+                  signal: queryAbort.signal,
+                  isCurrent: queryStillCurrent,
+                });
+                layers = {
+                  layersTurnedOn: turnedOn,
+                  ...(loading.length ? { layersStillLoading: loading } : {}),
+                  ...(failed.length ? { layersNotTurnedOn: failed } : {}),
+                };
+                if (!queryStillCurrent()) return cancelledAnswer(layers);
+              } else if (off.length) layers = layersOffContext(off);
+              const filterNote =
+                placeShown &&
+                getSpotlightMode() !== 'spotlight' &&
+                requestedLayers.some(layerMatchesSpotlightTarget)
+                  ? ' An earlier filter still hides some contacts; clear_spotlight removes it.'
+                  : '';
               return {
                 ok: false,
                 action: 'analyst_query',
                 code: 'region-timeout',
-                error: `Looking up the boundary for "${placeName}" is taking too long${mapNote ? ', so nothing was counted or highlighted' : ''} — ask again in a moment.${mapNote}`,
-                ...(didAutoFly ? { autoFlew: true } : {}),
+                error: `Looking up the boundary for "${placeName}" is taking too long, so nothing was counted or highlighted — ask again in a moment.${mapNote}${filterNote}`,
+                ...mapFields(),
+                ...layers,
                 coverage: {
                   layersQueried: [],
                   scope: `region:${effectiveScope.name}:timeout`,
@@ -3531,9 +3613,8 @@ export function createGevActionRunner({
                 needsClarification: true,
                 query: effectiveScope.name,
                 candidates: region.candidates || [],
-                error:
-                  region.error ||
-                  `"${effectiveScope.name}" names more than one place — ask which one.`,
+                error: `${region.error || `"${effectiveScope.name}" names more than one place — ask which one.`}${mapNote}`,
+                ...mapFields(),
                 then: 'After the user picks, call resolve_area with that candidateId, then analyst_query with scope {kind:"area", areaId}.',
                 coverage: {
                   layersQueried: [],
@@ -3549,7 +3630,8 @@ export function createGevActionRunner({
                 ok: false,
                 action: 'analyst_query',
                 code: 'REGION_UNRESOLVED',
-                error: `I couldn't resolve a boundary for "${effectiveScope.name}" — try a state, country, or a named natural region.`,
+                error: `I couldn't resolve a boundary for "${effectiveScope.name}" — try a state, country, or a named natural region.${mapNote}`,
+                ...mapFields(),
                 coverage: {
                   layersQueried: [],
                   scope: `region:${effectiveScope.name}:unresolved`,
@@ -3591,12 +3673,13 @@ export function createGevActionRunner({
             };
           }
 
-          if (isNamedVisualTarget && autoFlyTarget) {
-            const rangeM = computeAutoFlyRangeM(autoFlyTarget);
+          if (
+            isNamedVisualTarget &&
+            autoFlyTarget &&
+            !(shownFrom && viewHoldsTarget(shownFrom, autoFlyTarget))
+          ) {
             const refusal = await frameTarget(autoFlyTarget, {
-              latitude: autoFlyTarget.lat,
-              longitude: autoFlyTarget.lon,
-              ...(rangeM ? { rangeM } : {}),
+              always: Boolean(shownFrom),
             });
             if (refusal) return refusal;
           }
@@ -3648,12 +3731,7 @@ export function createGevActionRunner({
         //    or when we auto-flew to a new destination for viewport-loaded data.
         let turned = null;
         let waitingLayers = [];
-        const offAtStart = requestedLayers
-          ? requestedLayers.filter(
-              (id) =>
-                dataManager?.layers?.has?.(id) && !dataManager.isEnabled?.(id),
-            )
-          : [];
+        const offAtStart = layersOffNow();
 
         if (offAtStart.length && shouldEnableLayers) {
           const startedAt = Date.now();
@@ -3900,7 +3978,7 @@ export function createGevActionRunner({
                 spotlight,
                 preResolvedArea?.areaId || effectiveScope?.areaId || null,
               ),
-              ...(didAutoFly ? { autoFlew: true } : {}),
+              ...(autoFlew ? { autoFlew: true } : {}),
               ...(turned || {}),
               layersStillLoading: loadingIds,
             };
@@ -4050,7 +4128,7 @@ export function createGevActionRunner({
             {
               ...rawAnswer,
               ...(hasExplicitShow ? { show: showMode } : {}),
-              ...(didAutoFly ? { autoFlew: true } : {}),
+              ...(autoFlew ? { autoFlew: true } : {}),
               ...waiting,
               ...(outsideLayers.length
                 ? {
@@ -6225,7 +6303,10 @@ function isTargetOutsideView(viewer, target) {
   ) {
     return false;
   }
-  const viewBox = cameraViewBox(viewer);
+  const inFrame = viewFrameTest(viewFrameOf(findCamera(viewer)?.pose?.()));
+  if (inFrame && !inFrame(target)) return true;
+  // The rectangle around the view, for a camera with no usable frame.
+  const viewBox = inFrame ? null : cameraViewBox(viewer);
   if (
     Array.isArray(viewBox) &&
     viewBox.length === 4 &&
@@ -6266,12 +6347,41 @@ function canAutoFlyViewer(viewer) {
   );
 }
 
-/** A geocoded viewport as a picked place's extent, [west, north, east, south]. */
-function viewportExtent(viewport) {
-  const { southwest, northeast } = viewport ?? {};
-  return southwest && northeast
-    ? [southwest.lng, northeast.lat, northeast.lng, southwest.lat]
-    : null;
+/**
+ * The radius shown around a place the geocoder gives no extent for, as for a
+ * radius scope that names no distance.
+ */
+const POINT_RADIUS_KM = 100;
+
+/** A geocoded place as a target to frame, or null when it has no point. */
+function extractTargetFromPlace(place) {
+  if (!Number.isFinite(place?.lat) || !Number.isFinite(place?.lng)) return null;
+  const { southwest, northeast } = place.viewport ?? {};
+  return extractTargetFromRegion({
+    name: place.name,
+    center: { lat: place.lat, lon: place.lng },
+    ...(southwest && northeast
+      ? {
+          bbox: [southwest.lng, southwest.lat, northeast.lng, northeast.lat],
+        }
+      : { radiusKm: POINT_RADIUS_KM }),
+  });
+}
+
+/**
+ * Whether the view flown to for `shown` also shows `target`, the boundary
+ * found for the same place, whole. The camera stands about as high as half
+ * its range, and a layer loaded by view holds a circle that wide.
+ */
+function viewHoldsTarget(shown, target) {
+  const shownM = computeAutoFlyRangeM(shown);
+  const rangeM = computeAutoFlyRangeM(target);
+  const offsetKm = greatCircleKm(shown, target);
+  if (!shownM || !rangeM || !(offsetKm <= target.radiusKm)) return false;
+  return (
+    Math.min(rangeM, (offsetKm + target.radiusKm) * 1_750) <= shownM &&
+    shownM <= TOO_HIGH_TO_SHOW * rangeM
+  );
 }
 
 function computeAutoFlyRangeM(target) {

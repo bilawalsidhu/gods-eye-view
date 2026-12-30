@@ -842,10 +842,13 @@ export function createVoiceAreas({
    * A lookup that timed out or failed for now answers `region-timeout`; a
    * city with no boundary found is a radius around its geocoded point.
    */
-  async function resolveRegion(name, { signal } = {}) {
+  async function resolveRegion(
+    name,
+    { signal, budgetMs = REGION_BUDGET_MS } = {},
+  ) {
     const result = await resolver.resolve(
       { query: name },
-      { signal, budgetMs: REGION_BUDGET_MS },
+      { signal, budgetMs },
     );
     const outranked = await hostOutranks(result, name, signal);
     if (signal?.aborted) return null;
