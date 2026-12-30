@@ -283,7 +283,7 @@ html.assistant-panel-open #gev-stories .gs-pop,
   body.mobile-shell
   #gev-stories
   :is(.gs-entry, .gs-pop),
-.locale-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
+.corner-picker-open body.mobile-shell #gev-stories :is(.gs-entry, .gs-pop),
 html.dialog-open body.mobile-shell #gev-stories .gs-entry,
 html.dialog-open #gev-stories .gs-pop {
   display: none;
