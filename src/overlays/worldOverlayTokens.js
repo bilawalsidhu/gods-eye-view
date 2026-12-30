@@ -11,16 +11,18 @@ export const MAX_SOURCE_COHORT_LIMIT = 900;
 
 // The page's theme, read once as this module loads: a canvas cannot use CSS
 // variables, and a frame must not look them up. Each default is the one
-// src/ui/styles/map-cards.css sets, for a page without that sheet.
+// src/ui/styles/map-cards.css sets, for a page without that sheet, and stands in
+// for a value the canvas could not use.
 const _root = globalThis.document?.documentElement;
 const _theme = _root && globalThis.getComputedStyle?.(_root);
 const themed = (name) => _theme?.getPropertyValue?.(name)?.trim() || '';
 
 /** A theme's `r g b` triplet as `r, g, b`, or the default. */
 function channels(name, fallback) {
-  const value = themed(name);
-  return /^\d{1,3} \d{1,3} \d{1,3}$/.test(value)
-    ? value.replaceAll(' ', ', ')
+  const value = themed(name).split(/\s+/);
+  return value.length === 3 &&
+    value.every((one) => /^\d{1,3}$/.test(one) && Number(one) <= 255)
+    ? value.join(', ')
     : fallback;
 }
 
@@ -38,8 +40,8 @@ function hex(name, fallback) {
 }
 
 function pixels(name, fallback) {
-  const value = Number.parseFloat(themed(name));
-  return value >= 0 ? value : fallback;
+  const value = /^(\d+(?:\.\d+)?)px$/.exec(themed(name));
+  return value ? Number(value[1]) : fallback;
 }
 
 const CARD = channels('--map-card-rgb', '4, 12, 16');
@@ -49,6 +51,9 @@ const ACCENT_RGB = channels('--map-accent-rgb', '107, 232, 255');
 const GLASS = channels('--map-glass-rgb', '2, 18, 26');
 const BRACKET = channels('--map-bracket-rgb', '0, 244, 255');
 const INK_HEX = hex('--map-ink-rgb', '#05080C');
+// Labels beside contacts are placed by one digit's width, so theirs is a
+// fixed-pitch font.
+const FIXED_FONT = themed('--map-fixed-font') || '"JetBrains Mono", monospace';
 const LABEL_RADIUS = pixels('--map-label-radius', 2);
 
 /** Shared visual tokens used by every world-overlay source. */
@@ -69,6 +74,8 @@ export const WORLD_OVERLAY_STYLE = Object.freeze({
   detail: `rgba(${channels('--map-detail-rgb', '147, 161, 173')}, 0.92)`,
   leader: `rgba(${LEADER}, 0.58)`,
   accent: hex('--map-accent-rgb', '#6be8ff'),
+  // A selected or outlined mark that is not a card.
+  mark: hex('--map-mark-rgb', '#00d4ff'),
   fontLabel: `500 10px ${FONT}`,
   fontTrack: `600 10px ${FONT}`,
   fontTitle: `600 12px ${FONT}`,
@@ -144,7 +151,7 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
   titleChars: 15,
   background: WORLD_OVERLAY_STYLE.background,
   titleColor: `rgba(${channels('--map-caption-rgb', '210, 236, 244')}, 0.95)`,
-  titleFont: `600 10px ${FONT}`,
+  titleFont: `600 10px ${FIXED_FONT}`,
   accent: `rgb(${ACCENT_RGB})`,
   leader: `rgba(${ACCENT_RGB}, 0.6)`,
   rule: `rgba(${ACCENT_RGB}, 0.95)`,
@@ -176,6 +183,7 @@ export const NATIVE_CARD_STYLE = Object.freeze({
   mutedColor: `rgba(${channels('--map-glass-muted-rgb', '147, 168, 182')}, 0.78)`,
   microColor: `rgba(${channels('--map-glass-small-rgb', '200, 224, 238')}, 0.86)`,
   emphasisInk: INK_HEX,
+  filledInk: hex('--map-filled-ink-rgb', '#06130b'),
   emphasisStroke: `rgba(${channels('--map-chip-line-rgb', '3, 8, 12')}, 0.55)`,
   // Behind the glass close in, and around the words on it.
   smokeColor: hex('--map-smoke-rgb', '#050a12'),
@@ -200,12 +208,10 @@ export const NATIVE_CARD_STYLE = Object.freeze({
   fontChip: `700 9px ${FONT}`,
 });
 
-const BRACKET_FONT = themed('--map-font') || 'JetBrains Mono, monospace';
-
 /** Detection fonts and compositor glow retained for the sensor overlay. */
 export const DETECTION_STYLE = Object.freeze({
-  font: `600 10px ${BRACKET_FONT}`,
-  microFont: `500 9px ${BRACKET_FONT}`,
+  font: `600 10px ${FIXED_FONT}`,
+  microFont: `500 9px ${FIXED_FONT}`,
   glowPx: 3,
 });
 
@@ -392,7 +398,7 @@ export const DETECTION_THEME_MAP = Object.freeze({
     calloutPlate: `rgba(${GLASS}, 0.46)`,
     calloutPlateSpace: `rgba(${GLASS}, 0.54)`,
     glow: `rgba(${BRACKET}, 0.4)`,
-    dim: `rgba(${channels('--map-bracket-dim-rgb', '150, 200, 215')}, 0.66)`,
+    dim: 'rgba(150, 200, 215, 0.66)',
     cardBorder: 'rgba(255, 255, 255, 0.12)',
     blend: 'screen',
     filter: 'contrast(1.05) saturate(1.05)',

@@ -1822,7 +1822,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1 / paintScale;
     ctx.stroke();
-    ctx.fillStyle = NATIVE_CARD_STYLE.emphasisInk;
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
     ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -2040,7 +2040,7 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = NATIVE_CARD_STYLE.emphasisInk;
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
   } else {
     drawCardChrome(ctx, entry, placement, false);
     ctx.fillStyle = WORLD_OVERLAY_STYLE.title;

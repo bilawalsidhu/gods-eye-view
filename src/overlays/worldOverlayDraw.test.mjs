@@ -1222,7 +1222,7 @@ test('paintLabel fills solid spotlight accent plate with dark text ONLY for emph
   });
   assert.deepEqual(spotlightFills, [
     ['fill', '#3bff7a'],
-    ['text', '#05080C'],
+    ['text', '#06130b'],
   ]);
 
   // Plain labels and other emphasis values (such as boolean true) keep normal chrome.
@@ -1233,7 +1233,7 @@ test('paintLabel fills solid spotlight accent plate with dark text ONLY for emph
       emphasis,
     });
     assert.notEqual(fills[0][1], '#ff4444');
-    assert.notEqual(fills.at(-1)[1], '#05080C');
+    assert.notEqual(fills.at(-1)[1], '#06130b');
   }
 });
 
