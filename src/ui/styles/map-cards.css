@@ -1,0 +1,40 @@
+/* What the cards and labels drawn on the globe look like. They are painted on
+   a canvas, so src/overlays/worldOverlayTokens.js reads these once, when the
+   page loads. A theme overrides them in a `:root[data-theme]` block here.
+   The sensor views (CRT, NVG, FLIR, Noir) and the colours that tell one kind of
+   contact from another keep their own. */
+:root {
+  /* A card: its plate, selected plate, edge, words, and line to its place. */
+  --map-card-rgb: 4 12 16;
+  --map-card-selected-rgb: 5 18 24;
+  --map-line-rgb: 190 232 242;
+  --map-text-rgb: 232 240 244;
+  --map-detail-rgb: 147 161 173;
+  --map-caption-rgb: 210 236 244;
+  --map-leader-rgb: 147 213 228;
+  --map-accent-rgb: 107 232 255;
+
+  /* A glass label: its plate, edge, and rows. */
+  --map-glass-rgb: 2 18 26;
+  --map-glass-line-rgb: 232 244 255;
+  --map-glass-detail-rgb: 214 228 236;
+  --map-glass-muted-rgb: 147 168 182;
+  --map-glass-small-rgb: 200 224 238;
+
+  /* The brackets around contacts, and the words beside them. */
+  --map-bracket-rgb: 0 244 255;
+  --map-bracket-text-rgb: 200 250 255;
+  --map-bracket-dim-rgb: 150 200 215;
+
+  /* A filled label's words and the dark beside lines; its edge; the dark that
+     fills glass close in; the dark around words. */
+  --map-ink-rgb: 5 8 12;
+  --map-chip-line-rgb: 3 8 12;
+  --map-smoke-rgb: 5 10 18;
+  --map-halo-rgb: 4 8 14;
+
+  --map-card-radius: 4px;
+  --map-label-radius: 2px;
+  --map-font:
+    'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
+}
