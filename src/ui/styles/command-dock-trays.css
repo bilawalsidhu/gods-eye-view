@@ -129,7 +129,7 @@
   align-items: initial;
   width: var(--dock-voice-width);
   border-color: rgb(var(--color-danger-rgb) / 0.58);
-  border-radius: 0.4rem;
+  border-radius: calc(0.4rem * var(--corner-scale));
 }
 
 #command-dock #gev-voice-control[data-status='error'] .gev-voice-readout {
@@ -163,7 +163,7 @@
     ),
     rgb(var(--color-surface-rgb) / 0.96);
   border: 1px solid rgb(var(--color-danger-rgb) / 0.5);
-  border-radius: 0.42rem;
+  border-radius: calc(0.42rem * var(--corner-scale));
   box-shadow:
     0 0.9rem 2.2rem rgb(var(--color-black-rgb) / 0.62),
     0 0 1.4rem rgb(var(--color-danger-rgb) / 0.08);

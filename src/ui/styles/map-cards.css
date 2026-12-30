@@ -64,7 +64,8 @@
   --map-bracket-text-rgb: 255 226 190;
   --map-card-radius: 0px;
   --map-label-radius: 0px;
-  --map-news-font: 'JetBrains Mono', 'Noto Sans Arabic', monospace;
+  --map-news-font:
+    'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
 }
 
 :root[data-theme='orchid'] {

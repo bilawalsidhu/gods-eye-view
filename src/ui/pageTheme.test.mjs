@@ -61,8 +61,11 @@ test('a theme can change every corner of 5px or more', () => {
             [
               ...value
                 .replace(/calc\([^*]+\* var\(--corner-scale\)\)/g, '')
-                .matchAll(/(\d+(?:\.\d+)?)px/g),
-            ].some(([, size]) => size >= 5 && size < 99),
+                .matchAll(/(\d*\.?\d+)(px|r?em)/g),
+            ].some(([, size, unit]) => {
+              const px = unit === 'px' ? Number(size) : size * 16;
+              return px >= 5 && px < 99;
+            }),
         )
         .map(([rule]) => `${file}: ${rule.replace(/\s+/g, ' ')}`),
     );

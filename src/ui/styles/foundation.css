@@ -1031,13 +1031,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
    map-cards.css. */
 :root[data-theme='ember'] {
   --corner-scale: 0.1;
-  --font-sans:
-    'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
+  --font-sans: var(--font-mono);
 }
 :root[data-theme='orchid'] {
   --corner-scale: 1.4;
-  --font-mono:
-    'Inter', 'Noto Sans Arabic', 'Noto Sans Hebrew', -apple-system, sans-serif;
+  --font-mono: var(--font-sans);
 }
 :root[data-theme='slate'] {
   --corner-scale: 0.5;

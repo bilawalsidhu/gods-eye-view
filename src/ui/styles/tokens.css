@@ -145,6 +145,8 @@
   --color-accent-deep-rgb: 92 54 22;
   --color-accent-muted-rgb: 176 108 46;
   --color-accent-pale-rgb: 255 206 148;
+  /* Yellow: the accent is orange, and a warning must not look like it. */
+  --color-warning-rgb: 255 226 64;
 }
 
 /* Orchid: indigo night and violet, soft and round. */
@@ -164,7 +166,7 @@
   --color-accent-bright-rgb: 211 164 255;
   --color-accent-mid-rgb: 172 122 230;
   --color-accent-deep-rgb: 70 46 112;
-  --color-accent-muted-rgb: 132 92 184;
+  --color-accent-muted-rgb: 156 118 212;
   --color-accent-pale-rgb: 230 204 255;
 }
 
@@ -178,7 +180,7 @@
   --color-surface-overlay-rgb: 34 44 58;
   --color-text-primary-rgb: 230 237 243;
   --color-text-tint-rgb: 240 246 252;
-  --color-text-steel-rgb: 62 74 88;
+  --color-text-steel-rgb: 50 60 72;
   --color-text-muted-rgb: 146 159 174;
   --color-text-cool-rgb: 196 208 220;
   --color-accent-rgb: 255 184 107;
@@ -187,4 +189,6 @@
   --color-accent-deep-rgb: 84 60 34;
   --color-accent-muted-rgb: 170 122 70;
   --color-accent-pale-rgb: 255 210 154;
+  /* Yellow: the accent is orange, and a warning must not look like it. */
+  --color-warning-rgb: 255 226 64;
 }
