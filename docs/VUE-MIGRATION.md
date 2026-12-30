@@ -942,8 +942,9 @@ than `body:has(...)`. Chrome checks a `:has()` on body again after every node
 added or removed anywhere on the page and restyles the whole page when it
 does; a class changes only with the state it names. `src/ui/rail/rootClass.js`
 holds them: `v-root-class` on the element whose presence or state it names
-(the Omnibar, the voice control in the dock, `#intel-hud`, the first-run
-launcher, the World Timeline, the language picker), its hooks running inside
+(the Omnibar, the voice control in the dock, `#intel-hud`, a panel rail
+hidden because its one panel is open, the first-run launcher, the World
+Timeline, the language picker), its hooks running inside
 Vue's patch so the class changes with the element; `followSelectorRootClass()`
 for markup Vue does not render (the loading screen, followed by the Stories
 view wherever in body it is added, removed or shown, as `:has()` would); and
@@ -954,6 +955,14 @@ again. A rule selects one as `body:is(.has-omnibar *, #gev-omnibar)`: the
 second argument never matches body and keeps the specificity the
 `:has(#gev-omnibar)` it replaced had. `src/ui/pageRootClasses.test.mjs`
 holds each class to its state and every stylesheet to the pattern.
+
+A `:has()` lower down is fine while the selector's last part names an id, a
+class or an attribute: `.pp-row:has(:disabled) > :is(.pp-icon, .pp-label)`,
+not `.pp-row:has(:disabled) > :not(.ui-toggle)` or `> span`. Chrome looks up
+by that name what an added node may have changed, and where there is none it
+styles every element, or every `span`, on the page again. `canvas` and
+`select` may stand alone: a page has few.
+`src/ui/styles/hasSelectors.test.mjs` holds every stylesheet to it.
 
 ## Verification
 

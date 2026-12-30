@@ -749,12 +749,12 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-rail:has(.cockpit-utility-rail__item:nth-child(1):hover)
   .cockpit-utility-rail__labels
-  > span:nth-child(1),
+  > .cockpit-utility-rail__label:nth-child(1),
 :root
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-rail:has(.cockpit-utility-rail__item:nth-child(2):hover)
   .cockpit-utility-rail__labels
-  > span:nth-child(2) {
+  > .cockpit-utility-rail__label:nth-child(2) {
   color: var(--text-primary, var(--color-white));
 }
 

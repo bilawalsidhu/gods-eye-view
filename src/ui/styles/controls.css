@@ -348,8 +348,7 @@ html[data-locale-pending] [data-i18n] {
   cursor: not-allowed;
 }
 
-.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled)
-  > :not(.ui-toggle, .ui-switch) {
+.pp-row:has(> :is(.ui-toggle, .ui-switch):disabled) > :is(.pp-icon, .pp-label) {
   opacity: 0.45;
 }
 
