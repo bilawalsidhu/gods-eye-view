@@ -35,6 +35,13 @@ export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
  * put the work of every layer in the same frames.
  */
 export const SNAPSHOT_TURN_MS = 1_200;
+
+/**
+ * How long the paused time rests on a step after the newest loaded before its
+ * snapshot is asked for: a drag along the timeline passes many steps, and
+ * putting each one's contacts in place would hold its frames.
+ */
+export const SNAPSHOT_REST_MS = 250;
 /** The layers following each clock, in the order they take turns. */
 const followers = new WeakMap();
 
@@ -80,8 +87,8 @@ export function snapshotAnswer(snapshot) {
  *   time smoothly. A move to a step before the newest loaded asks for that
  *   step once (`replace: true`): it brings back the contacts that left
  *   after it and drops those not there yet, while those it has keep their
- *   place, as their fixes put them. Paused, a time nearing the end of the
- *   fixes after the newest asks for the snapshot there (`replace: false`).
+ *   place, as their fixes put them. Paused, a move to a step after the
+ *   newest does the same once the time rests there (SNAPSHOT_REST_MS).
  *   When play stops, what loads ahead is dropped and the snapshot of the time
  *   it stopped at takes the newest one's place (`replace: true`).
  * - Outside the source's coverage the layer is `clear()`ed and nothing loads;
@@ -148,6 +155,7 @@ export function createSnapshotTimeline({
   let gated;
   let failedUntil = -Infinity;
   let retryTimer = null;
+  let restTimer = null;
   // Each return to live; an answer to an older one is dropped.
   let handovers = 0;
   // A quiet reload of the time shown (`reloadShown`) is owed until one
@@ -210,8 +218,13 @@ export function createSnapshotTimeline({
     if (retryTimer !== null) clearTimeout(retryTimer);
     retryTimer = null;
   };
+  const stopResting = () => {
+    if (restTimer !== null) clearTimeout(restTimer);
+    restTimer = null;
+  };
   // Drop what loads; nothing that answers afterwards applies.
   const cancel = () => {
+    stopResting();
     sequence += 1;
     refreshOwed = false;
     inflight?.controller.abort();
@@ -231,6 +244,7 @@ export function createSnapshotTimeline({
   // already: play does not wait for it, and its failure clears nothing.
   // `steps`: how many steps it stands past the newest.
   function request(atMs, replace, quiet = false, steps = 1) {
+    stopResting();
     // One load at a time: an older one is dropped before a newer starts.
     inflight?.controller.abort();
     inflight?.settle(false);
@@ -381,10 +395,12 @@ export function createSnapshotTimeline({
     timeMs <= lead + timeline.spanMs;
 
   // The clock moved to a time the loaded fixes span: contacts move there as
-  // they are. A step before the newest loaded is asked for once, in place
-  // of every contact; paused, a time in the outer half of the fixes after
-  // the newest asks for the snapshot at its step, which brings those beyond.
+  // they are. A step before the newest loaded, or paused one after it, is
+  // asked for once, in place of every contact: how far each contact's fixes
+  // reach past the newest differs, and one whose fixes end short of the time
+  // would be drawn on by its last course.
   function scrubTo(timeMs, state) {
+    stopResting();
     const covered = span();
     if (!covered) return;
     if (!within(timeMs, covered)) {
@@ -395,7 +411,6 @@ export function createSnapshotTimeline({
       clearOnce();
       return;
     }
-    const half = timeline.spanMs / 2;
     const step = Math.max(covered.start, stepAtOrBefore(timeMs));
     if (step < lead) {
       if (step !== scrubbed && now() >= failedUntil) {
@@ -404,18 +419,37 @@ export function createSnapshotTimeline({
       }
       return;
     }
-    if (!playsOn(state) && timeMs > lead + half && step > lead) {
-      if (inflight?.atMs !== step && now() >= failedUntil) request(step, false);
+    const paused = !playsOn(state);
+    if (paused && step > lead) {
+      if (inflight?.atMs === step) return;
+      // Another step still loading would put its contacts at this time; a
+      // reload of the newest goes on until this step is asked for.
+      if (inflight && inflight.atMs !== lead) dropMove();
+      restTimer = setTimeout(() => {
+        restTimer = null;
+        const rested = clock.getState();
+        if (!started || rested.live || playsOn(rested) || now() < failedUntil)
+          return;
+        request(step, true, true);
+      }, SNAPSHOT_REST_MS);
       return;
     }
-    // Moved on to the newest snapshot from an earlier step still loading in
-    // place of every contact: it would put that step's contacts at this time.
-    if (inflight?.replace && inflight.atMs < lead) {
-      cancel();
-      scrubbed = null;
-      if (behind && !playsOn(state)) reloadShown({ quiet: true });
-    }
+    // A step still loading in place of every contact for another time than
+    // this one would put that step's contacts here; paused, so would any
+    // later step. Play's own step ahead goes on.
+    if (inflight && inflight.atMs !== step && (paused || inflight.replace))
+      dropMove();
+    if (paused && behind && !inflight && now() >= failedUntil)
+      reloadShown({ quiet: true });
     keepUp(timeMs, state);
+  }
+
+  // Drop the step a move asked for. A reload it had taken the place of, or
+  // would have answered, is still owed to the newest snapshot (`behind`).
+  function dropMove() {
+    if (refreshOwed || told) behind = true;
+    cancel();
+    scrubbed = null;
   }
 
   // Show the time afresh: the snapshot at its step replaces every contact.
@@ -460,7 +494,13 @@ export function createSnapshotTimeline({
       // With fixes past the newest snapshot, play waits only at their end.
       const waitsAt =
         timeline.spanMs > 0 && hold !== null ? hold : inflight.atMs;
-      if (playsOn(state) && timeMs >= waitsAt && !inflight.quiet)
+      // A quiet load shows contacts already, unless it is of a later step,
+      // moved on to while paused: their fixes end where play waits.
+      if (
+        playsOn(state) &&
+        timeMs >= waitsAt &&
+        (!inflight.quiet || inflight.atMs > lead)
+      )
         startWaiting();
       return;
     }
