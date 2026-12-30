@@ -10891,9 +10891,9 @@ or a control an application hangs off the search bar's start. It shares the
 column under the title with the left panels, whose rail moves under the logo and
 stays in view: chat takes the lower half, and the open panel the rest at chat's
 width (`startColumn` in `src/ui/coveredStartPanels.js`, `data-chat-beside-dock`
-is `split` on the body). Opening chat opens Data Layers above it, unless another
-left panel is open or the person last closed Data Layers above chat; with no
-panel open chat keeps its height. Expand in chat's header gives it the whole
+is `split` on the body). Opening chat opens no panel, and with none open chat
+keeps its height. When chat turns a layer on, the panel that holds its row opens
+and shows it, unless chat takes the whole column. Expand in chat's header gives it the whole
 column over the open panel (`panel`), Shrink gives the panel its place back, and
 the choice is kept for the next opening. Asking for a left panel while chat
 covers it, from the rail, by a shortcut, a command or a guide, shrinks chat

@@ -40,27 +40,3 @@ export function uncoverStartPanels() {
  * @type {import('vue').ShallowRef<{top: number, bottom: number, start: number, width: number}|null>}
  */
 export const startColumn = shallowRef(null);
-
-let openCompanion = null;
-// Chat opened before the panels were ready for it.
-let companionAwaited = false;
-
-/**
- * Register what opens the start-side panel chat opens with.
- * @param {() => void} open
- * @returns {() => void} Withdraws it.
- */
-export function provideStartCompanion(open) {
-  openCompanion = open;
-  if (companionAwaited && startColumn.value) open();
-  companionAwaited = false;
-  return () => {
-    if (openCompanion === open) openCompanion = null;
-  };
-}
-
-/** Open the start-side panel chat opens with, above it. */
-export function openStartCompanion() {
-  if (openCompanion) openCompanion();
-  else companionAwaited = true;
-}

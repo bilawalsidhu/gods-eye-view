@@ -73,28 +73,6 @@ export class PanelPositionControls {
     return `godsEyeView.${PANEL_LAYOUT_STORAGE_VERSION}.panelCollapsed.${panelId}`;
   }
 
-  _companionStorageKey() {
-    return `godsEyeView.${PANEL_LAYOUT_STORAGE_VERSION}.closedAboveChat.data-panel`;
-  }
-
-  /** Whether the person last closed Data Layers while it was above chat. */
-  companionClosed() {
-    try {
-      return localStorage.getItem(this._companionStorageKey()) === '1';
-    } catch {
-      return false;
-    }
-  }
-
-  saveCompanionClosed(closed) {
-    try {
-      if (closed) localStorage.setItem(this._companionStorageKey(), '1');
-      else localStorage.removeItem(this._companionStorageKey());
-    } catch {
-      // storage unavailable
-    }
-  }
-
   _restorePanelCollapsedState(panelId, { allowStored = true } = {}) {
     const panelEl = document.getElementById(panelId);
     if (!panelEl) return;

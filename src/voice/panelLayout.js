@@ -1,10 +1,6 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import {
-  coverStartPanels,
-  openStartCompanion,
-  startColumn,
-} from '../ui/coveredStartPanels.js';
+import { coverStartPanels, startColumn } from '../ui/coveredStartPanels.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -94,8 +90,6 @@ export function createAssistantPanelPlacement({
   // Whether chat takes its whole column or leaves the panels room above it.
   let expanded = readExpanded(storage);
   let expandable = false;
-  // Chat was opened and has not yet had a panel open above it.
-  let fresh = false;
   const listeners = new Set();
   const publish = (patch) => ui?.update?.('placement', patch);
   publish({ floating: Boolean(offset), dragging: false, expanded, expandable });
@@ -133,7 +127,6 @@ export function createAssistantPanelPlacement({
     },
     /** Dock without easing, for a chat that is about to open. */
     reset() {
-      fresh = true;
       expanded = readExpanded(storage);
       publish({ expanded });
       if (offset) placement.set(null);
@@ -158,12 +151,6 @@ export function createAssistantPanelPlacement({
       if (expandable === next) return;
       expandable = next;
       publish({ expandable });
-    },
-    /** Whether chat was just opened; answers true once for each opening. */
-    takeFresh() {
-      const was = fresh;
-      fresh = false;
-      return was;
     },
     setDragging(dragging) {
       publish({ dragging: Boolean(dragging) });
@@ -351,13 +338,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
           ) || RAIL_LANE
         : 0;
     const start = edge + lane;
-    // Opened where no panel fits above it, chat asks for none later either.
-    const tooSmall = () => {
-      if (lane) placement?.takeFresh();
-      return null;
-    };
     const width = dockRowStart(rtl, w, dockRect) - SIDE_GAP - start;
-    if (width < MIN_WIDTH) return tooSmall();
+    if (width < MIN_WIDTH) return null;
     const left = rtl ? w - start - width : start;
     const top =
       Math.max(
@@ -366,14 +348,13 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ) + GAP;
     const bottom = dockRect.bottom + (minimized ? 0 : COMPOSER_INSET);
     const room = Math.floor(bottom - top);
-    if (room < MIN_ROOM) return tooSmall();
+    if (room < MIN_ROOM) return null;
     // Half the column, where a panel fits in the rest.
     const half = Math.min(
       Math.floor((room - SIDE_GAP) / 2),
       room - SIDE_GAP - MIN_ABOVE,
     );
     const split = lane && half >= MIN_ROOM ? half : null;
-    if (!split) tooSmall();
     const column = lane && {
       top,
       bottom: split ? bottom - split - SIDE_GAP : bottom,
@@ -386,7 +367,6 @@ function layOut({ ui, name, placement = null, handle = null }) {
   let canSplit = false;
   const stepAside = () => {
     if (!canSplit) return void ui.emit?.('chat-step-aside');
-    placement.takeFresh();
     animateNext = true;
     placement.setExpanded(false, { persist: false });
   };
@@ -586,12 +566,8 @@ function layOut({ ui, name, placement = null, handle = null }) {
     else panel.style.removeProperty('max-width');
     let rect = panel.getBoundingClientRect();
     let height = rect.height;
-    if (space?.column) {
-      // The panels above chat are as wide as it is.
-      shareColumn({ ...space.column, width: rect.width });
-      if (panel.dataset.besideDock === 'split' && placement.takeFresh())
-        openStartCompanion();
-    }
+    // The panels above chat are as wide as it is.
+    if (space?.column) shareColumn({ ...space.column, width: rect.width });
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();

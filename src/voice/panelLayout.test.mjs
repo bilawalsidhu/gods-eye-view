@@ -3,11 +3,7 @@
 // where their header is dragged.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
-import {
-  provideStartCompanion,
-  startColumn,
-  uncoverStartPanels,
-} from '../ui/coveredStartPanels.js';
+import { startColumn, uncoverStartPanels } from '../ui/coveredStartPanels.js';
 import { watch } from 'vue';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
@@ -741,89 +737,6 @@ test('Expand is remembered; a panel asked for shrinks chat this once', async (t)
   assert.equal(fixture.placement.expanded, false);
 });
 
-test('each opening of chat asks once for the panel above it, where one fits', async (t) => {
-  let asked = 0;
-  t.after(provideStartCompanion(() => asked++));
-  const fixture = besideDockPage(t);
-  fixture.panel.hidden = true;
-  await bind(t, fixture);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const show = async (hidden) => {
-    fixture.panel.hidden = hidden;
-    await settle();
-  };
-  fixture.placement.reset();
-  await show(false);
-  assert.equal(asked, 1);
-  await show(true);
-  await show(false);
-  assert.equal(asked, 1, 'coming back from Settings is no opening');
-
-  await show(true);
-  fixture.placement.setExpanded(true);
-  fixture.placement.reset();
-  await show(false);
-  assert.equal(asked, 1, 'expanded, chat covers it');
-  fixture.ui.emit('panel-expand');
-  assert.equal(asked, 2, 'shrunk, it shows');
-});
-
-test('a low window asks for no panel under chat', async (t) => {
-  let asked = 0;
-  t.after(provideStartCompanion(() => asked++));
-  const fixture = lowPage(t);
-  fixture.placement.reset();
-  await bind(t, fixture);
-  assert.equal(document.body.dataset.chatBesideDock, 'panel');
-  assert.equal(asked, 0);
-  // A taller window later is no reason to open one under a chat in use.
-  Object.assign(
-    fixture.rects.get(fixture.$('#command-dock')),
-    box(486, 790, 428, 56),
-  );
-  globalThis.dispatchEvent(new Event('resize'));
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  assert.equal(document.body.dataset.chatBesideDock, 'split');
-  assert.equal(asked, 0);
-});
-
-for (const [name, dock] of [
-  ['narrow', box(360, 790, 428, 80)],
-  ['very low', box(486, 240, 428, 80)],
-])
-  test(`chat opened in a ${name} window opens no panel once it grows`, async (t) => {
-    let asked = 0;
-    t.after(provideStartCompanion(() => asked++));
-    const fixture = besideDockPage(t);
-    const rect = fixture.rects.get(fixture.$('#command-dock'));
-    Object.assign(rect, dock);
-    fixture.placement.reset();
-    await bind(t, fixture);
-    assert.equal(document.body.dataset.chatBesideDock, undefined);
-    Object.assign(rect, box(486, 790, 428, 80));
-    globalThis.dispatchEvent(new Event('resize'));
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    assert.equal(document.body.dataset.chatBesideDock, 'split');
-    assert.equal(asked, 0);
-  });
-
-test('what cannot tell whether a panel fits leaves the opening to chat', async (t) => {
-  let asked = 0;
-  t.after(provideStartCompanion(() => asked++));
-  const fixture = besideDockPage(t);
-  const omnibar = fixture.$('#gev-omnibar');
-  omnibar.remove();
-  fixture.placement.reset();
-  await bind(t, fixture);
-  assert.equal(document.body.dataset.chatBesideDock, undefined);
-  assert.equal(asked, 0);
-  document.body.append(omnibar);
-  globalThis.dispatchEvent(new Event('resize'));
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  assert.equal(document.body.dataset.chatBesideDock, 'split');
-  assert.equal(asked, 1, 'the page was not ready');
-});
-
 test('chat leaves the column with the panels already showing', async (t) => {
   const fixture = besideDockPage(t);
   await bind(t, fixture);
@@ -838,15 +751,6 @@ test('chat leaves the column with the panels already showing', async (t) => {
   fixture.ui.emit('panel-dock');
   assert.equal(startColumn.value, null);
   assert.equal(mode, undefined, 'hidden, they would measure empty');
-});
-
-test('chat opened before the panels are ready still gets its panel', async (t) => {
-  let asked = 0;
-  const fixture = besideDockPage(t);
-  fixture.placement.reset();
-  await bind(t, fixture);
-  t.after(provideStartCompanion(() => asked++));
-  assert.equal(asked, 1);
 });
 
 test('the rail writing its classes every frame never holds up the bar', async (t) => {
