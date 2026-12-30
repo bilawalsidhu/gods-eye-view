@@ -137,7 +137,6 @@ import {
   validateAnalystSpec,
 } from '../data/analystEngine.js';
 import { findApproximateStrait } from '../data/approximateStraits.js';
-import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { isSharedAreaName } from '../data/areaResolver.js';
 import { worldClock } from '../time/worldClock.js';
 import {
@@ -3421,23 +3420,9 @@ export function createGevActionRunner({
               dataManager?.layers?.has?.(id) && !dataManager.isEnabled?.(id),
           );
 
-        // Fly to a target that is out of view, or to any with `always`.
-        // A view into its `boundary` shows it, wherever its centre is.
-        // Returns the answer that ends the query (Cockpit, cancelled, no
-        // flight), or null to go on.
-        const frameTarget = async (
-          target,
-          { always = false, boundary = null } = {},
-        ) => {
-          const middle = boundary && voiceAreas.viewCenter();
-          const onScreen =
-            Boolean(middle) &&
-            pointInPreparedArea(boundary, middle.lat, middle.lon);
-          if (
-            !always &&
-            !isTargetOutsideView(viewer, target, floorServices, onScreen)
-          )
-            return null;
+        // Fly to a target. Returns the answer that ends the query (Cockpit,
+        // cancelled, no flight), or null to go on.
+        const frameTarget = async (target) => {
           if (styleManager?.getCockpitState?.()?.active) {
             return {
               ok: false,
@@ -3550,15 +3535,19 @@ export function createGevActionRunner({
                   const target = strait
                     ? extractTargetFromRegion(strait)
                     : extractTargetFromPlace(place, placeName);
-                  if (target) {
+                  const inView =
+                    Boolean(target) &&
+                    !isTargetOutsideView(
+                      viewer,
+                      target,
+                      screenTest(viewer, floorServices),
+                    );
+                  if (target && !inView) {
                     const refusal = await frameTarget(target);
                     if (refusal) return refusal;
                   }
                   if (autoFlew) shownFrom = target;
-                  placeShown =
-                    Boolean(target) &&
-                    (didAutoFly ||
-                      !isTargetOutsideView(viewer, target, floorServices));
+                  placeShown = inView || didAutoFly;
                   approximate = placeShown && place?.partial_match === true;
                   // A partial match is named as what was found.
                   const shownName = approximate
@@ -3691,12 +3680,11 @@ export function createGevActionRunner({
           if (
             isNamedVisualTarget &&
             autoFlyTarget &&
-            !(shownFrom && viewHoldsTarget(shownFrom, autoFlyTarget))
+            (shownFrom
+              ? !viewHoldsTarget(shownFrom, autoFlyTarget)
+              : isTargetOutsideView(viewer, autoFlyTarget))
           ) {
-            const refusal = await frameTarget(autoFlyTarget, {
-              always: Boolean(shownFrom),
-              boundary: (preResolvedRegion ?? preResolvedArea?.area)?.prepared,
-            });
+            const refusal = await frameTarget(autoFlyTarget);
             if (refusal) return refusal;
           }
         }
@@ -6309,11 +6297,22 @@ function extractTargetFromRegion(region) {
  */
 const TOO_HIGH_TO_SHOW = 4;
 
+/** Tests a point against the screen's edges, or null without a usable frame. */
+function screenTest(viewer, floorServices) {
+  return viewFrameTest(
+    viewFrameOf(findCamera(viewer)?.pose?.(), (at) =>
+      viewGroundHeight(viewer, at, floorServices),
+    ),
+  );
+}
+
 /**
  * Whether the view does not show `target`: it is off to a side, or far below.
- * `onScreen` says that part of it is known to be on the screen.
+ * A place known only by its point is tested by `onScreen`, from `screenTest`.
+ * A boundary is tested by the rectangle around the view: its middle can be off
+ * the screen of a view into it.
  */
-function isTargetOutsideView(viewer, target, floorServices, onScreen = false) {
+function isTargetOutsideView(viewer, target, onScreen = null) {
   if (
     !viewer ||
     !target ||
@@ -6322,14 +6321,8 @@ function isTargetOutsideView(viewer, target, floorServices, onScreen = false) {
   ) {
     return false;
   }
-  const inFrame = viewFrameTest(
-    viewFrameOf(findCamera(viewer)?.pose?.(), (at) =>
-      viewGroundHeight(viewer, at, floorServices),
-    ),
-  );
-  if (inFrame && !onScreen && !inFrame(target)) return true;
-  // The rectangle around the view, for a camera with no usable frame.
-  const viewBox = inFrame ? null : cameraViewBox(viewer);
+  if (onScreen && !onScreen(target)) return true;
+  const viewBox = onScreen ? null : cameraViewBox(viewer);
   if (
     Array.isArray(viewBox) &&
     viewBox.length === 4 &&

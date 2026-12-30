@@ -79,7 +79,7 @@ import {
   bindFakeCesiumCamera,
   fakeCameraPort,
 } from '../testSupport/fakeCameraPort.mjs';
-import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { poseAt, scenes, viewOf } from '../testSupport/cameraPoses.mjs';
 import { seenHeightM, viewFrameOf, viewFrameTest } from '../geo/viewFrame.js';
 import { mapAnalystRecord } from '../data/flights.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
@@ -14598,7 +14598,6 @@ function flyingVoiceViewer({
       },
       camera: {
         positionCartographic,
-        ...pose,
         moveEnd: { addEventListener: () => () => {} },
         cancelFlight() {},
         computeViewRectangle() {
@@ -14615,6 +14614,7 @@ function flyingVoiceViewer({
             cLat + half,
           );
         },
+        ...pose,
         flyTo(opts) {
           flights.push(opts);
           syncCarto(opts?.destination);
@@ -15456,6 +15456,7 @@ function seenFrom(height, heading, pitch, northKm, eastKm, groundM = 0) {
     fovy: Math.PI / 5,
   });
   const { position, direction, up, right, fovy, aspectRatio } = pose;
+  const { west, south, east, north } = viewOf(pose).rect;
   return {
     camera: {
       lat: 1.35,
@@ -15467,6 +15468,8 @@ function seenFrom(height, heading, pitch, northKm, eastKm, groundM = 0) {
         upWC: up,
         rightWC: right,
         frustum: { fovy, aspectRatio, near: 1, far: 1e10 },
+        computeViewRectangle: () =>
+          Cesium.Rectangle.fromDegrees(west, south, east, north),
       },
       ports: {
         globe: { isGlobeVisible: () => true },
@@ -15481,28 +15484,43 @@ function seenFrom(height, heading, pitch, northKm, eastKm, groundM = 0) {
   };
 }
 
-test('a place on the screen is not flown to when the middle of its boundary is off it', async (t) => {
-  // The middle of each boundary is over 10 km to the side of a tilted camera.
-  for (const [name, west, east, flights] of [
-    ['the view is inside the boundary', 103.7, 104.1, 0],
-    ['the view is outside the boundary', 103.85, 103.99, 1],
+test('a boundary is flown to when its middle is outside the rectangle around the view', async (t) => {
+  for (const [name, view, [west, south, east, north], flights] of [
+    // The middle is off the screen, over 10 km to the side.
+    ['a tilted view into it', [2_600, 0, -20], [103.7, 1.3, 104.1, 1.5], 0],
+    [
+      'a tilted view away from it',
+      [2_600, 0, -20],
+      [103.7, 1.1, 104.1, 1.3],
+      1,
+    ],
+    [
+      'a low view of one block of it',
+      [300, 0, -90],
+      [103.7, 1.3, 104.1, 1.5],
+      1,
+    ],
+    ['a level view over it', [2_600, 0, 0], [103.79, 1.34, 103.81, 1.36], 1],
   ])
     await t.test(name, async (t) => {
       const { run, viewer } = makeSlowBoundaryRunner(t, {
-        camera: seenFrom(2_600, 0, -20, 0, 0).camera,
+        camera: seenFrom(...view, 0, 0).camera,
         outline: Promise.resolve({
           ring: [
-            [west, 1.3],
-            [east, 1.3],
-            [east, 1.5],
-            [west, 1.5],
-            [west, 1.3],
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
           ],
           outlineSource: 'nominatim',
         }),
         modules: {
           'ais-live-vessels': [
-            vesselRow('SG-1', '563000001', { lat: 1.4, lon: 103.9 }),
+            vesselRow('SG-1', '563000001', {
+              lat: (south + north) / 2,
+              lon: (west + east) / 2,
+            }),
           ],
         },
       });
