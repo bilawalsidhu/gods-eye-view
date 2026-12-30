@@ -1597,7 +1597,9 @@
   background: rgb(var(--color-surface-blue-rgb) / 0.62);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.24);
   border-radius: calc(0.5rem * var(--corner-scale));
-  text-align: start;
+  /* The page's side (right in rtl.css), also for a text whose own `dir` is
+     the other way. */
+  text-align: left;
 }
 .gev-chat-result [hidden] {
   display: none;

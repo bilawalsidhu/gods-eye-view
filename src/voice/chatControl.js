@@ -4,7 +4,10 @@ import { readStoredCloudVoiceAuthMode } from './cloudVoiceAuth.js';
 import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 import { presentResult } from './resultDisplay.js';
 import { isStoppable } from './session.js';
-import { formatResultCardView } from './voiceCardPresentation.js';
+import {
+  formatResultCardView,
+  textDirection,
+} from './voiceCardPresentation.js';
 import { t } from '../i18n/index.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
 
@@ -386,6 +389,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
             { seq, tool: event.name, callId: event.callId || null },
             {
               ...shown,
+              // The card keeps the language it was made in after a switch.
+              dir: textDirection(),
               wholeLines: event.result?.ok === false,
               outlines: outlineMarksOf(event.result),
             },
