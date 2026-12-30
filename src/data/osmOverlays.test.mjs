@@ -7,6 +7,7 @@ import {
   osmOverlayHiddenReason,
   osmOverlaySpec,
 } from './osmOverlays.js';
+import { layerFeedState } from './feedState.js';
 import { NO_IMAGERY_HOST } from '../maps/imageryHost.js';
 
 /** A globe port recording the imagery layers added and removed through it. */
@@ -150,10 +151,13 @@ test('with no surface to drape on the row explains itself, and recovers when one
   layer.enable();
   assert.equal(globe.layers.length, 1, 'kept, drawn when a surface is');
   assert.equal(layer.getStats().error, NO_IMAGERY_HOST);
+  // Nothing was ever drawn, so there is no earlier data to call degraded.
+  assert.equal(layerFeedState(layer.getStats()), 'unavailable');
 
   mapStack.surface = 'globe';
   mapStack.emit();
   assert.equal(layer.getStats().error, null);
+  assert.equal(layerFeedState(layer.getStats()), 'nominal');
 });
 
 test('without a map stack, the viewer’s globe decides, polled by the stats', () => {
