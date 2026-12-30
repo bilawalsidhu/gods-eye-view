@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FlightRecords } from './records.js';
+import { aircraftModelSpec } from '../../data/fleetModels.js';
 
 const FLEET = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -876,4 +877,68 @@ test('a snapshot that stands for several polls counts for them, but two are need
   assert.deepEqual(judged(false, 2, 2), ['stale', 'remove']);
   assert.deepEqual(judged(false, 4, 2), ['stale', 'remove']);
   assert.deepEqual(judged(true, 4, 1), ['remove']);
+});
+
+test('an airliner its feed types as a glider stops being one at cruise, and stays so on the approach', () => {
+  const store = records();
+  const report = (fields) =>
+    store.receive(
+      observation({
+        callsign: 'SAA366',
+        typeCode: 'GLID',
+        category: 'B1',
+        ...fields,
+      }),
+      view(),
+    ).meta;
+  const climbing = report({ speedMps: 100, baroAltitudeM: 2000 });
+  assert.equal(climbing.klass, 'glider');
+  const cruising = report({ speedMps: 246.9, baroAltitudeM: 9982 });
+  assert.equal(cruising.klass, 'airliner');
+  assert.equal(cruising.typeCode, null, 'no surface shows the wrong type');
+  assert.equal(cruising.category, null);
+  // The model agrees with the class: the default airliner, not a glider.
+  const { model } = aircraftModelSpec(fleetSet, cruising);
+  assert.equal(model, fleetSet.types.default_aircraft[0]);
+  // Slower and lower, and with a report that omits the type.
+  for (const fields of [
+    { speedMps: 170, baroAltitudeM: 5900 },
+    { speedMps: 75, baroAltitudeM: 600, typeCode: null },
+    { speedMps: 70, baroAltitudeM: 300 },
+  ])
+    assert.equal(report(fields).klass, 'airliner');
+  // Kept with the airframe across a time jump.
+  store.reset();
+  assert.equal(report({ speedMps: 70, baroAltitudeM: 300 }).klass, 'airliner');
+  // A type that can be right decides again.
+  const typed = report({ typeCode: 'A333', category: 'A5' });
+  assert.equal(typed.klass, 'widebody');
+  assert.equal(typed.typeCode, 'A333');
+});
+
+test('a looked-up type the flight proves wrong gives way to the feed type', () => {
+  const store = records();
+  const fields = { typeCode: 'B738', speedMps: 100 };
+  const { meta } = store.receive(observation(fields), view());
+  // A lookup that answered while the aircraft was still slow.
+  meta.typeCode = 'DISC';
+  meta.typeLookedUp = true;
+  meta.typeName = 'Discus';
+  const fast = { ...fields, speedMps: 240, baroAltitudeM: 11000 };
+  const dropped = store.receive(observation(fast), view()).meta;
+  assert.equal(dropped.typeCode, null);
+  assert.equal(dropped.typeName, null);
+  const next = store.receive(observation(fast), view()).meta;
+  assert.equal(next.typeCode, 'B738');
+  assert.equal(next.klass, 'airliner');
+});
+
+test('a slow glider in high wave stays a glider', () => {
+  const { meta } = records().receive(
+    observation({ typeCode: 'GLID', speedMps: 45, baroAltitudeM: 9000 }),
+    view(),
+  );
+  assert.equal(meta.klass, 'glider');
+  assert.equal(meta.typeCode, 'GLID');
+  assert.equal(meta.wrongType, null);
 });

@@ -99,3 +99,22 @@ test('a transmitter callsign reported airborne classes as any other aircraft', (
   assert.equal(moving.transmitter, undefined);
   assert.notEqual(localAdsbClass(moving).klass, 'station');
 });
+
+test('a looked-up type the flight proves wrong is dropped for good', async (t) => {
+  const app = harness(t, 503);
+  app.recover();
+  await app.request();
+  const at = (alt_baro, gs) =>
+    heard({ hex: 'abc123', alt_baro, gs, category: 'A3' });
+  const classNow = (record) => {
+    app.enrichment.dropWrongType(record);
+    return localAdsbClass(record, app.enrichment.get('abc123'));
+  };
+  assert.equal(classNow(at(3000, 120)).klass, 'helicopter');
+  assert.equal(classNow(at(35_000, 470)).klass, 'airliner');
+  assert.equal(app.enrichment.get('abc123').typeCode, null);
+  assert.deepEqual(classNow(at(3000, 140)), {
+    klass: 'airliner',
+    evidence: true,
+  });
+});

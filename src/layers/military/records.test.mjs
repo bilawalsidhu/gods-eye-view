@@ -682,3 +682,31 @@ test('a snapshot that stands for several polls counts for them, but two are need
   assert.deepEqual(judged(false, 4, 2), ['stale', 'remove']);
   assert.deepEqual(judged(true, 4, 1), ['remove']);
 });
+
+test('a small aircraft type the flight proves wrong is dropped for good', () => {
+  const records = store();
+  const report = (fields) =>
+    records.receive(observation({ typeCode: 'GLID', ...fields }), context())
+      .meta;
+  assert.equal(report({ speedMps: 40 }).klass, 'glider');
+  const heavy = report({ speedMps: 240, baroAltitudeM: 10000, category: 'A5' });
+  assert.equal(heavy.klass, 'widebody');
+  assert.equal(heavy.type, '');
+  // Slower, and with a report that omits the category.
+  const landing = report({ speedMps: 80, baroAltitudeM: 500 });
+  assert.equal(landing.klass, 'widebody');
+  assert.equal(landing.category, 'A5');
+  // A small aircraft's category is no better than its type: the callsign is
+  // left, an airline's or not.
+  const small = { speedMps: 80, baroAltitudeM: 500, category: 'B1' };
+  assert.equal(report(small).klass, 'airliner');
+  assert.equal(report(small).category, null);
+  assert.equal(report({ ...small, callsign: 'HAWK1' }).klass, 'unknown');
+  // A V-22 at its best speed with a tailwind keeps its type.
+  const osprey = store().receive(
+    observation({ typeCode: 'V22', speedMps: 195, baroAltitudeM: 7300 }),
+    context(),
+  ).meta;
+  assert.equal(osprey.klass, 'helicopter');
+  assert.equal(osprey.type, 'V22');
+});

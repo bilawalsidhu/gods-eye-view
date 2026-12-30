@@ -1,13 +1,14 @@
 import {
+  AIRLINE_CALLSIGN,
   classifyAircraft,
   isGroundTransmitter,
+  wrongAircraftType,
 } from '../../data/aircraftClass.js';
 import { stickyText } from '../../data/aircraftMeta.js';
+import { FOOT_M, KNOT_MPS } from '../../data/units.js';
 import { createEnrichmentQueue } from '../flights/enrichmentQueue.js';
 
 const ICAO = /^[0-9a-f]{6}$/i;
-/** Airline-style callsigns only (LLL + digit); GA tails do not resolve. */
-const AIRLINE_CALLSIGN = /^[A-Z]{3}\d/;
 /** Bound on the per-session metadata map. */
 const META_LIMIT = 2_000;
 
@@ -20,7 +21,7 @@ const META_LIMIT = 2_000;
  * the card never presents the classifier's default as fact.
  * @param {{category?:string|null, callsign?:string|null, onGround?:boolean,
  *   transmitter?:boolean}} record
- * @param {{typeCode?:string|null}} [meta]
+ * @param {{typeCode?:string|null, wrongType?:string|null}} [meta]
  * @returns {{klass:string, evidence:boolean}}
  */
 export function localAdsbClass(record, meta = null) {
@@ -28,12 +29,18 @@ export function localAdsbClass(record, meta = null) {
   const category = record?.category || null;
   const onGround = record?.onGround === true;
   const contact = {
-    callsign: onGround ? record?.callsign || null : null,
+    // Beside a wrong type an airline's callsign still says airliner.
+    callsign: onGround || meta?.wrongType ? record?.callsign || null : null,
     onGround,
     transmitter: onGround && record?.transmitter === true,
   };
   return {
-    klass: classifyAircraft({ typeCode, category, ...contact }),
+    klass: classifyAircraft({
+      typeCode,
+      category,
+      wrongType: meta?.wrongType,
+      ...contact,
+    }),
     evidence:
       Boolean(typeCode) ||
       /^(?:A[1-7]|B1|C[1-5])$/.test(category || '') ||
@@ -92,6 +99,25 @@ export function createLocalAdsbEnrichment({ source, onChange, now }) {
     },
 
     /**
+     * Drop, for good, a looked-up type the aircraft's speed and height prove
+     * wrong ({@link wrongAircraftType}), and the name that came with it.
+     * @param {object} record Local ADS-B record.
+     */
+    dropWrongType(record) {
+      const value = this.get(record.icao);
+      if (!value?.typeCode) return;
+      const wrongType = wrongAircraftType(
+        value.typeCode,
+        record.groundSpeedKt * KNOT_MPS,
+        record.altitudeFt * FOOT_M,
+      );
+      if (wrongType === null) return;
+      value.wrongType = wrongType;
+      value.typeCode = null;
+      value.typeName = null;
+    },
+
+    /**
      * Ask for the aircraft's type (and, when selected, its route).
      * @param {object} record Local ADS-B record.
      * @param {{selected?: boolean}} [options]
@@ -104,8 +130,10 @@ export function createLocalAdsbEnrichment({ source, onChange, now }) {
         { kind: 'type', id: icao },
         (data) => {
           const value = entry(icao);
-          value.typeCode = stickyText(data.typeCode, value.typeCode) || null;
-          value.typeName = stickyText(data.typeName, value.typeName) || null;
+          if (!data.typeCode || data.typeCode !== value.wrongType) {
+            value.typeCode = stickyText(data.typeCode, value.typeCode) || null;
+            value.typeName = stickyText(data.typeName, value.typeName) || null;
+          }
           value.registration =
             stickyText(data.registration, value.registration) || null;
         },
