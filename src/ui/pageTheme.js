@@ -14,6 +14,14 @@ export const PAGE_THEMES = Object.freeze([
   'orchid',
 ]);
 
+/** Each theme's name, its own in every language. */
+export const PAGE_THEME_NAMES = Object.freeze({
+  slate: 'Slate',
+  graphite: 'Graphite',
+  ember: 'Ember',
+  orchid: 'Orchid',
+});
+
 const STORAGE_KEY = 'gev:theme:v1';
 const known = (name) => (PAGE_THEMES.includes(name) ? name : '');
 
