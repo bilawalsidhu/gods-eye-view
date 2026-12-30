@@ -2391,6 +2391,7 @@
       "src/ui/styles/weather.css",
       "style.css",
       "src/ui/styles/tokens.css",
+      "src/ui/styles/map-cards.css",
       "src/ui/kit/colors.test.mjs",
       "src/testSupport/cssPalette.mjs"
     ],

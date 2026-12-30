@@ -9,38 +9,84 @@
 /** The most entries of one source the overlay host keeps before projecting them. */
 export const MAX_SOURCE_COHORT_LIMIT = 900;
 
+// The page's theme, read once as this module loads: a canvas cannot use CSS
+// variables, and a frame must not look them up. Each default is the one
+// src/ui/styles/map-cards.css sets, for a page without that sheet, and stands in
+// for a value the canvas could not use.
+const _root = globalThis.document?.documentElement;
+const _theme = _root && globalThis.getComputedStyle?.(_root);
+const themed = (name) => _theme?.getPropertyValue?.(name)?.trim() || '';
+
+/** A theme's `r g b` triplet as `r, g, b`, or the default. */
+function channels(name, fallback) {
+  const value = themed(name).split(/\s+/);
+  return value.length === 3 &&
+    value.every((one) => /^\d{1,3}$/.test(one) && Number(one) <= 255)
+    ? value.join(', ')
+    : fallback;
+}
+
+/** The colour as `#rrggbb`. */
+function hex(name, fallback) {
+  const value = channels(name, '');
+  if (!value) return fallback;
+  return (
+    '#' +
+    value
+      .split(', ')
+      .map((channel) => Number(channel).toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
+function pixels(name, fallback) {
+  const value = /^(\d+(?:\.\d+)?)px$/.exec(themed(name));
+  return value ? Number(value[1]) : fallback;
+}
+
+const CARD = channels('--map-card-rgb', '4, 12, 16');
+const LINE = channels('--map-line-rgb', '190, 232, 242');
+const LEADER = channels('--map-leader-rgb', '147, 213, 228');
+const ACCENT_RGB = channels('--map-accent-rgb', '107, 232, 255');
+const GLASS = channels('--map-glass-rgb', '2, 18, 26');
+const BRACKET = channels('--map-bracket-rgb', '0, 244, 255');
+const INK_HEX = hex('--map-ink-rgb', '#05080C');
+// Labels beside contacts are placed by one digit's width, so theirs is a
+// fixed-pitch font.
+const FIXED_FONT = themed('--map-fixed-font') || 'JetBrains Mono, monospace';
+const LABEL_RADIUS = pixels('--map-label-radius', 2);
+
 /** Shared visual tokens used by every world-overlay source. */
 // Map-card fonts: JetBrains Mono has no Arabic or Hebrew glyphs and the
 // generic monospace fallback is a fixed-pitch Arabic face that stretches every
 // word; Arabic falls through to Noto Sans Arabic, Hebrew to Noto Sans Hebrew
 // (both loaded with the page fonts).
+const FONT =
+  themed('--map-font') ||
+  '"JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace';
+
 export const WORLD_OVERLAY_STYLE = Object.freeze({
-  background: 'rgba(4, 12, 16, 0.82)',
-  selectedBackground: 'rgba(5, 18, 24, 0.94)',
-  border: 'rgba(190, 232, 242, 0.18)',
-  selectedBorder: 'rgba(107, 232, 255, 0.72)',
-  title: 'rgba(232, 240, 244, 0.96)',
-  detail: 'rgba(147, 161, 173, 0.92)',
-  leader: 'rgba(147, 213, 228, 0.58)',
-  accent: '#6be8ff',
-  fontLabel:
-    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontTrack:
-    '600 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontTitle:
-    '600 12px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontDetail:
-    '500 10.5px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontSelected:
-    '600 13px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontTrackedTitle:
-    '600 13px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontTrackedDetail:
-    '500 11px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  radius: 4,
+  background: `rgba(${CARD}, 0.82)`,
+  selectedBackground: `rgba(${channels('--map-card-selected-rgb', '5, 18, 24')}, 0.94)`,
+  border: `rgba(${LINE}, 0.18)`,
+  selectedBorder: `rgba(${ACCENT_RGB}, 0.72)`,
+  title: `rgba(${channels('--map-text-rgb', '232, 240, 244')}, 0.96)`,
+  detail: `rgba(${channels('--map-detail-rgb', '147, 161, 173')}, 0.92)`,
+  leader: `rgba(${LEADER}, 0.58)`,
+  accent: hex('--map-accent-rgb', '#6be8ff'),
+  // A selected or outlined mark that is not a card.
+  mark: hex('--map-mark-rgb', '#00d4ff'),
+  fontLabel: `500 10px ${FONT}`,
+  fontTrack: `600 10px ${FONT}`,
+  fontTitle: `600 12px ${FONT}`,
+  fontDetail: `500 10.5px ${FONT}`,
+  fontSelected: `600 13px ${FONT}`,
+  fontTrackedTitle: `600 13px ${FONT}`,
+  fontTrackedDetail: `500 11px ${FONT}`,
+  radius: pixels('--map-card-radius', 4),
   anchorDotRadius: 3.2,
   anchorDotStrokeWidth: 1,
-  anchorDotStroke: 'rgba(4, 12, 16, 0.96)',
+  anchorDotStroke: `rgba(${CARD}, 0.96)`,
   leaderWidth: 1.35,
 });
 
@@ -104,13 +150,13 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
   titleHeight: 13,
   titleChars: 15,
   background: WORLD_OVERLAY_STYLE.background,
-  titleColor: 'rgba(210, 236, 244, 0.95)',
-  titleFont: '600 10px "JetBrains Mono", monospace',
-  accent: 'rgb(107, 232, 255)',
-  leader: 'rgba(107, 232, 255, 0.6)',
-  rule: 'rgba(107, 232, 255, 0.95)',
+  titleColor: `rgba(${channels('--map-caption-rgb', '210, 236, 244')}, 0.95)`,
+  titleFont: `600 10px ${FIXED_FONT}`,
+  accent: `rgb(${ACCENT_RGB})`,
+  leader: `rgba(${ACCENT_RGB}, 0.6)`,
+  rule: `rgba(${ACCENT_RGB}, 0.95)`,
   ruleHeight: 2,
-  radius: 2,
+  radius: LABEL_RADIUS,
 });
 
 /**
@@ -121,23 +167,27 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
  * cards belong to one coherent AR family.
  */
 export const NATIVE_CARD_STYLE = Object.freeze({
-  radius: 2,
+  radius: LABEL_RADIUS,
   plateAlpha: 0.84,
-  borderColor: '#e8f4ff',
+  borderColor: hex('--map-glass-line-rgb', '#e8f4ff'),
   borderAlpha: 0.18,
   borderWidth: 0.85,
-  shelfCasingColor: '#05080C',
+  shelfCasingColor: INK_HEX,
   shelfCasingAlpha: 0.24,
   shelfCasingWidth: 2.0,
   shelfAccentAlpha: 0.92,
   shelfAccentWidth: 1.25,
-  dividerColor: 'rgba(232, 244, 255, 0.12)',
+  dividerColor: `rgba(${channels('--map-glass-line-rgb', '232, 244, 255')}, 0.12)`,
   dividerHeight: 6,
-  detailColor: 'rgba(214, 228, 236, 0.88)',
-  mutedColor: 'rgba(147, 168, 182, 0.78)',
-  microColor: 'rgba(200, 224, 238, 0.86)',
-  emphasisInk: '#05080C',
-  emphasisStroke: 'rgba(3, 8, 12, 0.55)',
+  detailColor: `rgba(${channels('--map-glass-detail-rgb', '214, 228, 236')}, 0.88)`,
+  mutedColor: `rgba(${channels('--map-glass-muted-rgb', '147, 168, 182')}, 0.78)`,
+  microColor: `rgba(${channels('--map-glass-small-rgb', '200, 224, 238')}, 0.86)`,
+  emphasisInk: INK_HEX,
+  filledInk: hex('--map-filled-ink-rgb', '#06130b'),
+  emphasisStroke: `rgba(${channels('--map-chip-line-rgb', '3, 8, 12')}, 0.55)`,
+  // Behind the glass close in, and around the words on it.
+  smokeColor: hex('--map-smoke-rgb', '#050a12'),
+  haloColor: hex('--map-halo-rgb', '#04080e'),
   padX: 8,
   padY: 6,
   minWidth: 132,
@@ -152,20 +202,16 @@ export const NATIVE_CARD_STYLE = Object.freeze({
   morphDurationMs: 160,
   detailFadeStartMs: 80,
   detailFadeEndMs: 200,
-  fontTitle:
-    '600 12px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontMicro:
-    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontDetail:
-    '500 10px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
-  fontChip:
-    '700 9px "JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace',
+  fontTitle: `600 12px ${FONT}`,
+  fontMicro: `500 10px ${FONT}`,
+  fontDetail: `500 10px ${FONT}`,
+  fontChip: `700 9px ${FONT}`,
 });
 
 /** Detection fonts and compositor glow retained for the sensor overlay. */
 export const DETECTION_STYLE = Object.freeze({
-  font: '600 10px JetBrains Mono, monospace',
-  microFont: '500 9px JetBrains Mono, monospace',
+  font: `600 10px ${FIXED_FONT}`,
+  microFont: `500 9px ${FIXED_FONT}`,
   glowPx: 3,
 });
 
@@ -346,12 +392,12 @@ export const DETECTION_THEME_MAP = Object.freeze({
     },
   },
   _default: {
-    line: 'rgba(0, 244, 255, 0.9)',
-    label: 'rgba(200, 250, 255, 0.97)',
-    labelBg: 'rgba(2, 18, 26, 0.66)',
-    calloutPlate: 'rgba(2, 18, 26, 0.46)',
-    calloutPlateSpace: 'rgba(2, 18, 26, 0.54)',
-    glow: 'rgba(0, 244, 255, 0.4)',
+    line: `rgba(${BRACKET}, 0.9)`,
+    label: `rgba(${channels('--map-bracket-text-rgb', '200, 250, 255')}, 0.97)`,
+    labelBg: `rgba(${GLASS}, 0.66)`,
+    calloutPlate: `rgba(${GLASS}, 0.46)`,
+    calloutPlateSpace: `rgba(${GLASS}, 0.54)`,
+    glow: `rgba(${BRACKET}, 0.4)`,
     dim: 'rgba(150, 200, 215, 0.66)',
     cardBorder: 'rgba(255, 255, 255, 0.12)',
     blend: 'screen',
@@ -398,7 +444,7 @@ function plateWithAlpha(rgba, alpha) {
   const match = /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/.exec(String(rgba));
   return match
     ? `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`
-    : `rgba(2, 18, 26, ${alpha})`;
+    : `rgba(${GLASS}, ${alpha})`;
 }
 
 /**

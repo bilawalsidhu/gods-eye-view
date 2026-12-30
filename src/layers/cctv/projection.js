@@ -11,6 +11,7 @@ import {
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
 import { findFrame, findQuery } from '../../render/rendererOf.js';
+import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 
 /**
  * The monitor plane's title card as the overlay host lays it out above its
@@ -81,7 +82,7 @@ function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
     priority: Number.MAX_SAFE_INTEGER - 1,
     title: String(name || cameraId || 'CAMERA'),
     details: [],
-    accent: '#6be8ff',
+    accent: WORLD_OVERLAY_STYLE.accent,
     interactive: false,
     gapPx: 6,
     verticalOnly: true,

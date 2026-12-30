@@ -94,6 +94,7 @@ import {
   visibleOnMap,
   withinNewsWindow,
 } from './model.js';
+import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
 import { createFloorPins, pinAnchor, pinHeight } from '../../data/floorPins.js';
@@ -147,7 +148,7 @@ const COUNTRY_BADGE_PX = 34;
 // in the primary text colour, the Local section's area a faint line of it.
 const DEVELOPING_COLOR = '#9defff';
 const DISPUTED_COLOR = '#e8eaed';
-const HOTSPOT_COLOR = '#00d4ff';
+const HOTSPOT_COLOR = WORLD_OVERLAY_STYLE.mark;
 // Disputed areas' names are context, not news.
 const DISPUTED_LABEL_SCALE = 0.75;
 // A filtered feed page that shows almost nothing reads the next page by
@@ -907,7 +908,7 @@ export function createNewsLayer({
         thumbnailBackground: 'rgba(0, 0, 0, 0)',
         thumbnailLeaderColor: color,
         thumbnailRuleHeight: 0,
-        thumbnailRadius: 4,
+        thumbnailRadius: WORLD_OVERLAY_STYLE.radius,
       });
     }
   }
