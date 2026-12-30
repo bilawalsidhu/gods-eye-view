@@ -53,7 +53,7 @@ const BRACKET = channels('--map-bracket-rgb', '0, 244, 255');
 const INK_HEX = hex('--map-ink-rgb', '#05080C');
 // Labels beside contacts are placed by one digit's width, so theirs is a
 // fixed-pitch font.
-const FIXED_FONT = themed('--map-fixed-font') || '"JetBrains Mono", monospace';
+const FIXED_FONT = themed('--map-fixed-font') || 'JetBrains Mono, monospace';
 const LABEL_RADIUS = pixels('--map-label-radius', 2);
 
 /** Shared visual tokens used by every world-overlay source. */

@@ -40,5 +40,5 @@
   --map-font:
     'JetBrains Mono', 'Noto Sans Arabic', 'Noto Sans Hebrew', monospace;
   /* The labels beside contacts: every letter must be the same width. */
-  --map-fixed-font: 'JetBrains Mono', monospace;
+  --map-fixed-font: JetBrains Mono, monospace;
 }
