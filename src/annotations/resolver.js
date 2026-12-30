@@ -527,7 +527,7 @@ export function createAnnotationResolver({
     // footprint resolution below re-checks its own recentered centroid against the same bound — a
     // polygon that would drag a good anchor out of plausibility is dropped (the mark stays an
     // honest point) rather than rejecting the whole annotation.
-    const vpGate = viewportProximity(viewer);
+    const vpGate = view ?? viewportProximity(viewer);
     const gateDrift = (gLat, gLon) => {
       if (!vpGate) return null; // no camera info → pass
       const driftKm = approxDistanceKm(vpGate.lat, vpGate.lon, gLat, gLon);
@@ -966,7 +966,7 @@ export function createAnnotationResolver({
       pointLike,
       groundsLike,
       around: intent === 'around_the_thing',
-      view: viewportProximity(viewer),
+      view: vpGate,
       signal,
       credit: (kind) =>
         registerDynamicCredit(

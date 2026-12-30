@@ -5,9 +5,11 @@
 // Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as annotationResolver from '../annotations/annotationResolver.js';
+import { createOutlineRungs } from '../annotations/outlineRungs.js';
+import { createAnnotationResolver } from '../annotations/resolver.js';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
+import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { presentResult } from './resultDisplay.js';
 import { setLocale } from '../i18n/index.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
@@ -807,10 +809,26 @@ test('a slow lookup picks a place by the view it was asked over, also after the 
     },
   });
   const biases = [];
+  const outlineAsks = [];
   const { areas } = makeAreas({
     viewer,
     // The bundled places are the real ones: Springfield, Ohio is near Columbus.
-    annotationResolver,
+    annotationResolver: createAnnotationResolver({
+      featureSource: Object.fromEntries(
+        FEATURE_SOURCE_METHODS.map((method) => [
+          method,
+          async () => ({ unavailable: true, retryable: false }),
+        ]),
+      ),
+      outlineRungs: createOutlineRungs({
+        nominatim: {
+          lookup: async (ask) => {
+            outlineAsks.push(ask);
+            return null;
+          },
+        },
+      }),
+    }),
     findRegion: () => pack.promise,
     placeSearch: {
       geocode: async (_name, { bias }) => {
@@ -818,10 +836,10 @@ test('a slow lookup picks a place by the view it was asked over, also after the 
         return {
           answered: true,
           place: {
-            lat: 39.8,
-            lng: -89.65,
-            name: 'Springfield',
-            label: 'Springfield, IL, USA',
+            lat: 53.96,
+            lng: -1.08,
+            name: 'Nowhereville',
+            label: 'Nowhereville, UK',
             types: ['locality', 'political'],
           },
         };
@@ -840,6 +858,10 @@ test('a slow lookup picks a place by the view it was asked over, also after the 
   assert.ok(biases.length > 0);
   for (const bias of biases)
     assert.equal(bias, '38.9600,-84.0000|40.9600,-82.0000');
+  assert.deepEqual(
+    outlineAsks.map(({ query, lat, lon }) => ({ query, lat, lon })),
+    [{ query: 'Nowhereville', lat: 39.96, lon: -83.0 }],
+  );
 });
 
 test('a boundary lookup that threw is asked again, never a radius around the city', async () => {
