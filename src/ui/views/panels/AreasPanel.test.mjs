@@ -4,8 +4,10 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
+import { setLocale } from '../../../i18n/index.js';
+import { reachTitle, reachView } from '../../reachText.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import AreasPanel from './AreasPanel.vue';
@@ -37,12 +39,14 @@ function mount(t, { returns = {} } = {}) {
       },
     ),
   );
+  const visible = ref(true);
   const app = createApp({ render: () => h(AreasPanel) });
   app
+    .provide('contextVisible', visible)
     .use(pinia)
     .mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { display, calls, areas: useAreasStore(pinia) };
+  return { visible, display, calls, areas: useAreasStore(pinia) };
 }
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -97,7 +101,11 @@ test('upload imports the picked files', async (t) => {
   const input = $('[data-areas-picker]');
   assert.equal(input.type, 'file');
   assert.equal(input.multiple, true);
-  assert.equal(input.accept, '.geojson,.json,.kml,.kmz,.gpx');
+  // A Shapefile comes zipped or as its parts picked together.
+  assert.equal(
+    input.accept,
+    '.geojson,.json,.kml,.kmz,.gpx,.zip,.shp,.shx,.dbf,.prj,.cpg',
+  );
   let picked = 0;
   input.click = () => (picked += 1);
   $('[data-areas-action="import"]').click();
@@ -166,6 +174,36 @@ test('groups show drawn shapes, then files; a row opens its area', async (t) => 
   assert.equal(areas.openId, 'drawn:anno-1');
 });
 
+for (const locale of ['ar', 'he', 'en'])
+  test(`a flight-time area's place keeps its own order in the list in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const flight = { place: '-85, 20', minutes: 45, by: 'helicopter' };
+    setLocale(locale === 'he' ? 'ar' : 'he');
+    const older = reachTitle(flight);
+    setLocale(locale);
+    const { display } = mount(t);
+    const name = reachTitle(flight);
+    const renamed = `${flight.place} · West`;
+    const reach = reachView(flight);
+    display.publishDraw({
+      active: false,
+      marks: [
+        { ...mark('a1', name), reach },
+        { ...mark('a2', renamed), reach },
+        // Named before the language was switched.
+        { ...mark('a3', older), reach },
+      ],
+    });
+    await settle();
+    const row = (id) => $(`[data-area-id="drawn:${id}"] .areas-row__name`);
+    // The rest is not isolated: the row takes its direction from its words.
+    const place = locale === 'en' ? flight.place : `\u2068${flight.place}\u2069`;
+    assert.equal(row('a1').textContent, name.replace(flight.place, place));
+    assert.equal(row('a1').title, name);
+    assert.equal(row('a2').textContent, renamed);
+    assert.equal(row('a3').textContent, older.replace(flight.place, place));
+  });
+
 test('a 5,000-feature file renders one page of rows', async (t) => {
   const { display } = mount(t);
   display.publishGeoImport({
@@ -230,7 +268,7 @@ test('an open area shows its page; when it goes, the list comes back', async (t)
 });
 
 test('the trash icon opens tickboxes: tick some, the trash asks once and removes them; Select all ticks every one, Deselect all none', async (t) => {
-  const { display, calls } = mount(t);
+  const { visible, display, calls } = mount(t);
   display.publishDraw({ active: false, marks: [mark('a1'), mark('p1'), mark('p2')] });
   display.publishGeoImport({ rows: [], hint: '', files: [importFile('i1', 3), importFile('i2', 2)] });
   await settle();
@@ -263,7 +301,25 @@ test('the trash icon opens tickboxes: tick some, the trash asks once and removes
   $('[data-areas-remove]').click();
   await settle();
   assert.equal($('[data-areas-ask]').textContent.trim(), 'Remove 2 selected?');
+  assert.ok(document.activeElement === $('[data-areas-keep]'));
+  const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  $('[data-areas-confirm-remove]').dispatchEvent(esc);
+  assert.ok(esc.defaultPrevented);
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-areas-remove]'));
+  $('[data-areas-remove]').click();
+  await nextTick();
+  visible.value = false;
+  await nextTick();
+  visible.value = true;
+  await nextTick();
+  assert.ok(!$('[data-areas-keep]'), 'the question stays closed after leaving Context');
+  assert.equal($('[data-areas-remove]').disabled, false);
+  $('[data-areas-remove]').click();
+  await nextTick();
   $('[data-areas-keep]').click();
+  await nextTick();
+  assert.ok(document.activeElement === $('[data-areas-remove]'));
   await settle();
   assert.deepEqual(calls, [], 'Cancel keeps them');
   $('[data-areas-remove]').click();
@@ -396,8 +452,10 @@ test('a group’s head is one row: its arrow turns as it opens, with no glyph th
   assert.match(rule('.areas-group__fold'), /display: flex;/);
   assert.match(rule('.areas-group__fold'), /align-items: center;/);
   assert.match(css, /\.areas-group__fold\[aria-expanded='true'\] > \.ui-icon:first-child \{[^}]*rotate/);
-  // The sort is a select: dark like Setup's Runs on, not the browser's white.
-  assert.match(rule('.areas-panel__sort'), /background: rgba\(255, 255, 255, 0\.04\);/);
+  // The sort is a kit small dropdown (form-field.css, dark surface).
+  const sort = $('.areas-panel__sort');
+  assert.ok(sort.classList.contains('ui-select'));
+  assert.ok(sort.classList.contains('ui-select--small'));
 });
 
 test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px controls, one glyph size', async () => {
@@ -417,8 +475,8 @@ test('Areas and Setup text keep Context’s scale: 9px mono labels, 9.5px contro
   };
   const label = /font-family: var\(--font-mono\);[^}]*font-size: 9px;[^}]*text-transform: uppercase;/;
   assert.match(rule(cards, '.areas-panel__summary'), label);
-  assert.match(rule(cards, '.areas-panel__sort'), /font-size: 9\.5px;/);
-  assert.match(rule(cards, ':is(.areas-panel__search, .workflow-runs__search, .run-setup__place-filter) .ui-search-field__input'), /font-size: 0\.74rem;/);
+  assert.match(read('form-field.css'), /\.ui-select--small \{/);
+  assert.match(read('search-field.css'), /\.ui-search-field__input \{/);
   assert.match(rule(cards, '.areas-group__fold'), /font-size: 0\.68rem;/);
   assert.match(rule(cards, '.areas-group__count'), /font-family: var\(--font-mono\);[^}]*font-size: 0\.6rem;/);
   assert.match(rule(cards, '.areas-row'), /font-size: 0\.68rem;/);
@@ -594,16 +652,16 @@ test('in Remove mode a drawn shape in your group ticks itself, a feature its fil
 test('a row’s ⋮ is 44px wide for a finger, over the list’s narrow width', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(new URL('../../styles/entity-card.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-row__more {');
+  const narrow = css.indexOf('.view-context__block-rows .areas-rows__item > .areas-group__action {');
   assert.ok(narrow >= 0, 'the list’s narrow rule (specificity 0,3,0)');
   // Coarse pointers: the same selector, later in the file, so it wins.
   const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{ ((?:[^{}]*\{[^}]*\} )*)\}/g)]
     .filter((m) => m.index > narrow)
     .map((m) => m[1])
     .join(' ');
-  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(coarse, /\.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
   // The mobile shell: higher specificity still.
-  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-row__more \{[^}]*width: 44px;/);
+  assert.match(css, /body\.mobile-shell \.view-context__block-rows \.areas-rows__item > \.areas-group__action \{[^}]*width: 44px;/);
 });
 
 test('a shape that is gone leaves your group', async (t) => {
@@ -782,4 +840,184 @@ test('the new group’s name field keeps Escape and Enter to itself, and waits f
   await settle();
   assert.equal(enter.defaultPrevented, true);
   assert.deepEqual(seen, ['Enter'], 'only the composing Enter reached the page');
+});
+
+test('a file with fields of its own offers Choose lines for this file in its ⋮', async (t) => {
+  const { display, calls } = mount(t);
+  const plain = importFile('import-1', 1);
+  const withFields = {
+    ...importFile('import-2', 2),
+    lines: [],
+  };
+  withFields.features = withFields.features.map((f, i) => ({
+    ...f,
+    fields: [
+      ['KIND', 'port'],
+      ['DEPTH', 10 + i],
+    ],
+  }));
+  display.publishGeoImport({ rows: [], hint: '', files: [plain, withFields] });
+  await settle();
+  $('[data-area-group="import-1"] [data-area-more]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-area-menu="lines"]'), null);
+  $('[data-area-group="import-2"] [data-area-more]').click();
+  await settle();
+  const item = $('[data-area-group="import-2"] [data-area-menu="lines"]');
+  assert.match(item.textContent, /Choose lines for this file$/);
+  item.click();
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-2"] [data-area-menu="lines"]'),
+    null,
+    'the menu gives way',
+  );
+  const boxes = $$('[data-area-group="import-2"] [data-line-field]');
+  assert.deepEqual(
+    boxes.map((box) => box.dataset.lineField),
+    ['KIND', 'DEPTH'],
+  );
+  boxes[1].checked = true;
+  boxes[1].dispatchEvent(new Event('change', { bubbles: true }));
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'import-2', ['DEPTH']]);
+});
+
+test('closing the lines picker hands the focus back to the file’s ⋮', async (t) => {
+  const { display } = mount(t);
+  const file = { ...importFile('import-1', 1), lines: [] };
+  file.features = file.features.map((f) => ({ ...f, fields: [['KIND', 'port']] }));
+  display.publishGeoImport({ rows: [], hint: '', files: [file] });
+  await settle();
+  const more = $('[data-area-group="import-1"] [data-area-more]');
+  more.click();
+  await settle();
+  $('[data-area-group="import-1"] [data-area-menu="lines"]').click();
+  await settle();
+  $('[data-area-group="import-1"] [data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-area-group="import-1"] [data-lines-picker]'), null);
+  assert.ok(document.activeElement === more, 'the focus is back on the ⋮');
+});
+
+test('a simplified file is marked on its group', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [{ ...importFile('import-1', 2), simplified: 270 }],
+  });
+  await settle();
+  assert.equal(
+    $('[data-area-group="import-1"] [data-area-group-note]').textContent.trim(),
+    'simplified ~270 m',
+  );
+});
+
+test('a converted file’s group says what it was converted from', async (t) => {
+  const { display } = mount(t);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [
+      { ...importFile('import-1', 2), convertedFrom: 'British National Grid' },
+      importFile('import-2', 1),
+    ],
+  });
+  await settle();
+  assert.deepEqual(
+    $$('[data-area-group-converted]').map((note) => note.textContent.trim()),
+    ['Converted from British National Grid'],
+  );
+  assert.ok(
+    $('[data-area-group="import-1"] .areas-group__head + [data-area-group-converted]'),
+  );
+});
+
+const pictureFile = (id, { points = [], ...row } = {}) => ({
+  id,
+  name: `${id}.jpg`,
+  visible: true,
+  features: [],
+  picture: { drawing: { points: () => points } },
+  row: { note: 'Not placed yet', warning: null, thumbnail: null, ...row },
+});
+
+test('a picture the application places has a row of its own, and its page is the application’s', async (t) => {
+  const { display, calls, areas } = mount(t);
+  const Page = {
+    props: ['file'],
+    emits: ['toggle', 'fly', 'remove'],
+    render() {
+      return h(
+        'p',
+        { id: 'host', onClick: () => ['toggle', 'fly', 'remove'].forEach((name) => this.$emit(name)) },
+        this.file.name,
+      );
+    },
+  };
+  areas.setPicturePage(Page);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    takesPictures: true,
+    files: [
+      pictureFile('import-1'),
+      pictureFile('import-2', { points: [[1, 2, 0]], warning: 'Weak' }),
+    ],
+  });
+  await settle();
+  assert.match($('[data-areas-picker]').accept, /\.png,\.jpg,\.jpeg,\.webp$/);
+  assert.equal($('[data-areas-empty]'), null);
+  assert.match($('[data-areas-summary]').textContent, /2 pictures/);
+  const rows = $$('[data-area-pictures] > li');
+  assert.match(rows[0].textContent, /Not placed yet/);
+  assert.equal(rows[0].querySelector('[data-area-visibility]'), null);
+  assert.equal(rows[0].querySelector('.areas-row__warning'), null);
+  assert.equal(
+    rows[1].querySelector('.areas-row__warning').getAttribute('aria-label'),
+    'Weak',
+  );
+  rows[1].querySelector('[data-area-visibility]').click();
+  assert.deepEqual(calls.at(-1), ['toggleGeoImport', 'import-2']);
+  rows[0].querySelector('[data-area-picture]').click();
+  await settle();
+  assert.equal($('#host').textContent, 'import-1.jpg');
+  $('#host').click();
+  assert.deepEqual(calls.slice(-3), [
+    ['toggleGeoImport', 'import-1'],
+    ['flyToGeoImport', 'import-1'],
+    ['removeGeoImport', 'import-1'],
+  ]);
+  // Removed while its page is open: the list is back.
+  display.publishGeoImport({ rows: [], hint: '', files: [] });
+  await settle();
+  assert.equal(areas.openId, null);
+  assert.ok($('[data-areas-empty]'));
+});
+
+test('a picture is not offered while Setup picks an area', async (t) => {
+  const { display, areas } = mount(t);
+  display.publishDraw({ active: false, marks: [mark('anno-1', 'Area 1')] });
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  assert.ok($('[data-area-pictures]'));
+  areas.startPick({ workflowId: 'passes', label: 'Imaging passes' });
+  await settle();
+  assert.ok($('[data-area-id="drawn:anno-1"]'));
+  assert.equal($$('[data-area-pictures]').length, 0);
+});
+
+test('Remove mode ticks a picture and removes it with the files', async (t) => {
+  const { display, calls } = mount(t);
+  display.publishGeoImport({ rows: [], hint: '', files: [pictureFile('import-1')] });
+  await settle();
+  $('[data-areas-action="remove"]').click();
+  await settle();
+  $('[data-area-picture]').click();
+  await settle();
+  $('[data-areas-remove]').click();
+  await settle();
+  assert.equal($('[data-areas-ask-file]').textContent, 'import-1.jpg');
+  $('[data-areas-confirm-remove]').click();
+  assert.deepEqual(calls.at(-1), ['removeGeoImport', 'import-1']);
 });

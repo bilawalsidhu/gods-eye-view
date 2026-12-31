@@ -1527,7 +1527,7 @@ export function createTracking({
           flightState._trackedIcao &&
           pickedIcao === flightState._trackedIcao
         ) {
-          _secondClick(pickedIcao);
+          _secondClick(pickedIcao, event.position);
           return;
         }
 
@@ -1552,20 +1552,21 @@ export function createTracking({
 
       // Clicked empty space -- deselect only for a clean, short click. A slow
       // stationary press may select above, but cannot release existing tracking.
-      if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
         // Where its slide began: a second click on it (selectionSlide.js).
         const icao = flightState._trackedIcao;
         if (isOnSlidingSelection('military', icao, event.position))
-          return _secondClick(icao);
+          return _secondClick(icao, event.position);
+        if (!isTrackingClickGesture(gesture)) return;
         _cancelPendingTrackingRestore();
         _clearTracking(false, { origin: 'user' });
       }
     });
 
     /** A second click on the selected plane follows it. */
-    function _secondClick(icao) {
+    function _secondClick(icao, at) {
       followOnSecondClick('military', icao, {
+        at,
         isFollowed: _trackedIsFollowed,
         follow: () => {
           _cancelPendingTrackingRestore();

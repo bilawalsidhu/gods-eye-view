@@ -51,6 +51,8 @@ export function createVesselState({ source, services }) {
 
   /** Records per category, shown or hidden, at the last visibility pass. */
   vesselState.categoryCounts = new Map();
+  /** Ships present at the drawn time after category and Spotlight filters. */
+  vesselState.shownShipCount = 0;
 
   /** The panel's handle from init(), told when the row changes. */
   vesselState._panel = null;

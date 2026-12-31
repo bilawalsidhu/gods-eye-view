@@ -12,9 +12,15 @@ import {
   AIRCRAFT_CLASS_LABELS,
   classifyAircraft,
 } from './aircraftClass.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
-import { vesselCategory, vesselKind } from './vesselTypes.js';
+import {
+  hasNoVesselType,
+  isVessel,
+  vesselCategory,
+  vesselKind,
+} from './vesselTypes.js';
 
 // Kept in sync with src/layers/satellites/classes.js (verified by spotlight.test.mjs)
 // so data-only packages importing spotlight do not pull in i18n locale bundles.
@@ -755,6 +761,9 @@ export function readSpotlightRecordField(
       );
     case 'speedKts':
       return record.speedKts ?? record.speed;
+    case 'lengthM':
+      // 0 is AIS for not reported.
+      return record.length > 0 ? record.length : null;
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
@@ -1341,8 +1350,32 @@ registerMids('KM', [616]);
 registerMids('CK', [518]);
 registerMids('BM', [310]);
 registerMids('KY', [319]);
-registerMids('IM', [234]);
 registerMids('GI', [236]);
+// The other countries' digits, as `<ISO><MID>`. 306 is shared by Bonaire,
+// Curaçao and Sint Maarten, so it names none.
+for (const entry of `
+AL201 AD202 AT203 PT204 BY206 BG207 VA208 GE213 MD214 AM216 FO231 HR238
+MA242 HU243 IS251 LI252 LU253 MC254 ME262 RO264 SK267 SM268 CZ270 MK274
+SI278 RS279 AI301 AW307 BB314 CR321 CU323 DM325 DO327 GP329 GD330 GL331
+GT332 HN334 HT336 JM339 KN341 LC343 MQ347 MS348 NI350 PR358 SV359 PM361
+TT362 TC364 VC375 VC376 VC377 VG378 VI379 AF401 BD405 BT410 LK417 AZ423
+IQ425 TM434 KZ436 UZ437 JO438 PS443 LB450 KG451 MO453 MV455 MN457 NP459
+PK463 TJ472 BA478 MM506 BN508 FM510 NZ512 KH514 KH515 CX516 FJ520 CC523
+KI529 LA531 MY533 MP536 NC540 NU542 NR544 PF546 PH548 TL550 PG553 PN555
+SB557 AS559 WS561 TH567 TO570 TV572 VU576 VU577 WF578 ZA601 AO603 DZ605
+SH608 BI609 BJ610 BW611 CF612 CG615 CV617 CI619 KM620 DJ621 ET624 ER625
+GH627 GM629 GW630 GQ631 GN632 BF633 KE634 SS638 LY642 LS644 MU645 MG647
+ML649 MZ650 MR654 MW655 NE656 NG657 NA659 RE660 RW661 SD662 SN663 SC664
+SH665 SO666 SL667 ST668 SZ669 TD670 TG671 TN672 UG675 CD676 ZM678 ZW679
+AR701 BO720 CL725 CO730 EC735 FK740 GF745 GY750 PY755 PE760 SR765 UY770
+TF501 TF607 TF618 TF635
+`
+  .trim()
+  .split(/\s+/))
+  registerMids(entry.slice(0, 2), [Number(entry.slice(2))]);
+
+/** Every country an MMSI can name (ISO 3166-1 alpha-2), sorted. */
+export const MMSI_COUNTRY_CODES = Object.freeze(MID_CODE_LIST.slice(1).sort());
 
 /**
  * Resolve a country name, demonym (e.g. "Russian"), or 2-letter ISO code into
@@ -1421,6 +1454,9 @@ const VESSEL_CATEGORY_ALIASES = Object.freeze({
   sailing: 'leisure',
   pleasure: 'leisure',
   other: 'other',
+  // The part of `other` that reports no type at all.
+  unspecified: 'unspecified',
+  unknown: 'unspecified',
   military: 'military',
   naval: 'military',
   navy: 'military',
@@ -1466,6 +1502,7 @@ export const ALLOWED_VESSEL_CATEGORY_VALUES = Object.freeze([
   'leisure',
   'military',
   'other',
+  'unspecified',
 ]);
 
 /**
@@ -1542,13 +1579,22 @@ export function resolveVesselCategoryForRecord(record) {
 
 export function matchesVesselCategory(record, targetCat) {
   if (!record || typeof record !== 'object' || !targetCat) return false;
-  if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+  if (
+    targetCat !== 'unspecified' &&
+    typeof record.vesselCategory === 'string' &&
+    record.vesselCategory
+  ) {
     return canonicalVesselCategory(record.vesselCategory) === targetCat;
   }
   const resolvedType =
     record.shipType ??
     record.vesselType ??
     (record.type && record.type !== 'SEA' ? record.type : record.klass);
+  if (targetCat === 'unspecified')
+    return (
+      hasNoVesselType({ type: resolvedType, typeBroad: record.typeBroad }) &&
+      isVessel(record)
+    );
   if (targetCat === 'military') {
     if (vesselKind(resolvedType) === 'military') return true;
     if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {
@@ -1832,9 +1878,12 @@ function compileSpotlightRegion(region) {
     };
   }
 
-  if (compiledPolys.length === 0 && !bbox && !circle) return null;
+  const inFrame = recordFrameTest(region.frame);
+  if ('frame' in region && !inFrame) return () => false;
+  if (compiledPolys.length === 0 && !bbox && !circle && !inFrame) return null;
+  const framePoint = inFrame ? { lat: 0, lon: 0 } : null;
 
-  return (record) => {
+  return (record, layerId, entityId) => {
     const lat =
       typeof record.lat === 'number'
         ? record.lat
@@ -1855,6 +1904,11 @@ function compileSpotlightRegion(region) {
               : NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
 
+    if (inFrame) {
+      framePoint.lat = lat;
+      framePoint.lon = lon;
+      if (!inFrame(layerId, record, entityId, framePoint)) return false;
+    }
     if (circle) {
       if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
       let dLon = Math.abs(lon - circle.lon);
@@ -1975,6 +2029,9 @@ export function normalizeSpotlightTextValues(rawVal) {
   return out.length > 0 ? out : null;
 }
 
+/** The clock each predicate from buildSpotlightPredicate reads ages against, when it reads one. */
+const predicateClocks = new WeakMap();
+
 /**
  * Compile a zero-allocation `(layerId, record) => boolean` predicate from a
  * spotlight spec so newly ingested live contacts match immediately (including
@@ -2008,7 +2065,9 @@ export function buildSpotlightPredicate(spec = {}) {
   // 0) Spatial region scoping (compiled polygon/bbox/radius)
   const regionCheck = compileSpotlightRegion(spec.region);
   if (regionCheck) {
-    checks.push((_layerId, record) => regionCheck(record));
+    checks.push((layerId, record, entityId) =>
+      regionCheck(record, layerId, entityId),
+    );
   }
 
   // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
@@ -2170,6 +2229,7 @@ export function buildSpotlightPredicate(spec = {}) {
   }
 
   // 3) Analyst-style structured filters
+  let clock = null;
   if (Array.isArray(spec.filters)) {
     for (const f of spec.filters) {
       if (!f || typeof f !== 'object' || !f.field || !f.op) continue;
@@ -2195,6 +2255,8 @@ export function buildSpotlightPredicate(spec = {}) {
         const staticRefNow = Number.isFinite(spec.referenceTimeMs)
           ? spec.referenceTimeMs
           : null;
+        if (field === 'ageHours' && (refNowFn || staticRefNow === null))
+          clock = refNowFn ?? (() => Date.now());
         checks.push((layerId, record) => {
           const refNow = refNowFn ? refNowFn() : staticRefNow;
           const rawGot = readRecordField(record, field, layerId, refNow);
@@ -2577,14 +2639,16 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  return (layerId, record) => {
+  const predicate = (layerId, record, entityId) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
-      if (!checks[i](layerId, record)) return false;
+      if (!checks[i](layerId, record, entityId)) return false;
     }
     return true;
   };
+  if (clock) predicateClocks.set(predicate, clock);
+  return predicate;
 }
 
 /* ---------------- singleton spotlight state ---------------- */
@@ -2969,6 +3033,18 @@ export function getSpotlightRevision() {
   return _revision;
 }
 
+/**
+ * The clock the active Spotlight's predicate reads ages against
+ * (`ageHours`): what it matches changes as that clock moves. Null when
+ * it matches the same records whatever the time.
+ * @returns {(() => number) | null}
+ */
+export function getSpotlightClock() {
+  return _active && _predicate
+    ? (predicateClocks.get(_predicate) ?? null)
+    : null;
+}
+
 /** @returns {number} Current live (or seeded) matched entity count. */
 export function getSpotlightLiveCount() {
   return effectiveCount();
@@ -3011,7 +3087,7 @@ export function hasLayerSpotlight(layerId) {
 function matchesRawSpotlight(layerId, entityId, record) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
   if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
+    return Boolean(_predicate(layerId, record, entityId));
   }
   if (entityId !== null && entityId !== undefined) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);
@@ -3076,24 +3152,29 @@ export function isSpotlightHidden(layerId, entityId, record) {
   return _mode === 'isolate' ? !matched : matched;
 }
 
-function matchesReconciledOrLive(layerId, entityId, record) {
+/**
+ * A layer's committed match for an entity, or null where its record must be
+ * tested: a contact not visited yet, or a satellite in an area spotlight.
+ */
+function committedMatch(layerId, entityId) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
-  if (entityId !== null && entityId !== undefined) {
-    const canonical = canonicalCountLayerId(layerId);
-    // Satellites reconcile catalog records without propagated lat/lon while
-    // detection receives live propagated coordinates, so spatial satellite
-    // spotlights must stay live-evaluated rather than trusting catalog misses.
-    if (!(canonical === 'satellites' && _spec?.region)) {
-      const slot = _reconcileStateByLayer.get(canonical);
-      if (slot && slot.committedRevision === _revision) {
-        const key = typeof entityId === 'string' ? entityId : String(entityId);
-        if (slot.committedVisited.has(key)) {
-          return slot.committedMatched.has(key);
-        }
-      }
-    }
-  }
-  return matchesRawSpotlight(layerId, entityId, record);
+  if (entityId === null || entityId === undefined) return null;
+  const canonical = canonicalCountLayerId(layerId);
+  // Satellites reconcile catalog records without propagated lat/lon while
+  // detection receives live propagated coordinates, so spatial satellite
+  // spotlights must stay live-evaluated rather than trusting catalog misses.
+  if (canonical === 'satellites' && _spec?.region) return null;
+  const slot = _reconcileStateByLayer.get(canonical);
+  if (!slot || slot.committedRevision !== _revision) return null;
+  const key = typeof entityId === 'string' ? entityId : String(entityId);
+  return slot.committedVisited.has(key) ? slot.committedMatched.has(key) : null;
+}
+
+function matchesReconciledOrLive(layerId, entityId, record) {
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, record)
+  );
 }
 
 /**
@@ -3154,6 +3235,57 @@ export function isSpotlightReconciledHidden(layerId, entityId, record) {
   if (!_active || _mode === 'spotlight') return false;
   if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
   const matched = matchesReconciledOrLive(layerId, entityId, record);
+  return _mode === 'isolate' ? !matched : matched;
+}
+
+/**
+ * `isSpotlightReconciledMatch` for a row whose record costs something to make:
+ * `read(source, slot)` makes it, called only when no committed result answers.
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledMatchAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'exclude') return false;
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot))
+  );
+}
+
+/**
+ * `isSpotlightReconciledHidden`, reading the row's record only when needed
+ * (`isSpotlightReconciledMatchAt`).
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledHiddenAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'spotlight') return false;
+  if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
+  const matched =
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot));
   return _mode === 'isolate' ? !matched : matched;
 }
 

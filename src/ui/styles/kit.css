@@ -40,6 +40,15 @@
    the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box) and lifts
    it (`margin-top: -.25em`). The doubled class outranks that rule and sets only what the kit
    never sets elsewhere; a feature rule that sets an icon's margin loads later and still wins. */
+/* An icon keeps its font and its ligature whatever a panel sets on every
+   element inside it (a face, tracking, capitals): without them it would show
+   its name as a word. */
+.ui-icon.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
+  font-style: normal !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
 .ui-icon.ui-icon {
   margin-top: 0;
   text-indent: 0;
@@ -47,6 +56,54 @@
   background-image: none;
   width: auto;
   height: auto;
+}
+
+/* Without the icon font an icon shows its glyph's name as a word, over the
+   label beside it. The page starts under `data-icons-pending`, and where the
+   font cannot load (a network that blocks its host) iconFont.js marks the
+   page `data-icons-missing`. Either way an icon is an empty box of its own
+   size, which never shows its name; once the font is known to be missing the
+   box holds a dot, so a control that is only an icon still shows where it
+   is. The font host's stylesheet makes an icon an inline block; it is missing
+   with the font, so the first rule stands in for it and yields to any rule
+   that lays an icon out. A drawn icon (drawnIcons.js) needs no font. */
+:where(html:is([data-icons-pending], [data-icons-missing]))
+  :where(.material-symbols-outlined, .celestial-marker) {
+  display: inline-block;
+}
+
+html:is([data-icons-pending], [data-icons-missing])
+  :is(.material-symbols-outlined:not(.ui-icon--drawn), .celestial-marker) {
+  width: 1em;
+  overflow: hidden !important;
+  line-height: 1;
+  white-space: nowrap !important;
+  direction: ltr;
+  color: transparent !important;
+  text-shadow: none !important;
+  user-select: none;
+}
+
+html[data-icons-missing]
+  :is(.material-symbols-outlined:not(.ui-icon--drawn), .celestial-marker) {
+  background-image: radial-gradient(
+    circle at center,
+    rgb(var(--color-text-cool-rgb) / 0.6) 0 0.14em,
+    transparent 0.16em
+  );
+}
+
+/* A shape the icon font lacks (drawnIcons.js) fills the same box. */
+.ui-icon > svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}
+
+/* A back or forward arrow follows the reading direction. */
+html[dir='rtl'] .ui-icon--directional {
+  transform: scaleX(-1);
 }
 
 .ui-tooltip {
@@ -59,7 +116,7 @@
   z-index: 1;
   padding: 4px 8px;
   border: 1px solid var(--glass-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: var(--menu-bg);
   color: var(--dock-label-color);
   font: var(--dock-label-font-weight) var(--dock-label-font-size) / 1.4
@@ -113,13 +170,13 @@
 }
 .ui-rail__item:hover:not(:disabled) {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 .ui-rail__item--on,
 .ui-rail__item--on:hover:not(:disabled) {
-  border-color: var(--accent-dim);
-  background: var(--accent-dim);
-  color: var(--accent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 .ui-rail__item:disabled {
   opacity: 0.35;
@@ -167,10 +224,10 @@
     opacity var(--transition-fast);
 }
 .ui-rail--expanded {
-  border-radius: 21px;
+  border-radius: calc(21px * var(--corner-scale));
 }
 .ui-rail--expanded .ui-rail__item {
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner-scale));
 }
 .ui-rail--expanded .ui-rail__label {
   max-width: 220px;
@@ -183,7 +240,7 @@
   inset-inline-end: 1px;
   min-width: 14px;
   padding: 0 3px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: var(--accent);
   color: var(--bg-dark);
   font: 600 9px/14px var(--font-mono);

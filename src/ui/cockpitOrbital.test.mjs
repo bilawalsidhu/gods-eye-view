@@ -411,15 +411,15 @@ test('the readout names the owner, operator and element set', async (t) => {
     tle: ISS_TLE,
     // A country with no flag on the sheet shows as a badge, named in the
     // reader's language.
-    owner: { countryCode: 'IS', label: 'Ísland' },
+    owner: { countryCode: 'JE', label: 'Jèrri' },
     operator: 'NASA',
   });
   await nextTick();
   assert.equal(f.text('.cockpit-orbital-name'), 'ISS (ZARYA)');
-  assert.equal(f.text('.cockpit-orbital-owner-badge'), 'Ísland');
+  assert.equal(f.text('.cockpit-orbital-owner-badge'), 'Jèrri');
   assert.equal(
     f.section().querySelector('.cockpit-orbital-owner-badge').title,
-    'Iceland',
+    'Jersey',
   );
   assert.equal(f.text('.cockpit-orbital-operator'), 'NASA');
   assert.equal(

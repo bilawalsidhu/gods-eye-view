@@ -144,7 +144,7 @@ test('build helper does not discover environment values or construct local provi
     );
     assert.deepEqual(
       config.plugins.slice(5).map((plugin) => plugin.name),
-      ['embed-framing', 'panel-build', 'locale-chunks', 'locale-catalogs-dev'],
+      ['embed-framing', 'panel-build', 'locale-chunks', 'dev-catalogs'],
     );
   } finally {
     if (before === undefined) delete process.env.GOOGLE_MAPS_API_KEY;
@@ -183,7 +183,8 @@ test('root config keeps the standalone provider order', () => {
   assert.equal(config.plugins.at(-4).name, 'embed-framing');
   assert.equal(config.plugins.at(-3).name, 'panel-build');
   assert.equal(config.plugins.at(-2).name, 'locale-chunks');
-  assert.equal(config.plugins.at(-1).name, 'locale-catalogs-dev');
+  // Serve only: the dev server's catalogs.
+  assert.equal(config.plugins.at(-1).name, 'dev-catalogs');
 });
 
 test('standalone config passes a validated Photon setting into the browser define', () => {

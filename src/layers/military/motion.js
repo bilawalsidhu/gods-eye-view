@@ -190,7 +190,7 @@ export function createMotion({
       flightState._drCourseDeg = motionCourse(segment, undefined, ms);
       flightState._drSpeedMps = segment.speedMps;
       flightState._drCourseHold = segment.speedMps < COURSE_HOLD_SPEED_MPS;
-      return copyInto(motionPosition(segment, null, ms), out);
+      return motionPosition(segment, null, ms, out);
     }
     if (regime.kind === 'between') {
       const { a, b, span } = regime;

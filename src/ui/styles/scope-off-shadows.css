@@ -3,13 +3,14 @@
    drop shadow. */
 :root[data-scope-mask='off'] {
   --scope-off-panel-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.45);
+    0 10px 30px rgb(var(--color-black-rgb) / 0.55),
+    0 2px 8px rgb(var(--color-black-rgb) / 0.45);
 }
 
 /* Glass surfaces (rails, the rails' name panels, open panels and
    the dock) get a lift so their edges hold against bright imagery. */
 :root[data-scope-mask='off'] .ui-rail,
-:root[data-scope-mask='off'] .gev-panel-rail .ui-rail--expanded::after,
+:root[data-scope-mask='off'] .gev-panel-rail:has(> .ui-rail--expanded)::before,
 :root[data-scope-mask='off'] :is(.data-panel-inner, .utilities-panel-inner),
 :root[data-scope-mask='off'] #left-panel-stack > #pp-toggles,
 :root[data-scope-mask='off']
@@ -21,5 +22,5 @@
 
 :root[data-scope-mask='off'] .ui-rail__label,
 :root[data-scope-mask='off'] .ui-rail__item .ui-icon {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 2px rgb(var(--color-black-rgb) / 0.8);
 }

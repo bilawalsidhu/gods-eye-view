@@ -88,3 +88,23 @@ test('a saved rate out of range or not a number is read as the nearest it can be
   assert.equal(frameRateOf(59.6), 60);
   assert.equal(frameRateOf(undefined), null);
 });
+
+test('resetFrameRate restores 60 and overwrites saved storage across tabs', () => {
+  const storage = memoryStorage();
+  const applied = [];
+  const store = fakeStore();
+  createViewFrameRate({
+    store,
+    storage,
+    apply: (fps) => applied.push(fps),
+  });
+  store.act('setFrameRate', 120);
+  assert.equal(storage.getItem('godsEyeView.frameRate'), '120');
+  store.act('resetFrameRate');
+  assert.equal(applied.at(-1), 60);
+  assert.equal(store.shown.at(-1).fps, 60);
+  assert.equal(storage.getItem('godsEyeView.frameRate'), '60');
+  storage.setItem('godsEyeView.frameRate', '120');
+  store.act('resetFrameRate');
+  assert.equal(storage.getItem('godsEyeView.frameRate'), '60');
+});

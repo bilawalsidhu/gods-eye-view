@@ -354,6 +354,18 @@ export interface CameraPort {
    * Read-only, handed again while it holds, as `matrices()` are.
    */
   followFrame?(): Float64Array;
+  /**
+   * `followLift`: how far above the canvas's middle a follow shows its
+   * target, as a share of the canvas's height, 0 (the default, the middle) up
+   * to but not including 0.5; anything else throws a RangeError. It holds for
+   * every follow until it is set again, at once: a caller that wants it to
+   * glide sets it frame by frame. Only the view moves
+   * (`render/camera/followLift.js`): `followOffset` stays the eye the user
+   * orbits and zooms, which looks at the target, and their input acts on that
+   * eye as it does without a lift. `pose` is the eye on screen. A `transitionS`
+   * brings the target to the lifted place rather than to the middle.
+   */
+  followLift?: number;
   readonly controls: CameraControls;
   /**
    * `threshold` (`cameraChangeThreshold`): the fraction of change, as the
@@ -411,6 +423,16 @@ export interface NativeCamera {
   setPose(eye: ControllerEye): void;
   viewport(): { width: number; height: number };
   sampleHeightNow?(point: LonLat, options?: HeightOptions): number | null;
+  /**
+   * Whether any surface `sampleHeightNow` reads may lie within `reachM`
+   * metres of a point: false only when none can, answered without waiting
+   * for the GPU, so a controller may skip a sample it could not collide in.
+   */
+  surfaceWithin?(
+    point: Ecef,
+    reachM: number,
+    options?: Pick<HeightOptions, 'against'>,
+  ): boolean;
   pickPosition?(x: number, y: number): Ecef | null;
   /** Where the draw port draws an item it moves itself. */
   itemPosition?(

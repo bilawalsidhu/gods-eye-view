@@ -307,6 +307,8 @@ const CELL_ORIGIN = 8192;
  */
 /** `neighborVectorExcludingOwner`'s point, for its array form. */
 const _neighborAt = new Float64Array(2);
+/** `neighborVectorExcludingOwnerAt`'s running sums of x and y. */
+const _neighborSum = new Float64Array(2);
 
 export class SpatialHash {
   constructor(cellSize = CELL_SIZE_PX) {
@@ -576,8 +578,11 @@ export class SpatialHash {
     const x1 = Math.floor((cx + radiusPx) * invSize);
     const y1 = Math.floor((cy + radiusPx) * invSize);
     const hasExclude = excludeA !== '' && excludeA != null;
-    let sumX = 0;
-    let sumY = 0;
+    // The sums are kept in `_neighborSum`: in Maglev a number carried round
+    // these nested loops is boxed again at each neighbour added.
+    const sum = _neighborSum;
+    sum[0] = 0;
+    sum[1] = 0;
     let count = 0;
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
@@ -614,13 +619,15 @@ export class SpatialHash {
           // never normalize a 1 px residual into a full-strength 180° flip.
           const falloff = 1 - d * invRadius;
           const weight = (falloff * falloff) / d;
-          sumX += dx * weight;
-          sumY += dy * weight;
+          sum[0] += dx * weight;
+          sum[1] += dy * weight;
           count++;
         }
       }
     }
     if (count > 0) {
+      const sumX = sum[0];
+      const sumY = sum[1];
       const len = Math.sqrt(sumX * sumX + sumY * sumY);
       if (len > 0.04) {
         out.dx = sumX / len;

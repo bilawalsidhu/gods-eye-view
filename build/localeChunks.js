@@ -96,22 +96,24 @@ export function localeChunksPlugin() {
   };
 }
 
-const JSON_ATTRIBUTES = /,\s*\{\s*with:\s*\{\s*type:\s*['"]json['"]\s*\}\s*\}/g;
+// Match only the translator's catalog imports. The attribute may wrap, use
+// either quote style or have a trailing comma.
+const CATALOG_IMPORT =
+  /(\bimport\s*\(\s*['"]\.\/locales\/[\w-]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*,?\s*\}\s*,?\s*\}\s*,?\s*\)/g;
 
 /**
- * The dev server serves a catalog as a JavaScript module
- * (`<locale>.json?import`), and the browser refuses a JavaScript module
- * imported `with { type: 'json' }`, so no language but English loaded. The
- * dev server drops that attribute from the translator's catalog imports; the
- * build and Node keep it.
+ * In dev, load a catalog as the module Vite makes of it. Vite's dev server
+ * answers a JSON import with JavaScript, which a browser refuses for an import
+ * that says `type: 'json'`, so no language but English would load. A build and
+ * Node keep the attribute.
  */
-export function localeCatalogsDevPlugin() {
+export function devCatalogsPlugin() {
   return {
-    name: 'locale-catalogs-dev',
+    name: 'dev-catalogs',
     apply: 'serve',
     transform(code, id) {
       if (!I18N_ID.test(id)) return null;
-      return { code: code.replace(JSON_ATTRIBUTES, ''), map: null };
+      return { code: code.replace(CATALOG_IMPORT, '$1)'), map: null };
     },
   };
 }

@@ -173,8 +173,14 @@ test('filters narrow the list as the viewer types and picks', async (t_) => {
   await settle();
   assert.deepEqual(shownIds(), ['nasa-eonet-events']);
   assert.match($('.data-library-status').textContent, /1 of 3/);
-  search.value = '';
-  search.dispatchEvent(new Event('input'));
+  const clear = $('#data-library .ui-search-field__clear');
+  assert.equal(clear.getAttribute('aria-label'), 'Clear search');
+  clear.focus();
+  clear.click();
+  await settle();
+  assert.ok(document.activeElement === search);
+  assert.equal(search.value, '');
+  assert.equal(shownIds().length, 3);
   const only = $('.data-library-check input');
   only.checked = true;
   only.dispatchEvent(new Event('change'));

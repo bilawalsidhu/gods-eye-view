@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import {
-  localeCatalogsDevPlugin,
+  devCatalogsPlugin,
   localeChunkProblems,
   localeChunksPlugin,
   shippedCatalogLocales,
@@ -106,8 +106,8 @@ test('the browser build runs the check; a one-file build skips it', () => {
 
 test('the dev server imports each catalog as the JavaScript module it serves', () => {
   const plugins = createBrowserViteConfig().plugins.flat();
-  assert.ok(plugins.some((plugin) => plugin?.name === 'locale-catalogs-dev'));
-  const plugin = localeCatalogsDevPlugin();
+  assert.ok(plugins.some((plugin) => plugin?.name === 'dev-catalogs'));
+  const plugin = devCatalogsPlugin();
   assert.equal(plugin.apply, 'serve');
   const source = readFileSync(
     new URL('../i18n/index.js', import.meta.url),
@@ -118,6 +118,20 @@ test('the dev server imports each catalog as the JavaScript module it serves', (
   for (const locale of shippedCatalogLocales())
     assert.ok(code.includes(`import('./locales/${locale}.json')`), locale);
   assert.equal(plugin.transform(source, `${ROOT}/i18n/locale.js`), null);
+});
+
+test('only catalog imports lose the JSON attribute across formatting changes', () => {
+  const plugin = devCatalogsPlugin();
+  const apply = (code) => plugin.transform(code, translator).code;
+  const packed = 'import("./locales/he.json",{with:{type:"json"}})';
+  const wrapped = `import('./locales/zh-Hant.json',
+    { with: { type: 'json', }, },
+  )`;
+  const other = "import('./config.json', { with: { type: 'json' } })";
+  assert.equal(apply(packed), 'import("./locales/he.json")');
+  assert.equal(apply(wrapped), "import('./locales/zh-Hant.json')");
+  assert.equal(apply(other), other);
+  assert.equal(apply(apply(packed)), apply(packed));
 });
 
 test('on a real dev server the catalog imports reach the browser without the JSON attribute', async () => {
@@ -139,7 +153,7 @@ test('on a real dev server the catalog imports reach the browser without the JSO
   };
   // Vite keeps the attribute on its own, which is why the plugin exists.
   assert.match(await transformed([]), /type: 'json'/);
-  const code = await transformed([localeCatalogsDevPlugin()]);
+  const code = await transformed([devCatalogsPlugin()]);
   assert.doesNotMatch(code, /type: 'json'/);
   for (const locale of shippedCatalogLocales())
     assert.ok(

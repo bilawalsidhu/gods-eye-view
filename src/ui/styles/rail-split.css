@@ -14,18 +14,22 @@
   border-radius: var(--btn-radius);
 }
 
-.gev-panel-rail--left .ui-rail--expanded::after {
+/* The name panel is drawn on the rail's borderless host, behind the rail, so
+   both boxes are measured from the same edges. Placed inside the rail it had
+   to step back over the rail's border, which browsers round to whole screen
+   pixels and the step they do not: at 110% zoom it sat a pixel high. It has no
+   blur of its own: inside the rail's blur it never showed one. */
+.gev-panel-rail--left:has(> .ui-rail--expanded)::before {
   content: '';
   position: absolute;
-  top: -1px;
-  bottom: -1px;
-  left: calc(100% + 6px);
-  width: 170px;
+  top: 0;
+  bottom: 0;
+  left: calc(100% + 5px);
+  box-sizing: border-box;
+  width: 172px;
   border: 1px solid var(--glass-border);
   border-radius: calc(var(--btn-radius) + 4px);
   background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   pointer-events: none;
 }
 
@@ -69,18 +73,17 @@
   border-radius: var(--btn-radius);
 }
 
-.gev-panel-rail--right .ui-rail--expanded::after {
+.gev-panel-rail--right:has(> .ui-rail--expanded)::before {
   content: '';
   position: absolute;
-  top: -1px;
-  bottom: -1px;
-  right: calc(100% + 6px);
-  width: 170px;
+  top: 0;
+  bottom: 0;
+  right: calc(100% + 5px);
+  box-sizing: border-box;
+  width: 172px;
   border: 1px solid var(--glass-border);
   border-radius: calc(var(--btn-radius) + 4px);
   background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   pointer-events: none;
 }
 
@@ -169,29 +172,31 @@
 /* ── Contrast: rails and name panels read clearly over dark space as well
    as bright imagery. ── */
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail {
-  background: rgba(16, 20, 28, 0.82) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  background: rgb(var(--color-surface-raised-rgb) / 0.82) !important;
+  border-color: rgb(var(--color-white-rgb) / 0.14) !important;
   box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 6px 20px rgb(var(--color-black-rgb) / 0.45),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05);
 }
 
-:is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail--expanded::after {
-  background: rgba(16, 20, 28, 0.82) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+:is(.gev-panel-rail--left, .gev-panel-rail--right):has(
+    > .ui-rail--expanded
+  )::before {
+  background: rgb(var(--color-surface-raised-rgb) / 0.82) !important;
+  border-color: rgb(var(--color-white-rgb) / 0.14) !important;
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__item {
-  color: rgba(225, 236, 242, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__label {
-  color: rgba(225, 236, 242, 0.82) !important;
+  color: rgb(var(--color-text-primary-rgb) / 0.82) !important;
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__item:hover {
-  color: #fff;
+  color: var(--color-white);
 }
 
 /* The open item takes the accent colour; its highlight is the rail's shared
@@ -200,7 +205,7 @@
    read as the highlight stretching. */
 :is(.gev-panel-rail--left, .gev-panel-rail--right)
   .ui-rail__item.ui-rail__item--on {
-  color: #00d4ff !important;
+  color: var(--selected-text) !important;
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right)
@@ -211,8 +216,8 @@
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail::before {
-  background: rgba(0, 212, 255, 0.15);
-  border-color: rgba(0, 212, 255, 0.28);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* ── The open icon is its own island ──
@@ -245,8 +250,8 @@
   position: absolute;
   inset: -6px -5px;
   z-index: -1;
-  background: rgba(16, 20, 28, 0.82);
-  border: solid rgba(255, 255, 255, 0.14);
+  background: rgb(var(--color-surface-raised-rgb) / 0.82);
+  border: solid rgb(var(--color-white-rgb) / 0.14);
   border-width: 0 1px;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -263,8 +268,8 @@
   > .ui-tooltip:first-child::before {
   top: -5px;
   border-top-width: 1px;
-  border-top-left-radius: 14px;
-  border-top-right-radius: 14px;
+  border-top-left-radius: calc(14px * var(--corner-scale));
+  border-top-right-radius: calc(14px * var(--corner-scale));
 }
 
 :is(
@@ -275,8 +280,8 @@
   > .ui-tooltip:last-child::before {
   bottom: -5px;
   border-bottom-width: 1px;
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 14px;
+  border-bottom-left-radius: calc(14px * var(--corner-scale));
+  border-bottom-right-radius: calc(14px * var(--corner-scale));
 }
 
 /* The runs stop short of the open icon. */
@@ -288,8 +293,8 @@
   > .ui-tooltip:has(+ .ui-tooltip > .ui-rail__item--on)::before {
   bottom: -1px;
   border-bottom-width: 1px;
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 14px;
+  border-bottom-left-radius: calc(14px * var(--corner-scale));
+  border-bottom-right-radius: calc(14px * var(--corner-scale));
 }
 
 :is(
@@ -301,8 +306,8 @@
   + .ui-tooltip::before {
   top: -1px;
   border-top-width: 1px;
-  border-top-left-radius: 14px;
-  border-top-right-radius: 14px;
+  border-top-left-radius: calc(14px * var(--corner-scale));
+  border-top-right-radius: calc(14px * var(--corner-scale));
 }
 
 /* The open icon's own piece. */
@@ -314,8 +319,8 @@
   > .ui-tooltip:has(> .ui-rail__item--on)::before {
   inset: -4px -5px;
   border-width: 1px;
-  border-radius: 14px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  border-radius: calc(14px * var(--corner-scale));
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
 }
 
 /* The side rails fold their labels away at once when a panel opens, and back

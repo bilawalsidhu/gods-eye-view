@@ -12,6 +12,9 @@ import {
 } from './applicationViewer.js';
 import { headlessCamera } from './cameraGoldens.js';
 
+// Cesium's own, before any viewer here is made.
+const CESIUM_GET_BUFFER_DATA = Cesium.Buffer.prototype.getBufferData;
+
 // The share of the screen's height the globe spans from `altitude`.
 function globeShare(altitude, fovy) {
   const radius = Cesium.Ellipsoid.WGS84.maximumRadius;
@@ -82,18 +85,18 @@ test('flat maps keep zooming out unlimited', () => {
   assert.equal(controller.maximumZoomDistance, Infinity);
 });
 
-test('the viewer options take multisampling, by default 4, enable scene3DOnly, keep the drawing buffer, and disable default canvas antialias', async () => {
+test('the viewer options take multisampling, by default 4, enable scene3DOnly, keep no drawing buffer, and disable default canvas antialias', async () => {
   const { applicationViewerOptions } = await import('./applicationViewer.js');
   const credits = {};
   const plain = applicationViewerOptions(credits);
   assert.equal(plain.msaaSamples, 4);
   assert.equal(plain.scene3DOnly, true);
-  assert.equal(plain.contextOptions.webgl.preserveDrawingBuffer, true);
+  assert.equal(plain.contextOptions.webgl.preserveDrawingBuffer, false);
   assert.equal(plain.contextOptions.webgl.antialias, false);
   const given = applicationViewerOptions(credits, { msaa: 0 });
   assert.equal(given.msaaSamples, 1, 'Cesium’s 1 is off');
   assert.equal(given.scene3DOnly, true);
-  assert.equal(given.contextOptions.webgl.preserveDrawingBuffer, true);
+  assert.equal(given.contextOptions.webgl.preserveDrawingBuffer, false);
   assert.equal(given.contextOptions.webgl.antialias, false);
   assert.equal(applicationViewerOptions(credits, { msaa: 8 }).msaaSamples, 8);
 });
@@ -212,4 +215,19 @@ test('the first viewer on a phone caps primitive geometry workers for the page; 
     Cesium.TaskProcessor.prototype.scheduleTask = cesiums;
     globalThis.matchMedia = hadMedia;
   }
+});
+
+test('the first viewer has Cesium keep the buffers it reads back, once for the page', () => {
+  const build = () => {
+    try {
+      createApplicationViewer({ container: {}, creditContainer: {} });
+    } catch {
+      // Expected without a document.
+    }
+  };
+  build();
+  const kept = Cesium.Buffer.prototype.getBufferData;
+  assert.notEqual(kept, CESIUM_GET_BUFFER_DATA);
+  build();
+  assert.equal(Cesium.Buffer.prototype.getBufferData, kept, 'once a page');
 });

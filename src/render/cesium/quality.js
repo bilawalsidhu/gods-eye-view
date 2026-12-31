@@ -15,6 +15,14 @@
  *   at 0. While tile detail is lowered, a tileset added later is brought
  *   to it on the next drawn frame; an error is written only when it
  *   changes, since each write resets the tileset's memory-adjusted error.
+ *   From a detail of `FAR_FULL_MIN_DETAIL` up, lowered tile detail applies
+ *   only while the camera is near: from `FAR_ABOVE_M` up (until it comes back
+ *   below `NEAR_BELOW_M`), each tileset draws at its own error. Far out, a
+ *   coarse tileset's flat tiles sit kilometres below sea level (Google's
+ *   Photorealistic 3D Tiles, most near the poles), so features shift as finer
+ *   tiles replace them and neighbouring tiles' edges part. Its own error
+ *   draws about four times the tiles there, roughly doubling the frame's
+ *   draw time, so lower details keep the lowered error far out too.
  * - `targetFps`: a cap on the loop's frame rate, 0 for none (`fpsCap`: by
  *   default the frame port's own `setTargetFps`; the renderer's ports keep
  *   it apart from the rate the application sets there, and draw at the
@@ -101,6 +109,12 @@ function createGpuTimer(gl, ext) {
 const MSAA_OPTIONS = Object.freeze([0, 2, 4, 8]);
 /** Screen-space error at detail 0, as a multiple of the error at detail 1. */
 const COARSEST = 8;
+/** Camera height (m) from which tilesets draw at their own error. */
+export const FAR_ABOVE_M = 1_000_000;
+/** Camera height (m) below which lowered tile detail applies again. */
+export const NEAR_BELOW_M = 800_000;
+/** The lowest tile detail that keeps tilesets' own error far out. */
+export const FAR_FULL_MIN_DETAIL = 0.85;
 const MAX_PIXEL_RATIO = 4;
 const MAX_FPS = 240;
 
@@ -217,9 +231,22 @@ export function createCesiumQuality(
     errors.delete(target);
   }
 
+  // Whether the camera is far out, with a band between the two heights so a
+  // camera hovering at one doesn't rewrite the errors frame after frame.
+  let far = false;
+  function cameraFar() {
+    const height = scene.camera?.positionCartographic?.height;
+    if (!Number.isFinite(height)) return (far = false);
+    far = far ? height >= NEAR_BELOW_M : height >= FAR_ABOVE_M;
+    return far;
+  }
+
   /** Brings every tileset in the scene to the tile detail. */
   function applyTiles() {
     if (gone()) return;
+    const full =
+      detail.tiles === 1 ||
+      (detail.tiles >= FAR_FULL_MIN_DETAIL && cameraFar());
     const tilesets = scene.primitives
       ? tilesetsIn(scene.primitives, isTileset, isCollection)
       : [];
@@ -231,10 +258,10 @@ export function createCesiumQuality(
         errors.delete(target);
       } else if (!live.has(target)) restoreError(target);
     for (const tileset of tilesets)
-      if (detail.tiles === 1) restoreError(tileset);
+      if (full) restoreError(tileset);
       else applyError(tileset, errorFactor(detail.tiles));
-    // Tilesets come and go: while tile detail is lowered, each drawn frame
-    // looks, before the tilesets update.
+    // Tilesets come and go, and the camera moves: while tile detail is
+    // lowered, each drawn frame looks, before the tilesets update.
     const lowered = detail.tiles !== 1;
     if (lowered && !offWatch)
       offWatch = scene.preRender.addEventListener(applyTiles);

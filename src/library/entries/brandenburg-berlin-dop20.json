@@ -5,7 +5,7 @@
   "title": "Digitale Orthophotos Brandenburg mit Berlin (DOP 20 cm)",
   "provider": "LGB Brandenburg",
   "description": "Aerial orthophotos at 20 cm ground resolution covering all of Brandenburg and Berlin, from the state survey's tiled open-data service.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:Herr-Enklo",
   "coverage": {
     "countries": ["DE"],

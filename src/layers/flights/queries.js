@@ -39,7 +39,11 @@ import {
   POLL_INTERVAL_MS,
   followsClock,
 } from './policy.js';
-import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
+import {
+  emergencyBroadcastPhrase,
+  mayCarryWarning,
+} from '../../data/aircraftEmergency.js';
+import { createLightPoints } from '../../data/lightPoints.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
@@ -445,6 +449,9 @@ export function createQueries({
       // A converted contact reports the class it RENDERS as, so an analyst
       // filter/superlative agrees with the triangle on screen.
       aircraftClass: tr3bAircraftClass(icao24, text(info?.klass)),
+      // The type as its lookup names it, for the context card's head; a
+      // converted contact's is what it renders as, like its class.
+      typeName: tr3bTypeLabel(icao24, text(info?.typeName)),
       // What picks its fleet model, for the context card's turning model.
       typeCode: text(info?.typeCode),
       category: info?.category ?? null,
@@ -515,6 +522,21 @@ export function createQueries({
     return drawn;
   }
 
+  /** What names each loaded aircraft; none while the layer draws nothing. */
+  const loadedIds = () =>
+    flightState._icons?.show ? flightState.records.data.keys() : [];
+
+  /** A loaded aircraft's record, as `getAnalystRecords` lists it. */
+  function loadedRecord(icao24) {
+    const info = flightState.records.data.get(icao24);
+    const routeOk =
+      !!info?.route && parts.tracking._routeIsPlausible(icao24, info.route);
+    return mapAnalystRecord(icao24, info, {
+      military: isMilitaryIcao(icao24),
+      routeOk,
+    });
+  }
+
   const methods = {
     mapAnalystRecord,
 
@@ -522,7 +544,7 @@ export function createQueries({
 
     name: 'Live Flights',
 
-    icon: '✈️',
+    icon: 'flight',
 
     source: flightState.feed._lastSource,
 
@@ -1305,6 +1327,38 @@ export function createQueries({
     },
 
     /**
+     * Where each aircraft `getAnalystRecords` lists by default is, its record
+     * built only when asked for (src/data/lightPoints.js).
+     */
+    getNearbyRecords: createLightPoints({
+      ids: loadedIds,
+      place(icao24, point) {
+        const info = flightState.records.data.get(icao24);
+        if (
+          isSimulated(info) ||
+          !Number.isFinite(info?.rawLat) ||
+          !Number.isFinite(info.rawLon)
+        )
+          return false;
+        point.lat = info.rawLat;
+        point.lon = info.rawLon;
+        return true;
+      },
+      record: loadedRecord,
+    }),
+
+    /** The records `getAnalystRecords` lists by default that may carry a warning. */
+    getWarningRecords() {
+      const result = [];
+      for (const icao24 of loadedIds()) {
+        const info = flightState.records.data.get(icao24);
+        if (isSimulated(info) || !mayCarryWarning(info)) continue;
+        result.push(loadedRecord(icao24));
+      }
+      return result;
+    },
+
+    /**
      * The track reference of a loaded aircraft, so it can be looked up again
      * once it has left the feed (see locate).
      * @param {string} icao24
@@ -1353,6 +1407,30 @@ export function createQueries({
       if (icao24)
         parts.enrichment._requestRouteEnrichment(
           String(icao24).trim().toLowerCase(),
+        );
+    },
+
+    /**
+     * Where the lookup of an aircraft's route stands: 'pending', 'found',
+     * 'missing' (answered, with no route) or 'failed'; null when it was never
+     * asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftRouteStatus(icao24) {
+      return parts.enrichment._aircraftRouteStatus(icao24);
+    },
+
+    /**
+     * Ask for an aircraft's type (its name, code and registration), as
+     * tracking does; it lands on the record when the lookup answers.
+     * @param {string} icao24
+     */
+    requestType(icao24) {
+      if (icao24)
+        parts.enrichment._requestTypeEnrichment(
+          String(icao24).trim().toLowerCase(),
+          true,
         );
     },
 
@@ -1651,6 +1729,20 @@ export function createQueries({
         // The airframe's photo for the Context panel, or null.
         photo: described.photo,
       };
+    },
+
+    /**
+     * Publish the currently tracked aircraft to Contacts and the shared
+     * selection slot without changing camera ownership.
+     * @param {string} [origin='programmatic'] Selection origin.
+     * @returns {boolean} True when a tracked aircraft was published.
+     */
+    publishTrackedSelection(origin = 'programmatic') {
+      if (!flightState._trackedIcao) return false;
+      return parts.tracking._publishTrackedSelection(
+        flightState._trackedIcao,
+        origin,
+      );
     },
 
     ...(FOCUS_EVIDENCE_DEV

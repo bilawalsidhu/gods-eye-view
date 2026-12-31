@@ -539,6 +539,7 @@ export function createSmartLayersController({
   let probe = null;
   let cctvColdProbeAttempted = false;
   let probedCctvPendingReconcile = false;
+  let retiringCctvProbe = false;
   let probedCctvRetryUsed = false;
   let activeAbort = null;
 
@@ -571,6 +572,16 @@ export function createSmartLayersController({
   const readRows = () =>
     typeof manager?.getAll === 'function' ? manager.getAll() || [] : [];
 
+  /**
+   * The row `readRows().find((entry) => entry.id === id)` finds, made alone
+   * (`getLayerRow`) rather than with every other layer's.
+   */
+  const readRow = (id) =>
+    typeof manager?.getAll === 'function' &&
+    typeof manager.getLayerRow === 'function'
+      ? (manager.getLayerRow(id) ?? undefined)
+      : readRows().find((entry) => entry.id === id);
+
   const isRowSettledEnabled = (row) => Boolean(row && row.enabled === true);
 
   const isRowActive = (row) => {
@@ -590,7 +601,7 @@ export function createSmartLayersController({
   };
 
   const isLayerEnabledOrEnabling = (id) => {
-    const row = readRows().find((entry) => entry.id === id);
+    const row = readRow(id);
     if (row) return isRowActive(row);
     return Boolean(manager?.isEnabled?.(id));
   };
@@ -747,6 +758,15 @@ export function createSmartLayersController({
     timeMode,
     profile: readProfile(),
     autoActiveIds: [...autoActiveIds],
+    // Reserve the tile's place before coverage is known.
+    pendingAutoIds:
+      smartEnabled &&
+      (probe || probedCctvPendingReconcile || retiringCctvProbe) &&
+      !autoActiveIds.has('cctv') &&
+      !sessionLockedOn.has('cctv') &&
+      !sessionLockedOff.has('cctv')
+        ? ['cctv']
+        : [],
     sessionLockedOn: [...sessionLockedOn],
     sessionLockedOff: [...sessionLockedOff],
     paused: isPaused(),
@@ -879,6 +899,13 @@ export function createSmartLayersController({
     notify({ type: 'change', state: getState() });
   };
 
+  const releaseInterruptedProbe = () => {
+    if (!probedCctvPendingReconcile && !retiringCctvProbe) return;
+    probedCctvPendingReconcile = false;
+    retiringCctvProbe = false;
+    emitChange();
+  };
+
   const ensureAbortSignal = () => {
     if (!activeAbort || activeAbort.signal.aborted) {
       activeAbort = new AbortController();
@@ -974,12 +1001,11 @@ export function createSmartLayersController({
       }
     }
     cancelDissolve('cctv', { restoreFull: true });
-    if (
-      !sessionLockedOn.has('cctv') &&
-      !sessionLockedOff.has('cctv') &&
-      isLayerEnabledOrEnabling('cctv')
-    ) {
+    if (sessionLockedOn.has('cctv') || sessionLockedOff.has('cctv')) return;
+    if (isLayerEnabledOrEnabling('cctv')) {
       probedCctvPendingReconcile = true;
+    } else if (!destroyed && smartEnabled) {
+      emitChange();
     }
   };
 
@@ -1042,7 +1068,7 @@ export function createSmartLayersController({
       if (markStartup) startupOwnedIds.add(id);
       if (autoActiveIds.has(id)) continue;
       autoActiveIds.add(id);
-      const row = readRows().find((entry) => entry.id === id);
+      const row = readRow(id);
       if (row ? row.enabled === true : manager?.isEnabled?.(id) === true) {
         markHydrated(id);
         pendingHydrationEpochs.delete(id);
@@ -1314,6 +1340,7 @@ export function createSmartLayersController({
     }
     probedCctvPendingReconcile = false;
     const disableRec = startDisable('cctv');
+    retiringCctvProbe = true;
     const keepForReconcile = () => {
       if (
         destroyed ||
@@ -1355,6 +1382,7 @@ export function createSmartLayersController({
     )
       .then((result) => {
         finishDisable(disableRec);
+        retiringCctvProbe = false;
         if (destroyed) return;
         const ok = result !== false;
         if (ok) {
@@ -1362,12 +1390,12 @@ export function createSmartLayersController({
             !inFlightSmartEnables.has('cctv') &&
             !isLayerEnabledOrEnabling('cctv')
           ) {
-            const removed = autoActiveIds.delete('cctv');
+            autoActiveIds.delete('cctv');
             void reclaimRetiredLayer('cctv', {
               hydrationEpoch: disableRec.hydrationEpoch,
             });
-            if (removed) emitChange();
           }
+          emitChange();
           return;
         }
         if (handleClearDisableFailure(disableRec, false)) return;
@@ -1376,6 +1404,7 @@ export function createSmartLayersController({
       })
       .catch(() => {
         finishDisable(disableRec);
+        retiringCctvProbe = false;
         if (handleClearDisableFailure(disableRec, false)) return;
         if (disableRec.superseded) return;
         keepForReconcile();
@@ -1588,6 +1617,8 @@ export function createSmartLayersController({
       timer: null,
     };
     probe = currentProbe;
+    emitChange();
+    if (probe !== currentProbe) return;
     const probeHydrationToken = nextLocalHydrationToken();
     pendingHydrationEpochs.set('cctv', probeHydrationToken);
 
@@ -1639,13 +1670,23 @@ export function createSmartLayersController({
       if (pendingHydrationEpochs.get('cctv') === probeHydrationToken) {
         pendingHydrationEpochs.delete('cctv');
       }
+      if (destroyed || retiringCctvProbe) return;
       if (
         ok &&
+        !probedCctvPendingReconcile &&
         !sessionLockedOn.has('cctv') &&
         !sessionLockedOff.has('cctv') &&
         isLayerEnabledOrEnabling('cctv')
       ) {
         probedCctvPendingReconcile = true;
+        emitChange();
+      } else if (
+        !ok &&
+        probedCctvPendingReconcile &&
+        !isLayerEnabledOrEnabling('cctv')
+      ) {
+        probedCctvPendingReconcile = false;
+        emitChange();
       }
       return;
     }
@@ -2493,6 +2534,7 @@ export function createSmartLayersController({
           retireCctvSilentlyIfSettled();
         }
       }
+      emitChange();
     }
 
     let trigger = requestedTrigger;
@@ -2803,7 +2845,7 @@ export function createSmartLayersController({
             if (inFlightSmartEnables.has(id)) {
               if (readProfile() !== 'constrained') continue;
               cancelEnable(id);
-              const row = readRows().find((entry) => entry.id === id);
+              const row = readRow(id);
               if (!isRowSettledEnabled(row)) {
                 abortedEnableIds.add(id);
                 if (autoActiveIds.delete(id)) emitChange();
@@ -3254,7 +3296,7 @@ export function createSmartLayersController({
           if (layerId === 'cctv') {
             // A non-smart enable (e.g. share-restore) owns Cameras now; do not
             // let an older interrupted probe turn it off on resume.
-            probedCctvPendingReconcile = false;
+            releaseInterruptedProbe();
           }
           if (origin === 'scene') {
             // A scene shot turning on a layer owns that layer (Spec §2.7);
@@ -3393,9 +3435,12 @@ export function createSmartLayersController({
               }
             }
           }
-          if (!stillEnabled.has('cctv')) {
-            probedCctvPendingReconcile = false;
+          if (explicitClear || !stillEnabled.has('cctv')) {
+            if (probe || probedCctvPendingReconcile || retiringCctvProbe)
+              changed = true;
             if (probe) invalidateProbe();
+            probedCctvPendingReconcile = false;
+            retiringCctvProbe = false;
           }
           if (changed) emitChange();
           return;
@@ -3424,9 +3469,7 @@ export function createSmartLayersController({
             // the user's adopted layer stays ON and never gets locked off.
             if (change.adopted === true && change.enabled === true) {
               markUndoSuperseded(change.layerId);
-              const row = readRows().find(
-                (entry) => entry.id === change.layerId,
-              );
+              const row = readRow(change.layerId);
               const disableInFlight =
                 hasInFlightDisable(change.layerId) ||
                 row?.lifecycleState === 'disabling';
@@ -3441,6 +3484,12 @@ export function createSmartLayersController({
             if (probe && change.layerId === 'cctv') finalizeProbe(probe);
             syncPause();
             return;
+          }
+          if (
+            change.layerId === 'cctv' &&
+            change.origin !== SMART_LAYER_ORIGIN
+          ) {
+            releaseInterruptedProbe();
           }
           if (change.enabled === true) {
             markDisablesSuperseded(change.layerId, {
@@ -3482,12 +3531,6 @@ export function createSmartLayersController({
               ) {
                 scheduleSettle('resume', { delayMs: 0 });
               }
-            }
-            if (
-              change.layerId === 'cctv' &&
-              change.origin !== SMART_LAYER_ORIGIN
-            ) {
-              probedCctvPendingReconcile = false;
             }
             if (
               change.origin === LAYER_RESTORE_ORIGINS.share &&
@@ -3552,7 +3595,7 @@ export function createSmartLayersController({
           }
 
           if (change.origin === SMART_LAYER_ORIGIN && change.enabled === true) {
-            const row = readRows().find((entry) => entry.id === id);
+            const row = readRow(id);
             if (isRowSettledEnabled(row)) {
               // Abort/error cleanup failed, leaving the layer ON: keep or
               // re-adopt AUTO ownership and schedule one silent reconcile if

@@ -13,6 +13,8 @@ import {
   LANE_HEADWAY_M,
   laneCountForRoad,
   laneScaleForAltitude,
+  lineLabel,
+  roadIdentity,
 } from './policy.js';
 
 /**
@@ -117,64 +119,72 @@ function geometryAt(coords, heights) {
 }
 
 /**
- * ECEF waypoints for one chunk at its `chunkHeights`, their segment
- * distances in metres, and those heights.
+ * One piece of a source record as parsed, kept while the record lives: its
+ * coordinates, their label, and the geometry at the heights it stood on when
+ * last parsed. Nothing here is handed out for writing.
  */
-export function chunkGeometry(coords, floorAt, fallbackHeight) {
-  const { heights, coldFloor } = chunkHeights(coords, floorAt, fallbackHeight);
-  return { ...geometryAt(coords, heights), heights, coldFloor };
+export function parsedPiece(coords) {
+  return {
+    coords,
+    line: lineLabel(coords),
+    heights: null,
+    coldFloor: false,
+    onMesh: false,
+    points: new Float64Array(coords.length * 3),
+    segmentDist: null,
+    segmentCourse: null,
+    vertexRight: null,
+  };
 }
 
-/**
- * New objects for the roads parsed from one record, with their own
- * waypoints and segmentDist: paints write heights into these in place.
- * A chunk's two directions share one pair, as a parse leaves them; coords
- * stay shared. With `reread`, a chunk that may stand on other heights now
- * (it took the view estimate, or mesh floors apply) reads them again and,
- * where they differ from its parse, is built at them as a fresh parse would.
- */
-export function copyParsedRoads(parsed, flow, reread = null) {
-  const copies = new Map();
-  return parsed.map((road) => {
-    let geometry = copies.get(road.waypoints);
-    if (!geometry) {
-      const chunk = reread?.chunks.get(road.coords);
-      const heights =
-        chunk && (chunk.coldFloor || reread.meshFloor)
-          ? chunkHeights(road.coords, reread.floorAt, reread.fallbackHeight)
-              .heights
-          : null;
-      geometry = heights?.some((height, i) => height !== chunk.heights[i])
-        ? geometryAt(road.coords, heights)
-        : {
-            waypoints: road.waypoints.map(({ x, y, z }) => ({ x, y, z })),
-            segmentDist: road.segmentDist.slice(),
-            segmentCourse: road.segmentCourse,
-            vertexRight: road.vertexRight,
-          };
-      copies.set(road.waypoints, geometry);
-    }
-    return {
-      ...road,
-      waypoints: geometry.waypoints,
-      segmentDist: geometry.segmentDist,
-      segmentCourse: geometry.segmentCourse,
-      vertexRight: geometry.vertexRight,
-      flow,
+/** Stand a piece on the floors read now, building it again where they differ. */
+export function standPiece(piece, floorAt, fallbackHeight) {
+  const { heights, coldFloor } = chunkHeights(
+    piece.coords,
+    floorAt,
+    fallbackHeight,
+  );
+  piece.coldFloor = coldFloor;
+  if (piece.heights?.every((height, i) => height === heights[i])) return;
+  const { waypoints, segmentDist, segmentCourse, vertexRight } = geometryAt(
+    piece.coords,
+    heights,
+  );
+  for (let i = 0; i < waypoints.length; i++) {
+    piece.points[i * 3] = waypoints[i].x;
+    piece.points[i * 3 + 1] = waypoints[i].y;
+    piece.points[i * 3 + 2] = waypoints[i].z;
+  }
+  piece.heights = heights;
+  piece.segmentDist = segmentDist;
+  piece.segmentCourse = segmentCourse;
+  piece.vertexRight = vertexRight;
+}
+
+/** A piece's waypoints as new objects: paints write heights into them. */
+export function pieceWaypoints({ points }) {
+  const waypoints = new Array(points.length / 3);
+  for (let i = 0; i < waypoints.length; i++)
+    waypoints[i] = {
+      x: points[i * 3],
+      y: points[i * 3 + 1],
+      z: points[i * 3 + 2],
     };
-  });
+  return waypoints;
 }
 
 export function createModel({ state: layerState, services, parts }) {
   /**
    * Build scene waypoints from source records; thinning and terrain remain rendering policy.
    *
-   * `parsedBySource` (source record → its roads as parsed) is filled here. A
-   * record already in it is not parsed again: its roads come back as new
-   * copies of that parse, with their own waypoints and segmentDist and the
-   * record's flow. A chunk that took the view estimate, and every chunk while
-   * mesh floors apply, reads the floor again and is built again where its
-   * heights changed. What paints wrote to earlier roads does not carry over.
+   * A record parsed before, in this pass or an earlier one, is not cut into
+   * pieces or labelled again (`_roadPieces`, by record): its roads come back
+   * as new copies, with their own waypoints and segmentDist and the record's
+   * flow. What paints wrote to earlier roads does not carry over.
+   *
+   * Each pass reads every floor once: `parsedBySource` holds the records this
+   * pass has read. One already in it reads its floors again only where a
+   * point took the view estimate, or where mesh floors apply or last did.
    */
   function parseRoads(roadData, _trace, parsedBySource) {
     if (!roadData || !roadData.roads) {
@@ -184,42 +194,31 @@ export function createModel({ state: layerState, services, parts }) {
     const roads = [];
     const floorAt = floorReaderOf(services.ground);
     const meshFloor = Boolean(services.ground?.meshFloorPreferred?.());
+    const fallbackHeight = layerState._viewHeightEstimate || 0;
+    const kept = (layerState._roadPieces ||= new WeakMap());
     for (const road of roadData.roads) {
       if (!road.coordinates || road.coordinates.length < 2) continue;
-      // A replacing snapshot repeats records this pass already parsed.
-      const known = parsedBySource?.get(road);
-      if (known) {
-        roads.push(
-          ...copyParsedRoads(known.roads, road.flow || null, {
-            chunks: known.chunks,
-            floorAt,
-            fallbackHeight: layerState._viewHeightEstimate || 0,
-            meshFloor,
-          }),
-        );
-        continue;
+      let pieces = kept.get(road);
+      if (!pieces) {
+        pieces = roadSurfaceChunks(road.coordinates).map(parsedPiece);
+        kept.set(road, pieces);
       }
-      const first = roads.length;
-      const chunks = parsedBySource && new Map();
+      const readThisPass = parsedBySource?.has(road);
+      const { type, oneway } = road;
+      const paired = !oneway || Boolean(road.paired);
+      const leftHandTraffic = Boolean(road.leftHandTraffic);
 
-      for (const coords of roadSurfaceChunks(road.coordinates)) {
-        const type = road.type;
-        const oneway = road.oneway;
-        const geometry = chunkGeometry(
-          coords,
-          floorAt,
-          layerState._viewHeightEstimate || 0,
-        );
-        chunks?.set(coords, {
-          heights: geometry.heights,
-          coldFloor: geometry.coldFloor,
-        });
-        const { waypoints, segmentDist, segmentCourse, vertexRight } = geometry;
-        const paired = !oneway || Boolean(road.paired);
-        const leftHandTraffic = Boolean(road.leftHandTraffic);
-
-        for (const direction of oneway ? [oneway] : [1, -1])
-          roads.push({
+      for (const piece of pieces) {
+        if (!readThisPass || piece.coldFloor || meshFloor || piece.onMesh) {
+          standPiece(piece, floorAt, fallbackHeight);
+          piece.onMesh = meshFloor;
+        }
+        // The two directions share one pair of arrays.
+        const waypoints = pieceWaypoints(piece);
+        const segmentDist = piece.segmentDist.slice();
+        for (const direction of oneway ? [oneway] : [1, -1]) {
+          const parsed = {
+            key: null,
             densityWeight: road.densityWeight ?? (oneway ? 1 : 0.5),
             drivable: road.drivable,
             roadClass: road.roadClass,
@@ -228,20 +227,20 @@ export function createModel({ state: layerState, services, parts }) {
             simulatedOnly: road.simulatedOnly,
             paired,
             leftHandTraffic,
-            coords,
+            coords: piece.coords,
             type,
             oneway: direction,
             waypoints,
             segmentDist,
-            segmentCourse,
-            vertexRight,
+            segmentCourse: piece.segmentCourse,
+            vertexRight: piece.vertexRight,
             flow: road.flow || null,
-          });
+          };
+          parsed.key = roadIdentity(parsed, piece.line);
+          roads.push(parsed);
+        }
       }
-      parsedBySource?.set(road, {
-        roads: copyParsedRoads(roads.slice(first), null),
-        chunks,
-      });
+      parsedBySource?.set(road, pieces);
     }
 
     return roads;

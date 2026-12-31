@@ -9,6 +9,9 @@ import ScreenAnnotations from '../ui/views/panels/ScreenAnnotations.vue';
 import { createScreenAnnotationRenderer as createRenderer } from './screenAnnotationRenderer.js';
 import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import { rendererOf } from '../render/rendererOf.js';
+import { setLocale } from '../i18n/index.js';
+import { applicationI18n } from '../ui/i18n.js';
+import { reachTitle } from '../ui/reachText.js';
 
 /**
  * The renderer over a viewer double with the camera, query and frame ports
@@ -276,6 +279,148 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   const text = 'Texas · Detailed outline unavailable';
   assert.equal(groups()[0].querySelector('text').textContent, text);
   assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
+});
+
+test('a label is measured again when its font has loaded', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 100, y: 100 });
+  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: new EventTarget(),
+  });
+  const { prototype } = globalThis.SVGGraphicsElement;
+  const { getBBox } = prototype;
+  t.after(() => {
+    prototype.getBBox = getBBox;
+    if (fonts) Object.defineProperty(document, 'fonts', fonts);
+    else delete document.fonts;
+  });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  renderer.add({
+    id: 'arabic',
+    type: 'label',
+    color: 'primary',
+    label: 'برج خليفة',
+    alpha: 1,
+    anchor: { lon: 0, lat: 0 },
+  });
+  await settle();
+  const width = () =>
+    groups()[0].querySelector('.gev-anno-card').getAttribute('width');
+  assert.equal(width(), '57');
+  prototype.getBBox = () => ({ x: 0, y: 0, width: 90, height: 16 });
+  document.fonts.dispatchEvent(new Event('loadingdone'));
+  await settle();
+  assert.equal(width(), '107');
+});
+
+test('the thing GEV points at speaks: a bubble with its name and one fact', async (t) => {
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const mark = (id, label) => ({
+    id,
+    type: 'label',
+    color: 'highlight',
+    label,
+    bubble: true,
+    alpha: 1,
+    anchor: { lon: 0, lat: 0, height: 0 },
+  });
+  renderer.add(mark('tower', 'Tokyo Skytree, 634 m'));
+  await settle();
+  const [group] = groups();
+  assert.deepEqual(
+    [...group.querySelectorAll('tspan')].map((line) => line.textContent),
+    ['Tokyo Skytree', '634 m'],
+  );
+  assert.equal(group.querySelector('.gev-anno-card'), null);
+  assert.equal(group.querySelector('.gev-anno-leader').style.display, 'none');
+  const bubble = group.querySelector('.gev-anno-bubble');
+  assert.equal(bubble.getAttribute('stroke'), '#3bff7a');
+  assert.match(bubble.getAttribute('d'), /^M 8 0 /);
+
+  // The next answer speaks; this one is an ordinary label again.
+  renderer.add(mark('station', 'Asakusa Station, opened 1927'));
+  await settle();
+  const [earlier, latest] = groups();
+  assert.equal(earlier.querySelector('.gev-anno-bubble'), null);
+  assert.equal(earlier.querySelector('text').textContent, 'Tokyo Skytree, 634 m');
+  assert.equal(earlier.querySelector('.gev-anno-leader').style.display, '');
+  assert.ok(latest.querySelector('.gev-anno-bubble'));
+});
+
+test('a label keeps its name and each part after it in order in right-to-left text', async (t) => {
+  t.after(() => setLocale('en'));
+  applicationI18n(); // the page's locale, which views follow
+  const { store, groups } = board(t);
+  projectTo(t, { x: 200, y: 300 });
+  const camera = cameraOver(0, 0);
+  const renderer = createScreenAnnotationRenderer(
+    { scene: sceneFor(camera), camera, trackedEntity: null },
+    { store, activeTrackedReadoutId: () => null },
+  );
+  t.after(() => renderer.destroy());
+  const place = '37.78, -122.44';
+  const flight = `${place} · 45 min · Helicopter`;
+  const reach = { place, minutes: 45, by: 'helicopter' };
+  // Made in another language, and cut to the 80 characters a name keeps.
+  const airport = { place: 'Hartsfield-Jackson Atlanta International Airport', minutes: 90, by: 'jetliner', roundTrip: true };
+  setLocale('ru');
+  const cut = reachTitle(airport).slice(0, 80);
+  setLocale('en');
+  const marks = [
+    { name: '30 St Mary Axe', label: '30 St Mary Axe — 1.07 km²' },
+    // The separators inside a name are the name's own.
+    { name: '7 East · 5 West', label: '7 East · 5 West — 840 m²' },
+    { name: flight, label: flight, reach },
+    // Renamed, it is one name, even if it starts with the place.
+    { name: 'Arusha · West', label: 'Arusha · West', reach: { ...reach, place: 'Arusha' } },
+    { name: cut, label: cut, reach: airport },
+    { name: null, label: '1.07 km²' },
+    { name: null, label: '30 Main St — 1.2 km · 15 min walk' },
+  ];
+  marks.forEach((mark, i) =>
+    renderer.add({ id: `m${i}`, type: 'label', color: 'primary', alpha: 1, anchor: { lon: 0, lat: 0 }, ...mark }),
+  );
+  renderer.add({ id: 'bubble', type: 'label', color: 'primary', alpha: 1, anchor: { lon: 0, lat: 0 }, name: null, label: '30 St Mary Axe, 180 m', bubble: true });
+  const drawn = () =>
+    groups().map((group) => {
+      const lines = [...group.querySelectorAll('tspan')];
+      return (lines.length ? lines : [group.querySelector('text')]).map((line) => line.textContent.trim()).join(' / ');
+    });
+  await settle();
+  assert.deepEqual(drawn(), [...marks.map(({ label }) => label), '30 St Mary Axe / 180 m']);
+  for (const locale of ['ar', 'he']) {
+    // The labels already on the map follow the switch.
+    setLocale(locale);
+    await settle();
+    assert.deepEqual(
+      drawn().map((text) => text.replaceAll('\u2068', '[').replaceAll('\u2069', ']')),
+      [
+        '[30 St Mary Axe] — [1.07 km²]',
+        '[7 East · 5 West] — [840 m²]',
+        '[37.78, -122.44] · [45 min] · [Helicopter]',
+        '[Arusha · West]',
+        `[${cut.split(' · ').join('] · [')}]`,
+        '[1.07 km²]',
+        '[30 Main St — 1.2 km · 15 min walk]',
+        '[30 St Mary Axe] / [180 m]',
+      ],
+      locale,
+    );
+  }
 });
 
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {

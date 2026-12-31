@@ -102,8 +102,10 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.loadingLabel = '';
     state.feed.lastUpdate = null;
     state.feed.loadedCountArea = undefined;
+    state.feed.countCap = null;
     state.feed.count = 0;
     vesselState.categoryCounts = new Map();
+    vesselState.shownShipCount = 0;
     state.feed.newestPositionAt = null;
     state.feed.transportStatus = null;
     state.feed.nextAttemptAt = null;
@@ -282,12 +284,14 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       }
       state.records.reset();
       vesselState.categoryCounts = new Map();
+      vesselState.shownShipCount = 0;
       state.feed.loaded = false;
       state.feed.count = 0;
       state.feed.rawRowCount = 0;
       state.feed.acceptedRowCount = 0;
       state.feed.lastUpdate = null;
       state.feed.loadedCountArea = undefined;
+      state.feed.countCap = null;
       state.feed.lastArea = null;
       state.feed.appliedArea = undefined;
       state.feed.appliedAtMs = null;

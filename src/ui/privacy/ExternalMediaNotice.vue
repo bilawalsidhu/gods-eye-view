@@ -45,6 +45,7 @@ const allow = (always) => void allowExternalMedia(props.provider, { always });
     <p class="external-media-notice__text">{{ text }}</p>
     <div class="external-media-notice__actions">
       <UiButton
+        size="regular"
         :id="idPrefix ? `${idPrefix}-load` : undefined"
         variant="primary"
         class="external-media-notice__load"
@@ -52,6 +53,7 @@ const allow = (always) => void allowExternalMedia(props.provider, { always });
         >{{ t('Load') }}</UiButton
       >
       <UiButton
+        size="regular"
         v-if="remembers"
         :id="idPrefix ? `${idPrefix}-always` : undefined"
         variant="action"

@@ -17,6 +17,9 @@ import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { presentDrawMarks } from '../../../annotations/drawMarks.js';
 import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
+import { reachPolygons } from '../../../data/reachArea.js';
+import { reachTitle } from '../../reachText.js';
+import { setLocale } from '../../../i18n/index.js';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -89,7 +92,7 @@ const BOX_PLACE = {
   },
 };
 
-function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true, before = null } = {}) {
+function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = true, before = null, files = [FILE] } = {}) {
   document.body.replaceChildren();
   const registry = createWorkflowRegistry();
   const things = defineTool({
@@ -133,7 +136,7 @@ function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = tr
     ),
   );
   display.publishDraw({ active: false, marks });
-  display.publishGeoImport({ rows: [], hint: '', files: [FILE] });
+  display.publishGeoImport({ rows: [], hint: '', files });
   const store = useRunsStore(pinia);
   // The drawn shape across the date line has no run place.
   // A host without workflows (no catalog) connects no runs at all.
@@ -154,7 +157,7 @@ function mount(t, areaId, { scopes = () => [], marks = [MARK, BOX], connect = tr
     store.connect(null);
     unmount();
   });
-  return { store, areas, calls, unmount };
+  return { store, areas, calls, unmount, display };
 }
 
 test("an imported feature's Run a workflow here opens Setup on it", async (t) => {
@@ -221,7 +224,7 @@ test('Zoom and Copy are icons on Run a workflow here’s row, under Hide and Rem
   assert.equal(zoom.getAttribute('aria-label'), 'Fly to');
   assert.equal(copy.getAttribute('aria-label'), 'Copy as GeoJSON');
   for (const button of [zoom, copy]) {
-    assert.ok(button.classList.contains('area-page__icon-button'), 'the name row’s icon look');
+    assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'), 'the name row’s icon look');
     assert.equal(button.textContent.trim(), button === zoom ? 'my_location' : 'content_copy', 'icon only');
   }
   assert.equal($('[data-area-actions]'), null, 'no row of its own');
@@ -240,7 +243,7 @@ test('with no workflow to run, Zoom and Copy keep their place at the row’s end
   );
 });
 
-test("a drawn shape's name has its colour before it and Open on Inspect, Rename, Hide and Remove as small icons after it", async (t) => {
+test("a drawn shape's name has its colour before it and Open on Inspect, Rename, visibility and Remove after it", async (t) => {
   const { calls } = mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   const head = $('[data-area-title-row]');
@@ -253,12 +256,12 @@ test("a drawn shape's name has its colour before it and Open on Inspect, Rename,
     [
       ['inspect', 'Open on Inspect', 'info'],
       ['rename', 'Rename', 'edit'],
-      ['hide', 'Hide', 'visibility_off'],
+      ['hide', 'Show Box', 'ON'],
       ['remove', 'Remove', 'delete'],
     ],
-    'icons only, named for screen readers',
+    'icons and a named visibility toggle',
   );
-  for (const button of buttons) assert.ok(button.classList.contains('area-page__icon-button'));
+  for (const button of buttons) assert.ok(button.classList.contains(button.dataset.areaAction === 'hide' ? 'ui-toggle' : 'area-page__icon-button'));
   $('[data-area-title-row] [data-area-action="hide"]').click();
   assert.deepEqual(calls.at(-1), ['toggleDrawMark', 'anno-2']);
   $('[data-area-title-row] [data-area-action="remove"]').click();
@@ -291,12 +294,12 @@ test('Rename: the name becomes a field; Enter keeps the new name, Esc leaves it 
   assert.equal($('[data-area-title]').textContent, 'Box');
 });
 
-test("a hidden drawn area's Hide reads Show, and it still copies", async (t) => {
+test("a hidden drawn area's visibility toggle reads OFF, and it still copies", async (t) => {
   mount(t, 'drawn:anno-2', { marks: [MARK, { ...BOX, hidden: true }] });
   await settle();
   const hide = $('[data-area-action="hide"]');
-  assert.equal(hide.getAttribute('aria-label'), 'Show');
-  assert.equal(hide.textContent.trim(), 'visibility');
+  assert.equal(hide.getAttribute('aria-label'), 'Show Box');
+  assert.equal(hide.textContent.trim(), 'OFF');
   assert.equal($('[data-area-action="copy"]').disabled, false);
   assert.equal($('[data-area-copy-note]') === null, true);
 });
@@ -489,6 +492,32 @@ test("an area's page counts what each layer has inside it now, in place of a but
   ]);
 });
 
+test('a layer that holds only some of what is inside says so, in its row and its bars', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({
+    on: 2,
+    rows: [
+      { layerId: 'vessels', name: 'Vessels', count: 23, partial: true },
+      { layerId: 'cameras', name: 'Cameras', count: 2 },
+    ],
+  });
+  cards.detailInside = () => ({
+    fields: [{ key: 'kind', title: 'Kind' }],
+    field: 'kind',
+    buckets: [{ key: 'cargo', label: 'Cargo', count: 20 }],
+    bucket: 'cargo',
+    items: [],
+    records: [],
+  });
+  await settle();
+  const counts = () => $$('.area-inside__count').map((node) => node.textContent.trim());
+  assert.deepEqual(counts(), ['23+', '2']);
+  $('[data-area-inside-layer="vessels"] [data-area-inside-open]').click();
+  await settle();
+  assert.deepEqual(counts(), ['23+', '20+', '2']);
+});
+
 test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
   mount(t, 'drawn:anno-2');
   const pinia = getActivePinia();
@@ -581,6 +610,61 @@ test("a layer row opens in place: a switch, bars, then the picked bar's items, f
   toggle.click();
   await settle();
   assert.equal($('[data-area-inside-detail]'), null, 'closes again');
+});
+
+test("an application's action sits at the head of the listed items and gets them all", async (t) => {
+  mount(t, 'drawn:anno-2');
+  const pinia = getActivePinia();
+  const cards = useEntityCardStore(pinia);
+  const items = Array.from({ length: 7 }, (_, index) => ({
+    key: `flights:f${index}`,
+    title: `F${index}`,
+    detail: '',
+    value: '',
+    trend: null,
+    identity: { layerId: 'flights', id: `f${index}` },
+    record: { id: `f${index}` },
+  }));
+  const ran = [];
+  const given = { fields: [], action: { label: 'Export', icon: 'upload', run: (listed) => ran.push(listed) } };
+  useAreasStore(pinia).setLayerDetail(() => given);
+  cards.countInside = () => ({ on: 1, rows: [{ layerId: 'flights', name: 'Live Flights', count: 7 }] });
+  cards.detailInside = (layerId, geometry, pick) => ({
+    fields: [{ key: 'height', title: 'Height' }],
+    field: 'height',
+    buckets: [{ key: 'low', label: 'Under 3 km', count: 7 }],
+    bucket: pick.bucket ?? null,
+    items: pick.bucket ? items : [],
+  });
+  await settle();
+  $('[data-area-inside-open]').click();
+  await settle();
+  assert.equal($('[data-area-inside-action]'), null, 'nothing listed yet');
+  $('[data-area-inside-bucket="low"]').click();
+  await settle();
+  const button = $('[data-area-inside-action]');
+  assert.match(button.textContent, /Export$/);
+  assert.equal(button.querySelector('.ui-icon').textContent.trim(), 'upload');
+  assert.equal($$('[data-area-inside-item]').length, 5);
+  button.click();
+  assert.equal(ran.length, 1);
+  const [{ items: listed, geometry, ...rest }] = ran;
+  assert.deepEqual(listed.map((item) => item.identity.id), items.map((item) => item.identity.id), 'also those behind Show more');
+  assert.deepEqual(geometry, SQUARE);
+  assert.deepEqual(rest, {
+    layerId: 'flights',
+    layerName: 'Live Flights',
+    area: { id: 'drawn:anno-2', source: 'drawn', title: 'Box' },
+    field: { key: 'height', title: 'Height' },
+    bucket: { key: 'low', label: 'Under 3 km', count: 7 },
+  });
+  // A throw stays with the application: the page goes on.
+  t.mock.method(console, 'warn', () => {});
+  given.action.run = () => {
+    throw new Error('no');
+  };
+  button.click();
+  assert.equal(console.warn.mock.callCount(), 1);
 });
 
 test("an application's own component draws an opened layer row, with the records inside", async (t) => {
@@ -874,4 +958,293 @@ test('without a host section the page has no place for one', async (t) => {
   mount(t, 'drawn:anno-2', { scopes: () => [BOX_PLACE] });
   await settle();
   assert.equal($('[data-area-page-section]'), null);
+});
+
+// A country from a Shapefile: twenty fields of its own, numbers among them.
+const TANZANIA_FIELDS = [
+  ['NAME', 'Tanzania'],
+  ['FORMAL_EN', 'United Republic of Tanzania'],
+  ['TYPE', 'Sovereign country'],
+  ['CONTINENT', 'Africa'],
+  ['SUBREGION', 'Eastern Africa'],
+  ['POP_EST', 58005463],
+  ['POP_YEAR', 2019],
+  ['GDP_MD', 63177],
+  ['ECONOMY', '7. Least developed region'],
+  ['INCOME_GRP', '5. Low income'],
+  ['ISO_A3', 'TZA'],
+  ['WIKIDATAID', 'Q924'],
+  ['LABEL_X', 34.959183],
+  ...Array.from({ length: 7 }, (_, i) => [`EXTRA_${i}`, `x${i}`]),
+];
+const COUNTRIES_SOURCE = { importId: 'c1', name: 'ne_110m_admin_0_countries.zip' };
+const countries = (lines = []) => ({
+  id: 'c1',
+  name: 'ne_110m_admin_0_countries.zip',
+  color: '#39d0ff',
+  visible: true,
+  count: 2,
+  lines,
+  features: [
+    {
+      ...PORT,
+      id: 'import:c1:0',
+      source: COUNTRIES_SOURCE,
+      properties: { name: 'Fiji' },
+      fields: [
+        ['NAME', 'Fiji'],
+        ['ONLY_FIJI', 'yes'],
+      ],
+    },
+    {
+      ...PORT,
+      id: 'import:c1:1',
+      index: 1,
+      source: COUNTRIES_SOURCE,
+      properties: { name: 'Tanzania' },
+      fields: TANZANIA_FIELDS,
+    },
+  ],
+});
+const follows = (a, b) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+test('an imported area without fields of its own shows no file details and no lines', async (t) => {
+  mount(t, 'import:i1:0');
+  await settle();
+  assert.equal($('[data-area-fields]'), null);
+  assert.equal($('[data-area-lines]'), null);
+  assert.equal($('[data-area-lines-choose]'), null);
+});
+
+test("the file's own fields fold at the foot of the area's block: the first 12, then all", async (t) => {
+  mount(t, 'import:c1:1', { files: [countries()] });
+  await settle();
+  const section = $('[data-area-fields]');
+  const toggle = $('[data-area-fields-toggle]');
+  assert.equal(
+    toggle.querySelector('.drawn-shape-workflows__head').textContent,
+    'Details from the file · 20',
+  );
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false', 'closed at first');
+  assert.equal($$('[data-area-field]').length, 0);
+  assert.ok(follows($('.area-page__lead'), section), 'under Run a workflow here');
+  assert.ok(follows(section, $('[data-area-inside]')), "above What's inside now");
+  toggle.click();
+  await settle();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  const rows = () =>
+    $$('[data-area-field]').map((row) => [
+      row.querySelector('dt').textContent,
+      row.querySelector('dd').textContent,
+    ]);
+  assert.equal(rows().length, 12);
+  assert.deepEqual(rows()[0], ['NAME', 'Tanzania']);
+  assert.deepEqual(rows()[5], ['POP_EST', '58,005,463'], 'numbers in local numerals');
+  assert.deepEqual(rows()[6], ['POP_YEAR', '2019'], 'a year is not grouped');
+  const all = $('[data-area-fields-all]');
+  assert.equal(all.textContent.replace('chevron_right', '').trim(), 'Show all 20');
+  all.click();
+  await settle();
+  assert.equal(rows().length, 20);
+  assert.deepEqual(rows()[12], ['LABEL_X', '34.959183'], 'decimals kept');
+  assert.equal($('[data-area-fields-all]'), null);
+});
+
+test("a file over the field budget says how many of the area's fields it kept", async (t) => {
+  const all = Array.from({ length: 168 }, (_, i) => [`F${i}`, `v${i}`]);
+  const file = countries();
+  file.features[1] = { ...file.features[1], fields: all.slice(0, 50), fieldCount: 168 };
+  mount(t, 'import:c1:1', { files: [file] });
+  await settle();
+  const toggle = $('[data-area-fields-toggle]');
+  assert.equal(
+    toggle.querySelector('.drawn-shape-workflows__head').textContent,
+    'Details from the file · first 50 of 168',
+  );
+  toggle.click();
+  await settle();
+  assert.equal(
+    $('[data-area-fields-all]').textContent.replace('chevron_right', '').trim(),
+    'Show all 50',
+    'all the kept ones',
+  );
+});
+
+test('the lines chosen for its file show under the title, value by value', async (t) => {
+  mount(t, 'import:c1:1', {
+    files: [countries(['CONTINENT', 'POP_EST', 'NOT_HERE'])],
+  });
+  await settle();
+  const lines = $$('[data-area-line]').map((line) => {
+    const name = line.querySelector('[data-area-line-name]').textContent;
+    return [name, line.textContent.replace(name, '').trim()];
+  });
+  assert.deepEqual(lines, [
+    ['CONTINENT', 'Africa'],
+    ['POP_EST', '58,005,463'],
+  ]);
+  const block = $('[data-area-lines]');
+  assert.ok(follows($('[data-area-subtitle]'), block), 'under the title');
+  assert.ok(follows(block, $('.area-page__lead')), 'above Run a workflow here');
+  assert.match(
+    $('[data-area-lines-choose]').textContent,
+    /Choose lines for this file/,
+  );
+});
+
+test('Choose lines for this file picks up to three of the file’s fields', async (t) => {
+  const { calls, display } = mount(t, 'import:c1:1', {
+    files: [countries(['CONTINENT', 'INCOME_GRP'])],
+  });
+  await settle();
+  assert.equal($('[data-lines-picker]'), null);
+  const choose = $('[data-area-lines-choose]');
+  choose.click();
+  await settle();
+  assert.equal(choose.getAttribute('aria-expanded'), 'true');
+  const boxes = () => $$('[data-line-field]');
+  // Every field any of the file's areas has, in the order first seen.
+  assert.deepEqual(
+    boxes()
+      .slice(0, 3)
+      .map((box) => box.dataset.lineField),
+    ['NAME', 'ONLY_FIJI', 'FORMAL_EN'],
+  );
+  assert.equal(boxes().length, 21);
+  assert.deepEqual(
+    boxes()
+      .filter((box) => box.checked)
+      .map((box) => box.dataset.lineField),
+    ['CONTINENT', 'INCOME_GRP'],
+  );
+  const pick = (name) => {
+    const box = $(`[data-line-field="${name}"]`);
+    box.checked = !box.checked;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  pick('POP_EST');
+  assert.deepEqual(calls.at(-1), [
+    'setGeoImportLines',
+    'c1',
+    ['CONTINENT', 'INCOME_GRP', 'POP_EST'],
+  ]);
+  pick('CONTINENT');
+  assert.deepEqual(calls.at(-1), ['setGeoImportLines', 'c1', ['INCOME_GRP']]);
+  display.publishGeoImport({
+    rows: [],
+    hint: '',
+    files: [countries(['CONTINENT', 'INCOME_GRP', 'POP_EST'])],
+  });
+  await settle();
+  assert.ok($('[data-lines-picker]'), 'it stays open while ticking');
+  const chosen = ['CONTINENT', 'INCOME_GRP', 'POP_EST'];
+  assert.deepEqual(
+    boxes()
+      .filter((box) => !box.disabled)
+      .map((box) => box.dataset.lineField)
+      .sort(),
+    chosen.sort(),
+    'three are the most: only the chosen ones can still change',
+  );
+  $('[data-lines-picker-done]').click();
+  await settle();
+  assert.equal($('[data-lines-picker]'), null);
+  choose.click();
+  await settle();
+  $('[data-lines-picker]').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await settle();
+  assert.equal($('[data-lines-picker]'), null, 'Escape closes it');
+});
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`an area's name keeps its own order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const name = '30 St Mary Axe';
+    mount(t, 'drawn:anno-2', { marks: [{ ...BOX, title: name, name }] });
+    await settle();
+    assert.equal($('[data-area-title]').textContent, locale === 'en' ? name : `\u2068${name}\u2069`);
+    $('[data-area-action="rename"]').click();
+    await settle();
+    assert.equal($('[data-area-rename]').value, name, 'the name to edit stays plain');
+  });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`the line under an area's name keeps the file's name and the size in order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const pieces = () => $('[data-area-subtitle]').textContent.trim().split(' · ');
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    mount(t, 'drawn:anno-2');
+    await settle();
+    assert.equal(pieces().at(-1), whole('5000 m²'));
+    mount(t, 'import:i1:1', { files: [{ ...FILE, name: '30 zones.geojson' }] });
+    await settle();
+    assert.equal(pieces()[0], whole('30 zones.geojson'));
+    assert.match(pieces().at(-1), locale === 'en' ? /^\d/ : /^\u2068\d.+\u2069$/);
+  });
+
+test("a flight-time area's page says its time and aircraft, and offers a switch only when it was assumed", async (t) => {
+  const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 60, by: 'jetliner', roundTrip: false, assumed: true };
+  const row = (of) =>
+    presentDrawMarks([
+      { id: 'anno-9', type: 'area', manual: true, synthesized: true, color: 'amber', anchor: { lat: of.lat, lon: of.lon }, origin: 'area', name: reachTitle(of), reach: of, polygons: reachPolygons(of), ring: reachPolygons(of)[0][0] },
+    ])[0];
+  const { calls, display } = mount(t, 'drawn:anno-9', { marks: [row(reach)] });
+  await settle();
+  assert.equal($('[data-area-title]').textContent.trim(), 'Arusha');
+  assert.equal($('[data-area-reach-time]').textContent, '1 h');
+  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850\skm\/h · assumed$/);
+  assert.match($('[data-area-reach-note]').textContent, /^Estimate: no wind/);
+  assert.match(document.body.textContent, /850\skm around/);
+  assert.equal($$('[data-area-reach-by]').length, 3);
+  $('[data-area-reach-by="helicopter"]').click();
+  await settle();
+  assert.deepEqual(calls.filter(([name]) => name === 'setDrawMarkReach'), [['setDrawMarkReach', 'anno-9', 'helicopter']]);
+  display.publishDraw({ active: false, marks: [row({ ...reach, by: 'helicopter' })] });
+  await settle();
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240\u00a0km/h', 'one picked on the switch is no guess');
+  assert.equal($$('[data-area-reach-by]').length, 3, 'and can be switched again');
+  display.publishDraw({ active: false, marks: [row({ ...reach, assumed: false })] });
+  await settle();
+  assert.equal($$('[data-area-reach-by]').length, 0, 'a named aircraft is not questioned');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850\u00a0km/h');
+});
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`a flight-time area's page is headed by the whole name when it is not the automatic one in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const place = '37.78, -122.44';
+    const reach = { place, lat: 37.78, lon: -122.44, minutes: 90, by: 'jetliner', roundTrip: true, assumed: true };
+    setLocale(locale === 'he' ? 'ar' : 'he');
+    const older = reachTitle(reach);
+    setLocale(locale);
+    const name = reachTitle(reach);
+    const page = (name) => ({
+      marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name, reach, polygons: reachPolygons(reach) }]),
+    });
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    const { display } = mount(t, 'drawn:anno-9', page(name));
+    await settle();
+    assert.equal($('[data-area-title]').textContent, whole(place));
+    // Words the person added, a name the engine cut, one made in another language.
+    for (const kept of [`${name} (West)`, name.slice(0, -5), older]) {
+      display.publishDraw({ active: false, ...page(kept) });
+      await settle();
+      assert.equal($('[data-area-title]').textContent, whole(kept.replace(place, whole(place))));
+    }
+  });
+
+test("a short flight's radius is in the page's language, to a tenth of a kilometre", async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 1, by: 'light_aircraft', roundTrip: false, assumed: false };
+  mount(t, 'drawn:anno-9', {
+    marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name: reachTitle(reach), reach, polygons: reachPolygons(reach) }]),
+  });
+  await settle();
+  assert.match($('[data-area-subtitle]').textContent, /3,7\sкм/);
 });

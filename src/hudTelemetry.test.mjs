@@ -103,6 +103,23 @@ test('$0 local geography formats city+region, offshore, orbital, and enforces <=
     { primary: 'NORTH PACIFIC', secondary: 'OFF HONOLULU' },
   );
 
+  // Down close, a city 26 km off is near the view, not where it is.
+  const maasvlakte = {
+    city: 'The Hague',
+    countryCode: 'NL',
+    distanceKm: 26,
+    lat: 51.94,
+    lon: 4.004,
+  };
+  assert.deepEqual(formatHudWhereLine({ ...maasvlakte, altitudeM: 760 }), {
+    primary: 'NEAR THE HAGUE, NL',
+    secondary: 'EUROPE',
+  });
+  assert.equal(
+    formatHudWhereLine({ ...maasvlakte, altitudeM: 90_000 }).primary,
+    'THE HAGUE, NL',
+  );
+
   // Orbital altitude >= 2,500 km -> region only (no noisy small town).
   assert.deepEqual(
     formatHudWhereLine({
@@ -521,4 +538,51 @@ test('a feed that stopped updating reads as its age, within the 44-character lin
     assert.ok(line.length <= HUD_MAX_LINE_CHARS, line);
     assert.match(line, / AGO$/, line);
   }
+});
+
+test('fusion shows LISTENING before the first local ADS-B message', () => {
+  const radio = { id: 'radio', enabled: true, stats: { lastUpdate: null } };
+  const layers = [
+    {
+      id: 'local-adsb',
+      enabled: true,
+      stats: { receiverListening: true, count: 0, lastUpdate: null },
+    },
+    radio,
+  ];
+  assert.equal(
+    formatHudFusionBusLine(layers),
+    '▸ FUSION: RTL-RX · SDR · LISTENING',
+  );
+  const busy = formatHudFusionBusLine([
+    ...layers,
+    ...['military', 'ais-live-vessels', 'satellites', 'cctv'].map((id) => ({
+      id,
+      enabled: true,
+    })),
+  ]);
+  assert.ok(busy.length <= HUD_MAX_LINE_CHARS, busy);
+  assert.match(busy, /LISTENING$/);
+
+  radio.stats = { error: 'down' };
+  assert.match(formatHudFusionBusLine(layers), /SDR OFFLINE$/);
+
+  radio.stats = { lastUpdate: NOW - 2_000 };
+  assert.match(formatHudFusionBusLine(layers, { now: NOW }), /Δ 02S$/);
+
+  assert.match(
+    formatHudFusionBusLine([
+      {
+        id: 'local-adsb',
+        enabled: false,
+        stats: { receiverListening: true, count: 0, lastUpdate: null },
+      },
+      {
+        id: 'military-installations',
+        enabled: true,
+        stats: { count: 4, lastUpdate: null },
+      },
+    ]),
+    /STATIC$/,
+  );
 });

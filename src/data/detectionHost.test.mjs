@@ -613,7 +613,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     env.postRender.raise();
     assert.equal(bannerCount(), beforeSuspend);
     assert.equal(env.postRender.listeners.size, 1);
-    resumeDetection();
+    resumeDetection('intercity');
     env.postRender.raise();
     assert.equal(surface.style.opacity, '1');
     assert.ok(bannerCount() > beforeSuspend);
@@ -3321,6 +3321,14 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
     let evictedBlinks = 0;
     let abrupt = 0;
     let biggestExitStep = 0;
+    let vesselYields = 0;
+    // A vessel plate under an aircraft as a solve finds it yields there at
+    // once: vessel labels yield to aircraft as each solve places them, not
+    // between solves.
+    const yieldsAtSolve = (next, id) =>
+      next.solve &&
+      id.startsWith('SHIP') &&
+      next.releases.findLast((r) => r.sourceId === id)?.reason === 'collision';
     for (const [phase, frames] of [
       ['pan', 480],
       ['zoom', 750],
@@ -3392,10 +3400,9 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
             previous.y >= 0 &&
             previous.y + previous.h <= height
           ) {
-            biggestExitStep = Math.max(
-              biggestExitStep,
-              previous.alpha - (next.plates.get(id)?.alpha ?? 0),
-            );
+            const step = previous.alpha - (next.plates.get(id)?.alpha ?? 0);
+            if (!(step > 1 / 6 + 1e-6 && yieldsAtSolve(next, id)))
+              biggestExitStep = Math.max(biggestExitStep, step);
           }
           if (last.boxes.has(id) !== next.boxes.has(id)) count.boxChanges++;
           if (last.labels.has(id) === next.labels.has(id)) continue;
@@ -3430,7 +3437,8 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
               evicted: !next.selected.has(key),
             });
             if (last.plates.get(id).alpha > 0.9 && !next.plates.has(id)) {
-              count.abrupt++;
+              if (yieldsAtSolve(next, id)) vesselYields++;
+              else count.abrupt++;
             }
           } else if (lostAt.has(id)) {
             if (now - lostAt.get(id).frame <= 120) {
@@ -3519,6 +3527,9 @@ test('Boston panel pan and pitched Logan approach at 60 fps', (t) => {
       biggestExitStep <= 1 / 6 + 1e-6,
       'a 60 fps frame advances at most one step of the 100 ms fade: ' +
         biggestExitStep,
+    );
+    t.diagnostic(
+      `vessel plates yielding to aircraft at a solve: ${vesselYields}`,
     );
     assert.equal(abrupt, 0, 'a readable plate fades before disappearing');
     assert.equal(
@@ -4258,7 +4269,7 @@ test('traffic frame shape paints thin hairline rect + strong additive corners us
   }
 });
 
-test('unselected vessel labels are hard-blocked over aircraft sprites on both fresh-solve and cached frames while emphasized vessels stay preserved', () => {
+test('unselected vessel labels are hard-blocked over aircraft sprites as each solve places them, unchanged between solves, while emphasized vessels stay preserved', () => {
   const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
   // District/street altitude (500 m): groupBrackets is false and hasSurfaceMarkers is false,
   // proving vessel-vs-aircraft protection works in ALL regimes.
@@ -4353,9 +4364,10 @@ test('unselected vessel labels are hard-blocked over aircraft sprites on both fr
       'emphasized vessel label paints when clear of aircraft',
     );
 
-    // 1. Cached (non-solve) frame: move aircraft directly onto BOTH vessels so all 4
-    // candidate label corners overlap the aircraft sprite! Must suppress v-normal immediately
-    // (including exit fade) on the cached frame while preserving emphasized v-em.
+    // 1. Between solves: move aircraft directly onto BOTH vessels so all 4
+    // candidate label corners overlap the aircraft sprite. No aircraft is
+    // read for vessel labels between solves: both stay as the solve left
+    // them until the next solve.
     flights[0].position.x = vesselNormal.position.x;
     flights[0].position.y = vesselNormal.position.y;
     flights[1].position.x = vesselEmphasized.position.x;
@@ -4367,28 +4379,45 @@ test('unselected vessel labels are hard-blocked over aircraft sprites on both fr
       false,
       'this frame must be a cached non-solve frame',
     );
-    assert.equal(
+    assert.ok(
       hasCallout(diag, 'v-normal'),
-      false,
-      'unselected vessel label is immediately suppressed on cached frame when aircraft covers all sides',
+      'unselected vessel label stays as of the solve between solves',
     );
     assert.ok(
       hasCallout(diag, 'v-em'),
       'emphasized vessel label stays preserved on cached frame',
     );
 
-    // 2. Fresh-solve frame with aircraft still covering both vessels:
-    // unselected vessel stays hard-rejected, emphasized vessel stays visible.
+    // 2. The next solve decides again with aircraft covering both vessels:
+    // the unselected vessel is hard-rejected, the emphasized one stays.
     diag = paint(200);
     assert.equal(diag.didSolve, true, 'this frame must be a fresh solve frame');
     assert.equal(
       hasCallout(diag, 'v-normal'),
       false,
-      'unselected vessel label stays hard-rejected on fresh-solve frame when all sides overlap aircraft',
+      'unselected vessel label is hard-rejected at the solve when all sides overlap aircraft',
     );
     assert.ok(
       hasCallout(diag, 'v-em'),
       'emphasized vessel label stays preserved on fresh-solve frame',
+    );
+
+    // 3. Between solves it stays rejected, the aircraft still there or gone.
+    diag = paint(16);
+    assert.equal(diag.didSolve, false);
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'rejected as of the solve, unchanged between solves',
+    );
+    flights[0].position.x = posAt(900, 120).x;
+    flights[0].position.y = posAt(900, 120).y;
+    diag = paint(16);
+    assert.equal(diag.didSolve, false);
+    assert.equal(
+      hasCallout(diag, 'v-normal'),
+      false,
+      'the aircraft gone, still rejected until the next solve',
     );
   } finally {
     destroyDetection();
@@ -4397,7 +4426,7 @@ test('unselected vessel labels are hard-blocked over aircraft sprites on both fr
   }
 });
 
-test('aircraft entering viewport between solves immediately suppress overlapping unselected vessel labels across street, continental, and globe altitudes with getDetectableObjectById', () => {
+test('aircraft entering the viewport between solves suppress an overlapping unselected vessel label from the next solve, across street, continental, and globe altitudes with getDetectableObjectById', () => {
   for (const altitudeM of [500, 3_000_000, 12_000_000]) {
     const env = installEnvironment({ width: 1000, height: 800, dpr: 1 });
     env.viewer.camera.positionCartographic.height = altitudeM;
@@ -4475,7 +4504,8 @@ test('aircraft entering viewport between solves immediately suppress overlapping
         `vessel label paints while aircraft is offscreen (alt=${altitudeM})`,
       );
 
-      // Fly aircraft directly from offscreen onto the vessel on non-solve frames.
+      // Fly aircraft directly from offscreen onto the vessel on non-solve
+      // frames: the label stays as the solve placed it.
       aircraft.position.x = vessel.position.x;
       aircraft.position.y = vessel.position.y;
       for (const stepMs of [16, 32, 48]) {
@@ -4487,10 +4517,18 @@ test('aircraft entering viewport between solves immediately suppress overlapping
         );
         assert.equal(
           hasCallout(diag),
-          false,
-          `viewport-entry aircraft must suppress overlapping vessel label immediately (+${stepMs} ms, alt=${altitudeM})`,
+          true,
+          `the vessel label stays until the next solve (+${stepMs} ms, alt=${altitudeM})`,
         );
       }
+      // The next solve places it against the aircraft: suppressed.
+      diag = paint(200);
+      assert.equal(diag.didSolve, true);
+      assert.equal(
+        hasCallout(diag),
+        false,
+        `viewport-entry aircraft suppresses the overlapping vessel label at the next solve (alt=${altitudeM})`,
+      );
     } finally {
       destroyDetection();
       destroyWorldOverlay();

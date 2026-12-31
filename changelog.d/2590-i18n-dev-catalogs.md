@@ -1,3 +1,3 @@
-- The dev server (`npm run dev`) loads every language, not only English. It
-  served a translation catalog as a JavaScript module imported as JSON, which
-  the browser refused, so the page stayed in English (ariannamethod, #2590).
+- Keep language switching working in `npm run dev` when catalog imports use
+  different spacing, line breaks or quotes. The dev server strips the JSON
+  attribute only from locale catalogs (ariannamethod, #2590).

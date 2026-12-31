@@ -28,7 +28,7 @@ function mountButton(props = {}, attrs = {}) {
 test('a pressed toggle carries aria-pressed, the kit class and Core’s', async () => {
   const wrapper = mountButton(
     { pressed: false, pressedClass: 'active' },
-    { id: 'go', class: 'pp-toggle-btn' },
+    { id: 'go', class: 'pp-reset-btn' },
   );
   const button = wrapper.get('button');
   assert.equal(button.attributes('aria-pressed'), 'false');
@@ -37,7 +37,7 @@ test('a pressed toggle carries aria-pressed, the kit class and Core’s', async 
   assert.equal(button.attributes('aria-pressed'), 'true');
   assert.ok(button.classes().includes('active'));
   assert.ok(button.classes().includes('ui-button--pressed'));
-  assert.ok(button.classes().includes('pp-toggle-btn'));
+  assert.ok(button.classes().includes('pp-reset-btn'));
   assert.equal(button.attributes('type'), 'button');
   wrapper.unmount();
 });
@@ -109,7 +109,7 @@ const LOOKS = [
 ];
 
 test('a ghost button, the default, carries no look of the kit’s', () => {
-  const wrapper = mountButton({}, { class: 'pp-toggle-btn' });
+  const wrapper = mountButton({}, { class: 'pp-reset-btn' });
   const classes = wrapper.get('button').classes();
   assert.ok(classes.includes('ui-button--ghost'));
   for (const look of LOOKS) assert.equal(classes.includes(look), false, look);
@@ -121,10 +121,19 @@ test('the variant, tone and size render their kit classes', async () => {
   const button = wrapper.get('button');
   assert.ok(button.classes().includes('ui-button--action'));
   assert.ok(button.classes().includes('ui-button--danger'));
-  assert.equal(button.classes().includes('ui-button--compact'), false);
-  await wrapper.setProps({ size: 'compact' });
-  assert.ok(button.classes().includes('ui-button--compact'));
-  for (const variant of ['primary', 'icon']) {
+  // With no size a button carries no size class; each named size its own.
+  for (const size of ['compact', 'small', 'regular', 'large'])
+    assert.equal(button.classes().includes(`ui-button--${size}`), false);
+  for (const size of ['small', 'regular', 'large', 'compact']) {
+    await wrapper.setProps({ size });
+    assert.deepEqual(
+      button
+        .classes()
+        .filter((name) => /--(compact|small|regular|large)$/.test(name)),
+      [`ui-button--${size}`],
+    );
+  }
+  for (const variant of ['primary', 'icon', 'chip']) {
     await wrapper.setProps({ variant });
     assert.ok(button.classes().includes(`ui-button--${variant}`));
     assert.equal(button.classes().includes('ui-button--action'), false);

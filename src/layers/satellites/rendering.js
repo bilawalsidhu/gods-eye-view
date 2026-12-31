@@ -1,5 +1,5 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { LonLat, toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { worldClock } from '../../time/worldClock.js';
@@ -796,7 +796,8 @@ export function createRendering({
     if (typeof parts.controls?._spotlightRecord === 'function')
       return parts.controls._spotlightRecord(noradId, pos);
     const sat = layerState._catalog?.get(noradId) ?? null;
-    if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!sat || !pos || !region) return sat;
     _spotlightGeo.x = pos.x;
     _spotlightGeo.y = pos.y;
     _spotlightGeo.z = pos.z;
@@ -809,6 +810,7 @@ export function createRendering({
           lon: _spotlightGeo.lon,
           latitude: _spotlightGeo.lat,
           longitude: _spotlightGeo.lon,
+          ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
         }
       : sat;
   }
@@ -888,6 +890,26 @@ export function createRendering({
   /** Where a dot is drawn (ECEF), or null. */
   function _pointPosition(noradId) {
     return layerState._points.get(noradId)?.pos || null;
+  }
+
+  /**
+   * Where a dot is drawn (ECEF), copied into the caller's `out` (x, y, z, in
+   * that order): true, or false with `out` untouched when it has none (where
+   * `_pointPosition` answers null). The form a rendering that keeps no object per
+   * dot implements: what a caller keeps is its own. Such a rendering may answer
+   * `_pointPosition` with one view it re-aims on every call, so code
+   * that keeps a position past another read reads it here (`pointInto`).
+   * @param {number} noradId
+   * @param {{x: number, y: number, z: number}} out
+   * @returns {boolean}
+   */
+  function _pointPositionInto(noradId, out) {
+    const pos = layerState._points.get(noradId)?.pos;
+    if (!pos) return false;
+    out.x = pos.x;
+    out.y = pos.y;
+    out.z = pos.z;
+    return true;
   }
 
   /**
@@ -1903,6 +1925,8 @@ export function createRendering({
     let activeCount = 0;
     for (const [noradId, point] of points || []) {
       if (noradId === trackedId || !point?.pos) continue;
+      // Its colour first: the catalog read behind it would end the record.
+      const base = baseColorFor(noradId);
       const satRecord = _spotlightRecord(noradId, point.pos);
       const cameraDistance = cameraDistanceFor(point.pos);
       const distanceScale = nearFarScalarValueAtDistance(
@@ -1928,7 +1952,6 @@ export function createRendering({
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
-      const base = baseColorFor(noradId);
       point._baseColor = base;
       point._basePixelSize = basePx;
       point._focusAlpha = focus.factor;
@@ -2043,6 +2066,7 @@ export function createRendering({
     _removePoint,
     _clearPoints,
     _pointPosition,
+    _pointPositionInto,
     _pointDrawnSizeAt,
     _hidePoint,
     _restorePoint,
