@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
  * Rendered acceptance for DATA ▸ Recent Imagery against the real NASA
- * endpoints (CMR catalog, GIBS tiles, Worldview snapshots): the Context list,
- * USE VIEW and the live preview, the three modes (IMAGE, VS BASEMAP, A / B)
- * with their pins, the divider and the Esri surface on Google 3D, Escape
- * order, the oversized-view refusal and ZOOM IN, CLEAR, the share link,
- * map-switch rebind (a manual switch to Google 3D keeps the imagery on
- * Esri), Context reach at 900 and 700 px, scroll preservation, a
- * layout-shift measurement across every transition, and disable.
+ * endpoints (CMR catalog, GIBS tiles, Worldview snapshots), driven as a
+ * workflow: TOOLS ▸ Imagery opens its Setup, a run on This view shows the
+ * readout in Context ▸ Runs (days and the live preview, the three modes
+ * IMAGE, VS BASEMAP, A / B with their pins, the divider and the Esri surface
+ * on Google 3D, Escape), Edit runs again at another Detail, an oversized
+ * view refuses its run, the share link, map-switch rebind (a manual switch
+ * to Google 3D keeps the imagery on Esri), Context reach at 900 and 700 px,
+ * scroll preservation, a layout-shift measurement across every transition,
+ * and Remove.
  *
  * Run: start the app (`./scripts/dev-fresh.sh`) and
  *   node scripts/qa-recent-imagery.mjs
@@ -182,13 +184,20 @@ function installPageHelpers() {
       return Boolean(line && !line.hidden);
     },
     imageryCount() {
-      return (
-        document
-          .querySelector(
-            '.view-context__imagery .ri-strip .context-list-card__head strong',
-          )
-          ?.textContent?.trim() || null
+      const row = document.querySelector(
+        '.view-context__imagery .ri-days-head > .ri-label',
       );
+      const filtered = document.querySelector(
+        '.view-context__imagery .ri-days-hidden .ri-label__part',
+      );
+      return {
+        label: row?.checkVisibility()
+          ? row.firstChild.textContent.trim()
+          : null,
+        filtered: filtered?.checkVisibility()
+          ? filtered.textContent.trim()
+          : null,
+      };
     },
     /** What scrolls the readout: its list body or the nearest scrolling ancestor. */
     scroller() {
@@ -232,6 +241,15 @@ const state = () =>
     const gev = window.__godsEyeView;
     const split = document.getElementById('recent-imagery-split-line');
     const text = (id) => document.getElementById(id)?.textContent || '';
+    // A slot row is read by its tag and its value, not by its unpin
+    // button, whose glyph is an icon and not part of what the row says.
+    const slot = (id) =>
+      ['.ri-slot-tag', '.ri-slot-value']
+        .map(
+          (part) =>
+            document.getElementById(id)?.querySelector(part)?.textContent || '',
+        )
+        .join('');
     const hosts = qa.hosts();
     return {
       box: snapshot.box,
@@ -256,8 +274,8 @@ const state = () =>
       imageryCount: window.__riQa.imageryCount(),
       noticeText: text('ri-notice-text'),
       hintText: text('ri-hint'),
-      rowA: text('ri-slot-a'),
-      rowB: text('ri-slot-b'),
+      rowA: slot('ri-slot-a'),
+      rowB: slot('ri-slot-b'),
       splitVisible: Boolean(
         split && !split.hidden && split.getBoundingClientRect().height > 0,
       ),
@@ -312,7 +330,6 @@ const click = (selector) =>
     button.click();
     return true;
   }, selector);
-const clickAction = (id) => click(`${PANEL} [data-action-id="${id}"]`);
 const clickMode = (mode) => click(`${PANEL} .ri-mode-btn[data-mode="${mode}"]`);
 const focusStrip = async () => {
   // A new box lists its days once its catalogue searches answer, which can
@@ -374,12 +391,10 @@ const ownedIs = (count) =>
 
 // ── layout-shift measurement ────────────────────────────────────────────────
 const CONTROLS = {
-  'select-box': `${PANEL} [data-action-id="select-box"]`,
-  'use-view': `${PANEL} [data-action-id="use-view"]`,
-  clear: `${PANEL} [data-action-id="clear"]`,
   notice: '#ri-notice',
-  'zoom-in': '#ri-zoom-in',
-  'strip-heading': `${PANEL} .ri-strip .context-list-card__head`,
+  'strip-heading': `${PANEL} .ri-days-head`,
+  show: '#ri-show',
+  fold: '#ri-details-fold',
   hint: '#ri-hint',
   'mode-image': `${PANEL} .ri-mode-btn[data-mode="image"]`,
   'mode-basemap': `${PANEL} .ri-mode-btn[data-mode="basemap"]`,
@@ -435,7 +450,7 @@ const measure = () =>
     const origin = (el) => {
       if (!el?.checkVisibility()) return panelRect?.top;
       const at = el.closest(
-        '#ri-selection, #ri-hint, #ri-controls, #ri-details',
+        '#ri-show, #ri-selection, #ri-hint, #ri-controls, #ri-details-fold, #ri-details',
       )
         ? listBottom
         : el.closest('#ri-actions, #ri-notice')
@@ -476,7 +491,7 @@ const measure = () =>
       const top = origin(el);
       // A hidden control has no place to keep: its box is 0×0 at an offset
       // that follows the panel's scroll in Context.
-      if (el && !el.checkVisibility()) {
+      if ((!el && name === 'show') || (el && !el.checkVisibility())) {
         out.rects[name] = [0, 0, 0, 0];
         continue;
       }
@@ -504,7 +519,7 @@ const modeBaselines = new Map();
 async function checkLayout(label) {
   await wait(150);
   const now = await measure();
-  const key = now.noticeShown ? 'notice shown' : 'notice hidden';
+  const key = `notice ${now.noticeShown} · show ${now.rects.show[3]}`;
   const modeKey = `${key} · swap ${now.swapShown ? 'shown' : 'hidden'} · B ${now.exportBShown ? 'shown' : 'hidden'}`;
   const { swap, 'export-a': exportA, 'row-a': rowA } = now.rects;
   check(
@@ -596,40 +611,20 @@ try {
       ? check(name, passed, detail)
       : console.log(`[SKIP] ${name} — the boot stack is ${initialStack}`);
 
-  // ── enable: the list in Context, per the rail readout pattern ───────────
-  const layerToggle = '[data-layer-id="recent-imagery"] .data-toggle-btn';
-  check(
-    'the data panel carries a Recent Imagery toggle',
-    await click(layerToggle),
-  );
-  check(
-    'the layer enables from its toggle',
-    await until(() =>
-      window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
-    ),
-  );
-  // Recent Imagery moves its readout into Inspect.
-  await page.evaluate(() =>
-    window.__godsEyeView.styleManager.setPanelCollapsed(
-      'global-context-panel',
-      false,
-      { persist: false, syncShare: false },
-    ),
-  );
-  await page.waitForSelector('.view-context__imagery .recent-imagery-readout', {
-    visible: true,
-  });
-  await click('.view-context__imagery-more');
-  check(
-    'the readout sits in Context Inspect',
-    await until(() =>
-      document
-        .querySelector(
-          '#context-tab-view .view-context__imagery .recent-imagery-readout',
-        )
-        ?.checkVisibility(),
-    ),
-  );
+  // ── enable: TOOLS ▸ Imagery ▸ Recent imagery, Setup, Run on This view ──
+  const ROW = '[data-workflow="recent_imagery"]';
+  const SETUP = '#workflow-setup-recent_imagery';
+  const openPanel = (id) =>
+    page.evaluate(
+      (panel) =>
+        window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
+          persist: false,
+          syncShare: false,
+        }),
+      id,
+    );
+  await openPanel('utilities-panel');
+  await openPanel('global-context-panel');
   const listOf = (selector, key) =>
     page.evaluate(
       (sel, field) =>
@@ -639,24 +634,84 @@ try {
       selector,
       key,
     );
-  const detail =
-    '[data-layer-id="recent-imagery"] [data-segmented-id="detail"]';
   check(
-    'the row has one DETAIL switch',
-    !(await listOf(
-      '[data-layer-id="recent-imagery"] .data-toggle-chip',
-      'chipId',
-    )) &&
-      (await listOf(detail + ' [data-chip-id]', 'chipId')) ===
-        'detail-10m,detail-30m,detail-250m',
+    'TOOLS ▸ Imagery lists Recent imagery, and the layer has no switch row',
+    Boolean(await page.$(`#utilities-panel [data-section="imagery"] ${ROW}`)) &&
+      !(await page.$('[data-layer-id="recent-imagery"]')),
+  );
+  const setupOpen = async () => {
+    if (!(await page.$(SETUP))) await click(ROW);
+    return until(
+      (form) => Boolean(document.querySelector(form)?.checkVisibility()),
+      SETUP,
+    );
+  };
+  check('the row opens Setup', await setupOpen());
+  const setupDetail = `${SETUP} [data-segmented-id="detail"]`;
+  check(
+    'Setup holds Runs on, Detail (Auto | 10 m | 30 m | 250 m) on Auto, and Max cloud',
+    (await listOf(`${setupDetail} [data-chip-id]`, 'chipId')) ===
+      'auto,10m,30m,250m' &&
+      (await page.evaluate(
+        (selector) =>
+          document.querySelector(selector + ' [aria-checked="true"]')?.dataset
+            .chipId,
+        setupDetail,
+      )) === 'auto' &&
+      Boolean(await page.$(`${SETUP} [data-param="maxCloud"]`)) &&
+      Boolean(await page.$(`${SETUP} [data-param="scope"] select`)),
+  );
+  /** Setup on This view, then Run; false when a control is missing. */
+  const runOnView = async () => {
+    if (!(await setupOpen())) return false;
+    await page.select(`${SETUP} [data-param="scope"] select`, 'view');
+    return click(`${SETUP} [data-workflow-action="run"]`);
+  };
+  /** Open the run's "Opacity, details" fold (each run starts it folded). */
+  const openMore = async () => {
+    // The readout has no box of its own (display: contents): wait on its card.
+    await page.waitForSelector('.run-imagery:has(.recent-imagery-readout)', {
+      visible: true,
+      timeout: STEP_TIMEOUT,
+    });
+    await page.evaluate(() => {
+      const more = document.querySelector('.run-imagery #ri-details-fold');
+      if (more?.getAttribute('aria-expanded') !== 'true') more?.click();
+    });
+    await page.waitForSelector(
+      '.run-imagery #ri-details-fold[aria-expanded="true"]',
+      { visible: true, timeout: STEP_TIMEOUT },
+    );
+  };
+  const beforeColour = await probe();
+  const viewKm = await viewWidthKm();
+  check('Run on This view is clickable', await runOnView());
+  check(
+    'the run turns the layer on',
+    await until(() =>
+      window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
+    ),
+  );
+  await openMore();
+  check(
+    'the run is Live and its results are the readout, in Context ▸ Runs',
+    await until(
+      () =>
+        Boolean(document.querySelector('.run-detail [data-run-live]')) &&
+        document
+          .querySelector(
+            '.run-detail .run-imagery:has(.recent-imagery-readout)',
+          )
+          ?.checkVisibility(),
+    ),
   );
   const actionIds = await listOf(
     `${PANEL} .ri-actions-row [data-action-id]`,
     'actionId',
   );
   check(
-    'the actions row holds SELECT BOX, USE VIEW and CLEAR',
-    actionIds === 'select-box,use-view,clear',
+    'the run’s readout has no SELECT BOX, USE VIEW or CLEAR',
+    actionIds === '',
     actionIds,
   );
   const blocks = await listOf(
@@ -664,66 +719,58 @@ try {
     'listCard',
   );
   check(
-    'the body is the stack: actions, notice, days list, hint, selection, controls, details',
-    blocks ===
-      'ri-actions,ri-notice,recent-imagery,ri-hint,ri-selection,ri-controls,ri-details',
+    'the run puts optional Show after days and the Details fold before hint and details',
+    /^ri-actions,ri-notice,recent-imagery,(?:ri-show,)?ri-selection,ri-controls,ri-details-fold,ri-hint,ri-details$/.test(
+      blocks,
+    ),
     blocks,
+  );
+  // Sources answer one after another (NASA, then Earth Search): read the
+  // days once their count has held for 3 s.
+  const searched = await until(
+    () => {
+      const snapshot = window.__riQa.snap();
+      const count = snapshot.searching ? -1 : snapshot.candidates.length;
+      const seen = window.__riQaDays;
+      if (count <= 0 || seen?.count !== count) {
+        window.__riQaDays = { count, since: Date.now() };
+        return false;
+      }
+      return Date.now() - seen.since >= 3000;
+    },
+    null,
+    60_000,
   );
   let current = await state();
   check(
-    'before a box: CLEAR is disabled, the hint says what to do, IMAGE is the mode',
-    (await page.evaluate(
-      () =>
-        document.querySelector(
-          '.view-context__imagery [data-action-id="clear"]',
-        )?.disabled,
-    )) === true &&
-      current.hintText === 'Select a box or use the view' &&
-      current.mode === 'image',
-    `${current.hintText} ${current.mode}`,
-  );
-  await checkLayout('empty');
-  // Nothing selected yet: the notice must be empty and take no room.
-  const empty = await page.evaluate(() => {
-    const line = document.getElementById('ri-notice');
-    return {
-      text: document.getElementById('ri-notice-text')?.textContent ?? '',
-      display: getComputedStyle(line).display,
-      height: line.getBoundingClientRect().height,
-    };
-  });
-  check(
-    'an empty notice line takes no room in Inspect',
-    empty.text === '' && (empty.display === 'none' || empty.height === 0),
-    JSON.stringify(empty),
-  );
-  await panelShot('01-enabled-panel');
-
-  // ── USE VIEW at 12 km: days and the live preview ────────────────────────
-  const beforeColour = await probe();
-  const viewKm = await viewWidthKm();
-  check('USE VIEW is clickable', await clickAction('use-view'));
-  const searched = await until(() => {
-    const snapshot = window.__riQa.snap();
-    return !snapshot.searching && snapshot.candidates.length > 0;
-  });
-  current = await state();
-  check(
-    `USE VIEW at 12 km (${viewKm.toFixed(1)} km wide) sets a box and the catalog returns days within 20 s`,
+    `a run on This view at 12 km (${viewKm.toFixed(1)} km wide) sets a box and the catalog's days hold steady within 60 s`,
     searched && Boolean(current.box),
     `${current.candidates.length} candidates, error=${current.error} boxError=${current.boxError}`,
   );
   check(
-    'automatic DETAIL shows 30 m',
-    await page.evaluate(
-      (selector) =>
-        document.querySelector(selector + ' [aria-checked="true"]')?.dataset
-          .chipId === 'detail-30m',
-      detail,
+    'the details hold no credit lines',
+    !/NASA GIBS|Copernicus Sentinel data/.test(
+      await page.evaluate(
+        () => document.getElementById('ri-details')?.textContent ?? '',
+      ),
     ),
   );
+  await checkLayout('run');
+  await panelShot('01-enabled-panel');
   const pageSize = 6;
   const dayKeys = current.candidates.map(({ key }) => key);
+  // Two satellites on one day are one calendar day: the range adds "of N"
+  // only when the pictures outnumber the days, and one page has no range.
+  const calendarDays = await page.evaluate(
+    () => new Set(window.__riQa.snap().candidates.map((c) => c.day)).size,
+  );
+  const pageRange = (start) => {
+    if (dayKeys.length <= pageSize) return null;
+    const span = `${start + 1}–${Math.min(start + pageSize, dayKeys.length)}`;
+    return calendarDays === dayKeys.length
+      ? span
+      : `${span} of ${dayKeys.length}`;
+  };
   const expectPage = (start) =>
     until(
       ({ panel, keys, range }) => {
@@ -731,16 +778,19 @@ try {
         const displayed = [...(root?.querySelectorAll('.ri-card') ?? [])].map(
           (card) => card.dataset.key,
         );
+        const shownRange = root?.querySelector('[data-list-range]');
         return (
           displayed.length === keys.length &&
           displayed.every((key, index) => key === keys[index]) &&
-          root?.querySelector('[data-list-range]')?.textContent.trim() === range
+          (range === null
+            ? !shownRange
+            : shownRange?.textContent.trim() === range)
         );
       },
       {
         panel: PANEL,
         keys: dayKeys.slice(start, start + pageSize),
-        range: `${start + 1}–${Math.min(start + pageSize, dayKeys.length)} of ${dayKeys.length}`,
+        range: pageRange(start),
       },
     );
   check(
@@ -759,10 +809,32 @@ try {
     );
   }
   const countText = await page.evaluate(() => window.__riQa.imageryCount());
+  const hiddenDays = await page.evaluate(
+    () => window.__riQa.snap().cloudHiddenDays || 0,
+  );
   check(
-    'the Imagery list shows the day count',
-    countText === String(current.candidates.length),
-    countText,
+    'the visible heading counts calendar days separately from pictures and filtered days',
+    hiddenDays
+      ? countText.label === 'Days' &&
+          countText.filtered ===
+            `${calendarDays} of ${calendarDays + hiddenDays} shown`
+      : countText.label === `Days · ${calendarDays}` && !countText.filtered,
+    JSON.stringify(countText),
+  );
+  // START HERE waits for the cloud over the box and may move once measured:
+  // read it after it has held the same day for 3 s.
+  await until(
+    () => {
+      const key = window.__riQa.snap().recommended?.key ?? null;
+      const seen = window.__riQaStartHere;
+      if (!key || seen?.key !== key) {
+        window.__riQaStartHere = { key, since: Date.now() };
+        return false;
+      }
+      return Date.now() - seen.since >= 3000;
+    },
+    null,
+    60000,
   );
   const recommended = await page.evaluate(
     () => window.__riQa.snap().recommended?.key ?? null,
@@ -802,7 +874,7 @@ try {
   current = await state();
   check(
     'row A reads the previewed day, row B reads the basemap',
-    /^IMAGE.+ · preview×$/.test(current.rowA) && current.rowB === 'VSBasemap×',
+    /^IMAGE.+ · preview$/.test(current.rowA) && current.rowB === 'VSBasemap',
     `${current.rowA} | ${current.rowB}`,
   );
   onPhotorealOnly(
@@ -908,20 +980,54 @@ try {
     hostsDetail(current),
   );
   // The readout paints on the frame after the layer changes: wait for it.
-  const cardFlag = (key) =>
-    document.querySelector(
-      `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
-    )?.textContent;
-  await until(
-    (key) =>
-      document.querySelector(
-        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
-      )?.textContent === 'PREVIEW',
+  // A previewed day shows by its outline (the card's preview class).
+  check(
+    'the previewed card is outlined as the preview and is the day drawn',
+    await until(
+      (key) => {
+        const snap = window.__riQa.snap();
+        return (
+          Boolean(
+            document
+              .querySelector(
+                `.view-context__imagery .ri-card[data-key="${key}"]`,
+              )
+              ?.classList.contains('preview'),
+          ) &&
+          Boolean(snap.preview.slot) &&
+          snap.shown[snap.preview.slot] === key
+        );
+      },
+      targetKey,
+      2_000,
+    ),
     targetKey,
-    2_000,
   );
-  const flag = await page.evaluate(cardFlag, targetKey);
-  check('the previewed card wears PREVIEW', flag === 'PREVIEW', flag);
+  const cardDate = (key) =>
+    document
+      .querySelector(
+        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-date`,
+      )
+      ?.textContent.trim() ?? '';
+  const listed = await click(`${PANEL} [data-view="list"]`);
+  check(
+    "in the list the previewed day reads '· on the map'",
+    listed &&
+      (await until(
+        (key) =>
+          document
+            .querySelector(
+              `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-date`,
+            )
+            ?.textContent.trim()
+            .endsWith('· on the map'),
+        targetKey,
+        2_000,
+      )),
+    await page.evaluate(cardDate, targetKey),
+  );
+  // Back to pictures: the choice is remembered, and later steps expect it.
+  await click(`${PANEL} [data-view="pictures"]`);
 
   // ── IMAGE: S pins the focused day; focus no longer moves the map ────────
   await pressOnStrip('s');
@@ -942,7 +1048,7 @@ try {
   );
   check(
     'row A reads the pinned day without "preview"',
-    /^IMAGE.+×$/.test(current.rowA) && !/preview/.test(current.rowA),
+    /^IMAGE.+$/.test(current.rowA) && !/preview/.test(current.rowA),
     current.rowA,
   );
   await checkLayout('pinned');
@@ -987,15 +1093,26 @@ try {
       JSON.stringify(current.gibsSplits) === '[-1]',
     hostsDetail(current),
   );
+  // A run frames the box in the space left by the two rails. The divider
+  // follows that centre (rounded to a percent), including asymmetric rails.
+  const framedSplit = await page.evaluate(async () => {
+    const { mapViewInsets } = await import('/src/ui/mapViewInsets.js');
+    const rect = window.__godsEyeView.viewer.canvas.getBoundingClientRect();
+    const { left, right } = mapViewInsets(rect);
+    const free = rect.width - left - right;
+    return free < rect.width / 4
+      ? 0.5
+      : Math.round((100 * (left + free / 2)) / rect.width) / 100;
+  });
   check(
-    'the divider starts centred',
-    Math.abs(current.splitPosition - 0.5) < 0.01 &&
-      Math.abs(current.splitLeft - current.canvasWidth / 2) <= 2,
-    `splitPosition=${current.splitPosition} left=${current.splitLeft} canvas=${current.canvasWidth}`,
+    'the divider starts centred over the framed box',
+    Math.abs(current.splitPosition - framedSplit) < 0.001 &&
+      Math.abs(current.splitLeft - current.canvasWidth * framedSplit) <= 2,
+    `splitPosition=${current.splitPosition} expected=${framedSplit} left=${current.splitLeft} canvas=${current.canvasWidth}`,
   );
   check(
     'row B reads the basemap, lit',
-    current.rowB === 'VSBasemap×' &&
+    current.rowB === 'VSBasemap' &&
       (await page.evaluate(() =>
         document.getElementById('ri-slot-b').classList.contains('lit'),
       )),
@@ -1008,7 +1125,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (VS BASEMAP)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('vs basemap');
@@ -1024,8 +1141,8 @@ try {
     current.mode === 'ab' &&
       current.pinA === targetKey &&
       !current.splitVisible &&
-      /^A.+×$/.test(current.rowA) &&
-      current.rowB === 'BNot set×',
+      /^A.+$/.test(current.rowA) &&
+      current.rowB === 'BNot set',
     `${current.rowA} | ${current.rowB}`,
   );
   const chipLabels = await page.evaluate(
@@ -1086,12 +1203,12 @@ try {
   );
   check(
     'the divider recentres for the new comparison',
-    Math.abs(current.splitPosition - 0.5) < 0.01,
+    Math.abs(current.splitPosition - framedSplit) < 0.001,
     String(current.splitPosition),
   );
   check(
     'row B reads the pinned day',
-    /^B.+×$/.test(current.rowB) && !/Not set/.test(current.rowB),
+    /^B.+$/.test(current.rowB) && !/Not set/.test(current.rowB),
     current.rowB,
   );
   onPhotorealOnly(
@@ -1101,7 +1218,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (A / B)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('A / B, both pinned');
@@ -1140,7 +1257,28 @@ try {
     restored && JSON.stringify(current.splitLabels) === '["A","B"]',
     JSON.stringify(current.splitLabels),
   );
-  check('B unpins from its ×', await click('#ri-unpin-b'));
+  check(
+    'both pinned slots have named unpin buttons with independent targets',
+    await page.evaluate(() =>
+      ['a', 'b'].every((slot) => {
+        const row = document.getElementById(`ri-slot-${slot}`);
+        const button = row.querySelector(`#ri-unpin-${slot}`);
+        button.scrollIntoView({ block: 'center' });
+        const rect = button.getBoundingClientRect();
+        return (
+          row.dataset.state === 'pinned' &&
+          !button.disabled &&
+          button.getAttribute('aria-label') === `Unpin ${slot.toUpperCase()}` &&
+          [rect.top + 1, rect.bottom - 1].every((y) =>
+            button.contains(
+              document.elementFromPoint(rect.left + rect.width / 2, y),
+            ),
+          )
+        );
+      }),
+    ),
+  );
+  check('B unpins from its button', await click('#ri-unpin-b'));
   const singleA = await until(
     () =>
       window.__riQa.owned() === 1 &&
@@ -1168,8 +1306,20 @@ try {
     current.activeStack === 'esri-imagery',
     current.activeStack,
   );
+  check(
+    'B reserves its disabled unpin after clearing',
+    await page.evaluate(() => {
+      const button = document.getElementById('ri-unpin-b');
+      return (
+        button.disabled &&
+        button.getAttribute('aria-hidden') === 'true' &&
+        button.classList.contains('is-reserved') &&
+        document.getElementById('ri-slot-b').dataset.state === 'empty'
+      );
+    }),
+  );
   await checkLayout('B unpinned');
-  check('A unpins from its ×', await click('#ri-unpin-a'));
+  check('A unpins from its button', await click('#ri-unpin-a'));
   check('with nothing shown, no layer remains', await ownedIs(0));
   onPhotorealOnly(
     'with nothing shown, Google 3D comes back',
@@ -1189,6 +1339,16 @@ try {
       return (match?.[1] ?? null) === expected;
     }, value);
   check('automatic detail has no share token', await sharedDetail(null));
+  /** Edit the live run, pick a Detail and Run: the run replaces itself. */
+  const rerunWithDetail = async (value) => {
+    if (!(await click('.run-detail [data-run-action="edit"]'))) return false;
+    if (!(await setupOpen())) return false;
+    const ran =
+      (await click(`${setupDetail} [data-chip-id="${value}"]`)) &&
+      (await click(`${SETUP} [data-workflow-action="run"]`));
+    if (ran) await openMore();
+    return ran;
+  };
   const hlsCard =
     PANEL + ' .ri-card:is([data-key^="S30:"],[data-key^="L30:"]) .ri-card-open';
   const pages = await page.evaluate(() =>
@@ -1207,7 +1367,7 @@ try {
         return urls.length === 1 && urls[0].includes('earthdata.nasa.gov');
       })),
   );
-  await click(detail + ' [data-chip-id="detail-10m"]');
+  check('Edit ▸ 10 m runs again', await rerunWithDetail('10m'));
   check('10 m detail is shared', await sharedDetail('10'));
   if (EARTH_SEARCH) {
     check(
@@ -1237,13 +1397,21 @@ try {
     );
   } else
     console.log('[SKIP] 10 m Sentinel-2 checks — Earth Search unreachable');
-  await click(detail + ' [data-chip-id="detail-30m"]');
+  check('Edit ▸ 30 m runs again', await rerunWithDetail('30m'));
   check('30 m detail is shared', await sharedDetail('30'));
+  await until(
+    (panel) => Boolean(document.querySelector(`${panel} .ri-card-open`)),
+    PANEL,
+    60_000,
+  );
   await click(PANEL + ' .ri-card-open');
 
   // ── the share link carries the pins and the mode ────────────────────────
   await clickMode('basemap');
-  await pressOnStrip('a');
+  // Edit ran afresh with no pins, so the tile clicked above may hold A
+  // already; A on the same day would unpin it.
+  if (!(await page.evaluate(() => window.__riQa.snap().pins.a.key)))
+    await pressOnStrip('a');
   const shared = await until(
     () => {
       const params = new URLSearchParams(window.location.hash.slice(1));
@@ -1265,7 +1433,7 @@ try {
     await page.evaluate(() => window.location.hash.slice(0, 400)),
   );
 
-  // ── Escape order: preview, then the box tool ────────────────────────────
+  // ── Escape order: preview, then the pins ─────────────────────────────────
   await click('#ri-unpin-a');
   await clickMode('image');
   await ownedIs(0);
@@ -1279,36 +1447,17 @@ try {
       5_000,
     ),
   );
-  check(
-    'SELECT BOX arms the box tool',
-    (await clickAction('select-box')) &&
-      (await until(() => window.__gevRecentImagery.tool.isActive())),
-  );
-  await page.keyboard.press('Escape');
-  const escapedPreview = await until(
-    () => !window.__riQa.snap().preview.key,
-    undefined,
-    3_000,
-  );
-  const stillArmed = await page.evaluate(() =>
-    window.__gevRecentImagery.tool.isActive(),
-  );
-  check(
-    'Escape clears the preview first and leaves SELECT BOX armed',
-    escapedPreview && stillArmed,
-    `preview cleared=${escapedPreview} toolActive=${stillArmed}`,
-  );
   await page.keyboard.press('Escape');
   check(
-    'the next Escape cancels the box tool',
-    await until(() => !window.__gevRecentImagery.tool.isActive()),
+    'Escape on the days clears the preview',
+    await until(() => !window.__riQa.snap().preview.key, undefined, 3_000),
   );
   onPhotorealOnly(
     'with the preview cleared Google 3D comes back',
     await backOnPhotoreal(),
   );
 
-  // ── oversized USE VIEW → refusal in the notice line ─────────────────────
+  // ── an oversized view refuses its run ──────────────────────────────────
   let refusalWidth = 0;
   for (const height of [400_000, 900_000, 1_800_000]) {
     await setView({ ...AUSTIN, height });
@@ -1316,144 +1465,52 @@ try {
     refusalWidth = await viewWidthKm();
     if (refusalWidth > 1_100) break;
   }
-  const boxBefore = JSON.stringify((await state()).box);
-  await clickAction('use-view');
-  const refused = await until(
-    () =>
-      /^View is/.test(
-        document.getElementById('ri-notice-text')?.textContent || '',
-      ),
+  check('Run on an oversized view is clickable', await runOnView());
+  const refusedText = () =>
+    page.evaluate(
+      () =>
+        document.querySelector(
+          '.run-detail[data-status="failed"] .run-detail__status',
+        )?.textContent ?? '',
+    );
+  const refusedRun = await until(
+    () => Boolean(document.querySelector('.run-detail[data-status="failed"]')),
     undefined,
     5_000,
   );
-  current = await state();
+  const refusal = await refusedText();
   check(
-    `an oversized USE VIEW (${Math.round(refusalWidth)} km) is refused in the notice line`,
-    refused &&
-      /^View is [\d,]+\s+km wide · limit 1,000\s+km$/.test(current.noticeText),
-    current.noticeText,
-  );
-  check(
-    'the hint says to zoom in or draw a smaller box',
-    current.hintText === 'Zoom in or draw a smaller box',
-    current.hintText,
-  );
-  check('the refusal keeps the box', JSON.stringify(current.box) === boxBefore);
-  const refusalLine = await page.evaluate(() => {
-    const text = document.getElementById('ri-notice-text');
-    const chip = document.getElementById('ri-zoom-in');
-    const line = document.getElementById('ri-notice').getBoundingClientRect();
-    const rect = chip.getBoundingClientRect();
-    return {
-      fits: text.scrollWidth <= text.clientWidth,
-      scrollWidth: text.scrollWidth,
-      clientWidth: text.clientWidth,
-      chipVisible:
-        getComputedStyle(chip).visibility === 'visible' &&
-        !chip.disabled &&
-        rect.width > 0,
-      chipAtEnd: Math.abs(rect.right - line.right) <= 1,
-      lineHeight: line.height,
-    };
-  });
-  check(
-    'the refusal fits the notice line without an ellipsis',
-    refusalLine.fits,
-    JSON.stringify(refusalLine),
+    `an oversized view (${Math.round(refusalWidth)} km) refuses the run with its size`,
+    refusedRun && /View is [\d,]+\s+km wide · limit 1,000\s+km/.test(refusal),
+    refusal,
   );
   check(
-    'ZOOM IN shows at the right end of the notice line, which keeps its height',
-    refusalLine.chipVisible &&
-      refusalLine.chipAtEnd &&
-      Math.abs(refusalLine.lineHeight - 14) <= 0.5,
-    JSON.stringify(refusalLine),
+    'a refused run takes the imagery off the map',
+    await until(
+      () => !window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
+    ),
   );
-  await checkLayout('refused');
-  await panelShot('05-refused-panel');
-  // ZOOM IN: straight down to the height whose view is 400 km wide.
-  const fitHeight = await page.evaluate(() => {
-    const viewer = window.__godsEyeView.viewer;
-    const canvas = viewer.scene.canvas;
-    const halfWidth =
-      Math.tan(viewer.camera.frustum.fovy / 2) *
-      (canvas.clientWidth / canvas.clientHeight);
-    return Math.min(400, Math.max(5, 400 / (2 * halfWidth))) * 1000;
-  });
-  check('ZOOM IN is clickable', await click('#ri-zoom-in'));
-  const zoomed = await until(
-    (target) =>
-      Math.abs(
-        window.__godsEyeView.viewer.camera.positionCartographic.height - target,
-      ) <=
-      target * 0.01,
-    fitHeight,
-    ZOOM_TIMEOUT_MS,
-  );
-  const zoomedHeight = await page.evaluate(
-    () => window.__godsEyeView.viewer.camera.positionCartographic.height,
-  );
-  check(
-    `ZOOM IN reaches target within ${ZOOM_TIMEOUT_MS / 1_000} s`,
-    zoomed,
-    `height=${Math.round(zoomedHeight)} target=${Math.round(fitHeight)}`,
-  );
-  await tilesSettled();
-  const fittedWidth = await viewWidthKm();
-  await clickAction('use-view');
-  const fitted = await until(
-    () => {
-      const snap = window.__riQa.snap();
-      return Boolean(snap.box) && !snap.boxError && !snap.zoomToFit;
-    },
-    undefined,
-    5_000,
-  );
-  current = await state();
-  check(
-    `the next USE VIEW (${Math.round(fittedWidth)} km) succeeds and ZOOM IN is reserved again`,
-    fitted &&
-      (await page.evaluate(() =>
-        document.getElementById('ri-zoom-in').classList.contains('is-reserved'),
-      )),
-    `boxError=${current.boxError} notice=${current.noticeText}`,
-  );
-  await checkLayout('fitted');
-
-  // ── CLEAR ────────────────────────────────────────────────────────────────
   await setView(AUSTIN);
-  await pressOnStrip('ArrowRight');
-  await until(() => window.__riQa.owned() === 1, undefined, 5_000);
-  await clickAction('clear');
-  const clearedAll = await until(() => {
+  await tilesSettled();
+  check('the next run on a 12 km view is clickable', await runOnView());
+  await openMore();
+  const fitted = await until(() => {
     const snap = window.__riQa.snap();
     return (
-      !snap.box &&
-      !snap.pins.a.key &&
-      !snap.pins.b.key &&
-      !snap.preview.key &&
-      window.__riQa.owned() === 0
+      window.__godsEyeView.dataManager.isEnabled('recent-imagery') &&
+      Boolean(snap.box) &&
+      !snap.boxError
     );
   });
   current = await state();
   check(
-    'CLEAR empties the box, the pins and the preview',
-    clearedAll && current.noticeText === 'Box and images cleared',
-    `box=${JSON.stringify(current.box)} owned=${current.diagnostics.ownedCount} notice=${current.noticeText}`,
+    'the next run on This view succeeds',
+    fitted,
+    `boxError=${current.boxError} notice=${current.noticeText}`,
   );
-  onPhotorealOnly('CLEAR hands Google 3D back', await backOnPhotoreal());
-  await wait(1_500);
-  onPhotorealOnly(
-    'after CLEAR the layer does not take Esri again',
-    (await page.evaluate(() => window.__riQa.activeStack())) === 'photoreal',
-  );
-  await checkLayout('cleared');
-
-  // ── map-switch rebind ───────────────────────────────────────────────────
+  // Keep the new run live. Replacing its box with a pin detaches its
+  // readout and leaves no run for the subsequent scroll and Remove checks.
   await tilesSettled();
-  await page.evaluate(
-    (view) => window.__riQa.layer().boxFromPinAt(view.lon, view.lat),
-    AUSTIN,
-  );
   const redraped = await until(() => {
     const snap = window.__riQa.snap();
     return (
@@ -1462,7 +1519,8 @@ try {
       window.__riQa.owned() === 1
     );
   });
-  check('a 10 km box previews the START HERE day again', redraped);
+  check('the fitted run previews the START HERE day again', redraped);
+  await checkLayout('fitted');
   const stacks = await page.evaluate(() =>
     window.__godsEyeView.mapStackController
       .getStacks()
@@ -1499,8 +1557,9 @@ try {
       `${hostsDetail(current)} stack=${current.activeStack}`,
     );
     check(
-      'the notice says the imagery stays on Esri until CLEAR, and fits',
-      current.noticeText === 'Imagery stays on Esri · CLEAR to use Google 3D' &&
+      'the notice says the imagery stays on Esri until Remove, and fits',
+      current.noticeText ===
+        'Imagery stays on Esri · Remove to use Google 3D' &&
         (await page.evaluate(() => {
           const text = document.getElementById('ri-notice-text');
           return text.scrollWidth <= text.clientWidth;
@@ -1585,6 +1644,7 @@ try {
   }
 
   // ── scroll preservation (700 px viewport, body scrollable) ───────────────
+  await openMore();
   await page.evaluate(() => {
     const header = document.querySelector('#ri-details .rail-card-header');
     if (header?.getAttribute('aria-expanded') !== 'true') header?.click();
@@ -1645,10 +1705,13 @@ try {
   }
   await page.setViewport({ width: 1280, height: 860 });
 
-  // ── disable ───────────────────────────────────────────────────────────────
-  await click(layerToggle);
+  // ── Remove ──────────────────────────────────────────────────────────────
   check(
-    'the layer disables from its toggle',
+    'Remove is clickable',
+    await click('.run-detail [data-run-action="clear"]'),
+  );
+  check(
+    'Remove turns the layer off',
     await until(
       () => !window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
     ),
@@ -1663,21 +1726,21 @@ try {
   });
   current = await state();
   check(
-    'disabling leaves zero owned layers and no split line',
+    'Remove leaves zero owned layers and no split line',
     cleared,
     `${hostsDetail(current)} split=${current.splitVisible}`,
   );
   check(
-    'the Recent Imagery section leaves Inspect when the layer is off',
+    'the readout leaves Context with its run',
     await until(
       () =>
         !document.querySelector('.view-context__imagery')?.checkVisibility(),
     ),
   );
-  onPhotorealOnly('disabling hands Google 3D back', await backOnPhotoreal());
+  onPhotorealOnly('Remove hands Google 3D back', await backOnPhotoreal());
   await wait(1_500);
   onPhotorealOnly(
-    'disabled, the layer never takes Esri again',
+    'removed, the layer never takes Esri again',
     (await page.evaluate(() => window.__riQa.activeStack())) === 'photoreal',
   );
   await shot('09-disabled');

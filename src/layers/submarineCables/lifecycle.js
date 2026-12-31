@@ -5,7 +5,7 @@ export function createLifecycle({ state, parts, source }) {
   return {
     id: 'telegeography-submarine-cables',
     name: 'Submarine Cables',
-    icon: '≋',
+    icon: 'cable',
     source: source.label,
     updateInterval: 0,
     statsRefreshInterval: 500,
@@ -73,6 +73,20 @@ export function createLifecycle({ state, parts, source }) {
 
     update(viewer) {
       return parts.ingestion.load(viewer || state._viewer);
+    },
+
+    /**
+     * Let go of the cable and landing-point collections kept while off: the
+     * layer manager calls this once the layer has been off a while
+     * (OFF_RELEASE_MS); the next enable() fetches them again (the source's
+     * HTTP cache answers). The drawing already went at disable().
+     * @returns {boolean} False while the layer is on or loading.
+     */
+    releaseMemory() {
+      if (state._enabled || state._loading) return false;
+      state._cachedCableJson = null;
+      state._cachedLandingJson = null;
+      return true;
     },
 
     destroy() {

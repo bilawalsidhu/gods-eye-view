@@ -204,7 +204,7 @@ export function createFlightState({ source, services }) {
 
   flightState._trackedStaleCueText = undefined;
 
-  /** @type {{key: string, cue: {text: string, dimmed: boolean}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
+  /** @type {{key: string, cue: {text: string, dimmed: boolean, chip: string, detail: string}}|null} This frame's tracked stale cue (see `_trackedStaleCue`). */
 
   flightState._trackedStaleCueCache = null;
 
@@ -260,6 +260,8 @@ export function createFlightState({ source, services }) {
   flightState._scratchCockpitPos = { x: 0, y: 0, z: 0 };
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
+
+  flightState._scratchTrackedDrawn = { x: 0, y: 0, z: 0 };
 
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 

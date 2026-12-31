@@ -51,6 +51,7 @@ import {
 } from '../../data/iconSet.js';
 import {
   addressableIconSlots,
+  ATLAS_MAX_LOD,
   iconAtlas,
   MAX_ICON_SLOTS,
   MIN_ICON_SLOTS,
@@ -492,12 +493,22 @@ void main() {
   }
 #ifdef ICON_EXTRAS
   else {
-    // Turned as a billboard is: its rotation, and its up along the axis.
+    // Turned by its rotation, and its up along the axis as it projects on
+    // screen at this position, perspective included: the anchor and a point
+    // up the axis are both projected, as the stub renderer and a canvas
+    // drawing the same item do, so all three lean alike.
     float angle = extra0.w;
-    vec4 axis = czm_modelView3D * vec4(extra2.xyz, 0.0);
-    float axisSq = axis.x * axis.x + axis.y * axis.y;
-    if (dot(extra2.xyz, extra2.xyz) > 0.0 && axisSq > 0.0)
-      angle += sign(-axis.x) * acos(sign(axis.y) * axis.y * axis.y / axisSq);
+    if (dot(extra2.xyz, extra2.xyz) > 0.0) {
+      vec3 axisEC = (czm_modelView3D * vec4(extra2.xyz, 0.0)).xyz;
+      // A short step up the axis, scaled with distance to stay well resolved.
+      vec4 tipClip = czm_projection *
+        vec4(positionEC.xyz + axisEC * max(1.0, 0.02 * -positionEC.z), 1.0);
+      if (tipClip.w > 0.0) {
+        vec2 lean = (tipClip.xy / tipClip.w - iconAnchorClip.xy / iconAnchorClip.w) *
+          czm_viewport.zw;
+        if (dot(lean, lean) > 0.0) angle += atan(-lean.x, lean.y);
+      }
+    }
     if (angle != 0.0) {
       float c = cos(angle);
       float s = sin(angle);
@@ -579,8 +590,14 @@ in vec4 v_pickColor;
 in float v_proxy;
 in float v_overDepth;
 
+// Filter the atlas premultiplied, but gamma correction and the draw
+// commands' source-alpha blend both take straight colour.
+vec4 straightColor(vec4 pm) {
+  return vec4(pm.rgb / max(pm.a, 1.0e-5), pm.a);
+}
+
 void main() {
-  vec4 color = texture(u_atlas, v_uv);
+  vec4 color = straightColor(texture(u_atlas, v_uv));
   vec4 itemTint = czm_gammaCorrect(v_color);
   // Whether color already wears its tint (a view from a sheet in colour).
   bool tinted = false;
@@ -591,8 +608,10 @@ void main() {
   vec2 texels = v_uv * (sheetPx / max(second ? u_viewGrid[1].x : u_viewGrid[0].x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
   vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
-  vec2 gDx = dFdx(gUv);
-  vec2 gDy = dFdy(gUv);
+  // Clamp the lookup, not its footprint, at a rotated glyph's edges.
+  vec2 gSpan = v_glyphRect.zw - v_glyphRect.xy;
+  vec2 gDx = dFdx(v_glyphUv) * gSpan;
+  vec2 gDy = dFdy(v_glyphUv) * gSpan;
   if (v_viewCell >= 0.0) {
     // A view from a sheet in colour keeps its own colours (a white tint);
     // the fallback glyph it fades with keeps the item's tint.
@@ -601,15 +620,13 @@ void main() {
     if (colourView) viewColor = czm_gammaCorrect(viewColor);
     if (v_viewWeight < 0.999) {
       vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
-      vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      vec4 pmG = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
       if (colourView) {
-        glyphColor = czm_gammaCorrect(glyphColor);
-        glyphColor.rgb *= itemTint.rgb;
+        vec4 glyphColor = czm_gammaCorrect(straightColor(pmG));
+        pmG.rgb = glyphColor.rgb * itemTint.rgb * pmG.a;
       }
-      vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
       vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
-      vec4 blended = mix(pmG, pmV, v_viewWeight);
-      color = blended.a > 1.0e-5 ? vec4(blended.rgb / blended.a, blended.a) : vec4(0.0);
+      color = straightColor(mix(pmG, pmV, v_viewWeight));
     } else {
       color = viewColor;
     }
@@ -678,45 +695,125 @@ void main() {
 }
 `;
 
-/** The coarsest mip level a view sheet is sampled at (half-size cells). */
+/** The coarsest mip level a whole view sheet is sampled at (half-size cells); a half-size copy keeps level 0 only. */
 const VIEW_SHEET_MAX_LOD = 1;
 /** How long a view sheet's download may go without a byte before it fails. */
 const VIEW_SHEET_IDLE_MS = 60000;
 /** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
 const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
-/** Each context's view sheet textures, by URL and grey or colour. */
+const TRILINEAR_SAMPLER = new Cesium.Sampler({
+  wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
+  wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
+  minificationFilter: Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
+  magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
+});
+
+// Cap both generation and sampling before making any level that could
+// combine neighbouring cells.
+function setMipLevels(gl, texture, maxLevel) {
+  gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
+  try {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLevel);
+  } finally {
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+  if (maxLevel > 0) texture.generateMipmap();
+}
+
+/** Each context's ref-counted view sheet textures, by layout size, whole or half, URL and grey or colour. */
 const sheetTextures = new WeakMap();
 
 // Atlas textures shared by sets drawing the same version in a context.
 const atlasTextures = new WeakMap();
 
+// Primitives currently holding an atlas GPU texture across all contexts.
+const activeAtlasPrimitives = new Set();
+
 /**
- * Fetch and decode a shared texture asynchronously, grey and alpha or, for a
- * sheet in colour, red, green, blue and alpha. Keep levels
- * 0 through VIEW_SHEET_MAX_LOD for the life of its context. A load failure,
- * a grid size mismatch or a context texture limit leaves the fallback in use.
+ * Let the atlas's backing canvas go once no primitive needs it: every one
+ * holding an atlas texture holds the atlas's current version (or none holds
+ * one). The pixels are on the GPU then; the canvas is drawn again, the same,
+ * only when the atlas changes or a context without the current version's
+ * texture needs one.
  */
-function viewSheetTexture(context, sheet) {
+function releaseUploadedAtlas() {
+  const version = iconAtlas.version;
+  for (const primitive of activeAtlasPrimitives)
+    if (primitive._atlasVersion !== version) return;
+  iconAtlas.releaseCanvas();
+}
+
+/** Destroy a Cesium GPU resource once, tolerating already-destroyed handles. */
+function destroyResource(resource) {
+  if (resource && !resource.isDestroyed?.()) resource.destroy();
+}
+
+/**
+ * Release one primitive's hold on a view sheet entry. When the last active
+ * holder releases it, abort any in-flight fetch/decode, destroy its WebGL
+ * texture immediately, and evict it from the context's cache.
+ */
+function releaseViewSheet(entry, user) {
+  if (!entry?.users) return;
+  entry.users.delete(user);
+  if (entry.users.size > 0) return;
+  entry.released = true;
+  entry.controller?.abort();
+  entry.controller = null;
+  destroyResource(entry.texture);
+  entry.texture = null;
+  entry.listeners?.clear();
+  const byUrl = entry.context ? sheetTextures.get(entry.context) : null;
+  if (byUrl?.get(entry.key) === entry) byUrl.delete(entry.key);
+}
+
+/**
+ * Acquire a demand-loaded, ref-counted view sheet texture for `user`.
+ * Fetches, decodes and uploads asynchronously (grey + alpha, or RGBA when
+ * `sheet.colour` is true), keeping mip levels 0 through `VIEW_SHEET_MAX_LOD`
+ * only while at least one active primitive holds a reference. Releasing the
+ * last holder aborts any in-flight load and destroys the GPU texture.
+ * A sheet's half-size copy (`sheet.half`: its URL is the copy's) is checked
+ * against its layout at half size and kept at mip level 0 only: that level
+ * is as detailed as a whole sheet's level 1, and its own level 1 would blend
+ * neighbouring cells across their border. An image of any other size than
+ * its layout says fails. The shader reads the sheet's size from
+ * `textureSize`, not `cellPx`, so either size draws.
+ */
+function acquireViewSheet(context, sheet, user) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
   const url = sheet.image;
   const colour = sheet.colour === true;
-  const key = colour ? `colour ${url}` : url;
   const { columns, rows, cellPx } = sheet.layout;
-  const width = columns * cellPx;
-  const height = rows * cellPx;
+  const fullWidth = columns * cellPx;
+  const fullHeight = rows * cellPx;
+  const half = sheet.half === true;
+  const width = half ? fullWidth / 2 : fullWidth;
+  const height = half ? fullHeight / 2 : fullHeight;
+  // A half-size copy keeps mip level 0 only, so it is its own texture even
+  // where a whole sheet of the same URL and size is drawn.
+  const key = `${width}×${height} ${half ? 'half ' : ''}${colour ? 'colour ' : ''}${url}`;
   const cached = byUrl.get(key);
-  if (cached?.width === width && cached.height === height) return cached;
+  if (cached && !cached.released) {
+    cached.users.add(user);
+    return cached;
+  }
   const entry = {
+    key,
+    context,
     state: 'loading',
     texture: null,
     listeners: new Set(),
-    width,
-    height,
+    users: new Set([user]),
+    controller: null,
+    released: false,
   };
   byUrl.set(key, entry);
   const settle = (state) => {
+    if (entry.released) return;
     entry.state = state;
     const listeners = [...entry.listeners];
     entry.listeners.clear();
@@ -728,15 +825,21 @@ function viewSheetTexture(context, sheet) {
   }
   async function load() {
     const controller = new AbortController();
+    entry.controller = controller;
     let idle;
+    let stalled = false;
     const wait = () => {
       clearTimeout(idle);
-      idle = setTimeout(() => controller.abort(), VIEW_SHEET_IDLE_MS);
+      idle = setTimeout(() => {
+        stalled = true;
+        controller.abort();
+      }, VIEW_SHEET_IDLE_MS);
     };
     let blob;
     try {
       wait();
       const response = await fetch(url, { signal: controller.signal });
+      if (entry.released) return;
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const reader = response.body.getReader();
       const chunks = [];
@@ -744,6 +847,10 @@ function viewSheetTexture(context, sheet) {
       for (;;) {
         wait();
         const { done, value } = await reader.read();
+        if (entry.released) {
+          reader.cancel().catch(() => {});
+          return;
+        }
         if (done) break;
         bytes += value.byteLength;
         if (bytes > VIEW_SHEET_MAX_BYTES)
@@ -754,27 +861,30 @@ function viewSheetTexture(context, sheet) {
         type: response.headers.get('Content-Type') ?? '',
       });
     } catch (error) {
-      const stalled = controller.signal.aborted;
       controller.abort(); // stops a body still arriving
+      if (entry.released) return;
       throw stalled
         ? new Error(`no data for ${VIEW_SHEET_IDLE_MS / 1000} s`)
         : error;
     } finally {
       clearTimeout(idle);
+      if (entry.controller === controller) entry.controller = null;
     }
+    if (entry.released || context.isDestroyed?.()) return;
     const bitmap = await createImageBitmap(blob, {
       premultiplyAlpha: 'none',
       colorSpaceConversion: 'none',
     });
     try {
-      if (context.isDestroyed?.()) return;
+      if (entry.released || context.isDestroyed?.()) return;
       if (bitmap.width !== width || bitmap.height !== height)
         throw new Error(
           `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
         );
       const gl = webglContext({ context });
+      if (!gl || gl.isContextLost?.()) return;
       const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-      if (Math.max(bitmap.width, bitmap.height) > limit)
+      if (Math.max(width, height) > limit)
         throw new Error(
           `View sheet is larger than this context's textures (${limit} px)`,
         );
@@ -785,27 +895,17 @@ function viewSheetTexture(context, sheet) {
           ? Cesium.PixelFormat.RGBA
           : Cesium.PixelFormat.LUMINANCE_ALPHA,
         flipY: false,
-        sampler: new Cesium.Sampler({
-          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          minificationFilter:
-            Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
-          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-        }),
+        sampler: TRILINEAR_SAMPLER,
       });
       try {
-        gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
-        gl.texParameteri(
-          gl.TEXTURE_2D,
-          gl.TEXTURE_MAX_LEVEL,
-          VIEW_SHEET_MAX_LOD,
-        );
-        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, VIEW_SHEET_MAX_LOD);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        texture.generateMipmap();
+        if (entry.released || context.isDestroyed?.()) {
+          destroyResource(texture);
+          return;
+        }
+        setMipLevels(gl, texture, half ? 0 : VIEW_SHEET_MAX_LOD);
         entry.texture = texture;
       } catch (error) {
-        texture.destroy();
+        destroyResource(texture);
         throw error;
       }
     } finally {
@@ -814,6 +914,7 @@ function viewSheetTexture(context, sheet) {
     settle('ready');
   }
   load().catch((error) => {
+    if (entry.released) return;
     const shown = String(url).split(/[?#]/, 1)[0];
     console.warn(
       `[iconSetPrimitive] View sheet failed to load: ${shown} (${error.message})`,
@@ -844,6 +945,8 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
   Cesium.Cartesian3.ZERO,
   6_500_000,
 );
+const EARTH_BOUNDS_RADIUS_SQ = EARTH_BOUNDS.radius * EARTH_BOUNDS.radius;
+const DEFAULT_ORBITAL_RADIAL_PADDING_PX = 20;
 
 /**
  * Small log-depth bias subtracted from an over-depth surface icon's depth so it
@@ -862,6 +965,8 @@ export function overDepthBias(drawOrder = 0) {
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
  *   positionBoundsPaddingPx?: () => number|undefined,
+ *   radialBoundsPaddingPx?: () => number|undefined,
+ *   maxRadiusSquared?: () => number,
  *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
@@ -879,6 +984,46 @@ export function overDepthBias(drawOrder = 0) {
  *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
  *   the same object until the sheet changes.
  */
+/**
+ * A row as its pick sees it (`primitive`): its id, and whether it shows, read
+ * and written on the set by id. A class, so the accessors are shared: a set
+ * of tens of thousands of rows made a getter and a setter for each.
+ */
+class RowFacade {
+  constructor(set, id) {
+    this._iconSet = set;
+    this.id = id;
+  }
+
+  get show() {
+    const at = this._iconSet.row(this.id);
+    return at >= 0 && this._iconSet.shown(at);
+  }
+
+  set show(value) {
+    const at = this._iconSet.row(this.id);
+    if (at >= 0) this._iconSet.setShown(at, value);
+  }
+}
+
+/**
+ * A row's pick object when the set's owner gives none: its id, the set that
+ * drew it (ownership for layers whose row ids are upstream ids a sibling may
+ * share), its `meta` as the row now has it, and its row (`primitive`).
+ */
+class RowPick {
+  constructor(id, set, facade) {
+    this.id = id;
+    this.iconSet = set;
+    this.primitive = facade;
+  }
+
+  get meta() {
+    const at = this.iconSet.row(this.id);
+    return at >= 0 ? this.iconSet.metaAt(at) : undefined;
+  }
+}
+
 export class IconSetPrimitive {
   constructor({
     set,
@@ -886,6 +1031,8 @@ export class IconSetPrimitive {
     requestRender,
     cull,
     positionBoundsPaddingPx,
+    radialBoundsPaddingPx,
+    maxRadiusSquared,
     recede,
     translucent,
     blend,
@@ -893,16 +1040,31 @@ export class IconSetPrimitive {
     pickObject,
     views,
     alpha,
+    wallTime = null,
   }) {
     this.set = set;
     this.renderTime = renderTime;
+    // The set's own wall clock (epoch ms; not finite: the page's), which
+    // dissolves run on.
+    this._wallMs = wallTime;
     this._requestRender = requestRender ?? null;
-    this._onViewSheet = () => this._requestRender?.();
+    this._onViewSheet = () => {
+      if (!this._destroyed) this._requestRender?.();
+    };
+    this._onAtlasChange = () => {
+      if (this._destroyed) return;
+      if (!this._show || !this.set.show || this.set.count === 0) {
+        this._releaseAtlas();
+        return;
+      }
+      this._requestRender?.();
+    };
     // The set's view sheets (`views(index)`, first and second): what each
     // was last read as, its texture's entry and its layout as uniforms.
     this._views = views ?? (() => null);
     this._viewsFrom = [null, null];
     this._viewEntry = [null, null];
+    this._viewTokens = [{}, {}];
     this._viewGrid = [new Cesium.Cartesian4(), new Cesium.Cartesian4()];
     this._viewRings = Array.from(
       { length: VIEW_RINGS_MAX },
@@ -913,7 +1075,13 @@ export class IconSetPrimitive {
     this._blank = null;
     this._cull = cull ?? (() => true);
     this._positionBoundsPaddingPx = positionBoundsPaddingPx;
+    this._radialBoundsPaddingPx = radialBoundsPaddingPx;
+    this._maxRadiusSquared = maxRadiusSquared;
     this._positionBounds = new Cesium.BoundingSphere();
+    this._radialBounds = new Cesium.BoundingSphere(
+      Cesium.Cartesian3.ZERO,
+      EARTH_BOUNDS.radius,
+    );
     this._rowBounds = new Cesium.BoundingSphere();
     // The set's `recede`, and the parameters last made from it.
     this._recede = recede ?? (() => null);
@@ -932,10 +1100,8 @@ export class IconSetPrimitive {
     this._surfaceActive = false;
     this._surfaceDepth = 0;
     this._overDepthBias = overDepthBias(0);
-    this._stopAtlasListener = requestRender
-      ? iconAtlas.onChange(requestRender)
-      : null;
-    this.show = true;
+    this._stopAtlasListener = iconAtlas.onChange(this._onAtlasChange);
+    this._show = true;
     this._tau = 0;
     this._wallTime = 0;
     this._generation = -1;
@@ -944,12 +1110,15 @@ export class IconSetPrimitive {
     this._pickColors = null;
     this._programs = null;
     this._commands = null;
+    this._singleCommand = null;
     this._surfaceCommand = null;
     this._surfacePickCommand = null;
     this._texture = null;
     // The rows' extras, on WebGL 2 (null until allocated, and on WebGL 1).
     this._extras = null;
     this._extrasLine = null;
+    this._atlasEntry = null;
+    this._atlasContext = null;
     this._atlasVersion = -1;
     this._slots = Array.from(
       { length: MAX_ICON_SLOTS },
@@ -967,7 +1136,7 @@ export class IconSetPrimitive {
     this._recession = new Cesium.Cartesian4();
     this._recessionFloors = new Cesium.Cartesian3();
     this._destroyed = false;
-    set.onRelease = (handle) => handle.pickId.destroy();
+    set.onRelease = (handle) => destroyResource(handle?.pickId);
     const primitive = this;
     this._uniforms = {
       u_tau: () => primitive._tau,
@@ -996,20 +1165,38 @@ export class IconSetPrimitive {
     };
   }
 
+  get show() {
+    return this._show;
+  }
+
+  set show(value) {
+    this._show = Boolean(value);
+  }
+
   update(frameState) {
     const set = this.set;
     // Icons are screen overlays, not world surfaces: they stay out of the
     // offscreen ray picks behind pickFromRay and sampleHeight and out of
     // depth-only picks (pickPosition / wheel zoom), so ground probes and the
     // zoom controller always land on the underlying surface, never on an icon.
+    // Check passes BEFORE hidden/empty resource release so synchronous
+    // height-query hides (`query.js` setting `host.show = false` for an
+    // offscreen pass and restoring it in the same tick) never tear down
+    // textures, VAOs, or fleet view sheets.
     if (
-      !this.show ||
-      !set.show ||
       (!frameState.passes.render && !frameState.passes.pick) ||
       frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
+    if (!this._show || !set.show) {
+      if (frameState.passes.render) this._releaseGpuResources();
+      return;
+    }
+    if (set.count === 0) {
+      if (frameState.passes.render) this._releaseGpuResources();
+      return;
+    }
     const rawAlpha = this._alpha();
     const setAlpha = Number.isFinite(rawAlpha)
       ? Math.max(0, Math.min(1, rawAlpha))
@@ -1041,10 +1228,12 @@ export class IconSetPrimitive {
     set.rebase(renderTime);
     if (this._generation !== set.generation) this._allocate(context);
     this._upload(context);
-    if (set.count === 0) return;
 
     this._tau = set.seconds(renderTime);
-    this._wallTime = wallClockSeconds();
+    const ownWallMs = this._wallMs ? this._wallMs() : Number.NaN;
+    this._wallTime = wallClockSeconds(
+      Number.isFinite(ownWallMs) ? ownWallMs : Date.now(),
+    );
     if (frameState.passes.render && this._wallTime < set.dissolveUntil)
       this._requestRender?.();
     this._syncCamera(frameState);
@@ -1081,27 +1270,66 @@ export class IconSetPrimitive {
   /** The volume Cesium culls and uses to assign this set to its depth frustums. */
   _drawBounds({ camera, context }) {
     const padding = this._positionBoundsPaddingPx?.();
-    if (!Number.isFinite(padding)) return EARTH_BOUNDS;
-    const row = this._rowBounds;
-    for (let i = 0; i < this.set.count; i++) {
-      this.set.position(i, this._tau, row.center);
-      row.radius = 0;
-      const mpp = camera.getPixelSize(
-        row,
-        context.drawingBufferWidth,
-        context.drawingBufferHeight,
-      );
-      // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
-      row.radius = 1 + mpp * Math.max(0, padding);
-      if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
-      else
-        Cesium.BoundingSphere.union(
-          this._positionBounds,
+    if (Number.isFinite(padding)) {
+      const row = this._rowBounds;
+      for (let i = 0; i < this.set.count; i++) {
+        this.set.position(i, this._tau, row.center);
+        row.radius = 0;
+        const mpp = camera.getPixelSize(
           row,
-          this._positionBounds,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
         );
+        // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
+        row.radius = 1 + mpp * Math.max(0, padding);
+        if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
+        else
+          Cesium.BoundingSphere.union(
+            this._positionBounds,
+            row,
+            this._positionBounds,
+          );
+      }
+      return this._positionBounds;
     }
-    return this._positionBounds;
+    const radialPadding = this._radialBoundsPaddingPx?.();
+    const rawR2 = this._maxRadiusSquared?.() ?? 0;
+    const effectiveRadialPadding = Number.isFinite(radialPadding)
+      ? radialPadding
+      : rawR2 > EARTH_BOUNDS_RADIUS_SQ
+        ? DEFAULT_ORBITAL_RADIAL_PADDING_PX
+        : Number.NaN;
+    if (Number.isFinite(effectiveRadialPadding)) {
+      const maxR = Number.isFinite(rawR2) && rawR2 > 0 ? Math.sqrt(rawR2) : 0;
+      let guardM = 0;
+      if (maxR > 0 && camera?.getPixelSize && context) {
+        const probe = this._rowBounds;
+        const camPos = camera.positionWC ?? this._cameraPosition;
+        const camLen = Math.hypot(camPos.x, camPos.y, camPos.z);
+        if (camLen > 0) {
+          const scale = -maxR / camLen;
+          probe.center.x = camPos.x * scale;
+          probe.center.y = camPos.y * scale;
+          probe.center.z = camPos.z * scale;
+        } else {
+          probe.center.x = maxR;
+          probe.center.y = 0;
+          probe.center.z = 0;
+        }
+        probe.radius = 0;
+        const mpp = camera.getPixelSize(
+          probe,
+          context.drawingBufferWidth,
+          context.drawingBufferHeight,
+        );
+        if (Number.isFinite(mpp) && mpp > 0) {
+          guardM = 1 + mpp * Math.max(0, effectiveRadialPadding);
+        }
+      }
+      this._radialBounds.radius = Math.max(EARTH_BOUNDS.radius, maxR + guardM);
+      return this._radialBounds;
+    }
+    return EARTH_BOUNDS;
   }
 
   /**
@@ -1116,51 +1344,127 @@ export class IconSetPrimitive {
 
   _syncAtlas(context) {
     if (
+      context?.isDestroyed?.() ||
       (context === this._atlasContext &&
-        iconAtlas.version === this._atlasVersion) ||
-      !iconAtlas.canvas
+        iconAtlas.version === this._atlasVersion)
     )
       return;
-    this._releaseAtlas();
+    // The current version's texture in this context, when a set has made it,
+    // needs no canvas; else the canvas is read (drawn) first, then `version`.
+    let entry = atlasTextures.get(context)?.get(iconAtlas.version);
+    const canvas = entry ? null : iconAtlas.ensureCanvas();
+    if (!entry && !canvas) return;
+    const gl = webglContext({ context });
+    if (!gl || gl.isContextLost?.()) return;
+    this._releaseAtlas(false);
     let versions = atlasTextures.get(context);
     if (!versions) atlasTextures.set(context, (versions = new Map()));
     const version = iconAtlas.version;
-    let entry = versions.get(version);
+    entry = versions.get(version);
     if (!entry) {
+      // Without a level cap even a power-of-two atlas would bleed. Keep
+      // the default linear sampler when bounded mipmaps aren't available.
+      const mipmapped =
+        context.webgl2 &&
+        gl.TEXTURE_MAX_LEVEL !== undefined &&
+        gl.TEXTURE_MAX_LOD !== undefined &&
+        gl.texParameterf &&
+        gl.generateMipmap &&
+        gl.hint &&
+        canvas.width === canvas.height &&
+        Cesium.Math.isPowerOfTwo(canvas.width);
       const texture = new Cesium.Texture({
         context,
-        source: iconAtlas.canvas,
+        source: canvas,
+        preMultiplyAlpha: true,
         flipY: false,
-        sampler: new Cesium.Sampler({
-          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-          minificationFilter: Cesium.TextureMinificationFilter.LINEAR,
-          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-        }),
+        sampler: mipmapped ? TRILINEAR_SAMPLER : undefined,
       });
+      if (!rawTexture(texture)) {
+        destroyResource(texture);
+        return;
+      }
+      try {
+        if (mipmapped) setMipLevels(gl, texture, ATLAS_MAX_LOD);
+      } catch (error) {
+        destroyResource(texture);
+        throw error;
+      }
       entry = { texture, users: new Set() };
       versions.set(version, entry);
     }
     entry.users.add(this);
+    activeAtlasPrimitives.add(this);
     this._atlasEntry = entry;
     this._atlasContext = context;
     this._atlasVersion = version;
     this._texture = entry.texture;
     for (let slot = 0; slot < MAX_ICON_SLOTS; slot++)
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
+    releaseUploadedAtlas();
   }
 
-  _releaseAtlas() {
+  _releaseAtlas(releaseBacking = true) {
     const entry = this._atlasEntry;
-    if (!entry) return;
-    entry.users.delete(this);
-    if (!entry.users.size) {
-      entry.texture.destroy();
-      atlasTextures.get(this._atlasContext).delete(this._atlasVersion);
+    if (entry) {
+      entry.users.delete(this);
+      if (!entry.users.size) {
+        destroyResource(entry.texture);
+        atlasTextures.get(this._atlasContext)?.delete(this._atlasVersion);
+      }
+      this._atlasEntry = null;
+      this._atlasContext = null;
+      this._atlasVersion = -1;
+      this._texture = null;
     }
-    this._atlasEntry = null;
-    this._atlasContext = null;
-    this._texture = null;
+    if (activeAtlasPrimitives.delete(this) && releaseBacking)
+      releaseUploadedAtlas();
+  }
+
+  _releaseViewSheet(index) {
+    const entry = this._viewEntry[index];
+    if (entry) {
+      entry.listeners?.delete(this._onViewSheet);
+      releaseViewSheet(entry, this._viewTokens[index]);
+    }
+    this._viewEntry[index] = null;
+    this._viewsFrom[index] = null;
+    if (index === 0) {
+      this._viewsReady.x = 0;
+      this._viewsColour.x = 0;
+    } else {
+      this._viewsReady.y = 0;
+      this._viewsColour.y = 0;
+    }
+  }
+
+  /**
+   * Release any view sheet texture slot that no active row references anymore.
+   */
+  releaseUnusedViews() {
+    if (this._destroyed) return;
+    for (let index = 0; index < 2; index++) {
+      if (this._viewEntry[index] && !this._views(index)) {
+        this._releaseViewSheet(index);
+      }
+    }
+  }
+
+  /**
+   * Release all GPU textures and buffers held by this primitive when hidden,
+   * emptied, or disposed. Re-showing or repopulating re-acquires them cleanly.
+   */
+  releaseGpuResources() {
+    this._releaseGpuResources();
+  }
+
+  _releaseGpuResources() {
+    if (this._destroyed) return;
+    this._releaseViewSheet(0);
+    this._releaseViewSheet(1);
+    this._releaseAtlas(true);
+    this._destroyBuffers();
+    this._blank = null;
   }
 
   /** Follow the set's view sheets: their layouts' uniforms and textures. */
@@ -1174,9 +1478,8 @@ export class IconSetPrimitive {
   _syncSheet(context, index) {
     const sheet = this._views(index);
     if (sheet === this._viewsFrom[index]) return;
-    this._viewEntry[index]?.listeners.delete(this._onViewSheet);
+    this._releaseViewSheet(index);
     this._viewsFrom[index] = sheet;
-    this._viewEntry[index] = null;
     const colour = sheet?.colour === true ? 1 : 0;
     if (index === 0) this._viewsColour.x = colour;
     else this._viewsColour.y = colour;
@@ -1187,7 +1490,7 @@ export class IconSetPrimitive {
     rings.forEach((pair, k) =>
       Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[offset + k]),
     );
-    const entry = viewSheetTexture(context, sheet);
+    const entry = acquireViewSheet(context, sheet, this._viewTokens[index]);
     this._viewEntry[index] = entry;
     if (entry.state === 'loading') entry.listeners.add(this._onViewSheet);
   }
@@ -1378,30 +1681,10 @@ export class IconSetPrimitive {
     let handle = set.handleAt(row);
     if (!handle) {
       const id = set.idAt(row);
-      const facade = {
-        id,
-        get show() {
-          const at = set.row(id);
-          return at >= 0 && set.shown(at);
-        },
-        set show(value) {
-          const at = set.row(id);
-          if (at >= 0) set.setShown(at, value);
-        },
-      };
+      const facade = new RowFacade(set, id);
       handle = {
         pickId: context.createPickId(
-          this._pickObject?.(id, set, facade) ?? {
-            id,
-            // Which set drew the pick: ownership for layers whose row ids are
-            // upstream ids a sibling may share.
-            iconSet: set,
-            get meta() {
-              const at = set.row(id);
-              return at >= 0 ? set.metaAt(at) : undefined;
-            },
-            primitive: facade,
-          },
+          this._pickObject?.(id, set, facade) ?? new RowPick(id, set, facade),
         ),
       };
       set.setHandle(row, handle);
@@ -1595,11 +1878,28 @@ export class IconSetPrimitive {
   }
 
   _destroyBuffers() {
-    this._vertexArray?.destroy(); // destroys its buffers too
+    if (this._commands) {
+      for (const command of [
+        ...this._commands,
+        this._singleCommand,
+        this._surfaceCommand,
+        this._surfacePickCommand,
+      ]) {
+        if (command) command.vertexArray = undefined;
+      }
+    }
+    destroyResource(this._vertexArray); // destroys its buffers too
     this._vertexArray = null;
-    this._extras?.destroy();
-    this._extras = null;
+    if (this._buffers) {
+      for (const buffer of Object.values(this._buffers))
+        destroyResource(buffer);
+    }
     this._buffers = null;
+    destroyResource(this._extras);
+    this._extras = null;
+    this._extrasLine = null;
+    this._pickColors = null;
+    this._generation = -1;
   }
 
   isDestroyed() {
@@ -1607,19 +1907,23 @@ export class IconSetPrimitive {
   }
 
   destroy() {
-    for (const entry of this._viewEntry)
-      entry?.listeners.delete(this._onViewSheet);
+    if (this._destroyed) return undefined;
     this._stopAtlasListener?.();
-    this._destroyBuffers();
-    this._programs?.opaque.destroy();
-    this._programs?.translucent.destroy();
-    this._programs?.single.destroy();
-    this._programs?.surfacePick.destroy();
-    this._releaseAtlas();
+    this._stopAtlasListener = null;
+    this._releaseGpuResources();
+    destroyResource(this._programs?.opaque);
+    destroyResource(this._programs?.translucent);
+    destroyResource(this._programs?.single);
+    destroyResource(this._programs?.surfacePick);
+    this._programs = null;
+    this._commands = null;
+    this._singleCommand = null;
+    this._surfaceCommand = null;
+    this._surfacePickCommand = null;
     // The set outlives its renderer: release only the pick ids this one made.
     const set = this.set;
     for (let row = 0; row < set.count; row++) {
-      set.handleAt(row)?.pickId.destroy();
+      destroyResource(set.handleAt(row)?.pickId);
       set.setHandle(row, undefined);
     }
     set.onRelease = null;

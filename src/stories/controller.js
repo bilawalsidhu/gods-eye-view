@@ -26,6 +26,7 @@ import { fromDegrees } from '../geo/ellipsoid.js';
 import { stopFollowing } from '../data/followed.js';
 import { worldClock } from '../time/worldClock.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import { hypot2 } from '../geo/vector.js';
 
 const PARAM_STORIES = 'stories';
 const PARAM_STORY = 'story';
@@ -755,7 +756,7 @@ export function createStoriesController({
   };
   const onUp = (e) => {
     if (!downAt) return;
-    const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+    const moved = hypot2(e.clientX - downAt[0], e.clientY - downAt[1]);
     downAt = null;
     if (moved >= 6) return;
     if (store.mode === 'explore') {

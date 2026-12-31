@@ -5,24 +5,26 @@ import { t } from '../../../i18n/index.js';
 import { vPanelState } from '../../rail/panelState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import PanelCollapseButton from '../../rail/PanelCollapseButton.vue';
-import UiPanelEdge from '../../kit/UiPanelEdge.vue';
+import UiPanelHeader from '../../kit/UiPanelHeader.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useDisplayStore } from '../../stores/display.js';
+import { useThemePickerStore } from '../../stores/themePicker.js';
 import UiButton from '../../kit/UiButton.vue';
-import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { StyleParameterRows } from '../../styleParameters.js';
+import PanelToggleRow from './PanelToggleRow.vue';
 import { canonicalizeDensity } from '../../../data/detectionPolicy.js';
 import VisualPresets from './VisualPresets.vue';
 
-// The Display panel. VisualSettings presents the HUD, Sonar, Scope,
+// The Visual panel (`Display` in code). VisualSettings presents the HUD, Sonar, Scope,
 // Celestial, detection, bloom and sharpen and AircraftDisplay the 3D group,
 // and each publishes them; until they do, the panel shows its initial markup.
 // Draw and Import live in TOOLS (LayerPanelsView).
 const display = useDisplayStore();
-const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality } = storeToRefs(display);
+const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality, cleanView } = storeToRefs(display);
 // Cockpit borrows these controls while it is open; otherwise they stay here.
 const detectionTarget = computed(() => cockpitPortal.value?.detection ?? null);
 const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? null);
@@ -31,12 +33,6 @@ const act = (name, ...args) => display.act(name, ...args);
 const pct = (value) => `${value}%`;
 // The Frame rate row's value: the rate, or Unlimited at its last stop.
 const fpsText = (row) => (row.fps === 0 ? t('Unlimited') : t('{fps} fps', { fps: row.fps }));
-// The words of the on/off pill each card header draws (visual-panel.css), as
-// CSS strings.
-const pillWords = computed(() => ({
-  '--pp-pill-on': JSON.stringify(t('ON')),
-  '--pp-pill-off': JSON.stringify(t('OFF')),
-}));
 const hud = computed(() => view.value?.hud ?? null);
 const sonar = computed(() => view.value?.sonar ?? null);
 const sonarOn = computed(() => sonar.value?.enabled ?? false);
@@ -69,6 +65,7 @@ const skyRows = computed(() => [
 ]);
 const qualityOptions = computed(() => [
   { value: 'auto', label: t('Auto') },
+  { value: 'low', label: t('Low', { context: 'Display quality' }) },
   { value: 'balanced', label: t('Balanced') },
   { value: 'high', label: t('High', { context: 'Display quality' }) },
   { value: 'ultra', label: t('Ultra', { context: 'Display quality' }) },
@@ -76,7 +73,16 @@ const qualityOptions = computed(() => [
 const autoTier = computed(() =>
   quality.value?.resolved === 'high'
     ? t('High', { context: 'Display quality' })
-    : t('Balanced'),
+    : quality.value?.resolved === 'low'
+      ? t('Low', { context: 'Display quality' })
+      : t('Balanced'),
+);
+// Reset brings back the page's own colors only where the panel offers themes.
+const { shown: themesShown } = storeToRefs(useThemePickerStore());
+const resetTitle = computed(() =>
+  themesShown.value
+    ? t('Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects')
+    : t('Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects'),
 );
 const models3dOn = computed(() => models3d.value?.pressed ?? true);
 const modelsMode = computed(() => models3d.value?.mode ?? 'proximity');
@@ -109,32 +115,27 @@ const allocationOptions = computed(() => [
 <template>
 <!-- Post-processing toggles (top-right) -->
 <div id="pp-toggles" v-panel-state="'pp-toggles'" class="panel-collapsible collapsed ui-scroll" data-panel-id="pp-toggles">
-  <div class="compact pp-header-row">
-    <span class="pp-header-label">{{ t('VISUAL', { context: 'panel' }) }}</span>
-    <span class="panel-divider" aria-hidden="true"></span>
-    <UiPanelEdge />
-    <PanelCollapseButton class="pp-collapse-btn" target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" sideways start-collapsed />
-  </div>
-  <div class="pp-panel-body ui-scroll" data-rail-scroller :style="pillWords">
+  <UiPanelHeader class="pp-header-row" :title="t('VISUAL', { context: 'panel' })" placement>
+    <template #collapse><PanelCollapseButton target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" start-collapsed /></template>
+  </UiPanelHeader>
+  <div class="pp-panel-body ui-scroll" data-rail-scroller>
   <VisualPresets />
-  <!-- Cockpit shows these four groups in its Display popover: each teleports to the slot the Cockpit display portal publishes. While disabled a Teleport stays in place; its 'body' target only keeps server rendering from dropping it. -->
+  <!-- Cockpit's Visual panel shows the looks (VisualLooks) and these four groups: each teleports to the slot the Cockpit display portal publishes. While disabled a Teleport stays in place; its 'body' target only keeps server rendering from dropping it. -->
   <p class="pp-section-heading">{{ t('Overlay') }}</p>
   <Teleport :to="cockpitPortal?.hud ?? 'body'" :disabled="!cockpitPortal?.hud">
   <div class="pp-toggle-group">
-    <UiButton class="pp-toggle-btn" :pressed="Boolean(hud?.visible)" pressed-class="active" id="hud-toggle" @click="act('toggleHud')" :title="t('Intelligence HUD (H)')">
-      <span class="pp-icon">&#x25CE;</span>
-      <span class="pp-label" translate="no">HUD</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="hud-toggle" icon="dashboard" name="HUD" :title="t('Intelligence HUD (H)')" :pressed="Boolean(hud?.visible)" @click="act('toggleHud')"><span translate="no">HUD</span></PanelToggleRow>
+    <output id="hud-short-window-note" class="pp-hud-short-note" v-if="hud?.visible">{{ t('Hidden in windows 640px tall or less') }}</output>
     <div class="pp-slider-row" :class="{ visible: hud?.visible }" id="hud-layout-row">
       <span class="pp-slider-mini-label">{{ t('Layout') }}</span>
-      <UiSelect id="hud-layout-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
+      <UiSelect id="hud-layout-select" class="pp-select" size="small" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
         <option value="tactical">{{ t('Tactical') }}</option>
         <option value="minimal">{{ t('Minimal') }}</option>
       </UiSelect>
     </div>
     <div class="pp-slider-row" :class="{ visible: hud?.visible && (hud?.variant ?? 'tactical') === 'tactical' }" id="hud-style-row">
       <span class="pp-slider-mini-label">{{ t('Style') }}</span>
-      <UiSelect id="hud-style-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
+      <UiSelect id="hud-style-select" class="pp-select" size="small" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
         <option value="dual-reg">{{ t('Dual Reg') }}</option>
         <option value="vault">{{ t('Vault') }}</option>
         <option value="dual-bezel">{{ t('Dual Bezel') }}</option>
@@ -142,8 +143,8 @@ const allocationOptions = computed(() => [
       </UiSelect>
     </div>
     <div class="pp-slider-row cyber-sonar-control cyber-sonar-toggle-row" :class="{ visible: hud?.visible }" id="cyber-sonar-row">
-      <span class="pp-slider-mini-label">{{ t('Sonar') }}</span>
-      <UiButton class="pp-mode-btn" :pressed="sonarOn" pressed-class="active" id="cyber-sonar-toggle" @click="act('toggleSonar')" :title="t('Sonar contact scanner')" :aria-label="t('Sonar contact scanner')">{{ sonarOn ? t('ON') : t('OFF') }}</UiButton>
+      <label class="pp-slider-mini-label" for="cyber-sonar-toggle">{{ t('Sonar') }}</label>
+      <UiToggle id="cyber-sonar-toggle" :pressed="sonarOn" pressed-class="active" :aria-label="t('Sonar contact scanner')" :title="t('Sonar contact scanner')" @click="act('toggleSonar')" />
     </div>
     <output id="cyber-sonar-status" class="cyber-sonar-control" role="status" :hidden="!(hud?.visible && sonarOn)"></output>
     <div class="pp-slider-row cyber-sonar-control cyber-sonar-setting" :class="{ visible: hud?.visible && sonarOn }" id="cyber-sonar-rings-row">
@@ -175,10 +176,8 @@ const allocationOptions = computed(() => [
   </Teleport>
   <Teleport :to="detectionTarget ?? 'body'" :disabled="!detectionTarget">
   <div class="pp-toggle-group">
-    <UiButton class="pp-toggle-btn" :class="{ active: detectButton?.active, panoptic: detectButton?.panoptic }" :pressed="detectButton?.pressed ?? false" id="detection-toggle" @click="act('cycleDetection')" :title="t('Detection Overlay (D)')" :aria-label="detectButton?.ariaLabel ?? t('Detection overlay')">
-      <span class="pp-icon">&#x25A3;</span>
-      <span class="pp-label">{{ detectButton?.label ?? t('DETECT') }}</span>
-    </UiButton>
+    <!-- A press steps through the densities and then off; the row names the one shown. -->
+    <PanelToggleRow toggle-id="detection-toggle" icon="crop_free" :label="detectButton?.label ?? t('DETECT')" :name="detectButton?.ariaLabel ?? t('Detection overlay')" :title="t('Detection Overlay (D)')" :pressed="detectButton?.pressed ?? false" @click="act('cycleDetection')" />
     <div class="pp-slider-row detection-slider-row" :class="{ visible: detection?.rowsVisible }" id="detection-slider-row">
       <label class="pp-slider-mini-label" for="detection-density-slider">{{ t('Density') }}</label>
       <UiSlider class="pp-slider" id="detection-density-slider" @update:model-value="act('setDensity', $event)" min="0" max="100" step="25" :model-value="detection?.densityPct ?? 50" :aria-label="t('Detection density')" :aria-valuetext="densityStopText(detection?.densityPct ?? 50)" :title="t('How many contacts get a box, and how many of those get a label')" />
@@ -203,11 +202,9 @@ const allocationOptions = computed(() => [
   <!-- The one shared preset-parameter surface: the active style's parameters, as VisualSettings publishes them. -->
   <Teleport :to="cockpitPortal?.parameters ?? 'body'" :disabled="!cockpitPortal?.parameters">
   <div id="param-slider-panel" v-panel-state="'param-slider-panel'" v-class-toggle="{ active: !!parameters }">
-    <div class="param-panel-header">
-      <span class="param-panel-title">{{ t('PARAMETERS') }}</span>
-      <span class="param-panel-divider"></span>
-      <PanelCollapseButton id="param-panel-collapse-btn" target="param-slider-panel" />
-    </div>
+    <UiPanelHeader :title="t('PARAMETERS')">
+      <template #collapse><PanelCollapseButton id="param-panel-collapse-btn" target="param-slider-panel" /></template>
+    </UiPanelHeader>
     <div id="param-sliders"><StyleParameterRows v-if="parameters" :key="parameters.style" :rows="parameters.rows" :on-input="(name, value) => act('setStyleParameter', name, value)" /></div>
   </div>
   </Teleport>
@@ -217,10 +214,7 @@ const allocationOptions = computed(() => [
          button ships lit and the mode row ships open — the same markup-carries-the-default
          convention as #scope-toggle. ui.js re-syncs both from durable layer state, which
          is what flips them back for a share link or a stored session carrying 3D off. -->
-    <UiButton class="pp-toggle-btn" :pressed="models3dOn" pressed-class="active" id="models3d-toggle" @click="act('toggleModels')" :title="t('3D aircraft — flat icons zoomed out, 3D models up close')">
-      <span class="pp-icon">&#x2708;</span>
-      <span class="pp-label">3D</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="models3d-toggle" icon="view_in_ar" label="3D" :title="t('3D aircraft — flat icons zoomed out, 3D models up close')" :pressed="models3dOn" @click="act('toggleModels')" />
     <div class="pp-slider-row" :class="{ visible: models3dOn }" id="models3d-mode-row">
       <span class="pp-slider-mini-label">{{ t('Models') }}</span>
       <UiSegmented class="pp-mode-seg" item-class="pp-mode-btn" keyboard="none" :label="t('3D model coverage')" :options="modelsOptions" :model-value="modelsMode" @update:model-value="act('setModelsMode', $event)" />
@@ -228,10 +222,7 @@ const allocationOptions = computed(() => [
   </div>
   </Teleport>
   <div class="pp-toggle-group">
-    <UiCheckbox class="pp-toggle-btn pp-scope-toggle" :title="t('Scope — the circular viewport mask')" input-id="scope-toggle" trailing :model-value="scopeOn" @update:model-value="act('setScopeEnabled', $event)">
-      <UiIcon class="pp-icon" name="adjust" :size="null" />
-      <span class="pp-label">{{ t('Scope') }}</span>
-    </UiCheckbox>
+    <PanelToggleRow toggle-id="scope-toggle" icon="adjust" :label="t('Scope')" :title="t('Scope — the circular viewport mask')" :pressed="scopeOn" @change="act('setScopeEnabled', $event)" />
     <div class="pp-slider-row visible" id="scope-slider-row">
       <span class="pp-slider-mini-label">{{ t('Feather') }}</span>
       <UiSlider class="pp-slider" id="scope-feather-slider" @update:model-value="act('setScopeFeather', $event)" min="0" max="200" :model-value="scopeFeather" :disabled="!scopeOn" :aria-label="t('Scope edge feather')" :title="t('Scope edge feather as a percentage of the keyhole radius')" />
@@ -243,23 +234,14 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-value" id="scope-opacity-value">{{ pct(scopeOpacity) }}</span>
     </div>
   </div>
-  <UiButton class="pp-toggle-btn" id="clean-view-toggle" @click="act('toggleCleanView')" :title="t('Hide UI chrome')">
-    <span class="pp-icon">&#x25A1;</span>
-    <span class="pp-label">{{ t('Clean UI') }}</span>
-  </UiButton>
+  <PanelToggleRow toggle-id="clean-view-toggle" icon="fullscreen" :label="t('Clean UI')" :title="t('Hide UI chrome')" :pressed="cleanView" @click="act('toggleCleanView')" />
   <p class="pp-section-heading">{{ t('Effects') }}</p>
   <div class="pp-toggle-group">
-    <UiButton class="pp-toggle-btn" :pressed="celestial?.active ?? false" pressed-class="active" id="celestial-toggle" @click="act('toggleCelestial')" :title="celestialTitle" :disabled="celestial ? !celestial.supported : undefined" :aria-disabled="celestial ? String(!celestial.supported) : undefined">
-      <UiIcon class="pp-icon" name="flare" :size="null" />
-      <span class="pp-label">{{ t('Celestial') }}</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="celestial-toggle" icon="flare" :label="t('Celestial')" :title="celestialTitle" :pressed="celestial?.active ?? false" :disabled="celestial ? !celestial.supported : false" @click="act('toggleCelestial')" />
   </div>
   <!-- Sky: only where the renderer has a sky to set. -->
   <div v-if="sky" class="pp-toggle-group" id="sky-group">
-    <UiCheckbox v-for="row in skyRows" :key="row.key" class="pp-toggle-btn pp-scope-toggle" :id="`sky-${row.key}-row`" :input-id="`sky-${row.key}-toggle`" trailing :model-value="sky.switches[row.key]" @update:model-value="act('setSkySwitch', row.key, $event)">
-      <UiIcon class="pp-icon" :name="row.icon" :size="null" />
-      <span class="pp-label">{{ row.label }}</span>
-    </UiCheckbox>
+    <PanelToggleRow v-for="row in skyRows" :key="row.key" :id="`sky-${row.key}-row`" :toggle-id="`sky-${row.key}-toggle`" :icon="row.icon" :label="row.label" :pressed="Boolean(sky.switches[row.key])" @change="act('setSkySwitch', row.key, $event)" />
     <div class="pp-slider-row visible" id="sky-milkyway-row">
       <span class="pp-slider-mini-label">{{ t('Milky Way') }}</span>
       <UiSlider class="pp-slider" id="sky-milkyway-slider" @update:model-value="act('setSkyMilkyWay', $event)" min="0" max="100" :model-value="sky.milkyWay" :aria-label="t('Milky Way')" />
@@ -289,10 +271,7 @@ const allocationOptions = computed(() => [
   <!-- Groups the application adds (store `publishGroup`). -->
   <div v-for="group in groups" :key="group.id" class="pp-toggle-group" :id="`${group.id}-group`">
     <template v-for="row in group.rows" :key="row.id">
-      <UiCheckbox v-if="row.kind === 'toggle'" class="pp-toggle-btn pp-scope-toggle" :title="row.title" :input-id="`${group.id}-${row.id}-toggle`" trailing :model-value="row.checked" @update:model-value="row.onChange?.($event)">
-        <UiIcon v-if="row.icon" class="pp-icon" :name="row.icon" :size="null" />
-        <span class="pp-label">{{ row.label }}</span>
-      </UiCheckbox>
+      <PanelToggleRow v-if="row.kind === 'toggle'" :toggle-id="`${group.id}-${row.id}-toggle`" :icon="row.icon" :label="row.label" :title="row.title" :pressed="Boolean(row.checked)" @change="row.onChange?.($event)" />
       <div v-else-if="row.kind === 'note'" class="pp-slider-row visible" :id="`${group.id}-${row.id}`">
         <span class="pp-slider-mini-label">{{ row.text }}</span>
       </div>
@@ -304,26 +283,20 @@ const allocationOptions = computed(() => [
     </template>
   </div>
   <div class="pp-toggle-group">
-    <UiButton class="pp-toggle-btn" :pressed="Boolean(view?.bloom.active)" pressed-class="active" id="bloom-toggle" @click="act('toggleBloom')" :title="t('Bloom / Glow')">
-      <span class="pp-icon">&#x2728;</span>
-      <span class="pp-label">{{ t('Bloom') }}</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="bloom-toggle" icon="auto_awesome" :label="t('Bloom')" :title="t('Bloom / Glow')" :pressed="Boolean(view?.bloom.active)" @click="act('toggleBloom')" />
     <div class="pp-slider-row" :class="{ visible: view?.bloom.active }" id="bloom-slider-row">
       <UiSlider class="pp-slider" id="bloom-intensity-slider" @update:model-value="act('setBloomIntensity', $event)" min="0" max="200" :model-value="view?.bloom.intensity ?? 0" :aria-label="t('Bloom intensity')" />
       <span class="pp-slider-value" id="bloom-intensity-value">{{ pct(view?.bloom.intensity ?? 0) }}</span>
     </div>
   </div>
   <div class="pp-toggle-group">
-    <UiButton class="pp-toggle-btn" :pressed="Boolean(view?.sharpen.active)" pressed-class="active" id="sharpen-toggle" @click="act('toggleSharpen')" :title="t('Sharpening')">
-      <span class="pp-icon">&#x1F50D;</span>
-      <span class="pp-label">{{ t('Sharpen') }}</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="sharpen-toggle" icon="deblur" :label="t('Sharpen')" :title="t('Sharpening')" :pressed="Boolean(view?.sharpen.active)" @click="act('toggleSharpen')" />
     <div class="pp-slider-row" :class="{ visible: view?.sharpen.active }" id="sharpen-slider-row">
       <UiSlider class="pp-slider" id="sharpen-intensity-slider" @update:model-value="act('setSharpenIntensity', $event)" min="0" max="100" :model-value="view?.sharpen.intensity ?? 49" :aria-label="t('Sharpen intensity')" />
       <span class="pp-slider-value" id="sharpen-intensity-value">{{ pct(view?.sharpen.intensity ?? 49) }}</span>
     </div>
   </div>
-  <UiButton class="pp-reset-btn" :title="t('Reset Visual to its defaults: Normal look, HUD, scope, labels and effects')" @click="act('resetVisual')">
+  <UiButton size="regular" class="pp-reset-btn" :title="resetTitle" @click="act('resetVisual')">
     <UiIcon name="restart_alt" :size="null" />{{ t('Reset to default') }}
   </UiButton>
 </div>

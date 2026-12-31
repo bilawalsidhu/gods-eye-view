@@ -5,8 +5,18 @@ import {
   layerFinderFor,
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
+import { saysWord } from './layerRowText.js';
 import { layerFeedState } from '../data/feedState.js';
-import { FEED_STATE_LABEL_KEYS } from './layerRowState.js';
+import {
+  FEED_STATE_LABEL_KEYS,
+  cappedShown,
+  formatCappedCounts,
+  staleAgeMs,
+} from './layerRowState.js';
+import { updatedAgoText } from './dataAge.js';
+import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
+import { createWorldAgeWatch } from './worldAgeWatch.js';
+import { worldClock as pageWorldClock } from '../time/worldClock.js';
 export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
 import { keyGuidanceText, keysRequirementText } from './keyGuidance.js';
@@ -31,6 +41,7 @@ import {
   msg,
   onLocaleChange,
   t,
+  tn,
 } from '../i18n/index.js';
 
 function weatherProductControls(controls) {
@@ -145,6 +156,7 @@ const PANEL_GROUPS = [
       'alpr-cameras',
       'military-installations',
       'drone-airspace',
+      'us-tfr',
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',
@@ -174,7 +186,7 @@ const PANEL_GROUPS = [
     ids: WEATHER_PANEL_LAYER_IDS,
   },
   // Recent Imagery and Directions render in the TOOLS panel, under its
-  // Imagery and Vectors headings; without those lists (a host's own panels)
+  // Satellites & imagery and Map tools headings; without those lists (a host's own panels)
   // they stay in Data Layers under these headings.
   {
     label: msg('Imagery'),
@@ -258,40 +270,103 @@ function formatCount(n) {
   return String(n);
 }
 
-/** Qualify a loaded count when it does not mean items currently on screen. */
-function layerCountText(stats) {
-  if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
-    return stats.countLabel;
-  return stats.count ? formatCount(stats.count) : '—';
+/** A row shows this many swatch dots at most, ahead of its source line. */
+const MAP_SWATCH_LIMIT = 4;
+
+/**
+ * A row's swatch: the colours the layer's map marks are drawn in, as the
+ * layer names them (`getMapSwatch()`), each with what it stands for as its
+ * tooltip: `label` as given, or `labelKey` (English, with its `labelContext`)
+ * translated here; a `hollow` one is drawn as a ring. Null for a layer that
+ * names none.
+ * @param {Array<{color: string, hollow?: boolean, label?: string, labelKey?: string, labelContext?: string}>|null} [swatch]
+ * @returns {{dots: Array<{color: string, hollow: boolean, title: string}>, label: string}|null}
+ */
+export function presentMapSwatch(swatch) {
+  const dots = (Array.isArray(swatch) ? swatch : [])
+    .filter((entry) => typeof entry?.color === 'string' && entry.color)
+    .slice(0, MAP_SWATCH_LIMIT)
+    .map((entry) => ({
+      color: entry.color,
+      hollow: Boolean(entry.hollow),
+      title: entry.label
+        ? String(entry.label)
+        : entry.labelKey
+          ? t(
+              entry.labelKey,
+              entry.labelContext ? { context: entry.labelContext } : undefined,
+            )
+          : '',
+    }));
+  if (!dots.length) return null;
+  return {
+    dots,
+    label: dots
+      .map((dot) => dot.title)
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+/** Whether a row's shown controls already key its colours: a legend, or chips with swatches. */
+export function controlsKeyColors(controls) {
+  return Boolean(
+    controls &&
+    !controls.hidden &&
+    (controls.legend.length > 0 ||
+      controls.chips.some((chip) => Boolean(chip.swatch))),
+  );
+}
+
+function cappedCountText(stats) {
+  // The old rows stay on screen while live and replay hand over.
+  if (Number.isFinite(stats.atMs) !== Number.isFinite(stats.appliedAtMs))
+    return '';
+  // Only the snapshot's own total describes the same poll as its rows.
+  const total = stats.totalCount;
+  const shown = cappedShown(stats, total);
+  if (shown === null) return '';
+  return t('{shown} of {total}', formatCappedCounts(shown, total));
 }
 
 /**
  * A row's count. Outside English a count phrase ("24 nearby · 2 on screen")
- * gets its own line (`countLine`), or it squeezes a longer translated name to
- * a word per line. "—" is marked `empty` so a wide status chip can replace it
- * (radio.css).
+ * gets its own line (`countLine`), or it squeezes a longer translated name to a
+ * word per line. "—" is marked `empty` so a wide status chip can replace it
+ * (radio.css). An enabled capped layer (`stats.capped`) counts what it shows of
+ * its own `totalCount` (`cap`), and its hint takes its own line in every
+ * locale; a status chip never hides that hint, which keeps its last value
+ * through a refresh.
  * @param {object} stats Layer stats.
- * @returns {{text: string, empty: boolean, countLine: boolean}}
+ * @param {{enabled?: boolean}} [options]
+ * @returns {{text: string, empty: boolean, countLine: boolean, cap: boolean}}
  */
-export function presentLayerCount(stats = {}) {
-  const text = layerCountText(stats);
+export function presentLayerCount(stats = {}, { enabled = true } = {}) {
+  const label =
+    typeof stats.countLabel === 'string' && stats.countLabel.trim()
+      ? stats.countLabel
+      : '';
+  const hint = !label && enabled ? cappedCountText(stats) : '';
+  const text = label || hint || (stats.count ? formatCount(stats.count) : '—');
   return {
     text,
     empty: text === '—',
-    countLine:
-      getLocale() !== 'en' &&
-      typeof stats.countLabel === 'string' &&
-      /\d/.test(stats.countLabel),
+    countLine: getLocale() !== 'en' && (Boolean(hint) || /\d/.test(label)),
+    cap: Boolean(hint),
   };
 }
 
 /**
- * A row's lifecycle toggle: its classes, feed state, label and accessible
- * name. A busy or unavailable toggle is `ariaDisabled` and stays focusable;
- * native `disabled` would evict keyboard focus in Chromium.
+ * A row's lifecycle toggle: whether it is on, its state classes, feed state
+ * and accessible name, and the status under the name. The toggle itself only ever
+ * reads ON or OFF (UiToggle); what the layer is doing or how its feed fares
+ * (ENABLING, UNAVAILABLE) is `status`, a word in the line under the name, so a row
+ * that is on but unavailable shows both. A busy or unavailable toggle is
+ * `ariaDisabled` and stays focusable; native `disabled` would evict keyboard
+ * focus in Chromium.
  * @param {object} layer Row from the layer manager's getAll().
  */
-export function presentLayerToggle(layer) {
+export function presentLayerToggle(layer, now = Date.now()) {
   const unavailable = layer.stats?.sourceUnavailable === true;
   const feedState = unavailable
     ? 'unavailable'
@@ -313,13 +388,21 @@ export function presentLayerToggle(layer) {
       (layer.enabled || unavailable) && !uncertain && feedState === state;
   const showsFeedState =
     !transitioning && !uncertain && (layer.enabled || unavailable);
+  // Data that stopped updating says how old it is ("3M AGO"), in the chip's
+  // usual colour; its accessible name says it in full.
+  const age =
+    showsFeedState && feedState === 'stale'
+      ? staleAgeMs(layer.stats, now)
+      : null;
   const stateText = transitioning
     ? lifecycleStateLabel(layer.lifecycleState)
     : uncertain
       ? t('UNCERTAIN')
-      : showsFeedState
-        ? t(FEED_STATE_LABEL_KEYS[feedState])
-        : t('OFF');
+      : age !== null
+        ? updatedAgoText(age)
+        : showsFeedState
+          ? t(FEED_STATE_LABEL_KEYS[feedState])
+          : t('OFF');
   // Name the missing key on the control itself: a row reading KEY REQUIRED
   // without saying WHICH key leaves a dead control and no next step. Empty
   // when the layer needs no key, or already has one.
@@ -332,24 +415,36 @@ export function presentLayerToggle(layer) {
     name: panelLabel(layer),
     state: stateText,
   });
+  const presentedState = transitioning
+    ? layer.lifecycleState
+    : uncertain
+      ? 'uncertain'
+      : feedState;
   return {
+    pressed: Boolean(layer.enabled),
     classes,
-    feedState: transitioning
-      ? layer.lifecycleState
-      : uncertain
-        ? 'uncertain'
-        : feedState,
+    feedState: presentedState,
     ariaDisabled: transitioning || (unavailable && !layer.enabled),
     ariaBusy: transitioning,
-    // The chip may abbreviate where a language's word is wider than the
-    // status column; the meta line and the accessible name keep the full word.
-    text:
-      showsFeedState && feedState === 'unavailable'
-        ? t('UNAVAILABLE', { context: 'status chip' })
-        : stateText,
+    // The word the meta line colours. Nothing while plainly on or off.
+    status:
+      presentedState === 'nominal' || presentedState === 'off'
+        ? null
+        : { state: presentedState, text: stateText },
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
+}
+
+/**
+ * A row's meta line, which always says what its status is.
+ * @param {string} meta The line, its parts joined by " · ".
+ * @param {{text: string}|null} status presentLayerToggle's status.
+ */
+export function metaWithStatus(meta, status) {
+  if (!status || meta.split(' · ').some((part) => saysWord(part, status.text)))
+    return meta;
+  return meta ? `${status.text} · ${meta}` : status.text;
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
@@ -361,12 +456,14 @@ const RECENT_IMAGERY_ID = 'recent-imagery';
 export class LayerPanel {
   constructor({
     getLayers,
+    getLayer,
     isEnabled,
     setEnabled,
     setLayerParams,
     getRowControls,
     hasRowControls,
     weatherClock,
+    worldClock = pageWorldClock,
     finder,
     isAutoLayer = () => false,
     pinLayer = () => {},
@@ -375,6 +472,9 @@ export class LayerPanel {
     this.finder = this._ownFinder;
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
+    // One layer's row (as `getLayers` gives it, null for none), when the
+    // owner can make one alone: a paint then makes only the rows it presents.
+    this._getLayer = typeof getLayer === 'function' ? getLayer : null;
     this.isEnabled = isEnabled;
     this.setEnabled = setEnabled;
     this.setLayerParams = setLayerParams;
@@ -402,8 +502,29 @@ export class LayerPanel {
     this._offTime = null;
     this._recentImageryFactory = null;
     this._recentImageryPanel = null;
+    /** @type {Set<string>} layers whose switch row is left out (setRowHidden) */
+    this._hiddenRows = new Set();
     this._rows = [];
     this._rowViews = new Map();
+    /**
+     * Rows whose words include an age ("3M AGO"), as last presented: the
+     * finder's key, whether the age counts to the scene time, when a
+     * wall-clock age would read differently, and the stats it was told from.
+     * @type {Map<string, {key: string, world: boolean, dueAt: number, stats: object}>}
+     */
+    this._rowAges = new Map();
+    /** @type {Set<string>} finder keys the finder leaves out */
+    this._finderFiltered = new Set();
+    /** @type {Set<string>} shown rows with a wall-clock age */
+    this._agedRows = new Set();
+    // A shown age that would now read differently re-words only its rows.
+    this._offAgeTick = onAgeTick(() => {
+      for (const id of this._agedRows) this.invalidate(id);
+    });
+    // An age counted to the scene time re-words as that time moves.
+    this._worldAges = createWorldAgeWatch(worldClock, (ids) => {
+      for (const id of ids) this.invalidate(id);
+    });
     this._finderRows = [];
     this._pending = new Set();
     /** @type {Map<HTMLElement, ReturnType<typeof watchDisplayed>>} */
@@ -448,6 +569,19 @@ export class LayerPanel {
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();
+    this._renderToggles();
+  }
+  /**
+   * Leave a layer's switch row out of the panel, or put it back: a layer a
+   * workflow drives (Recent Imagery) keeps no switch of its own.
+   * @param {string} layerId
+   * @param {boolean} hidden
+   */
+  setRowHidden(layerId, hidden) {
+    if (this._destroyed || this._hiddenRows.has(layerId) === Boolean(hidden))
+      return;
+    if (hidden) this._hiddenRows.add(layerId);
+    else this._hiddenRows.delete(layerId);
     this._renderToggles();
   }
   /**
@@ -612,6 +746,9 @@ export class LayerPanel {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._offAgeTick?.();
+    this._offAgeTick = null;
+    this._worldAges.stop();
     this._releaseBindings();
     this._cancelFrame?.();
     this._cancelFrame = null;
@@ -648,10 +785,11 @@ export class LayerPanel {
       .sort((a, b) => panelPosition(a) - panelPosition(b));
     this._rows = [];
     this._rowViews = new Map();
+    this._rowAges.clear();
     this._timeFollowers = [];
     let previousGroup = '';
     for (const layer of layers) {
-      if (!layer.showInTogglePanel) continue;
+      if (!layer.showInTogglePanel || this._hiddenRows.has(layer.id)) continue;
       const group = panelGroup(layer);
       const containerId =
         PANEL_ORDER[PANEL_POSITIONS.get(layer.id)]?.containerId;
@@ -712,7 +850,11 @@ export class LayerPanel {
       return;
     }
     this._stale = null;
-    const layers = new Map(this.getAll().map((layer) => [layer.id, layer]));
+    // The rows it presents, each made alone when the owner can; else all,
+    // made at once. A row not presented anew shows the view it has.
+    const layers = this._getLayer
+      ? null
+      : new Map(this.getAll().map((layer) => [layer.id, layer]));
     // Each list renders its own rows: Data Layers, and any group's own list.
     const lists = new Map([[null, []]]);
     for (const id of this._groupContainers.keys()) lists.set(id, []);
@@ -720,12 +862,30 @@ export class LayerPanel {
       let item;
       if (row.heading) item = { key: row.key, heading: t(row.heading) };
       else {
-        const layer = layers.get(row.id);
-        if (
-          layer &&
-          (!present || present.has(row.id) || !this._rowViews.has(row.id))
-        )
-          this._rowViews.set(row.id, this._presentRow(row, layer));
+        const fresh =
+          !present || present.has(row.id) || !this._rowViews.has(row.id);
+        const layer = !fresh
+          ? null
+          : layers
+            ? layers.get(row.id)
+            : this._getLayer(row.id);
+        if (layer) {
+          const world = Number.isFinite(layer.stats?.atMs);
+          const { result, showsAge, dueAt } = collectShownAges(
+            () => this._presentRow(row, layer),
+            { worldClock: world },
+          );
+          this._rowViews.set(row.id, result);
+          // A layer that is off shows no live age to keep current.
+          if (showsAge && layer.enabled)
+            this._rowAges.set(row.id, {
+              key: result?.key ?? row.id,
+              world,
+              dueAt,
+              stats: layer.stats,
+            });
+          else this._rowAges.delete(row.id);
+        }
         item = this._rowViews.get(row.id);
       }
       if (item) lists.get(row.container ?? null).push(item);
@@ -740,6 +900,32 @@ export class LayerPanel {
       if (this._listNeedsRender(container, items, whileShown))
         this._renderRows(container, items);
     }
+    this._syncShownAges();
+  }
+
+  /**
+   * Keep current only the ages of rows shown: on, and not left out by the
+   * finder. A wall-clock age arms the shared age clock; one counted to the
+   * scene time is watched against it.
+   */
+  _syncShownAges() {
+    this._agedRows.clear();
+    for (const [id, age] of this._rowAges) {
+      if (this._finderFiltered.has(age.key)) {
+        this._worldAges.forget(id);
+        continue;
+      }
+      if (age.world) {
+        this._worldAges.watch(id, age.stats);
+        continue;
+      }
+      this._worldAges.forget(id);
+      this._agedRows.add(id);
+      scheduleAgeTick(age.dueAt);
+    }
+    for (const row of this._rows)
+      if (!row.heading && !this._rowAges.has(row.id))
+        this._worldAges.forget(row.id);
   }
 
   /**
@@ -785,6 +971,8 @@ export class LayerPanel {
     );
     this.finder.publish(groups, shown);
     this._renderRows(this._toggleContainer, this._finderRows, filtered);
+    this._finderFiltered = filtered;
+    this._syncShownAges();
   }
 
   _renderRows(container, items, filtered) {
@@ -828,6 +1016,7 @@ export class LayerPanel {
             }),
           }
         : null;
+    const controls = row.controls ? this._presentControls(row, layer) : null;
     return {
       key: layer.id,
       id: layer.id,
@@ -836,11 +1025,17 @@ export class LayerPanel {
       libraryEntry: layer.libraryEntryId || null,
       icon: layer.icon,
       name,
+      // The controls' own colour key, while shown, stands in for the swatch.
+      swatch: controlsKeyColors(controls)
+        ? null
+        : presentMapSwatch(layer.mapSwatch),
       auto,
-      count: row.count ? presentLayerCount(layer.stats) : null,
+      count: row.count
+        ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
+        : null,
       toggle,
-      meta: this._buildMetaText(layer),
-      controls: row.controls ? this._presentControls(row, layer) : null,
+      meta: metaWithStatus(this._buildMetaText(layer), toggle.status),
+      controls,
     };
   }
 
@@ -1018,7 +1213,15 @@ export class LayerPanel {
   _buildMetaText(layer) {
     const stats = layer.stats || {};
     const feedState = layerFeedState(stats);
-    const stateLabel = t(FEED_STATE_LABEL_KEYS[feedState]);
+    // Data that stopped updating names its age where another state names
+    // itself, by the rule every surface ages it by (staleAgeMs): cached
+    // upstream data (Traffic's proxy tiles) dates by the oldest of it, not by
+    // the load that re-served it.
+    const dataAge = feedState === 'stale' ? staleAgeMs(stats) : null;
+    const stateLabel =
+      dataAge !== null
+        ? updatedAgoText(dataAge)
+        : t(FEED_STATE_LABEL_KEYS[feedState]);
     // A layer marks source text that is data rather than a catalog name.
     const source = layerSourceText(layer);
     const lifecycleState =
@@ -1062,6 +1265,8 @@ export class LayerPanel {
     ) {
       return `${source} · ${translateStatusMessage(stats.statusMessage.trim())}`;
     }
+    // A layer of map pictures has no update to give the age of.
+    if (stats.pictureOnly) return source;
     const ago = stats.lastUpdate
       ? this._timeAgo(stats.lastUpdate, stats.atMs)
       : t('never');
@@ -1090,10 +1295,12 @@ export class LayerPanel {
         Number.isInteger(rawRowCount) &&
         acceptedRowCount >= 0 &&
         rawRowCount > acceptedRowCount
-          ? t('{accepted} of {raw} records accepted', {
-              accepted: acceptedRowCount,
-              raw: rawRowCount,
-            })
+          ? tn(
+              acceptedRowCount,
+              '{accepted} of {raw} records accepted',
+              '{accepted} of {raw} records accepted',
+              { accepted: acceptedRowCount, raw: rawRowCount },
+            )
           : t('incomplete snapshot');
       return t('{state} · {source} · {detail} · {ago}', {
         state: stateLabel,
@@ -1103,25 +1310,14 @@ export class LayerPanel {
       });
     }
     if (feedState === 'stale') {
-      // A layer drawing cached upstream data (Traffic's proxy tiles) dates the
-      // row by the oldest of it, not by the load that re-served it.
-      const dataAgo =
-        Number(stats.oldestTileAt) > 0
-          ? this._timeAgo(stats.oldestTileAt, stats.atMs)
-          : ago;
       if (typeof stats.retryInSec === 'number' && stats.retryInSec > 0) {
-        return t('{state} · {source} · {ago} · retrying in {seconds}s', {
-          state: stateLabel,
+        return t('{source} · {updated} · retrying in {seconds}s', {
           source,
-          ago: dataAgo,
+          updated: stateLabel,
           seconds: stats.retryInSec,
         });
       }
-      return t('{state} · {source} · {ago}', {
-        state: stateLabel,
-        source,
-        ago: dataAgo,
-      });
+      return t('{source} · {updated}', { source, updated: stateLabel });
     }
     if (typeof stats.loadingLabel === 'string' && stats.loadingLabel.trim()) {
       return t('{source} · {loadingLabel}', {

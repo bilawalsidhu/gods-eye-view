@@ -23,7 +23,11 @@ import { MAX_CANVAS_FRUSTUMS, REMEMBERED_SURFACE_ANSWERS } from './policy.js';
 const only = (viewer, port) => (host) =>
   host === viewer ? { port, dispose() {} } : null;
 
-function harness(t, count = 2, { floor = null, bound = true } = {}) {
+function harness(
+  t,
+  count = 2,
+  { floor = null, bound = true, atlas = null } = {},
+) {
   const previousImage = globalThis.Image;
   const project = Cesium.SceneTransforms.worldToWindowCoordinates;
   globalThis.Image = class {
@@ -39,8 +43,10 @@ function harness(t, count = 2, { floor = null, bound = true } = {}) {
   }));
   let floorAt = typeof floor === 'function' ? floor : () => floor;
   const drawPort = fakeDrawPort();
-  const markers = createAlprMarkerSet();
-  markers.attach(drawPort.icons({ id: 'alpr-cameras:test:markers' }));
+  const markers = createAlprMarkerSet({ atlas });
+  markers.attach(drawPort.icons({ id: 'alpr-cameras:test:markers' }), {
+    gpuLod: Boolean(atlas),
+  });
   const iconSet = drawPort.set('alpr-cameras:test:markers');
   const build = () => {
     for (const record of records)
@@ -130,6 +136,8 @@ function harness(t, count = 2, { floor = null, bound = true } = {}) {
     moveTo() {},
     lineTo() {},
     closePath() {},
+    translate() {},
+    rotate() {},
     stroke() {},
     fill() {
       draw.push('wedge');
@@ -399,7 +407,13 @@ test('a paint never samples the surface; settled frames take one sample each', (
   h.paint();
   h.paint();
   assert.equal(sampled.length, 0, 'no sample inside a paint');
-  assert.equal(h.draw.length, 0, 'unanchored cameras keep their native badge');
+  // Cold floor cells: each camera draws at once on a provisional anchor (the
+  // loaded terrain here, 150 m, plus the marker lift), not yet checked.
+  assert.ok(h.draw.length > 0, 'provisional anchors paint on the overlay');
+  for (const record of h.records) {
+    assertAnchor(h, record.id, 151.5);
+    assert.equal(alprMarkers.read(h.carrier(record.id)).provisional, true);
+  }
   const paints = h.paints;
   // First sampling frame records camera pose without taking a depth sample.
   assert.equal(h.frame(), true);
@@ -409,8 +423,11 @@ test('a paint never samples the surface; settled frames take one sample each', (
     assert.equal(h.frame(), true);
     assert.equal(sampled.length, taken, 'one sample per settled frame');
   }
-  for (const record of h.records) assertAnchor(h, record.id, 173.5);
-  assert.ok(h.paints > paints, 'a found anchor asks for a paint');
+  for (const record of h.records) {
+    assertAnchor(h, record.id, 173.5);
+    assert.equal(alprMarkers.read(h.carrier(record.id)).provisional, false);
+  }
+  assert.ok(h.paints > paints, 'a checked anchor asks for a paint');
   h.paint();
   assert.ok(h.draw.length > 0, 'anchored cameras paint on the overlay');
 });
@@ -544,6 +561,60 @@ test('without height sampling no sample is spent, and the terrain anchors only w
   }
 });
 
+test('a cold floor under photoreal tiles seeds a provisional anchor: terrain, a neighbour, then the ellipsoid; the floor replaces it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // No floor, no loaded terrain, no neighbour: the ellipsoid plus the lift.
+  let floors = () => null;
+  const h = harness(t, 2, { floor: (lat, lon) => floors(lat, lon) });
+  const sampled = photoreal(h);
+  h.state.viewer.scene.globe.getHeight = () => undefined;
+  h.overlay.sync(h.records);
+  h.paint();
+  for (const record of h.records) {
+    const marker = alprMarkers.read(h.carrier(record.id));
+    assertAnchor(h, record.id, 1.5);
+    assert.equal(marker.provisional, true);
+    assert.ok(marker.wedge, 'its direction wedge draws at once');
+    assert.equal(h.icon(record.id).color[3], 0.01, 'the canvas owns it');
+  }
+  assert.ok(h.draw.length > 0);
+  assert.equal(sampled.length, 0, 'seeded with no depth pass');
+  // camera:0's floor cell resolves mid-move: it takes the floor, and eases.
+  floors = (lat) => (lat === h.records[0].latitude ? 150 : null);
+  h.paint();
+  const first = alprMarkers.read(h.carrier('camera:0'));
+  assertAnchor(h, 'camera:0', 151.5);
+  assert.equal(first.provisional, false);
+  assert.ok(first.refineFrom, 'eases from the provisional anchor');
+  assert.equal(
+    alprMarkers.read(h.carrier('camera:1')).provisional,
+    true,
+    'camera:1 still waits',
+  );
+  // Still and settled, the other is depth-checked like any anchor.
+  settle(t, h);
+  assertAnchor(h, 'camera:1', 173.5);
+  assert.equal(alprMarkers.read(h.carrier('camera:1')).provisional, false);
+
+  // A camera beside a resolved one starts on its neighbour's ground.
+  const n = harness(t, 2, {
+    floor: (lat) => (lat === 30 ? 150 : null),
+  });
+  photoreal(n);
+  n.state.viewer.scene.globe.getHeight = () => undefined;
+  n.overlay.sync(n.records);
+  n.paint();
+  assertAnchor(n, 'camera:1', 151.5);
+  assert.equal(alprMarkers.read(n.carrier('camera:1')).provisional, true);
+  // Loaded terrain, where there is some, comes first.
+  const tr = harness(t, 1);
+  photoreal(tr);
+  tr.state.viewer.scene.globe.getHeight = () => 90;
+  tr.overlay.sync(tr.records);
+  tr.paint();
+  assertAnchor(tr, 'camera:0', 91.5);
+});
+
 test('a moving camera takes no depth samples even without a floor; once still it samples and remembers', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 1);
@@ -561,7 +632,12 @@ test('a moving camera takes no depth samples even without a floor; once still it
   t.mock.timers.tick(250);
   assert.equal(h.frame(), true);
   assert.equal(sampled.length, 0, 'no sample while camera is moving');
-  assert.ok(!alprMarkers.read(h.carrier('camera:0'))?.canvasPosition);
+  // It draws meanwhile, wedge and all, on its provisional anchor.
+  h.paint();
+  const moving = alprMarkers.read(h.carrier('camera:0'));
+  assert.equal(moving.provisional, true);
+  assert.ok(moving.canvasPosition && moving.wedge, 'a wedge while moving');
+  assert.equal(sampled.length, 0, 'still no sample');
   // Camera stops moving: now it samples once, anchors, and remembers.
   settle(t, h);
   assert.equal(sampled.length, 1, 'sampled once still');
@@ -852,4 +928,259 @@ test('a camera whose coordinates change gets a fresh depth sample', (t) => {
   toggle(h);
   assertAnchor(h, 'camera:0', 161.5, "a rebuild restores B's answer");
   assert.equal(calls.length, 1, 'nothing sampled again');
+});
+
+test('the street overlay paints in the z4 surface lane, under camera thumbnails and callouts', (t) => {
+  const previousImage = globalThis.Image;
+  globalThis.Image = class {};
+  t.after(() => {
+    if (previousImage === undefined) delete globalThis.Image;
+    else globalThis.Image = previousImage;
+  });
+  const registrations = [];
+  const overlay = createAlprOverlay({
+    state: { enabled: false, markers: createAlprMarkerSet() },
+    services: {
+      overlays: {
+        registerPaintLane(laneId, _painter, options) {
+          registrations.push({ laneId, options });
+          return {
+            setActive() {},
+            requestPaint() {},
+            unregister() {},
+          };
+        },
+        subscribeMapStack: () => () => {},
+      },
+    },
+  });
+  overlay.init();
+  assert.equal(registrations.length, 1);
+  // The lowest lane, on the z4 surface canvas: ambient thumbnails (z4
+  // entries, painted after it), detection brackets (z5) and every card and
+  // the selected callout (z6, the shared canvas) paint above its badges.
+  assert.equal(registrations[0].laneId, 'surface-marker');
+  assert.equal(registrations[0].options.target, 'surface');
+  overlay.destroy();
+});
+
+test('a canvas-owned marker keeps the sprite it wore while the street badge loads cold', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#ff5f87', selectedAccent: '#ff6474' },
+  });
+  // Images that load when the test says so, as a cold SVG data URL does a
+  // frame or two after it is first asked for.
+  const loading = [];
+  globalThis.Image = class {
+    complete = false;
+    naturalWidth = 0;
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const load = () => {
+    for (const image of loading.splice(0))
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+  };
+  const owned = () =>
+    [...h.markers.values()].filter(
+      (carrier) => alprMarkers.read(carrier)?.canvasOwned,
+    ).length;
+  const glyphs = () => h.draw.filter((value) => value !== 'wedge');
+  h.overlay.sync(h.records);
+  // The flat glow head, cold: the icons keep the markers until it loads.
+  h.paint();
+  assert.equal(owned(), 0, 'nothing to paint yet: the icons draw them');
+  load();
+  h.paint();
+  assert.equal(owned(), 3, 'the canvas draws them once its sprite loaded');
+  const glow = glyphs().at(-1);
+  assert.equal(glyphs().length, 3);
+
+  // The view reaches the street tier: the badge has never been drawn.
+  h.draw.length = 0;
+  h.markers.setAtlasView(0, true);
+  h.paint();
+  assert.equal(loading.length, 1, 'the badge is still loading');
+  assert.equal(owned(), 3, 'no marker is handed back for the frames it takes');
+  assert.deepEqual(
+    glyphs(),
+    [glow, glow, glow],
+    'each keeps the sprite it wore',
+  );
+  for (const record of h.records)
+    assert.equal(h.icon(record.id).show, true, 'and stays a pick target');
+
+  h.draw.length = 0;
+  load();
+  h.paint();
+  assert.equal(owned(), 3);
+  assert.equal(glyphs().length, 3);
+  assert.notEqual(glyphs()[0], glow, 'the badge once it has loaded');
+});
+
+test('a failed atlas badge decode releases canvas ownership and does not poison later selections', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#c96f85', selectedAccent: '#e2a357' },
+  });
+  const prior = globalThis.Image;
+  t.after(() => {
+    globalThis.Image = prior;
+  });
+  const loading = [];
+  globalThis.Image = class FakeImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+    }
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const succeed = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+      image.onload?.();
+    }
+  };
+  const fail = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 0 });
+      image.onerror?.();
+    }
+  };
+  const isOwned = (id) =>
+    Boolean(alprMarkers.read(h.markers.get(id))?.canvasOwned);
+
+  // Load unselected street badge first so marker 0 becomes canvas-owned.
+  h.markers.setAtlasView(0, true);
+  h.overlay.sync(h.records);
+  h.paint();
+  succeed();
+  h.paint();
+  assert.equal(isOwned(h.records[0].id), true);
+
+  // Select marker 0; force the selected badge image decode to fail.
+  h.state.selectedId = h.records[0].id;
+  alprMarkers.write(h.markers.get(h.records[0].id)).selected = true;
+  h.paint();
+  assert.equal(loading.length, 1, 'selected badge started loading');
+  assert.equal(
+    isOwned(h.records[0].id),
+    true,
+    'holds prior sprite while decode is in flight',
+  );
+  fail();
+  // Next paint sees the failure: releases canvas ownership cleanly instead of
+  // staying stuck on the unselected glyph forever.
+  h.draw.length = 0;
+  h.paint();
+  assert.equal(
+    isOwned(h.records[0].id),
+    false,
+    'failed badge hands ownership back to native icon',
+  );
+  assert.equal(h.icon(h.records[0].id).show, true);
+
+  // A subsequent selection/paint retries cleanly (failed entry was evicted).
+  h.paint();
+  assert.equal(loading.length, 1, 'evicted failed sprite retries cleanly');
+  succeed();
+  h.paint();
+  assert.equal(
+    isOwned(h.records[0].id),
+    true,
+    'canvas reclaims ownership once selected badge decodes',
+  );
+});
+
+test('a shared ALPR badge decode failure releases all cameras in one pass and stops error repaints', (t) => {
+  const h = harness(t, 3, {
+    floor: 150,
+    atlas: { accent: '#c96f85', selectedAccent: '#e2a357' },
+  });
+  const prior = globalThis.Image;
+  t.after(() => {
+    globalThis.Image = prior;
+  });
+  const loading = [];
+  globalThis.Image = class FakeImage {
+    constructor() {
+      this.complete = false;
+      this.naturalWidth = 0;
+    }
+    set src(url) {
+      this.url = url;
+      loading.push(this);
+    }
+    get src() {
+      return this.url;
+    }
+  };
+  const succeed = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 96 });
+      image.onload?.();
+    }
+  };
+  const fail = () => {
+    for (const image of loading.splice(0)) {
+      Object.assign(image, { complete: true, naturalWidth: 0 });
+      image.onerror?.();
+    }
+  };
+  const ownedCount = () =>
+    h.records.filter((r) => alprMarkers.read(h.markers.get(r.id))?.canvasOwned)
+      .length;
+
+  // All 3 cameras start canvas-owned on the flat glow head.
+  h.overlay.sync(h.records);
+  h.paint();
+  succeed();
+  h.paint();
+  assert.equal(ownedCount(), 3);
+
+  // Transition all 3 cameras onto the shared street badge; force decode failure.
+  h.markers.setAtlasView(0, true);
+  h.paint();
+  assert.equal(loading.length, 1, 'one shared decode for all 3 cameras');
+  assert.equal(ownedCount(), 3, 'all 3 hold prior sprite while loading');
+
+  fail();
+  // One paint pass must release ALL 3 cameras without starting another decode.
+  h.paint();
+  assert.equal(
+    ownedCount(),
+    0,
+    'all 3 cameras release canvas ownership in the same pass',
+  );
+  assert.equal(
+    loading.length,
+    0,
+    'no mid-pass eviction re-triggered a second decode',
+  );
+
+  // A subsequent paint retries once; if it fails while unowned, it does not loop.
+  h.paint();
+  assert.equal(loading.length, 1);
+  fail();
+  assert.equal(loading.length, 0);
+  assert.equal(ownedCount(), 0);
+
+  // Once a later retry succeeds, all 3 cameras reclaim canvas ownership.
+  h.paint();
+  assert.equal(loading.length, 1);
+  succeed();
+  h.paint();
+  assert.equal(ownedCount(), 3);
 });

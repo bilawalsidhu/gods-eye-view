@@ -1,5 +1,6 @@
-import { formatNumber, t } from '../i18n/index.js';
-import { contextAgeText, frpNumber, utcStamp } from './contextTime.js';
+import { upperFirst } from '../data/sentenceCase.js';
+import { formatNumber, formatUtcStamp, t } from '../i18n/index.js';
+import { contextAgeText, frpNumber } from './contextTime.js';
 import { cardFactText, factLabel, factValue } from './stores/entityCard.js';
 
 const joined = (...parts) => parts.filter(Boolean).join(' · ');
@@ -62,7 +63,7 @@ function quakeSummary(card, facts) {
   const severity =
     shown.severity && t(shown.severity, { context: 'earthquake' });
   const band = shown.depthBand && t(shown.depthBand, { context: 'earthquake' });
-  const link = shown.link && { href: shown.link, text: 'USGS ↗' };
+  const link = shown.link && { href: shown.link, text: 'USGS' };
   const mag =
     magnitude === null
       ? '—'
@@ -95,7 +96,7 @@ function quakeSummary(card, facts) {
             ],
           },
     rows: [
-      at !== null && { label: t('Time'), value: utcStamp(at) },
+      at !== null && { label: t('Time'), value: formatUtcStamp(at) },
       magnitude !== null && {
         label: t('Magnitude'),
         value: joined(t('M {n}', { n: mag }), severity),
@@ -129,7 +130,8 @@ function fireSummary(card, facts, module) {
     lead: {
       value,
       unit: 'MW',
-      chip: shown.confidenceWord,
+      // Alone on a chip the word starts a sentence; in the row it follows one.
+      chip: shown.confidenceWord && upperFirst(shown.confidenceWord),
       meta: { text: joined(ago(at), source) },
     },
     bar: Number.isFinite(shown.frpAt)
@@ -155,7 +157,7 @@ function fireSummary(card, facts, module) {
         value: source,
         fields: ['satellite', 'sensor'],
       },
-      at !== null && { label: t('Detected'), value: utcStamp(at) },
+      at !== null && { label: t('Detected'), value: formatUtcStamp(at) },
     ].filter(Boolean),
   };
 }

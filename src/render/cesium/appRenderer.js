@@ -32,8 +32,10 @@ import { installFreeLookHeightLimit } from './freeLookLimit.js';
 import { trimStaleSceneCommands } from './sceneCommandRelease.js';
 import { cesiumViewerOf, recordViewer } from './viewers.js';
 import { installRenderFailureNotice } from './renderFailure.js';
+import { guardFailedBuilds } from './failedBuilds.js';
 import { cesiumCardPreviews } from './cardPreviews.js';
 import { cesiumPhotorealOf } from './globe.js';
+import { useTerrainFloor } from './eyeGroundHeight.js';
 
 export { cesiumViewerOf };
 
@@ -65,13 +67,19 @@ export class ReadonlySet extends Set {
  * The Cesium plugin over a viewer factory; tests pass a fake one. With
  * `cameraController` (the shared camera controller's factory), its camera
  * port is that controller's over Cesium's camera, which takes the user's
- * input in place of Cesium's own controls (`controlledCamera.js`).
+ * input in place of Cesium's own controls (`controlledCamera.js`). Optional
+ * `createGpuIcons` and `createPointSets` factories override the Cesium draw
+ * port's GPU icon set and point set hosts (`draw.js`).
  * @param {{createViewer?: typeof createApplicationViewer,
- *   cameraController?: Function}} [options]
+ *   cameraController?: Function,
+ *   createGpuIcons?: Function,
+ *   createPointSets?: Function}} [options]
  */
 export function createCesiumRendererPlugin({
   createViewer = createApplicationViewer,
   cameraController,
+  createGpuIcons,
+  createPointSets,
 } = {}) {
   return Object.freeze({
     id: 'cesium',
@@ -107,6 +115,7 @@ export function createCesiumRendererPlugin({
       let input;
       let capabilities;
       let releaseFreeLook = () => {};
+      let releaseFailedBuilds = () => {};
       try {
         viewer = createViewer({
           container,
@@ -124,6 +133,8 @@ export function createCesiumRendererPlugin({
           capabilities: caps,
           credentials: { googleApiKey, googleTokens, worldDataToken },
           ...(cameraController ? { cameraController } : {}),
+          ...(createGpuIcons ? { createGpuIcons } : {}),
+          ...(createPointSets ? { createPointSets } : {}),
           ...(clock ? { now, date: () => clock.date() } : {}),
         });
         if (
@@ -131,6 +142,13 @@ export function createCesiumRendererPlugin({
           !(ports.camera.controls && 'northLocked' in ports.camera.controls)
         )
           caps.delete('northLock');
+        if (
+          caps.has('zoomAnchor') &&
+          !(ports.camera.controls && 'zoomAnchor' in ports.camera.controls)
+        )
+          caps.delete('zoomAnchor');
+        if (caps.has('followLift') && !('followLift' in ports.camera))
+          caps.delete('followLift');
         capabilities = new ReadonlySet(caps);
         input = createCesiumInput(viewer, {
           query: ports.query,
@@ -184,6 +202,7 @@ export function createCesiumRendererPlugin({
         destroy() {
           try {
             releaseFreeLook();
+            releaseFailedBuilds();
             input.dispose();
             ports.dispose();
             if (!viewer.isDestroyed()) viewer.destroy();
@@ -197,6 +216,8 @@ export function createCesiumRendererPlugin({
       });
       recordViewer(renderer, viewer);
       unbind = bindRenderer(viewer, renderer);
+      // Install only after binding succeeds; a failed create has no disposer.
+      releaseFailedBuilds = guardFailedBuilds(viewer.scene);
       return renderer;
     },
     /**
@@ -231,6 +252,9 @@ export function createCesiumRendererPlugin({
         // The Context card's previews, each in a small scene of its own
         // (cardPreviews.js).
         cardPreviews: cesiumCardPreviews,
+        // Where no ground can be over the camera, its 3D tiles are not read
+        // under it (eyeGroundHeight.js).
+        terrainFloor: (floor) => useTerrainFloor(viewer.scene, floor),
       };
     },
   });

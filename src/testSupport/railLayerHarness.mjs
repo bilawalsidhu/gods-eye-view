@@ -161,6 +161,10 @@ export function railLayerHarness(
   let followed = null;
   /** Every target the camera was told to follow, in order. */
   const follows = [];
+  /** Every flight the camera was asked for, in order. */
+  const flights = [];
+  /** Pick owners by layer id, as the layer registers them. */
+  const pickOwners = new Map();
   const camera = {
     flightsCancelled: 0,
     pose: () => ({
@@ -211,6 +215,10 @@ export function railLayerHarness(
     },
     cancelFlight() {
       this.flightsCancelled += 1;
+    },
+    /** A flight, recorded (`flights`); the camera stays where it is. */
+    flyTo(destination, options) {
+      flights.push({ destination, options });
     },
     flying: false,
   };
@@ -370,6 +378,8 @@ export function railLayerHarness(
   };
 
   const focusRequests = [];
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  let updateFrame = true;
   /** Overlay source id → the entries last published to it. */
   const overlayEntries = new Map();
   let cockpit = false;
@@ -382,9 +392,13 @@ export function railLayerHarness(
         governorRequestRender() {},
         holdContinuousRender() {},
         releaseContinuousRender() {},
+        isUpdateFrame: () => updateFrame,
       },
       sprites: { spriteDrawOrder: () => -5 },
-      picking: { registerPickOwner() {}, unregisterPickOwner() {} },
+      picking: {
+        registerPickOwner: (id, owns) => pickOwners.set(id, owns),
+        unregisterPickOwner: (id) => pickOwners.delete(id),
+      },
       overlays: {
         setOverlayEntries(sourceId, entries) {
           overlayEntries.set(sourceId, entries);
@@ -442,6 +456,8 @@ export function railLayerHarness(
     feeds,
     schedules,
     requested,
+    flights,
+    pickOwners,
     requestedSchedules,
     requestedPaths,
     catalogRequests,
@@ -453,6 +469,10 @@ export function railLayerHarness(
     settle,
     setCockpit(value) {
       cockpit = value;
+    },
+    /** Make the frames that follow update frames, or not. */
+    setUpdateFrame(value) {
+      updateFrame = value;
     },
     entry: (key) => state()._trains.get(key),
     async enable() {

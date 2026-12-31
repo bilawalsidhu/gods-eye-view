@@ -8,6 +8,8 @@ import {
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
 import { heightsOf } from '../../queries/heights.js';
+import { setDrawnPoint } from '../../geo/viewFrame.js';
+import { createCoverageMarkers } from '../../data/coverageMarkers.js';
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
 import { liftedForHorizonInto } from '../../geo/horizon.js';
 import { Vec3 } from '../../geo/vector.js';
@@ -85,7 +87,17 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender,
     holdContinuousRender,
     releaseContinuousRender,
+    isUpdateFrame: isUpdateFrameOf = null,
+    updateFrameTime: updateFrameTimeOf = null,
   } = services.render;
+  // The layer's own update frames (renderGovernor.js): every frame while it
+  // holds with no rate.
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf('transit')
+    : () => true;
+  const updateFrameTime = updateFrameTimeOf
+    ? () => updateFrameTimeOf('transit')
+    : null;
   // The application's rendered-mesh sampler. Optional so a layer built on a
   // bare floor stub still runs; the application always supplies it.
   const sampleMeshFloorCells = services.mesh?.sampleMeshFloorCells || null;
@@ -131,17 +143,26 @@ export function createRendering({ state, services, parts }) {
   function createMarkers(viewer) {
     destroyMarkers(viewer);
     const draw = drawOf(viewer);
+    const stillOrder = services.sprites.spriteDrawOrder('transit');
     state._stillIcons = draw.icons({
       id: `transit:${instance}:still`,
       blend: 'translucent',
       show: false,
-      drawOrder: services.sprites.spriteDrawOrder('transit'),
+      drawOrder: stillOrder,
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     state._movingIcons = draw.icons({
       id: `transit:${instance}:moving`,
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites.spriteDrawOrder('transit-motion'),
+      // Dissolves (a model handoff) run on the owner's update frames.
+      ...(updateFrameTime
+        ? { motionClock: { kind: 'live', delayMs: 0, at: updateFrameTime } }
+        : {}),
     });
     // On a renderer that draws view sheets a vehicle with a course is the
     // view of its model from where the eye is, not the flat glyph.
@@ -158,6 +179,17 @@ export function createRendering({ state, services, parts }) {
     state._stillIcons.set([]);
     state._movingIcons.set([]);
     state._markersShown = false;
+    // One marker per covered feed, shown until a feed is in range
+    // (`coverageShown`): the globe shows where the layer has vehicles.
+    state._coverage = createCoverageMarkers({
+      viewer,
+      id: `transit:${instance}:coverage`,
+      layerId: 'transit',
+      drawOrder: stillOrder,
+      color: TRANSIT_MODE_COLORS.tram,
+      requestRender: governorRequestRender,
+      navigation: () => state._runNavigation,
+    });
   }
 
   /** Show both sets. */
@@ -196,6 +228,8 @@ export function createRendering({ state, services, parts }) {
       state._movingIcons.dispose();
       state._movingIcons = null;
     }
+    state._coverage?.dispose();
+    state._coverage = null;
     state._markersShown = false;
   }
 
@@ -841,6 +875,19 @@ export function createRendering({ state, services, parts }) {
     governorRequestRender('transit-views');
   }
 
+  // A vehicle glides between its reports, out of view too, where its marker
+  // is hidden and left behind. Rows carry the layer's own `key`.
+  setDrawnPoint('transit', (record, _id, out) => {
+    const entry = state._vehicles.get(record?.key);
+    const marker = entry?.marker;
+    if (!marker || (marker.show === false && entry.modelOwnsVisual !== true))
+      return Number.isFinite(entry?.sample?.lat) && entry.sample;
+    out.x = marker.position.x;
+    out.y = marker.position.y;
+    out.z = marker.position.z;
+    return true;
+  });
+
   function addMarker(key, entry) {
     const at = entry.toCart;
     const marker = {
@@ -979,6 +1026,7 @@ export function createRendering({ state, services, parts }) {
     // frames on — it is not moving.
     const working = state._enabled && state._moving.size > 0;
     if (working && !state._renderHeld) {
+      // Moving vehicles move on every frame drawn, at the Display Frame rate.
       holdContinuousRender('transit');
       state._renderHeld = true;
     } else if (!working && state._renderHeld) {
@@ -994,6 +1042,9 @@ export function createRendering({ state, services, parts }) {
       document.visibilityState === 'hidden'
     )
       return;
+    // The map draws every frame; the vehicles move on update frames only, at
+    // their hold's rate (renderGovernor.js isUpdateFrame).
+    if (!isUpdateFrame()) return;
     if (!state._enabled) return;
     forgetView();
     const now = state.now();

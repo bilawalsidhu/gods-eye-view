@@ -359,3 +359,27 @@ test('a stalled city pack fetch times out and a later call can load it', async (
   const pack = await loadCities(async () => Response.json({ rows: ROWS }));
   assert.equal(pack.rows.length, ROWS.length);
 });
+
+test('nearestCities names many points in order, each in its country', async () => {
+  // A fresh module, so its pack cache starts empty.
+  const { loadCities, nearestCities } = await import(
+    `./wikidataCities.js?case=${Date.now()}`
+  );
+  await loadCities(async () => ({
+    ok: true,
+    json: async () => ({ meta: {}, rows: ROWS }),
+  }));
+  const found = await nearestCities(
+    [
+      { lat: 30.27, lon: -97.74 },
+      { lat: 0, lon: 0 },
+      { lat: 30.5, lon: -97.68, country: 'US' },
+      { lat: 30.27, lon: -97.74, country: 'CH' },
+    ],
+    { radiusKm: 8, nearKm: 4 },
+  );
+  assert.deepEqual(
+    found.map((city) => city?.wikidata ?? null),
+    ['Q16559', null, 'Q128269', null],
+  );
+});

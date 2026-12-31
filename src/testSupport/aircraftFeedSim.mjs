@@ -206,7 +206,10 @@ function services(trails) {
 /**
  * Play `polls` through a layer and draw `frames` at `frameMs`.
  * @param {object} options
- * @param {'flights'|'military'} options.layer
+ * @param {'flights'|'military'|object} options.layer This package's Flights
+ *   or Military layer, or a layer of the same parts built elsewhere: its
+ *   `createFlightState`, `createIcons`, `createMotion`, `createTracking` and
+ *   `createSnapshotRenderer`, and optionally `createContactIcons`.
  * @param {number} options.startMs When every contact starts its path.
  * @param {Array} options.polls From `slowFeedPolls`.
  * @param {number} options.untilMs When the run stops.
@@ -229,7 +232,12 @@ export function runAircraftFeedSim({
   onFrame = null,
   reportedSpeedMps = null,
 }) {
-  const mod = layer === 'flights' ? flights : military;
+  const mod =
+    typeof layer === 'object'
+      ? layer
+      : layer === 'flights'
+        ? flights
+        : military;
   const truth = arrivalPath();
   // Each contact flies the same path from its own start: contact c starts
   // c km further south, so they never meet.
@@ -271,7 +279,7 @@ export function runAircraftFeedSim({
   const viewer = {};
   bindRenderer(viewer, renderer);
   flightState._viewer = viewer;
-  flightState._icons = createContactIcons();
+  flightState._icons = (mod.createContactIcons ?? createContactIcons)();
   const parts = {
     rendering: stub({
       _modelOwnsVisual: () => false,

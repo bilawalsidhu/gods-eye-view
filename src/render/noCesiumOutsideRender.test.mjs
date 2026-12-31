@@ -46,7 +46,6 @@ const TEST_ONLY = new Set([
   'src/input/testDoubles.mjs',
   'src/layers/recentImagery/testDoubles.mjs',
   'src/layers/weather/shellFixture.mjs',
-  'src/overlays/worldOverlayAllocation.worker.mjs',
 ]);
 const isTestSupport = (file) =>
   /\.test\.[cm]?js$/.test(file) ||

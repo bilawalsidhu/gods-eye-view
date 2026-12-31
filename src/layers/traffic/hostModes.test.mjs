@@ -143,7 +143,7 @@ test('a TomTom-only layer offers no road chips and ignores other road choices', 
   }
 });
 
-test('Lines and Dots are boolean params that only appear as chips with live flow', () => {
+test('Lines and Markers are boolean params that only appear as chips with live flow', () => {
   const layer = createTrafficLayer({
     services: { credits: {}, render: {} },
     source: tomtomOnlySource().source,
@@ -163,10 +163,11 @@ test('Lines and Dots are boolean params that only appear as chips with live flow
     [false, false],
   );
   assert.deepEqual(layer.getDetectableObjects(), []);
-  // Hidden dots stay recoverable without live flow (restore, share link).
+  assert.equal(layer.getRowControls().segmented, null);
+  // Hidden markers stay recoverable without live flow (restore, share link).
   assert.deepEqual(
     layer.getRowControls().chips.map((chip) => [chip.id, chip.title]),
-    [['dots', 'Moving dots']],
+    [['dots', 'Moving traffic markers']],
   );
   layer.setParams(layer.getRowControls().chips[0].params, { origin: 'user' });
   assert.equal(layer.getParams().dots, true);
@@ -240,22 +241,26 @@ test('hiding dots hides the dots set of an enabled layer', async () => {
   assert.equal(demand, 2);
 });
 
-test('Lines and Dots persist in layer state and local storage', () => {
+test('Lines and Markers persist in layer state and local storage', () => {
   const state = createDefaultLayerState();
   assert.equal(state.options.traffic.lines, false);
   assert.equal(state.options.traffic.dots, true);
+  assert.equal(state.options.traffic.dotStyle, 'vehicles');
   state.enabledLayerIds = ['traffic'];
   state.options.traffic.lines = true;
   state.options.traffic.dots = false;
+  state.options.traffic.dotStyle = 'dots';
   const params = new URLSearchParams('v=2');
   encodeLayerStateParams(params, state);
   const decoded = decodeLayerStateParams(params).options.traffic;
   assert.equal(decoded.lines, true);
   assert.equal(decoded.dots, false);
+  assert.equal(decoded.dotStyle, 'dots');
   const stored = parseStoredLayerState(serializeStoredLayerState(state)).options
     .traffic;
   assert.equal(stored.lines, true);
   assert.equal(stored.dots, false);
+  assert.equal(stored.dotStyle, 'dots');
 });
 
 test('rebuilt lines replace the drawn ones in one set write', async () => {

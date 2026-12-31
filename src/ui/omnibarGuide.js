@@ -17,11 +17,13 @@ import { isAircraftLayer } from '../data/aircraftLayerIds.js';
 import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
+import { startColumn, uncoverStartPanels } from './coveredStartPanels.js';
+import { useVoiceStore } from './stores/voice.js';
+import { applicationPinia } from './vueRuntime.js';
 import { LABEL_LAYERS } from './labelLayers.js';
-import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import {
   CAMERA_SETTINGS_EVENT,
-  ESCAPE_OWNING_DIALOGS,
+  escapeOwningDialogOpen,
 } from './contextEvents.js';
 import OmnibarGuide from './views/panels/OmnibarGuide.vue';
 
@@ -72,6 +74,8 @@ function cameraAltitude() {
 
 const pressed = (selector) =>
   $(selector)?.getAttribute('aria-pressed') === 'true';
+const switchedOn = (selector) =>
+  $(selector)?.getAttribute('aria-checked') === 'true';
 
 /** Steps that open a side panel from its rail, unless it is already open. */
 function openPanelSteps(rail, item, label) {
@@ -126,8 +130,11 @@ export function layerSettingsGuide(layer) {
   const chipNames = () =>
     [...(globalThis.document?.querySelectorAll(`${controls} button`) || [])]
       .map((chip) => {
-        const name = chip.textContent.trim();
         const what = chip.getAttribute('title');
+        // An icon chip's text is its glyph's name; its label says what it is.
+        if (chip.hasAttribute('data-chip-icon'))
+          return what || chip.getAttribute('aria-label') || '';
+        const name = chip.textContent.trim();
         // The title as translated: lowering its first letter is wrong in
         // German and other languages.
         return what ? `${name}: ${what}` : name;
@@ -203,7 +210,13 @@ export function layerGuide(
   isEnabled,
   { readAltitude = cameraAltitude } = {},
 ) {
-  const rowSelector = `[data-layer-id="${layer.id}"]`;
+  // Recent Imagery is a workflow where TOOLS lists it as one: its row opens
+  // Setup, and Run turns it on.
+  const imageryRun =
+    layer.id === 'recent-imagery' && Boolean($(IMAGERY_WORKFLOW_ROW));
+  const rowSelector = imageryRun
+    ? IMAGERY_WORKFLOW_ROW
+    : `[data-layer-id="${layer.id}"]`;
   // A row in TOOLS (Recent Imagery, Directions) has no finder to search.
   const inTools =
     $(rowSelector)?.closest('[data-panel-id]')?.id === 'utilities-panel';
@@ -240,13 +253,22 @@ export function layerGuide(
           ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
           ...findSteps,
         ]),
-    {
-      prepare: () => $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [$(rowSelector), $(`${rowSelector} .data-toggle-btn`)],
-      text: () => t('Turn on {layer} with its switch', { layer: layer.shown }),
-      skip: () => isEnabled(layer.id),
-      done: () => isEnabled(layer.id),
-    },
+    ...(imageryRun
+      ? imageryRunSteps(layer, () => isEnabled(layer.id))
+      : [
+          {
+            prepare: () =>
+              $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
+            targets: () => [
+              $(rowSelector),
+              $(`${rowSelector} .data-toggle-btn`),
+            ],
+            text: () =>
+              t('Turn on {layer} with its switch', { layer: layer.shown }),
+            skip: () => isEnabled(layer.id),
+            done: () => isEnabled(layer.id),
+          },
+        ]),
     {
       // Too close to see them: zoom out (any way) or press the globe view.
       targets: () => [$('#reset-globe-view')],
@@ -265,8 +287,8 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
-    // The end: Recent Imagery's controls are its section in Context's
-    // Inspect; other layers offer the settings that shape them.
+    // The end: Recent Imagery's days are in its run in Context; other layers
+    // offer the settings that shape them.
     ...(layer.id === 'recent-imagery'
       ? imageryListSteps(() => isEnabled(layer.id))
       : [
@@ -284,35 +306,40 @@ export function layerGuide(
   ];
 }
 
+const IMAGERY_WORKFLOW_ROW = '[data-workflow="recent_imagery"]';
+const IMAGERY_SETUP = '#workflow-setup-recent_imagery';
+
+/** Recent Imagery's TOOLS row opens its Setup; Run searches This view. */
+function imageryRunSteps(layer, isOn) {
+  const setup = () => $(IMAGERY_SETUP);
+  const runButton = () => $(`${IMAGERY_SETUP} [data-workflow-action="run"]`);
+  return [
+    {
+      prepare: () =>
+        $(IMAGERY_WORKFLOW_ROW)?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [$(IMAGERY_WORKFLOW_ROW)],
+      text: () => t('Open {panel}', { panel: layer.shown }),
+      skip: () => isOn() || Boolean(setup()),
+      done: () => isOn() || Boolean(setup()),
+    },
+    {
+      targets: () => [runButton()],
+      text: () =>
+        t('Press {action} to look for images of the area in view', {
+          action: t('Run'),
+        }),
+      skip: () => isOn() || !runButton(),
+      done: isOn,
+    },
+  ];
+}
+
 function imageryListSteps(isOn) {
   const off = () => !isOn();
-  const inspectTab = () => $('#context-tab-inspect');
-  // Its readout is a section of Inspect, there while Inspect shows the view.
-  const inInspect = () =>
-    Boolean($('.view-context__imagery #recent-imagery-panel-body'));
+  // The readout's body, wherever it shows (its run's panel in Runs).
   const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
-  const useView = () => inList('[data-action-id="use-view"]');
-  const zoomIn = () => inList('#ri-zoom-in');
-  // Zoom in is offered while the view is refused as too wide.
-  const zoomOffered = () => zoomIn()?.disabled === false;
   const hasDay = () => Boolean(inList('.ri-card'));
   const readout = () => inList('.recent-imagery-readout');
-  // A search that settled with no day to show: the list's own reason.
-  const noDayReason = () =>
-    readout()?.dataset.days === '0' && !zoomOffered()
-      ? inList('.ri-strip .context-list-card__state')?.textContent.trim()
-      : '';
-  const withReason = (text) =>
-    [noDayReason(), text].filter(Boolean).join(' · ');
-  // After an empty search the same view would search the same way.
-  const pressUseView = () =>
-    noDayReason()
-      ? t('Move or zoom the map, then press {action}', {
-          action: t(RI_BUTTON_LABELS.useView),
-        })
-      : t('Press {action} to look for images of the area in view', {
-          action: t(RI_BUTTON_LABELS.useView),
-        });
   let pickOnEntry;
   // With the mode's slots pinned, clicking a day only focuses it.
   const slotsFull = () =>
@@ -322,7 +349,7 @@ function imageryListSteps(isOn) {
   // A pinned day's chip would hide it, or end the A / B comparison.
   const otherDayChip = () =>
     inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
-  // Outside A / B a day's tile shows it as A, and Inspect hides the chips.
+  // Outside A / B a day's tile shows it as A, and the readout hides the chips.
   const otherDay = () =>
     readout()?.dataset.mode === 'ab'
       ? otherDayChip()
@@ -331,53 +358,15 @@ function imageryListSteps(isOn) {
   return [
     ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      targets: () => [inspectTab()],
-      text: () => t('Open {panel}', { panel: t('Inspect') }),
-      skip: () => off() || !inspectTab() || inInspect(),
-      done: inInspect,
-    },
-    {
-      prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
-      targets: () => [useView()],
-      text: () => withReason(pressUseView()),
-      liveText: true,
-      skip: () => off() || !useView(),
-      done: () => hasDay() || zoomOffered(),
-    },
-    {
-      // Zoomed in, still no day: zoom in is spent; back to the view button.
-      targets: () => (noDayReason() ? [useView()] : [zoomIn(), useView()]),
-      text: () =>
-        withReason(
-          noDayReason()
-            ? pressUseView()
-            : t('Press {zoom}, then {action} again', {
-                zoom: t(RI_BUTTON_LABELS.zoomIn),
-                action: t(RI_BUTTON_LABELS.useView),
-              }),
-        ),
-      liveText: true,
-      skip: () => off() || !zoomOffered(),
-      done: hasDay,
-    },
-    {
       prepare: () => {
         pickOnEntry = readout()?.dataset.dayPick;
       },
-      // The days' rows (the strip itself draws no box in Inspect); with the
-      // slots pinned, another day, or the next page. When every day goes
-      // (all found empty), back to the view button.
+      // The days' rows; with the slots pinned, another day, or the next
+      // page.
       targets: () => [
-        !hasDay() && noDayReason()
-          ? useView()
-          : slotsFull()
-            ? otherDay() || pager()
-            : inList('.ri-strip ul'),
+        slotsFull() ? otherDay() || pager() : inList('.ri-strip ul'),
       ],
-      text: () =>
-        !hasDay() && noDayReason()
-          ? withReason(pressUseView())
-          : t('Pick a day to show it on the map'),
+      text: () => t('Pick a day to show it on the map'),
       liveText: true,
       skip: () => off() || !hasDay(),
       done: () => {
@@ -399,7 +388,7 @@ export const FEATURE_GUIDES = Object.freeze({
         $('.visual-presets__grid')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('.visual-presets__grid')],
       text: () =>
-        t('Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)'),
+        t('Pick a look: Normal, FLIR, NVG, CRT, Noir or Anime (keys 1–6)'),
     },
   ],
   'map-source': () => [
@@ -492,6 +481,13 @@ export const FEATURE_GUIDES = Object.freeze({
   edge: () => [
     ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
     {
+      // Above chat, panels keep to its column and have no switch: chat steps
+      // down to its bar.
+      prepare: async () => {
+        if (!startColumn.value) return;
+        useVoiceStore(applicationPinia()).controls?.emit('chat-step-aside');
+        await nextTick();
+      },
       targets: () => [$('#data-panel .ui-panel-edge')],
       text: () =>
         t(
@@ -556,8 +552,8 @@ export const FEATURE_GUIDES = Object.freeze({
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],
       text: () => t('Press Draw to start drawing on the map'),
-      skip: () => pressed('#draw-toggle'),
-      done: () => pressed('#draw-toggle'),
+      skip: () => switchedOn('#draw-toggle'),
+      done: () => switchedOn('#draw-toggle'),
     },
     {
       targets: () => [$('#draw-mode-row')],
@@ -705,6 +701,9 @@ export function startGuide(steps, { title = '' } = {}) {
     if (!step) return stop();
     await step.prepare?.();
     if (stopped || at !== index) return;
+    // Chat may cover the side panels this step points into.
+    if (step.targets?.()?.some((el) => el?.closest?.('#left-panel-stack')))
+      uncoverStartPanels();
     if (step.skip?.() || step.done?.()) return run(index + 1);
     current = step;
     shown += 1;
@@ -759,7 +758,7 @@ export function startGuide(steps, { title = '' } = {}) {
     if (event.key !== 'Escape' || event.isComposing) return;
     // A dialog that keeps its own Esc (a camera's enlarged view) takes it:
     // one Esc closes that, and the walk goes on.
-    if (doc.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+    if (escapeOwningDialogOpen(doc)) return;
     event.preventDefault();
     event.stopPropagation();
     stop();

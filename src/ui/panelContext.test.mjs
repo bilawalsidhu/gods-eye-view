@@ -27,7 +27,10 @@ function cards(over = {}) {
     card: null,
     view: { center: { lat: 10, lon: 20 } },
     liveLayers: () => [],
-    allLayers: () => [],
+    // As in the store, the layers that are on are among all of them.
+    allLayers() {
+      return this.liveLayers().map((row) => ({ enabled: true, ...row }));
+    },
     valueAt: () => undefined,
     layerModule: () => null,
     sourceOf: () => null,
@@ -198,6 +201,32 @@ test('an enabled satellite subset tile uses the loaded count, as Inspect does', 
     8,
     JSON.stringify(panel.view.countTiles[0]),
   );
+});
+
+test('the assistant receives the shown subset of a worldwide vessel count', async () => {
+  const stats = {
+    count: 12000,
+    capped: true,
+    totalCount: 32000,
+    totalCountWorldwide: true,
+  };
+  const row = { id: 'ais-live-vessels', name: 'Vessels', enabled: true, stats };
+  const c = cards({
+    inspectorRows: [row],
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+  });
+  for (const shown of [11998, 0]) {
+    stats.cappedShownCount = shown;
+    const [tile] = (await readPanelContext(c, opts())).view.countTiles;
+    assert.equal(tile.scope, 'worldwide');
+    assert.equal(tile.count, 32000);
+    assert.equal(tile.shown, shown);
+  }
+  stats.totalCountWorldwide = false;
+  const [loaded] = (await readPanelContext(c, opts())).view.countTiles;
+  assert.equal(loaded.scope, 'loaded');
+  assert.equal(loaded.count, stats.count);
+  assert.equal(loaded.shown, undefined);
 });
 
 test('Inspect search hides unrelated worldwide count tiles', async () => {
@@ -966,9 +995,9 @@ test('the layer opened from its count tile leads the view export past the layer 
     inspectorGroups: () =>
       layers.map(({ id }, i) => ({
         layerId: id,
-        scope: 'view',
-        count: 900 - 100 * i,
-        items: [{ title: id, identity: { layerId: id, id } }],
+        scope: i === 0 ? 'none' : 'view',
+        count: i === 0 ? 0 : 900 - 100 * i,
+        items: i === 0 ? [] : [{ title: id, identity: { layerId: id, id } }],
       })),
   });
   const ordinary = await readPanelContext(c, opts());
@@ -978,6 +1007,45 @@ test('the layer opened from its count tile leads the view export past the layer 
   assert.equal(view.layers.length, 8);
   assert.equal(view.layers[0].layerId, 'layer-8');
   assert.ok(!view.layers.some((layer) => layer.layerId === 'layer-7'));
+});
+
+test('the view export lists layers held by Smart Layers after the ones switched on by hand', async () => {
+  const layers = ['flights', 'earthquakes', 'volcanoes'].map((id) => ({ id }));
+  const c = cards({
+    readViewContextShown: () => true,
+    liveLayers: () => layers,
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    inspectorGroups: () =>
+      layers.map(({ id }) => ({
+        layerId: id,
+        scope: 'view',
+        count: 1,
+        items: [{ title: id, identity: { layerId: id, id } }],
+      })),
+  });
+  const smart = { autoRank: (id) => (id === 'flights' ? 1 : 0) };
+  const { view } = await readPanelContext(c, opts({ smart }));
+  assert.deepEqual(
+    view.layers.map(({ layerId }) => layerId),
+    ['earthquakes', 'volcanoes', 'flights'],
+  );
+});
+
+test('the view exports count tiles in manual then Smart Layers arrival order', async () => {
+  const c = cards({
+    inspectorRows: ['flights', 'earthquakes', 'volcanoes'].map((id) => ({
+      id,
+      enabled: true,
+      stats: { count: 1 },
+    })),
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+  });
+  const smart = { autoRank: (id) => ({ earthquakes: 1, flights: 2 })[id] ?? 0 };
+  const { view } = await readPanelContext(c, opts({ smart }));
+  assert.deepEqual(
+    view.countTiles.map(({ layerId }) => layerId),
+    ['volcanoes', 'earthquakes', 'flights'],
+  );
 });
 
 test('a search exports the Cameras and Radio matches Inspect lists', async () => {
@@ -1233,9 +1301,30 @@ test('globe and moving view field reads use the same centre as Inspect', async (
   });
   assert.deepEqual((await readPanelContext(c, opts())).view.fields, []);
   assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
   c.scopeTier = { globe: false, band: 3 };
   await readPanelContext(c, opts());
+  assert.deepEqual(reads, []);
+  c.settledTier = c.scopeTier;
+  await readPanelContext(c, opts());
   assert.deepEqual(reads, [[12, 34]]);
+  c.scopeTier = { globe: true, band: 0 };
+  assert.deepEqual((await readPanelContext(c, opts())).view.fields, []);
+  assert.deepEqual(reads, [[12, 34]]);
+});
+
+test('a camera coming down from globe height exports no weather until it stops', async () => {
+  const local = { globe: false, band: 5 };
+  const c = cards({ scopeTier: local, viewWeather: null });
+  const status = async () =>
+    (await readPanelContext(c, opts())).view.weather.status;
+  for (const inspectorRows of [[], [{ id: 'flights', enabled: true }]]) {
+    c.inspectorRows = inspectorRows;
+    c.settledTier = { globe: true, band: 0 };
+    assert.equal(await status(), 'hidden');
+    c.settledTier = local;
+    assert.notEqual(await status(), 'hidden');
+  }
 });
 
 test('a reopened place pin exports weather without nearby records or hazard reads', async () => {
@@ -1986,6 +2075,21 @@ test('view field readings say the centre they were read at', async () => {
   const panel = await readPanelContext(c, opts());
   assert.deepEqual(panel.view.center, { lat: 10, lon: 20 });
   assert.deepEqual(panel.view.fieldsAt, { lat: 11, lon: 21 });
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
+});
+
+test('a failed spot hides weather but keeps field readings', async () => {
+  const c = cards({
+    view: { center: { lat: 10, lon: 20 } },
+    settledView: { center: { lat: 11, lon: 21 } },
+    scopeTier: { globe: false, band: 3 },
+    viewWeather: { reading: null, failed: true, pending: true },
+    liveLayers: () => [{ id: 'wind', name: 'Wind' }],
+    valueAt: () => ({ value: '12 km/h from NW' }),
+  });
+  const panel = await readPanelContext(c, opts());
+  assert.equal(panel.view.weather.status, 'hidden');
+  assert.equal(panel.view.fields[0].value, '12 km/h from NW');
 });
 
 test('a weather refresh keeps the reading Inspect shows', async () => {
@@ -2012,6 +2116,10 @@ test('a weather refresh keeps the reading Inspect shows', async () => {
   assert.deepEqual(await read({ reading: null, pending: true }), {
     status: 'pending',
   });
+  const failed = { reading: null, failed: true, pending: false };
+  const missed = await read(failed);
+  const retry = await read({ ...failed, pending: true });
+  assert.deepEqual([missed.status, retry.status], ['hidden', 'hidden']);
 });
 
 test('Recent Imagery exports the day each slot shows', async (t) => {
@@ -2411,6 +2519,34 @@ test('field and overlay layers on the globe export their state and age', async (
     assert.equal(state?.status, 'ok', JSON.stringify(panel.view.layerStates));
     assert.ok(state.updatedAgeMs >= 300_000);
   }
+});
+
+test('an overlay at a past time exports the age its frame had then', async () => {
+  const at = Date.now() - 365 * 86_400_000;
+  const rows = [
+    {
+      id: 'weather-radar',
+      name: 'Weather Radar',
+      enabled: true,
+      stats: { lastUpdate: at - 300_000, atMs: at },
+    },
+  ];
+  const c = viewCards({
+    scopeTier: { globe: true, band: 0 },
+    liveLayers: () => rows,
+    inspectorRows: rows,
+    layerModule: () => ({}),
+    valueAt: () => null,
+  });
+  const panel = await readPanelContext(c, opts({ query: '' }));
+  const state = panel.view.layerStates.find(
+    (s) => s.layerId === 'weather-radar',
+  );
+  assert.equal(
+    state?.updatedAgeMs,
+    300_000,
+    JSON.stringify(panel.view.layerStates),
+  );
 });
 
 test('a sky-only search names an unavailable layer', async () => {
@@ -3270,4 +3406,140 @@ test("a mission export reads its pad's local scopes as its card does", async () 
   assert.notEqual(o.cache, false);
   assert.equal(o.limit, LIST_ROWS);
   assert.deepEqual([o.anchor.lat, o.anchor.lon], [28.5, -80.6]);
+});
+
+test('the view export lists a layer on its first load where its card stands', async () => {
+  const rows = [
+    { id: 'volcanoes', name: 'Volcanoes', enabled: true, stats: { count: 1 } },
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: false,
+      lifecycleState: 'enabling',
+      stats: { loading: true },
+    },
+    {
+      id: 'shipwrecks',
+      name: 'Shipwrecks',
+      enabled: true,
+      stats: { count: 1 },
+    },
+    {
+      id: 'cctv',
+      name: 'Cameras',
+      enabled: false,
+      lifecycleState: 'enabling',
+      stats: { loading: true },
+    },
+    { id: 'local-dams', name: 'Dams', enabled: false, stats: {} },
+  ];
+  const live = rows.filter((row) => row.enabled);
+  const c = cards({
+    readViewContextShown: () => true,
+    allLayers: () => rows,
+    liveLayers: () => live,
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    inspectorGroups: () =>
+      live.map(({ id }) => ({
+        layerId: id,
+        scope: 'view',
+        count: 1,
+        items: [{ title: id, identity: { layerId: id, id } }],
+      })),
+  });
+  const { view } = await readPanelContext(c, opts());
+  assert.deepEqual(
+    view.layers.map(({ layerId, status, count }) => [layerId, status, count]),
+    [
+      ['volcanoes', 'ok', 1],
+      ['earthquakes', 'loading', null],
+      ['shipwrecks', 'ok', 1],
+    ],
+  );
+});
+
+test('the view export holds what Inspect shows of fields, overlays and filters on their first load', async () => {
+  const starting = (id, name) => ({
+    id,
+    name,
+    enabled: false,
+    lifecycleState: 'enabling',
+    stats: { loading: true },
+  });
+  const wind = { id: 'wind', name: 'Wind', enabled: true, stats: { count: 1 } };
+  const rows = [
+    starting('weather-radar', 'Rain radar'),
+    wind,
+    starting('air-pressure', 'Pressure'),
+    starting('local-firms', 'Active Fires'),
+    { id: 'seamarks', name: 'Sea marks', enabled: false, stats: {} },
+  ];
+  const modules = {
+    'weather-radar': {},
+    seamarks: {},
+    wind: { getValueAt() {} },
+    'air-pressure': { getValueAt() {} },
+    'local-firms': {
+      getAnalystRecords: () => [],
+      getRowControls: () => ({ filtersInCard: true, info: '3 of 9' }),
+    },
+  };
+  const view = async (over) =>
+    (
+      await readPanelContext(
+        cards({
+          allLayers: () => rows,
+          liveLayers: () => [wind],
+          layerModule: (id) => modules[id],
+          valueAt: (id) =>
+            ({ wind: { value: '12 km/h' }, 'air-pressure': null })[id],
+          ...over,
+        }),
+        opts(),
+      )
+    ).view;
+  const states = (list) => list.map(({ layerId, status }) => [layerId, status]);
+
+  const close = await view();
+  assert.deepEqual(states(close.fields), [
+    ['wind', 'ok'],
+    ['air-pressure', 'pending'],
+  ]);
+  assert.deepEqual(states(close.layerStates), [['weather-radar', 'loading']]);
+  assert.deepEqual(
+    close.filters.map(({ layerId }) => layerId),
+    ['local-firms'],
+  );
+
+  const globe = await view({ scopeTier: { globe: true, band: 0 } });
+  assert.deepEqual(globe.fields, []);
+  assert.deepEqual(states(globe.layerStates), [
+    ['weather-radar', 'loading'],
+    ['wind', 'ok'],
+    ['air-pressure', 'loading'],
+  ]);
+});
+
+test("an item's conditions leave out a field on its first load, as its card does", async () => {
+  const c = cards({
+    card: {
+      key: 'earthquakes:one',
+      layerId: 'earthquakes',
+      identity: { id: 'one' },
+      lat: 10,
+      lon: 20,
+    },
+    allLayers: () => [
+      {
+        id: 'wind',
+        name: 'Wind',
+        enabled: false,
+        lifecycleState: 'enabling',
+        stats: { loading: true },
+      },
+    ],
+    valueAt: () => null,
+  });
+  const { conditions } = await readPanelContext(c, opts());
+  assert.deepEqual(conditions.fields, []);
 });

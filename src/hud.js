@@ -55,6 +55,7 @@ import {
   formatHudSlewLine,
   formatHudWhereLine,
   formatViewportScale,
+  HUD_WHERE_CLOSE_ALT_M,
   HUD_WHERE_MAX_CITY_KM,
   HUD_WHERE_ORBITAL_ALT_M,
 } from './hudTelemetry.js';
@@ -71,24 +72,28 @@ const skyTime = worldTimeFor('sky');
 /** Color palettes keyed by shader mode; applied as CSS custom properties. */
 const HUD_COLORS = {
   surveillance: {
-    main: 'rgba(51, 255, 51, 0.8)',
-    glow: 'rgba(51, 255, 51, 0.5)',
-    border: 'rgba(51, 255, 51, 0.2)',
+    highlight: 'rgb(var(--color-green-signal-rgb) / 0.87)',
+    main: 'rgb(var(--color-green-signal-rgb) / 0.8)',
+    glow: 'rgb(var(--color-green-signal-rgb) / 0.5)',
+    border: 'rgb(var(--color-green-signal-rgb) / 0.2)',
   },
   thermal: {
-    main: 'rgba(255, 255, 255, 0.7)',
-    glow: 'rgba(255, 255, 255, 0.4)',
-    border: 'rgba(255, 255, 255, 0.15)',
+    highlight: 'rgb(var(--color-white-rgb) / 0.805)',
+    main: 'rgb(var(--color-white-rgb) / 0.7)',
+    glow: 'rgb(var(--color-white-rgb) / 0.4)',
+    border: 'rgb(var(--color-white-rgb) / 0.15)',
   },
   retro: {
-    main: 'rgba(255, 170, 0, 0.8)',
-    glow: 'rgba(255, 170, 0, 0.5)',
-    border: 'rgba(255, 170, 0, 0.2)',
+    highlight: 'rgb(var(--color-amber-pale-rgb) / 0.87)',
+    main: 'rgb(var(--color-amber-strong-rgb) / 0.8)',
+    glow: 'rgb(var(--color-amber-strong-rgb) / 0.5)',
+    border: 'rgb(var(--color-amber-strong-rgb) / 0.2)',
   },
   _default: {
-    main: 'rgba(0, 255, 255, 0.6)',
-    glow: 'rgba(0, 255, 255, 0.4)',
-    border: 'rgba(0, 255, 255, 0.15)',
+    highlight: 'rgb(var(--color-accent-bright-rgb) / 0.74)',
+    main: 'rgb(var(--color-accent-bright-rgb) / 0.6)',
+    glow: 'rgb(var(--color-accent-bright-rgb) / 0.4)',
+    border: 'rgb(var(--color-accent-bright-rgb) / 0.15)',
   },
 };
 
@@ -705,7 +710,10 @@ export class IntelHUD {
       return formatHudWhereLine({ lat, lon, altitudeM: altM });
     }
 
-    const cellKey = `${Math.round(lat / HUD_WHERE_CELL_DEG)}:${Math.round(lon / HUD_WHERE_CELL_DEG)}`;
+    // Down close the nearest city, a bigger one only where the view is in it.
+    const nearKm =
+      Number.isFinite(altM) && altM < HUD_WHERE_CLOSE_ALT_M ? 3 : 25;
+    const cellKey = `${Math.round(lat / HUD_WHERE_CELL_DEG)}:${Math.round(lon / HUD_WHERE_CELL_DEG)}:${nearKm}`;
     if (cellKey !== this._whereCellKey) {
       if (
         this._whereCity &&
@@ -721,7 +729,7 @@ export class IntelHUD {
           .then(() =>
             this._cityLookup(lat, lon, {
               radiusKm: HUD_WHERE_MAX_CITY_KM,
-              nearKm: 25,
+              nearKm,
             }),
           )
           .then((city) => {
@@ -866,6 +874,7 @@ export class IntelHUD {
     const colors = HUD_COLORS[styleName] || HUD_COLORS._default;
     const patch = {
       colors: {
+        '--hud-highlight': colors.highlight,
         '--hud-color': colors.main,
         '--hud-glow': colors.glow,
         '--hud-border': colors.border,
@@ -1063,6 +1072,11 @@ export class IntelHUD {
   /** @returns {boolean} Whether the HUD is currently visible. */
   get visible() {
     return this._visible;
+  }
+
+  /** @returns {boolean} Whether the HUD view is currently on screen. */
+  get displayed() {
+    return this._displayed;
   }
 
   attachDataManager(dataManager) {

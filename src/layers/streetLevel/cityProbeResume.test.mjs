@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COVERAGE_DEADLINE_MS, COVERAGE_RETRY_MS } from './cityMarkers.js';
 import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
+import { until } from '../../testSupport/until.mjs';
 
 const flush = async (n = 30) => {
   for (let i = 0; i < n; i++) await Promise.resolve();
@@ -35,14 +36,19 @@ test('a city whose probe failed is asked again after the wait, alone', async (t)
       }),
     ],
   });
-  await new Promise((r) => setTimeout(r, 20));
+  // Each coverage read ends with state.notify.
+  let reads = 0;
+  s.state.notify = () => {
+    reads += 1;
+  };
+  await until(() => reads === 1);
   assert.deepEqual(s.names(), ['Paris']);
   lyonDown = false;
   clock.now += COVERAGE_RETRY_MS * 5;
   s.markers.detach();
   s.markers.attach({}); // toggle
   s.markers.update();
-  await new Promise((r) => setTimeout(r, 20));
+  await until(() => reads === 2);
   assert.equal(
     asked.filter((n) => n === 'Paris').length,
     1,

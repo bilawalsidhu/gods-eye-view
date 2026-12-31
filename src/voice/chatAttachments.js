@@ -16,6 +16,19 @@ const itemText = (value, maxLength) =>
   );
 
 /**
+ * What an item's `readData` gives, as plain JSON with each text cleaned as
+ * above; null when it gives nothing.
+ */
+const itemData = (readData) => {
+  const data = readData?.();
+  return data && typeof data === 'object'
+    ? JSON.parse(JSON.stringify(data), (key, value) =>
+        typeof value === 'string' ? itemText(value, Infinity) : value,
+      )
+    : null;
+};
+
+/**
  * Draft-only attachments, held on the voice control presenter. Providers
  * receive text only when the person sends.
  */
@@ -27,7 +40,11 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
   let disposed = false;
   const publish = (patch = {}) =>
     ui.update('chat', {
-      attachments: [...items].map(([key, item]) => ({ key, name: item.name })),
+      attachments: [...items].map(([key, { name, icon }]) => ({
+        key,
+        name,
+        ...(icon && { icon }),
+      })),
       locked,
       ...patch,
     });
@@ -55,6 +72,7 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
   }
   function attachItem(item, { focus = true } = {}) {
     try {
+      const data = itemData(item.readData);
       add(`item:${item.key}`, {
         kind: 'map-item',
         name:
@@ -63,6 +81,9 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
           t('Unknown'),
         itemKind: itemText(item.itemKind, 60),
         layer: itemText(item.layer, 80),
+        ...(item.icon && { icon: item.icon }),
+        ...(data && { data }),
+        ...(item.readData && { readData: item.readData }),
         ...(typeof item.resolveLocation === 'function'
           ? { resolveLocation: item.resolveLocation }
           : {}),
@@ -103,7 +124,11 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
       }
     }),
     // The card's Ask icon: the picked item, attached to the draft so the
-    // person asks their own question about it. Nothing is sent yet.
+    // person asks their own question about it. Nothing is sent yet. An
+    // application's own item can carry an `icon` for its chip and
+    // `readData()`: fields for the model, read now (they count towards the
+    // size limit) and again as the message is sent. When that second read
+    // gives nothing, what was read first is sent.
     ui.on('chat-item', (item) => {
       if (!item?.key) return;
       if (locked) queued.set(item.key, item);
@@ -182,7 +207,15 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
     },
     close,
     snapshot({ resolveLocations = false } = {}) {
-      const result = [...items.values()].map(({ resolveLocation, ...item }) => {
+      const result = [...items.values()].map((held) => {
+        const { resolveLocation, readData, icon, ...item } = held;
+        if (resolveLocations && readData) {
+          try {
+            item.data = itemData(readData) ?? item.data;
+          } catch {
+            // Keep what was read when the item was attached.
+          }
+        }
         if (item.kind === 'map-layer')
           return {
             ...item,

@@ -250,3 +250,203 @@ test('a synchronous read of an ordinary coordinate formats no numbers', async (t
   toFixed.mock.restore();
   assert.equal(toFixed.mock.callCount(), 0);
 });
+
+test('eviction drops the least recently stored or read entry, over random stores and reads', async () => {
+  const bound = 8;
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: bound,
+  });
+  // The reference: a list from least to most recently used.
+  const order = [];
+  const use = (i) => {
+    const at = order.indexOf(i);
+    if (at >= 0) order.splice(at, 1);
+    order.push(i);
+  };
+  let state = 20261212;
+  const next = (n) => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((state / 4294967296) * n);
+  };
+  for (let step = 0; step < 600; step += 1) {
+    const i = next(24);
+    if (next(3) === 0) {
+      await terrain.resolveEllipsoidalGround([pointAt(i)]);
+      // A warm point is read (and so used) by the resolve, a cold one stored.
+      use(i);
+      while (order.length > bound) order.shift();
+    } else {
+      const warm = order.includes(i);
+      assert.equal(
+        terrain.cachedEllipsoidalGround(0, lonAt(i)),
+        warm ? heightAt(lonAt(i)) : null,
+        `step ${step}: coordinate ${i}`,
+      );
+      if (warm) use(i);
+    }
+  }
+});
+
+test('a copy kept in step through takeCacheChanges and importCacheChanges ends with the same entries in the same recency order, over random stores and evictions', async () => {
+  const bound = 8;
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: bound,
+  });
+  const copy = createTerrainHeights({
+    source: {
+      async getHeights() {
+        throw new Error('a copy asks no service');
+      },
+    },
+    maxCacheEntries: Number.MAX_SAFE_INTEGER,
+  });
+  // The reference: the original's keys from least to most recently stored.
+  const order = [];
+  let state = 20261213;
+  const next = (n) => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((state / 4294967296) * n);
+  };
+  for (let step = 0; step < 400; step += 1) {
+    // Only cold points, so the resolve stores (and evicts) and never reads.
+    const batch = [];
+    for (let k = next(4); k >= 0; k -= 1) {
+      const i = next(40);
+      if (!order.includes(i) && !batch.includes(i)) batch.push(i);
+    }
+    await terrain.resolveEllipsoidalGround(batch.map(pointAt));
+    for (const i of batch) {
+      order.push(i);
+      while (order.length > bound) order.shift();
+    }
+    if (next(5) === 0) copy.importCacheChanges(terrain.takeCacheChanges());
+  }
+  copy.importCacheChanges(terrain.takeCacheChanges());
+
+  // A cache's first take gives every entry, least recent first.
+  const { cleared, set, drop } = copy.takeCacheChanges();
+  assert.equal(cleared, true);
+  assert.deepEqual(drop, []);
+  const keyOf = (i) => Math.round(lonAt(i) * 1e5);
+  assert.deepEqual(
+    set.map(([key]) => key),
+    order.map(keyOf),
+  );
+  for (const [key, entry] of set) {
+    const i = order[order.map(keyOf).indexOf(key)];
+    assert.deepEqual(entry, {
+      ellipsoid: heightAt(lonAt(i)),
+      source: 'reearth',
+    });
+  }
+});
+
+test('takeCacheChanges gives every entry first, then what was stored and dropped since, as copies', async () => {
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: 3,
+  });
+  await terrain.resolveEllipsoidalGround([pointAt(1), pointAt(2)]);
+  // A read makes 1 the most recent: the first take is in recency order.
+  terrain.cachedEllipsoidalGround(0, lonAt(1));
+  const first = terrain.takeCacheChanges();
+  assert.equal(first.cleared, true);
+  assert.deepEqual(
+    first.set.map(([key]) => key),
+    [200, 100],
+  );
+  assert.deepEqual(first.drop, []);
+  first.set[1][1].ellipsoid = -1;
+  assert.equal(
+    terrain.cachedEllipsoidalGround(0, lonAt(1)),
+    heightAt(lonAt(1)),
+  );
+
+  assert.deepEqual(terrain.takeCacheChanges(), {
+    cleared: false,
+    set: [],
+    drop: [],
+  });
+
+  // 3 and 4 stored; 4 evicts the coldest, 2 (1 was read since).
+  await terrain.resolveEllipsoidalGround([pointAt(3), pointAt(4)]);
+  const later = terrain.takeCacheChanges();
+  assert.equal(later.cleared, false);
+  assert.deepEqual(
+    later.set.map(([key]) => key),
+    [300, 400],
+  );
+  assert.deepEqual(later.drop, [200]);
+});
+
+test('a read by 3-decimal cell indices finds the entry the read by degrees finds', async () => {
+  const points = [];
+  for (const lat of [-89.999, -45.5, -0.001, 0, 0.0005, 12.345, 89.999])
+    for (const lon of [-179.999, -120.5, -0.001, 0, 10.0015, 179.999])
+      // Snapped to the 3-decimal grid, as the ground floor warms cells.
+      points.push({ lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) });
+  const terrain = createTerrainHeights({
+    source: {
+      async getHeights(chunk) {
+        return chunk.map((item) => ({ ellipsoid: item.lat * 1000 + item.lon }));
+      },
+    },
+  });
+  await terrain.resolveEllipsoidalGround(points);
+  for (let latIndex = -90000; latIndex <= 90000; latIndex += 997)
+    for (const lonIndex of [-180000, -120500, -1, 0, 1, 10002, 179999])
+      assert.equal(
+        terrain.cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex),
+        terrain.cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000),
+      );
+  for (const { lat, lon } of points) {
+    const latIndex = Math.round(lat * 1000);
+    const lonIndex = Math.round(lon * 1000);
+    const byDegrees = terrain.cachedRealEllipsoidalGround(
+      latIndex / 1000,
+      lonIndex / 1000,
+    );
+    assert.notEqual(byDegrees, null, `${lat},${lon} is warm`);
+    assert.equal(
+      terrain.cachedRealEllipsoidalGroundAtCell(latIndex, lonIndex),
+      byDegrees,
+    );
+  }
+  // Past the packed range both fall back to the text key: a warm one too.
+  await terrain.resolveEllipsoidalGround([{ lat: 600, lon: 0.5 }]);
+  assert.equal(
+    terrain.cachedRealEllipsoidalGroundAtCell(600000, 500),
+    600 * 1000 + 0.5,
+  );
+  assert.equal(terrain.cachedRealEllipsoidalGroundAtCell(600000, 501), null);
+});
+
+test('a pinned cell outlives the cap however cold, until unpinned; every store and eviction counts', async () => {
+  const terrain = createTerrainHeights({
+    source: stubSource(),
+    maxCacheEntries: 4,
+  });
+  const before = terrain.cacheRevision();
+  // The coldest cell, pinned before it is stored, twice.
+  terrain.pinKey(terrain.cellKeyAt(0, 0));
+  terrain.pinKey(terrain.cellKeyAt(0, 0));
+  for (let i = 0; i < 6; i += 1)
+    await terrain.resolveEllipsoidalGround([pointAt(i)]);
+  assert.ok(terrain.cacheRevision() > before);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), heightAt(0));
+  // The next coldest went in its place.
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(1)), null);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(2)), null);
+  // Pinned twice: one unpin keeps it.
+  terrain.unpinKey(terrain.cellKeyAt(0, 0));
+  await terrain.resolveEllipsoidalGround([pointAt(6)]);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), heightAt(0));
+  // Unpinned, it goes as any cell does once four newer are stored (the
+  // read above made it the most recent).
+  terrain.unpinKey(terrain.cellKeyAt(0, 0));
+  for (let i = 7; i < 11; i += 1)
+    await terrain.resolveEllipsoidalGround([pointAt(i)]);
+  assert.equal(terrain.cachedEllipsoidalGround(0, lonAt(0)), null);
+});

@@ -1,4 +1,5 @@
 import '../testSupport/registerDom.mjs';
+import { holdOpening } from '../app/openingState.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -7,20 +8,23 @@ import { nextTick, ref, watch } from 'vue';
 import { OrbitController } from '../orbit.js';
 import { bhoteKoshiPlaceRecords } from '../data/bhoteKoshiLocator.js';
 import { INCIDENT_OVERVIEW_PLACES } from '../data/bhoteKoshiIncidentPlaces.js';
-import { toLonLatH } from '../geo/ellipsoid.js';
+import { fromDegreesInto, toLonLatH } from '../geo/ellipsoid.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { LocationSearch } from './locationSearch.js';
 import { NavigationController } from './navigationController.js';
 import { controlCctv } from '../voice/gevActions.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
+import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
 import { installEntityContext } from './entityContextBridge.js';
+import { rideFaceFor } from './rideFace.js';
 import { createLayerCounts } from './layerCounts.js';
 import { announcePlacePick, installPlacePick } from './placePick.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { placeIdentity } from './placeCard.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useAreasStore } from './stores/areas.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
@@ -34,6 +38,9 @@ import {
   STREET_LEVEL_PHOTO_REQUEST_EVENT,
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
+import { drawMarkAt } from '../annotations/drawMarks.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { viewFrameOf } from '../geo/viewFrame.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -143,6 +150,151 @@ test('Context names nothing under a card painted on top, and keeps its card', (t
   const cleared = clears;
   tap(null, null);
   assert.equal(clears, cleared, 'a card over open map is not open map');
+});
+
+// Drawn shapes take no picks: a click on one lands on the ground under it.
+test('a click on a drawn shape selects it and asks for its card instead of letting go', (t) => {
+  let ground = null;
+  const viewer = {
+    scene: {
+      pick: () => null,
+      drillPick: () => [],
+      pickPositionSupported: true,
+      pickPosition: () => ground,
+      canvas: { clientWidth: 1000, clientHeight: 1000 },
+    },
+  };
+  // 1 km straight above the click with a 90° view 1000 px tall: 2 m a
+  // pixel on the ground.
+  const camera = fakeCameraPort({ pose: { fovy: Math.PI / 2 } });
+  const unbind = bindRenderer(viewer, { camera: camera.port });
+  const clickAt = (lon, lat) => {
+    ground = fromDegreesInto(lon, lat, 0, { x: 0, y: 0, z: 0 });
+    const above = fromDegreesInto(lon, lat, 1000, { x: 0, y: 0, z: 0 });
+    const down = {
+      x: (ground.x - above.x) / 1000,
+      y: (ground.y - above.y) / 1000,
+      z: (ground.z - above.z) / 1000,
+    };
+    camera.setPose({ position: above, direction: down });
+    input.click();
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const yard = {
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+  };
+  const road = {
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 0.01],
+    ],
+  };
+  let marks = [yard, road];
+  const selected = [];
+  let deselected = 0;
+  const previous = globalThis.window.__gevAnnotations;
+  globalThis.window.__gevAnnotations = {
+    count: () => marks.length,
+    drawnMarkAt: (at, reachM) => drawMarkAt(marks, at, reachM),
+    select: (id) => selected.push(id) > 0,
+    deselect: () => deselected++,
+  };
+  const asked = [];
+  const onDetails = (event) => asked.push(event.detail.id);
+  document.addEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+  t.after(() => {
+    document.removeEventListener(DRAW_MARK_DETAILS_EVENT, onDetails);
+    globalThis.window.__gevAnnotations = previous;
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  clickAt(30.01, 50.005);
+  assert.deepEqual(selected, ['a1']);
+  assert.deepEqual(asked, ['a1']);
+  assert.equal(clears, 0, 'the click opens the shape, it does not let go');
+  // A metre of longitude at the equator, in degrees.
+  const metre = 1 / ((Math.PI / 180) * 6371008.8);
+  clickAt(10 + 10 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '10 m (5 px) off a line picks it');
+  clickAt(10 + 30 * metre, 0.005);
+  assert.deepEqual(asked, ['a1', 'l1'], '30 m (15 px) off it is open ground');
+  assert.equal(clears, 1);
+  assert.equal(deselected, 1);
+  marks = [];
+  clickAt(30.01, 50.005);
+  assert.equal(clears, 2, 'nothing drawn: open ground');
+});
+
+// An imported file's feature is its own area: a click on it opens its page
+// in Context ▸ Areas, and selects nothing.
+test('a click on an imported feature opens its page', (t) => {
+  let picked = null;
+  const viewer = {
+    scene: {
+      pick: () => (picked ? { id: picked } : null),
+      drillPick: () => [],
+    },
+  };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  const previous = globalThis.window.__gevGeoImport;
+  globalThis.window.__gevGeoImport = {
+    featureAtHit: (hit) =>
+      hit?.set === 'geo-import:3:shapes' && hit.id === 's4'
+        ? { importId: 'import-1', index: 4 }
+        : null,
+  };
+  t.after(() => {
+    globalThis.window.__gevGeoImport = previous;
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const named = [];
+  store.select = (identity) => named.push(identity.id);
+  const areas = useAreasStore(pinia);
+  picked = { set: 'geo-import:3:shapes', id: 's4' };
+  input.click();
+  assert.equal(areas.openId, 'import:import-1:4');
+  assert.deepEqual(named, [], 'nothing is selected');
+  areas.closeArea();
+  picked = { set: 'geo-import:3:shapes', id: 's9' };
+  input.click();
+  assert.equal(areas.openId, null, 'an item the file does not name');
 });
 
 // The card offers the orbital view only for a satellite that can be ridden;
@@ -297,6 +449,75 @@ test('a moving item offers its own view only for the exact entry candidate', (t)
   assert.equal(store.canCockpit(), true, 'the cab view is offered');
   store.card = item('fires', 'f1');
   assert.equal(store.canCockpit(), false, 'a fire never is');
+});
+
+// What is on the vessels layer but never moves (an aid to navigation) has no
+// bridge and nothing to follow; a distress beacon drifts, so it is followed
+// but has no bridge. A vessel, one whose type names the buoys it works on
+// among them, keeps both, and a search-and-rescue aircraft's own view is its
+// cockpit, not a bridge. A card built without its record goes by its MMSI.
+test('a fixed mark on the vessels layer offers neither Bridge view nor Follow', (t) => {
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map(),
+    getAll: () => [],
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+  });
+  const store = useEntityCardStore(pinia);
+  const cockpit = useCockpitStore(pinia);
+  const vesselCard = (id, mmsi, type = null) => ({
+    key: `ais-live-vessels:${id}`,
+    layerId: 'ais-live-vessels',
+    kind: 'vessel',
+    identity: { layerId: 'ais-live-vessels', id },
+    modelSubject: { fleet: 'vessel', type, mmsi, virtual: false },
+  });
+  const offered = (id) => {
+    cockpit.publishPresence({
+      entryAvailable: true,
+      entryLayerId: 'ais-live-vessels',
+      entryId: id,
+    });
+    return { cockpit: store.canCockpit(), follow: store.canFollow() };
+  };
+  store.card = vesselCard('aid', '992351234');
+  assert.deepEqual(offered('aid'), { cockpit: false, follow: false });
+  store.card = vesselCard('beacon', '970123456');
+  assert.deepEqual(offered('beacon'), { cockpit: false, follow: true });
+  store.card = vesselCard('handler', '235000002', 'Buoy Handling Vessel');
+  assert.deepEqual(offered('handler'), { cockpit: true, follow: true });
+  // Built without its record (no model subject): its MMSI says what it is.
+  store.card = {
+    key: 'ais-live-vessels:992351234',
+    layerId: 'ais-live-vessels',
+    kind: 'vessel',
+    identity: {
+      layerId: 'ais-live-vessels',
+      id: '992351234',
+      vesselId: '992351234',
+    },
+  };
+  assert.deepEqual(offered('992351234'), { cockpit: false, follow: false });
+  store.card = vesselCard('ship', '235000001');
+  assert.deepEqual(offered('ship'), { cockpit: true, follow: true });
+  assert.equal(rideFaceFor(store.card, cockpit.presence).label, 'Bridge view');
+  store.card = vesselCard('sar', '111232500');
+  assert.deepEqual(offered('sar'), { cockpit: true, follow: true });
+  assert.deepEqual(rideFaceFor(store.card, cockpit.presence), {
+    icon: 'flight',
+    label: 'Enter Cockpit',
+  });
 });
 
 // The card says Following only while the camera follows the card's own item,
@@ -1325,6 +1546,7 @@ test('the map’s Esc leaves the pick to an Esc another owner takes', (t) => {
   esc(document.body);
   assert.equal(store.card?.key, key, 'a playing scene owns this Escape');
   scenes.publishPanel({ running: false });
+  add({ role: 'dialog', 'aria-modal': 'true', hidden: '' });
   assert.equal(esc(document.body).defaultPrevented, true);
   assert.equal(store.card, null, 'an unowned Esc clears the photo card');
   assert.equal(store.wasDismissed(key), false, 'Esc keeps the photo open');
@@ -2436,6 +2658,17 @@ for (const layerId of ['transit', 'rail', 'local-adsb']) {
   });
 }
 
+/**
+ * Add `listener` to a fake camera port's `event`: `events.get(event)()` then
+ * calls every listener the event has. Returns its off.
+ */
+function addListener(events, event, listener) {
+  const listeners = [...(events.get(event)?.listeners ?? []), listener];
+  const fire = () => listeners.forEach((cb) => cb());
+  events.set(event, Object.assign(fire, { listeners }));
+  return () => events.delete(event);
+}
+
 test('a quiet spell between thresholded changes keeps an active camera move unsettled', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
@@ -2445,10 +2678,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
     camera: {
       pose: () => ({ lat: 47, lon: -122, height: 40_000 }),
       viewRectangle: () => null,
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2483,6 +2713,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
   events.get('moveEnd')();
   assert.equal(settled.at(-1), true);
 
+  settled.length = 0;
   events.get('changed')();
   t.mock.timers.tick(1300);
   assert.equal(
@@ -2501,10 +2732,7 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
     camera: {
       pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
       viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2546,6 +2774,505 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
   assert.equal(store.view.corners, null);
 });
 
+// Inspect's centre and corners can come from the GPU a frame or two after
+// they are asked for: nothing waits for them, they are published when they
+// arrive, and the view is the one the same hits picked synchronously give.
+function asyncViewFixture(
+  t,
+  pose,
+  { renderer, groundFloors, drawnAt = () => 0 } = {},
+) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit, setPose, stepChanged } = fakeCameraPort({
+    pose,
+    viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
+  });
+  const unbind = bindRenderer(viewer, { camera: port, ...renderer });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let skyUntil = 0.25;
+  const ground = (_, x, y) =>
+    x === 1 && y < skyUntil
+      ? null
+      : { lat: 1 - 2 * y, lon: 2 * x - 1, height: drawnAt(x, y) };
+  const syncPicks = [];
+  const reads = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    groundFloors,
+    getDataManager: () => null,
+    pickWorld: (...args) => {
+      syncPicks.push(args.slice(1));
+      return ground(...args);
+    },
+    pickWorldAsync: (_, points) => {
+      const { promise, resolve, reject } = Promise.withResolvers();
+      reads.push({
+        points,
+        // The GPU's answer: what the frame had at each point.
+        answer: () => resolve(points.map(([x, y]) => ground(_, x, y))),
+        // The renderer went away first.
+        drop: () => resolve(null),
+        fail: () => reject(new Error('depth read timed out')),
+      });
+      return promise;
+    },
+  });
+  const published = [];
+  const setView = store.setView;
+  store.setView = (view, options) => {
+    published.push(options?.settled ?? true);
+    setView(view, options);
+  };
+  t.after(() => {
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  return {
+    store,
+    port,
+    emit,
+    setPose,
+    stepChanged,
+    reads,
+    syncPicks,
+    published,
+    setSky: (y) => (skyUntil = y),
+  };
+}
+
+test('following keeps the world-space camera frame', async (t) => {
+  const pose = { ...poseAt(45, 10, 11000, 90, 0), frameIsIdentity: false };
+  const { store, reads } = asyncViewFixture(t, pose);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(pose));
+});
+
+test('following a cruising aircraft reads the view about once a second', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (second) => poseAt(45 + (second * 221) / 111_200, 10, 16_400);
+  const { store, port, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  port.followed = { key: 'flights:abc123' };
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  stepChanged();
+  for (let second = 1; second <= 10; second++) {
+    now += 1000;
+    setPose(at(second));
+    stepChanged();
+    t.mock.timers.tick(1000);
+    reads.at(-1).answer();
+    await setImmediate();
+    assert.deepEqual(store.view.frustum, viewFrameOf(at(second)));
+  }
+  assert.ok(reads.length <= 12, 'no more than once a second');
+});
+
+test('a drag reads the view when it starts, every five seconds, after a large change and when it ends', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (step) => poseAt(45 + (step * 221) / 111_200, 10, 16_400);
+  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  t.mock.timers.tick(0);
+  const before = reads.length;
+  emit('moveStart');
+  stepChanged();
+  const started = reads.length;
+  assert.equal(started, before + 1, 'the start is read');
+  const move = (step) => {
+    now += 1000;
+    setPose(at(step));
+    stepChanged();
+    t.mock.timers.tick(1000);
+  };
+  for (let second = 1; second <= 4; second++) move(second);
+  assert.equal(reads.length, started, 'no read for each small step');
+  for (let second = 5; second <= 9; second++) move(second);
+  assert.equal(reads.length, started + 1, 'a long move is read again');
+  // Past half the camera's height.
+  move(60);
+  assert.equal(reads.length, started + 2, 'a large change is read');
+  move(61);
+  emit('moveEnd');
+  assert.equal(reads.length, started + 3, 'the end is read');
+  reads.at(-1).answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(at(61)));
+});
+
+// Google 3D over Denver, seen at a slant: the middle of the screen is on a
+// followed aircraft, and ground floor cells land when a test lets them.
+function coldFloorView(t) {
+  const loaded = new Set();
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const asked = [];
+  const warmed = [];
+  const sceneSamples = [];
+  const fixture = asyncViewFixture(t, poseAt(39.74, -104.99, 2600, 0, -45), {
+    drawnAt: (x, y) => (y === 0.5 ? 2500 : x ? 1650 : 1620),
+    renderer: {
+      globe: { isGlobeVisible: () => false },
+      capabilities: new Set(['sampleHeight']),
+      query: {
+        sampleHeightNow: (at, { against } = {}) => {
+          if (against !== 'terrain') sceneSamples.push(at);
+          return null;
+        },
+      },
+    },
+    groundFloors: {
+      cachedGroundFloor: (lat, lon) =>
+        loaded.has(cell(lat, lon)) ? 1600 : null,
+      warmGroundFloor: (points) => warmed.push(...points),
+      resolveGroundFloorCells(points) {
+        const { promise, resolve } = Promise.withResolvers();
+        asked.push({
+          land() {
+            for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+            resolve();
+          },
+          fail: resolve,
+        });
+        return promise;
+      },
+    },
+  });
+  t.mock.timers.tick(0);
+  return { ...fixture, asked, warmed, sceneSamples };
+}
+
+test('a still view over Google 3D takes its ground floor when the cells land, without a scene sample', async (t) => {
+  const { store, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  assert.equal(store.view.frustum.groundM, 1620, 'the lowest drawn point');
+  const { center, corners } = store.view;
+  // The ground of the first cells can move the centre into one more.
+  for (let i = 0; i < asked.length; i++) {
+    asked[i].land();
+    await setImmediate();
+  }
+  assert.equal(store.view.frustum.groundM, 1600);
+  assert.deepEqual([store.view.center, store.view.corners], [center, corners]);
+  assert.ok(asked.length <= 3);
+  assert.equal(reads.length, 1, 'the camera is not read again');
+  assert.ok(!published.includes(false));
+  assert.deepEqual([warmed, sceneSamples], [[], []]);
+});
+
+test('a ground floor cell that fails is not asked for again, and one that lands under a moving camera waits for its next read', async (t) => {
+  const { store, emit, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  asked[0].fail();
+  await setImmediate();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(published, [true]);
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(asked.length, 2);
+  emit('moveStart');
+  asked[1].land();
+  await setImmediate();
+  assert.deepEqual(published, [true, true]);
+  assert.equal(store.view.frustum.groundM, 1620);
+  reads[2].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, true, false]);
+  assert.equal(asked.length, 2, 'a moving read only warms');
+  assert.ok(warmed.length <= 1);
+  assert.deepEqual(sceneSamples, []);
+});
+
+test("Inspect's view read without waiting on the GPU is published when it arrives, as a synchronous read gives it", async (t) => {
+  const { store, reads, syncPicks, published, emit, setSky } =
+    asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].points, [
+    [0.5, 0.5],
+    [0, 0],
+    [0, 1],
+    [1, 1],
+    [1, 0],
+    [0, 0.25],
+    [0, 0.5],
+    [0, 0.75],
+    [1, 0.25],
+    [1, 0.5],
+    [1, 0.75],
+  ]);
+  assert.equal(store.view, null, 'nothing is published before the answer');
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(syncPicks, [], 'no synchronous pick');
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(store.view.center, { lat: 0, lon: 0 });
+  assert.deepEqual(store.view.corners, [
+    { lat: 1, lon: -1 },
+    { lat: -1, lon: -1 },
+    { lat: -1, lon: 1 },
+    { lat: 0.5, lon: 1, edge: true },
+  ]);
+  setSky(1);
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(store.view.corners, null, 'a top corner with no side hit');
+  assert.deepEqual(syncPicks, []);
+});
+
+test('an answer from the GPU keeps the settle of its read, unless the camera moved since or a later read supersedes it', async (t) => {
+  const { reads, published, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  emit('moveStart');
+  assert.equal(reads.length, 2, 'a moving read');
+  reads[1].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, false]);
+  // A change reads at once, or when its second is up.
+  emit('changed');
+  if (reads.length === 2) t.mock.timers.tick(1000);
+  assert.equal(reads.length, 3);
+  reads[2].answer();
+  await setImmediate();
+  emit('moveEnd');
+  assert.equal(reads.length, 4, 'the settled read');
+  // The camera moves again before its answer; within the second, no read.
+  emit('changed');
+  assert.equal(reads.length, 4);
+  reads[3].answer();
+  await setImmediate();
+  assert.deepEqual(
+    published,
+    [true, false, false, false],
+    'the settled read is published unsettled',
+  );
+  // The moving read, then the quiet one: the earlier answer is superseded.
+  t.mock.timers.tick(1300);
+  assert.equal(reads.length, 6);
+  reads[4].answer();
+  await setImmediate();
+  assert.equal(published.length, 4);
+  reads[5].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, false, false, false, true]);
+});
+
+test('a failed read falls back to picking point by point only when it is the newest; a dropped one publishes nothing', async (t) => {
+  const { store, reads, syncPicks, published, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  emit('moveEnd');
+  assert.equal(reads.length, 2);
+  reads[0].fail();
+  await setImmediate();
+  assert.deepEqual(syncPicks, [], 'a superseded read does no picking');
+  assert.deepEqual(published, []);
+  reads[1].fail();
+  await setImmediate();
+  assert.deepEqual(
+    syncPicks,
+    [
+      [0.5, 0.5],
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [1, 0.25],
+    ],
+    'the centre, the corners, then the side down from the missed corner',
+  );
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(store.view.corners.at(-1), {
+    lat: 0.5,
+    lon: 1,
+    edge: true,
+  });
+  syncPicks.length = 0;
+  emit('moveEnd');
+  reads[2].drop();
+  await setImmediate();
+  assert.deepEqual(syncPicks, []);
+  assert.deepEqual(published, [true]);
+});
+
+test('a throw while publishing an answer is reported, not swallowed', async (t) => {
+  const { store, reads } = asyncViewFixture(t);
+  const reported = [];
+  const reportError = globalThis.reportError;
+  globalThis.reportError = (error) => reported.push(error);
+  t.after(() => (globalThis.reportError = reportError));
+  const broken = new Error('setView broke');
+  store.setView = () => {
+    throw broken;
+  };
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(reported, [broken]);
+});
+
+test('without asynchronous picks, or with Inspect hidden by the time they arrive, the view is read as before', async (t) => {
+  const { store, reads, published, syncPicks, emit } = asyncViewFixture(t);
+  t.mock.timers.tick(0);
+  document.body.classList.add('ui-clean-view');
+  t.after(() => document.body.classList.remove('ui-clean-view'));
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(published, [], 'hidden: dropped');
+  assert.equal(store.view, null);
+  document.body.classList.remove('ui-clean-view');
+  await setImmediate();
+  assert.equal(reads.length, 2, 'showing Inspect reads again');
+  reads[1].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true]);
+  assert.deepEqual(syncPicks, []);
+  reads.length = 0;
+  emit('moveEnd');
+  assert.equal(reads.length, 1);
+});
+
+test('no view reads while the opening plays; one when it ends', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const events = new Map();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
+      viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
+      on: (event, listener) => addListener(events, event, listener),
+    },
+  });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  let picks = 0;
+  const release = holdOpening();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: () => {
+      picks += 1;
+      return { lat: 0, lon: 0 };
+    },
+  });
+  t.after(() => {
+    release();
+    disconnect();
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  events.get('moveStart')();
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  events.get('changed')();
+  t.mock.timers.tick(1300);
+  assert.equal(picks, 0, 'nothing is picked while the opening plays');
+  assert.equal(store.view, null, 'and no view is published');
+  release();
+  assert.ok(picks > 0, 'the view is read when the opening ends');
+  assert.notEqual(store.view, null);
+});
+
+// The phone shell keeps Context's disclosure open while another sheet, or
+// none, covers it: the camera's moves read nothing from the GPU until the
+// Context sheet shows Inspect, which then reads the view at once.
+test('a hidden Inspect reads no view while the camera moves; showing it reads at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pinia = createPinia();
+  const store = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const owner = chrome.connect({});
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const { port, emit } = fakeCameraPort();
+  const unbind = bindRenderer(viewer, { camera: port });
+  const picks = [];
+  const body = document.body;
+  body.classList.add('mobile-shell');
+  body.setAttribute('data-mobile-sheet', 'layers');
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => null,
+    pickWorld: (_, x, y) => {
+      picks.push([x, y]);
+      return { lon: x - 0.5, lat: y - 0.5 };
+    },
+  });
+  t.after(() => {
+    disconnect();
+    body.classList.remove('mobile-shell');
+    body.removeAttribute('data-mobile-sheet');
+    chrome.detach(owner);
+    unbind();
+    input.destroy();
+  });
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('changed');
+  t.mock.timers.tick(1300);
+  emit('moveEnd');
+  body.removeAttribute('data-mobile-sheet');
+  await setImmediate();
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(
+    picks,
+    [],
+    'no pick while the flag says open and no sheet shows it',
+  );
+  assert.equal(store.view, null);
+  body.setAttribute('data-mobile-sheet', 'context');
+  await setImmediate();
+  await nextTick();
+  assert.equal(
+    picks.length,
+    5,
+    'the Context sheet reads the centre and corners at once',
+  );
+  assert.equal(store.view.corners.length, 4);
+  body.setAttribute('data-mobile-sheet', 'layers');
+  await setImmediate();
+  await nextTick();
+  picks.length = 0;
+  emit('changed');
+  t.mock.timers.tick(1300);
+  assert.deepEqual(picks, [], 'leaving the sheet stops the reads again');
+});
+
 test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnibar still reads its centre', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pinia = createPinia();
@@ -2556,7 +3283,7 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort();
+  const { port, emit } = fakeCameraPort({ pose: poseAt(0, 0, 1000) });
   let lon = 0;
   const picks = [];
   const sampleHeightNow = t.mock.fn(() => 250);
@@ -2592,6 +3319,8 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   t.mock.timers.tick(0);
   assert.equal(picks.length, 5);
   assert.equal(store.view.groundM, 250);
+  assert.equal(store.view.frustum.groundM, 250);
+  const inspectReads = sampleHeightNow.mock.callCount();
   picks.length = 0;
   for (const tab of ['lists', 'pinned']) {
     tabs.setInspectorTab(tab);
@@ -2601,12 +3330,13 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
     progress({ terrainPending: 1 });
     progress({ terrainPending: 0 });
     assert.deepEqual(picks, []);
-    assert.equal(sampleHeightNow.mock.callCount(), 1);
+    assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   }
   search.focus();
   assert.deepEqual(picks, [[0.5, 0.5]]);
   assert.equal(store.view.center.lon, 2);
-  assert.equal(sampleHeightNow.mock.callCount(), 1);
+  assert.equal(store.view.frustum, null);
+  assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   search.blur();
   picks.length = 0;
   lon++;
@@ -2683,6 +3413,58 @@ test('a stationary Inspector resamples loaded terrain and distinguishes sea leve
   disconnect();
   assert.equal(progress, null, 'disconnect releases the globe listener');
 });
+
+for (const [view, pitch, hit] of [
+  ['the ground', -90, { lat: 46, lon: 8, height: 0 }],
+  ['only sky', 20, null],
+]) {
+  test(`terrain that loads under a still camera corrects the frame of a view of ${view}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const viewer = { scene: {} };
+    const input = fakeInput(viewer);
+    const pinia = createPinia();
+    const chrome = usePanelChromeStore(pinia);
+    const owner = chrome.connect({});
+    chrome.publish(owner, 'global-context-panel', { collapsed: false });
+    const store = useEntityCardStore(pinia);
+    const pose = poseAt(46, 8, 5000, 0, pitch);
+    let terrain = null;
+    let progress;
+    const unbind = bindRenderer(viewer, {
+      camera: fakeCameraPort({ pose }).port,
+      query: { sampleHeightNow: () => terrain },
+      globe: {
+        isGlobeVisible: () => true,
+        on(_, listener) {
+          progress = listener;
+          return () => {};
+        },
+      },
+    });
+    const disconnect = installEntityContext({
+      viewer,
+      pinia,
+      getDataManager: () => null,
+      pickWorld: () => hit,
+    });
+    t.after(() => {
+      disconnect();
+      chrome.detach(owner);
+      input.destroy();
+      unbind();
+    });
+    t.mock.timers.tick(0);
+    assert.equal(store.view.frustum.groundM, 0);
+    progress({ terrainPending: 2 });
+    terrain = 4000;
+    progress({ terrainPending: 0 });
+    assert.deepEqual(
+      store.view.frustum,
+      viewFrameOf(pose, () => 4000),
+    );
+    assert.equal(store.view.groundM, hit && 4000);
+  });
+}
 
 test('on a tilted globe view, what is in view is bounded by the camera, not the middle of the screen', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -2938,10 +3720,7 @@ function inspectorFixture(
     camera: {
       pose: () => pose,
       viewRectangle: () => null,
-      on(event, listener) {
-        cameraEvents.set(event, listener);
-        return () => cameraEvents.delete(event);
-      },
+      on: (event, listener) => addListener(cameraEvents, event, listener),
     },
   });
   const weatherRequests = [];
@@ -3288,6 +4067,28 @@ test('Radio and the Missions roster still get the worldwide counts; a pulse find
     1,
     'an unchanged eligible pulse does not ask again',
   );
+});
+
+test('a moving globe crossing waits for settlement to resample counts and start weather', async (t) => {
+  const f = inspectorFixture(t);
+  f.pose.height = 23_000_000;
+  await f.openAndRead();
+  const samples = f.samples;
+  const updates = f.countUpdates.length;
+  f.pose.height = 20_000;
+  f.cameraEvents.get('moveStart')();
+  await f.advance(400);
+  assert.equal(f.store.scopeTier.globe, false);
+  assert.equal(f.samples, samples);
+  assert.equal(f.countUpdates.length, updates);
+  assert.equal(f.weatherRequests.length, 0);
+
+  f.cameraEvents.get('moveEnd')();
+  await nextTick();
+  await f.advance(400);
+  assert.equal(f.samples, samples + 1);
+  assert.equal(f.countUpdates.length, updates + 1);
+  assert.equal(f.weatherRequests.length, 1);
 });
 
 test('a same-center globe crossing refreshes metadata and pauses weather and admits the globe count', async (t) => {
@@ -3792,6 +4593,51 @@ test('closing a bike station, airspace zone, ALPR camera or storm card lets its 
     'alpr-cameras',
     'weather-cyclones',
   ]);
+});
+
+test('closing a mapped installation card lets that site go on the map, and no other layer or site', (t) => {
+  // The installations module as its layer exposes it: one selected site.
+  let selectedId = 'osm:military:w1';
+  const cleared = [];
+  const installations = {
+    module: {
+      isSelected: (id) => id === selectedId,
+      clearSelection: (id) => {
+        cleared.push(['military-installations', id]);
+        selectedId = null;
+      },
+    },
+  };
+  const quakes = {
+    module: {
+      isSelected: () => true,
+      clearSelection: (id) => cleared.push(['earthquakes', id]),
+    },
+  };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      ['military-installations', installations],
+      ['earthquakes', quakes],
+    ]),
+  );
+  const site = (id) => ({
+    key: `military-installations:${id}`,
+    layerId: 'military-installations',
+    identity: { id },
+  });
+  store.card = site('osm:military:w1');
+  // The card's close button and Esc both leave no card.
+  store.card = null;
+  assert.deepEqual(cleared, [['military-installations', 'osm:military:w1']]);
+  assert.equal(selectedId, null);
+
+  // A card of a site that is not the map's selected one lets nothing go.
+  selectedId = 'osm:military:w2';
+  store.card = site('osm:military:w1');
+  store.card = null;
+  assert.equal(selectedId, 'osm:military:w2');
+  assert.equal(cleared.length, 1, 'neither the other site nor the earthquake');
 });
 
 test('an explicit reselection of the open camera lets a standalone mission over its card go', (t) => {

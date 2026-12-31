@@ -14,7 +14,6 @@ import {
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
-  skyFrustumTest,
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
@@ -22,13 +21,18 @@ import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
 import { formatNumber, getLocale, t } from '../i18n/index.js';
 import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
+import { heightsArePressure } from './flightLevelRule.js';
+
+export { setFlightLevelRule } from './flightLevelRule.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
   VESSEL_CATEGORY_CONTEXT,
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
+import { resolveRecordFlagIso } from './spotlight.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
+import { firePassesFilter } from './firmsIntensity.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import {
   UNNAMED_PLACE_NAMES,
@@ -37,6 +41,12 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
+import {
+  boxReach,
+  recordFrameTest,
+  viewFrameBoxTest,
+  viewFrameTest,
+} from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -67,7 +77,7 @@ const AIRCRAFT = {
 };
 const KINDS = Object.freeze({
   flights: AIRCRAFT,
-  military: AIRCRAFT,
+  military: { ...AIRCRAFT, icon: 'fighter_jet' },
   'local-adsb': AIRCRAFT,
   'ais-live-vessels': {
     kind: msg('vessel'),
@@ -90,7 +100,7 @@ const KINDS = Object.freeze({
   },
   'fire-perimeters': {
     kind: msg('fire perimeter'),
-    icon: 'local_fire_department',
+    icon: 'mode_heat',
     headline: ['acres', 'containedPct'],
   },
   earthquakes: {
@@ -105,24 +115,24 @@ const KINDS = Object.freeze({
   },
   'air-quality': {
     kind: msg('air quality station'),
-    icon: 'air',
+    icon: 'aq',
     headline: ['value', 'band'],
   },
   'military-installations': {
     kind: msg('installation'),
-    icon: 'factory',
+    icon: 'fort',
     headline: ['installationType'],
   },
-  'local-dams': { kind: msg('dam'), icon: 'factory', headline: ['capacity'] },
+  'local-dams': { kind: msg('dam'), icon: 'water', headline: ['capacity'] },
   'local-datacenters': {
     kind: msg('data centre'),
-    icon: 'factory',
+    icon: 'dns',
     headline: ['capacity'],
   },
   'osm-places': { kind: msg('place'), icon: 'location_on' },
   transit: {
     kind: msg('vehicle'),
-    icon: 'train',
+    icon: 'airport_shuttle',
     moving: true,
     headline: ['speedMps', 'courseDeg'],
   },
@@ -133,7 +143,7 @@ const KINDS = Object.freeze({
   },
   'alpr-cameras': {
     kind: msg('plate reader'),
-    icon: 'videocam',
+    icon: 'photo_camera',
     // Who runs it or, unmapped, who made it, as the map label names it.
     headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
   },
@@ -146,10 +156,23 @@ const KINDS = Object.freeze({
   },
   'drone-airspace': {
     kind: msg('airspace'),
-    icon: 'pentagon',
+    icon: 'block',
     // Floor, ceiling and when it is active; its type and agency read under
     // the title.
     headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
+  },
+  'us-tfr': {
+    kind: msg('airspace'),
+    icon: 'pentagon',
+    // Its type and status read under the title.
+    headline: [
+      'heightsInForce',
+      'lowerAltitude',
+      'upperAltitude',
+      'activeHours',
+      'startsAt',
+      'endsAt',
+    ],
   },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
@@ -165,7 +188,7 @@ const KINDS = Object.freeze({
   },
   'telegeography-submarine-cables': {
     kind: msg('submarine cable'),
-    icon: 'timeline',
+    icon: 'cable',
   },
   'bhote-koshi-2026': { kind: msg('evidence'), icon: 'photo_camera' },
   'bhote-koshi-locator': { kind: msg('place'), icon: 'location_on' },
@@ -173,7 +196,7 @@ const KINDS = Object.freeze({
   news: { kind: msg('news report'), icon: 'newspaper' },
   shipwrecks: {
     kind: msg('shipwreck'),
-    icon: 'directions_boat',
+    icon: 'scuba_diving',
     // Deaths lead, as on its map card.
     headline: ['casualties', 'depthM'],
   },
@@ -301,6 +324,7 @@ const FACT_ORDER = [
   'callsign',
   'registration',
   'operator',
+  'typeName',
   'aircraftClass',
   'routeOrigin',
   'routeDestination',
@@ -356,6 +380,7 @@ const FACT_LABELS = Object.freeze({
   callsign: msg('Callsign'),
   registration: msg('Registration'),
   operator: msg('Operator'),
+  typeName: msg('Aircraft type'),
   aircraftClass: msg('Aircraft class'),
   routeOrigin: msg('From'),
   routeDestination: msg('To'),
@@ -413,10 +438,16 @@ const FACT_LABELS = Object.freeze({
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
   agency: msg('Controlling agency'),
+  heightsInForce: msg('Heights in force'),
+  startsAt: msg('Starts'),
+  endsAt: msg('Ends'),
+  activeHours: msg('Active hours'),
+  noticeNumber: msg('Notice number'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
   mmsi: msg('MMSI'),
+  imo: msg('IMO'),
   icao24: msg('ICAO24'),
   capacity: msg('Capacity'),
   output: msg('Output'),
@@ -490,6 +521,15 @@ const CARD_SKIPPED_FIELDS = Object.freeze({
   'telegeography-submarine-cables': ['feature'],
   // A raw product id; the card names the map instead.
   's2-ghostmaps': ['product'],
+  // What an area's record carries for an application's list of reports.
+  news: [
+    'categoryLabel',
+    'severityLabel',
+    'color',
+    'age',
+    'reportId',
+    'positions',
+  ],
 });
 
 /** Items a layer lists beside its main kind, told apart by a record field. */
@@ -658,6 +698,15 @@ function nearbySubjectKey(key) {
   return key.startsWith(CONTACT_KEY_PREFIX)
     ? key.slice(CONTACT_KEY_PREFIX.length)
     : key;
+}
+
+/** Whether `excludeKey` can name a record of this layer at all. */
+function mayExcludeFrom(layerId, excludeKey) {
+  return (
+    Boolean(excludeKey) &&
+    (CONTACT_KEY_PREFIX === `${layerId}:` ||
+      nearbySubjectKey(excludeKey).startsWith(`${layerId}:`))
+  );
 }
 
 function isExcludedNearRecord(layerId, record, excludeKey) {
@@ -956,8 +1005,7 @@ export function formatFact(
     if (/Pct$/.test(field)) return figure(number, 0, msg('{n}%'), '{n}%');
     if (/Kt$/.test(field)) return figure(number, 0, msg('{n} kt'), '{n} kt');
     if (/Hpa$/.test(field)) return figure(number, 0, msg('{n} hPa'), '{n} hPa');
-    if (field === 'acres')
-      return figure(number, 0, msg('{n} acres'), '{n} acres');
+    if (field === 'acres') return figure(number, 0, msg('{n} ac'), '{n} ac');
     if (/Km$/.test(field)) return figure(number, 1, msg('{n} km'), '{n} km');
     if (field === 'depthM') {
       const digits = number < 10 ? 1 : 0;
@@ -1007,12 +1055,13 @@ const VESSEL_FACT_FIELDS = [
   'courseDeg',
   'destination',
   'mmsi',
+  'imo',
   'length',
   'beam',
   'positionEpochSec',
 ];
 
-/** Type, Speed and Course always show. Destination, MMSI, Size (or Beam)
+/** Type, Speed and Course always show. Destination, MMSI, IMO, Size (or Beam)
  * and Position time show when known. Type and size carry words for translation.
  */
 function vesselCardFacts(record) {
@@ -1034,6 +1083,7 @@ function vesselCardFacts(record) {
     ],
     ['destination', msg('Destination'), { value: facts.destination }],
     ['mmsi', msg('MMSI'), { value: facts.mmsi }],
+    ['imo', msg('IMO'), { value: facts.imo }],
     facts.lengthM === null && facts.beamM !== null
       ? ['beam', msg('Beam'), formatFact('beamM', facts.beamM)]
       : ['size', msg('Size'), vesselSizeFact(facts) ?? { value: '' }],
@@ -1046,6 +1096,16 @@ function vesselCardFacts(record) {
   return entries
     .filter(([, , shown]) => shown.value)
     .map(([field, label, shown]) => ({ field, label, ...shown }));
+}
+
+/**
+ * When a vessel's position was fixed, epoch ms (its record gives seconds, as
+ * `vesselFacts` reads them), or null when it does not say.
+ */
+function vesselFixAtMs(record) {
+  const seconds = finite(record?.lastPositionEpoch ?? record?.positionEpochSec);
+  const atMs = seconds === null ? null : seconds * 1000;
+  return isEpochMs(atMs) ? atMs : null;
 }
 
 /**
@@ -1223,7 +1283,11 @@ function recordLinks(record, properties) {
     });
   const source = text(record?.sourceLink);
   if (/^https?:\/\/\S+$/i.test(source))
-    links.push({ kind: 'source', label: msg('Source'), href: source });
+    links.push({
+      kind: 'source',
+      label: text(record.sourceLinkLabel) || msg('Source'),
+      href: source,
+    });
   return links;
 }
 
@@ -1284,6 +1348,17 @@ function readLayerPoints(dataManager, layerId, module, options, summarize) {
           points: module.getViewRecords(ALL_RECORDS, options.viewArea) || [],
         });
       }
+      // A layer that computes its records off the main thread hands its
+      // latest answer as a lazy snapshot (light points with a position, and
+      // the source that builds a point's record), or says it has none yet;
+      // null reads them here.
+      const later = options.deferred
+        ? module?.getNearbyRecords?.(ALL_RECORDS)
+        : null;
+      if (later?.pending)
+        return { layerId, loading: true, count: null, items: [] };
+      if (later?.points)
+        return summarize({ source: later.source, points: later.points });
     } catch (error) {
       if (!options.onSnapshotFallback) throw error;
       options.onSnapshotFallback();
@@ -1586,6 +1661,7 @@ function speedOfSound(heightM) {
 /** Hundreds of feet, rounded to the nearest thousand for the card's flight level. */
 export function cardFlightLevelDigits(altitudeM) {
   if (!Number.isFinite(altitudeM) || altitudeM <= 900) return '';
+  if (!heightsArePressure()) return '';
   return String(Math.round((altitudeM * 3.28084) / 1000) * 10).padStart(3, '0');
 }
 
@@ -1720,6 +1796,23 @@ function cardPhoto(dataManager, layerId, record) {
 }
 
 /**
+ * Where the lookup of an aircraft's route stands: 'pending', 'found',
+ * 'missing' (answered, with no route) or 'failed'; null when its layer looks
+ * none up for it, or has not asked.
+ */
+function cardRouteStatus(dataManager, layerId, record) {
+  try {
+    return (
+      dataManager?.layers
+        ?.get?.(layerId)
+        ?.module?.getAircraftRouteStatus?.(text(record?.icao24)) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A reading the item's layer describes for its card (`describeReading`): a
  * value on a banded scale, or null when the layer has none for it.
  */
@@ -1794,6 +1887,10 @@ function modelSubject(layerId, kind, record) {
       mmsi: text(record.mmsi) || null,
       destination: text(record.destination) || null,
       virtual: record.virtual === true,
+      ...(record.sarAircraft === true && { sarAircraft: true }),
+      ...(finite(record.altitudeM) !== null &&
+        record.altitudeM >= 0 &&
+        record.altitudeM < 4095 && { altitudeM: record.altitudeM }),
       length: finite(record.length),
       beam: finite(record.beam),
       name: text(record.name) || null,
@@ -1901,6 +1998,7 @@ export function describeEntity(
         ],
       })
     : null;
+  const fixAtMs = vessel ? vesselFixAtMs(record) : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
   const facts = [
     ...(vessel ? vesselCardFacts(record) : []),
@@ -1969,7 +2067,7 @@ export function describeEntity(
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
     // Airspace: not for planning, as its map label warns.
-    ...(layerId === 'drone-airspace' && {
+    ...((layerId === 'drone-airspace' || layerId === 'us-tfr') && {
       usageNote: msg('Informational only · not for flight planning'),
     }),
     // For the aircraft card's model and route line.
@@ -1987,9 +2085,17 @@ export function describeEntity(
     outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
-    // The country it is registered in (ISO code), when that can be told.
+    // The type as its source names it ("Airbus A320"); null when unknown.
+    typeName: kind.kind === 'aircraft' ? text(record?.typeName) || null : null,
+    // The country it is registered in (ISO code), when that can be told: a
+    // vessel's flag as its record names it, else its MMSI's country digits.
+    // What is on the vessels layer but is no vessel flies no flag.
     countryCode:
-      kind.kind === 'aircraft' && record ? aircraftCountryCode(record) : null,
+      kind.kind === 'aircraft' && record
+        ? aircraftCountryCode(record)
+        : vessel && !vesselFacts(record).mark
+          ? resolveRecordFlagIso(layerId, record)
+          : null,
     insights:
       kind.kind === 'aircraft' ? aircraftInsights(record, { nowMs }) : [],
     operator: text(record?.operator) || null,
@@ -2019,8 +2125,16 @@ export function describeEntity(
               toAt: null,
             }
           : null,
-    observedAgeMs: fromRecord?.observedAgeMs ?? null,
-    observedAtMs: fromRecord?.observedAtMs ?? null,
+    // Where the lookup of that route stands, for an aircraft without one.
+    routeStatus:
+      kind.kind === 'aircraft'
+        ? cardRouteStatus(dataManager, layerId, record)
+        : null,
+    observedAgeMs:
+      fixAtMs !== null
+        ? Math.max(0, nowMs - fixAtMs)
+        : (fromRecord?.observedAgeMs ?? null),
+    observedAtMs: fixAtMs ?? fromRecord?.observedAtMs ?? null,
     // What the item's data says it is, as a paragraph; null when it says
     // nothing.
     description: recordDescription(record, stored?.properties),
@@ -2093,17 +2207,28 @@ function nearestPart(
   if (at && ((rect && !insideRect(at, rect)) || (visible && !visible(at))))
     at = null;
   let km = at ? distanceKm(here, at) : Infinity;
-  for (const part of Array.isArray(record?.parts) ? record.parts : []) {
-    // A degree of latitude is more than 110 km: a part that far is not nearer.
-    if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
-    if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
-      continue;
-    const partKm = distanceKm(here, part);
-    if (partKm < km) {
-      at = { lat: part.lat, lon: part.lon };
-      km = partKm;
+  // The nearest part is kept by index and its point made once, at the end:
+  // a cable of many parts made a point for every nearer part it met.
+  const parts = Array.isArray(record?.parts) ? record.parts : null;
+  let nearest = -1;
+  let nearestLat = 0;
+  let nearestLon = 0;
+  if (parts !== null)
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      // A degree of latitude is more than 110 km: a part that far is not nearer.
+      if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
+      if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
+        continue;
+      const partKm = distanceKm(here, part);
+      if (partKm < km) {
+        nearest = i;
+        nearestLat = part.lat;
+        nearestLon = part.lon;
+        km = partKm;
+      }
     }
-  }
+  if (nearest >= 0) at = { lat: nearestLat, lon: nearestLon };
   const paths = record?.[CONTEXT_LINES];
   if (!paths) return { at, km };
   // Radius queries measure cables to their samples and other drawn lines to the line itself.
@@ -2173,17 +2298,64 @@ function cutoffKm(best, limit) {
   return best.length ? -best[best.length - 1].score : 0;
 }
 
-/** Keep the highest scores first and keep source order when scores tie. */
-function keepBest(best, limit, score, point, at, order) {
+/**
+ * A point's position rewritten from point to point as a read goes (the
+ * Inspector index's `positionAt(id, out)`): a shape of its own, so writing
+ * its numbers allocates nothing (see `Vec3`).
+ */
+class ReadPosition {
+  constructor() {
+    this.lat = 0;
+    this.lon = 0;
+    this.x = 0;
+    this.y = 0;
+    this.z = 0;
+    this.point = null;
+  }
+}
+
+/**
+ * Whether `keepBest` keeps a row of `score`: asked first where most rows
+ * are not kept, so those cost no call.
+ */
+const keeps = (best, limit, score) =>
+  limit > 0 && (best.length < limit || score > best[best.length - 1].score);
+
+/**
+ * Keep the highest scores first and keep source order when scores tie, at
+ * most `limit`. `at` may be a reader's reused position (`reused`): a kept
+ * row gets a copy of it. When full, the row that leaves gives the new one
+ * its entry and its copy, so a read allocates for at most `limit` rows.
+ */
+function keepBest(best, limit, score, point, at, order, reused) {
   if (
     !(limit > 0) ||
     (best.length >= limit && !(score > best[best.length - 1].score))
   )
     return;
+  const entry =
+    best.length >= limit
+      ? best.pop()
+      : { point: null, at: null, score: 0, order: undefined, copy: null };
+  let kept = at;
+  if (at !== undefined && at === reused) {
+    kept = entry.copy ?? (entry.copy = new ReadPosition());
+    kept.lat = at.lat;
+    kept.lon = at.lon;
+    kept.x = at.x;
+    kept.y = at.y;
+    kept.z = at.z;
+    kept.point = at.point;
+  }
+  entry.point = point;
+  entry.at = kept;
+  entry.score = score;
+  entry.order = order;
   let index = best.length;
   while (index > 0 && best[index - 1].score < score) index--;
-  best.splice(index, 0, { point, at, score, order });
-  if (best.length > limit) best.pop();
+  best.push(entry);
+  for (let i = best.length - 1; i > index; i--) best[i] = best[i - 1];
+  best[index] = entry;
 }
 
 function spatialRow(layerId, name, record, at, distanceKm) {
@@ -2217,9 +2389,10 @@ function spatialRow(layerId, name, record, at, distanceKm) {
  * its card (as Nearby's rows carry). Null without a position.
  * @param {string} layerId
  * @param {object} record
+ * @param {?{lat: number, lon: number}} [at] Where the card opens; the
+ *   record's own position when left out.
  */
-export function recordRow(layerId, record) {
-  const at = recordPosition(record);
+export function recordRow(layerId, record, at = recordPosition(record)) {
   return at ? spatialRow(layerId, '', record, at, null) : null;
 }
 
@@ -2278,6 +2451,97 @@ export function nearbyEntities(
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, limit);
   return { same, other };
+}
+
+/**
+ * The records a layer counts inside an area: its own `getAreaRecords` where
+ * it has one (News, whose headlines are no analyst records), else its analyst
+ * records.
+ */
+export function areaRecords(dataManager, layerId) {
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  if (typeof module?.getAreaRecords !== 'function')
+    return layerRecords(dataManager, layerId);
+  try {
+    return (module.getAreaRecords() || []).filter(recordPosition);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A GeoJSON Polygon or MultiPolygon prepared for point tests; null for any
+ * other geometry.
+ */
+export function prepareOutline(geometry) {
+  const coordinates =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates
+        : null;
+  return coordinates ? prepareArea(coordinates) : null;
+}
+
+/**
+ * A layer's area records inside a prepared outline, each with the first of
+ * its places inside: a record pinned at several places (a news roundup)
+ * counts once, and opens where it is inside.
+ * @returns {Array<{record: object, at: {lat: number, lon: number}}>}
+ */
+export function recordsInside(dataManager, layerId, prepared) {
+  const inside = [];
+  if (!prepared) return inside;
+  for (const record of areaRecords(dataManager, layerId)) {
+    const pins = Array.isArray(record.positions)
+      ? record.positions.map(recordPosition).filter(Boolean)
+      : [];
+    const places = pins.length ? pins : [recordPosition(record)];
+    const at = places.find(
+      (place) => place && pointInPreparedArea(prepared, place.lat, place.lon),
+    );
+    if (at) inside.push({ record, at });
+  }
+  return inside;
+}
+
+/**
+ * How many loaded items of each enabled layer lie inside an outline now (an
+ * area page's What's inside now), most first; a layer with none is left out.
+ * `on` is how many layers are on.
+ * @param {object} dataManager
+ * @param {{type: string, coordinates: Array}|null} geometry A GeoJSON Polygon or MultiPolygon.
+ * @param {object} [options]
+ * @param {(name: string, id: string) => string} [options.shownLayerName] The name a layer shows as.
+ * @param {boolean} [options.withRecords] Also return `inside`, each counted
+ *   layer's records inside (recordsInside), so an opened row reads them
+ *   without testing the outline again.
+ * @returns {{on: number, rows: Array<{layerId: string, name: string, count: number}>, inside?: Map<string, Array<object>>}}
+ */
+export function layerCountsInside(
+  dataManager,
+  geometry,
+  { shownLayerName, withRecords = false } = {},
+) {
+  const layers = enabledLayers(dataManager);
+  const prepared = prepareOutline(geometry);
+  const rows = [];
+  const inside = new Map();
+  for (const layer of prepared ? layers : []) {
+    const found = recordsInside(dataManager, layer.id, prepared);
+    if (!found.length) continue;
+    const name = layerName(dataManager, layer.id);
+    rows.push({
+      layerId: layer.id,
+      name: shownLayerName ? shownLayerName(name, layer.id) : name,
+      count: found.length,
+    });
+    inside.set(layer.id, found);
+  }
+  rows.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return withRecords
+    ? { on: layers.length, rows, inside }
+    : { on: layers.length, rows };
 }
 
 /**
@@ -2374,6 +2638,8 @@ export function nearbyByKind(
   return groups;
 }
 
+const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
+
 /**
  * One enabled layer's loaded items within a radius, nearest first.
  * A layer without a record list has no group, and an empty list counts as 0.
@@ -2392,6 +2658,8 @@ export function nearbyByKind(
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
+ * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
+ * @param {boolean} [options.deferred] Take the layer's records computed off the main thread (`getNearbyRecords`) when it offers them: a panel that reads again when they arrive. `{loading: true}` until the first answer.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -2411,6 +2679,8 @@ export function nearbyForLayer(
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
+    minFrpExclusive,
+    deferred = false,
   } = {},
 ) {
   if (
@@ -2435,23 +2705,48 @@ export function nearbyForLayer(
   // not change how a normal Nearby query measures a drawn record.
   const pointFallback = overheadRange || closestFallback;
   const reach = pointFallback || beyond > 0;
+  // An item of another layer leaves no row of this one out: no record is
+  // built to compare with it.
+  const excludes = mayExcludeFrom(layerId, excludeKey);
   function summarize({ source, points }) {
+    // A snapshot that gives one point, moved from item to item, has the
+    // kept ones copied.
+    const reused = source?.reused;
     const best = [];
     const closest = [];
     const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
     let count = 0;
     for (const point of points) {
-      if (!reach && source && Math.abs(point.lat - here.lat) > latitudeSpan)
+      // FIRMS can keep a selected detection visible outside the active filter.
+      // Use the raw point's confidence before formatting it for a Context row.
+      if (
+        minFrpExclusive !== undefined &&
+        (!Number.isFinite(point.frp) ||
+          point.frp <= minFrpExclusive ||
+          !firePassesFilter(point, HIGH_CONFIDENCE_ONLY))
+      )
+        continue;
+      if (
+        !reach &&
+        !groundDistance &&
+        source &&
+        Math.abs(point.lat - here.lat) > latitudeSpan
+      )
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
         continue;
-      const { at, km } = groundDistance
+      const { at, km } = source
         ? {
-            at: recordPosition(point),
-            km: groundDistance(recordPosition(point)),
+            at: point,
+            km: groundDistance
+              ? groundDistance(point)
+              : distanceKm(here, point),
           }
-        : source
-          ? { at: point, km: distanceKm(here, point) }
+        : groundDistance
+          ? {
+              at: recordPosition(point),
+              km: groundDistance(recordPosition(point)),
+            }
           : pointFallback
             ? {
                 at: recordPosition(point),
@@ -2462,12 +2757,17 @@ export function nearbyForLayer(
                 refineKm: cutoffKm(best, keep),
               });
       const within = km <= radiusKm;
-      if (!within && (!reach || !at || !Number.isFinite(km))) continue;
-      if (excludeKey || matchRecord || classified) {
-        const record = source
-          ? source.recordForPoint(point, Boolean(excludeKey))
-          : point;
-        if (isExcludedNearRecord(layerId, record, excludeKey)) continue;
+      if (!within) {
+        if (!reach || !at || !Number.isFinite(km)) continue;
+        // An item past the radius counts for nothing unless its row is kept:
+        // settled before its record is built.
+        if (!(beyond > 0) && count) continue;
+        if (!keeps(closest, beyond > 0 ? beyond : 3, -km)) continue;
+      }
+      if (excludes || matchRecord || classified) {
+        const record = source ? source.recordForPoint(point, excludes) : point;
+        if (excludes && isExcludedNearRecord(layerId, record, excludeKey))
+          continue;
         if (
           source &&
           matchRecord &&
@@ -2478,11 +2778,11 @@ export function nearbyForLayer(
       }
       if (within) {
         count++;
-        keepBest(best, keep, -km, point, at);
+        keepBest(best, keep, -km, point, at, undefined, reused);
       } else if (beyond > 0) {
-        keepBest(closest, beyond, -km, point, at);
+        keepBest(closest, beyond, -km, point, at, undefined, reused);
       } else if (!count) {
-        keepBest(closest, 3, -km, point, at);
+        keepBest(closest, 3, -km, point, at, undefined, reused);
       }
     }
     const fallback = reach && !beyond && !count && closest.length > 0;
@@ -2490,7 +2790,7 @@ export function nearbyForLayer(
       ...spatialRow(
         layerId,
         name,
-        source ? source.recordForPoint(point) : point,
+        source ? source.recordForPoint(at) : point,
         at,
         -score,
       ),
@@ -2521,7 +2821,7 @@ export function nearbyForLayer(
     dataManager,
     layerId,
     module,
-    { throwOnReadError, onSnapshotFallback },
+    { throwOnReadError, onSnapshotFallback, deferred },
     summarize,
   );
 }
@@ -2693,6 +2993,8 @@ function recordBreakdown(kind, records) {
               mmsi: record.mmsi,
               destination: record.destination,
               virtual: record.virtual,
+              sarAircraft: record.sarAircraft,
+              altitudeM: record.altitudeM,
             })
           ],
         // Every category its own row, as its chip: a folded tail would join
@@ -2870,6 +3172,15 @@ export function preparedContextArea(coordinates) {
   return preparedAreas.get(coordinates);
 }
 
+/**
+ * Whether `at` may lie in a record's geometry, by the latitudes of the bounds
+ * it was indexed under (none known: it may). Its area lies within them, so a
+ * point outside them is not in its area, and the area is not read.
+ */
+function insideBoxLatitude(box, at) {
+  return !box || !at || (at.lat >= box.south && at.lat <= box.north);
+}
+
 function areaContains(coordinates, at) {
   return pointInPreparedArea(preparedContextArea(coordinates), at.lat, at.lon);
 }
@@ -2887,16 +3198,20 @@ function cameraGroundPoint(eye, center) {
 
 /**
  * Test a position against the settled view used for Context counts and rows.
- * `skyFrustum` (a view with only sky in it, see `skyFrustumTest`) counts only
+ * `skyFrustum` (a view with only sky in it, see `viewFrameTest`) counts only
  * airborne points inside the camera's frame.
  */
 export function inViewTest(
   rect,
   center,
-  { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
+  { hemisphere, clipViewport, heightM, eye, corners, frame, skyFrustum } = {},
 ) {
+  if (frame && clipViewport && !hemisphere) {
+    const framed = viewFrameTest(frame);
+    if (framed) return framed;
+  }
   if (skyFrustum) {
-    const test = skyFrustumTest(skyFrustum);
+    const test = viewFrameTest(skyFrustum);
     return (at, altitudeM) =>
       Boolean(test) &&
       Number.isFinite(altitudeM) &&
@@ -2973,7 +3288,7 @@ export function inViewTest(
  * @property {boolean} [collectPopulation] Retain native points in the chosen scope for layer summaries.
  * @property {number} [closestLimit] Maximum distance in kilometres for the closest fallback.
  * @property {?((point: object) => number)} [closest] Measure closest distance in kilometres.
- * @property {?Iterable<{cell: Iterable<object>, minKm: number}>} [closestCells] Candidate cells ordered by their distance lower bound.
+ * @property {?Iterable<{minKm: number, index: object, ids: Int32Array, start: number, end: number}>} [closestCells] Candidate cells ordered by their distance lower bound (`index.cellsByDistance`): points `ids[start]` to `ids[end - 1]` of `index`.
  * @property {number} [beyond] Also keep this many of the nearest items past the view (or past the radius around a selected item), as `beyond` rows, within `closestLimit`.
  */
 
@@ -2999,6 +3314,7 @@ export function inViewTest(
  * @param {InspectorSummaryOptions} [options.inspector] Enable the Inspector's scoped result.
  * @param {number} [options.heightM] Camera height, for the globe view's cap.
  * @param {{lat: number, lon: number}} [options.eye] The ground under the camera.
+ * @param {?object} [options.frame] Camera frame for viewport membership.
  * @param {?object} [options.skyFrustum] A view with only sky in it: the camera's frame (see `inViewTest`).
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
@@ -3020,6 +3336,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame = null,
     skyFrustum = null,
     shownLayerName,
     throwOnReadError = false,
@@ -3047,6 +3364,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame,
     skyFrustum,
   });
   const lineVisible =
@@ -3059,17 +3377,36 @@ export function viewSummaryForLayer(
   const rankFrom = inspector?.nearestOnly ? seenFrom : center;
   const { x: cx, y: cy, z: cz } = unitVector(rankFrom.lat, rankFrom.lon);
   const vector = { x: 0, y: 0, z: 0 };
-  const scoreInView = (at, altitudeM) => {
-    if (!member(at, altitudeM)) return -Infinity;
+  const inFrame =
+    frame && clipViewport && !hemisphere && recordFrameTest(frame, Date.now());
+  // Lines and areas are tested on the ground, where the frame's box test is.
+  const mayShow = inFrame ? viewFrameBoxTest(frame) : null;
+  const pointInView = (at, point) => {
+    if (!at) return false;
+    if (inFrame) return inFrame(layerId, point, null, at);
+    const height =
+      isSatelliteLayer || (aircraft && point.onGround === false)
+        ? (point.altitudeM ?? point.renderAltitudeM)
+        : null;
+    return member(at, height);
+  };
+  const scoreAt = (at) => {
     const { x, y, z } =
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
-  // Airborne contacts with no reported altitude are visible at their drawn height.
-  const seenHeightM = (point) =>
-    isSatelliteLayer || (aircraft && point?.onGround === false)
-      ? (point?.altitudeM ?? point?.renderAltitudeM)
-      : null;
+  const scoreInView = (at) => (member(at) ? scoreAt(at) : -Infinity);
+  // No place in `box` scores more than this (a hair over, for rounding).
+  const bestScoreIn = (box) => {
+    const lat = (box.south + box.north) / 2;
+    const { x, y, z } = unitVector(lat, (box.west + box.east) / 2, vector);
+    const angle =
+      Math.acos(Math.max(-1, Math.min(1, cx * x + cy * y + cz * z))) -
+      boxReach(box, lat) -
+      1e-7;
+    // A score can round to just over 1.
+    return angle > 0 ? Math.cos(angle) : Infinity;
+  };
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3089,6 +3426,7 @@ export function viewSummaryForLayer(
     const nearbyBest = [];
     const overheadBest = [];
     const overheadKeys = new Set();
+    let overheadNearbyCount = 0;
     let nearbyCount = 0;
     const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
     const population = inspector?.collectPopulation ? [] : null;
@@ -3115,20 +3453,30 @@ export function viewSummaryForLayer(
     if (fastRadius) {
       const { x, y, z } = radiusVector;
       let cutoff = keep > 0 ? -Infinity : Infinity;
-      for (const cell of inspector.index.positionCells(inspector.bounds)) {
-        for (const at of cell) {
-          const score = x * at.x + y * at.y + z * at.z;
+      const { index } = inspector;
+      // Scored from the index's columns: a position is made only for a kept row.
+      const { ids, starts, cells, count } = index.cellRuns(inspector.bounds);
+      for (let c = 0; c < count; c++) {
+        const end = starts[cells[c] + 1];
+        for (let i = starts[cells[c]]; i < end; i++) {
+          const score = index.unitDot(ids[i], x, y, z);
           if (score < radiusScore) continue;
           nearbyCount++;
           if (score <= cutoff) continue;
+          const at = index.positionAt(ids[i]);
           keepBest(nearbyBest, keep, score, at.point, at);
           if (nearbyBest.length === keep) cutoff = nearbyBest.at(-1).score;
         }
       }
     }
     const remainingPoints = fastRadius ? [] : points;
+    const index = inspector?.index;
+    // An indexed point's position, rewritten for each point: a kept row
+    // copies it (keepBest).
+    const reused = index ? new ReadPosition() : null;
     for (const point of remainingPoints) {
-      const indexed = inspector?.index?.positionOf(point);
+      const id = index ? index.idOf(point) : -1;
+      const indexed = id < 0 ? undefined : index.positionAt(id, reused);
       const position = indexed ?? recordPosition(point);
       let at = position;
       if (
@@ -3158,6 +3506,8 @@ export function viewSummaryForLayer(
               overhead.previous.has(key),
             )
           ) {
+            if (dual && !overheadKeys.has(key) && km <= inspector.radius)
+              overheadNearbyCount++;
             overheadKeys.add(key);
             // The folded card counts these too: its bar covers them.
             classified?.push(record);
@@ -3170,6 +3520,8 @@ export function viewSummaryForLayer(
               -(overhead.rowDistance?.(at) ?? km),
               point,
               at,
+              undefined,
+              reused,
             );
             continue;
           }
@@ -3183,7 +3535,10 @@ export function viewSummaryForLayer(
             score =
               radiusVector.x * x + radiusVector.y * y + radiusVector.z * z;
           }
-        } else if (areaContains(point?.[CONTEXT_AREA], dual.anchor)) {
+        } else if (
+          insideBoxLatitude(inspector?.index?.boxOf?.(point), dual.anchor) &&
+          areaContains(point?.[CONTEXT_AREA], dual.anchor)
+        ) {
           at = { ...dual.anchor, lineAnchor: true };
           score = 1;
         } else {
@@ -3200,7 +3555,8 @@ export function viewSummaryForLayer(
         // A selected item's Nearby never counts the view beside it.
         if (!fastRadius && score >= radiusScore) {
           nearbyCount++;
-          keepBest(nearbyBest, keep, score, point, at);
+          if (keeps(nearbyBest, keep, score))
+            keepBest(nearbyBest, keep, score, point, at, undefined, reused);
           nearbyClassified?.push(
             hasPointReader ? source.recordForPoint(point, false) : point,
           );
@@ -3208,7 +3564,8 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      score = scoreInView(at, seenHeightM(point));
+      if (pointInView(at, point)) score = scoreAt(at);
+      else if (indexed) continue;
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3219,8 +3576,25 @@ export function viewSummaryForLayer(
           }
         }
       }
-      const paths = point?.[CONTEXT_LINES];
-      const geojson = paths && isGeoJsonKey(point.key);
+      const box = inspector?.index?.boxOf?.(point);
+      // Nothing left to read of a record the frame shows no part of.
+      if (score === -Infinity && box && mayShow && !mayShow(box)) continue;
+      // Read only where a line is looked for: a record's outline may be
+      // made when read. One already in view is counted: its line only says
+      // how near it is, for the rows kept.
+      const geojsonKey = isGeoJsonKey(point?.key);
+      const needsOutline =
+        !box ||
+        score === -Infinity ||
+        score < minimumScore ||
+        page ||
+        keeps(best, keep, bestScoreIn(box));
+      const paths =
+        needsOutline &&
+        ((geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect))
+          ? point?.[CONTEXT_LINES]
+          : null;
+      const geojson = paths && geojsonKey;
       const line = !paths
         ? null
         : geojson && hemisphere
@@ -3250,7 +3624,11 @@ export function viewSummaryForLayer(
           score = lineScore;
         }
       }
-      if (score === -Infinity && areaContains(point?.[CONTEXT_AREA], center)) {
+      if (
+        score === -Infinity &&
+        insideBoxLatitude(box, center) &&
+        areaContains(point?.[CONTEXT_AREA], center)
+      ) {
         at = { lat: center.lat, lon: center.lon, lineAnchor: true };
         score = scoreInView(at);
       }
@@ -3273,11 +3651,12 @@ export function viewSummaryForLayer(
         groups.set(provider, (groups.get(provider) || 0) + 1);
       }
       if (
-        !page ||
-        score < page.score ||
-        (score === page.score && order > page.order)
+        (!page ||
+          score < page.score ||
+          (score === page.score && order > page.order)) &&
+        keeps(best, keep, score)
       )
-        keepBest(best, keep, score, point, at, order);
+        keepBest(best, keep, score, point, at, order, reused);
     }
     // Past the range: the nearest items outside the view, or outside the
     // radius around a selected item. Without `beyond`, only when nothing is
@@ -3287,14 +3666,23 @@ export function viewSummaryForLayer(
       inspector?.closestCells &&
       (inspector.beyond > 0 || (!count && !nearbyCount));
     if (wantBeyond) {
-      for (const { cell, minKm } of inspector.closestCells) {
+      // Each point read by id into one position: a kept row copies it.
+      const reusedOutside = new ReadPosition();
+      for (const {
+        minKm,
+        index: owner,
+        ids,
+        start,
+        end,
+      } of inspector.closestCells) {
         if (minKm > inspector.closestLimit) break;
         if (
           outside.length === beyondKeep &&
           minKm > -outside[beyondKeep - 1].score
         )
           break;
-        for (const at of cell) {
+        for (let i = start; i < end; i++) {
+          const at = owner.positionAt(ids[i], reusedOutside);
           const point = at.point;
           if (!inspector.isPoint(point)) continue;
           if (
@@ -3311,7 +3699,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(at, seenHeightM(point)) !== -Infinity
+              : pointInView(at, point)
           )
             continue;
           if (
@@ -3334,8 +3722,16 @@ export function viewSummaryForLayer(
           )
             continue;
           const km = inspector.closest(at);
-          if (km <= inspector.closestLimit)
-            keepBest(outside, beyondKeep, -km, point, at);
+          if (km <= inspector.closestLimit && keeps(outside, beyondKeep, -km))
+            keepBest(
+              outside,
+              beyondKeep,
+              -km,
+              point,
+              at,
+              undefined,
+              reusedOutside,
+            );
         }
       }
     }
@@ -3355,6 +3751,8 @@ export function viewSummaryForLayer(
     const overheadGroup = inspector?.overhead
       ? {
           count: overheadKeys.size,
+          // Overhead aircraft inside the Nearby radius; countNear adds them to the count.
+          ...(dual && { nearbyCount: overheadNearbyCount }),
           items: overheadBest.map(({ point, at, score }) =>
             spatialRow(layerId, name, read(point), at, -score),
           ),
@@ -3465,6 +3863,7 @@ export function viewSummaryForLayer(
                     corners,
                     eye,
                     heightM,
+                    frame,
                   ])
                 : '',
             }
@@ -3512,6 +3911,31 @@ export function layerMatches(
 }
 
 /**
+ * Layers whose records hold none of the fields `warningEntries` reads: they
+ * keep tens of thousands of items, and none is worth building to find that.
+ */
+const NEVER_WARN = new Set(['satellites', 'ais-live-vessels', 'local-firms']);
+
+/**
+ * The records of a layer that may carry a warning, with a position: those
+ * the layer picks out itself (`getWarningRecords`, every one that carries a
+ * warning in the order of its analyst records), else all it has loaded.
+ */
+function warningRecords(dataManager, layerId) {
+  if (NEVER_WARN.has(layerId)) return [];
+  const module = dataManager?.layers?.get?.(layerId)?.module;
+  if (typeof module?.getWarningRecords !== 'function')
+    return layerRecords(dataManager, layerId);
+  try {
+    return module
+      .getWarningRecords()
+      .filter((record) => recordPosition(record));
+  } catch {
+    return layerRecords(dataManager, layerId);
+  }
+}
+
+/**
  * Loaded records near a point that carry a warning (an aircraft squawking an
  * emergency, a quake with a tsunami flag, an advisory), nearest first. These
  * are what each feed broadcasts, not confirmed incidents.
@@ -3525,7 +3949,7 @@ export function alertsNear(
     return [];
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    for (const record of warningRecords(dataManager, layer.id)) {
       const warnings = warningEntries(record);
       if (!warnings.length) continue;
       const at = recordPosition(record);

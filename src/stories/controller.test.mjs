@@ -4,6 +4,7 @@ import '../testSupport/registerDom.mjs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { turns } from '../testSupport/until.mjs';
 import { createPinia, setActivePinia } from 'pinia';
 import { createStateChannel } from '../app/stateChannel.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -150,7 +151,7 @@ function fakeDirector({ refuse = false } = {}) {
     },
     whenIdle() {
       return new Promise((resolve) => {
-        const check = () => (this.running ? setTimeout(check, 10) : resolve());
+        const check = () => (this.running ? setImmediate(check) : resolve());
         check();
       });
     },
@@ -282,7 +283,9 @@ test('after a GEV scene, the person’s view comes back once the scene has torn 
   director.running = true;
   const closing = controller.close();
   assert.equal(camera.views.length, 0, 'not under the stopping scene');
-  setTimeout(() => (director.running = false), 120);
+  await turns();
+  assert.equal(camera.views.length, 0, 'not while the scene still runs');
+  director.running = false;
   await closing;
   assert.equal(camera.views.length, 1);
   controller.destroy();
@@ -381,7 +384,7 @@ test('Back to Explore keeps the returned story and finishes a queued Open in GEV
   assert.deepEqual(director.selected, []);
   history.replaceState(entry, '', explore);
   dispatchEvent(new PopStateEvent('popstate'));
-  await tick();
+  await turns();
   assert.equal(store.mode, 'closed');
   assert.deepEqual(steps, [-1, -1, -1]);
   assert.equal(director.selected.at(-1)?.[0], 'flights-radar');
@@ -410,7 +413,7 @@ test('Stories waits for a stopped Authoring load before framing and saving the v
   await Promise.resolve();
   director.busy = false;
   resolveIdle();
-  await tick();
+  await turns();
   assert.deepEqual(snapshots, [false]);
   assert.equal(camera.flights.length, 1);
 
@@ -430,7 +433,9 @@ test('a second Close after a quick reopen still waits for the scene to tear down
   const closing = controller.close(); // Explore: no GEV story on screen
   assert.ok(closing, 'this Close waits too');
   assert.equal(camera.views.length, 0, 'nothing restored yet');
-  setTimeout(() => (director.running = false), 120);
+  await turns();
+  assert.equal(camera.views.length, 0, 'not while the scene still runs');
+  director.running = false;
   await Promise.all([first, closing]);
   assert.equal(camera.views.length, 1);
   controller.destroy();
@@ -451,8 +456,6 @@ test('Open in GEV hands a GEV scene to the Scenes panel at its current shot', as
   controller.destroy();
 });
 
-const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
-
 test('Close while Back to Explore is landing steps back only the rest of the way', async (t) => {
   const { controller } = setup();
   const steps = recordGo(t);
@@ -468,7 +471,7 @@ test('Close while Back to Explore is landing steps back only the rest of the way
     '/?stories=explore',
   );
   dispatchEvent(new PopStateEvent('popstate'));
-  await tick();
+  await turns();
   assert.deepEqual(steps, [-1, -1], 'two entries in all, as Stories pushed');
   controller.destroy();
 });
@@ -504,7 +507,7 @@ test('a second browser Back during scene teardown supersedes the Stories restore
   assert.equal(store.mode, 'closed');
   land('#v=2&lat=2');
   director.running = false;
-  await tick(0);
+  await turns();
   assert.equal(location.hash, '#v=2&lat=2');
   assert.equal(camera.views.length, 0);
   assert.deepEqual(share.restored, []);
@@ -635,7 +638,7 @@ test('a tap pauses a story whose camera move stopped on the press', async () => 
   });
   store.connect(controller, listStories());
   controller.openStory('gev:flights-radar');
-  await tick(20);
+  await turns();
   let starts = 0;
   director.startScene = async () => {
     starts += 1;
@@ -645,13 +648,13 @@ test('a tap pauses a story whose camera move stopped on the press', async () => 
   canvas.dispatchEvent(new Event('pointerdown'));
   assert.equal(store.playback.playing, false, 'the press stopped the run');
   canvas.dispatchEvent(new Event('pointerup'));
-  await tick(20);
+  await turns();
   assert.equal(starts, 0, 'the tap does not play it again');
   assert.equal(store.bigPlay, true, 'it pauses');
   // A tap on a paused story plays it.
   canvas.dispatchEvent(new Event('pointerdown'));
   canvas.dispatchEvent(new Event('pointerup'));
-  await tick(20);
+  await turns();
   assert.equal(starts, 1);
   controller.destroy();
 });
@@ -728,7 +731,7 @@ test('a saved scene’s topics become Explore chips, and its captured card image
     'in AUTHORING’s tag order',
   );
   controller.open();
-  await tick(20);
+  await turns();
   assert.equal(store.thumbs['gev:harbour'], 'data:image/jpeg;base64,BBBB');
   controller.destroy();
 });
@@ -851,7 +854,7 @@ test('under imagery other than Esri, a card drawn from Esri earlier is dropped',
   director.styleManager.mapStackController = { getActiveId: () => 'osm' };
   store.thumbs = { 'gev:flights-radar': 'data:image/jpeg;base64,ESRI' };
   controller.open();
-  await tick(20);
+  await turns();
   assert.equal(store.thumbs['gev:flights-radar'], undefined);
   controller.destroy();
 });

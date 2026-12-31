@@ -5,7 +5,10 @@
  * selects it and centres it once. It does not follow it.
  *
  * Centring is one camera flight: the camera keeps its distance and angle and
- * slides so the thing is in the middle when the flight lands. A moving thing
+ * slides so the thing is in the middle when the flight lands. From far out,
+ * where the view is of the whole globe, a slide would leave the globe at the
+ * side of it: the camera goes round the globe instead, to look straight down
+ * at the thing with the globe's middle behind it. A moving thing
  * is met where it will be then (`positionAt`). After that the camera is the
  * user's again: a drag, pan or zoom moves the map, and the thing stays
  * selected with its card and track. Following is only ever asked for
@@ -18,11 +21,13 @@
  * alone unless it follows that layer's own target.
  */
 import {
+  add,
   cross,
   distance,
   dot,
   eastNorthUp,
   framePoint,
+  fromDegrees,
   normalize,
   scale,
   sub,
@@ -30,7 +35,7 @@ import {
 } from '../geo/index.js';
 import { findCamera, findQuery } from '../render/rendererOf.js';
 import { worldClock } from '../time/worldClock.js';
-import { cockpitHoldsCamera } from './inputOwnership.js';
+import { cockpitHoldsCamera, noteFollowClick } from './inputOwnership.js';
 import { stopFollowing } from './followed.js';
 import {
   keptViewFrom,
@@ -38,6 +43,11 @@ import {
 } from './trackedCamera.js';
 import { announceNavigationAuthority } from '../navigationPolicy.js';
 import { endSelectionSlide, noteSelectionSlide } from './selectionSlide.js';
+import { hypot3 } from '../geo/vector.js';
+import {
+  FREE_LOOK_MAX_HEIGHT_METERS,
+  globeOutOfFrame,
+} from '../globeInView.js';
 
 /** Seconds a click's centring flight takes. */
 export const CLICK_CENTER_S = SELECTION_FOLLOW_TRANSITION_S;
@@ -120,11 +130,56 @@ function framingOf(pose, at) {
   };
 }
 
+/**
+ * A view this near the globe's middle looks at the globe, not across it: a
+ * zoom to a thing that has moved since it was centred turns it a few degrees.
+ */
+const GLOBE_CENTRED_COS = Math.cos((10 * Math.PI) / 180);
+
+const looksAtGlobe = ({ position, direction }) =>
+  -dot(normalize(position), normalize(direction)) >= GLOBE_CENTRED_COS;
+
+/**
+ * Where the eye looks straight down at `at`, the same way up as now: from
+ * its own height, or from half as high again as a thing not well below that (a
+ * satellite in a high orbit), so one pick after another climbs no farther.
+ */
+function globeViewOver(pose, at) {
+  const target = toLonLatH(at);
+  if (!target) return null;
+  const height = Math.max(pose.height, 1.5 * target.height);
+  // Looking down, a small tilt turns the heading: the way up says it.
+  const here = eastNorthUp(pose.position);
+  const heading =
+    dot(pose.direction, here.z) < -0.5
+      ? Math.atan2(dot(pose.up, here.x), dot(pose.up, here.y))
+      : (pose.heading ?? 0);
+  // Straight down is the eye's own down, which this far out is not quite the
+  // ground's: move the eye, at its height, until its down meets the thing.
+  let destination = fromDegrees(target.lon, target.lat, height);
+  let down = eastNorthUp(destination);
+  for (let i = 0; i < 6; i++) {
+    const to = sub(at, destination);
+    const along = dot(to, down.z);
+    const aside = sub(to, scale(down.z, along));
+    // Moving the eye turns its down too, by this share of what is left.
+    const share = -along / Math.sqrt(dot(destination, destination));
+    const eye = toLonLatH(add(destination, scale(aside, 1 / (1 - share))));
+    destination = fromDegrees(eye.lon, eye.lat, height);
+    down = eastNorthUp(destination);
+  }
+  return {
+    destination,
+    direction: scale(down.z, -1),
+    up: add(scale(down.y, Math.cos(heading)), scale(down.x, Math.sin(heading))),
+  };
+}
+
 /** `up` made square to `direction`, or the eye's own up (`fallback`). */
 function squareUp(direction, up, fallback) {
   for (const candidate of [up, fallback]) {
     const side = cross(direction, candidate);
-    const length = Math.hypot(side.x, side.y, side.z);
+    const length = hypot3(side.x, side.y, side.z);
     if (length > 1e-9)
       return normalize(cross(scale(side, 1 / length), direction));
   }
@@ -145,7 +200,10 @@ let centring = null;
  * When that slide would take the eye under the ground, or leave the planet
  * between the eye and the target (a satellite far across the sky seen from
  * close to the surface, an aircraft beyond the horizon), the camera flies
- * to frame the target instead, looking down at it on its own heading.
+ * to frame the target instead, looking down at it on its own heading. High
+ * above the ground, a view of the globe's middle, or one the slide would take
+ * the globe out of, goes to look straight down at the target instead
+ * (`globeViewOver`), so the globe stays in the middle.
  * @param {object} camera The camera port.
  * @param {{x: number, y: number, z: number}} at ECEF.
  * @param {number} [durationS]
@@ -169,7 +227,14 @@ export function flyKeepingView(
   let direction = pose.direction;
   let up = pose.up;
   const slides = slideSees(pose.position, destination, at);
-  if (!slides) ({ destination, direction, up } = framingOf(pose, at));
+  const over =
+    pose.height > FREE_LOOK_MAX_HEIGHT_METERS &&
+    (looksAtGlobe(pose) ||
+      globeOutOfFrame({ ...pose, position: destination }, {}))
+      ? globeViewOver(pose, at)
+      : null;
+  if (over) ({ destination, direction, up } = over);
+  else if (!slides) ({ destination, direction, up } = framingOf(pose, at));
   const start = selection ? (query?.project?.(from) ?? null) : null;
   camera.cancelFlight();
   const flightS = durationS > 0 ? durationS : CLICK_CENTER_S;
@@ -179,7 +244,7 @@ export function flyKeepingView(
     easing: 'cubicInOut',
     // A slide keeps below both ends: no arc, so the camera does not climb
     // on the way. A framing flight arcs as any long flight does.
-    ...(slides ? { maxHeight: 0 } : {}),
+    ...(slides || over ? { maxHeight: 0 } : {}),
   });
   const mine = {
     flight,
@@ -313,12 +378,19 @@ export function centerOnClick(
  * fresh framing). The Cockpit keeps the camera: nothing changes there.
  * @param {string} layerId The clicked thing's layer.
  * @param {string|number} id The clicked thing's id in that layer.
- * @param {{isFollowed: () => boolean, follow: () => unknown}} layer The
- *   layer's own follow: whether the camera follows the thing now, and
- *   following it.
+ * @param {{isFollowed: () => boolean, follow: () => unknown,
+ *   at?: {x: number, y: number}}} layer The layer's own follow: whether the
+ *   camera follows the thing now, and following it. `at`: where the click
+ *   landed (`event.position`). A follow frames the thing at once, so the rest
+ *   of a double-click would land on whatever is there now: no layer hears it
+ *   (`noteFollowClick`, src/data/inputOwnership.js).
  * @returns {boolean} Whether a follow was started.
  */
-export function followOnSecondClick(layerId, id, { isFollowed, follow }) {
+export function followOnSecondClick(
+  layerId,
+  id,
+  { isFollowed, follow, at = null },
+) {
   if (
     !current ||
     current.layerId !== String(layerId) ||
@@ -329,7 +401,9 @@ export function followOnSecondClick(layerId, id, { isFollowed, follow }) {
   if (isFollowed()) return false;
   // A centring flight still on its way gives way to the follow.
   cancelCentring(current);
-  return Boolean(follow());
+  if (!follow()) return false;
+  noteFollowClick(at);
+  return true;
 }
 
 /** @type {Selection|null} */
@@ -344,19 +418,24 @@ const listeners = new Set();
  *   (a `Followed`, src/data/followed.js), when the layer draws that card.
  * @property {string} origin Who selected it: 'user' for a click, else the
  *   selecting path's own origin ('voice', 'tool', 'share-restore', ...).
+ * @property {(() => object|null)|null} zoomAnchor Where a wheel zoom on the
+ *   selected thing heads (src/data/selectionZoomAnchor.js), when the layer
+ *   says: its drawn position, follow minimum, speed and the layer's clock
+ *   (`clockId`, as `worldTimeFor` names it).
  */
 
 /**
  * Say `layerId` has selected `id`; every other layer lets its selection go.
  * @param {string} layerId
  * @param {string|number|null} id
- * @param {{subject?: object|null, origin?: string}} [options]
+ * @param {{subject?: object|null, origin?: string,
+ *   zoomAnchor?: (() => object|null)|null}} [options]
  * @returns {Selection}
  */
 export function claimSelection(
   layerId,
   id,
-  { subject = null, origin = 'user' } = {},
+  { subject = null, origin = 'user', zoomAnchor = null } = {},
 ) {
   const previous = current;
   if (previous) cancelCentring(previous);
@@ -366,6 +445,7 @@ export function claimSelection(
     id: id === null || id === undefined ? null : String(id),
     subject: subject ?? null,
     origin: String(origin || 'user'),
+    zoomAnchor: typeof zoomAnchor === 'function' ? zoomAnchor : null,
   };
   notify(current, previous);
   return current;
@@ -435,6 +515,7 @@ function notify(selection, previous) {
 
 /** Forget the selection and every listener (tests). */
 export function _resetSelectionForTest() {
+  noteFollowClick(null);
   current = null;
   centring = null;
   endSelectionSlide();

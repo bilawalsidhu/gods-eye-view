@@ -47,6 +47,58 @@ export function paintReflectance(bands, k, rgba, o) {
   return true;
 }
 
+/**
+ * Painter for a `bands` preset with `op: 'rgb'`: its three bands as red,
+ * green and blue through the same tone curve as true colour.
+ */
+export const paintBandsRgb = paintReflectance;
+
+/** Steps of the index colour table over -1..1 (so -1, 0 and 1 are exact). */
+const INDEX_STEPS = 2000;
+
+/**
+ * Painter for a `bands` preset with `op: 'nd'`: (a − b) / (a + b) of its two
+ * bands, coloured by linear interpolation between the ramp's
+ * `[value, '#rrggbb']` stops (clamped to the end stops). No pixel where
+ * either band is 0 (no data).
+ * @param {Array<[number, string]>} ramp
+ * @returns {(bands: ArrayLike<number>[], k: number, rgba: Uint8ClampedArray, o: number) => boolean}
+ */
+export function paintIndex(ramp) {
+  const stops = ramp
+    .map(([value, hex]) => [
+      value,
+      [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)),
+    ])
+    .sort((p, q) => p[0] - q[0]);
+  const table = new Uint8ClampedArray((INDEX_STEPS + 1) * 3);
+  for (let i = 0; i <= INDEX_STEPS; i++) {
+    const v = (i / INDEX_STEPS) * 2 - 1;
+    const after = stops.findIndex(([value]) => value >= v);
+    let colour;
+    if (after <= 0) colour = stops[after === 0 ? 0 : stops.length - 1][1];
+    else {
+      const [v0, c0] = stops[after - 1];
+      const [v1, c1] = stops[after];
+      const t = (v - v0) / (v1 - v0);
+      colour = c0.map((c, j) => c + (c1[j] - c) * t);
+    }
+    table.set(colour, i * 3);
+  }
+  return (bands, k, rgba, o) => {
+    const a = bands[0][k];
+    const b = bands[1][k];
+    // 0 is a band's no-data fill: without both bands there is no index.
+    if (!a || !b) return false;
+    const t = Math.round((((a - b) / (a + b) + 1) * INDEX_STEPS) / 2) * 3;
+    rgba[o] = table[t];
+    rgba[o + 1] = table[t + 1];
+    rgba[o + 2] = table[t + 2];
+    rgba[o + 3] = 255;
+    return true;
+  };
+}
+
 /** A preview pixel's brightest channel at or above this is clipped (JPEG noise). */
 const CLIPPED_LEVEL = 250;
 

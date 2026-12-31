@@ -14,6 +14,7 @@ import {
   resolveAirlinePrefixes,
 } from '../data/spotlight.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { countsNear } from './contextNearby.js';
 
 /** Visual styles, by the words people use for them. */
 const STYLES = [
@@ -614,22 +615,194 @@ function takeFirst(clause, table) {
   return null;
 }
 
+/** A flight's callsign or a hex transponder code, as typed. */
+export const CALLSIGN =
+  /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
+
+// The words after the preposition (or after a filler such as "in the air
+// near") are one place name; they never become commands (Clear Lake, Show
+// Low). "right now", "now", "currently" or "at the moment" after the place
+// are dropped. A tail that names no place (the asker, the view, orbit, a
+// vessel status such as "at anchor", a callsign) or that carries a time, a
+// measure, a floor, a year, a route or condition ("to Dallas", "on the
+// ground") or another clause leaves the line to the usual reading and Ask GEV.
+const COUNT_NEAR =
+  /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
+const COUNT_FILLER =
+  /^(?:the air|the sky|orbit|space)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
+// What names no place: a whole tail, or a qualifier before an inner
+// preposition ("anchor near Rotterdam").
+const NO_PLACE_WORDS = String.raw`me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now`;
+const NO_QUALIFIER = new RegExp(`^(?:${NO_PLACE_WORDS})$`, 'i');
+// A whole tail only: before an inner preposition these name the place ("the
+// airport in Austin").
+const NO_PLACE = new RegExp(
+  String.raw`^(?:${NO_PLACE_WORDS}|home|downtown|(?:the )?(?:selected|chosen|current|nearest|closest)\b.*|the (?:airport|station|port|harbou?r|city|town|coast|border|base))$`,
+  'i',
+);
+const MEASURE =
+  /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
+// Words after the place that change nothing for a count of the current data.
+const NOW_AFTER = /\s+(?:right now|now|currently|at the moment|at present)$/i;
+const UNITS = String.raw`(?:seconds?|minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?|seasons?|morning|afternoon|evening)`;
+const MONTHS = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
+// A time (of day, weekday, month, a recent span), a measure, a floor, a
+// condition (on the ground, at low altitude) or a year anywhere in the tail:
+// no place name.
+const NOT_A_NAME = new RegExp(
+  [
+    String.raw`\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)\b`,
+    String.raw`\b(?:above|over|below|under|more than|less than|at least|at most|(?:larger|greater|bigger|stronger|higher|lower|smaller|weaker|faster|slower) than)\s+\d`,
+    String.raw`\b(?:today|tonight|tomorrow|yesterday|now|currently|ago|lately|recently)\b`,
+    String.raw`\b(?:this|last|past|next)\s+(?:(?:\d+|few|couple(?:\s+of)?|several)\s+)?${UNITS}\b`,
+    String.raw`\bat\s+(?:night|noon|midnight|dawn|dusk|\d)`,
+    String.raw`^\d[\d,.]*$`,
+    String.raw`\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?)\b`,
+    String.raw`\b(?:in|during|since|before|after)\s+(?:19|20)\d\d\b`,
+    String.raw`\b(?:in|during|over|for)\s+the\s+(?:morning|afternoon|evening|night|day|week|weekend|month|year)\b`,
+    String.raw`\b(?:on|over|at)\s+(?:the\s+)?weekends?\b`,
+    String.raw`\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b`,
+    String.raw`\b(?:in|during|since|before|after|until|by)\s+${MONTHS}\b`,
+    String.raw`\b\d{1,2}(?::\d\d)?\s*(?:am|pm)\b`,
+    String.raw`\bat\s+(?:low|high|cruising)\s+altitudes?\b`,
+    String.raw`\bon\s+the\s+ground\b`,
+  ].join('|'),
+  'i',
+);
+// A word of another clause after the first word of the place ("Austin and is
+// my flight delayed"). Not "and" (Trinidad and Tobago), "am" (Frankfurt am
+// Main), "may" (Cape May), "in" (Burton in Kendal) or "do" (Rio Grande do
+// Sul).
+const CLAUSE_WORD =
+  /^(?:then|since|when|while|because|but|that|which|who|whom|whose|is|are|was|were|be|been|my|your|our|their|his|her|its|what|why|how|if|so|or|does|did|will|would|can|could|should|has|have|had|we|you|they|he|she|it|me|us|them|please)$/;
+// A route, a cargo or a heading after the first word of the place ("Austin to
+// Dallas", "Rotterdam with cargo").
+const ROUTE_WORD = /^(?:to|from|with|without|heading|towards?|during|via)$/;
+// A qualifier before an inner preposition ("anchor near Rotterdam").
+const INNER = /^(.+?) (?:near|around|above|over|in|at) /i;
+/** The fire question's only floor, in MW. */
+const FIRE_FLOOR_MW = 20;
+
+/**
+ * The place a count question's tail names: `{place, point?}` (`point` for
+ * coordinates), or null when it names none.
+ */
+function countPlace(tail) {
+  const place = tail
+    .trim()
+    .replace(COUNT_FILLER, '$1')
+    .trim()
+    .replace(NOW_AFTER, '')
+    .trim();
+  const point = parseCoordinateQuery(place);
+  if (point) return { place, point: { lat: point.lat, lon: point.lon } };
+  const inner = INNER.exec(place);
+  const later = lowerEach(place)
+    .split(/\s+/)
+    .slice(1)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
+  if (
+    NO_PLACE.test(place) ||
+    MEASURE.test(place) ||
+    NOT_A_NAME.test(place) ||
+    (inner && NO_QUALIFIER.test(inner[1])) ||
+    later.some((word) => CLAUSE_WORD.test(word) || ROUTE_WORD.test(word)) ||
+    CALLSIGN.test(place.replace(/\s+/g, ''))
+  )
+    return null;
+  return { place };
+}
+
+function countNearIntent(raw, matchLayers) {
+  const line = tidy(raw).replace(/[?？؟]+$/, '');
+  // A place that fits in a name: not too long, no question mark, a letter or digit.
+  const placeFits = (place) =>
+    raw.length <= 200 &&
+    place.split(' ').length <= placeWordLimit(place) &&
+    !/[?？؟]/.test(place) &&
+    /[\p{L}\p{N}]/u.test(place);
+  const camera =
+    /^(?:can you )?open (?:the )?(?:public )?(?:camera|cctv) list near (.+)$/i.exec(
+      line,
+    );
+  const fire =
+    /^show only high-confidence fire detections above 20 mw near (.+)$/i.exec(
+      line,
+    );
+  if (camera || fire) {
+    const id = camera ? 'cctv' : 'local-firms';
+    const layer = matchLayers(camera ? 'cctv' : 'fire').find(
+      (match) => match.id === id,
+    );
+    const where = countPlace(camera ? camera[1] : fire[1]);
+    if (!layer || !where || !placeFits(where.place)) return null;
+    return {
+      layer,
+      ...where,
+      enable: true,
+      ...(camera ? { cameraList: true } : { minFrp: FIRE_FLOOR_MW }),
+    };
+  }
+  const match = COUNT_NEAR.exec(line);
+  if (!match) return null;
+  const [, verb, what, tail] = match;
+  const subject = lowerEach(what.replace(/^the | (?:are|is)$/gi, ''));
+  const [layer] = matchLayers(subject);
+  const terms = subject.split(/\s+and\s+/);
+  const layers = named(layer)
+    ? [layer]
+    : terms.length === 2
+      ? terms.map((term) => matchLayers(term.replace(/^the /, ''))[0])
+      : [];
+  if (!layers.length || !layers.every(named)) return null;
+  if (layers.length === 2 && layers[0].id === layers[1].id) return null;
+  // Only layers whose loaded data can certify a count; others stay questions.
+  if (!layers.every((each) => countsNear(each.id))) return null;
+  // "quakes above M5 in Japan" is a magnitude floor (magnitudeFloor), not a count.
+  if (
+    layers.some((each) => MAGNITUDE_LAYERS.test(String(each.id))) &&
+    MAGNITUDE.test(line)
+  )
+    return null;
+  const where = countPlace(tail);
+  if (!where) return null;
+  return {
+    layer: layers[0],
+    ...(layers.length === 2 && { layers }),
+    ...where,
+    place: placeFits(where.place) ? where.place : null,
+    enable: verb.toLowerCase() === 'count',
+  };
+}
+
 /**
  * Read one line into a plan.
  * @param {string} text What was typed.
  * @param {(term: string) => Array<{id: string, shown: string, enabled: boolean, score: number}>} matchLayers
- * @returns {{steps: Array<object>, question: boolean}}
+ * @param {{isEntity?: (text: string) => boolean, countNear?: boolean}} [options]
+ *   `countNear: false` skips the count question ("how many X near Y").
+ * @returns {{steps: Array<object>, question: boolean, countNear?: {layer: object, layers?: Array<object>, place: ?string, point?: {lat: number, lon: number}, enable: boolean, cameraList?: true, minFrp?: number}}}
+ *   `countNear.place` is null for a place too long to look up.
  */
 export function parseOmnibar(
   text,
   matchLayers,
-  { isEntity = () => false } = {},
+  { isEntity = () => false, countNear: readsCount = true } = {},
 ) {
   const raw = String(text || '').trim();
   const line = tidy(lowerEach(raw)).replace(
     /\b(black[- ]and[- ]white|b ?& ?w)\b/g,
     'noir',
   );
+  const countNear = readsCount ? countNearIntent(raw, matchLayers) : null;
+  if (countNear)
+    return {
+      steps: [],
+      question: true,
+      asks: false,
+      asked: new Set(),
+      countNear,
+    };
   // `asks`: a real question, which Ask GEV may answer by default. Small talk
   // ("hi", "help") also goes to GEV, but only when picked.
   // A comma line without "?" is a place ("Why, Arizona"), not a question.
@@ -1166,9 +1339,9 @@ export function magnitudeFloor(text, matchLayers) {
   const match = raw.match(MAGNITUDE);
   if (!match) return { text: raw, minMagnitude: null };
   const plain = tidy(raw.replace(match[0], ' '));
-  const layer = parseOmnibar(plain, matchLayers).steps.find(
-    (step) => step.kind === 'layer',
-  )?.layer;
+  const layer = parseOmnibar(plain, matchLayers, {
+    countNear: false,
+  }).steps.find((step) => step.kind === 'layer')?.layer;
   return layer && MAGNITUDE_LAYERS.test(String(layer.id))
     ? { text: plain, minMagnitude: Number(match[1]) }
     : { text: raw, minMagnitude: null };

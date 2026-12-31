@@ -33,6 +33,9 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
     ],
   ),
   bikeshare: contract(['bikeshare'], ['getStations']),
+  // Optional `getSiteFootprint`: the selected site's whole footprint
+  // (src/layers/installations/selection.js); without it a selected site
+  // keeps the geometry its view gave.
   installations: contract(
     ['military-installations'],
     ['getMappedSites', 'searchNearby'],
@@ -54,6 +57,7 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   's2-ghostmaps': contract(['s2-ghostmaps'], ['getCatalog', 'getFile']),
   shipwrecks: contract(['shipwrecks'], ['getSnapshot']),
   'drone-airspace': contract(['drone-airspace'], ['getSnapshot']),
+  'us-tfr': contract(['us-tfr'], ['getSnapshot']),
   news: contract(['news'], ['getHotspots', 'getFeed', 'getOutline']),
   'wildlife-sightings': contract(['wildlife-sightings'], ['getSnapshot']),
   cables: contract(['telegeography-submarine-cables'], ['fetch']),

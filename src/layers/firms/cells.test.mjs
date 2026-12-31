@@ -11,6 +11,7 @@ import {
 } from '../../data/focusDeemphasis.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
+import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 // Ports built over a viewer of the test's own, with no renderer bound: the
 // adapter's factories load as `./render/cesium/unbound` loads them.
 import '../../render/cesium/unbound.js';
@@ -305,4 +306,33 @@ test('a marker stand-in receives the focus footprint through the final release f
   assert.deepEqual(factors.slice(2, 4), [0.25, 0.25]);
   assert.ok(factors[4] < 1 && factors[4] > 0.25);
   assert.equal(factors[5], 1);
+});
+
+test('a held fire Spotlight hides is gone from both the markers and getShownFires()', async (t) => {
+  const h = harness([raw(30.2, -97.7, 75), raw(30.25, -97.75, 4)], 1_000_000);
+  t.after(() => {
+    clearSpotlight();
+    h.cleanup();
+  });
+  h.layer.init(h.viewer);
+  await h.layer.enable(h.viewer);
+  h.layer.setParams({ minFrp: 10 });
+  const [{ key }] = h.layer.getFilteredOutNearest(30.25, -97.75).rows;
+  assert.ok(h.layer.revealFire(key));
+  // The markers drawn are the fires shown; their FRPs, strongest first.
+  const drawn = () => {
+    const shown = h.layer.getShownFires();
+    assert.deepEqual(
+      [...h.icons().items.keys()].sort(),
+      shown.map((fire) => `firms-${fire.index}`).sort(),
+    );
+    return shown.map((fire) => fire.frp).sort((a, b) => b - a);
+  };
+  assert.deepEqual(drawn(), [75, 4]);
+  applySpotlight({
+    layers: ['firms'],
+    mode: 'exclude',
+    filters: [{ field: 'frp', op: 'eq', value: 4 }],
+  });
+  assert.deepEqual(drawn(), [75]);
 });

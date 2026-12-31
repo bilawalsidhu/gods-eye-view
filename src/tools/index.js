@@ -68,6 +68,26 @@ export {
 } from './area.js';
 export { LIMIT_SCHEMA, DEFAULT_LIMIT, MAX_LIMIT, capRows } from './results.js';
 export { toFunctionOutput, toFunctionTools } from './functions.js';
+// The pass maths and satellite lookup Core's pass tools use, for a host that
+// judges passes its own way (a workflow of its own on the same orbits).
+export {
+  candidatesFor as satelliteCandidates,
+  LEO_MIN_REVS_PER_DAY,
+} from './queries/space.js';
+export {
+  DAYLIGHT_SUN_DEG,
+  compassOf,
+  coverageOf,
+  elevationAtGroundKm,
+  findPasses,
+  meanAltitudeKm,
+  offNadirAtGroundKm,
+  passTrack,
+  sensorField,
+} from '../data/satellitePasses.js';
+export { observerSolarElevation } from '../data/satellitePass.js';
+export { loadImagingSensors } from '../data/imagingSensors.js';
+export { matchImagingSensor } from '../layers/satellites/sensors.js';
 export {
   SURFACES,
   TOOL_SURFACES,

@@ -82,6 +82,18 @@ export const useDisplayStore = defineStore('gev-display', () => {
     draw.value = markRaw(next);
   }
 
+  /**
+   * A Directions run's turns and FLY (directionsRunView in
+   * src/ui/directionsRunView.js); null while Directions is off, undefined
+   * where the Directions workflow is not installed.
+   */
+  const directions = shallowRef(undefined);
+
+  /** @param {?object|undefined} next A fresh presentation of the run's view. */
+  function publishDirections(next) {
+    directions.value = next ? markRaw(next) : next;
+  }
+
   /** The imported files and hint; null until the file import renders. */
   const geoImport = shallowRef(null);
 
@@ -129,7 +141,7 @@ export const useDisplayStore = defineStore('gev-display', () => {
   const [parameters, publishParameters] = presented();
 
   /**
-   * The Cockpit's Display popover slots while Cockpit shows the Display
+   * The Cockpit's Visual panel slots while Cockpit shows the Display
    * controls, `{hud, detection, parameters, models3d}` (elements); null while
    * they stay in the Display panel. The panel teleports its groups there.
    */
@@ -137,6 +149,14 @@ export const useDisplayStore = defineStore('gev-display', () => {
 
   /** The phone shell's tab bar; null until the shell first presents it. */
   const [phoneShell, publishPhoneShell] = presented();
+
+  /** Whether Clean UI is on, which its toggle in the Visual panel shows. */
+  const cleanView = shallowRef(false);
+
+  /** @param {boolean} on */
+  function publishCleanView(on) {
+    cleanView.value = Boolean(on);
+  }
 
   return {
     view,
@@ -153,6 +173,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishQuality,
     draw,
     publishDraw,
+    directions,
+    publishDirections,
     geoImport,
     publishGeoImport,
     style,
@@ -163,6 +185,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishCockpitPortal,
     phoneShell,
     publishPhoneShell,
+    cleanView,
+    publishCleanView,
     mapSource,
     publishMapSource,
     mapSourceControls,

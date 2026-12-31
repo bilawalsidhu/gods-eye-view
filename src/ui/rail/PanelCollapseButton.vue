@@ -11,7 +11,6 @@ const props = defineProps({
   target: { type: String, required: true },
   /** The panel's name in "Expand {name}", already translated. */
   name: { type: String, default: undefined },
-  sideways: { type: Boolean, default: false },
   /** Whether the panel's markup starts collapsed. */
   startCollapsed: { type: Boolean, default: false },
 });
@@ -27,7 +26,6 @@ const collapsedNow = computed(
   <UiPanelToggle
     :target="target"
     :name="name"
-    :sideways="sideways"
     :collapsed="collapsedNow"
     @update:collapsed="chrome.act('toggle', target)"
   />

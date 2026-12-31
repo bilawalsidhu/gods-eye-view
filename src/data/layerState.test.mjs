@@ -24,7 +24,10 @@ import {
   validateLayerStateAllocations,
   validateLayerStateRegistry,
 } from './layerState.js';
-import { LayerStateCoordinator } from './layerStateCoordinator.js';
+import {
+  CLEARED_LAYERS_STORAGE_KEY,
+  LayerStateCoordinator,
+} from './layerStateCoordinator.js';
 import radioLayer from './radio.js';
 import { stampInitialShareGesture } from '../navigationPolicy.js';
 import { MAX_SINCE_DAYS } from '../layers/streetLevel/policy.js';
@@ -233,8 +236,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 39);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 39);
+  assert.equal(REGISTERED_LAYER_IDS.length, 40);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 40);
   assert.ok(REGISTERED_LAYER_IDS.includes('transit'));
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.deepEqual(LEGACY_LAYER_STATE_TOKENS, {
@@ -273,14 +276,15 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   for (const [id, token] of Object.entries(LEGACY_LAYER_STATE_TOKENS)) {
     assert.equal(LAYER_STATE_TOKEN_RESERVATIONS[id], token);
   }
-  // News holds 00, Shipwrecks 01 and Rail 02, the first pairs: the next token
-  // is 03.
-  assert.equal(nextLayerStateToken(), '03');
+  // News holds 00, Shipwrecks 01, Rail 02 and US TFRs 03, the first pairs: the
+  // next token is 04.
+  assert.equal(nextLayerStateToken(), '04');
   // The allocation rules below read the ledger before any of them took a pair.
   const beforeNews = { ...LAYER_STATE_TOKEN_RESERVATIONS };
   delete beforeNews.news;
   delete beforeNews.shipwrecks;
   delete beforeNews.rail;
+  delete beforeNews['us-tfr'];
   assert.equal(nextLayerStateToken(beforeNews), '00');
   assert.equal(
     nextLayerStateToken({
@@ -1381,7 +1385,15 @@ test('later explicit visibility during delayed restore wins for that layer only'
     results.find((result) => result.layerId === 'radio').cancellationReason,
     'superseded',
   );
-  assert.equal(storage.writes.length, 1);
+  assert.equal(
+    storage.writes.filter(([key]) => key === LAYER_STATE_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(
+    storage.writes.filter(([key]) => key === CLEARED_LAYERS_STORAGE_KEY).length,
+    1,
+  );
+  assert.equal(storage.writes.length, 2);
   coordinator.destroy();
 });
 
@@ -2628,6 +2640,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: 'any',
     satellite: 'any',
+    kind: 'optical',
+    show: '',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2644,6 +2658,8 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     detail: 'auto',
     maxCloud: '20',
     satellite: 'L9',
+    kind: 'optical',
+    show: '',
   };
   const encoded = encode(state);
   assert.ok(
@@ -2667,6 +2683,31 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
   // The codec is calendar-only: a link decodes the same whenever it is opened.
   assert.equal(imageryOptions('1.a.L19991231').a, 'L30:1999-12-31');
   assert.equal(imageryOptions('1.b.V20991231').b, 'VIIRS:2099-12-31');
+});
+
+test('recent-imagery links carry several ticked satellites, joined by -, in display order', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'].satellite = 'L9,S2C';
+  const encoded = encode(state);
+  assert.match(encoded, /1\.k\.2c-l9/);
+  assert.equal(
+    decodeLayerStateParams(new URLSearchParams(encoded)).options[
+      'recent-imagery'
+    ].satellite,
+    'S2C,L9',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9').satellite,
+    'L9',
+    'one satellite as before',
+  );
+  assert.equal(
+    imageryOptions('1.k.l9-zz').satellite,
+    'any',
+    'an unknown code drops the filter',
+  );
+  assert.equal(imageryOptions('1.k.a').satellite, 'any');
 });
 
 test('recent-imagery rejects impossible days and out-of-range edges instead of rolling or clamping them', () => {
@@ -2733,6 +2774,8 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       detail: 'auto',
       maxCloud: 'any',
       satellite: 'any',
+      kind: 'optical',
+      show: '',
     },
   );
   // Max cloud keeps its stops; anything else is Any.
@@ -3492,6 +3535,199 @@ test('start and applyShareLayerState honor an explicit local-restore origin whil
   assert.equal(
     manager.getLayerParams('flights')?.selectedFlightsTrackingId,
     undefined,
+  );
+  coordinator.destroy();
+});
+
+test('constrained profile serializes initial and share-link layer enables (concurrency 1) while preserving all layers and options', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const started = [];
+  const deferred = [];
+  const makeSlowEnable = (id) => ({
+    enable: async () => {
+      started.push(id);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => deferred.push(resolve));
+      inFlight -= 1;
+      return true;
+    },
+  });
+  const manager = productionManager({
+    earthquakes: makeSlowEnable('earthquakes'),
+    flights: makeSlowEnable('flights'),
+    satellites: makeSlowEnable('satellites'),
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+    profile: () => 'constrained',
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['earthquakes', 'flights', 'satellites'];
+  shared.options = {
+    ...shared.options,
+    flights: { models3d: true, models3dMode: 'all' },
+  };
+
+  const restorePromise = coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+  });
+
+  // Allow microtasks to reach the first enable.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(started.length, 1, 'only one layer enables at a time');
+  assert.equal(maxInFlight, 1);
+  // Passive options are reserved upfront even for layers waiting in queue.
+  assert.equal(manager.getLayerParams('flights')?.models3d, true);
+  assert.equal(manager.getLayerParams('flights')?.models3dMode, 'all');
+
+  while (deferred.length > 0) {
+    const release = deferred.shift();
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(maxInFlight <= 1, 'concurrency never exceeds 1 on constrained');
+  }
+  const results = await restorePromise;
+  assert.equal(maxInFlight, 1);
+  assert.deepEqual(started, ['earthquakes', 'flights', 'satellites']);
+  for (const id of ['earthquakes', 'flights', 'satellites']) {
+    const row = results.find((r) => r.layerId === id);
+    assert.equal(row?.succeeded, true, `${id} restored cleanly`);
+    assert.equal(manager.isEnabled(id), true, `${id} is enabled`);
+  }
+  coordinator.destroy();
+});
+
+test('constrained serialized restore skips a queued layer cancelled by an explicit user toggle', async () => {
+  const started = [];
+  let releaseFirst = null;
+  const manager = productionManager({
+    'ais-live-vessels': {
+      enable: async () => {
+        started.push('ais-live-vessels');
+        await new Promise((resolve) => {
+          releaseFirst = resolve;
+        });
+        return true;
+      },
+    },
+    flights: {
+      enable: async () => {
+        started.push('flights');
+        return true;
+      },
+    },
+    satellites: {
+      enable: async () => {
+        started.push('satellites');
+        return true;
+      },
+    },
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+    profile: 'constrained',
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['ais-live-vessels', 'flights', 'satellites'];
+
+  const restorePromise = coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ['ais-live-vessels']);
+
+  // User explicitly turns off flights while ais-live-vessels is still enabling.
+  await manager.setEnabled('flights', false, { origin: 'user' });
+  releaseFirst();
+  const results = await restorePromise;
+
+  assert.deepEqual(started, ['ais-live-vessels', 'satellites']);
+  const flightsResult = results.find((r) => r.layerId === 'flights');
+  assert.equal(flightsResult?.errorClass, 'cancelled');
+  assert.equal(manager.isEnabled('flights'), false);
+  assert.equal(manager.isEnabled('satellites'), true);
+  coordinator.destroy();
+});
+
+test('desktop profile continues to restore enabled layers concurrently', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const deferred = [];
+  const makeSlowEnable = () => ({
+    enable: async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => deferred.push(resolve));
+      inFlight -= 1;
+      return true;
+    },
+  });
+  const manager = productionManager({
+    'ais-live-vessels': makeSlowEnable(),
+    flights: makeSlowEnable(),
+    satellites: makeSlowEnable(),
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+    profile: 'desktop',
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['ais-live-vessels', 'flights', 'satellites'];
+
+  const restorePromise = coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(maxInFlight, 3);
+  while (deferred.length > 0) deferred.shift()();
+  await restorePromise;
+  coordinator.destroy();
+});
+
+test('constrained serialized restore enables dependencies before dependent layers (Missions and Contacts)', async () => {
+  const order = [];
+  const makeTrack = (id) => ({
+    enable: async () => {
+      order.push(id);
+      return true;
+    },
+  });
+  const manager = productionManager({
+    'rocket-launches': makeTrack('rocket-launches'),
+    satellites: makeTrack('satellites'),
+    'military-awareness': makeTrack('military-awareness'),
+    'military-installations': makeTrack('military-installations'),
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+    profile: 'constrained',
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = [
+    'rocket-launches',
+    'satellites',
+    'military-awareness',
+    'military-installations',
+  ];
+
+  await coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+  });
+
+  assert.ok(
+    order.indexOf('satellites') < order.indexOf('rocket-launches'),
+    `satellites must restore before rocket-launches (got ${order.join(', ')})`,
+  );
+  assert.ok(
+    order.indexOf('military-installations') <
+      order.indexOf('military-awareness'),
+    `military-installations must restore before military-awareness (got ${order.join(', ')})`,
   );
   coordinator.destroy();
 });

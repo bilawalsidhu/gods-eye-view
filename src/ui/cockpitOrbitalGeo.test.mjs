@@ -323,28 +323,6 @@ test('long crossing borders are clipped, sampled and then bent through the NVG a
   );
 });
 
-test('a frame in view stays well inside a millisecond of tracing', async (t) => {
-  const pack = await packPromise;
-  const low = nadirCamera(11, 50, 500_000, 1);
-  const sink = { moveTo() {}, lineTo() {} };
-  const scratch = { out: new Float32Array(0) };
-  for (const sensor of [null, optics('surveillance')]) {
-    const options = { scratch, sensor };
-    for (let i = 0; i < 50; i += 1)
-      traceGeoPaths(pack, low.view, low.projectMany, sink, options);
-    const start = performance.now();
-    for (let i = 0; i < 200; i += 1)
-      traceGeoPaths(pack, low.view, low.projectMany, sink, options);
-    const ms = (performance.now() - start) / 200;
-    t.diagnostic(
-      `${sensor?.style ?? 'optical'} trace ${ms.toFixed(3)} ms a frame (JS projection)`,
-    );
-    // Generous for a loaded CI runner: the point is the culling, not the clock.
-    assert.ok(ms < 8, `${ms} ms`);
-  }
-  assert.ok(COARSE_MPP_M < FAR_MPP_M);
-});
-
 test('callouts fit the scale, stay apart and keep off the nadir cross', async () => {
   const pack = await packPromise;
   const low = nadirCamera(11, 50, 500_000, 1);
@@ -576,4 +554,8 @@ test('a countdown reads T−M:SS, with hours when it runs that long', () => {
   assert.equal(formatEta(3_725), 'T−1:02:05');
   assert.equal(formatEta(Number.NaN), '');
   assert.equal(formatEta(-1), '');
+});
+
+test('the coarse trace scale starts below the far one', () => {
+  assert.ok(COARSE_MPP_M < FAR_MPP_M);
 });

@@ -676,103 +676,87 @@ const focusName = () => {
 const arrivalVia = (key) =>
   arrivalRow(key)?.closest('li')?.querySelector('button.airport-link');
 
-test(
-  'a focused arrival that drops out hands the focus to the row now in its place',
-  { timeout: 10_000 },
-  async (t) => {
-    useAirports(t);
-    const records = [
-      arrival('a1', 'SWA1123', 'SDF', 30.2),
-      arrival('a2', 'DAL220', 'MCI', 30.3),
-    ];
-    const { cards } = await airportCardWith(t, records);
-    const row = arrivalRow('a1');
-    assert.ok(row, 'SWA1123 is listed');
-    row.focus();
-    assert.equal(focusName(), 'row flights:a1');
-    records.splice(0, 1);
-    cards.refresh();
-    await settle();
-    assert.equal(arrivalRow('a1'), null, 'SWA1123 is gone');
-    assert.equal(focusName(), 'row flights:a2');
-  },
-);
+test('a focused arrival that drops out hands the focus to the row now in its place', async (t) => {
+  useAirports(t);
+  const records = [
+    arrival('a1', 'SWA1123', 'SDF', 30.2),
+    arrival('a2', 'DAL220', 'MCI', 30.3),
+  ];
+  const { cards } = await airportCardWith(t, records);
+  const row = arrivalRow('a1');
+  assert.ok(row, 'SWA1123 is listed');
+  row.focus();
+  assert.equal(focusName(), 'row flights:a1');
+  records.splice(0, 1);
+  cards.refresh();
+  await settle();
+  assert.equal(arrivalRow('a1'), null, 'SWA1123 is gone');
+  assert.equal(focusName(), 'row flights:a2');
+});
 
-test(
-  'a focused airport beside an arrival that drops out hands the focus to the row now in its place',
-  { timeout: 10_000 },
-  async (t) => {
-    useAirports(t);
-    const records = [
-      arrival('a1', 'SWA1123', 'SDF', 30.2),
-      arrival('a2', 'DAL220', 'MCI', 30.3),
-    ];
-    const { cards } = await airportCardWith(t, records);
-    const via = arrivalVia('a1');
-    assert.ok(via, 'SDF is a button beside SWA1123');
-    via.focus();
-    assert.equal(document.activeElement === via, true, 'SDF has the focus');
-    records.splice(0, 1);
-    cards.refresh();
-    await settle();
-    assert.equal(arrivalRow('a1'), null, 'SWA1123 is gone');
-    assert.equal(focusName(), 'row flights:a2');
-  },
-);
+test('a focused airport beside an arrival that drops out hands the focus to the row now in its place', async (t) => {
+  useAirports(t);
+  const records = [
+    arrival('a1', 'SWA1123', 'SDF', 30.2),
+    arrival('a2', 'DAL220', 'MCI', 30.3),
+  ];
+  const { cards } = await airportCardWith(t, records);
+  const via = arrivalVia('a1');
+  assert.ok(via, 'SDF is a button beside SWA1123');
+  via.focus();
+  assert.equal(document.activeElement === via, true, 'SDF has the focus');
+  records.splice(0, 1);
+  cards.refresh();
+  await settle();
+  assert.equal(arrivalRow('a1'), null, 'SWA1123 is gone');
+  assert.equal(focusName(), 'row flights:a2');
+});
 
-test(
-  'when the last flight at an airport goes while focused, the card’s title takes the focus',
-  { timeout: 10_000 },
-  async (t) => {
-    useAirports(t);
-    const records = [arrival('a1', 'SWA1123', 'SDF', 30.2)];
-    const { $, cards } = await airportCardWith(t, records);
-    const via = arrivalVia('a1');
-    via.focus();
-    assert.equal(document.activeElement === via, true, 'SDF has the focus');
-    records.length = 0;
-    cards.refresh();
-    await settle();
-    assert.equal($('.place-details .nearby-lists'), null, 'the lists are gone');
-    assert.equal(
-      document.activeElement === $('#entity-card .entity-card__title'),
-      true,
-      `the card’s title has the focus, not ${focusName()}`,
-    );
-  },
-);
+test('when the last flight at an airport goes while focused, the card’s title takes the focus', async (t) => {
+  useAirports(t);
+  const records = [arrival('a1', 'SWA1123', 'SDF', 30.2)];
+  const { $, cards } = await airportCardWith(t, records);
+  const via = arrivalVia('a1');
+  via.focus();
+  assert.equal(document.activeElement === via, true, 'SDF has the focus');
+  records.length = 0;
+  cards.refresh();
+  await settle();
+  assert.equal($('.place-details .nearby-lists'), null, 'the lists are gone');
+  assert.equal(
+    document.activeElement === $('#entity-card .entity-card__title'),
+    true,
+    `the card’s title has the focus, not ${focusName()}`,
+  );
+});
 
-test(
-  'a focused airport beside an arrival keeps the focus when the arrivals change places',
-  { timeout: 10_000 },
-  async (t) => {
-    useAirports(t);
-    const records = [
-      arrival('a1', 'SWA1123', 'SDF', 30.2),
-      arrival('a2', 'DAL220', 'MCI', 30.3),
-      arrival('a3', 'AAL12', 'SDF', 30.4),
-    ];
-    const { cards } = await airportCardWith(t, records);
-    const via = arrivalVia('a3');
-    via.focus();
-    assert.equal(document.activeElement === via, true, 'SDF has the focus');
-    // AAL12 comes in nearest; it moves to the top of the list.
-    records[2].lat = 30.19;
-    cards.refresh();
-    await settle();
-    const order = [
-      ...document.querySelectorAll(
-        '.place-details .nearby-lists [data-layer="arriving"] [data-row-key]',
-      ),
-    ].map((row) => row.dataset.rowKey);
-    assert.deepEqual(order, ['flights:a3', 'flights:a1', 'flights:a2']);
-    assert.equal(
-      document.activeElement === arrivalVia('a3'),
-      true,
-      `SDF beside AAL12 keeps the focus, not ${focusName()}`,
-    );
-  },
-);
+test('a focused airport beside an arrival keeps the focus when the arrivals change places', async (t) => {
+  useAirports(t);
+  const records = [
+    arrival('a1', 'SWA1123', 'SDF', 30.2),
+    arrival('a2', 'DAL220', 'MCI', 30.3),
+    arrival('a3', 'AAL12', 'SDF', 30.4),
+  ];
+  const { cards } = await airportCardWith(t, records);
+  const via = arrivalVia('a3');
+  via.focus();
+  assert.equal(document.activeElement === via, true, 'SDF has the focus');
+  // AAL12 comes in nearest; it moves to the top of the list.
+  records[2].lat = 30.19;
+  cards.refresh();
+  await settle();
+  const order = [
+    ...document.querySelectorAll(
+      '.place-details .nearby-lists [data-layer="arriving"] [data-row-key]',
+    ),
+  ].map((row) => row.dataset.rowKey);
+  assert.deepEqual(order, ['flights:a3', 'flights:a1', 'flights:a2']);
+  assert.equal(
+    document.activeElement === arrivalVia('a3'),
+    true,
+    `SDF beside AAL12 keeps the focus, not ${focusName()}`,
+  );
+});
 
 test('a selected place reads weather only while its Context sheet and browser tab are visible', async (t) => {
   let visible = false;

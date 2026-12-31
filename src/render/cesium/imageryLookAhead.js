@@ -42,6 +42,7 @@ import {
   tilesForPoints,
 } from '../../cockpitOrbital.js';
 import { lookAheadRequest } from './tileRequests.js';
+import { hypot3 } from '../../geo/vector.js';
 
 /** Tiles remembered as asked for while the view stays narrow. */
 const PREFETCH_MEMORY = 512;
@@ -127,8 +128,8 @@ function looksAtNadir(camera) {
   const position = camera.positionWC ?? camera.position;
   const direction = camera.directionWC ?? camera.direction;
   if (!position || !direction) return false;
-  const r = Math.hypot(position.x, position.y, position.z);
-  const d = Math.hypot(direction.x, direction.y, direction.z);
+  const r = hypot3(position.x, position.y, position.z);
+  const d = hypot3(direction.x, direction.y, direction.z);
   if (!(r > 0) || !(d > 0)) return false;
   const cos =
     -(

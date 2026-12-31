@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from './reducedMotion.js';
+import { hypot2 } from './geo/vector.js';
 
 const MAX_GAZE_SVG_UNITS = 34;
 const FULL_GAZE_DISTANCE_PX = 320;
@@ -41,7 +42,7 @@ export function calculateLogoGaze(
 
   const dx = clientX - (rect.left + rect.width / 2);
   const dy = clientY - (rect.top + rect.height / 2);
-  const distance = Math.hypot(dx, dy);
+  const distance = hypot2(dx, dy);
   if (distance === 0) return { x: 0, y: 0 };
 
   const strength = Math.min(distance / FULL_GAZE_DISTANCE_PX, 1);

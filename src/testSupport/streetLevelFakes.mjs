@@ -17,7 +17,7 @@ export function providerSnapshot(overrides = {}) {
   return {
     id: 'mapillary',
     name: 'Mapillary',
-    label: 'MAPILLARY',
+    label: 'Mapillary',
     on: true,
     configured: true,
     keyRequired: false,
@@ -58,7 +58,7 @@ export function fakeStreetLevelProvider({
     context: () => context,
     id,
     name: 'Mapillary',
-    label: 'MAPILLARY',
+    label: 'Mapillary',
     requiresKeyId: null,
     pickPrefix,
     colors: { coverage: '#05cb63' },
@@ -415,6 +415,15 @@ export function streetPorts(
         if (!scene.sampleHeightSupported) return null;
         if (against === 'tiles' && scene.globe?.show !== false) return null;
         return finite(scene.sampleHeight?.(cartographic(point)));
+      },
+      /** Finest heights: `viewer.groundHeight(point)` where a test sets it, else misses. */
+      async sampleHeight(points) {
+        return points.map((point) => {
+          const height = finite(viewer.groundHeight?.(point));
+          return height === null
+            ? { height: 0, source: 'ellipsoid' }
+            : { height, source: 'tiles' };
+        });
       },
     },
     frame: {

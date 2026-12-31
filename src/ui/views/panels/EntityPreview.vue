@@ -185,11 +185,15 @@ const behind = ref(null);
 const waiting = ref(false);
 let revealTimer = 0;
 let behindTimer = 0;
+// The 3D and Route views are see-through round their model or globe: the
+// view they replace goes as they show, or it shows through them.
+const SEE_THROUGH = new Set(['model', 'route']);
 function reveal() {
   clearTimeout(revealTimer);
   waiting.value = false;
   clearTimeout(behindTimer);
-  behindTimer = setTimeout(() => (behind.value = null), 260);
+  if (SEE_THROUGH.has(activeFlightPreview.value)) behind.value = null;
+  else behindTimer = setTimeout(() => (behind.value = null), 260);
 }
 // Only a switch asked for within one item (a pick of a view, or the views'
 // own turns) holds the last view; a new pick starts clean.
@@ -447,7 +451,7 @@ onBeforeUnmount(() => {
         <UiButton v-if="views.includes('model')" :pressed="activeFlightPreview === 'model'" pressed-class="active" :title="t('3D model')" @click="choosePreview('model')">{{ t('3D') }}</UiButton>
         <UiButton v-if="views.includes('cockpit')" :pressed="activeFlightPreview === 'cockpit'" pressed-class="active" :label="t('Cockpit view')" @click="choosePreview('cockpit')"><UiIcon name="visibility" :size="null" /></UiButton>
         <UiButton v-if="views.includes('map')" :pressed="activeFlightPreview === 'map'" pressed-class="active" :label="t('Map')" @click="choosePreview('map')"><UiIcon name="map" :size="null" /></UiButton>
-        <UiButton v-if="tr3b" class="entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
+        <UiButton v-if="tr3b" class="entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b"><UiIcon name="change_history" :size="16" /></UiButton>
       </div>
       <!-- Play/Pause sits on its own in the opposite corner, apart from the views. -->
       <div v-if="turns || heroKind === 'model'" class="entity-card__preview-switch entity-hero__play">

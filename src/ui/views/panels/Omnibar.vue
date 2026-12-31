@@ -3,10 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch }
 import { storeToRefs } from 'pinia';
 import { getLocale, t, tn, translateKnown } from '../../../i18n/index.js';
 import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
-import { airportCanLead, CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
-import { RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
+import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
+import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
+import { placeIdentity } from '../../placeCard.js';
+import { startPanelsCovered, uncoverStartPanels } from '../../coveredStartPanels.js';
+import {
+  CONTEXT_SHOW_VIEW_EVENT,
+  isVisibleDialogElement,
+} from '../../contextEvents.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
+import { findMilitaryNames } from '../../../data/militaryNames.js';
 import { lookupMatches } from '../../entityLookup.js';
 import { FEATURE_GUIDES, layerGuide, layerSettingsGuide, startGuide } from '../../omnibarGuide.js';
 import { citiesInRegion, createPlaceSuggester, inExtent, minPlaceChars } from '../../../search/placeSuggestions.js';
@@ -19,10 +26,12 @@ import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useRunsStore } from '../../stores/runs.js';
-import { defaultParams, scopeFits } from '../../../workflows/registry.js';
+import { defaultParams } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
-import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
+import { namedPlaceScope } from '../../../workflows/placeOutline.js';
+import { drawnOption, namedAreaOption, runnableScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -33,6 +42,7 @@ import {
 } from '../../../data/spotlight.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiKbd from '../../kit/UiKbd.vue';
 import { vRootClass } from '../../rail/rootClass.js';
 
 // One field for places, layers and questions. Places run through the location
@@ -78,9 +88,14 @@ let generation = 0;
 // aborted as soon as anything newer happens, so nothing it was waiting for
 // takes the selection or the camera afterwards.
 let running = null;
+let pendingNearSelection = null;
+// The key of a row whose layer is still turning on: it says Loading.
+const loadingRow = ref(null);
 /** Supersede whatever the field was still running. */
 function supersede() {
   generation++;
+  pendingNearSelection = null;
+  loadingRow.value = null;
   running?.abort();
   running = null;
 }
@@ -158,20 +173,27 @@ function isEntity(text) {
 
 const places = ref([]);
 const placesFor = ref('');
+// True when the last lookup failed (place service down), not when it found nothing.
+const placesFailed = ref(false);
+const nearRequest = computed(() => reader.value.countNearRequest(query.value));
+const nearSelection = ref(null);
 let placesAbort = null;
 let placesTimer = null;
-watch(query, (value) => {
+watch([query, voiceOn], ([value]) => {
   const text = value.trim();
   clearTimeout(placesTimer);
   placesAbort?.abort();
   // Only text that may name a place goes to the place service, and only the
   // part that names it: never a question, a sentence, a command, a
-  // switch, coordinates or an aircraft code (see placeQuery).
+  // switch, coordinates or an aircraft code (see placeQuery); a count
+  // question sends its place, never coordinates, a callsign or "me".
   // Nothing is looked up for a field hidden under voice.
-  const asked = suggester.enabled && !voiceOn.value ? reader.value.placeQuery(text) : null;
+  const near = nearRequest.value;
+  const asked = !voiceOn.value && (suggester.enabled || near) ? reader.value.placeQuery(text) : null;
   if (!asked) {
     places.value = [];
     placesFor.value = '';
+    placesFailed.value = false;
     return;
   }
   placesTimer = setTimeout(async () => {
@@ -182,10 +204,21 @@ watch(query, (value) => {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      places.value = found.slice(0, 3);
+      // When Photon gives nothing (off, paused or no match), the bundled place
+      // index tries the name. It ignores some comma qualifiers, so a comma name
+      // is Photon's alone.
+      const local = near && !found.length && !asked.includes(',')
+        ? await findPlace(asked).catch(() => null) : null;
+      if (controller.signal.aborted) return;
+      places.value = local ? [{ ...asPlace(local), types: ['locality'] }] : found.slice(0, 3);
+      placesFailed.value = !local && !found.length && Boolean(near) && suggester.paused();
       placesFor.value = text;
     } catch {
-      if (!controller.signal.aborted) places.value = [];
+      if (!controller.signal.aborted) {
+        places.value = [];
+        placesFailed.value = true;
+        placesFor.value = text;
+      }
     }
   }, 220);
 });
@@ -216,6 +249,43 @@ watch(query, async (value) => {
   const airport = await lookup;
   if (codeLookup === lookup) codeLookup = null;
   if (query.value.trim() === text) codeAirport.value = { for: text, airport };
+});
+
+// Bundled named mapped installations (osm_military_names/names.json), looked
+// up locally with no network API calls whenever the layer is registered.
+const bundledInstallations = ref({ for: '', items: [] });
+let installationsLookup = null;
+const INSTALLATION_ENTER_WAIT_MS = 250;
+watch([query, voiceOn], async ([value]) => {
+  const text = value.trim();
+  const hasLayer = Boolean(
+    controls.value?.layers?.().some((layer) => layer.id === 'military-installations'),
+  );
+  const needle = !voiceOn.value && hasLayer ? reader.value.lookupQuery(text) : null;
+  if (!needle || needle.length < 3) {
+    bundledInstallations.value = { for: '', items: [] };
+    installationsLookup = null;
+    return;
+  }
+  const lookup = findMilitaryNames(needle, { limit: 4 })
+    .then((hits) =>
+      hits.map((record) => ({
+        kind: 'installation',
+        id: record.id,
+        name: record.name,
+        lat: record.latitude,
+        lon: record.longitude,
+        bbox: record.bbox,
+        layerId: 'military-installations',
+        distinct: record.distinct,
+      })),
+    )
+    .catch(() => []);
+  installationsLookup = lookup;
+  const items = await lookup;
+  if (installationsLookup === lookup) installationsLookup = null;
+  if (query.value.trim() === text)
+    bundledInstallations.value = { for: text, items: lookupMatches(items) };
 });
 
 // Things anywhere, from the host's lookup when it gives one (the
@@ -371,7 +441,7 @@ const kmBetween = (a, b) =>
 /** The place the text is about: a preset city, or the best looked-up place. */
 const stripPlace = computed(() => {
   const text = readLine(query.value);
-  if (text.length < minPlaceChars(text) || text.startsWith('>')) return null;
+  if (nearRequest.value || text.length < minPlaceChars(text) || text.startsWith('>')) return null;
   const preset = presetCityIn(text);
   if (preset) {
     const [first] = preset.pois;
@@ -422,7 +492,14 @@ watch(stripPlace, async (place) => {
   }
 });
 
+// The list is read only while it can show: a blurred or dismissed field
+// keeps its text but builds no rows, strip or counts, so a layer that bumps
+// layerRevision (a Radio volume drag, a feed poll) searches nothing. Voice
+// is left out on purpose: noCommand reads the rows while voice is on.
+const listActive = computed(() => focused.value && !dismissed.value);
+
 const strip = computed(() => {
+  if (!listActive.value) return null;
   const asked = query.value.trim();
   if (asked && countQuery.value) {
     const counted = countQuery.value;
@@ -472,7 +549,7 @@ const strip = computed(() => {
       chips: [
         { key: 'draw:area', kind: 'draw', shape: 'area', icon: 'pentagon', name: t('Area'), pressed: on && shape === 'area' },
         { key: 'draw:line', kind: 'draw', shape: 'line', icon: 'timeline', name: t('Line'), pressed: on && shape === 'line' },
-        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Pin'), pressed: on && shape === 'pin' },
+        { key: 'draw:pin', kind: 'draw', shape: 'pin', icon: 'location_on', name: t('Point'), pressed: on && shape === 'pin' },
         ...(on ? [{ key: 'draw:stop', kind: 'draw-stop', icon: 'close', name: t('Stop drawing') }] : []),
       ],
     };
@@ -636,20 +713,77 @@ const { card: selected } = storeToRefs(entityCard);
 const selectedNearby = computed(() => !query.value.trim() && focused.value ? entityCard.nearbySelected() : null);
 
 // ── Count and filter ─────────────────────────────────────────────────
+// A count over an area ("flights over Texas"): a country, state or city beats
+// a building that merely has the name in it.
+const AREA_TYPES = ['country', 'state', 'province', 'region', 'county', 'city', 'town'];
+// Places whose own name labels a count; any other result (a building, a
+// shop) is labelled with the words typed.
+const NAMED_PLACE_TYPES = [...AREA_TYPES, 'village', 'hamlet', 'suburb', 'neighbourhood', 'quarter', 'district', 'borough', 'locality', 'island'];
+function bestAreaPlace(text) {
+  const found = placesFor.value === text ? places.value : [];
+  return found.find((place) => AREA_TYPES.includes(place.type)) || found[0];
+}
+// Joining words a result's name may share with any typed tail.
+const JOINING_WORDS = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'of', 'to', 'from', 'with', 'and', 'or', 'for', 'by', 'near', 'over', 'around', 'above', 'during']);
+// Short forms a typed name and a place's name may spell either way.
+const SAME_WORD = { mt: 'mount', st: 'saint', ft: 'fort' };
+// Articles that open a foreign name ("La Sagrada Familia"): never its head word.
+const LEADING_ARTICLES = new Set(['la', 'le', 'les', 'el', 'al', 'il', 'der', 'die', 'das']);
+const nameWords = (name) =>
+  String(name || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    .split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2 && !JOINING_WORDS.has(word))
+    .map((word) => SAME_WORD[word] || word);
+/** The first result that is a place, or whose name has the typed place's first word other than a joining word: a restaurant "Rush Hour" for "Austin at rush hour", an artwork "Garden of Eden" for "Isle of Wight" is not the place. Mt/St/Ft match Mount/Saint/Fort, and a leading foreign article ("La", "Les") is not the head. */
+function nearPlace(text, typed) {
+  const found = placesFor.value === text ? places.value : [];
+  const head = nameWords(typed).find((word) => !LEADING_ARTICLES.has(word));
+  return found.find((place) => {
+    if (!place.type || NAMED_PLACE_TYPES.includes(place.type)) return true;
+    return Boolean(head) && nameWords(place.name).includes(head);
+  });
+}
+
+// "how many X near Y": 'ready' until Enter selects Y in Context, then the count around it.
+const nearCount = computed(() => {
+  const request = nearRequest.value;
+  if (!request?.place) return null;
+  const text = query.value.trim();
+  const found = request.point
+    ? { name: request.place, latitude: request.point.lat, longitude: request.point.lon }
+    : nearPlace(text, request.place);
+  if (!found)
+    return { state: placesFor.value === text ? (placesFailed.value ? 'unavailable' : 'missing') : 'loading' };
+  const place = found.type && !NAMED_PLACE_TYPES.includes(found.type) ? { ...found, name: request.place } : found;
+  const selection = nearSelection.value;
+  if (selection?.text !== text || selection.generation !== entityCard.selectionGeneration())
+    return { state: 'ready', place };
+  // Counted only while the list can show it (the watch below reads only the
+  // states above, and chooses only from an open list).
+  if (!listActive.value) return null;
+  void entityCard.layerRevision;
+  void layerRevision.value;
+  const records = entityCard.allLayers();
+  const read = (layer) => records.find(({ id }) => id === layer.id)?.enabled === false
+    ? { state: 'off' }
+    : entityCard.countNear(layer.id, { minFrpExclusive: request.minFrp });
+  if (request.layers) return {
+    place,
+    results: request.layers.map((layer) => ({ layer, result: read(layer) })),
+  };
+  return { ...read(request.layer), place };
+});
+
 // "flights over Texas", "quakes above M5 in Japan": with that layer on, how
 // many of its items are in the place (and pass the filter), the nearest of
 // them in the strip, and a row that goes there.
 // A magnitude floor ("above M5") is read for earthquakes only.
 const countQuery = computed(() => {
+  if (!listActive.value) return null;
   const text = query.value.trim();
   const asked = reader.value.countRequest(text);
   if (!asked) return null;
   const { layer, minMagnitude: minMag } = asked;
-  // A count is about an area: a country, state or city beats a building
-  // that merely has the name in it.
-  const found_ = placesFor.value === text ? places.value : [];
-  const AREA_TYPES = ['country', 'state', 'province', 'region', 'county', 'city', 'town'];
-  const best = found_.find((place) => AREA_TYPES.includes(place.type)) || found_[0];
+  const best = bestAreaPlace(text);
   if (!best) return null;
   const rect = Array.isArray(best.extent)
     ? { west: best.extent[0], north: best.extent[1], east: best.extent[2], south: best.extent[3] }
@@ -691,22 +825,58 @@ watch(
 // The rows for what is typed, and the one Enter runs before any is chosen
 // with the keyboard (-1 for none): one call into the reader.
 const built = computed(() => {
+  if (!listActive.value) return { rows: [], defaultIndex: -1 };
   const text = query.value.trim();
   const card = selected.value;
+  void entityCard.layerRevision;
+  const hostFound = foundFor.value === text ? found.value : [];
+  const installationFound =
+    bundledInstallations.value.for === text ? bundledInstallations.value.items : [];
   return reader.value.rows(text, {
     places: placesFor.value === text ? places.value : [],
     airport: codeAirport.value.for === text ? codeAirport.value.airport : null,
-    found: foundFor.value === text ? found.value : [],
+    found:
+      hostFound.length && installationFound.length
+        ? [...hostFound, ...installationFound]
+        : hostFound.length
+          ? hostFound
+          : installationFound,
     entities: (needle, options) => entityCard.search(needle, options),
     selection: card
       ? { title: card.title, layerName: card.layerName, canFollow: entityCard.canFollow(), canCockpit: entityCard.canCockpit() }
       : null,
     viewPlace: viewPlace.value,
     counted: text ? countQuery.value : null,
+    nearCount: nearCount.value,
+    newsReport: () => entityCard.layerModule('news')?.getSelectedFeedCard?.(),
+    hasHotspot: (id) => entityCard.layerModule('news')?.hasHotspot?.(id) ?? null,
     workflows: workflows.value,
   });
 });
 const items = computed(() => built.value.rows);
+// The count answer, read out once per change of what it says: the rows
+// themselves change their label on every feed poll.
+const countAnnouncement = ref('');
+let countAnnounced = '';
+watch(items, (rows) => {
+  // A closed list keeps what was said, so focusing again says nothing new.
+  if (!listActive.value) return;
+  const counts = rows.filter((item) => item.key.startsWith('count-near'));
+  const key = counts
+    .map((item) => `${item.kind === 'count-near-open' && !item.needsCoverage ? `${item.key}:count` : `${item.key}:${item.label}`}:${item.where?.name ?? ''}`)
+    .join('|');
+  if (key === countAnnounced) return;
+  countAnnounced = key;
+  countAnnouncement.value = counts.map((item) => item.label).join('. ');
+});
+watch(nearCount, (answer) => {
+  if (!pendingNearSelection || answer?.state === 'loading') return;
+  const selection = pendingNearSelection;
+  pendingNearSelection = null;
+  if (answer?.state === 'ready' && entityCard.selectionGeneration() === selection.generation &&
+      open.value && !exclusiveSurfaceActive())
+    void choose(items.value[0], { viaKey: selection.viaKey });
+});
 
 // Named places under the selected item, for its strip. The spot is rounded
 // (about 10 km) so a moving aircraft asks again only once it has moved on.
@@ -795,7 +965,7 @@ const defaultRow = computed(() => built.value.defaultIndex);
 
 // While voice is on the list gives way to the waveform: it is not open, and
 // Enter runs nothing.
-const open = computed(() => focused.value && !dismissed.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
+const open = computed(() => listActive.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
 
 // Recent chips from the bundled packs credit Wikidata.
 watch(
@@ -804,7 +974,7 @@ watch(
     if (shown) controls.value?.creditPlaces?.();
   },
 );
-const noCommand = computed(() => focused.value && !dismissed.value && query.value.trim().startsWith('>') && !items.value.length);
+const noCommand = computed(() => listActive.value && query.value.trim().startsWith('>') && !items.value.length);
 // An error stays in view while voice is on, even with the voice panel open.
 const showFeedback = computed(() => feedback.value && (focused.value || !assistantOpen.value || voiceOn.value));
 const showResults = computed(() => open.value || showFeedback.value || noCommand.value);
@@ -814,6 +984,7 @@ function onInput(event) {
   // (compositionend), not sent to the place service half-written.
   if (event.isComposing) return;
   query.value = event.target.value;
+  nearSelection.value = null;
   supersede();
   busy.value = false;
   dismissed.value = false;
@@ -834,6 +1005,7 @@ function reset({ blur = true } = {}) {
   busy.value = false;
   dismissed.value = true;
   query.value = '';
+  nearSelection.value = null;
   navigated.value = false;
   chosenKey.value = null;
   inStrip.value = false;
@@ -864,9 +1036,15 @@ function togglePanel({ action, side, item }) {
       const button = doc.querySelector(`${rail}[data-rail-item="${item}"]`);
       if (!button) return false;
       if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      else if (where === 'left') uncoverStartPanels();
     } else {
       const open = doc.querySelector(`${rail}[aria-pressed="true"]`);
-      if (open && (!item || open.dataset.railItem === item)) open.click();
+      // Under chat the rail shows no panel as open, and its buttons only open.
+      const covered = where === 'left' && startPanelsCovered.value
+        ? doc.querySelector('#left-panel-stack > [data-panel-id]:not(.collapsed, [hidden])')?.id
+        : null;
+      if (covered && (!item || covered === item)) usePanelChromeStore().act('close', covered);
+      else if (open && (!item || open.dataset.railItem === item)) open.click();
     }
   }
   return true;
@@ -900,8 +1078,9 @@ class ActionFailed extends Error {
 }
 
 /**
- * Start a workflow row's run on the place it names (typed coordinates, else
- * the place service, else the bundled cities), on the view when the line
+ * Start a workflow row's run on the place it names (one of your areas named
+ * so, else typed coordinates, the place service, the bundled cities), on the
+ * view when the line
  * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
  * workflow takes: the selected item, the newest drawn shape or the view. A
  * named place is flown to, so the run's marks are in sight.
@@ -910,9 +1089,19 @@ async function runWorkflowRow(item, signal, current) {
   const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
   const name = translateKnown(def?.title ?? '');
   const refuse = (text) => new ActionFailed(text, { translated: true });
+  if (item.setup) {
+    // A phrase that sets params ("next iss pass") sets them in Setup too.
+    const params = def?.phraseParams?.[item.phrase] ? defaultParams(def, item.phrase) : undefined;
+    if (!runsStore.openSetup(item.workflowId, { params })) throw refuse(workflowRefusal('not_started', { name }));
+    return;
+  }
   let place = null;
   let scope = null;
-  if (item.place) {
+  const yours = item.place && !typedCoordinates(item.place) ? namedAreaOption(runsStore.scopes(), item.place) : null;
+  if (yours) {
+    // An area the person named so comes before the map's place.
+    scope = yours.scope;
+  } else if (item.place) {
     place = typedCoordinates(item.place);
     if (!place && suggester.enabled) {
       const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);
@@ -924,14 +1113,22 @@ async function runWorkflowRow(item, signal, current) {
     }
     if (current !== generation || signal.aborted) return;
     if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
-    scope = placeScope({ ...place, name: place.name || item.place });
+    const findArea = async (ask) => {
+      let record = null;
+      await runner.value('resolve_area', { ...ask, draw: false }, { signal, onArea: (area) => (record = area) });
+      return record;
+    };
+    ({ scope } = await namedPlaceScope(def, { ...place, name: place.name || item.place }, runner.value && findArea));
+    if (current !== generation || signal.aborted) return;
   } else {
     const options = runsStore.scopes();
-    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : item.where === 'drawn' ? drawnOption(options) : options.find((option) => runnableScope(def, option.scope));
     scope = chosen?.scope ?? null;
   }
-  if (!scope) throw refuse(workflowRefusal('nowhere'));
-  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def), scope, origin: 'omnibar' });
+  // A view runs as its rectangle where the workflow takes areas alone.
+  scope = runnableScope(def, scope) ?? scope;
+  if (!scope) throw refuse(workflowRefusal(item.where === 'drawn' ? 'no_drawn' : 'nowhere'));
+  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def, item.phrase), scope, origin: 'omnibar' });
   if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
 }
@@ -1051,8 +1248,16 @@ const keepsFocus = (viaKey) =>
   // A phone's Go key is an Enter too: there the field always lets go.
   !globalThis.document?.body.classList.contains('mobile-shell');
 
+/** Switch layer `id` to `enabled` unless it is; throws when it cannot be. */
+async function ensureLayer(id, enabled = true) {
+  if (!controls.value) throw new Error();
+  const live = controls.value.layers().find((layer) => layer.id === id);
+  if (!live) throw new Error();
+  if (Boolean(live.enabled) !== enabled && (await controls.value.setLayer(id, enabled)) === false) throw new Error();
+}
+
 async function choose(item, { viaKey = false } = {}) {
-  if (!item || item.kind === 'none' || exclusiveSurfaceActive()) return;
+  if (!item || item.kind === 'none' || item.inert || exclusiveSurfaceActive()) return;
   supersede();
   const current = generation;
   const controller = new AbortController();
@@ -1067,7 +1272,58 @@ async function choose(item, { viaKey = false } = {}) {
     else if (item.kind === 'sel-cockpit') entityCard.cockpit();
     else if (item.kind === 'sel-ask') entityCard.ask();
     else if (item.kind === 'sel-close') entityCard.clear({ dismiss: true });
-    else if (item.kind === 'count-show' || item.kind === 'place') {
+    else if (item.kind === 'news-hormuz') {
+      const wasOn = Boolean(controls.value?.layers().find((layer) => layer.id === 'news')?.enabled);
+      await ensureLayer('news');
+      if (current !== generation || signal.aborted) return;
+      if (entityCard.layerModule('news')?.openHotspot?.(item.hotspot) === false) {
+        // The server lists no such hotspot: a failed request leaves no layer on.
+        if (!wasOn) {
+          await ensureLayer('news', false);
+          if (current !== generation || signal.aborted) return;
+        }
+        error.value = `${t('Iran–Hormuz')} · ${t('Unavailable')}`;
+        return;
+      }
+      globalThis.dispatchEvent(new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { list: 'news' } }));
+    }
+    else if (item.kind === 'count-near-resolve') {
+      pendingNearSelection = { generation: entityCard.selectionGeneration(), viaKey };
+      return;
+    } else if (item.kind === 'count-near-select') {
+      const request = nearRequest.value;
+      const { name, latitude: lat, longitude: lon } = item.where;
+      if (request.cameraList) {
+        // The row says Loading while Cameras turns on; the list opens once the
+        // layer is on, so a refused switch scopes nothing.
+        loadingRow.value = item.key;
+        await ensureLayer('cctv');
+        if (current !== generation || signal.aborted) return;
+        globalThis.dispatchEvent(new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { camerasNear: { name, lat, lon } } }));
+      } else {
+        // On phones, revealing Context opens a sheet that takes focus from the Omnibar; select without it so the answer row stays tappable.
+        const reveal = !globalThis.document?.body.classList.contains('mobile-shell');
+        if (!entityCard.select(placeIdentity({ name, lat, lon }), { fly: false, reveal })) throw new Error();
+        nearSelection.value = { text: query.value.trim(), generation: entityCard.selectionGeneration() };
+        if (request.enable) {
+          for (const layer of request.layers ?? [request.layer]) {
+            await ensureLayer(layer.id);
+            if (current !== generation || signal.aborted) return;
+          }
+        }
+        if (request.minFrp !== undefined) entityCard.setLayerParams('local-firms', { confidence: 'high', minFrp: request.minFrp });
+        return;
+      }
+    } else if (item.kind === 'count-near-enable') {
+      await ensureLayer(item.id);
+      return;
+    } else if (item.kind === 'count-near-open') {
+      // To load coverage the camera centres on the place itself; an extent can
+      // centre far from it.
+      const { latitude, longitude, types, extent } = item.where;
+      if (!await goTo({ latitude, longitude, placeTypes: types, ...(!item.needsCoverage && { extent }) })) return;
+      if (item.needsCoverage) return;
+    } else if (item.kind === 'count-show' || item.kind === 'place') {
       const { coords, place } = item;
       const selection = entityCard.selectionGeneration();
       if (coords && runner.value) {
@@ -1095,12 +1351,9 @@ async function choose(item, { viaKey = false } = {}) {
         return;
       }
     } else if (item.kind === 'layer') {
-      if (!controls.value) throw new Error();
       // A layer already as asked ("show flights" with Flights on) is left alone.
-      const live = controls.value.layers().find((layer) => layer.id === item.id);
       // A layer that is no longer there cannot be switched.
-      if (!live) throw new Error();
-      if (Boolean(live.enabled) !== item.enabled && (await controls.value.setLayer(item.id, item.enabled)) === false) throw new Error();
+      await ensureLayer(item.id, item.enabled);
     } else if (item.kind === 'entity') openEntityChoice(item.identity);
     else if (item.kind === 'found') {
       // Found in its layer (switched on if need be), then opened as a
@@ -1159,7 +1412,10 @@ async function choose(item, { viaKey = false } = {}) {
         ? t('Unable to complete this action: {reason}', { reason: failure.reason })
         : t('Unable to complete this action. Please try again.');
   } finally {
-    if (current === generation) busy.value = false;
+    if (current === generation) {
+      busy.value = false;
+      loadingRow.value = null;
+    }
     layerRevision.value++;
   }
 }
@@ -1191,14 +1447,21 @@ function onKeydown(event) {
     chipIndex.value = (chipIndex.value + step + chips.length) % chips.length;
     showChip();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    if (!items.value.length && !chips.length) return;
-    event.preventDefault();
+    // A dismissed list built nothing: read it as it would show, and leave it
+    // dismissed when it has nothing to show.
+    const wasDismissed = dismissed.value;
     dismissed.value = false;
+    const listChips = strip.value?.chips || [];
+    if (!items.value.length && !listChips.length) {
+      dismissed.value = wasDismissed;
+      return;
+    }
+    event.preventDefault();
     const down = event.key === 'ArrowDown';
     if (inStrip.value) {
       inStrip.value = false;
       active.value = down ? 0 : items.value.length - 1;
-    } else if (chips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
+    } else if (listChips.length && (!items.value.length || (!down && active.value === 0) || (down && active.value === items.value.length - 1))) {
       enterStrip();
     } else if (active.value < 0) {
       // Nothing picked yet (an empty field): start at either end.
@@ -1237,8 +1500,31 @@ function onKeydown(event) {
           if (pendingAirportEnter === current) pendingAirportEnter = null;
           if (current === generation) busy.value = false;
         });
-    } else if (waitsForLookup()) enterAfterLookup();
-    else choose(items.value[active.value], { viaKey: true });
+    } else if (waitsForLookup()) {
+      enterAfterLookup();
+    } else if (installationsLookup && !navigated.value) {
+      supersede();
+      const current = generation;
+      const selection = entityCard.selectionGeneration();
+      busy.value = true;
+      let timer;
+      const deadline = new Promise((resolve) => { timer = setTimeout(resolve, INSTALLATION_ENTER_WAIT_MS); });
+      void Promise.race([installationsLookup, deadline])
+        .finally(() => clearTimeout(timer))
+        .then(() => nextTick())
+        .then(() => {
+          if (current === generation && open.value && !navigated.value && entityCard.selectionGeneration() === selection) {
+            if (waitsForLookup()) {
+              busy.value = false;
+              return enterAfterLookup();
+            }
+            return choose(items.value[active.value], { viaKey: true });
+          }
+        })
+        .finally(() => {
+          if (current === generation && !waitsForLookup()) busy.value = false;
+        });
+    } else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.
     input.value?.blur();
@@ -1257,12 +1543,6 @@ function onKeydown(event) {
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
 
-/** Whether an element is on screen: neither it nor a container is hidden. */
-function isShown(element) {
-  if (element.closest('[hidden]')) return false;
-  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
-}
-
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
   if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
@@ -1271,7 +1551,7 @@ function onGlobalKeydown(event) {
   // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
   const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
-  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  if ([...modals].some(isVisibleDialogElement) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
@@ -1337,6 +1617,8 @@ onUpdated(() => followFocus());
 watch(
   () => strip.value?.chips.length || 0,
   (count) => {
+    // A closed list keeps the chip it was on.
+    if (!listActive.value) return;
     if (!count) {
       inStrip.value = false;
       chipIndex.value = 0;
@@ -1351,14 +1633,15 @@ watch(
       <span class="omnibar-spotlight-pill__dot" aria-hidden="true"></span>
       <span class="omnibar-spotlight-pill__label">{{ sayWords(spotlightState.labelWords, spotlightState.label) }}</span>
       <span v-if="Number.isFinite(spotlightState.matchCount)" class="omnibar-spotlight-pill__count">{{ spotlightState.matchCount }}</span>
-      <UiCloseButton class="omnibar-spotlight-pill__clear" bare :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
+      <UiCloseButton class="omnibar-spotlight-pill__clear" :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
     </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
-      <UiIcon class="omnibar-search-icon" name="search" :size="null" />
+      <UiIcon class="omnibar-search-icon" name="search" :size="16" />
       <input
         ref="input"
         id="gev-omnibar-input"
+        class="ui-search-field__input"
         type="text"
         maxlength="300"
         role="combobox"
@@ -1381,7 +1664,7 @@ watch(
         @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
         @blur="focused = false"
       />
-      <kbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
+      <UiKbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</UiKbd>
       <UiButton class="omnibar-mic" :pressed="voiceOn" pressed-class="active" :disabled="!voice.controls" :label="t('Talk to GEV')" @click="onMic(true)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
       </UiButton>
@@ -1417,6 +1700,8 @@ watch(
         class="omnibar-item"
         :class="[`omnibar-item--${item.kind}`, { active: !inStrip && index === active }]"
         :aria-selected="String(!inStrip && index === active)"
+        :aria-disabled="item.inert ? 'true' : undefined"
+        :aria-busy="item.key === loadingRow ? 'true' : undefined"
         @mousedown.prevent
         @click="choose(item)"
         @mousemove="inStrip = false"
@@ -1424,11 +1709,12 @@ watch(
         <UiIcon v-if="item.icon" class="omnibar-item-icon" :name="item.icon" :size="null" />
         <svg v-else class="omnibar-item-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
         <span class="omnibar-item-label">{{ item.label }}</span>
-        <small>{{ item.hint }}</small>
+        <small>{{ item.key === loadingRow ? t('Loading') : item.hint }}</small>
       </li>
     </ul>
       <p v-show="noCommand" role="status">{{ t('No matching command') }}</p>
     </div>
+    <p class="omnibar-count-status" role="status">{{ countAnnouncement }}</p>
   </section>
 </template>
 
@@ -1442,7 +1728,7 @@ watch(
   transform: translateX(-50%);
   z-index: 150;
   width: clamp(20rem, calc(100vw - 56rem), 34rem);
-  color: var(--text-primary, #e6f5ff);
+  color: var(--text-primary, var(--color-text-tint));
   font-family: var(--font-mono);
   font-size: 13px;
 }
@@ -1457,11 +1743,11 @@ watch(
   max-width: min(92vw, 340px);
   padding: 0.24rem 0.5rem 0.24rem 0.62rem;
   border-radius: 999px;
-  background: rgba(5, 16, 26, 0.88);
-  border: 1px solid rgba(54, 220, 255, 0.55);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--color-surface-blue-rgb) / 0.88);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.55);
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(18px);
-  color: #e6fbff;
+  color: var(--color-text-tint);
   font: 600 0.7rem var(--font-mono, monospace);
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -1471,8 +1757,8 @@ watch(
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #36dcff;
-  box-shadow: 0 0 8px rgba(54, 220, 255, 0.85);
+  background: var(--color-accent-bright);
+  box-shadow: 0 0 8px rgb(var(--color-accent-bright-rgb) / 0.85);
   flex: none;
 }
 .omnibar-spotlight-pill__label {
@@ -1482,24 +1768,13 @@ watch(
 .omnibar-spotlight-pill__count {
   padding: 0.05rem 0.36rem;
   border-radius: 999px;
-  background: rgba(54, 220, 255, 0.22);
-  color: #7eeeff;
+  background: rgb(var(--color-accent-bright-rgb) / 0.22);
+  color: var(--color-accent-pale);
   font-size: 0.66rem;
 }
+/* The kit's close button (close-button.css); the pill only places it. */
 .omnibar-spotlight-pill__clear {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  color: rgba(199, 235, 245, 0.85);
-  font-size: 0.9rem;
-  line-height: 1;
-}
-.omnibar-spotlight-pill__clear:hover {
-  color: #041018;
-  background: #36dcff;
+  flex: none;
 }
 .omnibar-field {
   position: relative;
@@ -1511,47 +1786,27 @@ watch(
   padding-inline: 0.75rem 0.3rem;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  border-radius: calc(10px * var(--corner-scale));
+  box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.4);
   backdrop-filter: blur(24px) saturate(1.4);
 }
 .omnibar-field:focus-within {
-  border-color: rgba(54, 220, 255, 0.6);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(54, 220, 255, 0.16);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.6);
+  box-shadow: 0 8px 28px rgb(var(--color-black-rgb) / 0.4), 0 0 0 3px rgb(var(--color-accent-bright-rgb) / 0.16);
 }
 .has-results .omnibar-field { border-end-start-radius: 0; border-end-end-radius: 0; }
+/* The input, its glyph and its key cap are the kit search box's
+   (search-field.css): the frame around them is the Omnibar's own. */
 .omnibar-search-icon {
   flex: none;
-  width: 1.1rem;
+  width: 16px;
   overflow: hidden;
-  color: rgba(199, 225, 231, 0.65);
-  font-size: 1.1rem;
+  color: rgb(var(--color-text-cool-rgb) / 0.65);
   pointer-events: none;
 }
-#gev-omnibar-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  font: 0.82rem var(--font-sans, sans-serif);
-  background: none;
-  border: 0;
-}
-#gev-omnibar-input::placeholder { color: rgba(199, 225, 231, 0.65); }
-#gev-omnibar-input:focus-visible { outline: none !important; }
-.omnibar-kbd {
-  flex: none;
-  padding: 0.12rem 0.38rem;
-  color: rgba(199, 225, 231, 0.72);
-  font: 0.58rem var(--font-mono);
-  border: 1px solid rgba(199, 225, 231, 0.2);
-  border-radius: 4px;
-}
-.omnibar-field:focus-within .omnibar-kbd { display: none; }
-button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
+button:where(:not(.ui-button--icon)) { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
-button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: -2px; }
 .omnibar-mic {
   display: grid;
   flex: none;
@@ -1559,16 +1814,20 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   width: var(--omnibar-mic-size, 2rem);
   height: var(--omnibar-mic-size, 2rem);
   padding: 0;
-  color: #30c2e0;
-  background: rgba(29, 69, 81, 0.25);
-  border: 1px solid rgba(48, 194, 224, 0.4);
-  border-radius: 8px;
+  color: var(--color-accent-mid);
+  background: rgb(var(--color-accent-deep-rgb) / 0.25);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.4);
+  border-radius: calc(8px * var(--corner-scale));
 }
-.omnibar-mic.active,
 .omnibar-mic:not(:disabled):is(:hover, :focus-visible) {
-  color: #36dcff;
-  background: rgba(25, 151, 178, 0.2);
-  border-color: #36dcff;
+  color: var(--color-accent-bright);
+  background: rgb(var(--color-accent-muted-rgb) / 0.2);
+  border-color: var(--color-accent-bright);
+}
+.omnibar-mic.active {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 .omnibar-edge {
   display: none;
@@ -1577,13 +1836,25 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   padding: 1.5px;
   border-radius: inherit;
   pointer-events: none;
-  background: conic-gradient(from var(--gev-edge-angle), transparent, #36dcffb3 25%, #b6f5ff 29%, transparent 41%, transparent 61%, #36dcff70 75%, transparent 86%);
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  background: conic-gradient(from var(--gev-edge-angle), transparent, rgb(var(--color-accent-bright-rgb) / 0.701960784314) 25%, var(--color-accent-pale) 29%, transparent 41%, transparent 61%, rgb(var(--color-accent-bright-rgb) / 0.439215686275) 75%, transparent 86%);
+  mask: linear-gradient(var(--color-white) 0 0) content-box, linear-gradient(var(--color-white) 0 0);
   mask-composite: exclude;
 }
 @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
   .omnibar-field:focus-within .omnibar-edge { display: block; animation: gev-border-orbit 4s linear infinite; }
 }
+.omnibar-count-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .omnibar-results {
   /* Suggestions and feedback share the space below the field and above credits. */
   max-height: min(
@@ -1594,11 +1865,11 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
     ))
   );
   overflow: auto;
-  background: rgba(50, 54, 62, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(var(--color-text-steel-rgb) / 0.86);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-top: 0;
-  border-radius: 0 0 10px 10px;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  border-radius: 0 0 calc(10px * var(--corner-scale)) calc(10px * var(--corner-scale));
+  box-shadow: 0 14px 32px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(26px) saturate(1.2);
 }
 ul, p { margin: 0; }
@@ -1609,16 +1880,16 @@ p { padding: var(--omnibar-message-padding, 0.55rem) 0.7rem; }
   align-items: center;
   gap: 0.6rem;
   padding: var(--omnibar-item-padding, 0.45rem) 0.55rem;
-  color: rgba(214, 220, 226, 0.92);
+  color: rgb(var(--color-text-cool-rgb) / 0.92);
   font-size: 0.74rem;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
-  border-radius: 6px;
+  text-shadow: 0 1px 0 rgb(var(--color-black-rgb) / 0.45);
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
-.omnibar-item[aria-selected=true] { color: #f0f4f8; background: rgba(255, 255, 255, 0.08); }
+.omnibar-item[aria-selected=true] { color: var(--selected-text); background: var(--selected-fill); box-shadow: inset 0 0 0 1px var(--selected-border); }
 /* Hover is a lighter mark than the row Enter runs. */
 @media (hover: hover) {
-  .omnibar-item:hover:not([aria-selected=true]) { color: #e6ebf0; background: rgba(255, 255, 255, 0.04); }
+  .omnibar-item:hover:not([aria-selected=true]) { color: var(--color-text-primary); background: rgb(var(--color-white-rgb) / 0.04); }
 }
 .omnibar-item-icon {
   display: inline-grid;
@@ -1637,7 +1908,7 @@ small {
   flex: 0 1 auto;
   max-width: 45%;
   overflow: hidden;
-  color: rgba(214, 220, 226, 0.8);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.58rem;
   letter-spacing: 0.06em;
   text-overflow: ellipsis;
@@ -1649,12 +1920,12 @@ small {
   gap: 6px;
   padding: 0.45rem 0.55rem 0.55rem;
   margin-bottom: 0.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 
 .omnibar-strip__title {
   /* At least 4.5:1 on the results panel. */
-  color: rgba(214, 220, 226, 0.88);
+  color: rgb(var(--color-text-cool-rgb) / 0.88);
   font-size: 0.58rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
@@ -1665,7 +1936,7 @@ small {
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, var(--color-black) calc(100% - 24px), transparent);
 }
 
 .omnibar-strip__chips::-webkit-scrollbar {
@@ -1678,38 +1949,38 @@ small {
   align-items: center;
   gap: 5px;
   padding: 5px 10px 5px 7px;
-  color: rgba(225, 232, 238, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
   font: 500 0.72rem/1.2 var(--font-sans, inherit);
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-radius: 999px;
   cursor: pointer;
 }
 
 .omnibar-strip__chip .material-symbols-outlined {
-  color: rgba(214, 220, 226, 0.7);
+  color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-size: 0.95rem;
 }
 
 .omnibar-strip__chip:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.12);
+  border-color: rgb(var(--color-white-rgb) / 0.18);
 }
 
 .omnibar-strip__chip.active {
-  color: #fff;
-  background: rgba(54, 220, 255, 0.16);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* The chip the arrow keys are on. */
 .omnibar-strip__chip.focused {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 1px rgba(54, 220, 255, 0.35);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.14);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
+  box-shadow: 0 0 0 1px rgb(var(--color-accent-bright-rgb) / 0.35);
 }
 
 

@@ -22,7 +22,9 @@ export function findDataLayerRow(doc, escapedId) {
   return (
     doc?.querySelector?.(`#data-toggles ${selector}`) ??
     doc?.querySelector?.(`#utilities-toggles ${selector}`) ??
-    doc?.querySelector?.(`#tools-imagery-toggles ${selector}`)
+    doc?.querySelector?.(`#tools-imagery-toggles ${selector}`) ??
+    // A TOOLS switch that stands for a layer's row (Directions).
+    doc?.querySelector?.(`#utilities-panel [data-tool-layer="${escapedId}"]`)
   );
 }
 

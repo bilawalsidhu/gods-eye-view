@@ -70,18 +70,22 @@ function createOwner(initialState, notices) {
   return { owner, navigate: (state) => navigate(state) };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const microtasks = async () => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
 test('a valid link opened before the start-up restore settles drops the invalid-layer notice', async (t) => {
   installBrowserGlobals(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const notices = [];
   const { owner, navigate } = createOwner(INVALID, notices);
   owner.start();
   await navigate(VALID);
-  await settle();
+  t.mock.timers.tick(1500);
+  await owner.initialRestorePromise;
+  await microtasks();
+  t.mock.timers.tick(1000);
+  await microtasks();
   assert.deepEqual(notices, []);
   owner.destroy();
 });

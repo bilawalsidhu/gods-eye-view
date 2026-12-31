@@ -14,6 +14,8 @@ import {
   streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { setLocale } from '../../i18n/index.js';
+import { configureExternalMedia } from '../../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../../testSupport/fakeExternalMediaHost.mjs';
 import { CITY_ROWS } from '../../testSupport/cityMarkerScene.mjs';
 import { until } from '../../testSupport/until.mjs';
 // Loaded up front: it brings Vue, which reads `document` once when it loads,
@@ -85,6 +87,31 @@ test("Mapillary's credit is in the Data attribution list while it is on, never o
   assert.equal(listed().length, 1);
   layer.disable();
   assert.deepEqual(viewer.credits, [], 'goes with the layer');
+});
+
+test('Mapillary opens on a map click but stays a coverage provider: no OPEN button, hints, ceiling or wide voice radius change', async (t) => {
+  const { layer } = await startLayer(t, { view: true });
+  const [mapillary] = layer.getUIState().providers;
+  assert.equal(mapillary.id, 'mapillary');
+  // Everything a no-coverage provider changes reads this flag: the coverage
+  // ceiling (uiState.coverageTooHigh), the zoom-in hints (index.js), the OPEN
+  // button (presentNearest) and the voice open radius (gevActions.js).
+  assert.equal(mapillary.groundClick, false);
+  const { presentStreetLevel } =
+    await import('../../ui/streetLevelPresentation.js');
+  const shown = presentStreetLevel({
+    ...layer.getUIState(),
+    groundClickReady: true,
+  });
+  assert.equal(shown.nearest.visible, false, 'no OPEN MAPILLARY button');
+  const { coverageTooHigh } = await import('./uiState.js');
+  assert.equal(
+    coverageTooHigh([
+      { ...mapillary, on: true, tooHigh: true, count: 0, loading: false },
+    ]),
+    true,
+    'its lines still count for the ceiling',
+  );
 });
 
 test('coverage asks for no tiles before the key status is known, and none without a key', async (t) => {
@@ -873,6 +900,24 @@ test('Street View appears only on the Google 3D map: chip, credit, source and im
   assert.deepEqual(listed(), ['mapillary']);
 });
 
+test('a withdrawal of Google closes its open panorama and the row asks again', async (t) => {
+  const host = fakeExternalMediaHost({ allowed: ['google'] });
+  t.after(configureExternalMedia(host.policy));
+  const { layer, fake } = await withStreetView(t);
+  layer.setProviderEnabled('google', true);
+  await settle();
+  assert.equal(await layer.openImage('google', 'pano-a'), true);
+  const google = () =>
+    layer.getUIState().providers.find((p) => p.id === 'google');
+  assert.equal(google().consentRequired, false);
+
+  host.change('google', false);
+  await settle();
+  assert.equal(layer.getUIState().street.open, false, 'the panorama closed');
+  assert.equal(google().consentRequired, true, 'the row shows the notice');
+  assert.equal(fake.built.at(-1).visible, false);
+});
+
 test('under Google 3D the ground is measured again once its tiles load, without a move', async (t) => {
   const saved = globalThis.document;
   globalThis.document = new EventTarget();
@@ -1165,7 +1210,7 @@ test('with no Mapillary token, the layer points at Street View, on Google 3D onl
   const stats = layer.getStats();
   assert.equal(stats.keyRequired, true);
   assert.deepEqual(stats.keyAlternatives, [
-    { id: 'google', label: 'GOOGLE STREET VIEW', requiresKeyId: 'google-maps' },
+    { id: 'google', label: 'Google Street View', requiresKeyId: 'google-maps' },
   ]);
   assert.deepEqual(layer.getUIState().keyAlternatives, stats.keyAlternatives);
   stack.switchTo('esri-imagery');
@@ -1953,7 +1998,7 @@ test('show_street_level opens a KartaView photo, and a plain link opens it at on
     nearestImage: async () => nearest,
   });
   kartaview.name = 'KartaView';
-  kartaview.label = 'KARTAVIEW';
+  kartaview.label = 'KartaView';
   kartaview.defaultOn = false;
   // As the real provider: 360° / flat and SINCE (the setFilter log stays in
   // the fake's closure).
@@ -2038,7 +2083,7 @@ test('show_street_level switches from KartaView to Panoramax and opens its photo
     nearestImage: async () => 'px-1',
   });
   panoramax.name = 'Panoramax';
-  panoramax.label = 'PANORAMAX';
+  panoramax.label = 'Panoramax';
   panoramax.defaultOn = false;
   const { layer, viewer } = await enabledLayer(t, [
     mapillary,

@@ -19,6 +19,7 @@ import {
   WILDLIFE_CARD_MAX_DISTANCE_METERS,
   WILDLIFE_LABEL_LIMIT,
 } from './policy.js';
+import { hypot2 } from '../../geo/vector.js';
 
 export const WILDLIFE_OVERLAY_SOURCE_ID = 'wildlife-sightings';
 export const WILDLIFE_LABEL_SOURCE_ID = 'wildlife-sightings-labels';
@@ -123,7 +124,7 @@ export function selectWildlifeAmbientRows(
           const prior = screens.get(other.stableId);
           return (
             prior &&
-            Math.hypot(prior.x - screen.x, prior.y - screen.y) <
+            hypot2(prior.x - screen.x, prior.y - screen.y) <
               WILDLIFE_CARD_MIN_SEP_PX
           );
         })
@@ -237,7 +238,6 @@ export function buildWildlifeThumbnailEntry(
     thumbnailLeaderColor: CCTV_THUMBNAIL_STYLE.leader,
     thumbnailRuleColor: CCTV_THUMBNAIL_STYLE.rule,
     thumbnailRuleHeight: CCTV_THUMBNAIL_STYLE.ruleHeight,
-    thumbnailRadius: CCTV_THUMBNAIL_STYLE.radius,
     ...selectionAction(row, { select, hasRow }),
     // i18n-ignore: the creator is verbatim feed attribution with a copyright mark
     details: [`© ${photoCreator(row.photo)}`],

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t } from '../../../i18n/index.js';
+import { isolate, t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
@@ -50,6 +50,15 @@ const drawStyle = (mark, child) =>
   mark.drawn && child.attrs.class?.includes('gev-draw')
     ? { strokeDasharray: 'none', ...display(child.display) }
     : display(child.display);
+// Each part of a label keeps its own order in right-to-left text. The name is
+// taken off first: a separator inside it is its own ("7 East · 5 West").
+const labelText = ({ text, name }) =>
+  name && text.startsWith(name)
+    ? isolate(name) +
+      text
+        .slice(name.length)
+        .replace(/(?<= [·—] ).+?(?= [·—] |$)/gu, (part) => isolate(part))
+    : isolate(text);
 const cardStyle = (child) =>
   child.selected ? { stroke: child.fill } : undefined;
 </script>
@@ -111,6 +120,30 @@ const cardStyle = (child) =>
               }"
               :transform="child.transform ?? undefined"
             >
+              <template v-if="child.bubble">
+                <path
+                  v-if="child.bubble.path"
+                  class="gev-anno-bubble"
+                  :d="child.bubble.path"
+                  :stroke="child.fill"
+                />
+                <text
+                  v-anno-element="{
+                    owner: board.owner,
+                    key: mark.key,
+                    kind: 'text',
+                  }"
+                  class="gev-anno-text gev-anno-bubble-text"
+                >
+                  <tspan class="gev-anno-bubble-name" x="12" y="19">{{
+                    isolate(child.bubble.name)
+                  }}</tspan>
+                  <tspan v-if="child.bubble.fact" x="12" y="36">{{
+                    isolate(child.bubble.fact)
+                  }}</tspan>
+                </text>
+              </template>
+              <template v-else>
               <rect
                 rx="2.5"
                 class="gev-anno-card"
@@ -145,8 +178,9 @@ const cardStyle = (child) =>
                 :x="child.textX"
                 y="14.5"
               >
-                {{ child.text }}
+                {{ labelText(child) }}
               </text>
+              </template>
             </g>
           </template>
         </g>
@@ -167,9 +201,10 @@ const cardStyle = (child) =>
     >
       <template v-if="hud.totalCount === 0 && hud.undoCount > 0">
         <span class="gev-anno-hud-seg">
-          <span>{{ t('Cleared {count}', { count: hud.undoCount }) }}</span>
+          <span>{{ tn(hud.undoCount, 'Cleared {count}', 'Cleared {count}') }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-undo"
             @click="hudActions?.undoClear?.()"
@@ -190,6 +225,7 @@ const cardStyle = (child) =>
           }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-keep"
             :title="t('Keep this outline on the board (K)')"
@@ -199,8 +235,6 @@ const cardStyle = (child) =>
           </UiButton>
           <UiCloseButton
             v-if="hud.keptCount === 0"
-            bare
-            class="gev-anno-hud-btn is-danger"
             id="gev-anno-dismiss"
             :label="t('Dismiss')"
             :title="t('Clear outline (Shift+Esc)')"
@@ -221,6 +255,7 @@ const cardStyle = (child) =>
           <span>{{ hud.keptCount }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
           <UiButton
+            size="compact"
             class="gev-anno-hud-btn is-danger"
             id="gev-anno-clear"
             :title="t('Clear all annotations (Shift+Esc)')"

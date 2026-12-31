@@ -23,8 +23,8 @@ test('fresh beacon at row cap', (t) => {
   for (let i = 0; i < 12000; i++) position(244000000 + i, 50 + i / 1e4);
   now += 1000;
   position(974123456, 51);
-  assert.ok(store.aisStreamRows(12001).some((r) => r.mmsi === '974123456'));
-  const capped = store.aisStreamRows(12000);
+  assert.ok(store.aisStreamRows(12001).rows.some((r) => r.mmsi === '974123456'));
+  const capped = store.aisStreamRows(12000).rows;
   assert.ok(capped.length <= 12000);
   assert.ok(
     capped.some((r) => r.mmsi === '974123456'),

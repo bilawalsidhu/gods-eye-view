@@ -97,7 +97,12 @@ test('clearing a stale installation highlight does not clear or reclaim another 
   } finally { run.restore(); }
 });
 
-test('switching sites keeps the new selection through refresh and disable clears it', async () => {
+test('switching sites keeps the new selection through refresh and disable clears it', async (t) => {
+  // The sites' floor is read: their dots stand on it (none waits off the map).
+  setMeshFloorPreferred(true);
+  _clearMeshFloorCellsForTest();
+  reportMeshFloorCell(30.2, -97.7, 182.25);
+  t.after(() => _clearMeshFloorCellsForTest());
   const run = await runInstallationLoad({ elements: [42, 43].map(id => ({ type: 'node', id,
     lat: 30.2, lon: -97.7, tags: { military: 'base', name: `Site ${id}` } })) });
   try {
@@ -310,6 +315,7 @@ async function runInstallationLoad({
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;
   const requests = [];
+  const tileRequests = [];
   const contextEvents = [];
   _resetRenderGovernorForTest();
   globalThis.document = { addEventListener() {}, removeEventListener() {} };
@@ -323,6 +329,14 @@ async function runInstallationLoad({
     const href = String(url);
     if (href.includes('/api/terrain/heights')) {
       return { ok: true, status: 200, json: async () => ({ results: [] }) };
+    }
+    if (href.includes('tiles.openfreemap.org')) {
+      tileRequests.push(href);
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ error: failWith || 'tiles unavailable' }),
+      };
     }
     requests.push(href);
     if (failWith) {
@@ -391,6 +405,7 @@ async function runInstallationLoad({
 
   return {
     requests,
+    tileRequests,
     cameraFlights,
     // Each drawn site's carrier: its id, and its record of what the tracked
     // card and the shared selection read.

@@ -7,6 +7,7 @@ import { ALPR_CITY_FLY_HEIGHT_M, ALPR_CITY_PREFIX } from './policy.js';
 import { indexCities } from '../../data/wikidataCities.js';
 import { citiesFromCellsInSlices } from '../streetLevel/cityMarkers.js';
 import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
+import { until } from '../../testSupport/until.mjs';
 
 /** The z0 heat tile has one untagged point feature per camera. */
 function heatTile(positions) {
@@ -255,7 +256,12 @@ test('city icons show while zoomed out; a pick flies straight down', async (t) =
     },
   });
   const { markers } = scene;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // The coverage read ends with state.notify.
+  let reads = 0;
+  scene.state.notify = () => {
+    reads += 1;
+  };
+  await until(() => reads === 1);
   const icons = scene.points();
   assert.equal(icons.show, true);
   assert.deepEqual(

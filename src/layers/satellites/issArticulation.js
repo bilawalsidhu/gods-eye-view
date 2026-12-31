@@ -1,4 +1,5 @@
 import { sunPositionFixed } from '../../geo/celestial.js';
+import { hypot2, hypot3 } from '../../geo/vector.js';
 
 /**
  * The ISS model's moving parts. NASA's file names its joints; the build keeps
@@ -112,7 +113,7 @@ export function issInShadow(positionEcef, sunEcef) {
     positionEcef[1] * sunEcef[1] +
     positionEcef[2] * sunEcef[2];
   if (along >= 0) return false;
-  const off = Math.hypot(
+  const off = hypot3(
     positionEcef[0] - along * sunEcef[0],
     positionEcef[1] - along * sunEcef[1],
     positionEcef[2] - along * sunEcef[2],
@@ -150,7 +151,7 @@ export function issJointTargets(
   const [sx, sy, sz] = sun;
   // Radiators: the panel normal, Y at rest, perpendicular to the Sun.
   const gamma =
-    Math.hypot(sx, sy) < MIN_STEER
+    hypot2(sx, sy) < MIN_STEER
       ? previous.gamma
       : nearestHalfTurn(Math.atan2(sy, sx), previous.gamma);
   if (!sunlit) {
@@ -162,7 +163,7 @@ export function issJointTargets(
   }
   // Alpha: the masts, ±Z at rest, perpendicular to the Sun.
   const alpha =
-    Math.hypot(sy, sz) < MIN_STEER
+    hypot2(sy, sz) < MIN_STEER
       ? previous.alpha
       : nearestHalfTurn(Math.atan2(sz, sy), previous.alpha);
   // The Sun as the arrays see it before the alpha turn.
@@ -399,7 +400,7 @@ export function issRelayDirections(
         GEOSTATIONARY_RADIUS_M * Math.sin(lon) - positionEcef[1],
         -positionEcef[2],
       ];
-      const length = Math.hypot(to[0], to[1], to[2]);
+      const length = hypot3(to[0], to[1], to[2]);
       return issSunInModelFrame(
         to.map((c) => c / length),
         axes,
@@ -473,7 +474,7 @@ export function issAimMatrix(pivot, direction, result) {
   // Y × direction
   const kx = direction[2];
   const kz = -direction[0];
-  const length = Math.hypot(kx, kz);
+  const length = hypot2(kx, kz);
   if (length < 1e-9)
     return issAxisMatrix(
       pivot,
@@ -558,7 +559,7 @@ export function createIssArticulation() {
 
   function sunEcef(date) {
     const sun = sunPositionFixed(date.getTime());
-    const length = Math.hypot(sun.x, sun.y, sun.z) || 1;
+    const length = hypot3(sun.x, sun.y, sun.z) || 1;
     return [sun.x / length, sun.y / length, sun.z / length];
   }
 

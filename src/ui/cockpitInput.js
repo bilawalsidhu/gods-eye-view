@@ -11,6 +11,7 @@ import { inputFor } from '../input/dispatcher.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
 import { canvasOf, findInput, findQuery } from '../render/rendererOf.js';
 import { trackedPositionNow } from './cockpitCamera.js';
+import { hypot2 } from '../geo/vector.js';
 
 /**
  * How long the first press of a double-click keeps its picture of the track,
@@ -25,6 +26,21 @@ function doubleClickHitsSlideStart(viewer, position) {
   return (
     Boolean(sliding) &&
     followedOf(viewer)?.key === `${sliding.layerId}:${sliding.id}`
+  );
+}
+
+/** Whether `followed`, what the camera follows, is the track entry would ride. */
+function followsEntrySubject(followed) {
+  if (!followed) return false;
+  const kind = this.resolveEntryKind();
+  if (kind === 'aircraft') return true;
+  if (kind === 'satellite') {
+    const info = this.readSatelliteInfo();
+    return followed.key === `satellites:${info?.noradId ?? info?.id}`;
+  }
+  return (
+    kind === 'vessel' &&
+    followed.key === `ais-live-vessels:${this.readVesselInfo()?.id}`
   );
 }
 
@@ -132,7 +148,9 @@ const SUBJECT_PRESS_HOLD_MS = 700;
 const DOUBLE_CLICK_SLOP_PX = 8;
 
 /**
- * Take the scene's double-click on the followed track for the Cockpit. The
+ * Take the scene's double-click on the followed track for the Cockpit: a
+ * track followed before the double-click began, since two quick clicks on
+ * one that is not select it and follow it. The
  * renderer's own double-click follow lets go of whatever is followed when
  * the double-click does not land on something it can follow itself: on a
  * followed aircraft's model it would drop the very track the double-click
@@ -192,7 +210,7 @@ export function routeSceneDoubleClick() {
     endsDouble =
       !!last?.onSubject &&
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&
-      Math.hypot(position?.x - last.x, position?.y - last.y) <=
+      hypot2(position?.x - last.x, position?.y - last.y) <=
         DOUBLE_CLICK_SLOP_PX;
     previousPress = last;
     last = {
@@ -200,7 +218,7 @@ export function routeSceneDoubleClick() {
       x: position?.x,
       y: position?.y,
       onSubject,
-      followKey: followedOf(this.viewer)?.key,
+      followed: followedOf(this.viewer),
     };
     if (!onSubject) return;
     release = this.holdStockFollow
@@ -213,19 +231,18 @@ export function routeSceneDoubleClick() {
     if (!endsDouble) drop();
   });
   const offDouble = input.onPointer('dblclick', ({ position }) => {
-    // The browser delivers both clicks before dblclick. A pair that just selected
-    // and followed a satellite belongs to the map. Only a pair begun following
-    // this same satellite can enter its cockpit; explicit card entry is independent.
-    if (!this.active && this.resolveEntryKind() === 'satellite') {
-      const info = this.readSatelliteInfo();
-      const key = `satellites:${info?.noradId ?? info?.id}`;
+    // The browser delivers both clicks before dblclick. A pair whose clicks
+    // selected a track and followed it belongs to the map, at any speed: only
+    // a pair begun while the camera already followed this same track enters
+    // its Cockpit. The card's own entry buttons do not depend on this.
+    if (!this.active) {
+      const followed = followedOf(this.viewer);
       if (
-        !previousPress?.onSubject ||
-        previousPress.followKey !== key ||
-        !last?.onSubject ||
-        last.followKey !== key ||
-        followedOf(this.viewer)?.key !== key
+        previousPress?.followed !== followed ||
+        last?.followed !== followed ||
+        !followsEntrySubject.call(this, followed)
       ) {
+        this.doubleClickStart = null;
         queueMicrotask(drop);
         return;
       }
@@ -338,7 +355,8 @@ export function onKeyDown(event) {
     // The credit lightbox owns Escape while its Close control or links hold
     // focus. Its target handler closes the overlay and restores attribution
     // focus; Cockpit must stay active behind it.
-    if (event.target?.closest?.('.cesium-credit-lightbox')) return;
+    if (event.target?.closest?.('.cesium-credit-lightbox, .gev-credits-panel'))
+      return;
     // An open Display or Radio popover takes Escape itself.
     if (this.isUtilityDisclosureOpen?.()) return;
     // So do the Data Layers search field and filter menu.

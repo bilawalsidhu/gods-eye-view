@@ -28,7 +28,14 @@
  * Civil and military flight tracking share these rules.
  */
 import { julianToEpochMs } from '../geo/julian.js';
-import { cross, distance, dot, magnitude, normalize } from '../geo/vector.js';
+import {
+  cross,
+  distance,
+  dot,
+  hypot3,
+  magnitude,
+  normalize,
+} from '../geo/vector.js';
 import { curvePoints, fixCurveCached } from './fixCurve.js';
 import { EARTH_RADIUS_M } from '../geoDistance.js';
 
@@ -432,7 +439,7 @@ export function trailTimeAt(fixes, position) {
     const oldest =
       i === 1 || newestMs - fixes[i - 1].timeMs > TRAIL_TIME_AT_SEARCH_MS;
     const along = Math.min(Math.max(u, 0), 1);
-    const offM = Math.hypot(
+    const offM = hypot3(
       position.x - (a.position.x + along * dx),
       position.y - (a.position.y + along * dy),
       position.z - (a.position.z + along * dz),

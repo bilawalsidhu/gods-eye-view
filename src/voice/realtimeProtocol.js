@@ -146,6 +146,41 @@ const FAILED_SAY_LINE = `${NOT_COMPLETED} Its say line states what happened. ${A
 const FAILED_ERROR = `${NOT_COMPLETED} Its error states why. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
 const COMPLETED_STEP = `This step completed; its result is what it did. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
 
+const COUNTED_AREA = Object.freeze({
+  place_outline: 'inside the outline (borders) of the place',
+  place_approximate: 'inside an approximate outline of the place',
+  place_box: 'in a box around the place, not inside its outline',
+});
+
+/**
+ * What area the counts over a named place cover, for the reply to say, or ''
+ * (it starts with a space, to follow an instruction).
+ * Asked how many are "over Sweden", a model tends to answer "over Sweden" and
+ * leave out what was counted. Static text: the place's name stays in the
+ * result, as data. The wording here and in COUNTED_AREA is delicate: check a
+ * change with a live model, in more than one language.
+ */
+export function countedAreaGuidance(result) {
+  const area =
+    COUNTED_AREA[result?.areaKind ?? result?.data?.counted_over?.kind];
+  const feed = result?.liveFeed;
+  const counts = [
+    area && `The count is ${area}`,
+    feed?.namedPlace &&
+      feed.countedOver &&
+      'liveFeed.count is over the area in liveFeed.countedOver',
+  ].filter(Boolean);
+  // A model repeats the say line, which has the area only for an approximate
+  // outline ("over Sweden (approximate outline)").
+  const unsaid =
+    hasSayLine(result) && result.areaKind !== 'place_approximate'
+      ? ', which the say line leaves out'
+      : '';
+  return counts.length
+    ? ` ${counts.join(', and ')}${unsaid}; the user sees that only if the answer says it, in its own language.`
+    : '';
+}
+
 /**
  * Model responses with tool calls one user turn may run, as typed chat's
  * rounds. The follow-up after the last one may call no more tools.
@@ -197,6 +232,12 @@ export function responseInstructionForToolResult(result) {
   if (result?.action === 'get_entity_context') {
     return [
       "The returned context holds the selection (selected), the in-view entities, nearbyPlaces, place labels, streetLabels, knownLandmarks and the viewport image. panel is what the Context panel shows now: the open item or mission with its conditions (weather, field readings with modelEstimate, hazards, nearby lists with distances, filters and what they leave out), or the view's count tiles (scope worldwide or loaded, with ageMs; a tile with unit counts that unit, such as cities, not items), weather and layer lists. panel.shows is 'hidden' while Context is folded or shows another tab, and 'changed' when the panel changed while it was read; then it holds nothing to describe. searchActive true means the user's Context search narrows the panel's lists. In panel's lists, items are the nearest rows; folded true means the user sees only the list's head, and page holds the rows on the later page the user has open (number of of, with overhead, beyond and filteredOut as the card divides them, or itemsOmitted when they were left out for size); missions.folded and missions.page read the same way. beyondCount is how many rows past the view the head figure counts when nothing is in view.",
+      Array.isArray(result.panel?.view?.countTiles) &&
+      result.panel.view.countTiles.some(
+        (tile) => typeof tile?.shown === 'number',
+      )
+        ? 'On a worldwide count tile, count is the total and shown is how many of that total are loaded within the row limit and pass the active filters (including 0), not how many match worldwide.'
+        : null,
       typeof result.identityLine === 'string' && result.identityLine
         ? "identityLine is the selected aircraft's identity as the app words it (callsign, operator, type, route); selected.properties holds its other fields (altitude, speed, registration)."
         : null,
@@ -242,14 +283,16 @@ export function responseInstructionForToolResult(result) {
   if (result?.ok === false) {
     if (RETRY_ONCE_CODES.has(result.code))
       return `The lookup timed out and did not complete; the same call again can succeed. ${EXTERNAL_TEXT}`;
-    if (hasSayLine(result)) return FAILED_SAY_LINE;
-    return FAILED_ERROR;
+    return (
+      (hasSayLine(result) ? FAILED_SAY_LINE : FAILED_ERROR) +
+      countedAreaGuidance(result)
+    );
   }
   if (result?.action === 'clear_annotations') {
     return `The map annotations are cleared. ${REQUEST_PROGRESS}`;
   }
   if (typeof result?.say === 'string' && result.say) {
-    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
+    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}${countedAreaGuidance(result)}`;
   }
   if (
     result?.ok &&
@@ -264,7 +307,7 @@ export function responseInstructionForToolResult(result) {
       : 'The camera has stopped; nothing was moving, so it is holding still.';
     return `${stopped} ${REQUEST_PROGRESS}`;
   }
-  return COMPLETED_STEP;
+  return COMPLETED_STEP + countedAreaGuidance(result);
 }
 
 export function extractFunctionCalls(event) {

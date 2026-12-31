@@ -911,7 +911,13 @@ async function main() {
       return {
         enabled: dm.isEnabled(id),
         failedStarts: window.__gnssQaFailedStarts,
-        label: row.querySelector('.data-toggle-btn').textContent,
+        // The state word: the status word under the name, else ON or OFF.
+        label: (
+          row.querySelector('.data-toggle-status') ||
+          row.querySelector('.data-toggle-btn')
+        ).textContent
+          .trim()
+          .toUpperCase(),
         info: row.querySelector('.data-toggle-controls-info').textContent,
       };
     }, LAYER_ID);
@@ -947,6 +953,9 @@ async function main() {
         label: document.querySelector(
           `[data-layer-id="${id}"] .data-toggle-btn`,
         ).textContent,
+        status:
+          document.querySelector(`[data-layer-id="${id}"] .data-toggle-status`)
+            ?.textContent ?? null,
         info: document.querySelector(
           `[data-layer-id="${id}"] .data-toggle-controls-info`,
         ).textContent,
@@ -958,6 +967,7 @@ async function main() {
       recovered.enabled &&
         recovered.requests === 2 &&
         recovered.label === 'ON' &&
+        recovered.status === null &&
         !/Retrying/.test(recovered.info),
       JSON.stringify(recovered),
     );

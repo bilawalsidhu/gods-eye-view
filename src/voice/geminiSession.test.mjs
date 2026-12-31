@@ -1272,7 +1272,11 @@ test('slow Gemini tools reuse shared progress timing without injecting a convers
   assert.equal(h.earcon.playing, false, 'reply grace bounds the final earcon');
   assert.equal(h.c.toolReplyOwed, true, 'Radio waits for the spoken follow-up');
   h.advance(5000);
-  assert.equal(h.c.toolReplyOwed, false, 'a silent follow-up stops holding Radio');
+  assert.equal(
+    h.c.toolReplyOwed,
+    false,
+    'a silent follow-up stops holding Radio',
+  );
   assert.equal(h.timers.size, 0);
   h.c.stop();
 });

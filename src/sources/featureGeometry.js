@@ -148,7 +148,13 @@ function perpDistance(p, a, b) {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-export function stitchRing(ways) {
+/**
+ * The ways of a boundary as one closed ring: of several, the one that holds
+ * `near`, else the largest. Hamburg-Mitte owns more sea round Neuwerk than city.
+ * @param {Array<Array<{lat: number, lon: number}>>} ways
+ * @param {{near?: ?{lat: number, lon: number}}} [options]
+ */
+export function stitchRing(ways, { near = null } = {}) {
   if (!ways.length) return [];
   const components = buildRingComponents(ways);
   if (!components.length) return [];
@@ -160,7 +166,9 @@ export function stitchRing(ways) {
     // must not beat the large simple mainland. (For a disjoint multipolygon this
     // returns only the largest closed outer ring; full multi-ring rendering is a
     // renderer change tracked separately.)
-    return largestByArea(closed);
+    const holding =
+      near && closed.filter((ring) => pointInPolygon(near.lon, near.lat, ring));
+    return largestByArea(holding?.length ? holding : closed);
   }
 
   // Nothing closes exactly. Bridge a seam ONLY when the gap is BOTH a small

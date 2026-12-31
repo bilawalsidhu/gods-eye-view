@@ -4,7 +4,7 @@
  * can both read it.
  */
 import { REGIONAL_NEWS_WINDOW_HOURS } from '../data/regionalNewsWindow.js';
-import { msg, t } from '../i18n/index.js';
+import { msg, t, tn } from '../i18n/index.js';
 
 // i18n-ignore: provider name
 /** The news feed named before any briefing has answered. */
@@ -21,7 +21,10 @@ export function newsWindowFooter(
   source = DEFAULT_NEWS_SOURCE,
   hours = REGIONAL_NEWS_WINDOW_HOURS,
 ) {
-  return t('{source} · LAST {hours} H', { source, hours });
+  return tn(hours, '{source} · LAST {hours} H', '{source} · LAST {hours} H', {
+    source,
+    hours,
+  });
 }
 
 const COCKPIT_BRIEF_PAGES = [
@@ -114,7 +117,6 @@ export function createBriefState() {
     position: `1 / ${COCKPIT_BRIEF_PAGES.length}`,
     source: t(page.sourceKey),
     autoRotate: false,
-    autoLabel: t('CYCLE OFF'),
     autoHelp: t(CYCLE_HELP_KEYS.off),
     regionalStatus: null,
     news: {

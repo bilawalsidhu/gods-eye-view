@@ -4,7 +4,7 @@ Thanks for being here. God's Eye View is an open foundation for live spatial int
 
 ## Getting set up
 
-Use Node.js 24 (24.14.0 or later) or 26.x (also enforced by `package.json`).
+Use Node.js 24 (24.14.0 or later; also enforced by `package.json`).
 Prefer 24.22.1 or later: earlier releases lack the October 21, 2026 security
 fixes, including CVE-2026-111497 (a Brotli decoder flaw).
 
@@ -32,7 +32,19 @@ Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test
 ### Test prerequisites
 
 - **`npm test`** — unit tests. Runs standalone; no dev server or credentials
-  required. Exit code is the gate.
+  required. Exit code is the gate. Tests have no network: a connection past
+  this machine fails at once (`src/testSupport/noNetwork.mjs`), so answer a
+  test's fetches with a stub or a fixture. CI runs it four ways
+  (`npm test -- --shard <index>/<total>`), sharing the files out by the times
+  in `scripts/unit-test-times.json`; a new test file counts as the median until
+  `npm test -- --record-times` measures every file again. Rerun that when the
+  CI shards drift apart, on four CPUs as CI's runners have (on Linux,
+  `taskset -c 0-3 npm test -- --record-times`): with more, the tests that start
+  processes of their own look faster than they are there. The renderer
+  conformance checks are shared out the same way, by
+  `src/render/conformance/checkTimes.json`, which
+  `node scripts/record-conformance-times.mjs` writes from a CI run's
+  `browser-gate-conformance-*` reports.
 - **`npm run test:track`** — the 3D flight-tracking regression harness. It
   drives the **real app** in headless Chromium, so it **requires a running
   dev server** (default `http://localhost:4173`). To target another instance,
@@ -130,7 +142,7 @@ The highest-leverage places to jump in:
 
 - **🌆 Add a CCTV source pack.** Austin is the reference camera source. Follow the [CCTV integration workflow](docs/CCTV_INTEGRATION.md) for source review, provider registration, proxy security, tests, and attribution. The proxy only fetches server-registered URLs — never client-supplied ones; see [SECURITY.md](SECURITY.md).
 - **📚 Add a Data Library entry.** A regional or niche source that is not a core layer belongs in the Data Library: one JSON manifest pointing at a live API, provider-hosted file or tile endpoint, with its licence and attribution, and no JavaScript. See [docs/DATA-LIBRARY.md](docs/DATA-LIBRARY.md). Library entries use their own share-token ledger, not the layer tokens below.
-- **🛰️ Add or improve a data layer.** Layer factories live in `src/layers/<family>/`, with source, record, controller and renderer owners implementing the layer interface (`init/enable/disable/update/destroy/getStats`, optional `getDetectableObjects`/`getStats`). Use an existing layer as a template, and see [Adding a new layer](#adding-a-new-layer) for what the PR needs.
+- **🛰️ Add or improve a data layer.** Layer factories live in `src/layers/<family>/`, with source, record, controller and renderer owners implementing the layer interface (`init/enable/disable/update/destroy/getStats`, optional `getDetectableObjects`/`getInitialStats`). Use an existing layer as a template, and see [Adding a new layer](#adding-a-new-layer) for what the PR needs.
 - **🎙️ Extend voice control.** Voice arguments are defined in `src/voice/actionSchemas.js`, with server-side descriptions in `server/providers/openai/tools.js` and client-side execution in `src/voice/gevActions.js`. Keep the tool surface tight and the responses honest (confirm only what actually happened).
 - **🎨 Add a visual style.** Styles are GLSL post-process shaders in `src/styles/`.
 - **🐛 Fix bugs / improve the first-run experience.** See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
@@ -175,7 +187,9 @@ are existing ones when a change converts them:
   `npm run check:boundaries` enforces this.
 - **Reuse the kit first.** `src/ui/kit/` has one component per control:
   `UiButton` (including pressed toggles and pressable chips), `UiSelect`,
-  `UiSlider`, `UiSegmented`, `UiSwitch` (an on/off switch), `UiChip` (a
+  `UiSlider`, `UiSegmented`, `UiToggle` (on/off for something shown or played: a
+  button that reads ON or OFF), `UiSwitch` (on/off for a setting that changes
+  how the app behaves: a sliding switch), `UiChip` (a
   label, not a control), `UiBadge`, `UiEmpty`, `UiIcon`, `UiTooltip`,
   `UiPanel` and `UiRail`. Use these before writing a control. When the kit lacks something, extend a kit component or
   add one that follows the kit's names, props, events and class names (see
@@ -232,17 +246,58 @@ ownership and adoption process.
 2. Keep `npm run build`, `npm test`, and `npm run test:track` green and avoid new console errors, plus the [feature gate](#feature-regression-gates) for the area you touched.
 3. If you change runtime behavior, add your changelog entry as `changelog.d/<pr-number>-<slug>.md` instead of editing `CHANGELOG.md` (see [changelog.d/README.md](changelog.d/README.md)); distinct filenames don't conflict, and a release assembles the directory into `CHANGELOG.md`. Correct any statement in `docs/CURRENT-STATE.md` that your change makes false: that file describes the present, and history belongs in the fragment. A test checks documentation against `docs/CURRENT-STATE.md` or `README.md`, never the changelog (see [changelog.d/README.md](changelog.d/README.md)).
 4. If you add or change a data source, update [DATA_SOURCES.md](DATA_SOURCES.md) with its license and attribution (for a Data Library entry, `npm run library:docs` writes its row). **Don't add data you don't have the right to redistribute** — fetch it at runtime instead.
-5. Describe what you changed and how you verified it (screenshots welcome for anything visual).
+5. Describe what you changed and how you verified it. If you change the interface or what is drawn on the globe, include before and after images, the frame rate before and after, and what you checked of the experience. See [Changes people can see](#changes-people-can-see).
 6. If you add a new layer, fill in the new-layer section of the PR template. See [Adding a new layer](#adding-a-new-layer).
+
+## Changes people can see
+
+A PR that changes the interface, adds a layer or changes how one is drawn must
+show all three of these in its description. The PR template has a section for
+them.
+
+1. **Before and after images.** Take both at the same view, window size and
+   settings, so the only difference is your change. Include a phone-sized window
+   if the change shows there. For something new, the before image is the same
+   view without it.
+2. **The frame rate before and after.** Compare `main` with your branch on the
+   same machine, at the same view, with the same layers on:
+   - Set **Frame rate** in the Display panel to Unlimited. Under a cap, a slower
+     frame can still read 60.
+   - Press `` ` `` to show the FPS readout, which counts the globe frames drawn.
+     Note it while the camera moves and while you use what you changed.
+   - Leave the camera still. If nothing on screen is moving, the readout should
+     fall to about 0. If it doesn't, something is asking for frames it doesn't
+     need.
+   - Give both numbers with your browser, GPU and roughly how many objects were
+     loaded. Try a busy view, not only an empty one.
+
+   A new layer has a cost, and that can be fine: say what it is and why it is
+   worth it. Fix a drop you can't explain before asking for review.
+   [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has a baseline and the controls
+   for a careful comparison.
+
+3. **The experience, checked by using it.** Go through the whole task as someone
+   new to it would, and say what you tried:
+   - It takes as few steps as it can, and each click or drag answers at once.
+   - Loading, empty and failed states each say what is happening.
+   - It works with a mouse, a keyboard and touch, and at phone width.
+   - Nothing jumps as data arrives, and nothing covers another control.
+   - It uses the shared controls in `src/ui/kit` and looks like the panels
+     around it.
+
+Maintainers may hold a PR until these are there. A change nobody can see, such as
+a refactor or a data fix, needs none of them.
 
 ## Adding a new layer
 
 A new layer changes what everyone sees on the globe, so maintainers need to see
 it working and know where its data comes from before reviewing the code. PRs
-that add a layer must include all four of these in the description. The PR
-template has a section for them.
+that add a layer must include all four of these in the description, along with
+the frame rate and experience checks in
+[Changes people can see](#changes-people-can-see). The PR template has a section
+for each.
 
-1. **Screenshots.** At least one of the layer on the globe, plus its info card
+1. **Screenshots.** The same view with the layer off and on, plus its info card
    or panel if it has one.
 2. **A screen recording**, preferably 15 to 30 seconds: turn the layer on, move
    around, and open a record. Drag an `.mp4` or `.mov` into the PR description.

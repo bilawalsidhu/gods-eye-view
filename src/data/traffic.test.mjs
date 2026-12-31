@@ -92,6 +92,19 @@ test('keyless traffic names the mode and the remedy, loading or idle', () => {
   assert.equal(loading.loadingLabel, 'SIMULATED — add TomTom key for live');
 });
 
+test('cached flow tiles say so without an age of their own; the row ages them once', () => {
+  const cached = trafficFeedPresentation({
+    liveMode: true,
+    stale: true,
+    roadSource: 'TomTom',
+  });
+  assert.equal(cached.error, null);
+  assert.equal(
+    cached.loadingLabel,
+    'Roads: TomTom · Flow: cached TomTom tiles',
+  );
+});
+
 test('no keyless label ever implies a live feed', () => {
   const labels = [
     trafficFeedPresentation({ liveMode: false, fetching: false }),

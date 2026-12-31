@@ -199,3 +199,57 @@ test('a Sentinel-2 day over a box past 200 km comes from HLS; nothing else is as
   ])
     assert.equal(await showPassImagery(wide, pick, f.dataManager), false);
 });
+
+test('with the workflow installed, Recent imagery here opens Setup on the site and runs nothing until Run', async (t) => {
+  const { createPinia } = await import('pinia');
+  const { composeCatalog } = await import('../tools/catalog.js');
+  const { createWorkflowRegistry } = await import('../workflows/registry.js');
+  const { createRuns } = await import('../workflows/runs.js');
+  const { useRunsStore } = await import('./stores/runs.js');
+  const { openImagerySetup, IMAGERY_WORKFLOW } =
+    await import('./imageryHere.js');
+  const store = useRunsStore(createPinia());
+  assert.equal(
+    openImagerySetup(store, 'selected'),
+    null,
+    'no workflow: no Setup',
+  );
+  const registry = createWorkflowRegistry();
+  const places = [];
+  registry.register({
+    workflowId: IMAGERY_WORKFLOW,
+    title: 'Recent imagery',
+    group: 'monitor',
+    appliesTo: { scopes: ['entity', 'scene'] },
+    live: {
+      start: async ({ place }) => (places.push(place), { summary: 'ok' }),
+      stop() {},
+      panel: {},
+    },
+  });
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [] }) });
+  const site = {
+    kind: 'entity',
+    layer: 'fire-perimeters',
+    id: 'f1',
+    position: { lat: 30.3, lon: -97.7 },
+    name: 'Fire 1',
+    bounds: { west: -97.8, south: 30.2, east: -97.6, north: 30.4 },
+  };
+  store.connect({
+    runs,
+    registry,
+    scopes: () => [{ key: 'selected', label: 'Selected: Fire 1', scope: site }],
+  });
+  t.after(() => store.connect(null));
+  assert.equal(
+    openImagerySetup(store, 'nowhere'),
+    null,
+    'no such place: no Setup',
+  );
+  assert.equal(openImagerySetup(store, 'selected'), true);
+  assert.equal(store.setupWorkflowId, IMAGERY_WORKFLOW);
+  assert.equal(store.setupScopeKey, 'selected');
+  assert.equal(runs.list().length, 0, 'nothing runs before Run');
+  assert.equal(places.length, 0);
+});

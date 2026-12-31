@@ -65,6 +65,11 @@ export function createControls({ state, parts }) {
   }
 
   const methods = {
+    /** Coverage markers fly over a feed; only a vehicle opens a card. */
+    recordIdForPick(pickId) {
+      return state._coverage?.feedOf(pickId) ? null : pickId;
+    },
+
     /** The category toggles, for share links and restoration. */
     getParams() {
       return { ...state._categories };
@@ -96,7 +101,7 @@ export function createControls({ state, parts }) {
         const label = categoryLabel(category);
         const chip = {
           id: `transit-${category}`,
-          label: label.toUpperCase(),
+          label,
           title: on
             ? t('Hide {category}', { category: label })
             : t('Show {category}', { category: label }),

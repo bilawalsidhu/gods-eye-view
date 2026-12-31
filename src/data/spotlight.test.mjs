@@ -1,5 +1,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
 import {
   AIRLINE_DESIGNATORS,
   SPOTLIGHT_MATCH_COLOR_CSS,
@@ -17,6 +19,7 @@ import {
   computeFlightInterestScore,
   countryCodeForMmsi,
   endSpotlightReconcile,
+  getSpotlightClock,
   getSpotlightLiveCount,
   getSpotlightMode,
   getSpotlightRevision,
@@ -28,8 +31,10 @@ import {
   isSpotlightHighlighted,
   isSpotlightMatch,
   isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledHighlighted,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
@@ -42,7 +47,12 @@ import {
 } from './spotlight.js';
 import { createContactIcons } from './aircraftIconLayer.js';
 import { spotlightSpriteAlpha } from './focusDeemphasis.js';
-import { fromDegrees, toLonLatH, toLonLatInto } from '../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  LonLat,
+  toLonLatH,
+  toLonLatInto,
+} from '../geo/ellipsoid.js';
 import { createAnalystEngine } from './analystEngine.js';
 import { VOICE_LAYER_MANIFEST } from '../voice/layerManifest.js';
 import { mapAnalystRecord as mapFlightAnalystRecord } from './flights.js';
@@ -545,6 +555,23 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   assert.equal(countryCodeForMmsi(273456789), 'RU');
   assert.equal(countryCodeForMmsi('211123456'), 'DE');
   assert.equal(countryCodeForMmsi('12345'), null);
+  // 234 is the United Kingdom's, not the Isle of Man's alone.
+  assert.equal(countryCodeForMmsi('234567890'), 'GB');
+  for (const [mmsi, iso] of [
+    ['353136000', 'PA'],
+    ['375123000', 'VC'],
+    ['533123000', 'MY'],
+    ['548123000', 'PH'],
+    ['620123000', 'KM'],
+    ['770123000', 'UY'],
+    ['501123000', 'TF'],
+    ['607123000', 'TF'],
+    ['618123000', 'TF'],
+    ['635123000', 'TF'],
+    ['306123000', null],
+    ['200123000', null],
+  ])
+    assert.equal(countryCodeForMmsi(mmsi), iso, mmsi);
 
   applySpotlight({
     mode: 'isolate',
@@ -570,6 +597,39 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   const deShip = { id: 'v-de', mmsi: '211001122', type: 'Cargo' };
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-ru', ruShip), true);
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-de', deShip), false);
+});
+
+test('a frame region tests aircraft at their drawn height', () => {
+  const frame = viewFrameOf(poseAt(30.27, -97.74, 5000, 0, -20));
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  const air = { rawLat: 33.87, rawLon: -97.74, renderAltitudeM: 11000, onGround: false };
+  assert.equal(matches('flights', air), true);
+  assert.equal(matches('flights', { ...air, onGround: true }), false);
+  assert.equal(matches('flights', { ...air, rawLat: 30.27 }), false);
+});
+
+test('a frame region matches across the antimeridian', () => {
+  const frame = viewFrameOf(poseAt(-17, 179.9, 200000, 90, -70));
+  const layer = 'ais-live-vessels';
+  const matches = buildSpotlightPredicate({ layers: [layer], region: { frame } });
+  assert.equal(matches(layer, { lat: -17, lon: -178.5 }), true);
+  assert.equal(matches(layer, { lat: -17, lon: 178 }), false);
+  assert.equal(matches(layer, { lat: -17, lon: -175 }), false);
+});
+
+test('an unreadable frame matches nothing', () => {
+  const frame = { position: { x: 0, y: 0, z: 0 } };
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  assert.equal(matches('flights', { lat: 30.36, lon: -97.74 }), false);
+});
+
+test('an aircraft entering the frozen frame matches on the next test', () => {
+  const pose = poseAt(30.27, -97.74, 5000, 0, -20);
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame: viewFrameOf(pose) } });
+  const record = { rawLat: 30.18, rawLon: -97.74, renderAltitudeM: 9000 };
+  assert.equal(matches('flights', record), false);
+  record.rawLat = 30.9;
+  assert.equal(matches('flights', record), true);
 });
 
 test('spatial region scoping supports antimeridian bbox, polygon with holes, and center+radiusKm', () => {
@@ -1112,7 +1172,7 @@ test('toLonLatInto matches toLonLatH across sea level, flight, LEO, and GEO alti
     { lon: 12.34, lat: 89.5, height: 800_000 }, // Near North Pole
     { lon: -45.0, lat: -89.5, height: 12_000 }, // Near South Pole
   ];
-  const out = {};
+  const out = new LonLat();
   for (const s of samples) {
     const ecef = fromDegrees(s.lon, s.lat, s.height);
     const ref = toLonLatH(ecef);
@@ -1737,6 +1797,14 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
         ship('v2', '353136000', 'EVER GIVEN', 8.2, 295, 'Cargo', 'ROTTERDAM'),
         // SART beacon carries shipType 'Cargo' but projects vesselCategory 'service'.
         ship('b1', '970123456', 'SART', 0, 0, 'Cargo', 'SART'),
+        // No type reported, in the feed's words, as a code, and with a hull length.
+        {
+          ...ship('u1', '244123456', 'STIL', 0, 200, 'Unspecified', null),
+          length: 40,
+        },
+        { ...ship('u2', '244123457', 'WIT', 0, 200, null, null), length: 399 },
+        // A type no rule places is other, but it is a type.
+        ship('o1', '244123458', 'MYSTERY', 0, 200, 'Mystery Hull', null),
       ],
       map: (r) => mapVesselAnalystRecord(r),
       filters: [
@@ -1748,6 +1816,9 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
         ['vesselCategory', 'eq', 'tankers'],
         ['vesselCategory', 'eq', 'cargo', ['EVER GIVEN']],
         ['vesselCategory', 'eq', 'service', ['SART']],
+        ['vesselCategory', 'eq', 'other', ['STIL', 'WIT', 'MYSTERY']],
+        ['vesselCategory', 'eq', 'unspecified', ['STIL', 'WIT']],
+        ['lengthM', 'gte', 100, ['WIT']],
         ['flag', 'eq', 'Russian'],
         ['destination', 'eq', 'FUJAIRAH'],
       ],
@@ -1856,6 +1927,32 @@ test('field-accessor parity: Spotlight on raw render records matches Analyst on 
       );
     }
   }
+});
+
+test('getSpotlightClock names the clock an ageHours predicate reads, and null for one that reads none', (t) => {
+  const age = {
+    layers: ['firms'],
+    filters: [{ field: 'ageHours', op: 'lt', value: 1 }],
+  };
+  const clockNow = () => 100;
+  applySpotlight({ ...age, clockNow });
+  assert.equal(getSpotlightClock(), clockNow);
+
+  applySpotlight(age);
+  t.mock.method(Date, 'now', () => 42);
+  assert.equal(getSpotlightClock()(), 42);
+
+  applySpotlight({ ...age, referenceTimeMs: 100 });
+  assert.equal(getSpotlightClock(), null);
+  applySpotlight({
+    layers: ['firms'],
+    filters: [{ field: 'frp', op: 'gt', value: 1 }],
+  });
+  assert.equal(getSpotlightClock(), null);
+
+  applySpotlight(age);
+  clearSpotlight();
+  assert.equal(getSpotlightClock(), null);
 });
 
 test('ageHours earthquake spotlight predicate derives age from event time and shared clock', () => {
@@ -2133,4 +2230,97 @@ test('a Spotlight altitude filter does not read an unknown altitude as 0 m', () 
   assert.equal(low('flights', unknownLive), false, 'live record');
   // A measured zero still matches.
   assert.equal(low('flights', { altitude: 0 }), true);
+});
+
+test("a row's record is read only where no committed result answers", () => {
+  const region = { center: { lat: 30, lon: -97 }, radiusKm: 100 };
+  const near = { lat: 30, lon: -97 };
+  const far = { lat: 50, lon: 10 };
+  const records = [near, far, near, far];
+  // The third and fourth were not visited.
+  const ids = ['a', 'b', 'c', 'd'];
+  let reads = 0;
+  const read = (source, slot) => {
+    reads++;
+    return source[slot];
+  };
+  const answers = (layerId) =>
+    ids.map((id, slot) => {
+      const match = isSpotlightReconciledMatchAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      const hidden = isSpotlightReconciledHiddenAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      assert.equal(
+        match,
+        isSpotlightReconciledMatch(layerId, id, records[slot]),
+      );
+      assert.equal(
+        hidden,
+        isSpotlightReconciledHidden(layerId, id, records[slot]),
+      );
+      return [match, hidden];
+    });
+  const commit = (layerId) => {
+    beginSpotlightReconcile(layerId);
+    spotlightVisit(layerId, 'a', near);
+    spotlightVisit(layerId, 'b', far);
+    endSpotlightReconcile(layerId);
+  };
+  const readsOf = (layerId) => {
+    reads = 0;
+    const got = answers(layerId);
+    return { got, reads };
+  };
+
+  assert.equal(readsOf('flights').reads, 0, 'no spotlight');
+
+  applySpotlight({ mode: 'spotlight', layers: ['flights'], region });
+  assert.equal(readsOf('flights').reads, 4, 'nothing committed yet');
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 2,
+  });
+  assert.equal(readsOf('military').reads, 0, 'a layer it does not target');
+
+  applySpotlight({ mode: 'isolate', layers: ['flights'], region });
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, true],
+      [true, false],
+      [false, true],
+    ],
+    reads: 4,
+  });
+
+  // Satellites move past their committed place: always tested live.
+  applySpotlight({ mode: 'spotlight', layers: ['satellites'], region });
+  commit('satellites');
+  [records[0], records[1]] = [far, near];
+  assert.deepEqual(readsOf('satellites'), {
+    got: [
+      [false, false],
+      [true, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 4,
+  });
 });

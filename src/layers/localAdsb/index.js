@@ -1,5 +1,9 @@
 import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
-import { isStationClass, VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
+import {
+  isJetCategory,
+  isStationClass,
+  VEHICLE_TINT_CSS,
+} from '../../data/aircraftClass.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
 import {
   aircraftViewRef,
@@ -138,7 +142,12 @@ export function createLocalAdsbLayer({
     governorRequestRender,
     holdContinuousRender = () => {},
     releaseContinuousRender = () => {},
+    isUpdateFrame: isUpdateFrameOf = null,
   } = services.render;
+  // Its own update frames (renderGovernor.js).
+  const isUpdateFrame = isUpdateFrameOf
+    ? () => isUpdateFrameOf(RENDER_HOLD_ID)
+    : () => true;
   const {
     registerEntityContext,
     selectEntityContext,
@@ -291,15 +300,20 @@ export function createLocalAdsbLayer({
 
   /** Class silhouette and per-class scale (×0.8 on the ground), magenta. */
   function refreshClass(marker) {
-    const { klass, evidence } = localAdsbClass(
-      marker.record,
-      enrichment.get(marker.record.icao),
-    );
+    enrichment.dropWrongType(marker.record);
+    const meta = enrichment.get(marker.record.icao);
+    const { klass, evidence } = localAdsbClass(marker.record, meta);
     marker.evidence = evidence;
     marker.klass = klass;
     // What picks its fleet model: the adsbdb type, else the emitter category.
-    marker.typeCode = enrichment.get(marker.record.icao)?.typeCode || null;
-    marker.category = marker.record.category || null;
+    // Beside a wrong type, a small aircraft's category is no better.
+    marker.typeCode = meta?.typeCode || null;
+    marker.category =
+      meta?.wrongType &&
+      !meta.typeCode &&
+      !isJetCategory(marker.record.category)
+        ? null
+        : marker.record.category || null;
     if (!marker.carrier) return;
     marker.iconKind = klass;
     const scale = billboardScale(marker);
@@ -576,6 +590,7 @@ export function createLocalAdsbLayer({
     const want = enabled && markers.size > 0;
     if (want === renderHeld) return;
     renderHeld = want;
+    // The markers move on every frame drawn, at the Display Frame rate.
     if (want) holdContinuousRender(RENDER_HOLD_ID);
     else releaseContinuousRender(RENDER_HOLD_ID);
   }
@@ -638,7 +653,9 @@ export function createLocalAdsbLayer({
 
   /** Per-frame pass: smooth positions and courses, then 3D models. */
   function frame() {
-    if (!enabled || !markers.size) return;
+    // The map draws every frame; the markers move on update frames only
+    // (renderGovernor.js isUpdateFrame).
+    if (!enabled || !markers.size || !isUpdateFrame()) return;
     const at = now();
     for (const marker of markers.values()) updateDisplay(marker, at);
     models?.frame(markers, displayPreferences(), at);
@@ -840,7 +857,7 @@ export function createLocalAdsbLayer({
   return {
     id: LAYER_ID,
     name: LAYER_NAME,
-    icon: '📡',
+    icon: 'settings_input_antenna',
     source: LAYER_SOURCE,
     updateInterval: 0,
     statsRefreshInterval: LOCAL_ADSB_TICK_MS,
@@ -974,6 +991,11 @@ export function createLocalAdsbLayer({
       return {
         count: positioned,
         lastUpdate,
+        receiverListening:
+          current.connected === true &&
+          current.mode === 'adsb' &&
+          current.status === 'streaming' &&
+          heard === 0,
         source: LAYER_SOURCE,
         // Fixes refused by the speed check: the browser decoder's own count
         // plus the layer's check on every merged record.

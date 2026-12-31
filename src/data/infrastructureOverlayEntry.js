@@ -22,6 +22,8 @@ export function createInfrastructureOverlayEntry({
   minAnchorSeparationPx = 0,
   gapPx = 15,
   leaderOffsetPx = 0,
+  anchorRadiusPx = 0,
+  minAnchorGapPx = 0,
   includeDetails = true,
 }) {
   const resolvedMaxDistance =
@@ -66,6 +68,9 @@ export function createInfrastructureOverlayEntry({
     terrainOcclusion: false,
     gapPx: Number.isFinite(gapPx) ? gapPx : 15,
     ...(leaderOffsetPx > 0 ? { leaderOffsetPx } : {}),
+    // The drawn marker's radius: with it the host clears the marker on every
+    // side instead of by the fixed gap (markerLabelClearance).
+    ...(anchorRadiusPx > 0 ? { anchorRadiusPx, minAnchorGapPx } : {}),
     placement: 'above',
   };
 }

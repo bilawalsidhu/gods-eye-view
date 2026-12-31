@@ -72,17 +72,37 @@ test('the camera tools keep their initial markup until the controls render', (t)
   const { byId } = panel(t);
   // A block of its own (Context's Camera settings tab), not a fold.
   assert.equal(byId('cctv-tools').tagName, 'DIV');
-  // Toggles: a name, a switch and their state in aria-pressed.
+  // Toggles: a name, then the kit toggle, which reads ON or OFF and carries
+  // the state in aria-pressed.
   const toggle = (id) => [
+    byId(id).closest('label').firstElementChild.textContent,
+    byId(id).getAttribute('aria-label'),
     byId(id).textContent,
     byId(id).getAttribute('aria-pressed'),
   ];
-  assert.deepEqual(toggle('cctv-coverage-btn'), ['CoverageOff', 'false']);
-  assert.deepEqual(toggle('cctv-auto-hop-btn'), [
-    'Hop between cameras',
+  assert.deepEqual(toggle('cctv-coverage-btn'), [
+    'Coverage',
+    'Coverage',
+    'OFF',
     'false',
   ]);
-  assert.deepEqual(toggle('cctv-projection-btn'), ['Projection', 'true']);
+  // Hopping changes how the app behaves, so it is the kit's sliding switch.
+  const hop = byId('cctv-auto-hop-btn');
+  assert.ok(hop.classList.contains('ui-switch'));
+  assert.equal(
+    hop.closest('label').firstElementChild.textContent,
+    'Hop between cameras',
+  );
+  assert.equal(hop.getAttribute('aria-label'), 'Hop between cameras');
+  assert.equal(hop.getAttribute('aria-checked'), 'false');
+  assert.deepEqual(toggle('cctv-projection-btn'), [
+    'Projection',
+    'Projection',
+    'ON',
+    'true',
+  ]);
+  for (const id of ['cctv-coverage-btn', 'cctv-projection-btn'])
+    assert.ok(byId(id).classList.contains('ui-toggle'), id);
   assert.equal(byId('cctv-quality-chip').textContent, 'CAL · --');
   assert.equal(byId('cctv-quality-chip').hasAttribute('data-cal-badge'), false);
   for (const id of Object.values(BUTTONS))
@@ -109,6 +129,39 @@ test('a disabled layer disables every tool', async (t) => {
   assert.equal(store.view.meta, '3 cameras loaded · enable CCTV to activate');
 });
 
+for (const [count, meta] of [
+  [0, 'Enable CCTV to load camera intersections'],
+  [5, '5 cameras loaded · click a camera to activate'],
+]) {
+  test(`camera tools leave the catalog lazy at count ${count}`, (t) => {
+    const { controls, store } = panel(t);
+    const state = {
+      enabled: true,
+      count,
+      get cameras() {
+        assert.fail('reading cameras builds the entire catalog');
+      },
+    };
+    assert.equal(presentCctvPanel(state, true).meta, meta);
+    controls._renderCctvState(state);
+    assert.equal(store.view.meta, meta);
+  });
+}
+
+test('the panel falls back from count to the index and then to cameras', () => {
+  const meta = (state) => presentCctvPanel(state, true).meta;
+  const state = {
+    count: 1,
+    get cameraIndex() {
+      assert.fail('a finite count needs no index');
+    },
+  };
+  const singular = '1 camera loaded · click a camera to activate';
+  assert.equal(meta(state), singular);
+  assert.equal(meta({ cameraIndex: [camera], cameras: [] }), singular);
+  assert.equal(meta({ cameras: [camera] }), singular);
+});
+
 test('an active camera renders the toggles, CAL chip and meta line', async (t) => {
   const { controls, byId, store } = panel(t);
   controls._renderCctvState({
@@ -124,19 +177,23 @@ test('an active camera renders the toggles, CAL chip and meta line', async (t) =
   await nextTick();
   for (const id of Object.values(BUTTONS))
     assert.equal(byId(id).disabled, false, id);
+  // Coverage's third step is named beside its toggle and in its name; the
+  // toggle itself still reads ON.
+  const coverage = byId('cctv-coverage-btn');
   assert.equal(
-    byId('cctv-coverage-btn').querySelector('.gev-tool-toggle__state')
+    coverage.closest('label').querySelector('.gev-tool-toggle__state')
       .textContent,
     'Viewshed',
   );
-  assert.equal(byId('cctv-coverage-btn').classList.contains('is-on'), true);
-  assert.equal(byId('cctv-auto-hop-btn').textContent, 'Hop between cameras');
-  assert.equal(byId('cctv-projection-btn').textContent, 'Projection');
+  assert.equal(coverage.getAttribute('aria-label'), 'Coverage: Viewshed');
+  assert.equal(coverage.textContent, 'ON');
+  assert.equal(coverage.classList.contains('is-on'), true);
+  assert.equal(byId('cctv-projection-btn').textContent, 'OFF');
   assert.equal(byId('cctv-projection-btn').classList.contains('is-on'), false);
   // The toggles say their state to assistive technology, not only by colour.
   const pressed = (id) => byId(id).getAttribute('aria-pressed');
   assert.equal(pressed('cctv-coverage-btn'), 'true');
-  assert.equal(pressed('cctv-auto-hop-btn'), 'true');
+  assert.equal(byId('cctv-auto-hop-btn').getAttribute('aria-checked'), 'true');
   assert.equal(pressed('cctv-projection-btn'), 'false');
   assert.equal(pressed('cctv-adjust-btn'), 'false');
   // The calibration status reads as a sentence.
@@ -930,4 +987,34 @@ test('leaving the Context sheet stops painting the camera canvas and returning s
     null,
     'projection was the last consumer',
   );
+});
+
+test('a camera card keeps its stream while it waits for video', async (t) => {
+  const { controls, byId } = panel(t);
+  const consumers = [];
+  controls.cctv = {
+    setVideoConsumer: (surface, id) => consumers.push([surface, id]),
+    setPreviewedCamera() {},
+    getActiveVideoElement: () => null,
+  };
+  controls.store.showPreviewCard(camera.id, true);
+  const card = document.body.appendChild(document.createElement('div'));
+  card.className = 'cctv-preview';
+  card.appendChild(byId('cctv-video'));
+  t.after(() => card.remove());
+  const render = (activeCamera) =>
+    controls._renderCctvState({
+      enabled: true,
+      count: 1,
+      cameraIndex: [camera],
+      activeCameraId: 'a',
+      activeCamera,
+    });
+  render({ ...camera, isVideo: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  // Its plane shows stills while the stream waits: the card keeps it.
+  render({ ...camera, isVideo: false, videoWaiting: true });
+  assert.deepEqual(consumers.at(-1), ['card', 'a']);
+  render({ ...camera, isVideo: false });
+  assert.deepEqual(consumers.at(-1), ['card', null]);
 });

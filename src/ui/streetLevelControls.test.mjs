@@ -31,6 +31,11 @@ import {
   providerSnapshot,
 } from '../testSupport/streetLevelFakes.mjs';
 import { registerStreetLevelViewerHome } from './streetLevelViewerPlacement.js';
+import {
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 /* ── The photo viewer, mounted on a happy-dom page ─────────────────────── */
 
@@ -586,6 +591,100 @@ async function stubViewer(dom, state, extraActions = {}) {
   };
 }
 
+test("the Street Level row's Load allows Google through the host's policy", (t) =>
+  withDom(async (dom) => {
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    const state = uiState();
+    state.providers = [
+      providerSnapshot({
+        id: 'google',
+        name: 'Google Street View',
+        label: 'Google Street View',
+        requiresKeyId: 'google-maps',
+        groundClick: true,
+        consentRequired: true,
+      }),
+    ];
+    const { press, controls } = await stubViewer(dom, state);
+    press('sl-consent-load');
+    await settle();
+    assert.equal(externalMediaAllowed('google'), true);
+    controls.destroy();
+  }));
+
+/**
+ * Google Street View lit and waiting for the viewer's permission, with a
+ * request armed for it; `waitsForConsent` as a refused open sets it.
+ */
+function waitingGoogleState({
+  consentRequired = true,
+  waitsForConsent = true,
+} = {}) {
+  const state = uiState();
+  state.providers = [
+    providerSnapshot({
+      id: 'google',
+      name: 'Google Street View',
+      label: 'Google Street View',
+      requiresKeyId: 'google-maps',
+      groundClick: true,
+      consentRequired,
+    }),
+  ];
+  state.street.armed = {
+    point: { lat: 1, lon: 2 },
+    providerIds: ['google'],
+    radiusM: 250,
+    ...(waitsForConsent ? { waitsForConsent: true } : {}),
+  };
+  return state;
+}
+
+/** The waiting state, then Google allowed twice; the opens it caused. */
+async function allowWaitingGoogle(dom, options) {
+  const { layer, controls } = await stubViewer(
+    dom,
+    waitingGoogleState(options),
+  );
+  const opened = [];
+  layer.openNearest = (point, openOptions) => {
+    opened.push([point, openOptions]);
+    return Promise.resolve(false);
+  };
+  await layer.publish(
+    waitingGoogleState({ ...options, consentRequired: false }),
+  );
+  await layer.publish(
+    waitingGoogleState({ ...options, consentRequired: false }),
+  );
+  controls.destroy();
+  return opened;
+}
+
+test('in embed mode a Street View request that waited for permission opens once Google is allowed', (t) =>
+  withDom(async (dom) => {
+    dom.document.body.classList.add('ui-embed');
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    assert.deepEqual(await allowWaitingGoogle(dom), [
+      [
+        undefined,
+        { providerIds: ['google'], frame: false, aim: 'screen-centre' },
+      ],
+    ]);
+  }));
+
+test("outside embed mode, or for a link's armed lookup, allowing Google opens nothing", (t) =>
+  withDom(async (dom) => {
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    assert.deepEqual(await allowWaitingGoogle(dom), [], 'outside embed mode');
+    dom.document.body.classList.add('ui-embed');
+    assert.deepEqual(
+      await allowWaitingGoogle(dom, { waitsForConsent: false }),
+      [],
+      "a link's billing arm",
+    );
+  }));
+
 test('darkening the only lit chip turns the layer off and keeps the provider switched on', () =>
   withDom(async (dom) => {
     const { calls, chip, press, controls } = await stubViewer(dom, uiState());
@@ -1015,14 +1114,14 @@ test('identical renders write nothing to the DOM (P3: rail MutationObserver)', (
 
 /* ── The Data Layers row ───────────────────────────────────────────────── */
 
-test('OPEN STREET VIEW on the row opens the nearest panorama at the view centre without moving the camera', () =>
+test('Open Street View on the row opens the nearest panorama at the view centre without moving the camera', () =>
   withDom(async (dom) => {
     const state = uiState();
     state.providers.push({
       ...state.providers[0],
       id: 'google',
       name: 'Google Street View',
-      label: 'STREET VIEW',
+      label: 'Street View',
       groundClick: true,
       count: 0,
     });
@@ -1032,7 +1131,7 @@ test('OPEN STREET VIEW on the row opens the nearest panorama at the view centre 
     layer.openNearest = (point, options) => asked.push([point, options]);
     const open = () =>
       layer.row().chips.find((chip) => chip.id === 'sl-open-nearest');
-    assert.equal(open().label, 'OPEN STREET VIEW');
+    assert.equal(open().label, 'Open Street View');
     assert.equal(open().action, true, 'an action, not a switch');
     press('sl-open-nearest');
     assert.deepEqual(asked, [
@@ -1097,7 +1196,7 @@ test('a refused Street View key cannot lock Mapillary out; its chip only explain
       ...state.providers[0],
       id: 'google',
       name: 'Google Street View',
-      label: 'STREET VIEW',
+      label: 'Street View',
       on: true,
       keyRequired: true,
       keyRejected: true,

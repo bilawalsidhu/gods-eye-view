@@ -713,17 +713,39 @@ test('without an operator Overpass the prompt never offers place search', () => 
   );
 });
 
+test('the model is told how to mark the answer to "which one" after a place search', () => {
+  const tool = (name) =>
+    realtimeTools({ overpass: true }).find((entry) => entry.name === name);
+  assert.match(
+    tool('osm_query').description,
+    /"Which one…\?": .*annotate_map type area, target "referent:n"/,
+  );
+  assert.match(
+    tool('annotate_map').parameters.properties.annotations.items.properties
+      .target.description,
+    /"referent:n" for item n of the last list/,
+  );
+});
+
 test('the Realtime prompt stays within its size budget', () => {
-  // Instructions plus tool schemas, in characters, under the same 61,300
+  // Instructions plus tool schemas, in characters, under the same
   // ceiling as the deixis prompt lint. Voice geometry adds resolve_area,
   // find_imagery and the analyst area scopes (osm_query only with an
   // operator Overpass); show_street_level adds its tool and routing rule;
   // control_time and filter_flights add their tools and routing rules;
   // semantic spotlight adds spotlight_entities, clear_spotlight, and
-  // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars).
+  // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars),
+  // to 61,500 for its areaId and buffer_km (190 chars), to 61,600 for its
+  // satellite (89 chars), to 61,665 for its params (65 chars), to 63,300 for
+  // osm_query's conditions, relations and order (1,417 chars) and their
+  // analyst fields (189 chars), to 63,450 for find_imagery's kind and
+  // show (156 chars), to 63,960 for resolve_area's flight times, to
+  // 64,033 for set_layer_visibility's "all" (73 chars), to 64,347 for
+  // osm_query's live sides (314 chars), and to 64,355 for a vessel's
+  // lengthM (8 chars).
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 61_300, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 61_300, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 64_355, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 64_355, `with Overpass ${size(true)} chars`);
 });

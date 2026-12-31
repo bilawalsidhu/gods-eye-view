@@ -1,14 +1,29 @@
 import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
 import { haversineKm } from '../common/geo.js';
 import { discardBody, readResponseTextCapped } from '../common/http.js';
-import { normalizeOsrmSteps } from '../../../src/data/routeSteps.js';
+import { normalizeRouteProfile } from '../../../src/data/placeProviderPayloads.js';
 import {
-  normalizeRouteProfile,
-  projectRouteResult,
-} from '../../../src/data/placeProviderPayloads.js';
+  WITHIN_MAX_MINUTES,
+  WITHIN_MIN_MINUTES,
+  projectIsochrone,
+  isochroneRequest,
+} from '../../../src/data/valhallaIsochrone.js';
+import {
+  ROUTE_AVOID,
+  projectValhallaTrip,
+  valhallaRequest,
+  valhallaSteps,
+} from '../../../src/data/valhallaRoute.js';
+
+/** The FOSSGIS Valhalla server, the default routing service. */
+const VALHALLA_ENDPOINT = 'https://valhalla1.openstreetmap.de';
+/** Valhalla's "Path distance exceeds the max distance limit". */
+const VALHALLA_TOO_LONG = 154;
+/** Valhalla's "Exceeded max time" for an area. */
+const VALHALLA_TOO_MUCH_TIME = 151;
 
 /**
- * OSM routing (FOSSGIS OSRM) cache: profile|coords ->
+ * OSM routing (FOSSGIS Valhalla) cache: profile|avoid|coords ->
  * { payload, hasSteps, cachedAt }. `hasSteps` records whether the upstream
  * call behind this entry asked for maneuvers, because an entry without them
  * cannot answer a request that wants them.
@@ -27,7 +42,7 @@ const ROUTE_CACHE_MS = 600000;
  */
 const _routeInflight = new Map();
 
-/** Hard cap on the OSRM route response we will buffer. */
+/** Hard cap on the route response we will buffer. */
 const ROUTE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024; // 8 MB
 
 /**
@@ -141,34 +156,20 @@ export function _routeInflightCountForTest() {
 }
 
 /**
- * Fetch one route from the routing service and project it.
+ * One question to the routing service, through the shared gate.
  * @param {object} request
- * @param {string} request.profile foot | car | bike
- * @param {string} request.osrmProfile Upstream profile name.
- * @param {string} request.base Endpoint base for this profile.
- * @param {string} request.coords `lon,lat;lon,lat[;...]`
- * @param {boolean} request.withSteps Ask upstream for maneuvers.
+ * @param {string} request.endpoint Valhalla base URL.
+ * @param {'route'|'isochrone'} request.action
+ * @param {object} request.body Valhalla's JSON request.
  * @param {Function} request.fetchImpl Injected request function.
- * @returns {Promise<{payload: object|null, error: string|null}>}
+ * @returns {Promise<{answer?: object, refused?: number|null}>} Its answer, or
+ *   `refused`: the error code of a request it turned down.
  */
-async function fetchRoute({
-  profile,
-  osrmProfile,
-  base,
-  coords,
-  withSteps,
-  fetchImpl,
-}) {
-  // `steps` is opt-in per request. Asking for maneuvers on every call made the
-  // response several times larger for the callers that never read them (the
-  // voice route annotation, fly_route), on someone else's bandwidth.
-  const upstream =
-    `${base.replace(/\/$/, '')}/route/v1/${osrmProfile}/${coords}` +
-    `?overview=full&geometries=geojson&alternatives=false&steps=${withSteps ? 'true' : 'false'}`;
+async function askValhalla({ endpoint, action, body, fetchImpl }) {
+  const upstream = `${endpoint.replace(/\/$/, '')}/${action}?json=${encodeURIComponent(JSON.stringify(body))}`;
   const controller = new AbortController();
   // The 12 s budget includes queue wait, so Directions (15 s) hears back.
   const timer = setTimeout(() => controller.abort(), 12000);
-  let osrm;
   try {
     const upstreamRes = await throughUpstreamGate(async () => {
       // Expiry before dispatch reflects our backlog, not an upstream outage.
@@ -193,10 +194,19 @@ async function fetchRoute({
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5,
       );
     }
-    // OSRM answers 400 for a route it cannot find; other failures are outages.
+    // Valhalla answers 400 for a route it cannot find (no road near a point, no
+    // path between them) and for one past a travel mode's longest route (250 km
+    // on foot, 500 km by bike); other failures are outages.
     if (upstreamRes.status === 400) {
-      await discardBody(upstreamRes);
-      return { payload: null, error: 'no route found' };
+      let code = null;
+      try {
+        code = JSON.parse(
+          await readResponseTextCapped(upstreamRes, ROUTE_MAX_RESPONSE_BYTES),
+        )?.error_code;
+      } catch {
+        // A refusal without its reason is still a refusal.
+      }
+      return { refused: code ?? null };
     }
     if (!upstreamRes.ok) {
       await discardBody(upstreamRes);
@@ -209,38 +219,107 @@ async function fetchRoute({
     }
     // Read and parse failures are outages; later ones stay "route proxy error".
     try {
-      osrm = JSON.parse(
-        await readResponseTextCapped(upstreamRes, ROUTE_MAX_RESPONSE_BYTES),
-      );
+      return {
+        answer: JSON.parse(
+          await readResponseTextCapped(upstreamRes, ROUTE_MAX_RESPONSE_BYTES),
+        ),
+      };
     } catch {
       throw new UpstreamUnavailableError();
     }
   } finally {
     clearTimeout(timer);
   }
-  const route = osrm?.routes?.[0];
-  if (osrm?.code !== 'Ok' || !route?.geometry?.coordinates?.length)
-    return { payload: null, error: 'no route found' };
-  const payload = projectRouteResult(route, profile);
+}
+
+/**
+ * Fetch one route from the routing service and project it.
+ * @param {object} request
+ * @param {string} request.profile foot | car | bike
+ * @param {string} request.endpoint Valhalla base URL.
+ * @param {Array<[number, number]>} request.points `[lon, lat]` in order.
+ * @param {string[]} request.avoid Keys of `ROUTE_AVOID`; Drive only.
+ * @param {boolean} request.withSteps Ask upstream for maneuvers.
+ * @param {Function} request.fetchImpl Injected request function.
+ * @returns {Promise<{payload: object|null, error: string|null}>}
+ */
+async function fetchRoute({
+  profile,
+  endpoint,
+  points,
+  avoid,
+  withSteps,
+  fetchImpl,
+}) {
+  // Maneuvers are opt-in per request. Asking for them on every call made the
+  // response several times larger for the callers that never read them (the
+  // voice route annotation, fly_route), on someone else's bandwidth.
+  const body = valhallaRequest({ profile, points, avoid, withSteps });
+  const { answer, refused } = await askValhalla({
+    endpoint,
+    action: 'route',
+    body,
+    fetchImpl,
+  });
+  if (refused === VALHALLA_TOO_LONG)
+    return { payload: null, error: 'route too long' };
+  const trip = answer?.trip;
+  const payload =
+    trip?.status === 0 ? projectValhallaTrip(trip, profile) : null;
+  if (!payload) return { payload: null, error: 'no route found' };
   if (withSteps) {
-    const { steps, truncated } = normalizeOsrmSteps(route);
+    const { steps, truncated } = valhallaSteps(trip);
     payload.steps = steps;
     if (truncated) payload.stepsTruncated = true;
   }
   return { payload, error: null };
 }
 
+/**
+ * Fetch the area within `minutes` of a point and project it; as `fetchRoute`.
+ * @returns {Promise<{payload: object|null, error: string|null}>}
+ */
+async function fetchArea({
+  profile,
+  endpoint,
+  point,
+  minutes,
+  avoid,
+  fetchImpl,
+}) {
+  const { answer, refused } = await askValhalla({
+    endpoint,
+    action: 'isochrone',
+    body: isochroneRequest({ profile, point, minutes, avoid }),
+    fetchImpl,
+  });
+  if (refused === VALHALLA_TOO_MUCH_TIME)
+    return { payload: null, error: 'time too long' };
+  const payload = projectIsochrone(answer, { profile, point, minutes });
+  return payload
+    ? { payload, error: null }
+    : { payload: null, error: 'no road near that place' };
+}
+
 export function installRouteMiddleware(
   middlewares,
-  { endpoints = {}, fetchImpl = (...args) => fetch(...args) } = {},
+  {
+    endpoint = VALHALLA_ENDPOINT,
+    fetchImpl = (...args) => fetch(...args),
+  } = {},
 ) {
   const _routeCache = new Map();
 
-  // Real OSM routing via the public FOSSGIS OSRM servers (foot/car/bike).
+  // Real OSM routing via the public FOSSGIS Valhalla server (foot/car/bike).
   // GET /api/route?profile=foot|car|bike&coords=lon,lat;lon,lat[;...][&steps=1]
-  // `steps=1` adds turn-by-turn maneuvers (src/data/routeSteps.js) and is the
-  // only shape that asks the upstream for them. A response WITHOUT steps is
-  // byte for byte what this endpoint has always returned.
+  //   [&avoid=motorways,tolls,ferries]
+  // `steps=1` adds turn-by-turn maneuvers (src/data/valhallaRoute.js) and is
+  // the only shape that asks the upstream for them. A response WITHOUT steps
+  // is byte for byte what this endpoint has always returned. `avoid` shapes a
+  // drive only; a walk or ride ignores it.
+  // GET /api/route?profile=foot|car|bike&coords=lon,lat&minutes=5-60[&avoid=…]
+  // answers with the area within that time of one place
+  // (src/data/valhallaIsochrone.js), under the same limits, cache and gate.
   middlewares.use('/api/route', async (req, res) => {
     if (req.method !== 'GET') {
       res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'GET' });
@@ -267,12 +346,18 @@ export function installRouteMiddleware(
       const raw = (url.searchParams.get('profile') || 'foot').toLowerCase();
       const profile = normalizeRouteProfile(raw);
       if (!profile) return fail('invalid profile');
-      const osrmProfile = profile === 'car' ? 'driving' : profile;
       const pairs = (url.searchParams.get('coords') || '')
         .split(';')
         .map((s) => s.trim())
         .filter(Boolean);
-      if (pairs.length < 2 || pairs.length > 12)
+      const askedMinutes = url.searchParams.get('minutes');
+      const minutes = askedMinutes === null ? null : Number(askedMinutes);
+      if (minutes !== null) {
+        if (!Number.isInteger(minutes) || minutes < WITHIN_MIN_MINUTES)
+          return fail('invalid minutes');
+        if (minutes > WITHIN_MAX_MINUTES) return fail('time too long');
+        if (pairs.length !== 1) return fail('need 1 coordinate');
+      } else if (pairs.length < 2 || pairs.length > 12)
         return fail('need 2-12 coordinates');
       const clean = [];
       const pts = [];
@@ -294,7 +379,7 @@ export function installRouteMiddleware(
       }
       // Reject obviously-abusive spans — a real walking/driving route is local,
       // so a cross-continent request is either a bug or an attempt to drive
-      // heavy upstream OSRM work.
+      // heavy upstream routing work.
       let totalKm = 0;
       for (let i = 1; i < pts.length; i += 1) {
         // pts are [lon, lat]; existing haversineKm takes (lat1, lon1, lat2, lon2).
@@ -308,13 +393,19 @@ export function installRouteMiddleware(
         totalKm += legKm;
       }
       if (totalKm > ROUTE_MAX_TOTAL_KM) return fail('route too long');
-      const coords = clean.join(';');
-      const cacheKey = `${profile}|${coords}`;
-      const base =
-        endpoints[profile] ||
-        `https://routing.openstreetmap.de/routed-${profile}`;
+      const avoidKeys = (url.searchParams.get('avoid') || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (avoidKeys.some((key) => !Object.hasOwn(ROUTE_AVOID, key)))
+        return fail('invalid avoid');
+      // Sorted and unique, so one set of choices is one cached route.
+      const avoid = profile === 'car' ? [...new Set(avoidKeys)].sort() : [];
+      const cacheKey = `${minutes === null ? '' : `within ${minutes}|`}${profile}|${avoid.join(',')}|${clean.join(';')}`;
+      const base = endpoint;
       const now = Date.now();
-      const wantSteps = url.searchParams.get('steps') === '1';
+      const wantSteps =
+        minutes === null && url.searchParams.get('steps') === '1';
       // A caller that did not ask for maneuvers never sees them, even when the
       // cached entry carries them for someone else.
       const shapePayload = (payload) =>
@@ -336,14 +427,11 @@ export function installRouteMiddleware(
         _routeInflight.get(inflightKey) ||
         (wantSteps ? null : _routeInflight.get(`${base}|${cacheKey}|s`));
       if (!pending) {
-        pending = fetchRoute({
-          profile,
-          osrmProfile,
-          base,
-          coords,
-          withSteps: wantSteps,
-          fetchImpl,
-        });
+        const request = { profile, endpoint: base, avoid, fetchImpl };
+        pending =
+          minutes === null
+            ? fetchRoute({ ...request, points: pts, withSteps: wantSteps })
+            : fetchArea({ ...request, point: pts[0], minutes });
         _routeInflight.set(inflightKey, pending);
         const settle = () => {
           if (_routeInflight.get(inflightKey) === pending)

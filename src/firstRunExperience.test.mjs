@@ -728,14 +728,16 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
 
   assert.match(
     html,
-    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
+    /id="first-run-launcher"[^>]*role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
   );
   assert.equal((html.match(/data-first-run-choice=/g) || []).length, 1);
   assert.match(html, /data-first-run-choice="explore"/);
   assert.doesNotMatch(html, /data-first-run-next/);
   assert.doesNotMatch(html, /data-first-run-mode="analyst"/);
   assert.ok(
-    html.includes('<h2 id="first-run-title">Your window to the world</h2>'),
+    html.includes(
+      '<h2 id="first-run-title" class="ui-dialog-title">Your window to the world</h2>',
+    ),
     'the 1-screen welcome headline uses the unified brand tagline',
   );
   assert.ok(
@@ -858,7 +860,10 @@ test('the welcome backdrop softens the globe and rails without blocking pointer 
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(
+    backdrop,
+    /background: rgb\(var\(--color-surface-recessed-rgb\) \/ 0\.48\);/,
+  );
   assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
 });
@@ -886,36 +891,33 @@ test('the Stories announcement waits behind the welcome card', () => {
   assert.ok(popup > root, 'StoriesView renders #hPop inside #gev-stories');
 });
 
-test('the card closes without a keyboard: the ESC hint is a button, kept on phones', async () => {
+test('the card closes without a keyboard: its header has the shared close button, kept on phones', async () => {
   const html = await renderApplicationHtml(
     fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
   );
   // The whole stylesheet, so a hide rule added in any other file is caught too.
   const css = readStylesheet(new URL('../style.css', import.meta.url));
-  const header = html.slice(
-    html.indexOf('class="first-run-header"'),
-    html.indexOf('id="first-run-title"'),
+  const launcher = html.slice(html.indexOf('id="first-run-launcher"'));
+  const header = launcher.slice(
+    launcher.indexOf('<header class="ui-dialog-header"'),
+    launcher.indexOf('</header>'),
   );
+  // The shared dialog header: the title, then the close button.
   assert.match(
     header,
-    /<button type="button" class="[^"]*\bfirst-run-dismiss\b[^"]*" data-first-run-dismiss>/,
+    /<h2 id="first-run-title" class="ui-dialog-title">Your window to the world<\/h2>\s*<button type="button" class="[^"]*\bui-dialog-close\b[^"]*"[^>]*aria-label="Close"[^>]*data-first-run-dismiss[^>]*>/,
   );
-  assert.match(header, />SKIP · ESC</);
-  assert.match(header, />SKIP</);
   // It closes the way ESC does, through the one dismiss path, so the session
   // flag and focus handling are the same: firstRunLauncherView.test.mjs.
   // Phones used to hide the hint, leaving no way out but picking a mission.
-  assert.doesNotMatch(css, /\.first-run-dismiss\s*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(
+    css,
+    /(?:\.ui-dialog-close|\[data-first-run-dismiss\])\s*\{[^}]*display:\s*none/,
+  );
   // A 44px touch target that does not add to the header row's height.
   assert.match(
     css,
-    /\.first-run-dismiss::before \{[^}]*position: absolute;[^}]*height: 44px;/,
-  );
-  assert.doesNotMatch(css, /\.first-run-dismiss \{[^}]*min-height/);
-  // Touch screens read SKIP rather than a key they do not have.
-  assert.match(
-    css,
-    /@media \(hover: none\) and \(pointer: coarse\) \{\s*\.first-run-dismiss-key \{\s*display: none;/,
+    /\.ui-dialog-close \{[^}]*--tap-area-wide: var\(--tap-area-roomy\);/,
   );
 });
 
@@ -1008,13 +1010,25 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Unified analyst_query.show replaces model-facing spotlight_entities and
   // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
   // and clarifies kind="region" vs kind="radius" and sortBy field names.
-  // run_workflow adds one tool.
+  // run_workflow adds one tool, then areaId and buffer_km.
+  // find_imagery adds beforeDate (before and after side by side), then kind
+  // and show (an imagery kind, a display preset).
+  // run_workflow's where names drawn ("my area").
+  // resolve_area adds reach, the area within a flight time.
+  // run_workflow adds satellite, for a workflow whose Setup takes one, then
+  // params, for any other input a workflow takes.
+  // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  // annotate_map targets take "referent:n", and osm_query says how to mark
+  // the answer to "which one". Its color is left out for the highlight green.
+  // set_layer_visibility adds "all", every layer off in one call.
+  // ais-live-vessels adds lengthM to analyst_query's fields.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'a0264701610d87a4e79594c6ec53ce22a488c82d5ea71ff7fa334323fc34ef26',
+    '8f8d42912b21dfab602d23a4ba3adce83b34d32af2f02a390fe96263e9e69bd7',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1071,6 +1085,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // A mark's color is left out for the highlight green; restore the list of
+  // colors to keep the pin.
+  legacyTools.find(
+    (tool) => tool.name === 'annotate_map',
+  ).parameters.properties.annotations.items.properties.color.description =
+    'Accent color. primary = neutral, amber = point of interest, cyan = infrastructure, green = confirmed/safe, red = alert.';
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
   const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
@@ -1125,6 +1145,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
+  // "all" is a later value of the layer argument.
+  const layerId = legacyTools.find(
+    (tool) => tool.name === 'set_layer_visibility',
+  ).parameters.properties.layerId;
+  layerId.enum = layerId.enum.filter((id) => id !== 'all');
+  layerId.description = layerId.description.replace(
+    '"all" with enabled false, only when asked to turn every layer off. ',
+    '',
+  );
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1159,10 +1188,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
   // and clearer kind="region" vs kind="radius" and sortBy hints;
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
-  assert.equal(block.length, 31831, 'serialized tool schema length drifted');
+  // analyst_query's drawn scope names "my area" and the selected one.
+  // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
+  assert.equal(block.length, 32012, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'b201073e696e625611355770f53ce9dec49a0d14ad20de2282fae382ce929073',
+    '522fcc58f910ca9bd3100e8f90a2c7eda5ae069fc464430c48828a62d2930304',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

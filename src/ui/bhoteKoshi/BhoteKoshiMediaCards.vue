@@ -1,5 +1,7 @@
 <script setup>
 import { t } from '../../i18n/index.js';
+import UiIcon from '../kit/UiIcon.vue';
+import ExternalMediaNotice from '../privacy/ExternalMediaNotice.vue';
 
 // The Bhote Koshi event's embedded media cards and the hidden YouTube
 // preload, as src/data/bhoteKoshiEmbeddedMedia.js presents them inside its
@@ -14,8 +16,10 @@ defineProps({
   warm: { type: Object, default: null },
   /**
    * The cards in insertion order: `{id, provider, portrait, entering,
-   * leaving, unavailable, label, title, status, url, frame, bind}`; `frame`
-   * is `{src, title, onLoad}` for a YouTube card and null otherwise, and
+   * leaving, unavailable, consent, label, title, status, url, frame, bind}`;
+   * `frame` is `{src, title, onLoad}` for a YouTube card and null otherwise,
+   * `consent` is true while the provider waits for the viewer's permission
+   * (the notice shows in the player's place), and
    * `bind(name, element)` hands the owner the elements it places and fills.
    */
   cards: { type: Array, default: () => [] },
@@ -59,14 +63,26 @@ defineProps({
       <path
         pathLength="1"
         fill="none"
-        stroke="rgba(147,213,228,.72)"
+        stroke="rgb(var(--color-accent-pale-rgb) / 0.72)"
         stroke-width="1.5"
       />
-      <circle r="4" fill="#6be8ff" stroke="#ffffff" stroke-width="1.5" />
+      <circle
+        r="4"
+        fill="var(--color-accent-pale)"
+        stroke="var(--color-white)"
+        stroke-width="1.5"
+      />
     </svg>
     <div class="bhote-embedded-callout-body" data-overlay-input>
       <div
-        v-if="card.frame"
+        v-if="card.consent"
+        :ref="(el) => card.bind('player', el)"
+        class="bhote-embedded-callout-player is-consent"
+      >
+        <ExternalMediaNotice :provider="card.provider" />
+      </div>
+      <div
+        v-else-if="card.frame"
         :ref="(el) => card.bind('player', el)"
         class="bhote-embedded-callout-player ui-scroll"
       >
@@ -89,9 +105,9 @@ defineProps({
       <footer>
         <strong>{{ card.title }}</strong>
         <small role="status">{{ card.status }}</small>
-        <a :href="card.url" target="_blank" rel="noopener noreferrer">{{
-          t('OPEN ORIGINAL ↗')
-        }}</a>
+        <a :href="card.url" target="_blank" rel="noopener noreferrer"
+          >{{ t('OPEN ORIGINAL') }} <UiIcon name="arrow_outward" :size="14"
+        /></a>
       </footer>
     </div>
   </section>

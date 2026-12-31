@@ -7,6 +7,8 @@ import {
 import {
   classifyAircraft,
   isGroundTransmitter,
+  isJetCategory,
+  wrongAircraftType,
 } from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
 import {
@@ -14,18 +16,17 @@ import {
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
-import { approxDistanceKm } from '../../data/approxDistance.js';
 import {
   feedJudgement,
   judgeFix,
   quadrantSuspects,
 } from '../../data/positionPlausibility.js';
 import {
-  GROUND_FLOOR_CLAMP_RADIUS_KM,
   GROUND_FLOOR_WARM_MAX_ALT_M,
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
   TRACKED_RETENTION_MS,
+  floorNearEye,
   isSimulated,
 } from './recordPolicy.js';
 
@@ -110,6 +111,7 @@ export class FlightRecords {
     {
       viewerLatDeg,
       viewerLonDeg,
+      viewerHeightKm = 0,
       trackedId,
       floorWarmPoints,
       followsClock = false,
@@ -226,10 +228,21 @@ export class FlightRecords {
       Boolean(feedType) &&
       (feedType !== 'ZVEH' || driving) &&
       (!groundCategory(category) || GROUND_FEED_TYPES.has(feedType));
-    const typeLookedUp = airframe?.typeLookedUp === true;
-    const typeCode = typeLookedUp
+    const typeLookedUp =
+      airframe?.typeLookedUp === true && Boolean(airframe.typeCode);
+    const givenType = typeLookedUp
       ? airframe.typeCode
       : ((keepFeedType ? feedType : null) ?? airframe?.typeCode ?? null);
+    // A small aircraft's type (a glider's) that this one's speed and height
+    // prove wrong is dropped for good, so it stays dropped on the approach.
+    const wrongType = wrongAircraftType(
+      givenType,
+      velocity,
+      Number.isFinite(reportedBaroAlt) ? reportedBaroAlt : reportedGeoAlt,
+      airframe?.wrongType,
+    );
+    const typeCode = givenType === wrongType ? null : givenType;
+    const typeWrong = typeCode === null && wrongType !== null;
     // The feed's own station type (GRND, TWR, GND): what the contact is,
     // whatever a lookup answers; held while the feed sends no type.
     const stationType = feedType
@@ -320,11 +333,10 @@ export class FlightRecords {
       // Grounded contacts near the viewer feed the floor warm/sampler
       // (the only ones whose exact height is visible; far contacts are
       // subpixel and always-on-top anyway).
-      if (
-        viewerLatDeg != null &&
-        approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-          GROUND_FLOOR_CLAMP_RADIUS_KM
-      ) {
+      // A parked contact's cell is read once and stays warm, so it is warmed
+      // from any height, ready when the camera comes down to it; the
+      // selected one too, only within the radius like the rest.
+      if (floorNearEye(viewerLatDeg, viewerLonDeg, 0, lat, lon)) {
         floorWarmPoints.push({ lat, lon });
       }
       // Last synchronous resort for a BRAND-NEW grounded contact with NO
@@ -397,27 +409,31 @@ export class FlightRecords {
     // elevated field, and rollout traffic still reported airborne renders from it.
     // Clamping every global contact would need unbounded terrain resolution; instead the
     // clamp covers the TRACKED contact (always) plus every low contact
-    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the viewer — the only ones
-    // whose burial is visible. Cells warm in one batch after the loop.
+    // within GROUND_FLOOR_CLAMP_RADIUS_KM of the camera, its height counted
+    // (floorNearEye) — the only ones whose burial is visible. Cells warm in one batch after the loop.
     // Airborne only (grounded planes keep the surface-cache path above).
     // The ground under the contact in its render height's reference, where
     // the warm cache knows it: the surface it stands on, or the floor under a
     // low contact near the view. A landing is judged above it.
     let groundM = onGround ? surfaceM : null;
+    // The selected one reads the floor already known under it wherever it
+    // is; only one near the camera, its height counted, asks for a new one:
+    // from a whole-globe view none does.
+    const nearEye =
+      !onGround &&
+      renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
+      floorNearEye(viewerLatDeg, viewerLonDeg, viewerHeightKm, lat, lon);
     if (
       !onGround &&
       renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M &&
-      (icao24 === trackedId ||
-        (viewerLatDeg != null &&
-          approxDistanceKm(viewerLatDeg, viewerLonDeg, lat, lon) <=
-            GROUND_FLOOR_CLAMP_RADIUS_KM))
+      (nearEye || icao24 === trackedId)
     ) {
       groundM = cachedGroundFloor(lat, lon);
       // A record with its own fixes around the time is placed on them, and
       // they are raised one by one (timelineRecord.js): lifted here, it would
       // lift them all.
       if (!ownFloor) renderAltitudeM = floorAltitudeM(renderAltitudeM, groundM);
-      floorWarmPoints.push({ lat, lon });
+      if (nearEye) floorWarmPoints.push({ lat, lon });
     }
 
     // Landing/takeoff transition: the on_ground flip restyles IN PLACE.
@@ -425,7 +441,11 @@ export class FlightRecords {
       !!prevMeta && (prevMeta.onGround === true) !== onGround;
     // Store flight metadata for click-to-track labels
     // OpenSky's integer category, or a feed's ADS-B emitter category ("C1").
-    const cat = stickyCategory(category, airframe?.category);
+    const givenCategory = stickyCategory(category, airframe?.category);
+    // Beside a wrong type, a small aircraft's category is no better: without
+    // it the model agrees with the class.
+    const cat =
+      typeWrong && !isJetCategory(givenCategory) ? null : givenCategory;
     // A route (and its airline) belongs to the callsign it was looked up for;
     // a new callsign drops it, so an old flight's route never shows under it.
     const routeHeld =
@@ -514,6 +534,7 @@ export class FlightRecords {
         callsign: nextCallsign,
         onGround: on_ground === true,
         transmitter,
+        wrongType,
       }),
       transmitter,
       // The feed's own flag, held while on the ground and still. Without a
@@ -557,7 +578,8 @@ export class FlightRecords {
       // across polls; the type is the feed's own until a lookup answers:
       typeCode,
       typeLookedUp,
-      typeName: airframe?.typeName ?? null,
+      wrongType,
+      typeName: typeWrong ? null : (airframe?.typeName ?? null),
       registration: lookedUpRegistration ?? ownRegistration,
       airline: lookedUpAirline ?? ownOperator,
       ownRegistration,
@@ -621,9 +643,21 @@ export class FlightRecords {
 
   absence(
     id,
-    { complete, retainIds, likelyLanded, tracked = false, nowMs = this.now() },
+    {
+      complete,
+      retainIds,
+      likelyLanded,
+      tracked = false,
+      nowMs = this.now(),
+      polls = 1,
+    },
   ) {
-    const misses = (this.missingPolls.get(id) || 0) + 1;
+    // A snapshot that stands for several polls (`polls`: a fast play passes
+    // over the steps between) counts for them all, but never alone takes one
+    // in flight away.
+    const misses =
+      (this.missingPolls.get(id) || 0) +
+      Math.min(polls, MISSING_POLL_LIMIT - 1);
     // The tracked contact has missed an update: it is stale from the first
     // one, and kept (so the camera keeps its target) until ten minutes after
     // its newest fix, whatever the snapshot says. With no fix time known it
@@ -721,11 +755,14 @@ export class FlightRecords {
   keepLookedUpType(id, { typeCode, typeName, registration } = {}) {
     const facts = this.airframes.get(id);
     if (!facts) return false;
-    if (typeCode) {
+    // Beside a type found wrong, no small aircraft's is taken.
+    const wrongType = wrongAircraftType(typeCode, null, null, facts.wrongType);
+    const believed = !typeCode || typeCode !== wrongType;
+    if (typeCode && believed) {
       facts.typeCode = typeCode;
       facts.typeLookedUp = true;
     }
-    facts.typeName = typeName || facts.typeName;
+    if (believed) facts.typeName = typeName || facts.typeName;
     facts.registration = registration || facts.registration;
     return true;
   }
@@ -747,6 +784,7 @@ function airframeFacts(meta) {
   return {
     typeCode: meta.typeCode,
     typeLookedUp: meta.typeLookedUp,
+    wrongType: meta.wrongType,
     typeName: meta.typeName,
     registration: meta.registration,
     airline: meta.airline,

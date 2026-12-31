@@ -20,6 +20,7 @@ import {
 import { createStubHarness } from '../../src/render/stub/harness.js';
 import { toEcef } from '../../src/render/stub/math.js';
 import { createCesiumSceneRenderer } from '../../src/render/cesium/sceneRenderer.js';
+import CHECK_TIMES from '../../src/render/conformance/checkTimes.json';
 import {
   CESIUM_CHECKS,
   createCesiumHarness,
@@ -57,15 +58,57 @@ const HARNESSES = {
 };
 
 /**
- * Runs the logic suite on `which`; `all` runs every check, listed or not;
- * `only` (check ids) runs just those of them.
+ * The checks of share `index` of `total`, so that the shares take about the
+ * same time: the checks, longest first by `times` (ms), each go to the share
+ * with the least time so far. A check `times` has no time for counts as the
+ * median of those it has. The same checks and times always give the same
+ * shares, in every job.
  */
-async function runLogic(which = 'stub', { all = false, only } = {}) {
+export function shareOfChecks(ids, times, { index, total }) {
+  const known = ids
+    .map((id) => times[id])
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const median = known.length ? known[Math.floor(known.length / 2)] : 1;
+  const weight = (id) => (Number.isFinite(times[id]) ? times[id] : median);
+  const order = [...ids].sort(
+    (a, b) => weight(b) - weight(a) || (a < b ? -1 : 1),
+  );
+  const shares = Array.from({ length: total }, () => ({ time: 0, ids: [] }));
+  for (const id of order) {
+    let lightest = shares[0];
+    for (const share of shares)
+      if (share.time < lightest.time) lightest = share;
+    lightest.time += weight(id);
+    lightest.ids.push(id);
+  }
+  return new Set(shares[index - 1].ids);
+}
+
+/**
+ * Runs the logic suite on `which`; `all` runs every check, listed or not;
+ * `only` (check ids) runs just those of them; `shard` ({index, total}) runs
+ * one share of those, dealt out by the times in `checkTimes.json`.
+ */
+async function runLogic(which = 'stub', { all = false, only, shard } = {}) {
   status(`running the logic suite on ${which}…`);
   const [harness, options] = HARNESSES[which]();
   const listed = all ? () => true : (options.only ?? (() => true));
+  const wanted = (id) => listed(id) && (!only || only.includes(id));
+  let share = null;
+  if (shard) {
+    // A pass that runs nothing, for the ids the share is dealt from.
+    const ids = [];
+    await runConformance(harness, {
+      only: (id) => {
+        if (wanted(id)) ids.push(id);
+        return false;
+      },
+    });
+    share = shareOfChecks(ids, CHECK_TIMES, shard);
+  }
   const report = await runConformance(harness, {
-    only: (id) => listed(id) && (!only || only.includes(id)),
+    only: (id) => wanted(id) && (!share || share.has(id)),
   });
   $('logicResults').innerHTML =
     `<p>${report.harness}: <b class="pass">${report.passed} passed</b>, <b class="fail">${report.failed} failed</b>, ${report.skipped} skipped</p>
@@ -83,6 +126,13 @@ async function runLogic(which = 'stub', { all = false, only } = {}) {
     skipped: report.skipped,
     failures: report.results.filter((r) => r.status === 'fail'),
     skips: report.results.filter((r) => r.status === 'skip'),
+    // Every check's time, from which `checkTimes.json` is recorded.
+    times: Object.fromEntries(report.results.map(({ id, ms }) => [id, ms])),
+    // Where the run's time went.
+    slowest: [...report.results]
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 8)
+      .map(({ id, ms }) => ({ id, ms })),
   };
 }
 

@@ -6,7 +6,12 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installVueDom } from '../testSupport/vueDom.mjs';
 import { aircraftIcon } from '../data/aircraftIcons.js';
-import { aidSprite, vesselSprite } from '../data/vesselSprites.js';
+import {
+  aidSprite,
+  nonVesselSprite,
+  vesselSprite,
+} from '../data/vesselSprites.js';
+import { entityKind } from '../data/entityContext.js';
 import { AID_MARK, markKind, markSprite } from './entityMark.js';
 
 let mount;
@@ -30,6 +35,11 @@ test('an item takes its kind from its card or its layer record', () => {
   );
   assert.equal(markKind('local-adsb', { typeCode: 'ZVEH' }), 'vehicle');
   assert.equal(markKind('military', { type: 'EC35' }), 'helicopter');
+  // A type the record's own speed and height prove wrong is not drawn.
+  assert.equal(
+    markKind('flights', { typeCode: 'GLID', speedMps: 246.9, altitudeM: 9982 }),
+    'unknown',
+  );
   assert.equal(
     markKind('ais-live-vessels', { modelSubject: { type: '84' } }),
     'tanker',
@@ -38,6 +48,30 @@ test('an item takes its kind from its card or its layer record', () => {
   assert.equal(
     markKind('ais-live-vessels', { mmsi: '993456789', type: '' }),
     AID_MARK,
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', shipType: 'SAR Aircraft' }),
+    'aircraft',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', shipType: 'SAR Helicopter' }),
+    'helicopter',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', {
+      mmsi: '31937',
+      type: 'Unknown',
+      typeBroad: 'Helicopter',
+    }),
+    'helicopter',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', altitudeM: 320 }),
+    'aircraft',
+  );
+  assert.equal(
+    markKind('ais-live-vessels', { mmsi: '31937', sarAircraft: true }),
+    'aircraft',
   );
   assert.equal(markKind('local-firms', { brightness: 330 }), '');
   assert.equal(markKind('flights', null), '');
@@ -58,6 +92,14 @@ test('an airliner, a helicopter, a vessel type and a ground vehicle each get the
     assert.match(uri, /^data:image\/svg\+xml;base64,/);
   assert.equal(new Set(Object.values(sprites)).size, 4, 'four sprites');
   assert.equal(markSprite('ais-live-vessels', AID_MARK), aidSprite());
+  assert.equal(
+    markSprite('ais-live-vessels', 'aircraft'),
+    nonVesselSprite('aircraft'),
+  );
+  assert.equal(
+    markSprite('ais-live-vessels', 'helicopter'),
+    nonVesselSprite('helicopter'),
+  );
   // What the map draws for a kind it does not know.
   assert.equal(markSprite('flights', 'tr3b'), aircraftIcon('airliner'));
   assert.equal(markSprite('ais-live-vessels', ''), vesselSprite('other'));
@@ -123,4 +165,15 @@ test('a sprite can override the size inherited from its row', () => {
     `url("${aircraftIcon('glider')}")`,
   );
   wrapper.unmount();
+});
+
+test('Context names these layers with the icon Data Layers gives them', () => {
+  for (const [layer, icon] of [
+    ['flights', 'flight'],
+    ['military', 'fighter_jet'],
+    ['ais-live-vessels', 'directions_boat'],
+    ['transit', 'airport_shuttle'],
+    ['rail', 'train'],
+  ])
+    assert.equal(entityKind(layer).icon, icon, layer);
 });

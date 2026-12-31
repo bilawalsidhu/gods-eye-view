@@ -92,6 +92,7 @@ test('finishSpec yields the engine spec shapes with manual geometry, or null whe
     ],
     label: 'Zilker',
     color: 'amber',
+    drawnAs: 'area',
   });
   const line = createDrawSession('line');
   addVertex(line, { lon: 0, lat: 0 });
@@ -146,7 +147,9 @@ test('the measure and the hint follow the shape and the vertex count', () => {
   assert.match(formatMeasure(area), /ha$|km²$|m²$/);
   assert.match(drawHint(area), /double-click or Enter to finish/);
   const pin = createDrawSession('pin');
-  assert.equal(drawHint(pin), 'Click where the pin goes.');
+  assert.equal(drawHint(pin), 'Click where the point goes.');
+  addVertex(pin, { lon: 0, lat: 0 });
+  assert.equal(drawHint(pin), 'Enter to place the point, Esc to cancel.');
   assert.equal(drawHint(null), 'Pick a shape, then click the map.');
 });
 
@@ -414,6 +417,11 @@ test('a rectangle is its two opposite corners, the second moving as it is dragge
   const spec = finishSpec(session);
   assert.equal(spec.type, 'area');
   assert.equal(spec.manual, true);
+  assert.equal(
+    spec.drawnAs,
+    'rect',
+    'the spec says it was drawn as a rectangle',
+  );
   assert.deepEqual(spec.ring, [
     [27.8, 43.2],
     [28.0, 43.2],

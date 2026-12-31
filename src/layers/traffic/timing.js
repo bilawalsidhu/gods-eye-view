@@ -1,7 +1,7 @@
 import { findFrame } from '../../render/rendererOf.js';
 import { floorReaderOf, roadSurfaceChunks } from './surface.js';
-import { chunkGeometry, copyParsedRoads } from './model.js';
-import { TRAFFIC_TIMING_ENABLED } from './policy.js';
+import { parsedPiece, pieceWaypoints, standPiece } from './model.js';
+import { roadIdentity, TRAFFIC_TIMING_ENABLED } from './policy.js';
 
 export function createTiming({ state: layerState, services, parts, source }) {
   /**
@@ -234,77 +234,65 @@ export function createTiming({ state: layerState, services, parts, source }) {
     const roads = [];
     const floorAt = floorReaderOf(services.ground);
     const meshFloor = Boolean(services.ground?.meshFloorPreferred?.());
+    const fallbackHeight = layerState._viewHeightEstimate || 0;
+    const kept = (layerState._roadPieces ||= new WeakMap());
     /* TRACE_ONLY_BEGIN */
     let _trafficTimingWaypointMaterializationMs = 0;
     /* TRACE_ONLY_END */
     for (const road of roadData.roads) {
       if (!road.coordinates || road.coordinates.length < 2) continue;
-      // A replacing snapshot repeats records this pass already parsed.
-      const known = parsedBySource?.get(road);
-      if (known) {
-        /* TRACE_ONLY_BEGIN */
-        const _trafficTimingMaterializeStart = performance.now();
-        /* TRACE_ONLY_END */
-        roads.push(
-          ...copyParsedRoads(known.roads, road.flow || null, {
-            chunks: known.chunks,
-            floorAt,
-            fallbackHeight: layerState._viewHeightEstimate || 0,
-            meshFloor,
-          }),
-        );
-        /* TRACE_ONLY_BEGIN */
-        _trafficTimingWaypointMaterializationMs +=
-          performance.now() - _trafficTimingMaterializeStart;
-        /* TRACE_ONLY_END */
-        continue;
+      let pieces = kept.get(road);
+      if (!pieces) {
+        pieces = roadSurfaceChunks(road.coordinates).map(parsedPiece);
+        kept.set(road, pieces);
       }
-      const first = roads.length;
-      const chunks = parsedBySource && new Map();
+      const readThisPass = parsedBySource?.has(road);
+      const { type, oneway } = road;
+      const paired = !oneway || Boolean(road.paired);
+      const leftHandTraffic = Boolean(road.leftHandTraffic);
 
-      for (const coords of roadSurfaceChunks(road.coordinates)) {
-        const type = road.type;
-        const oneway = road.oneway;
-
+      for (const piece of pieces) {
         /* TRACE_ONLY_BEGIN */
         const _trafficTimingMaterializeStart = performance.now();
         /* TRACE_ONLY_END */
-        const geometry = chunkGeometry(
-          coords,
-          floorAt,
-          layerState._viewHeightEstimate || 0,
-        );
-        chunks?.set(coords, {
-          heights: geometry.heights,
-          coldFloor: geometry.coldFloor,
-        });
-        const { waypoints, segmentDist } = geometry;
+        if (!readThisPass || piece.coldFloor || meshFloor || piece.onMesh) {
+          standPiece(piece, floorAt, fallbackHeight);
+          piece.onMesh = meshFloor;
+        }
+        // The two directions share one pair of arrays.
+        const waypoints = pieceWaypoints(piece);
+        const segmentDist = piece.segmentDist.slice();
         /* TRACE_ONLY_BEGIN */
         _trafficTimingWaypointMaterializationMs +=
           performance.now() - _trafficTimingMaterializeStart;
         /* TRACE_ONLY_END */
-
-        for (const direction of oneway ? [oneway] : [1, -1])
-          roads.push({
+        for (const direction of oneway ? [oneway] : [1, -1]) {
+          const parsed = {
+            key: null,
             densityWeight: road.densityWeight ?? (oneway ? 1 : 0.5),
             drivable: road.drivable,
             roadClass: road.roadClass,
             roadProperties: road.roadProperties,
             directFlow: road.directFlow,
             simulatedOnly: road.simulatedOnly,
-            coords,
+            paired,
+            leftHandTraffic,
+            coords: piece.coords,
             type,
             oneway: direction,
             waypoints,
             segmentDist,
+            segmentCourse: piece.segmentCourse,
+            vertexRight: piece.vertexRight,
             flow: road.flow || null,
-          });
+          };
+          parsed.key = roadIdentity(parsed, piece.line);
+          roads.push(parsed);
+        }
       }
-      parsedBySource?.set(road, {
-        roads: copyParsedRoads(roads.slice(first), null),
-        chunks,
-      });
+      parsedBySource?.set(road, pieces);
     }
+
     /* TRACE_ONLY_BEGIN */
     const _trafficTimingMetrics = {
       roadCount: roads.length,

@@ -10,6 +10,7 @@ import {
   isContextSurfaceVisible,
 } from './mobileSheets.js';
 import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { allowExternalMedia } from '../privacy/externalMedia.js';
 
 const RENDER_MODE_KEY = 'gev:street-level:render-mode';
 /** <body> classes of the modes that hide every panel; an expanded photo leaves with them. */
@@ -75,6 +76,7 @@ export class StreetLevelControls {
     this._photoCover = null;
     this._publishedPhotoRevision = 0;
     this._rowOpen = null;
+    this._consentShown = false;
     this._revealingPaidPhoto = false;
     this._resizeQueued = false;
     this._elements = this._collect();
@@ -114,6 +116,8 @@ export class StreetLevelControls {
       streetLevelRowControls(this._view, {
         toggleProvider: (id) => this._toggleProvider(id),
         openNearest: el.viewer ? () => this._openNearest() : null,
+        allowExternalMedia: (provider, always) =>
+          void allowExternalMedia(provider, { always }),
       }),
     );
     if (!el.viewer) return;
@@ -565,6 +569,30 @@ export class StreetLevelControls {
   }
 
   /**
+   * Embed mode hides the row's Load and OPEN: a request that waited for
+   * the viewer's permission (`armNearest` with `waitsForConsent`) opens
+   * once its notice goes because the source was allowed.
+   */
+  _openAllowedRequest(view, state) {
+    const waited = this._consentShown;
+    this._consentShown = Boolean(view.consent);
+    const armed = state.street?.armed;
+    if (
+      !waited ||
+      view.consent ||
+      !isEmbedPage() ||
+      armed?.waitsForConsent !== true ||
+      !view.nearest.visible
+    )
+      return;
+    void this.layer.openNearest?.(undefined, {
+      providerIds: armed.providerIds ?? view.nearest.providerIds,
+      frame: false,
+      aim: 'screen-centre',
+    });
+  }
+
+  /**
    * Embed mode hides the right rail: an open photo moves to <body> as an
    * overlay on the globe (`sl-viewer-wrap-embed`, embed.css) and goes back
    * when it closes. Vue keeps patching the wrap there: its siblings are static.
@@ -612,6 +640,7 @@ export class StreetLevelControls {
     if (!this._elements.viewer) return;
     this._leaveClosedViewer(view);
     this.store.publish(view);
+    this._openAllowedRequest(view, state);
     this._reactToTransitions(view, state);
   }
 

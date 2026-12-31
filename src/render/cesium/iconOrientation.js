@@ -10,6 +10,7 @@
 import * as Cesium from 'cesium';
 import { poseSignature } from '../camera/poseSignature.js';
 import { courseScreenRotation } from '../../data/screenRotation.js';
+import { hypot2 } from '../../geo/vector.js';
 
 const _scratchEnu = new Cesium.Matrix4();
 const _scratchForward = new Cesium.Cartesian3();
@@ -70,13 +71,18 @@ export function horizonOccluder(camera) {
  * @returns {string}
  */
 export function cameraPoseSignature(camera) {
-  return poseSignature({
-    position: camera.positionWC,
-    heading: camera.heading,
-    pitch: camera.pitch,
-    roll: camera.roll,
-  });
+  const pose = _cameraPose;
+  pose.position = camera.positionWC;
+  pose.heading = camera.heading;
+  pose.pitch = camera.pitch;
+  pose.roll = camera.roll;
+  const key = poseSignature(pose);
+  pose.position = null;
+  return key;
 }
+
+/** The pose `cameraPoseSignature` reads a camera into. */
+const _cameraPose = { position: null, heading: 0, pitch: 0, roll: 0 };
 
 /**
  * Meters ahead used by the exact projection below. Short on purpose: the point
@@ -159,7 +165,7 @@ export function perspectiveProjectedRotation(
   }
   const dx = ahead.x - at.x;
   const dy = ahead.y - at.y;
-  const separation = Math.hypot(dx, dy);
+  const separation = hypot2(dx, dy);
   // Window y grows downward; rotation 0 = icon pointing screen-up.
   const exact = Math.atan2(-dx, -dy);
   if (separation >= PERSPECTIVE_BLEND_MAX_PX) return exact;

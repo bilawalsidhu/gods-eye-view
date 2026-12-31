@@ -444,3 +444,29 @@ test('an HLS granule keeps the satellite that took it, as CMR names it', () => {
     ['L9', 'S2A', null],
   );
 });
+
+test('every CMR page names the app in a Client-Id header, as CMR asks', async () => {
+  const sent = [];
+  await fetchCmrPages({
+    product: 'S30',
+    url: 'https://cmr/x',
+    fetchImpl: async (url, init) => {
+      sent.push(init.headers);
+      return response({
+        headers: sent.length < 2 ? { 'CMR-Search-After': 'next' } : {},
+        json: {
+          hits: 400,
+          items: Array.from({ length: 200 }, (_, i) =>
+            ummItem({ conceptId: `G-${sent.length}-${i}` }),
+          ),
+        },
+      });
+    },
+  });
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], { 'Client-Id': 'gods-eye-view' });
+  assert.deepEqual(sent[1], {
+    'Client-Id': 'gods-eye-view',
+    'CMR-Search-After': 'next',
+  });
+});

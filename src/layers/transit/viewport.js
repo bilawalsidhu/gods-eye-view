@@ -13,6 +13,8 @@ import {
   CAMERA_DEBOUNCE_MS,
   RANGE_SLACK_KM,
 } from '../../data/transitPolicy.js';
+import { coverageShown } from '../../data/coverageMarkers.js';
+import { realClock, runAtOnce } from '../../data/layerClock.js';
 
 /** First wait before a failed feed catalog is asked for again (ms)... */
 export const CATALOG_RETRY_FIRST_MS = 30_000;
@@ -40,6 +42,8 @@ export function catalogRetryDelayMs(failures) {
  */
 export function createViewport({ state, services, parts, source }) {
   const { governorRequestRender } = services.render;
+  /** The layer's clock and timers (../../data/layerClock.js). */
+  const clock = () => parts.clock ?? realClock;
 
   /** The feeds the camera may activate: the catalog's once read, else the registry's. */
   function pollableFeeds() {
@@ -48,8 +52,9 @@ export function createViewport({ state, services, parts, source }) {
 
   /**
    * Read the server's feed catalog once per layer instance, when the source
-   * has one (`getFeeds`), the first time the camera is low enough for feeds
-   * to load. A server may serve feeds this build does not
+   * has one (`getFeeds`), once the layer is on: its feeds are polled in range
+   * below the altitude gate, and marked on the globe until one is
+   * (`coverageShown`). A server may serve feeds this build does not
    * register; once the catalog answers, those it describes fully are
    * polled too (transitFeedsWithCatalog), and every registered feed stays
    * as it is. Until it answers, or when it fails, the registry's feeds are
@@ -62,10 +67,10 @@ export function createViewport({ state, services, parts, source }) {
     // A failed catalog is asked for again only once its backoff is due: a
     // camera move, or turning the layer off and on, never brings it
     // forward. Until then a retry waits for the time left.
-    const waitMs = state._catalogRetryAt - Date.now();
+    const waitMs = state._catalogRetryAt - clock().wall();
     if (waitMs > 0) {
       if (state._catalogRetryTimer === null && state._enabled)
-        state._catalogRetryTimer = setTimeout(() => {
+        state._catalogRetryTimer = clock().timeout(() => {
           state._catalogRetryTimer = null;
           if (state._enabled) loadCatalog();
         }, waitMs);
@@ -93,13 +98,13 @@ export function createViewport({ state, services, parts, source }) {
         state._catalogFailures += 1;
         const delay = catalogRetryDelayMs(state._catalogFailures);
         // Kept across disable and enable, so the backoff holds either way.
-        state._catalogRetryAt = Date.now() + delay;
+        state._catalogRetryAt = clock().wall() + delay;
         console.warn(
           `[Data:Transit] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
           error?.message || error,
         );
         if (!state._enabled) return;
-        state._catalogRetryTimer = setTimeout(() => {
+        state._catalogRetryTimer = clock().timeout(() => {
           state._catalogRetryTimer = null;
           if (state._enabled) loadCatalog();
         }, delay);
@@ -112,7 +117,7 @@ export function createViewport({ state, services, parts, source }) {
   function cancelCatalog() {
     state._catalogRequest?.controller.abort();
     state._catalogRequest = null;
-    clearTimeout(state._catalogRetryTimer);
+    clock().clear(state._catalogRetryTimer);
     state._catalogRetryTimer = null;
   }
 
@@ -173,11 +178,12 @@ export function createViewport({ state, services, parts, source }) {
     const wasGateOpen = state._altitudeGateOpen;
     state._altitudeGateOpen = altitudeGateOpen(altitude);
     let changed = state._altitudeGateOpen !== wasGateOpen;
+    // Mark every feed the layer can load, so ask for the catalog at any height.
+    loadCatalog();
+    state._coverage?.place(pollableFeeds());
     const center = state._altitudeGateOpen ? getCameraCenterLatLon() : null;
     const desired = new Map();
     if (center) {
-      // Asked for once the camera is low enough for any feed to load.
-      loadCatalog();
       const feeds = pollableFeeds();
       for (const feed of transitFeedsInRange(
         center.lat,
@@ -201,13 +207,23 @@ export function createViewport({ state, services, parts, source }) {
     const held = state._vehicles.get(state._cockpitSubjectKey);
     if (held && state._activeFeeds.has(held.feedId))
       desired.set(held.feedId, state._activeFeeds.get(held.feedId));
+    // Shown until a feed is in range, down to the markers' floor.
+    state._coverage?.show(
+      coverageShown(state._altitudeGateOpen, desired.size, altitude),
+    );
     for (const feedId of [...state._activeFeeds.keys()]) {
       if (!desired.has(feedId)) {
-        state._inFlight.get(feedId)?.controller.abort();
-        state._inFlight.delete(feedId);
+        // A host that tracks its polls itself stops the feed's own way.
+        if (parts.ingestion.abortFeed) parts.ingestion.abortFeed(feedId);
+        else {
+          state._inFlight.get(feedId)?.controller.abort();
+          state._inFlight.delete(feedId);
+        }
         state._activeFeeds.delete(feedId);
         state._feedStatus.delete(feedId);
         parts.ingestion.removeFeedVehicles(feedId);
+        // A host that keeps copies per feed lets this feed's go.
+        parts.ingestion.retireRecords?.(feedId);
         changed = true;
       }
     }
@@ -220,11 +236,18 @@ export function createViewport({ state, services, parts, source }) {
         changed = true;
       }
     }
-    parts.ingestion.sweepAgedVehicles(Date.now());
-    parts.rendering.syncRenderHold();
+    // After any answer the host still has to take (`afterTakes`), as of
+    // the layer's clock then; at once when it gives none.
+    (parts.ingestion.afterTakes ?? runAtOnce)(sweepAndHold);
     governorRequestRender('transit-proximity');
     // Repaint now: the row follows the camera, the manager tick is 15 s.
     if (changed) state._panel?.invalidate();
+  }
+
+  /** Drop the vehicles aged out, then hold or release the render loop. */
+  function sweepAndHold() {
+    parts.ingestion.sweepAgedVehicles(clock().wall());
+    parts.rendering.syncRenderHold();
   }
 
   function onCameraChanged() {
@@ -232,7 +255,7 @@ export function createViewport({ state, services, parts, source }) {
     // A person dragging the globe should not wait a third of a second for the
     // vehicles under the cursor to start moving again.
     refreshViewBounds();
-    clearTimeout(state._cameraDebounceTimer);
+    clock().clear(state._cameraDebounceTimer);
     // Retiring above the altitude ceiling runs immediately so continuous rapid
     // zoom-out never drags local city buses into orbital space.
     if (state._altitudeGateOpen && !altitudeGateOpen(getCameraAltitude())) {
@@ -240,7 +263,7 @@ export function createViewport({ state, services, parts, source }) {
       runProximityCheck();
       return;
     }
-    state._cameraDebounceTimer = setTimeout(() => {
+    state._cameraDebounceTimer = clock().timeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, CAMERA_DEBOUNCE_MS);

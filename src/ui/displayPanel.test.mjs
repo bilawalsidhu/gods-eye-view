@@ -5,7 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick } from 'vue';
+import { useCockpitStore } from './stores/cockpit.js';
 import { useDisplayStore } from './stores/display.js';
+import { useThemePickerStore } from './stores/themePicker.js';
 import DisplayPanel from './views/panels/DisplayPanel.vue';
 import DrawControls from './views/panels/DrawControls.vue';
 import GeoImport from './views/panels/GeoImport.vue';
@@ -33,7 +35,7 @@ function fixture(t, view = DisplayPanel) {
   };
   t.after(unmount);
   const $ = (id) => document.getElementById(id);
-  return { store: useDisplayStore(pinia), $, unmount };
+  return { store: useDisplayStore(pinia), pinia, $, unmount };
 }
 
 /** A VisualSettings over stand-in effects, publishing to `store`. */
@@ -72,11 +74,20 @@ function settings(store) {
 
 test('before VisualSettings renders, the panel shows its initial markup', (t) => {
   const { $ } = fixture(t);
-  // Beside the kit's ui-* classes, the toggle carries only its own.
+  // A row's toggle is the kit's: it carries no class of its own while off,
+  // reads OFF, and its row is its label.
+  const bloom = $('bloom-toggle');
   assert.deepEqual(
-    [...$('bloom-toggle').classList].filter((name) => !name.startsWith('ui-')),
-    ['pp-toggle-btn'],
+    [...bloom.classList].filter((name) => !name.startsWith('ui-')),
+    [],
   );
+  assert.ok(bloom.classList.contains('ui-toggle'));
+  assert.equal(bloom.textContent, 'OFF');
+  assert.equal(bloom.getAttribute('aria-pressed'), 'false');
+  assert.equal(bloom.getAttribute('aria-label'), 'Bloom');
+  assert.equal(bloom.parentElement.tagName, 'LABEL');
+  assert.equal(bloom.parentElement.className, 'pp-row');
+  assert.equal(bloom, bloom.parentElement.lastElementChild);
   assert.equal($('bloom-slider-row').className, 'pp-slider-row');
   assert.equal($('bloom-intensity-slider').value, '0');
   assert.equal($('bloom-intensity-value').textContent, '0%');
@@ -92,6 +103,8 @@ test('bloom and sharpen render their state, slider and readout', async (t) => {
   owner._setBloomIntensity(140.4);
   await nextTick();
   assert.equal($('bloom-toggle').classList.contains('active'), true);
+  assert.equal($('bloom-toggle').textContent, 'ON');
+  assert.equal($('bloom-toggle').getAttribute('aria-pressed'), 'true');
   assert.equal($('bloom-slider-row').classList.contains('visible'), true);
   assert.equal($('bloom-intensity-slider').value, '140');
   assert.equal($('bloom-intensity-value').textContent, '140%');
@@ -180,16 +193,22 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   const { store, $ } = fixture(t);
   const { owner, engine } = detectionSettings(store);
   const button = $('detection-toggle');
-  assert.equal(button.querySelector('.pp-label').textContent, 'DETECT');
+  // The row names the density; the toggle says only whether it is on.
+  const label = () =>
+    button.parentElement.querySelector('.pp-label').textContent;
+  assert.equal(label(), 'DETECT');
+  assert.equal(button.textContent, 'OFF');
   assert.equal(button.getAttribute('aria-label'), 'Detection overlay');
 
   owner._setDetectionMode('DENSE');
   owner._setDetectionDensity(80);
   await nextTick();
-  assert.equal(button.querySelector('.pp-label').textContent, 'DENSE');
+  assert.equal(label(), 'DENSE');
+  assert.equal(button.textContent, 'ON');
   assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.equal(button.getAttribute('aria-label'), 'Detection overlay: dense');
-  assert.equal(coreClasses(button), 'pp-toggle-btn active panoptic');
+  // Dense is no colour of its own: the toggle is the same accent as the rest.
+  assert.equal(coreClasses(button), 'active');
   for (const id of [
     'detection-slider-row',
     'detection-allocation-row',
@@ -198,8 +217,14 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   ])
     assert.equal($(id).classList.contains('visible'), true, id);
   assert.equal($('detection-density-slider').value, '75', 'nearest stop');
-  assert.equal($('detection-density-slider').getAttribute('aria-label'), 'Detection density');
-  assert.equal($('detection-density-slider').getAttribute('aria-valuetext'), 'Dense');
+  assert.equal(
+    $('detection-density-slider').getAttribute('aria-label'),
+    'Detection density',
+  );
+  assert.equal(
+    $('detection-density-slider').getAttribute('aria-valuetext'),
+    'Dense',
+  );
   assert.equal(
     $('detection-density-slider').getAttribute('title'),
     'How many contacts get a box, and how many of those get a label',
@@ -229,7 +254,9 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
     'Every layer gets an equal share of boxes and labels',
   );
   assert.equal(
-    $('detection-allocation-row').querySelector('[role="radiogroup"]').getAttribute('aria-label'),
+    $('detection-allocation-row')
+      .querySelector('[role="radiogroup"]')
+      .getAttribute('aria-label'),
     'Detection allocation',
   );
   assert.deepEqual(owner.getDetectionState(), {
@@ -242,9 +269,10 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
 
   owner._setDetectionMode('OFF');
   await nextTick();
-  assert.equal(button.querySelector('.pp-label').textContent, 'DETECT');
+  assert.equal(label(), 'DETECT');
+  assert.equal(button.textContent, 'OFF');
   assert.equal(button.getAttribute('aria-label'), 'Detection overlay: off');
-  assert.equal(coreClasses(button), 'pp-toggle-btn');
+  assert.equal(coreClasses(button), '');
   assert.equal($('detection-slider-row').classList.contains('visible'), false);
 });
 
@@ -330,19 +358,23 @@ test('Scope and Celestial render what VisualSettings shows', async (t) => {
     setScopeMaskEnabled: (on) => (mask.enabled = on),
     setScopeMaskFeather: (value) => (mask.feather = value),
   };
-  assert.equal($('scope-toggle').checked, true);
+  const scopeOn = () => $('scope-toggle').getAttribute('aria-pressed');
+  assert.equal($('scope-toggle').tagName, 'BUTTON');
+  assert.equal(scopeOn(), 'true');
+  assert.equal($('scope-toggle').textContent, 'ON');
   assert.equal($('scope-feather-value').textContent, '100%');
-  assert.equal($('celestial-toggle').hasAttribute('aria-disabled'), false);
+  assert.equal($('celestial-toggle').disabled, false);
 
   owner._setScope({ enabled: false }, { apply: false });
   await nextTick();
-  assert.equal($('scope-toggle').checked, false);
+  assert.equal(scopeOn(), 'false');
+  assert.equal($('scope-toggle').textContent, 'OFF');
   assert.equal($('scope-feather-slider').disabled, true);
   assert.equal(mask.enabled, true, 'only shown');
 
   owner._setScope({ enabled: true, featherPct: 250 });
   await nextTick();
-  assert.equal($('scope-toggle').checked, true);
+  assert.equal(scopeOn(), 'true');
   assert.equal($('scope-feather-slider').disabled, false);
   assert.equal($('scope-feather-slider').value, '200', 'clamped');
   assert.equal($('scope-feather-value').textContent, '200%');
@@ -353,7 +385,6 @@ test('Scope and Celestial render what VisualSettings shows', async (t) => {
   await nextTick();
   const celestial = $('celestial-toggle');
   assert.equal(celestial.disabled, true);
-  assert.equal(celestial.getAttribute('aria-disabled'), 'true');
   assert.equal(celestial.title, 'Celestial ring — available in Normal style');
 
   owner._celestialShown = { active: true, supported: true };
@@ -412,7 +443,23 @@ test('scope opacity renders what VisualSettings shows and sets the mask', async 
   assert.equal(store.view.scope.opacityPct, 70, 'kept while off');
 });
 
-test('the Visual panel groups its controls and words its on/off pills', (t) => {
+test('Color theme follows Map source, only where the application offers it', async (t) => {
+  const { $, pinia } = fixture(t);
+  const headings = () =>
+    [...$('pp-toggles').querySelectorAll('.visual-presets__heading')].map(
+      (el) => el.textContent.trim(),
+    );
+  const resetTitle = () =>
+    document.querySelector('.pp-reset-btn').getAttribute('title');
+  assert.deepEqual(headings(), ['Look', 'MAP SOURCE 3D']);
+  assert.doesNotMatch(resetTitle(), /color theme/);
+  useThemePickerStore(pinia).shown = true;
+  await nextTick();
+  assert.deepEqual(headings(), ['Look', 'MAP SOURCE 3D', 'Color theme']);
+  assert.match(resetTitle(), /Classic color theme/);
+});
+
+test('the Visual panel groups its controls; every on/off is the kit toggle', (t) => {
   const { $ } = fixture(t);
   const panel = $('pp-toggles');
   assert.deepEqual(
@@ -423,10 +470,43 @@ test('the Visual panel groups its controls and words its on/off pills', (t) => {
     ].map((el) => el.textContent.trim()),
     ['Look', 'MAP SOURCE 3D', 'Overlay', 'Effects'],
   );
-  assert.equal(panel.querySelector('.pp-header-label').textContent, 'VISUAL');
+  // The kit's header: the title, the placement switch, then the collapse
+  // button.
+  const header = panel.querySelector('.ui-panel-header');
+  assert.equal(header.querySelector('.panel-title').textContent, 'VISUAL');
+  assert.deepEqual(
+    [...header.querySelectorAll('button')].map((b) => b.className.match(/ui-panel-edge|panel-collapse-btn/)?.[0]),
+    ['ui-panel-edge', 'panel-collapse-btn'],
+  );
   const body = panel.querySelector('.pp-panel-body');
-  assert.equal(body.style.getPropertyValue('--pp-pill-on'), '"ON"');
-  assert.equal(body.style.getPropertyValue('--pp-pill-off'), '"OFF"');
+  // Each on/off row is a label whose last child is the toggle, which reads
+  // ON or OFF; Clean UI shows its state like the rest.
+  const rows = [...panel.querySelectorAll('label.pp-row')];
+  assert.deepEqual(
+    rows.map((row) => row.lastElementChild.id),
+    [
+      'hud-toggle',
+      'detection-toggle',
+      'models3d-toggle',
+      'scope-toggle',
+      'clean-view-toggle',
+      'celestial-toggle',
+      'bloom-toggle',
+      'sharpen-toggle',
+    ],
+  );
+  for (const row of rows) {
+    const toggle = row.lastElementChild;
+    assert.ok(toggle.classList.contains('ui-toggle'), toggle.id);
+    assert.match(toggle.textContent, /^(ON|OFF)$/, toggle.id);
+    assert.equal(
+      toggle.textContent === 'ON',
+      toggle.getAttribute('aria-pressed') === 'true',
+      toggle.id,
+    );
+  }
+  assert.equal($('clean-view-toggle').textContent, 'OFF');
+  assert.equal(panel.querySelector('input[type="checkbox"]'), null);
   const reset = panel.querySelector('.pp-reset-btn');
   assert.equal(reset, body.lastElementChild, 'the reset closes the panel');
   assert.equal(reset.textContent.trim(), 'restart_altReset to default');
@@ -446,7 +526,7 @@ test('the 3D aircraft group renders what AircraftDisplay shows', async (t) => {
   const button = $('models3d-toggle');
   const row = $('models3d-mode-row');
   const all = $('models3d-mode-all');
-  assert.equal(coreClasses(button), 'pp-toggle-btn active');
+  assert.equal(coreClasses(button), 'active');
   assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.equal(row.classList.contains('visible'), true);
   assert.equal(
@@ -457,7 +537,7 @@ test('the 3D aircraft group renders what AircraftDisplay shows', async (t) => {
   // The button and the mode row show the same switch.
   owner._setModels3dEnabled(false);
   await nextTick();
-  assert.equal(coreClasses(button), 'pp-toggle-btn');
+  assert.equal(coreClasses(button), '');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(row.classList.contains('visible'), false);
 
@@ -486,23 +566,11 @@ test('DISPLAY no longer holds Draw or Import', (t) => {
     assert.equal($(id), null, `${id} moved to TOOLS`);
 });
 
-test('the Draw controls render what the draw tool publishes', async (t) => {
+test('TOOLS ▸ Draw is its toggle and rows; the shape and colour are in Context', async (t) => {
   const { store, $ } = fixture(t, UtilitiesTools);
   const toggle = $('draw-toggle');
-  const segment = (shape) =>
-    document.querySelector(`#draw-mode-row [data-shape="${shape}"]`);
-  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.equal(segment('area').getAttribute('aria-checked'), 'true');
-  // Shapes are icons, named for screen readers and tooltips.
-  assert.equal(segment('area').getAttribute('aria-label'), 'Area');
-  assert.equal(segment('area').title, 'Area');
-  assert.equal(segment('area').textContent, 'pentagon');
-  const swatch = (color) =>
-    document.querySelector(`#draw-colors [data-color="${color}"]`);
-  assert.equal(swatch('primary').getAttribute('aria-checked'), 'true');
-  assert.equal(swatch('amber').getAttribute('aria-label'), 'Amber');
-  assert.equal($('draw-hint').textContent, '');
-
+  assert.ok(toggle.classList.contains('ui-switch'));
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
   store.publishDraw({
     active: true,
     shape: 'line',
@@ -510,29 +578,20 @@ test('the Draw controls render what the draw tool publishes', async (t) => {
     hint: 'Click to add points.',
   });
   await nextTick();
-  assert.equal(swatch('amber').getAttribute('aria-checked'), 'true');
-  assert.equal(swatch('primary').classList.contains('active'), false);
-  assert.equal(coreClasses(toggle), 'pp-toggle-btn active');
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal($('draw-mode-row').classList.contains('visible'), true);
-  assert.equal($('draw-label-row').classList.contains('visible'), true);
-  assert.equal(segment('line').getAttribute('aria-checked'), 'true');
-  assert.equal(segment('line').classList.contains('active'), true);
-  assert.equal(segment('area').classList.contains('active'), false);
-  assert.equal($('draw-hint').textContent, 'Click to add points.');
+  assert.equal(coreClasses(toggle), 'active');
+  assert.equal(toggle.getAttribute('aria-checked'), 'true');
+  for (const id of ['draw-mode-row', 'draw-colors', 'draw-hint'])
+    assert.equal($(id), null, `${id} is in Context (DrawSettings)`);
 
   store.publishDraw({ active: false, shape: 'line', hint: '' });
   await nextTick();
-  assert.equal(coreClasses(toggle), 'pp-toggle-btn');
-  assert.equal($('draw-mode-row').classList.contains('visible'), false);
-  assert.equal($('draw-label-row').classList.contains('visible'), false);
+  assert.equal(coreClasses(toggle), '');
+  assert.equal(toggle.getAttribute('aria-checked'), 'false');
 });
 
-test('the imported files render what the file import publishes and keep focus', async (t) => {
+test('TOOLS ▸ Import lists nothing on the left: the files go to Areas, the hint stays', async (t) => {
   const { store, $ } = fixture(t, UtilitiesTools);
-  const list = $('geo-import-list');
-  assert.equal(list.className, 'geo-import-list');
-  assert.equal(list.children.length, 0);
+  assert.equal(Boolean($('geo-import-list')), false);
   assert.equal($('geo-import-hint').textContent, '');
 
   const viewer = {
@@ -557,63 +616,16 @@ test('the imported files render what the file import publishes and keep focus', 
     },
   });
   t.after(() => tool.destroy());
-  await tool.importFiles([{ name: '<b>a</b>.geojson' }, { name: 'b.kml' }]);
+  await tool.importFiles([{ name: 'a.geojson' }, { name: 'b.kml' }]);
   await nextTick();
-  assert.equal(list.className, 'geo-import-list visible');
-  assert.equal($('geo-import-hint').textContent, 'Added 2 files.');
-  const rowsNow = () => [...list.querySelectorAll('.geo-import-row')];
-  const [first, second] = rowsNow();
-  assert.equal(first.children.length, 5);
+  assert.equal(store.geoImport.files.length, 2, 'Areas gets both files');
   assert.equal(
-    [...first.childNodes].some((node) => node.nodeType === 3 && node.data),
+    Boolean($('geo-import-list')),
     false,
-    'no text between the parts',
+    'still no list on the left',
   );
-  const [swatch, name, toggle] = first.children;
-  assert.equal(swatch.className, 'geo-import-swatch');
-  assert.ok(swatch.style.background);
-  assert.equal(name.textContent, '<b>a</b>.geojson');
-  assert.equal(name.children.length, 0, 'the name is text');
-  assert.match(name.title, /GEOJSON, 2 map objects$/);
-  assert.ok(toggle.classList.contains('geo-import-action'));
-  assert.equal(toggle.getAttribute('type'), 'button');
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(toggle.getAttribute('aria-label'), 'Hide <b>a</b>.geojson');
-  assert.equal(toggle.textContent, 'visibility');
-  assert.equal(first.children[3].hasAttribute('aria-pressed'), false);
-  assert.equal(second.children[0].className, 'geo-import-swatch own-styles');
-  assert.equal(second.children[0].getAttribute('style'), null);
-
-  const button = (row, action) =>
-    row.querySelector(`button[data-action="${action}"]`);
-  // The click lands on the icon inside the button, as in a browser.
-  const press = async (el) => {
-    el.focus();
-    el.firstElementChild.click();
-    await nextTick();
-    await nextTick();
-  };
-  await press(button(first, 'toggle'));
-  assert.equal(rowsNow()[0] === first, true, 'the row is kept');
-  assert.equal(document.activeElement === button(first, 'toggle'), true);
-  assert.equal(button(first, 'toggle').getAttribute('aria-pressed'), 'false');
-  assert.equal(button(first, 'toggle').textContent, 'visibility_off');
-  assert.equal(button(first, 'toggle').title, 'Show <b>a</b>.geojson');
-  await press(button(first, 'toggle'));
-  assert.equal(document.activeElement === button(first, 'toggle'), true);
-  assert.equal(button(first, 'toggle').getAttribute('aria-pressed'), 'true');
-  assert.equal(button(first, 'fly').title, 'Fly to <b>a</b>.geojson');
-  assert.equal(
-    button(first, 'remove').getAttribute('aria-label'),
-    'Remove <b>a</b>.geojson',
-  );
-
-  await press(button(first, 'remove'));
-  assert.equal(rowsNow().length, 1);
-  assert.equal(document.activeElement === button(second, 'remove'), true);
-  await press(button(second, 'remove'));
-  assert.equal(list.className, 'geo-import-list');
-  assert.equal(document.activeElement === $('geo-import-button'), true);
+  assert.equal(document.querySelectorAll('[data-import-id]').length, 0);
+  assert.equal($('geo-import-hint').textContent, 'Added 2 files.');
 });
 
 test('the parameters panel shows the active style’s rows and hands each change to its owner', async (t) => {
@@ -780,6 +792,61 @@ test('the four Cockpit groups teleport to the published slots and back to their 
   assert.deepEqual(order(), home);
 });
 
+test('the look tiles are one picker: the map’s look in Visual, the Cockpit’s own in its slot', async (t) => {
+  const { store, pinia, $ } = fixture(t);
+  const cockpit = useCockpitStore(pinia);
+  const panel = $('pp-toggles');
+  const order = ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'];
+  const tiles = () => [...document.querySelectorAll('.visual-presets__style')];
+  const pressed = () =>
+    tiles()
+      .filter((tile) => tile.getAttribute('aria-pressed') === 'true')
+      .map((tile) => tile.dataset.style);
+  assert.deepEqual(
+    tiles().map((tile) => tile.dataset.style),
+    order,
+  );
+  // Each tile's key is the kit's key box, and the tile names it.
+  assert.deepEqual(
+    tiles().map((tile) => [
+      tile.getAttribute('aria-keyshortcuts'),
+      tile.querySelector('kbd.ui-kbd').textContent,
+    ]),
+    ['1', '2', '3', '4', '5', '6'].map((key) => [key, key]),
+  );
+  assert.deepEqual(pressed(), ['normal']);
+  store.publishStyle({ name: 'noir', label: 'NOIR' });
+  await nextTick();
+  assert.deepEqual(pressed(), ['noir']);
+  // A pick goes to the Display store's owner.
+  const picked = [];
+  store.connect({ setStyle: (name) => picked.push(name) });
+  for (const tile of tiles()) tile.click();
+  assert.deepEqual(picked, order);
+  picked.length = 0;
+  // In Cockpit the tiles sit in its Visual panel and show its own look.
+  const slot = document.body.appendChild(document.createElement('div'));
+  store.publishCockpitPortal({ look: slot });
+  cockpit.publishPresence({ active: true });
+  cockpit.publishVision({ mode: 'nvg', style: 'surveillance' });
+  await nextTick();
+  assert.equal(slot.querySelectorAll('.visual-presets__style').length, 6);
+  assert.equal(panel.querySelector('.visual-presets__style'), null);
+  assert.deepEqual(pressed(), ['surveillance']);
+  for (const tile of tiles()) tile.click();
+  assert.deepEqual(picked, order);
+  // Out of Cockpit they are back under Visual, showing the map's look.
+  cockpit.publishPresence({ active: false });
+  store.publishCockpitPortal(null);
+  await nextTick();
+  assert.equal(
+    panel.querySelectorAll('.visual-presets .visual-presets__style').length,
+    6,
+  );
+  assert.equal(slot.childElementCount, 0);
+  assert.deepEqual(pressed(), ['noir']);
+});
+
 test('a group without a published slot stays home; a replaced slot and an unmount leave nothing behind', async (t) => {
   const { store, $, unmount } = fixture(t);
   const body = $('pp-toggles').querySelector('.pp-panel-body');
@@ -878,12 +945,13 @@ test('a group added to Effects shows its toggles, notes and sliders, and goes', 
   await nextTick();
   const toggle = $('conditions-live-toggle');
   assert.ok(toggle, 'its toggle is drawn');
-  assert.equal(toggle.checked, true);
+  assert.ok(toggle.classList.contains('ui-toggle'));
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(toggle.textContent, 'ON');
   assert.equal(toggle.closest('label').title, 'Live conditions');
   assert.equal($('conditions-status').textContent.trim(), 'Nothing here');
   assert.equal($('conditions-level-value').textContent.trim(), '40%');
-  toggle.checked = false;
-  toggle.dispatchEvent(new Event('change'));
+  toggle.click();
   assert.deepEqual(changes, [['live', false]]);
   store.publishGroup('conditions', null);
   await nextTick();
@@ -913,16 +981,19 @@ test('the Quality group shows the Auto tier, changes presets, and disables unava
   const radios = [...group.querySelectorAll('[role=radio]')];
   assert.deepEqual(
     radios.map((el) => el.textContent.trim()),
-    ['Auto', 'Balanced', 'High', 'Ultra'],
+    ['Auto', 'Low', 'Balanced', 'High', 'Ultra'],
   );
   assert.equal(radios[0].getAttribute('aria-checked'), 'true');
   assert.equal($('quality-hint').textContent.trim(), 'Auto · Balanced');
-  radios[2].click();
+  radios[3].click();
   await nextTick();
   assert.deepEqual(choices, ['high']);
-  assert.equal(radios[2].getAttribute('aria-checked'), 'true');
+  assert.equal(radios[3].getAttribute('aria-checked'), 'true');
   assert.equal($('quality-hint').textContent.trim(), '');
   assert.equal($('frame-rate-slider').value, '90');
+  store.publishQuality({ preset: 'auto', resolved: 'low', available: true });
+  await nextTick();
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · Low');
   store.publishQuality({ preset: 'auto', resolved: 'high', available: true });
   await nextTick();
   assert.equal($('quality-hint').textContent.trim(), 'Auto · High');

@@ -9,6 +9,8 @@ import { msg, t } from '../../i18n/index.js';
  * @property {boolean|null} configured   null until the status call answers
  * @property {boolean} keyRequired   no usable key: missing or rejected
  * @property {boolean} [keyRejected] the provider refused the configured key
+ * @property {boolean} [consentRequired] its media waits for the viewer's
+ *   permission (src/privacy/externalMedia.js)
  * @property {string|null} requiresKeyId
  * @property {boolean} [tooHigh] Above the line source’s zoom ceiling.
  * @property {boolean} loading

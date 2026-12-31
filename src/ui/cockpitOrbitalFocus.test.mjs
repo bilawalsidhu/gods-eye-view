@@ -1085,6 +1085,34 @@ test('orbital navigation reaches a fourth satellite beyond the visible signal ro
   assert.equal(cockpit.rideOrbitalSatellite(99901), true);
 });
 
+test('changing satellites in orbit keeps the map lease: imagery is neither handed back nor leased again', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, store } = scene;
+  const calls = [];
+  cockpit.orbital.imagery = {
+    release: () => {
+      calls.push('release');
+      return Promise.resolve();
+    },
+  };
+  cockpit.services.acquireOrbitImagery = () => {
+    calls.push('acquire');
+    return null;
+  };
+  const first = cockpit.subjectId;
+  const next = store.orbital.navigation.next?.id;
+  assert.ok(next, 'a satellite to hop to');
+  assert.equal(cockpit.rideOrbitalSatellite(next), true);
+  await settleFrames(scene);
+  assert.equal(store.orbital.navigation.previous?.id, first);
+  assert.equal(cockpit.rideOrbitalSatellite(first), true);
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, first);
+  assert.deepEqual(calls, [], 'the map stack is not switched between rides');
+  cockpit.exit();
+  assert.deepEqual(calls, ['release'], 'the exit hands the map back once');
+});
+
 test('with Installations off no site is offered, by row, list or click', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit, sites } = scene;

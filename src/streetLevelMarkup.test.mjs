@@ -95,3 +95,17 @@ test('embed mode shows an open photo over the globe, filling the overlay', () =>
     /body\.ui-embed \.sl-viewer-wrap-embed \.sl-viewer \{[^}]*flex: 1 1 auto/,
   );
 });
+
+test('embed mode shows the Street View notice over the globe, and only there', () => {
+  assert.match(css, /\.sl-embed-consent \{[^}]*display: none/);
+  assert.match(css, /body\.ui-embed \.sl-embed-consent \{[^}]*position: fixed/);
+  // Cockpit, recording and scene playback own the screen: the notice hides.
+  for (const mode of ['cockpit-mode', 'recording-mode', 'scene-playback-mode'])
+    assert.match(
+      css,
+      new RegExp(
+        `body\\.ui-embed\\.${mode} \\.sl-embed-consent[^{]*\\{[^}]*display: none`,
+      ),
+      mode,
+    );
+});

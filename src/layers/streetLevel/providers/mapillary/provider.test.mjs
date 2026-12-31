@@ -46,13 +46,51 @@ test('the definition satisfies the Street Level provider contract', () => {
   const def = createMapillaryProvider({ source: fakeMapillarySource() });
   assert.doesNotThrow(() => validateProviders([def]));
   assert.equal(def.id, 'mapillary');
-  assert.equal(def.label, 'MAPILLARY');
+  assert.equal(def.label, 'Mapillary');
   assert.equal(def.requiresKeyId, 'mapillary');
   assert.equal(def.pickPrefix, 'mly:');
   assert.match(def.credit.html, /CC BY-SA 4\.0/);
   // One colour per source: Mapillary is green everywhere it draws.
   assert.equal(def.colors.coverage, '#05cb63');
   assert.throws(() => createMapillaryProvider({ source: {} }), /source/);
+});
+
+test('a click on the map at street zoom opens the nearest Mapillary photo', async () => {
+  const def = createMapillaryProvider({
+    source: fakeMapillarySource({
+      nearestImages: async () => [
+        { id: 'far', geometry: { coordinates: [10.0004, 50] }, captured_at: 1 },
+        {
+          id: 'near',
+          geometry: { coordinates: [10.0001, 50] },
+          captured_at: 1,
+        },
+      ],
+    }),
+  });
+  // Its own flag: `groundClick` means a provider with no coverage at all.
+  assert.equal(def.openOnGroundClick, true);
+  assert.equal(def.groundClick, undefined);
+  const instance = def.create(fakeContext());
+  // No dots drawn here: the Graph search answers.
+  assert.equal(await instance.nearestImage({ lat: 50, lon: 10 }), 'near');
+});
+
+test('a photo dot selects its sequence, as a line would, then opens its own photo', () => {
+  const { context, instance, loaded } = lineClickSetup([]);
+  assert.equal(instance.handlePick('mly:photo:77:seqA'), true);
+  assert.deepEqual(
+    loaded,
+    ['seqA'],
+    'its sequence is drawn, as a line click draws it',
+  );
+  assert.deepEqual(context.opened, ['77']);
+  assert.equal(
+    instance.handlePick('mly:photo:78:'),
+    true,
+    'no sequence: just the photo',
+  );
+  assert.deepEqual(context.opened, ['77', '78']);
 });
 
 test('image deep links match the mapillary.com share format', () => {

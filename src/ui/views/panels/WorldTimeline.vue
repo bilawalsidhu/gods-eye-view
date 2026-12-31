@@ -18,8 +18,50 @@ import UiSelect from '../../kit/UiSelect.js';
 // while a layer with a time of its own (weather, satellites, launches,
 // or one a host follows) is on with time to show; with only live feeds such
 // as flights on, the bar stays hidden.
+const props = defineProps({
+  // false: the page draws its own controls over the bar, which keeps its place
+  // and its size; these controls then stay as they are as the clock moves,
+  // and follow it again, at its time, once true.
+  controls: { type: Boolean, default: true },
+});
 const store = useWorldTimeStore();
-const { time, speed } = storeToRefs(store);
+const { time: clockTime, speed } = storeToRefs(store);
+// The time the controls show: the clock's, or with the controls off, the last
+// they showed with a track, so a tick of the clock draws nothing.
+let shownTime = null;
+const time = computed(() => {
+  if (props.controls || !shownTime?.span) shownTime = clockTime.value;
+  return shownTime;
+});
+// The bar may mount after the rails. On phones reserve its measured
+// height, the gap above the tabs and 4px before the attribution band.
+const timeline = shallowRef(null);
+watch(timeline, (bar, _, onCleanup) => {
+  const { body } = document;
+  const refresh = () => window.dispatchEvent(new Event('gev:timeline-layout'));
+  if (!bar) return;
+  const measure = () => {
+    const height = Math.ceil(bar.getBoundingClientRect().height);
+    if (height && body.classList.contains('mobile-shell')) {
+      body.style.setProperty(
+        '--world-timeline-lift',
+        `calc(${height}px + var(--timeline-tab-gap, 6px) + 4px)`,
+      );
+    } else {
+      body.style.removeProperty('--world-timeline-lift');
+    }
+    refresh();
+  };
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+  observer?.observe(bar);
+  measure();
+  onCleanup(() => {
+    observer?.disconnect();
+    body.style.removeProperty('--world-timeline-lift');
+    refresh();
+  });
+}, { flush: 'post' });
+
 const speeds = computed(() => [
   { value: 'real', label: t('Real-time') },
   { value: 'minute', label: t('1 min/s') },
@@ -92,9 +134,12 @@ watch(
 );
 onBeforeUnmount(() => clearTimeout(waitTimer));
 const span = computed(() => time.value.span);
-// Whether the bar shows. The template reads this rather than `time`, which is
-// a new value at every clock tick: hidden, the bar is not drawn again for one.
-const visible = computed(() => Boolean(time.value.supported && span.value));
+// Whether the bar shows, with its controls or without. The template reads this
+// rather than `time`, which is a new value at every clock tick: hidden, the bar
+// is not drawn again for one.
+const visible = computed(() =>
+  Boolean(clockTime.value.supported && clockTime.value.span),
+);
 // Where the handle is, or null with no track.
 const at = computed(() => {
   if (!span.value) return null;
@@ -404,10 +449,10 @@ const onKey = (event) => {
 </script>
 
 <template>
-  <div v-if="visible" id="world-timeline" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
+  <div v-if="visible" ref="timeline" id="world-timeline" v-root-class="{ 'has-world-timeline': true }" role="group" :aria-label="t('World time')"
     ><UiButton class="world-timeline-play" :label="time.playing ? t('Pause') : t('Play')" @click="store.togglePlay()"
       ><UiIcon :name="time.playing ? 'pause' : 'play_arrow'" :size="20" /></UiButton
-    ><UiSelect class="gev-field gev-field--compact world-timeline-speed" :aria-label="t('Play speed')" :title="t('Play speed')" :options="speeds" :model-value="speed" @update:model-value="store.setSpeed($event)"
+    ><UiSelect class="world-timeline-speed" size="small" :aria-label="t('Play speed')" :title="t('Play speed')" :options="speeds" :model-value="speed" @update:model-value="store.setSpeed($event)"
     /><div class="world-timeline-track" :class="{ 'is-zoomed': zoomed }" :title="markTip?.hover ? undefined : t('Scroll or pinch to zoom, drag to move along · double-click to see it all')" @wheel="onWheel" @dblclick="showAll" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @pointerleave="hovered = null"
       ><time class="world-timeline-time" :class="{ 'is-waiting': waiting }" :style="{ '--at': place(shown) / 100 }" :datetime="new Date(time.timeMs).toISOString()" aria-live="off"
         ><span v-if="waiting" class="world-timeline-spinner" aria-hidden="true"></span>{{ bubble }}</time

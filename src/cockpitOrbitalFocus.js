@@ -14,7 +14,7 @@ import {
   easeLook,
 } from './cockpitLook.js';
 import { WGS84 } from './geo/ellipsoid.js';
-import { dot, finiteVector, toDegrees } from './geo/vector.js';
+import { dot, finiteVector, hypot3, toDegrees } from './geo/vector.js';
 
 /**
  * How long a focus takes to swing the view onto its target, or back to
@@ -49,7 +49,7 @@ export function focusLook(nadir, satellite, target) {
     y: target.y - satellite.y,
     z: target.z - satellite.z,
   };
-  const range = Math.hypot(line.x, line.y, line.z);
+  const range = hypot3(line.x, line.y, line.z);
   if (!(range > 1)) return null;
   const v = { x: line.x / range, y: line.y / range, z: line.z / range };
   const along = dot(v, nadir.direction);
@@ -63,7 +63,7 @@ export function focusLook(nadir, satellite, target) {
     z: target.z / WGS84.radiiSquared.z,
   };
   const visible =
-    Math.hypot(normal.x, normal.y, normal.z) > 0 && -dot(line, normal) > 0;
+    hypot3(normal.x, normal.y, normal.z) > 0 && -dot(line, normal) > 0;
   const yawDeg = toDegrees(Math.asin(right));
   const pitchDeg = toDegrees(Math.atan2(up, along));
   return {

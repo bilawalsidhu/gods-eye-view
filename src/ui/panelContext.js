@@ -32,7 +32,6 @@ import {
 } from './placeCard.js';
 import {
   beyondOnlyHead,
-  cardScopeRank,
   isOverheadLayer,
   overheadFold,
 } from './inspectorOverhead.js';
@@ -47,12 +46,7 @@ import { approximatePosition } from './distanceText.js';
 import { cardShown } from './cardsShown.js';
 import { contextRadiusKm, overheadRangeKm } from './contextRadius.js';
 import { imageryInInspect, lastLoadedCounts } from './contextLists.js';
-import {
-  nearbyGroups,
-  ownLayerFirst,
-  readsLocalScope,
-  remembersSeen,
-} from './nearbyGroups.js';
+import { nearbyGroups, ownLayerFirst, remembersSeen } from './nearbyGroups.js';
 import {
   frameMissing,
   layerColorScale,
@@ -75,6 +69,7 @@ import {
   inspectorHasLayers,
   MISSIONS_LAYER,
   presentLayerRow,
+  rowOn,
   showsPointWeather,
   splitBar,
 } from './layerRowState.js';
@@ -97,9 +92,11 @@ import {
   factValue,
   LIST_BEYOND_ROWS,
   LIST_ROWS,
+  readsLocalScope,
   viewMeasure,
   sayWords,
 } from './stores/entityCard.js';
+import { layerDataAgeMs } from '../time/ageUnit.js';
 
 /**
  * What the Context panel shows now, as data for voice and chat: the open
@@ -713,9 +710,10 @@ function fieldValues(
   cards,
   lat,
   lon,
-  { ownLayer = '', query = '', omitOutsideCoverage = true } = {},
+  { ownLayer = '', query = '', omitOutsideCoverage = true, rows } = {},
 ) {
   return fieldReadingsAt(cards, lat, lon, {
+    rows,
     ownLayer,
     omitOutsideCoverage,
   }).flatMap(({ row, layer: { tone }, found, reading }) => {
@@ -802,8 +800,8 @@ function weatherValues(read) {
 }
 
 /** The filters a layer's card shows, and what they leave out near a point. */
-function layerFilters(cards, at, ownLayer = '') {
-  return cards.liveLayers().flatMap((row) => {
+function layerFilters(cards, rows, at, ownLayer = '') {
+  return rows.flatMap((row) => {
     const module = cards.layerModule(row.id);
     const controls = safe(() => module?.getRowControls?.());
     if (
@@ -1029,7 +1027,7 @@ async function conditionsAt(
     ...(nearby.length > PANEL_LAYER_CAP && {
       nearbyOmitted: nearby.length - PANEL_LAYER_CAP,
     }),
-    filters: layerFilters(cards, query ? null : here, ownLayer),
+    filters: layerFilters(cards, liveRows, query ? null : here, ownLayer),
     alerts: safe(
       () =>
         cards.alertsAt(here.lat, here.lon, {
@@ -1058,26 +1056,24 @@ async function conditionsAt(
   };
 }
 
-/**
- * The count tiles: a worldwide count from the provider when there is one,
- * else what the layer has loaded, else the last loaded count kept for a
- * layer that is off, each with its scope and age.
- */
-function countTiles(cards, counts, lastLoaded, now) {
+/** The count tiles that selectCountTiles picks (provider, loaded, or kept), with their scope and age. */
+function countTiles(cards, counts, lastLoaded, smart, now) {
   if (cards.card) return [];
   return selectCountTiles(cards.inspectorRows || [], {
+    autoRank: smart?.autoRank,
     worldwide: counts?.state?.counts || {},
     recent: (id, at) => lastLoaded?.recent?.(id, at),
     now,
     toneOf: (row) => presentLayerRow(row).tone,
     kindOf: (id) => layerKindOf(cards.layerModule(id)),
     settled: counts?.state?.settled || {},
-  }).map(({ id, row, count, at, worldwide, on, pending }) => {
+  }).map(({ id, row, count, at, worldwide, on, pending, shown }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     return {
       layerId: id,
       layerName: text(row.name),
       count,
+      ...(shown != null && { shown }),
       scope: worldwide ? 'worldwide' : 'loaded',
       // A worldwide count over a time window (fire detections: last 24 h).
       ...(worldwide &&
@@ -1107,11 +1103,10 @@ function areaSummary(cards, id, group = null) {
  * weather layer's colour scale and a field layer's own summary, as
  * Inspect's rows show them; and how many the cap left out.
  */
-function layerStates(cards, fields, missionsOn, now) {
+function layerStates(cards, onRows, fields, missionsOn, now) {
   const read = new Set(fields.map((field) => field.layerId));
   const heightM = cards.view?.heightM;
-  const states = cards
-    .liveLayers()
+  const states = onRows
     .filter(
       ({ id }) =>
         !CONTEXT_EXEMPT.includes(id) &&
@@ -1140,9 +1135,14 @@ function layerStates(cards, fields, missionsOn, now) {
       return {
         layerId: row.id,
         layerName: text(row.name),
-        status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
+        // No frame at the chosen time asks for attention, as Inspect's dot
+        // does; it is no data that stopped updating.
+        status: noFrame ? 'attention' : tone === 'nominal' ? 'ok' : tone,
         ...(text(detail) && { detail: text(detail) }),
-        updatedAgeMs: updatedAt === null ? null : Math.max(0, now - updatedAt),
+        // How old the data is by the rule every surface ages it by: at a
+        // past time it counts from that time, as Inspect's tile does.
+        updatedAgeMs:
+          updatedAt === null ? null : layerDataAgeMs(row.stats, now),
         ...(scale && {
           scale: { label: text(scale.label), range: text(scale.range) },
         }),
@@ -1175,14 +1175,13 @@ function statusSentence(row) {
  * The view's layer lists, as Inspect's layer cards hold them, and how many
  * lists the layer cap left out.
  */
-function viewLists(cards, missionsOn, query, counts, now) {
+function viewLists(cards, onRows, missionsOn, query, counts, smart, now) {
   const where = cards.view ?? null;
   const center = where?.center;
   if (!center) return { lists: [], omitted: 0 };
   const globe = cards.scopeTier?.globe ?? false;
-  const live = cards.liveLayers();
   // Satellites stay in: they are read apart only for the shown view's lists.
-  const excluded = viewExcluded(cards, live, { query, globe, missionsOn });
+  const excluded = viewExcluded(cards, onRows, { query, globe, missionsOn });
   excluded.delete('satellites');
   let groups;
   if (query || cards.readViewContextShown()) {
@@ -1190,7 +1189,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
       !query &&
       !globe &&
       cards.scopeTier?.band >= 3 &&
-      live.some(
+      onRows.some(
         ({ id }) =>
           isOverheadLayer(id) &&
           (id === 'satellites' || aircraftOverheadView(where)),
@@ -1201,7 +1200,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
           query,
           globe,
           missionsOn,
-          live,
+          live: onRows,
           where,
           overheadRadius: showRange ? overheadRangeKm.value : undefined,
         }),
@@ -1210,8 +1209,19 @@ function viewLists(cards, missionsOn, query, counts, now) {
   } else {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
-  const rank = (id) => countLayerRank(id, live);
-  const lists = groups
+  const rank = (id) => countLayerRank(id, onRows);
+  const autoRank = (id) => smart?.autoRank(id) ?? 0;
+  // On their first load, layers have a card in Inspect but no records to read.
+  const loading = onRows
+    .filter(({ id, enabled }) => !enabled && !excluded.has(id))
+    .map((row) => ({
+      layerId: row.id,
+      layerName: row.name,
+      count: null,
+      items: [],
+      loading: true,
+    }));
+  const lists = [...groups, ...loading]
     .map((group) => {
       const listed = layerList(cards, group, center, {
         remembers: !query,
@@ -1223,13 +1233,18 @@ function viewLists(cards, missionsOn, query, counts, now) {
       const summary = query ? null : areaSummary(cards, group.layerId, group);
       const { classes, ...plain } = listed;
       const list = summary ? { ...plain, summary } : listed;
-      const row = live.find(({ id }) => id === group.layerId);
+      const row = onRows.find(({ id }) => id === group.layerId);
       const presentation = row ? presentLayerRow(row) : null;
       const tone = presentation?.tone ?? null;
       if (query && list.status !== 'unavailable' && tone === 'unavailable')
         return { ...list, status: 'unavailable' };
       if (globe && !query) {
-        const known = worldwideCountOf(counts, group.layerId, tone);
+        const known = worldwideCountOf(
+          counts,
+          group.layerId,
+          tone,
+          row?.enabled ? row.stats : null,
+        );
         if (Number.isFinite(known?.count)) {
           const ageMs = Number.isFinite(known.at)
             ? Math.max(0, now - known.at)
@@ -1283,8 +1298,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
     })
     .sort(
       (a, b) =>
-        cardScopeRank(a.scope, a.beyond.length) -
-          cardScopeRank(b.scope, b.beyond.length) ||
+        autoRank(a.layerId) - autoRank(b.layerId) ||
         rank(a.layerId) - rank(b.layerId),
     );
   if (cards.leadLayer) {
@@ -1306,7 +1320,7 @@ function viewLists(cards, missionsOn, query, counts, now) {
     ...lists.filter((list) => !hasRows(list) && list.status === 'unavailable'),
     // A search the lists did not read (sky only) still names an
     // unavailable source, as Inspect does.
-    ...live
+    ...onRows
       .filter(
         (row) =>
           !excluded.has(row.id) &&
@@ -1352,6 +1366,14 @@ function inspectorListMatches(cards, query) {
       ...(list === 'cameras' && {
         scope: current.scope,
         loadedCount: current.loadedCount,
+        ...(current.near && {
+          near: {
+            name: text(current.near.name),
+            lat: round(current.near.lat, 4),
+            lon: round(current.near.lon, 4),
+            radiusKm: round(current.near.radiusKm),
+          },
+        }),
       }),
       items: current.items.slice(0, PANEL_LIST_CAP).map((row) => ({
         layerId,
@@ -1549,7 +1571,8 @@ export function sameShared(a, b) {
 /**
  * Read what the Context panel shows now.
  * @param {object} cards The entity card store.
- * @param {{missions?: object|null, counts?: object|null, lastLoaded?: object,
+ * @param {{missions?: object|null, counts?: object|null,
+ *   smart?: {autoRank: (id: string) => number}|null, lastLoaded?: object,
  *   radiusKm?: number, hazards?: Function, waitMs?: number, now?: number, ready?: Promise<unknown>}} [options]
  */
 export async function readPanelContext(cards, options = {}) {
@@ -1610,6 +1633,7 @@ async function buildPanelContext(cards, options) {
   const {
     missions = null,
     counts = null,
+    smart = null,
     lastLoaded = lastLoadedCounts,
     radiusKm = contextRadiusKm.value,
     query = contextNeedle.value,
@@ -1746,17 +1770,25 @@ async function buildPanelContext(cards, options) {
     cards.inspectorRows ?? cards.allLayers(),
     missions?.enabled,
   );
+  // As in Inspect: what is read at the view's centre shows only while the
+  // last stop's tier has it too.
+  const tiers = [cards.scopeTier, cards.settledTier ?? cards.scopeTier];
+  const atGlobe = tiers.some((tier) => tier?.globe);
   const hideWeather =
     query ||
+    published?.failed ||
     !cards.scopeTier ||
-    cards.scopeTier.globe ||
-    (anyOn && !showsPointWeather(cards.scopeTier));
+    atGlobe ||
+    (anyOn && !tiers.every((tier) => showsPointWeather(tier)));
+  // Every layer Inspect shows, on its first load too.
+  const onRows = cards.allLayers().filter(rowOn);
   const fieldCenter = (cards.settledView ?? cards.view)?.center;
   // Fields are read at the settled centre, as Inspect reads them; a point
   // outside a layer's coverage says why, as Inspect's tile does.
   const allFields =
-    fieldCenter && !query && !cards.scopeTier?.globe
+    fieldCenter && !query && !atGlobe
       ? fieldValues(cards, fieldCenter.lat, fieldCenter.lon, {
+          rows: onRows,
           omitOutsideCoverage: false,
         })
       : [];
@@ -1767,12 +1799,14 @@ async function buildPanelContext(cards, options) {
   const fieldsOmitted = allFields.length - fields.length;
   const { states, omitted: statesOmitted } = query
     ? { states: [], omitted: 0 }
-    : layerStates(cards, allFields, Boolean(missions?.enabled), now);
+    : layerStates(cards, onRows, allFields, Boolean(missions?.enabled), now);
   const { lists: layers, omitted } = viewLists(
     cards,
+    onRows,
     Boolean(missions?.enabled),
     query,
     counts,
+    smart,
     now,
   );
   const missionsRow = (cards.inspectorRows || []).find(
@@ -1790,7 +1824,7 @@ async function buildPanelContext(cards, options) {
         : null,
       countTiles: searchActive
         ? []
-        : countTiles(cards, counts, lastLoaded, now),
+        : countTiles(cards, counts, lastLoaded, smart, now),
       // A refresh keeps the reading Inspect still shows.
       weather: hideWeather
         ? { status: 'hidden' }
@@ -1817,7 +1851,7 @@ async function buildPanelContext(cards, options) {
       layers,
       ...(omitted > 0 && { layersOmitted: omitted }),
       ...inspectorListMatches(cards, query),
-      filters: layerFilters(cards, query ? null : center),
+      filters: layerFilters(cards, onRows, query ? null : center),
       missions: missionRoster(
         missions,
         now,

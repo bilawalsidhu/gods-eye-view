@@ -11,6 +11,7 @@ import {
   drainWildlifeWork,
   WILDLIFE_WORK_UNIT,
 } from './performance.js';
+import { hypot3 } from '../../geo/vector.js';
 
 export const WILDLIFE_DENSITY_OVERLAP = 4;
 const KERNEL_SIGMA = 0.7;
@@ -116,7 +117,7 @@ function intersects(bounds, boxes, padding = 0) {
 // The inscribed sphere is conservative for WGS84 and needs no projections.
 function horizonTest(cameraPosition, radius) {
   const { x, y, z } = cameraPosition || {};
-  const distance = Math.hypot(x, y, z);
+  const distance = hypot3(x, y, z);
   if (!Number.isFinite(distance) || distance <= radius) return null;
   const nx = x / distance;
   const ny = y / distance;

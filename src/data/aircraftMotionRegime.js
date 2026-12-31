@@ -5,7 +5,7 @@ import {
   julianToEpochMs,
   secondsDifference,
 } from '../geo/julian.js';
-import { clone, distance } from '../geo/vector.js';
+import { clone, distance, hypot3 } from '../geo/vector.js';
 import { curvePieceAt, fixCurveCached } from './fixCurve.js';
 import { historyBracketIndex, historyUnseenAt } from './timelineHistory.js';
 import {
@@ -328,8 +328,8 @@ export function rawPositionJumped(
   const dy = raw.y - (prevRaw.y + prevRawStep.y * k);
   const dz = raw.z - (prevRaw.z + prevRawStep.z * k);
   const stepM =
-    Math.hypot(prevRawStep.x, prevRawStep.y, prevRawStep.z) * Math.abs(k);
-  return Math.hypot(dx, dy, dz) > RAW_JUMP_SLACK_M + 0.5 * stepM;
+    hypot3(prevRawStep.x, prevRawStep.y, prevRawStep.z) * Math.abs(k);
+  return hypot3(dx, dy, dz) > RAW_JUMP_SLACK_M + 0.5 * stepM;
 }
 
 /**
@@ -342,5 +342,5 @@ export function rawPositionJumped(
  */
 export function rawStepSpeedMps(step, stepSec, fallback) {
   if (!(stepSec > 0)) return fallback;
-  return Math.hypot(step.x, step.y, step.z) / stepSec;
+  return hypot3(step.x, step.y, step.z) / stepSec;
 }

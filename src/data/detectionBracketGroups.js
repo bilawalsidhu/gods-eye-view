@@ -7,10 +7,11 @@ import {
 } from './airports.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import {
-  worldCellKey,
+  worldCellKeyAt,
   worldLevelForResolution,
   worldCellWidthMeters,
 } from './worldHierarchy.js';
+import { hypot3, Vec3 } from '../geo/vector.js';
 
 // Wait through at least one label solve before splitting a sparse orbital
 // cell. An occupied UI rectangle still removes its badge on this paint.
@@ -34,7 +35,7 @@ function projectedCellArea(frame, p, sx, sy, cellMeters) {
     p.y * (az * bx - ax * bz) +
     p.z * (ax * by - ay * bx);
   return (
-    ((Math.abs(det) / Math.hypot(p.x, p.y, p.z)) *
+    ((Math.abs(det) / hypot3(p.x, p.y, p.z)) *
       frame.width *
       frame.height *
       (cellMeters / w) ** 2) /
@@ -85,6 +86,27 @@ export function resolveCellAirportCode(index, at, cellMeters) {
   return '';
 }
 
+/**
+ * One glyph a frame collects, kept across frames: a class of its own, so its
+ * numbers are written in place (a `{}` literal filled field by field shares
+ * shapes whose fields hold numbers boxed).
+ */
+class BracketGlyph {
+  constructor() {
+    this.cell = null;
+    this.layerId = '';
+    this.sourceId = '';
+    this.color = '';
+    this.alpha = 0;
+    this.x = 0;
+    this.y = 0;
+    this.hw = 0;
+    this.hh = 0;
+    this.shape = 0;
+    this.orbital = false;
+  }
+}
+
 /** Dense globe-fixed cells for Country, Regional, and Metro group brackets. */
 export class DetectionBracketGroups {
   cells = new Map();
@@ -99,6 +121,11 @@ export class DetectionBracketGroups {
   _groupedCells = [];
   _groupedCount = 0;
   _checkBadgeRect = { x: 0, y: 0, w: 0, h: 0 };
+  _sampleBox = new Float64Array(4);
+  /** A sampled point's x, y and z (`sampleAt`). */
+  _sampleXYZ = new Float64Array(3);
+  /** That point as an object, for `projectedCellArea` (`_areaPointOf`). */
+  _areaPoint = new Vec3();
   stamp = 0;
   previousVP = new Float64Array(16);
   level = -1;
@@ -153,7 +180,7 @@ export class DetectionBracketGroups {
     this.level = level;
     this.cellMeters = worldCellWidthMeters(level);
     const vp = frame.viewProjectionMatrix;
-    const focalScale = Math.hypot(vp[1], vp[5], vp[9]);
+    const focalScale = hypot3(vp[1], vp[5], vp[9]);
     // Pan around an ellipsoid can introduce sub-millimetre height noise.
     // Compare against the last measured scale so a slow zoom still accumulates.
     this.resized =
@@ -180,7 +207,40 @@ export class DetectionBracketGroups {
   }
 
   sample(frame, pos, sx, sy, hw, hh, type) {
-    const key = worldCellKey(pos.x, pos.y, pos.z, this.level);
+    const box = this._sampleBox;
+    box[0] = sx;
+    box[1] = sy;
+    box[2] = hw;
+    box[3] = hh;
+    return this.sampleAt(frame, pos, box, type);
+  }
+
+  /**
+   * `sample` with the glyph's screen x, y, half width and half height in
+   * `box[0..3]`: a per-contact caller hands numbers over this way, as passed
+   * numbers are boxed.
+   * @param {Float64Array} box
+   */
+  sampleAt(frame, pos, box, type) {
+    const xyz = this._sampleXYZ;
+    xyz[0] = pos.x;
+    xyz[1] = pos.y;
+    xyz[2] = pos.z;
+    return this.sampleAtXYZ(frame, xyz, box, type);
+  }
+
+  /**
+   * `sampleAt` of the point in `xyz[0..2]`, read into numbers once by a
+   * per-contact caller: a point read again here, as other code reads points
+   * of many kinds, would have its numbers boxed.
+   * @param {Float64Array} xyz
+   */
+  sampleAtXYZ(frame, xyz, box, type) {
+    const sx = box[0];
+    const sy = box[1];
+    const hw = box[2];
+    const hh = box[3];
+    const key = worldCellKeyAt(xyz, this.level);
     let c = this.cells.get(key);
     if (!c) {
       // One monomorphic cell shape prevents V8 hidden-class polymorphism (and
@@ -222,7 +282,13 @@ export class DetectionBracketGroups {
     }
     if (c.stamp !== this.stamp) {
       if (this.resized || c.stamp < 0)
-        c.area = projectedCellArea(frame, pos, sx, sy, this.cellMeters);
+        c.area = projectedCellArea(
+          frame,
+          this._areaPointOf(xyz),
+          sx,
+          sy,
+          this.cellMeters,
+        );
       c.stamp = this.stamp;
       c.count = c.footprint = c.sumX = c.sumY = c.sumZ = 0;
       c.visible = false;
@@ -231,10 +297,18 @@ export class DetectionBracketGroups {
     c.count++;
     if (type === 'AIR') c.airCount++;
     c.footprint += 4 * hw * hh;
-    c.sumX += pos.x;
-    c.sumY += pos.y;
-    c.sumZ += pos.z;
+    c.sumX += xyz[0];
+    c.sumY += xyz[1];
+    c.sumZ += xyz[2];
     return c;
+  }
+  /** The point in `xyz` as an object, for `projectedCellArea`. */
+  _areaPointOf(xyz) {
+    const p = this._areaPoint;
+    p.x = xyz[0];
+    p.y = xyz[1];
+    p.z = xyz[2];
+    return p;
   }
 
   // Retain only scalars and draw attributes, never contacts or layer objects.
@@ -248,7 +322,7 @@ export class DetectionBracketGroups {
       cell.alpha = alpha;
     }
     const i = this.glyphCount++;
-    const g = this.glyphs[i] ?? (this.glyphs[i] = {});
+    const g = this.glyphs[i] ?? (this.glyphs[i] = new BracketGlyph());
     g.cell = cell;
     g.layerId = layerId;
     g.sourceId = sourceId;
@@ -519,16 +593,7 @@ export class DetectionBracketGroups {
       const glyph = this.glyphs[i];
       const cell = glyph.cell;
       if (!cell.activeBadge) {
-        append(
-          glyph.color,
-          glyph.alpha,
-          glyph.x,
-          glyph.y,
-          glyph.hw,
-          glyph.hh,
-          glyph.shape,
-          glyph.orbital,
-        );
+        append(glyph, glyph.shape, glyph.orbital);
       } else {
         if (glyph.layerId !== lastLayerId) {
           if (lastMergedDelta > 0) {
@@ -543,16 +608,7 @@ export class DetectionBracketGroups {
           lastLiveSet = live.get(lastLayerId) || null;
         }
         if (lastLiveSet !== null && lastLiveSet.has(glyph.sourceId)) {
-          append(
-            glyph.color,
-            glyph.alpha,
-            glyph.x,
-            glyph.y,
-            glyph.hw,
-            glyph.hh,
-            glyph.shape,
-            glyph.orbital,
-          );
+          append(glyph, glyph.shape, glyph.orbital);
         } else {
           merged++;
           lastMergedDelta++;
@@ -569,7 +625,7 @@ export class DetectionBracketGroups {
       const c = this.badges[i];
       const minAlpha = c.code ? 0.82 : 0.78;
       if (c.alpha < minAlpha) c.alpha = minAlpha;
-      append(c.color, c.alpha, c.x, c.y, c.hw, c.hh, 0, false);
+      append(c, 0, false);
       boxesByLayer.set(c.layerId, (boxesByLayer.get(c.layerId) || 0) + 1);
     }
     for (let i = this.glyphCount; i < this._prevGlyphCount; i++) {

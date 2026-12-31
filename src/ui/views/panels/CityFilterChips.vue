@@ -11,6 +11,8 @@ const props = defineProps({
   label: { type: String, default: '' },
   allSelected: { type: Boolean, default: undefined },
   allDisabled: Boolean,
+  // Every chip in view on more lines, with no expand toggle.
+  wrap: Boolean,
 });
 const emit = defineEmits(['update:modelValue']);
 const expanded = ref(false);
@@ -22,7 +24,7 @@ function focusAll() {
 }
 
 function revealSelection() {
-  if (expanded.value || !strip.value) return;
+  if (props.wrap || expanded.value || !strip.value) return;
   const active = strip.value.ownerDocument.activeElement;
   const pressed = '[aria-pressed="true"]';
   const chip = strip.value.contains(active) && active.matches(pressed)
@@ -48,7 +50,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
 <template>
   <div
     class="city-filter"
-    :class="{ 'is-expanded': expanded }"
+    :class="{ 'is-expanded': wrap || expanded }"
     role="group"
     :aria-label="label || t('City')"
   >
@@ -59,6 +61,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       class="city-filter__strip"
     >
       <UiButton
+        variant="chip"
         class="city-filter__chip"
         :pressed="allSelected ?? modelValue === ''"
         :disabled="allDisabled"
@@ -69,6 +72,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       <UiButton
         v-for="city in cities"
         :key="city"
+        variant="chip"
         class="city-filter__chip"
         data-city-option
         :pressed="modelValue === city"
@@ -77,7 +81,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       >
     </div>
     <UiButton
-      v-if="cities.length || $slots['before-cities']"
+      v-if="!wrap && (cities.length || $slots['before-cities'])"
       class="city-filter__toggle"
       :label="expanded ? t('Shrink') : t('Expand')"
       :aria-controls="stripId"
@@ -107,46 +111,30 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
   scrollbar-width: thin;
 }
 
-.city-filter__chip,
-:slotted(.city-filter__chip),
-.city-filter__toggle {
-  flex: none;
-  min-block-size: 24px;
-  color: rgba(225, 236, 242, 0.8);
-  background: none;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  cursor: pointer;
-}
-
+/* The filters are pressable chips (chip.css); the strip only places them. */
 .city-filter__chip,
 :slotted(.city-filter__chip) {
-  padding-inline: 0.55rem;
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
+  flex: none;
   white-space: nowrap;
-  border-radius: 999px;
-}
-
-.city-filter__chip:hover,
-:slotted(.city-filter__chip:hover),
-.city-filter__toggle:hover {
-  border-color: var(--accent);
-}
-
-.city-filter__chip[aria-pressed='true'],
-:slotted(.city-filter__chip[aria-pressed='true']) {
-  color: #04131a;
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .city-filter__toggle {
   display: grid;
+  flex: none;
   place-items: center;
+  min-block-size: 24px;
   min-inline-size: 24px;
   margin-block: 4px;
   padding: 0;
-  border-radius: 0.4rem;
+  color: rgb(var(--color-text-primary-rgb) / 0.8);
+  background: none;
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
+  border-radius: calc(0.4rem * var(--corner-scale));
+  cursor: pointer;
+}
+
+.city-filter__toggle:hover {
+  border-color: var(--accent);
 }
 
 .city-filter.is-expanded .city-filter__toggle :deep(.material-symbols-outlined) {

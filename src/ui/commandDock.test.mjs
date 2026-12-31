@@ -103,8 +103,8 @@ test('the ORBIT indicator sits on the body while offered and lights while orbiti
   await nextTick();
   const indicator = $('#orbit-indicator');
   assert.equal(indicator.parentElement, document.body);
-  assert.equal(indicator.textContent, '↻ ORBIT');
-  assert.equal(indicator.querySelector('.orbit-icon').textContent, '↻');
+  assert.equal(indicator.textContent, 'refresh ORBIT');
+  assert.equal(indicator.querySelector('.orbit-icon').textContent, 'refresh');
   assert.equal(indicator.classList.contains('active'), false);
   controls.showOrbit(true);
   await nextTick();
@@ -591,11 +591,14 @@ test('omnibar executes explicit commands and click selections, while guides and 
     setLayer: () => accepted,
   });
   await type('> show flights');
+  // A layer switch settles a tick after Enter.
   await key('Enter');
+  await nextTick();
   assert.ok($('#gev-omnibar [role="alert"]').textContent.trim());
   assert.equal(input.getAttribute('aria-expanded'), 'true');
   accepted = true;
   await key('Enter');
+  await nextTick();
   assert.equal($('#gev-omnibar [role="alert"]').textContent.trim(), '');
   assert.equal(input.getAttribute('aria-expanded'), 'false');
 });

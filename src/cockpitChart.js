@@ -10,6 +10,7 @@
  */
 import { EARTH_RADIUS_KM } from './geoDistance.js';
 import { METRES_PER_NM, radarRangeNm } from './cockpitRadar.js';
+import { hypot2 } from './geo/vector.js';
 
 /**
  * Tile zoom per radar range (NM) at low and mid latitudes. Each range is
@@ -175,7 +176,7 @@ function segmentDistance([ax, ay], [bx, by]) {
   const t = length
     ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length))
     : 0;
-  return Math.hypot(ax + t * dx, ay + t * dy);
+  return hypot2(ax + t * dx, ay + t * dy);
 }
 
 /** The lines of a GeoJSON LineString or MultiLineString; none otherwise. */
@@ -258,14 +259,13 @@ export function declutterLabels(
     .filter((item) => Number.isFinite(item?.x) && Number.isFinite(item?.y))
     .sort(
       (a, b) =>
-        (a.distanceNm ?? Math.hypot(a.x, a.y)) -
-        (b.distanceNm ?? Math.hypot(b.x, b.y)),
+        (a.distanceNm ?? hypot2(a.x, a.y)) - (b.distanceNm ?? hypot2(b.x, b.y)),
     );
   const boxes = [];
   const winners = [];
   const inside = (box) =>
     [box.left, box.right].every((x) =>
-      [box.top, box.bottom].every((y) => Math.hypot(x, y) <= radius),
+      [box.top, box.bottom].every((y) => hypot2(x, y) <= radius),
     );
   const free = (box) =>
     !boxes.some(

@@ -203,6 +203,8 @@ test('the Inspector weather service separates exact points across a zone border 
 });
 
 test('exact weather reads are not cached and do not evict coarse weather', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ current: { temperature_2m: 20 } }),
   );
@@ -370,6 +372,8 @@ test('OAuth status, sign-in and token minting refuse remote clients and a listed
 });
 
 test('a listed loopback proxy spends its own OpenAI bucket, and refused OAuth spends none', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   env(t, 'GEV_RATELIMIT_OPENAI_PER_MIN', undefined);
   env(t, 'GEV_TRUSTED_PROXY_IPS', '127.0.0.1');
   const token = install(
@@ -1272,6 +1276,8 @@ test('debug logs omit structured and serialized tool results unless content logg
 });
 
 test('the debug-log sink stays bounded, rate limited, and quiet about failures', async (t) => {
+  // Its cache and limiter windows are read on a clock held still.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 30, 17, 30) });
   const sourceRoot = root(t);
   const handler = install(openAiRealtimeProxy({ sourceRoot })).get(
     '/api/realtime/debug-log',
@@ -1317,7 +1323,8 @@ test('a debug-log record cannot supply its own timestamp', async (t) => {
   const handler = install(openAiRealtimeProxy({ sourceRoot })).get(
     '/api/realtime/debug-log',
   );
-  const before = Date.now();
+  const now = Date.UTC(2026, 10, 30, 17, 30);
+  t.mock.timers.enable({ apis: ['Date'], now });
   const response = await request(handler, {
     method: 'POST',
     body: JSON.stringify({ loggedAt: '1999-01-01T00:00:00.000Z', note: 'x' }),
@@ -1327,7 +1334,7 @@ test('a debug-log record cannot supply its own timestamp', async (t) => {
   const [line] = readFileSync(file, 'utf8').split('\n').filter(Boolean);
   const record = JSON.parse(line);
   assert.equal(record.note, 'x');
-  assert.ok(Date.parse(record.loggedAt) >= before - 1000);
+  assert.equal(record.loggedAt, new Date(now).toISOString());
 });
 
 test('an oversized debug-log request receives the fixed error response', async (t) => {

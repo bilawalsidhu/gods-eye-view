@@ -1,6 +1,6 @@
 import { destinationPoint } from '../geoDistance.js';
 import { landPolygons } from '../data/placeBelow.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { hypot2, wrapLongitude } from '../geo/vector.js';
 
 const xy = (x, y) => `${+x.toFixed(2)} ${+y.toFixed(2)}`;
 
@@ -117,7 +117,7 @@ export function groundTrackPaths(track, atMs) {
       if (side === 'future') {
         const dx = wrapLongitude(next.x - previous.x);
         const dy = next.y - previous.y;
-        const distance = Math.hypot(dx, dy);
+        const distance = hypot2(dx, dy);
         if (distance) {
           ahead.push({
             x: previous.x,

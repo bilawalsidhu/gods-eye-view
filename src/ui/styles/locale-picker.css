@@ -1,7 +1,7 @@
 /* ============================================================
    Bottom-right corner row: the POWER UP chip (provider-settings.css)
-   and, in the very corner, the interface language picker
-   (src/ui/views/panels/LocalePicker.vue). Logical properties throughout, so a
+   and, in the very corner, the interface language picker (LocalePicker.vue,
+   which CornerPicker.vue in src/ui/views/panels draws). Logical properties throughout, so a
    right-to-left page mirrors the row and the list.
    ============================================================ */
 
@@ -24,33 +24,38 @@
   pointer-events: auto;
 }
 
-.locale-picker {
+.corner-picker {
   position: relative;
   display: flex;
 }
 
+/* Over the button beside it, which a phone's sheet can reach. */
+.corner-picker.is-open {
+  z-index: 1;
+}
+
 /* Same HUD frame as #key-setup-chip, so the two read as one group. */
-.locale-picker-button {
+.corner-picker-button {
   display: flex;
   align-items: center;
   gap: 0.35rem;
   margin: 0;
   padding: 0.45rem 0.6rem;
-  color: rgba(225, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   letter-spacing: 0.09rem;
   line-height: 1;
   background: linear-gradient(
     145deg,
-    rgba(10, 27, 37, 0.92),
-    rgba(7, 13, 22, 0.9)
+    rgb(var(--color-surface-blue-rgb) / 0.92),
+    rgb(var(--color-surface-rgb) / 0.9)
   );
-  border: 1px solid rgba(54, 220, 255, 0.38);
-  border-radius: 0.42rem;
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.38);
+  border-radius: calc(0.42rem * var(--corner-scale));
   box-shadow:
-    0 0.4rem 1.6rem rgba(0, 0, 0, 0.5),
-    0 0 1.2rem rgba(0, 212, 255, 0.07);
+    0 0.4rem 1.6rem rgb(var(--color-black-rgb) / 0.5),
+    0 0 1.2rem rgb(var(--color-accent-rgb) / 0.07);
   backdrop-filter: blur(18px) saturate(1.2);
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
   cursor: pointer;
@@ -60,31 +65,33 @@
     transform var(--transition-fast);
 }
 
-.locale-picker-button:hover,
-.locale-picker-button:focus-visible,
-.locale-picker.is-open .locale-picker-button {
+.corner-picker-button:hover,
+.corner-picker-button:focus-visible,
+.corner-picker.is-open .corner-picker-button {
   background: linear-gradient(
     145deg,
-    rgba(14, 38, 51, 0.95),
-    rgba(9, 18, 28, 0.93)
+    rgb(var(--color-surface-overlay-rgb) / 0.95),
+    rgb(var(--color-surface-blue-rgb) / 0.93)
   );
-  border-color: rgba(54, 220, 255, 0.7);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
   outline: none;
 }
 
-.locale-picker-button:hover,
-.locale-picker-button:focus-visible {
+.corner-picker-button:hover,
+.corner-picker-button:focus-visible {
   transform: translateY(-1px);
 }
 
-.locale-picker-globe {
+.corner-picker-icon {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
-  color: #55dff5;
+  /* An icon of the font is this size too. */
+  font-size: 0.95rem;
+  color: var(--color-accent-bright);
 }
 
-.locale-picker-caret {
+.corner-picker-caret {
   flex: none;
   width: 0.62rem;
   height: 0.62rem;
@@ -93,12 +100,12 @@
   transition: transform var(--transition-fast);
 }
 
-.locale-picker.is-open .locale-picker-caret {
+.corner-picker.is-open .corner-picker-caret {
   transform: rotate(180deg);
 }
 
 /* Opens upward, aligned to the corner edge. */
-.locale-picker-popup {
+.corner-picker-popup {
   position: absolute;
   inset-block-end: calc(100% + 0.4rem);
   inset-inline-end: 0;
@@ -113,50 +120,44 @@
   padding: 0.45rem;
   color: var(--text-primary);
   background:
-    linear-gradient(145deg, rgba(10, 27, 37, 0.97), rgba(7, 13, 22, 0.95)),
-    rgba(7, 17, 25, 0.96);
-  border: 1px solid rgba(54, 220, 255, 0.42);
-  border-radius: 0.55rem;
+    linear-gradient(
+      145deg,
+      rgb(var(--color-surface-blue-rgb) / 0.97),
+      rgb(var(--color-surface-rgb) / 0.95)
+    ),
+    rgb(var(--color-surface-blue-rgb) / 0.96);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.42);
+  border-radius: calc(0.55rem * var(--corner-scale));
   box-shadow:
-    0 1rem 3rem rgba(0, 0, 0, 0.65),
-    0 0 2rem rgba(0, 212, 255, 0.08),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    0 1rem 3rem rgb(var(--color-black-rgb) / 0.65),
+    0 0 2rem rgb(var(--color-accent-rgb) / 0.08),
+    inset 0 0 0 1px rgb(var(--color-white-rgb) / 0.025);
   backdrop-filter: blur(24px) saturate(1.25);
   -webkit-backdrop-filter: blur(24px) saturate(1.25);
 }
 
-.locale-picker-popup[hidden] {
+.corner-picker-popup[hidden] {
   display: none;
 }
 
-.locale-picker-heading {
+.corner-picker-heading {
   padding: 0.2rem 0.4rem 0.45rem;
-  color: rgba(85, 223, 245, 0.85);
+  color: rgb(var(--color-accent-bright-rgb) / 0.85);
   font-family: var(--font-mono);
   font-size: 0.55rem;
   letter-spacing: 0.14rem;
   text-transform: uppercase;
 }
 
-.locale-picker-search {
-  box-sizing: border-box;
-  width: 100%;
+/* A UiSearchField (search-field.css), across the popup. */
+.corner-picker-search-field {
+  /* The options set the popup's width; the field fills it. */
+  width: 0;
+  min-width: 100%;
   margin: 0 0 0.4rem;
-  padding: 0.45rem 0.55rem;
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(54, 220, 255, 0.28);
-  border-radius: 0.35rem;
-  outline: none;
 }
 
-.locale-picker-search:focus {
-  border-color: rgba(54, 220, 255, 0.7);
-}
-
-.locale-picker-list {
+.corner-picker-list {
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -165,74 +166,81 @@
   overscroll-behavior: contain;
 }
 
-.locale-picker-option {
+.corner-picker-option {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   padding: 0.45rem 0.5rem;
   border: 1px solid transparent;
-  border-radius: 0.35rem;
+  border-radius: calc(0.35rem * var(--corner-scale));
   cursor: pointer;
 }
 
-.locale-picker-option.is-active {
-  background: rgba(54, 220, 255, 0.09);
-  border-color: rgba(54, 220, 255, 0.28);
+/* The option in use wears the selected look (selected.css); the one under
+   the pointer or the arrow keys is a quiet hover. */
+.corner-picker-option.is-active {
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border-color: rgb(var(--color-white-rgb) / 0.14);
+}
+
+.corner-picker-option[aria-selected='true'] {
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* Keyboard focus lives on the list (aria-activedescendant): show it. */
-.locale-picker-list:focus-visible .locale-picker-option.is-active,
-.locale-picker-search:focus
-  ~ .locale-picker-list
-  .locale-picker-option.is-active {
-  border-color: rgba(54, 220, 255, 0.75);
+.corner-picker-list:focus-visible .corner-picker-option.is-active,
+.corner-picker-search-field:focus-within
+  ~ .corner-picker-list
+  .corner-picker-option.is-active {
+  border-color: rgb(var(--color-white-rgb) / 0.6);
 }
 
-.locale-picker-text {
+.corner-picker-text {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
 }
 
-.locale-picker-native {
+.corner-picker-name {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.85rem;
   line-height: 1.2;
 }
 
-.locale-picker-option[aria-selected='true'] .locale-picker-native {
-  color: #55dff5;
+.corner-picker-option[aria-selected='true'] .corner-picker-name {
+  color: var(--color-accent-bright);
 }
 
 .locale-picker-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  color: rgba(199, 225, 231, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.55rem;
   letter-spacing: 0.05rem;
 }
 
-.locale-picker-check {
+.corner-picker-check {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
   margin-inline-start: auto;
-  color: #55dff5;
+  color: var(--color-accent-bright);
 }
 
-.locale-picker-empty {
+.corner-picker-empty {
   margin: 0;
   padding: 0.5rem;
-  color: rgba(199, 225, 231, 0.62);
+  color: rgb(var(--color-text-cool-rgb) / 0.62);
   font-family: var(--font-mono);
   font-size: 0.6rem;
 }
 
-.locale-picker-empty[hidden] {
+.corner-picker-empty[hidden] {
   display: none;
 }
 
@@ -270,16 +278,16 @@ body.scene-playback-mode #corner-actions {
 
   /* Phone: the globe alone; the label stays in aria-label. */
   .locale-picker-code,
-  .locale-picker-caret {
+  .corner-picker-caret {
     display: none;
   }
 
-  .locale-picker-button {
+  .corner-picker-button {
     padding-inline: 0.5rem;
   }
 
   /* The list becomes a bottom sheet across the screen. */
-  .locale-picker-popup {
+  .corner-picker-popup {
     position: fixed;
     inset-inline: 16px;
     inset-block-end: 16px;
@@ -291,7 +299,21 @@ body.scene-playback-mode #corner-actions {
     padding: 0.6rem;
   }
 
-  .locale-picker-option {
+  .corner-picker-option {
     padding-block: 0.7rem;
   }
+}
+
+/* Keep filtered options above both the tabs and the software keyboard. */
+body.mobile-shell .corner-picker-popup {
+  --picker-bottom: calc(
+    max(var(--mobile-tab-space), var(--mobile-keyboard-inset, 0px)) + 8px
+  );
+  inset-block-end: var(--picker-bottom);
+  max-height: calc(
+    100vh - var(--picker-bottom) - var(--mobile-top-inset) - 16px
+  );
+  max-height: calc(
+    100dvh - var(--picker-bottom) - var(--mobile-top-inset) - 16px
+  );
 }
