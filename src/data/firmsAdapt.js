@@ -35,9 +35,12 @@ export function adaptFirmsRecords(records, before = null) {
   // earlier ones come before them.
   let next = held ? Math.max(0, held.records.indexOf(records[0])) : 0;
   for (const record of records) {
-    if (held && held.records[next] === record) {
+    // None past the last held, which an empty entry would match.
+    const known =
+      held && held.records[next] === record ? held.fires[next] : undefined;
+    if (known) {
       // Read before: what its record says was worked out then.
-      const known = held.fires[next++];
+      next++;
       fires.push(
         fireOf(
           fires.length,

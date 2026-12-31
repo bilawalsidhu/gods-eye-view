@@ -174,3 +174,10 @@ test('a source that fills one array again gets its new fires, with nothing of th
     adaptFirmsRecords(records),
   );
 });
+
+test('an empty entry after the fires held is skipped, as when adapted anew', () => {
+  const record = proxyRecord();
+  const before = { records: [record], fires: adaptFirmsRecords([record]) };
+  const list = [record, undefined, null, proxyRecord({ lat: 3 })];
+  assert.deepEqual(adaptFirmsRecords(list, before), adaptFirmsRecords(list));
+});
