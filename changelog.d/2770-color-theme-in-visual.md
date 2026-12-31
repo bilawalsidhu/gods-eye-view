@@ -1,4 +1,3 @@
-- The color theme picker moves from the bottom-right corner into the Visual
-  panel, as a row of swatch tiles under Map source, so the palette icon has one
-  meaning. Reset to default there also brings the Classic theme back
-  (asturksever, #2770).
+- The color themes are a row of swatch tiles in the Visual panel, under Map
+  source. A name too long for its tile shows in full on hover. Reset to default
+  there also brings the Classic theme back (asturksever, #2770).

@@ -7,7 +7,6 @@ import {
   ref,
   shallowRef,
   useTemplateRef,
-  watch,
 } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { CORNER_PICKER_ICONS } from '../../cornerPicker.js';
@@ -88,23 +87,15 @@ const searchAttrs = computed(() => ({
 }));
 let swallowSpaceKeyup = false;
 
-function close({ restoreFocus = false, model = props.model } = {}) {
-  if (!model.open) return;
-  model.closeList();
+function close({ restoreFocus = false } = {}) {
+  if (!props.model.open) return;
+  props.model.closeList();
   emit('open-change', false);
   render();
   globalThis.removeEventListener('keydown', onWindowKeyDown, true);
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   if (restoreFocus) button.value?.$el.focus({ preventScroll: true });
 }
-
-// New options (another language's words, a theme chosen elsewhere) come as a
-// new model, closed: an open list closes with the one it was opened on.
-watch(
-  () => props.model,
-  (_model, last) =>
-    close({ model: last, restoreFocus: root.value?.contains(document.activeElement) }),
-);
 
 // The list is closed on screen before the choice goes out. Choosing the option
 // in use goes out too: for a language it cancels another still loading.

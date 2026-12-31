@@ -53,7 +53,7 @@ const choose = (name) => {
       @click="choose(tile.name)"
     >
       <span class="visual-presets__swatch" aria-hidden="true"></span>
-      <span class="visual-presets__label">{{ tile.label }}</span>
+      <span class="visual-presets__label" :title="tile.label">{{ tile.label }}</span>
     </UiButton>
   </div>
 </template>
