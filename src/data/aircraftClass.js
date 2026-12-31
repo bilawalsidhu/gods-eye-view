@@ -634,6 +634,78 @@ const TRANSMITTER_CALLSIGN = /^(?:TXLU\d+|TXP[A-Z0-9]{5})$/;
 /** The callsign of a test transmitter (ADSTEST, TEST, TEST1). */
 const TEST_CALLSIGN = /^(?:ADS)?TEST\d*$/;
 
+/** An airline-style callsign: three letters, then a digit; GA tails are not. */
+export const AIRLINE_CALLSIGN = /^[A-Z]{3}\d/;
+
+/**
+ * Speeds over the ground (m/s) aircraft of these classes do not reach. In still
+ * air the fastest fly at about 90 (a glider in high wave), 130 (a piston twin)
+ * and 141 (a V-22, 275 kt), and a strong jet stream adds 60 to 70 where they
+ * fly; a balloon drifts with it, at most at about 110. An airliner cruises at
+ * 230 to 250. The one exception is a turboprop classed as light (LNP4, about
+ * 170 in still air): with a strong tailwind it loses its type.
+ */
+const OUTFLOWN_MPS = { glider: 180, balloon: 150, helicopter: 215, light: 215 };
+/** Counted only above this height (m): one bad speed report low down, where
+ *  small aircraft fly, proves nothing. */
+const OUTFLOWN_ABOVE_M = 6000;
+
+/** A type code as the sets above spell it. */
+const designator = (value) =>
+  String(value || '')
+    .trim()
+    .toUpperCase();
+
+/**
+ * The type code an aircraft's flight proves wrong: `typeCode` when it names a
+ * glider, light aircraft, helicopter or balloon and the aircraft flies higher
+ * and faster than any of them can, else `held`, the one found before. A layer
+ * keeps the answer on the aircraft's record (`wrongType`) and gives it back
+ * as `held`: from then on every such type is wrong for that aircraft at any
+ * speed, so the class does not change back when the aircraft slows down.
+ * @param {string|null|undefined} typeCode
+ * @param {number|null|undefined} speedMps Speed over the ground.
+ * @param {number|null|undefined} altitudeM
+ * @param {string|null} [held]
+ * @returns {string|null}
+ */
+export function wrongAircraftType(typeCode, speedMps, altitudeM, held = null) {
+  // With none held, below the lowest limit there is nothing to look up.
+  if (
+    !held &&
+    !(altitudeM > OUTFLOWN_ABOVE_M && speedMps > OUTFLOWN_MPS.balloon)
+  )
+    return null;
+  const code = designator(typeCode);
+  const klass = GLIDER.has(code)
+    ? 'glider'
+    : LIGHT.has(code)
+      ? 'light'
+      : HELI.has(code)
+        ? 'helicopter'
+        : BALLOON.has(code)
+          ? 'balloon'
+          : null;
+  return klass && (held || speedMps > OUTFLOWN_MPS[klass]) ? typeCode : held;
+}
+
+/** The class an OpenSky integer or ADS-B emitter category names, if any. */
+const categoryClass = (category) =>
+  (Number.isFinite(category) && OPENSKY_CATEGORY[category]) ||
+  EMITTER_CATEGORY[designator(category)];
+
+/**
+ * Whether an emitter category is a jet's (large, heavy, high performance):
+ * the only ones an aircraft whose type is wrong ({@link wrongAircraftType})
+ * is still taken by. A small aircraft's category is as wrong as its type.
+ * @param {string|number|null|undefined} category
+ * @returns {boolean}
+ */
+export function isJetCategory(category) {
+  const klass = categoryClass(category);
+  return klass === 'airliner' || klass === 'widebody' || klass === 'fastjet';
+}
+
 /**
  * Whether a contact is a fixed ground transmitter, whatever type a feed or a
  * lookup gives it: a TXLU or TXP transmitter by its callsign, a test transmitter
@@ -670,8 +742,15 @@ export function isGroundTransmitter({ callsign, onGround, transmitter } = {}) {
  * names an airliner by weight alone, leaves it `unknown`, as does no
  * category. A contact with no type and no usable category is an `airliner`,
  * the default.
+ *
+ * A small aircraft's type its flight proves wrong ({@link wrongAircraftType},
+ * from `speedMps` and `altitudeM`, or found before: `wrongType`) decides
+ * nothing: the class is a jet category's, else `airliner` for an airline's
+ * callsign, else `unknown`.
  * @param {{typeCode?: string|null, category?: string|number|null,
- *   callsign?: string|null, onGround?: boolean, transmitter?: boolean}} [record]
+ *   callsign?: string|null, onGround?: boolean, transmitter?: boolean,
+ *   speedMps?: number|null, altitudeM?: number|null,
+ *   wrongType?: string|null}} [record]
  * @returns {string}
  */
 export function classifyAircraft({
@@ -680,6 +759,9 @@ export function classifyAircraft({
   callsign,
   onGround,
   transmitter,
+  speedMps,
+  altitudeM,
+  wrongType,
 } = {}) {
   if (
     onGround === true &&
@@ -692,9 +774,15 @@ export function classifyAircraft({
     return 'testtransmitter';
   if (isGroundTransmitter({ callsign, onGround, transmitter }))
     return 'station';
-  const code = String(typeCode || '')
-    .trim()
-    .toUpperCase();
+  const code = designator(typeCode);
+  // With no type left but one found wrong, the aircraft still has a wrong one.
+  const wrong = code
+    ? wrongAircraftType(code, speedMps, altitudeM, wrongType) === code
+    : Boolean(wrongType);
+  if (wrong) {
+    if (isJetCategory(category)) return categoryClass(category);
+    return AIRLINE_CALLSIGN.test(designator(callsign)) ? 'airliner' : 'unknown';
+  }
   if (code) {
     if (GROUND_TYPE_CLASS[code]) return GROUND_TYPE_CLASS[code];
     if (FASTJET.has(code)) return 'fastjet';
@@ -713,13 +801,7 @@ export function classifyAircraft({
   // A type in no set, or none: the feed's emitter category says what it is.
   // For a type in no set, a small or large fixed-wing category (an airliner
   // only by weight) says too little: it stays unknown.
-  const fromCategory =
-    (Number.isFinite(category) && OPENSKY_CATEGORY[category]) ||
-    EMITTER_CATEGORY[
-      String(category || '')
-        .trim()
-        .toUpperCase()
-    ];
+  const fromCategory = categoryClass(category);
   if (code && (!fromCategory || fromCategory === 'airliner')) return 'unknown';
   // No type and no category to go on: the default airliner.
   return fromCategory || 'airliner';

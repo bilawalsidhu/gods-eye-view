@@ -14,13 +14,21 @@ test('unknown values on two filtered fields keep the spoken line within 25 words
     scopeLabel: 'anywhere in the loaded data',
     coverage: { layersQueried: [{ layerKey: 'flights' }] },
     items: [],
-    flightsFilterNote: 'Flights shows only airliners, so other flights are not counted.',
+    flightsFilterNote:
+      'Flights shows only airliners, so other flights are not counted.',
     unknownValues: [
       { field: 'routeOrigin', records: 1 },
       { field: 'routeDestination', records: 1 },
     ],
-    summary: { count: 0, unknown: { routeOrigin: 1, routeDestination: 1 }, unknownRecords: 1 },
+    summary: {
+      count: 0,
+      unknown: { routeOrigin: 1, routeDestination: 1 },
+      unknownRecords: 1,
+    },
   }).say;
-  assert.ok(countWords(say) <= 25, `too long (${countWords(say)} words): ${say}`);
+  assert.ok(
+    countWords(say) <= 25,
+    `too long (${countWords(say)} words): ${say}`,
+  );
   assert.match(say, / 1 not counted: origin or destination unknown\. /);
 });

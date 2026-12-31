@@ -863,12 +863,14 @@ export function createGroundFloor({
    * cells that ARE warm. The underlying resolve continues in the background
    * and fills the cache for later reads. Never throws.
    * @param {Array<{lat: number, lon: number}>} points
+   * @param {{signal?: AbortSignal|null}} [options] An aborted `signal` ends
+   *   the wait and the resolve.
    * @returns {Promise<{late: Promise<void>|null}>} `late` is the resolve
    *   still running when the deadline passed, for a caller that paints again
    *   once it lands; null when it finished in time.
    */
-  function resolveGroundFloorCellsBounded(points) {
-    const resolving = resolveGroundFloorCells(points);
+  function resolveGroundFloorCellsBounded(points, options) {
+    const resolving = resolveGroundFloorCells(points, options);
     let timer;
     return Promise.race([
       resolving.then(() => ({ late: null })),

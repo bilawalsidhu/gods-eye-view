@@ -5,9 +5,11 @@ import { nextTick } from 'vue';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../testSupport/voiceView.mjs';
 import { readStylesheet } from '../testSupport/readStylesheet.mjs';
+import { attachVoiceResult } from './speech.js';
 import { VoiceCardControls } from './voiceCard.js';
-import { getLocale, setLocale } from '../i18n/index.js';
+import { getLocale, setLocale, t as t18n } from '../i18n/index.js';
 import {
+  formatResultCardView,
   initialVoiceCardState,
   reduceVoiceCard,
   voiceCardView,
@@ -82,7 +84,6 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
         display: {
           title: 'Marked 1 place',
           lines: ['Texas State Capitol'],
-          notes: ['Tracing outlines'],
           sources: [{ label: 'OpenStreetMap' }],
         },
         referents: [{ n: 1, id: 'anno-1', label: 'Texas State Capitol' }],
@@ -104,10 +105,11 @@ test('presentation: a slow annotate turn shows captions, plan steps and the resu
       lon: null,
     },
   ]);
-  assert.deepEqual(view.result.notes, [
-    'Tracing outlines',
-    'Source: OpenStreetMap',
-  ]);
+  assert.deepEqual(
+    view.result.notes,
+    ['Source: OpenStreetMap'],
+    'a traced outline leaves no tracing note',
+  );
   assert.equal(
     view.announce,
     'Marked 1 place',
@@ -414,6 +416,126 @@ test('presentation: stale and unmatched events never reopen the card', () => {
   assert.equal(voiceCardView(both).steps[0].detail, 'Outline unavailable');
 });
 
+const markCall = (labels) => [
+  { type: 'interruption' },
+  { type: 'action-call', name: 'annotate_map', callId: 'c1', arguments: {} },
+  {
+    type: 'action-result',
+    name: 'annotate_map',
+    callId: 'c1',
+    result: attachVoiceResult('annotate_map', {
+      ok: true,
+      outlinePending: true,
+      items: labels.map((label, index) => ({
+        ok: true,
+        id: `anno-${index + 1}`,
+        label,
+        outlinePending: true,
+      })),
+    }),
+  },
+];
+const outline = (id, status) => ({ type: 'outline', id, status });
+
+test('presentation: the result note follows each mark to its outline outcome', () => {
+  const marked = markCall(['Presidio', 'Barajas', 'Alcatraz']);
+  const shown = (...outcomes) => {
+    const view = voiceCardView(fold([...marked, ...outcomes]));
+    return { notes: view.result.notes, detail: view.steps[0].detail };
+  };
+  assert.deepEqual(shown(), {
+    notes: ['Tracing outlines'],
+    detail: 'Tracing outline',
+  });
+  assert.deepEqual(
+    shown(outline('anno-2', 'failed')),
+    {
+      notes: ['Tracing outlines', 'No outline: Barajas'],
+      detail: 'Tracing outline',
+    },
+    'one mark has none while the others are still traced',
+  );
+  for (const order of [
+    ['anno-1', 'anno-2', 'anno-3'],
+    ['anno-2', 'anno-1', 'anno-3'],
+  ])
+    assert.deepEqual(
+      shown(
+        ...order.map((id) =>
+          outline(id, id === 'anno-2' ? 'failed' : 'resolved'),
+        ),
+      ),
+      { notes: ['No outline: Barajas'], detail: 'No outline: Barajas' },
+      'the last outcome does not speak for the others',
+    );
+  assert.deepEqual(
+    shown(
+      outline('anno-1', 'unavailable'),
+      outline('anno-2', 'failed'),
+      outline('anno-3', 'failed'),
+    ),
+    {
+      notes: ['No outline: Presidio, Barajas, Alcatraz'],
+      detail: 'Outline unavailable',
+    },
+  );
+});
+
+test('presentation: a mark taken off the map stops its tracing note without an outcome', () => {
+  const gone = voiceCardView(
+    fold([...markCall(['Presidio']), outline('anno-1', 'removed')]),
+  );
+  assert.deepEqual(gone.result.notes, []);
+  const hidden = [...markCall(['Presidio']), { type: 'idle' }];
+  assert.equal(
+    fold([...hidden, outline('anno-1', 'removed')]).visible,
+    false,
+    'clearing the map does not bring a hidden card back',
+  );
+  assert.equal(fold([...hidden, outline('anno-1', 'failed')]).visible, true);
+  assert.equal(gone.steps[0].detail, '');
+  const mixed = voiceCardView(
+    fold([
+      ...markCall(['Presidio', 'Barajas']),
+      outline('anno-1', 'removed'),
+      outline('anno-2', 'resolved'),
+    ]),
+  );
+  assert.deepEqual(mixed.result.notes, []);
+  assert.equal(mixed.steps[0].detail, 'Outline traced');
+});
+
+test('presentation: naming a place again can still find its outline', () => {
+  const retried = voiceCardView(
+    fold([
+      ...markCall(['Barajas']),
+      outline('anno-1', 'failed'),
+      outline('anno-1', 'resolved'),
+      outline('anno-1', 'failed'),
+    ]),
+  );
+  assert.deepEqual(retried.result.notes, []);
+  assert.equal(retried.steps[0].detail, 'Outline traced');
+});
+
+test('presentation: an outline outcome leaves a later result card alone', () => {
+  const view = voiceCardView(
+    fold([
+      ...markCall(['Presidio']),
+      { type: 'action-call', name: 'fly_to_location', callId: 'c2' },
+      {
+        type: 'action-result',
+        name: 'fly_to_location',
+        callId: 'c2',
+        result: { ok: true, display: { title: 'Tokyo', notes: ['Close up'] } },
+      },
+      outline('anno-1', 'failed'),
+    ]),
+  );
+  assert.equal(view.result.title, 'Tokyo');
+  assert.deepEqual(view.result.notes, ['Close up']);
+});
+
 test('presentation controls preserve real reducer content and the existing 14-second idle deadline', () => {
   const ui = createTestVoiceUi();
   const timers = new Map();
@@ -693,3 +815,148 @@ test('a typed command does not extend the card idle deadline', () => {
   advance(14000);
   assert.equal(card.state.visible, false, 'hides at the original deadline');
 });
+
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
+])
+  test(`a voice card's result made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const card = new VoiceCardControls({
+      ui: createTestVoiceUi({ pinia }),
+      idleMs: null,
+    });
+    t.after(() => card.destroy());
+    card.handle({ type: 'interruption' });
+    card.handle({
+      type: 'action-call',
+      name: 'resolve_area',
+      callId: 'c1',
+      arguments: {},
+    });
+    card.handle({
+      type: 'action-result',
+      name: 'resolve_area',
+      callId: 'c1',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+      },
+    });
+    const directions = (selector) => [
+      ...new Set(
+        [...document.querySelectorAll(selector)].map((el) =>
+          el.getAttribute('dir'),
+        ),
+      ),
+    ];
+    const own =
+      '#gev-voice-card-result-title, #gev-voice-card-chips .ui-chip, #gev-voice-card-lines li';
+    const note = () => document.querySelector('#gev-voice-card-note-list li');
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    assert.equal(note().getAttribute('dir'), made);
+    await setLocale(to);
+    card.render();
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    // The source note is worded again with the card's labels.
+    assert.equal(
+      note().textContent,
+      `${isolate}${t18n('Source: {label}', { label: 'OpenStreetMap' })}\u2069`,
+    );
+    assert.equal(note().getAttribute('dir'), made);
+  });
+
+for (const [from, to] of [
+  ['en', 'ar'],
+  ['ar', 'en'],
+])
+  test(`merged and joined notes made in ${from} stay apart from the sources worded in ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const unknown = (field) =>
+      `${field} is unknown for 1 record that matches the rest of the query, so it is not counted`;
+    const source = () => t18n('Source: {label}', { label: 'OpenSky' });
+    const switched = async (...notes) => {
+      await setLocale(from);
+      const state = fold([
+        { type: 'interruption' },
+        { type: 'action-call', name: 'analyst_query', callId: 'c1' },
+        {
+          type: 'action-result',
+          name: 'analyst_query',
+          callId: 'c1',
+          result: {
+            ok: true,
+            count: 3,
+            layerKeys: ['flights'],
+            coverage: {
+              note: notes.join('; '),
+              layersQueried: [{ key: 'flights', source: 'OpenSky' }],
+            },
+          },
+        },
+      ]);
+      const made = voiceCardView(state).result.notes;
+      const madeSource = source();
+      await setLocale(to);
+      const isolated = `${to === 'ar' ? '\u2067' : '\u2066'}${source()}\u2069`;
+      assert.deepEqual(
+        voiceCardView(state).result.notes,
+        made.map((note) => note.replace(madeSource, isolated)),
+      );
+      return made;
+    };
+    // The two unknown values read the same, so the card shows one note for both.
+    const merged = await switched(
+      unknown('altitudeM'),
+      unknown('verticalRateMps'),
+    );
+    assert.equal(merged.length, 2);
+    // The sixth row holds a note of the result and the source.
+    const joined = await switched(
+      unknown('altitudeM'),
+      unknown('routeOrigin'),
+      unknown('routeDestination'),
+      'checked the first 100',
+      'counted the first 50 loaded records',
+      'counted 10 of 20 loaded records',
+    );
+    assert.equal(joined.length, 6);
+    assert.match(joined[5], /; /);
+  });
+
+for (const [made, to, isolate] of [
+  ['ltr', 'ar', '\u2067'],
+  ['rtl', 'en', '\u2066'],
+])
+  test(`a note worded in ${to} on a card made ${made} is cut where a new card cuts it`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(to);
+    const notes = (dir, length) =>
+      formatResultCardView({
+        display: {
+          title: 'Marked 3 places',
+          sources: [{ label: 'x'.repeat(60 + length) }],
+        },
+        outlines: [
+          'John F. Kennedy International Airport',
+          'Los Angeles International Airport',
+          '5'.repeat(length),
+        ].map((label, id) => ({ id: String(id), label, status: 'failed' })),
+        dir,
+      }).notes;
+    // From notes that fit whole to notes well over the limit.
+    for (let length = 1; length <= 40; length++)
+      assert.deepEqual(
+        notes(made, length),
+        notes(made === 'ltr' ? 'rtl' : 'ltr', length).map(
+          (note) => `${isolate}${note}\u2069`,
+        ),
+      );
+  });

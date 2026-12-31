@@ -487,6 +487,8 @@ const ROOT_CLASSES = Object.freeze({
   'assistant-voice-mode': "#gev-voice-control[data-assistant-mode='voice']",
   'chat-panel-open': "#gev-chat-panel:not([hidden], [data-minimized='true'])",
   'left-panel-open': '#left-panel-stack > .panel-collapsible:not(.collapsed)',
+  'left-rail-sole-open': '.ui-rail--sole-open',
+  'right-rail-sole-open': '.ui-rail--sole-open',
   'launcher-shown': '#first-run-launcher',
   'loading-screen-shown': '#loading-screen:not(.hidden)',
   'has-world-timeline': '#world-timeline',

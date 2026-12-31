@@ -10,7 +10,9 @@ import { createPinia } from 'pinia';
 import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { useEntityCardStore } from './stores/entityCard.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useRunsStore } from './stores/runs.js';
+import { coverStartPanels } from './coveredStartPanels.js';
 import Omnibar from './views/panels/Omnibar.vue';
 
 const settle = async () => {
@@ -186,4 +188,25 @@ test('Enter on a workflow\u2019s name alone opens its Setup and runs nothing', a
   await settle();
   assert.equal(runsStore.setupWorkflowId, 'satellite_passes');
   assert.equal(started, 0);
+});
+
+test('closing the panels also closes the one chat covers', async (t) => {
+  const { input, pinia } = mountOmnibar(t);
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<div id="left-panel-stack">
+       <div id="utilities-panel" data-panel-id="utilities-panel" class="collapsed"></div>
+       <div id="data-panel" data-panel-id="data-panel"></div>
+     </div>`,
+  );
+  const closed = [];
+  usePanelChromeStore(pinia).connect({ close: (id) => closed.push(id) });
+  t.after(coverStartPanels(() => closed.push('chat moved')));
+  input.dispatchEvent(new FocusEvent('focus'));
+  input.value = 'close all panels';
+  input.dispatchEvent(new Event('input'));
+  await settle();
+  key(input, 'Enter');
+  await settle();
+  assert.deepEqual(closed, ['data-panel']);
 });

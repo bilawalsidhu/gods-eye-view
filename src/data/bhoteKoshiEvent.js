@@ -8,7 +8,10 @@ import {
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
 import { drawCover } from '../overlays/worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../overlays/worldOverlayTokens.js';
 import {
   governorRequestRender,
   holdContinuousRender,
@@ -70,7 +73,6 @@ const SCENE_REVEAL_RENDER_HOLD = 'bhote-koshi-scene-beat-reveal';
 const SCENE_PATH_RENDER_HOLD = 'bhote-koshi-scene-path-travel';
 const SCENE_MEDIA_MIN_PLAYBACK_SECONDS = 6;
 const SCENE_MEDIA_EXIT_SECONDS = 0.65;
-const BHOTE_EVENT_ACCENT = WORLD_OVERLAY_STYLE.accent;
 const FLOOD_ACCENT = '#d8954e';
 const FLOOD_HALO_COLOR = hexColor(FLOOD_ACCENT, 0.38);
 const FLOOD_CORE_COLOR = hexColor(FLOOD_ACCENT, 0.96);
@@ -709,7 +711,7 @@ export function updateEvidenceFrame(
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
   const layout = canvas._bhoteEvidenceLayout || evidenceCardLayout(observation);
-  const accent = BHOTE_EVENT_ACCENT;
+  const accent = WORLD_OVERLAY_STYLE.accent;
   const mediaHeight = layout.mediaHeight;
   const infoY = mediaHeight;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1026,6 +1028,7 @@ export function createBhoteKoshiEventLayer({
   // opened, until a locale change words them again.
   let _panelFixed = null;
   let _offPanelLocale = null;
+  let _removeLookListener = null;
   let _splitControl = null;
   let _beforeLayer = null;
   let _afterLayer = null;
@@ -2438,6 +2441,13 @@ export function createBhoteKoshiEventLayer({
     }
   }
 
+  /** The page changed theme: the words and plates in the pictures follow. */
+  function repaintEvidence() {
+    for (let index = 0; index < _evidenceFrameSlots.length; index += 1)
+      redrawEvidenceSlot(index);
+    renderHost.request('bhote-koshi-evidence-look');
+  }
+
   function publishEvidenceEntries(event) {
     const observations = _evidenceTimeline.map((beat) => beat.observation);
     _evidenceFrameSlots = observations.map((observation) => ({
@@ -2474,12 +2484,12 @@ export function createBhoteKoshiEventLayer({
         thumbnailTitleHeight: 0,
         thumbnailTitleChars: 0,
         thumbnailRuleHeight: 3,
-        thumbnailRuleColor: BHOTE_EVENT_ACCENT,
+        thumbnailRuleColor: WORLD_OVERLAY_STYLE.accent,
         thumbnailLeaderColor: WORLD_OVERLAY_STYLE.leader,
         thumbnailBackground: WORLD_OVERLAY_STYLE.background,
         thumbnailTitleColor: WORLD_OVERLAY_STYLE.title,
         thumbnailTitleFont: WORLD_OVERLAY_STYLE.fontTitle,
-        accent: BHOTE_EVENT_ACCENT,
+        accent: WORLD_OVERLAY_STYLE.accent,
         priority: 1_000_000 - index,
         protected: true,
         active: true,
@@ -3741,6 +3751,8 @@ export function createBhoteKoshiEventLayer({
       publishPanel();
       _offPanelLocale?.();
       _offPanelLocale = onLocaleChange(relocalizePanel);
+      _removeLookListener?.();
+      _removeLookListener = onOverlayLook(repaintEvidence);
       syncPresentationMode();
       overlayHost.setVisible(
         BHOTE_KOSHI_OVERLAY_SOURCE_ID,
@@ -3832,6 +3844,8 @@ export function createBhoteKoshiEventLayer({
     }
     _offPanelLocale?.();
     _offPanelLocale = null;
+    _removeLookListener?.();
+    _removeLookListener = null;
     _panelOwner = null;
     _panelRefs = null;
     _panelPublished = '';
