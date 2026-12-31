@@ -7,6 +7,7 @@
  */
 import * as Cesium from 'cesium';
 import { cameraFlightActive } from './internals.js';
+import { readCameraHeadingPitchRoll } from './common.js';
 
 /** Whole-Earth input limit; explicit camera destinations can go farther. */
 export const MAXIMUM_ZOOM_DISTANCE_M = 40_000_000;
@@ -130,11 +131,15 @@ export function installZoomOutGuard(
   };
   followCeiling();
 
+  const enuScratch = new Cesium.Matrix4();
+  const readOrientation = () =>
+    readCameraHeadingPitchRoll(camera, scene, enuScratch);
   let lastHeight = camera.positionCartographic?.height;
   let lastPosition = Cesium.Cartesian3.clone(camera.position);
-  let lastHeading = camera.heading;
-  let lastPitch = camera.pitch;
-  let lastRoll = camera.roll;
+  const initialOrientation = readOrientation();
+  let lastHeading = initialOrientation.heading;
+  let lastPitch = initialOrientation.pitch;
+  let lastRoll = initialOrientation.roll;
   let zoomingOut = false;
   let settling = false;
   const cancel = () => {
@@ -146,6 +151,8 @@ export function installZoomOutGuard(
     const height = camera.positionCartographic?.height;
     const climbing = height > lastHeight + HEIGHT_EPSILON_M;
     const descending = height < lastHeight - HEIGHT_EPSILON_M;
+    let currentOrientation;
+    const orientation = () => (currentOrientation ??= readOrientation());
     try {
       if (
         scene.mode !== Cesium.SceneMode.SCENE3D ||
@@ -177,32 +184,39 @@ export function installZoomOutGuard(
           !input.outward &&
           ((!descending &&
             !Cesium.Cartesian3.equals(camera.position, lastPosition)) ||
-            Math.abs(Cesium.Math.negativePiToPi(camera.heading - lastHeading)) >
-              1e-10 ||
-            Math.abs(camera.pitch - lastPitch) > 1e-10 ||
-            Math.abs(Cesium.Math.negativePiToPi(camera.roll - lastRoll)) >
-              1e-10)
+            Math.abs(
+              Cesium.Math.negativePiToPi(orientation().heading - lastHeading),
+            ) > 1e-10 ||
+            Math.abs(orientation().pitch - lastPitch) > 1e-10 ||
+            Math.abs(
+              Cesium.Math.negativePiToPi(orientation().roll - lastRoll),
+            ) > 1e-10)
         )
           settling = false;
         if (!settling) return;
       }
       const maxPitch = maxPitchForHeight(height);
-      if (maxPitch === null || !(camera.pitch > maxPitch)) {
+      if (maxPitch === null || !(orientation().pitch > maxPitch)) {
         settling = false;
       } else {
-        const error = maxPitch - camera.pitch;
+        const error = maxPitch - orientation().pitch;
         const easedPitch =
           Math.abs(error) <= PITCH_SNAP_RAD
             ? maxPitch
-            : camera.pitch + error * PITCH_EASE;
+            : orientation().pitch + error * PITCH_EASE;
         // A large wheel step must not leave the view above the limb while easing.
         const limbPitch = -Math.acos(
           EARTH_RADIUS_M / (EARTH_RADIUS_M + height),
         );
         const pitch = Math.min(easedPitch, limbPitch);
         camera.setView({
-          orientation: { heading: camera.heading, pitch, roll: camera.roll },
+          orientation: {
+            heading: currentOrientation.heading,
+            pitch,
+            roll: currentOrientation.roll,
+          },
         });
+        currentOrientation = undefined;
         settling = pitch > maxPitch;
       }
       // Observe the end of inertia too; no arbitrary timeout cuts off a long zoom.
@@ -210,9 +224,10 @@ export function installZoomOutGuard(
     } finally {
       lastHeight = camera.positionCartographic?.height;
       lastPosition = Cesium.Cartesian3.clone(camera.position, lastPosition);
-      lastHeading = camera.heading;
-      lastPitch = camera.pitch;
-      lastRoll = camera.roll;
+      const finalOrientation = orientation();
+      lastHeading = finalOrientation.heading;
+      lastPitch = finalOrientation.pitch;
+      lastRoll = finalOrientation.roll;
     }
   };
   const removePreRender = scene.preRender.addEventListener(guard);

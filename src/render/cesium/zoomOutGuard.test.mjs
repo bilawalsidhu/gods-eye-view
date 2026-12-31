@@ -64,6 +64,41 @@ function guardFixture({ maximumZoomDistance = Infinity } = {}) {
     roll: 0,
     transform: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY),
     views: [],
+    orientationVectors() {
+      // Back the angle-based fixture with a real camera for vector reads.
+      if (!this.backingCamera) {
+        this.backingCamera = new Cesium.Camera({
+          canvas: {
+            clientWidth: 1200,
+            clientHeight: 800,
+            width: 1200,
+            height: 800,
+          },
+          drawingBufferWidth: 1200,
+          drawingBufferHeight: 800,
+          mapProjection: new Cesium.GeographicProjection(),
+          globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+          mapMode2D: Cesium.MapMode2D.INFINITE_SCROLL,
+          mode: Cesium.SceneMode.SCENE3D,
+          pixelRatio: 1,
+        });
+      }
+      this.backingCamera.setView({
+        destination: this.positionWC,
+        orientation: {
+          heading: this.heading,
+          pitch: this.pitch,
+          roll: this.roll,
+        },
+      });
+      return this.backingCamera;
+    },
+    get directionWC() {
+      return this.orientationVectors().directionWC;
+    },
+    get upWC() {
+      return this.orientationVectors().upWC;
+    },
     get positionCartographic() {
       return {
         height: this.height,
@@ -196,8 +231,8 @@ test('a tilted wheel zoom-out pitches down and preserves heading and roll', () =
   const target = maxPitchForHeight(1_000_000);
   assert.ok(f.camera.pitch < Cesium.Math.toRadians(-25));
   assert.ok(f.camera.pitch > target, 'eases rather than snapping');
-  assert.equal(f.camera.heading, 0.4);
-  assert.equal(f.camera.roll, 0);
+  assert.ok(Math.abs(f.camera.heading - 0.4) < 1e-10);
+  assert.ok(Math.abs(Cesium.Math.negativePiToPi(f.camera.roll)) < 1e-10);
   for (let i = 1; i <= 40; i++) f.frame(1_000_000 + i);
   assert.ok(
     Math.abs(f.camera.pitch - maxPitchForHeight(f.camera.height)) < 1e-3,
@@ -766,15 +801,22 @@ test('a tracked camera cannot climb past the ceiling from its target', () => {
 test('the guard installs on the viewer and hands back its disposer', () => {
   const controller = { maximumZoomDistance: Infinity };
   const scene = {
+    canvas: { clientWidth: 1200, clientHeight: 800, width: 1200, height: 800 },
+    drawingBufferWidth: 1200,
+    drawingBufferHeight: 800,
+    mapProjection: new Cesium.GeographicProjection(),
+    globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+    mapMode2D: Cesium.MapMode2D.INFINITE_SCROLL,
     mode: Cesium.SceneMode.SCENE3D,
+    pixelRatio: 1,
     screenSpaceCameraController: controller,
     preRender: new Cesium.Event(),
     postUpdate: new Cesium.Event(),
   };
-  const camera = {
-    position: Cesium.Cartesian3.fromDegrees(0, 0, 1_000_000),
-    positionCartographic: { height: 1_000_000 },
-  };
+  const camera = new Cesium.Camera(scene);
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(0, 0, 1_000_000),
+  });
   const viewer = { scene, camera, canvas: new EventTarget() };
   const handoffs = new Set();
   const dispose = installZoomOutGuard(viewer, {
@@ -799,4 +841,67 @@ test('the guard installs on the viewer and hands back its disposer', () => {
   assert.equal(scene.preRender.numberOfListeners, 0);
   assert.equal(scene.postUpdate.numberOfListeners, 0);
   assert.equal(handoffs.size, 0);
+});
+
+test('parked frames leave a real Cesium camera bit-identical in 3D', () => {
+  for (const inputs of [true, false]) {
+    const scene = {
+      canvas: {
+        clientWidth: 1200,
+        clientHeight: 800,
+        width: 1200,
+        height: 800,
+      },
+      drawingBufferWidth: 1200,
+      drawingBufferHeight: 800,
+      mapProjection: new Cesium.GeographicProjection(),
+      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+      mapMode2D: Cesium.MapMode2D.INFINITE_SCROLL,
+      mode: Cesium.SceneMode.SCENE3D,
+      pixelRatio: 1,
+      preRender: new Cesium.Event(),
+      postUpdate: new Cesium.Event(),
+      screenSpaceCameraController: {
+        maximumZoomDistance: Infinity,
+        enableInputs: inputs,
+        zoomEventTypes: [WHEEL],
+      },
+    };
+    const camera = new Cesium.Camera(scene);
+    scene.camera = camera;
+    camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(28.9784, 41.0082, 450_000),
+      orientation: { heading: 1.2, pitch: -0.8, roll: 0.1 },
+    });
+    const vectors = () =>
+      [camera.direction, camera.up, camera.right].flatMap((v) => [
+        v.x,
+        v.y,
+        v.z,
+      ]);
+    const before = vectors();
+    const dispose = installZoomOutGuard(
+      { scene, camera, canvas: scene.canvas },
+      {
+        createAggregator: () => ({
+          isMoving: () => false,
+          getMovement: () => undefined,
+          reset() {},
+          destroy() {},
+        }),
+        requestRender() {},
+      },
+    );
+    try {
+      for (let i = 0; i < 100; i++) scene.preRender.raiseEvent(scene);
+      const after = vectors();
+      for (let i = 0; i < before.length; i++)
+        assert.ok(
+          Object.is(after[i], before[i]),
+          'camera vector component ' + i + ' changed',
+        );
+    } finally {
+      dispose();
+    }
+  }
 });
