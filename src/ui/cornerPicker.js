@@ -1,6 +1,6 @@
 /**
- * The picker of the bottom-right corner row (the language): a HUD button that
- * opens a listbox. The logic is pure and DOM-free; CornerPicker.vue
+ * The pickers of the bottom-right corner row (language, color theme): a HUD
+ * button that opens a listbox. The logic is pure and DOM-free; CornerPicker.vue
  * renders it.
  *
  * The list follows the ARIA listbox pattern: the button opens it, focus moves

@@ -1,59 +1,51 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { t } from '../../../i18n/index.js';
+import { createCornerPickerModel } from '../../cornerPicker.js';
 import {
   PAGE_THEMES,
   PAGE_THEME_NAMES,
   getPageTheme,
   setPageTheme,
 } from '../../pageTheme.js';
-import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
+import CornerPicker from './CornerPicker.vue';
 
-// The color theme in the Visual panel, under Map source: the page's own look
-// and every theme, each a tile like the looks above with the theme's surface
-// and accent on it. A choice shows at once and is kept for the next visit.
+// The color theme picker: the page's own look and every theme, in the corner
+// row's picker. A choice shows at once and is kept for the next visit.
+const emit = defineEmits(['open-change']);
 
-/** The page's own look has no name of its own; its tile needs one. */
+/** The page's own look has no name of its own; an option needs a code. */
 const OWN_LOOK = 'classic';
 
 const theme = shallowRef(getPageTheme());
-// The application or a reset may set the theme itself (`setPageTheme`).
-const sync = () => {
+// An application may set the theme itself (`setPageTheme`).
+const watcher = new MutationObserver(() => {
   theme.value = getPageTheme();
-};
-const watcher = new MutationObserver(sync);
-onMounted(() => {
-  sync();
-  watcher.observe(document.documentElement, { attributeFilter: ['data-theme'] });
 });
+onMounted(() =>
+  watcher.observe(document.documentElement, { attributeFilter: ['data-theme'] }),
+);
 onBeforeUnmount(() => watcher.disconnect());
-const tiles = computed(() =>
-  ['', ...PAGE_THEMES].map((name) => ({
-    name,
-    id: name || OWN_LOOK,
-    label: PAGE_THEME_NAMES[name] ?? t('Classic'),
-  })),
+const nameOf = (name) => PAGE_THEME_NAMES[name] ?? t('Classic');
+const model = computed(() =>
+  createCornerPickerModel({
+    options: ['', ...PAGE_THEMES].map((name) => ({
+      code: name || OWN_LOOK,
+      nativeName: nameOf(name),
+      localName: '',
+      selected: name === theme.value,
+    })),
+  }),
 );
 
-const choose = (name) => {
-  theme.value = setPageTheme(name);
+const choose = (code) => {
+  theme.value = setPageTheme(code === OWN_LOOK ? '' : code);
 };
 </script>
 
 <template>
-  <p class="visual-presets__heading">{{ t('Color theme') }}</p>
-  <div id="theme-picker" class="visual-presets__themes" role="group" :aria-label="t('Color theme')">
-    <UiButton size="large"
-      v-for="tile in tiles"
-      :key="tile.id"
-      class="visual-presets__style"
-      :pressed="theme === tile.name"
-      pressed-class="active"
-      :data-theme-option="tile.id"
-      @click="choose(tile.name)"
-    >
-      <span class="visual-presets__swatch" aria-hidden="true"></span>
-      <span class="visual-presets__label">{{ tile.label }}</span>
-    </UiButton>
-  </div>
+  <CornerPicker id="theme-picker" :model="model" :button-label="t('Color theme: {theme}', { theme: nameOf(theme) })" :title="t('Change the color theme')" :heading="t('Color theme')" :on-select="choose" @open-change="emit('open-change', $event)">
+    <template #button><UiIcon name="palette" class="corner-picker-icon" :size="null" /></template>
+  </CornerPicker>
 </template>
