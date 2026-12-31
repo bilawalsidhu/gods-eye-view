@@ -491,6 +491,16 @@ export function selectedTiles(tileset) {
 }
 
 /**
+ * The volume a 3D tile and all its descendants lie in: an oriented box (a
+ * region's too) or a sphere, both with `distanceSquaredTo`.
+ * @param {object} tile Cesium3DTile.
+ * @returns {object|undefined}
+ */
+export function tileVolume(tile) {
+  return tile?._boundingVolume?.boundingVolume;
+}
+
+/**
  * The loaded surface's height at a point: 3D tiles and terrain, as Cesium's
  * own collision and clamping find it (`Scene#getHeight`, marked private).
  * `anchoredZoom.js` keeps an anchored zoom's eye above it.

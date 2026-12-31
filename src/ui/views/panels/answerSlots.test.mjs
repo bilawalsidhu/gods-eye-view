@@ -112,7 +112,7 @@ test('no slots: chat messages serialize exactly as before', (t) => {
       toolResults: [],
     },
   ]);
-  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], recent: [], miniReply: '', status: '', rows: 1, draft: '' };
   const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
   const html = el.querySelector('#gev-chat-messages').innerHTML;
   assert.equal(html.slice(html.indexOf('<div class="gev-chat-message"')), CHAT_MESSAGES_BASELINE);
@@ -156,7 +156,7 @@ test('the footer gets each reply its own toolResults; none without a footer', (t
     empty: false,
     attachments: [],
     layers: [],
-    suggestions: [],
+    suggestions: [], recent: [],
     miniReply: '',
     status: '',
     rows: 1,
@@ -202,7 +202,7 @@ test('a reply footer sits in the reply column, not the avatar column', async (t)
       toolResults: [],
     },
   ]);
-  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], recent: [], miniReply: '', status: '', rows: 1, draft: '' };
   const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
   const footers = [...el.querySelectorAll('.footer')];
   assert.equal(footers.length, 2);
@@ -279,7 +279,7 @@ test("the attachments' note counts what the draft carries, and goes with the las
     ],
     draftReferenceName: '',
     layers: [],
-    suggestions: [],
+    suggestions: [], recent: [],
     miniReply: '',
     status: '',
     rows: 1,

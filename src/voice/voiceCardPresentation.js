@@ -10,6 +10,7 @@ import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
 import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 
 import { getLocale, msg, t } from '../i18n/index.js';
+import { isRtlLocale } from '../i18n/locale.js';
 /**
  * Pure presentation of the voice card nested in the voice control: captions,
  * the current plan, the latest result and its numbered referents.
@@ -31,6 +32,9 @@ const MAX_TRANSLATED_TITLE = 120;
 
 const titleMax = () =>
   getLocale() === 'en' ? MAX_TITLE : MAX_TRANSLATED_TITLE;
+
+/** The direction of the language texts are worded in now. */
+export const textDirection = () => (isRtlLocale(getLocale()) ? 'rtl' : 'ltr');
 
 const STATUS_TEXT = Object.freeze({
   running: msg('in progress'),
@@ -291,6 +295,8 @@ export function reduceVoiceCard(state, event) {
         ...next,
         result: {
           display: shown.display,
+          // Its text keeps the language it was made in after a switch.
+          dir: textDirection(),
           // A failed result's lines are its error: shown whole, wrapped.
           wholeLines: result.ok === false,
           referents: normalizeReferents(
@@ -342,6 +348,16 @@ function cardLine(line, max) {
   return open > 0 ? text + '\u2069'.repeat(open) : text;
 }
 
+// A card's text prints in the direction of the language it was made in. A note
+// worded now, in a language of the other direction, carries its own in its
+// text, so it keeps it when notes are merged or joined. The note is cut before:
+// the characters added here do not count towards its limit.
+function wordedNow(note, cardDir) {
+  const dir = textDirection();
+  if (!cardDir || cardDir === dir) return note;
+  return `${dir === 'rtl' ? '\u2067' : '\u2066'}${note}\u2069`;
+}
+
 /**
  * Format one presented tool result (`presentResult` output or voice card
  * `state.result`) into the structured card view shared by VoiceCard and
@@ -350,23 +366,23 @@ function cardLine(line, max) {
  */
 export function formatResultCardView(resultState) {
   const display = resultState?.display || null;
+  const noteLine = (note) =>
+    cardLine(note, display?.preserveNotes ? Infinity : 96);
   const allNotes = [
-    ...(display?.notes || []),
-    ...outlineNotes(resultState?.outlines),
-    ...(display?.sources || []).map((source) =>
-      t('Source: {label}', { label: source.label }),
-    ),
+    ...(display?.notes || []).map(noteLine),
+    ...[
+      ...outlineNotes(resultState?.outlines),
+      ...(display?.sources || []).map((source) =>
+        t('Source: {label}', { label: source.label }),
+      ),
+    ].map((note) => wordedNow(noteLine(note), resultState?.dir)),
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
   // the last row. Keep t()'s bidi isolates as the title and lines do.
   // Other tool cards retain their compact note contract.
   const completeNotes = display?.preserveNotes
-    ? [
-        ...new Set(
-          allNotes.map((note) => cardLine(note, Infinity)).filter(Boolean),
-        ),
-      ]
+    ? [...new Set(allNotes.filter(Boolean))]
     : null;
   const notes = completeNotes
     ? completeNotes.length > MAX_NOTES
@@ -375,7 +391,7 @@ export function formatResultCardView(resultState) {
           completeNotes.slice(MAX_NOTES - 1).join('; '),
         ]
       : completeNotes
-    : allNotes.map((note) => cardLine(note, 96)).slice(0, MAX_NOTES);
+    : allNotes.slice(0, MAX_NOTES);
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
@@ -399,6 +415,7 @@ export function formatResultCardView(resultState) {
         cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
       )
       .slice(0, MAX_LINES),
+    dir: resultState?.dir,
     referents,
     notes,
     totalCount:

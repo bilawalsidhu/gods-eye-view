@@ -393,6 +393,9 @@ export function createFlightSnapshotRenderer({
         ? 'remove'
         : judged;
     };
+    const polls = followsClock(flightState)
+      ? (flightState.timeline?.stepsApplied?.() ?? 1)
+      : 1;
     const absentIds = [];
     for (const icao24 of flightState._icons.ids()) {
       if (!currentIcaos.has(icao24)) absentIds.push(icao24);
@@ -411,6 +414,7 @@ export function createFlightSnapshotRenderer({
                 likelyLanded: queries._likelyLanded(icao24),
                 tracked: icao24 === flightState._trackedIcao,
                 nowMs: flightState.now?.(),
+                polls,
               });
       if (absence === 'retain') continue;
       if (absence === 'stale') {

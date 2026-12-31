@@ -766,7 +766,9 @@ function areaCard(result, args = {}) {
           `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
         ),
       lines: [
-        Number.isFinite(km2) && km2 > 0 ? `${formatNumber(km2)} km²` : null,
+        Number.isFinite(km2) && km2 > 0
+          ? formatQuantity(km2, 'km²', { useGrouping: true })
+          : null,
         shownLine(display.basis),
         shownLine(display.parts),
         shownLine(display.drawnParts),

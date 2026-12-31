@@ -27,7 +27,7 @@
   color: var(--color-accent-pale);
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   padding: 4px 7px;
   cursor: text;
   transition:
