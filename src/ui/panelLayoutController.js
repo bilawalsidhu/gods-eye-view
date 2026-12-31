@@ -2,6 +2,7 @@
 import { watch } from 'vue';
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
+import { isRailScrollerMutation } from './rightPanelRail.js';
 import { PanelRoom } from './panelRoom.js';
 import { holdLeftPanelEdge, panelEdge } from './panelEdge.js';
 import { startColumn, startPanelsCovered } from './coveredStartPanels.js';
@@ -99,6 +100,9 @@ export class PanelLayoutController {
     this._watchedRowWords = new Set();
     this._rightStackHudTransitionHandler = null;
     this._rightStackLayoutFrame = null;
+    // Whether more than what the panels' scrollers hold changed since the
+    // last pass.
+    this._rightStackChanged = true;
     this._rightStackMutationObserver = null;
     this._rightStackPreferredPanelId = null;
     this._rightStackReconsiderAutoCollapse = false;
@@ -163,6 +167,10 @@ export class PanelLayoutController {
               record.target === stack &&
               record.attributeName === 'data-corner-reserve',
           ),
+          contentsOnly: records.every(
+            (record) =>
+              isPanelRailMutation(record) || isRailScrollerMutation(record),
+          ),
         });
       });
       this._rightStackMutationObserver.observe(stack, {
@@ -207,8 +215,12 @@ export class PanelLayoutController {
     this._scheduleRightPanelLayout();
   }
 
-  _scheduleRightPanelLayout({ reconsiderAutoCollapse = false } = {}) {
+  _scheduleRightPanelLayout({
+    reconsiderAutoCollapse = false,
+    contentsOnly = false,
+  } = {}) {
     if (this.destroyed) return;
+    if (!contentsOnly) this._rightStackChanged = true;
     if (reconsiderAutoCollapse) this._rightStackReconsiderAutoCollapse = true;
     if (!this._rightPanelStack || this._rightStackLayoutFrame !== null) return;
     this._rightStackLayoutFrame = requestAnimationFrame(() => {
@@ -225,7 +237,9 @@ export class PanelLayoutController {
           this._presentPanel(panel, { collapsed: false, auto: null });
         }
       }
-      this._syncRightPanelAdaptiveLayout();
+      const contentsOnly = !this._rightStackChanged;
+      this._rightStackChanged = false;
+      this._syncRightPanelAdaptiveLayout({ contentsOnly });
       this._settlePanelRoom();
     });
   }
@@ -262,9 +276,10 @@ export class PanelLayoutController {
     });
   }
 
-  _syncRightPanelAdaptiveLayout() {
+  _syncRightPanelAdaptiveLayout({ contentsOnly = false } = {}) {
     if (this.destroyed) return;
     layoutRightPanelRail({
+      contentsOnly,
       stack: this._rightPanelStack,
       obstacles: document.querySelectorAll(RIGHT_STACK_OBSTACLE_SELECTOR),
       windowRef: window,
