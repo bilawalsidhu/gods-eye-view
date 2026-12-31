@@ -294,6 +294,9 @@ export class DetectionColumns {
     this.override = new Float64Array(0);
     /** Bumped whenever `order` changes. */
     this.orderRevision = 0;
+    // Whether its layer is still listing what it lists next: detection asks
+    // for paints until it has, then picks labels from the new list.
+    this.listing = false;
     /** Bumped whenever the dictionaries change. */
     this.dictionaryRevision = 0;
     /** The slots with `FLAG_TRACKED`. */

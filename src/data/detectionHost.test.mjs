@@ -1,3 +1,4 @@
+import { DetectionSource } from './detectionSource.js';
 import { bindOverlayPorts } from '../testSupport/fakeOverlayPorts.mjs';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -4660,6 +4661,50 @@ test('non-square aircraft exclusion footprint preserves vertically clear vessel 
   } finally {
     destroyDetection();
     destroyWorldOverlay();
+    env.cleanup();
+  }
+});
+
+test('labels are picked anew once a source that was still listing has listed all, with nothing else asking', () => {
+  const env = installEnvironment();
+  const source = new DetectionSource();
+  const place = (id, x) => {
+    const slot = source.slotFor(id);
+    source.setPoint(slot, new Cesium.Cartesian3(x, 0, 6_356_752));
+    source.setType(slot, 'FIRE');
+    source.setTier(slot, 'fire');
+    source.setLabel(slot, id);
+    source.setFlags(slot, 0);
+    source.setNoSize(slot);
+    return slot;
+  };
+  const paint = (ms) => {
+    env.advance(ms);
+    env.postRender.raise();
+    return getDetectionDiagnostics();
+  };
+  try {
+    initWorldOverlay(env.viewer);
+    source.setOrder([place('FIRST', 0)], 1);
+    initDetection(
+      env.viewer,
+      [{ id: 'local-firms', getDetectionSource: () => source }],
+      () => {},
+    );
+    setMode('DENSE');
+    paint(250);
+    paint(250);
+    const { solveRevision } = getDetectionDiagnostics();
+    source.listing = true;
+    assert.equal(paint(5).solveRevision, solveRevision);
+    source.setOrder([source.slotOf('FIRST'), place('SECOND', 10_000)], 2);
+    source.listing = false;
+    assert.equal(paint(5).solveRevision, solveRevision);
+    // Its next paint, too soon for the regular one, picks them.
+    assert.equal(paint(5).solveRevision, solveRevision + 1);
+    assert.equal(getDetectionDiagnostics().observationCount, 2);
+    assert.equal(paint(5).solveRevision, solveRevision + 1);
+  } finally {
     env.cleanup();
   }
 });

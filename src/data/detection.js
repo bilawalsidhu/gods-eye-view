@@ -1521,6 +1521,7 @@ function _packedFor(mod) {
 function _sourceOf(layer, query) {
   if (typeof layer.getDetectionSource !== 'function') return null;
   const source = layer.getDetectionSource(query);
+  if (source?.listing === true) _listingSeen = true;
   return source && typeof source === 'object' && source.packed === false
     ? source
     : null;
@@ -2383,6 +2384,10 @@ let _surfaceDepthFallbackReported = false;
  */
 const _lastLabelSolve = new Float64Array(1);
 let _labelSolveDirty = true;
+// Whether a source asked this paint is still listing (`listing`), and whether
+// one was the paint before.
+let _listingSeen = false;
+let _wasListing = false;
 let _lastDiagnostics = null;
 let _lastSolveSnapshot = {
   demandByLayer: {},
@@ -4279,7 +4284,7 @@ function _refreshSources() {
     const layer = range.layer;
     if (layer._record?.enabled === false) continue;
     try {
-      layer.getDetectionSource(null);
+      if (layer.getDetectionSource(null)?.listing === true) _listingSeen = true;
     } catch {
       // A layer can be unavailable during teardown.
       continue;
@@ -8168,6 +8173,7 @@ function _drawOverlay(frame) {
     }
     _labelSolveDirty = true;
   }
+  _listingSeen = false;
   let shouldSolve =
     _labelSolveDirty ||
     isSettle ||
@@ -9776,13 +9782,17 @@ function _drawOverlay(frame) {
   _drawScanlines(width, height, now);
   _drawModeBanner(pass.visibleCount, sampledCount);
   _releaseSweepRefs();
+  // A source's new list is all there: labels are picked from it even if
+  // nothing else asks for a paint.
+  if (_wasListing && !_listingSeen && !pass.didSolve) _labelSolveDirty = true;
+  _wasListing = _listingSeen;
   return {
     didSolve: pass.didSolve,
     solveMs: pass.solveMs,
     fadingCount,
     animatingCount: totalAnimatingLabels,
     animatingBoxCount,
-    solvePending: _labelSolveDirty || pass.settleRampPending,
+    solvePending: _labelSolveDirty || pass.settleRampPending || _listingSeen,
     nextCooldownRetryAt: pass.nextCooldownRetryAt,
   };
 }
