@@ -1,9 +1,9 @@
 import { msg, t } from '../i18n/index.js';
 
 /**
- * Chat suggestions and the one chat preference (quick commands), written to
- * the voice control presenter. Recent commands and autocomplete are always on;
- * command history is deliberately transient.
+ * Chat suggestions, past questions and the one chat preference (quick
+ * commands, off until turned on), written to the voice control presenter.
+ * Autocomplete is always on; past questions are deliberately transient.
  */
 export function bindChatPreferences({
   ui,
@@ -12,7 +12,7 @@ export function bindChatPreferences({
   setDraft,
 }) {
   const key = 'gev.chat.preferences';
-  let quick = true;
+  let quick = false;
   let recent = [];
   let historyIndex = -1;
   let saved = { text: '', reference: null };
@@ -51,7 +51,6 @@ export function bindChatPreferences({
           .slice(0, 4),
       });
     } else {
-      groups.push({ label: t('Recent'), items: recent.slice(0, 3) });
       if (quick)
         groups.push({
           label: t('Quick commands'),
@@ -60,6 +59,7 @@ export function bindChatPreferences({
     }
     ui.update('chat', {
       quickChecked: quick,
+      recent: [...recent],
       suggestions: groups.filter((group) => group.items.length),
     });
   }
@@ -82,6 +82,20 @@ export function bindChatPreferences({
       render();
     },
     /**
+     * Put a past question in the input. As with Up, Down brings back the
+     * draft it replaced.
+     * @param {string} text
+     */
+    recall(text) {
+      const index = recent.indexOf(text);
+      if (index < 0) return;
+      if (historyIndex < 0)
+        saved = { text: getDraft(), reference: getReference() };
+      historyIndex = index;
+      setDraft(text, { caret: text.length });
+      render();
+    },
+    /**
      * Up and Down recall earlier messages from the start of the input, and
      * restore the unsent draft. Returns whether the key was used.
      * @param {KeyboardEvent} event
@@ -100,9 +114,16 @@ export function bindChatPreferences({
       )
         return false;
       const up = event.key === 'ArrowUp';
-      // Keep history navigation at the start of recalled text. Moving the
+      // Keep history navigation at the start of recalled text, and for Down
+      // also at its end, where a picked question leaves the caret. Moving the
       // caret into a message returns arrow keys to native textarea editing.
-      if (input.selectionStart !== 0 || (!up && historyIndex < 0)) return false;
+      const caret = input.selectionStart;
+      if (
+        up
+          ? caret !== 0
+          : historyIndex < 0 || (caret !== 0 && caret !== input.value.length)
+      )
+        return false;
       event.preventDefault();
       if (up) {
         if (historyIndex < 0)

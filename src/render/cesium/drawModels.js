@@ -470,6 +470,32 @@ const scratchL = new Float64Array(12);
 /** How far from the identity a part's matrix may be and still be at rest. */
 const AT_REST_EPSILON = 1e-9;
 
+/** How far a model near the ground moves before the light its surroundings
+ *  give it is worked out again, metres (Cesium's own default). */
+const ENVIRONMENT_STEP_M = 1000;
+/** And one high up, as a share of its height. */
+const ENVIRONMENT_STEP_HEIGHT_SHARE = 0.1;
+/** At most this, metres: under half a degree round the Earth. */
+const ENVIRONMENT_STEP_MOST_M = 50_000;
+
+/**
+ * How far the model posed by `matrix` moves before the light from its
+ * surroundings (Cesium's dynamic environment map) is worked out again. It
+ * takes several frames, and its maps and the model's draw commands are made
+ * anew: a space station, 7.7 km a second, did it all the time. What
+ * surrounds a model turns by its move over its height, so high up it may
+ * move farther for the same light.
+ */
+export function environmentStepM(matrix) {
+  const heightM =
+    Math.hypot(matrix[12], matrix[13], matrix[14]) -
+    Cesium.Ellipsoid.WGS84.maximumRadius;
+  return Math.min(
+    ENVIRONMENT_STEP_MOST_M,
+    Math.max(ENVIRONMENT_STEP_M, heightM * ENVIRONMENT_STEP_HEIGHT_SHARE),
+  );
+}
+
 /** Highlight colours by what was asked, read once (a few at most). */
 const highlightColors = new Map();
 
@@ -1157,6 +1183,8 @@ export function createModelSets({
     const manager = model.environmentMapManager;
     if (manager && manager.enabled !== environment)
       manager.enabled = environment;
+    if (manager)
+      manager.maximumPositionEpsilon = environmentStepM(scratchMatrix);
     const range = item.displayRange;
     const rangeKey = range ? `${range[0]},${range[1]}` : '';
     if (!was || was.range !== rangeKey)

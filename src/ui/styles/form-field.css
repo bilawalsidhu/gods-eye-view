@@ -19,7 +19,7 @@
   color-scheme: dark;
 }
 .gev-field {
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   padding: 6px 8px;
 }
 

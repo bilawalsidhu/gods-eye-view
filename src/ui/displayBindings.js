@@ -3,6 +3,8 @@ import { createFrameRateMonitor } from './frameRateMonitor.js';
 import { bindApplicationShortcuts } from './visualInput.js';
 import { GLOBAL_POST_DEFAULTS } from './visualPresets.js';
 import { useDisplayStore } from './stores/display.js';
+import { useThemePickerStore } from './stores/themePicker.js';
+import { setPageTheme } from './pageTheme.js';
 import { applicationPinia } from './vueRuntime.js';
 
 /** Own keyboard/display event subscriptions; settings remain with their state owners. */
@@ -155,6 +157,8 @@ export class DisplayBindings {
       // Back to the out-of-the-box look (docs/CURRENT-STATE.md, Reset to default).
       resetVisual: visual(() => {
         this.setStyle('normal');
+        // Where the application offers the themes itself, they are its own.
+        if (useThemePickerStore(applicationPinia()).shown) setPageTheme('');
         // Every style's parameters back on their canonical values.
         this._resetStyleParams();
         this._applyGlobalPostDefaults();

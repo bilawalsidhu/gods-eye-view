@@ -283,6 +283,17 @@ test('the query port’s picks and heights are the native camera’s', () => {
   assert.equal(make([]).native.pickPosition, undefined, 'none without one');
 });
 
+test('whether surface is within reach is the query’s answer, where it has one', () => {
+  const asked = [];
+  const { native } = make([], {
+    query: { surfaceWithin: (...args) => (asked.push(args), false) },
+  });
+  const point = { x: 1, y: 2, z: 3 };
+  assert.equal(native.surfaceWithin(point, 40, { against: 'tiles' }), false);
+  assert.deepEqual(asked, [[point, 40, { against: 'tiles' }]]);
+  assert.equal(make([]).native.surfaceWithin, undefined, 'none without one');
+});
+
 test('a drawn item’s position is the draw port’s, where it has one', () => {
   const asked = [];
   const { native } = make([], {

@@ -235,7 +235,7 @@ export function hudSummaryInput(context) {
  * @param {{ now?: number }} [options]
  * @returns {{
  *   enabledLayerLabels: string[],
- *   enabledLayers: Array<{id: string|null, name: string|null, feedState: string, source: string|null, count: number}>,
+ *   enabledLayers: Array<{id: string|null, name: string|null, feedState: string, source: string|null, count: number|null}>,
  *   feedProvenance: object,
  * }}
  */

@@ -605,6 +605,34 @@ test('rows that cannot make a result fit leave it reduced as before', () => {
   assert.deepEqual(out.data, beside.data);
 });
 
+test('a result reduced for history keeps the live feed count and the area it covers', () => {
+  const countedOver = 'a box around "Oakland", not its outline';
+  const liveFeed = { count: 4, countedOver, summary: 'x'.repeat(300) };
+  const answer = { ok: true, say: '2 ships.', liveFeed, note: 'x'.repeat(200) };
+  const out = boundedToolResult(answer, 300);
+  assert.deepEqual(out.liveFeed, { count: 4, countedOver });
+  // A feed that brought no count has nothing to keep.
+  const failed = { ...answer, liveFeed: { error: 'x'.repeat(300) } };
+  assert.equal(
+    boundedToolResult(failed, 300).liveFeed,
+    '[omitted oversized field]',
+  );
+});
+
+test('a result of many small fields keeps its counts and say line, not placeholders', () => {
+  const kept = {
+    ok: true,
+    say: '2 ships.',
+    count: 2,
+    liveFeed: { count: 4, countedOver: 'a box around "Oakland"' },
+  };
+  const small = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`field${i}`, 'x'.repeat(20)]),
+  );
+  const out = boundedToolResult({ ...kept, ...small }, 300);
+  assert.deepEqual(out, { ...kept, truncated: true });
+});
+
 test('OpenAI native tool pairs round-trip malformed arguments and incomplete usage', async () => {
   const requests = [],
     events = [],

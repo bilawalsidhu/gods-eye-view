@@ -283,7 +283,10 @@ test('a nearest aircraft picked after a failed refresh says the refresh failed',
     feed: { state: 'nominal', refreshed: false },
     aircraft: { callsign: 'NEAR1', distanceKm: 1.2 },
   });
-  assert.equal(picked.say, 'Selected NEAR1, 1.2 km from Austin, refresh failed.');
+  assert.equal(
+    picked.say,
+    'Selected NEAR1, 1.2 km from Austin, refresh failed.',
+  );
   assertSpeakable(picked.say);
   assert.deepEqual(picked.display.notes, [
     'Refresh failed: from the last update',
@@ -543,7 +546,10 @@ test('analyst speech says how many records an unknown value left out of the coun
     '0 aircraft in view. 1,200 not counted: origin or value unknown.',
   );
   assertSpeakable(both);
-  assert.equal(attachVoiceResult('analyst_query', raw).say, '0 aircraft in view.');
+  assert.equal(
+    attachVoiceResult('analyst_query', raw).say,
+    '0 aircraft in view.',
+  );
 });
 
 test('a Contacts-window answer names the unknown field it left records out for', async () => {
@@ -833,7 +839,10 @@ test("ar: a tool error drops a place name's own bidi controls and keeps the tran
       error: 'No Mapillary imagery near \u202EAlexanderplatz\u202C',
     }).display.lines;
     assert.doesNotMatch(line, /[\u202A-\u202E]/);
-    assert.ok(line.includes('\u2068Alexanderplatz\u2069'), JSON.stringify(line));
+    assert.ok(
+      line.includes('\u2068Alexanderplatz\u2069'),
+      JSON.stringify(line),
+    );
   } finally {
     setLocale('en');
   }
