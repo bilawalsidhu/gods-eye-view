@@ -4760,11 +4760,11 @@ slower every minute), each asked for while the newest is still 2 seconds of play
 ahead of the time, so a contact first seen between two is loaded before its time
 comes: contacts are drawn from the fixes of the snapshots either side. An aircraft a
 snapshot lacks has missed every step it stands for, and goes with the second that
-lacks it. A contact an incomplete snapshot lacks is kept five minutes, or one
-and a half times as far as this snapshot or the one before stands past the last
-when that is longer
+lacks it. A contact an incomplete snapshot lacks is kept five minutes, or when
+that is longer, as long as the clock came since the last was applied and half as
+long again as between the last two
 (`keepMissingMs` in `src/time/snapshotTimeline.js`), so one snapshot never takes
-it away. Stopped, the snapshot of the very step is asked for. Play
+it away, however late it comes. Stopped, the snapshot of the very step is asked for. Play
 holds only a minute short of where the newest snapshot's fixes end (as far as
 nine in ten of its records' fixes reach, at most the declared span; the minute
 at most half of it), not at the step still loading. An aircraft keeps the fixes it holds

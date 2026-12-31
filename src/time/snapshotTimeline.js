@@ -39,9 +39,6 @@ export const SNAPSHOT_STRIDE_MAX_MS = 360_000;
  * snapshot lacks (`keepMissingMs`).
  */
 export const SNAPSHOT_KEEP_MISSING_MS = 5 * 60_000;
-/** The snapshots it keeps one for at least, however far apart they come: past
- *  the first that lacks it, so a single one never takes it away. */
-const KEEP_MISSING_SNAPSHOTS = 1.5;
 
 /**
  * How far apart, in real time, the layers on one clock ask for their next
@@ -155,8 +152,11 @@ export function createSnapshotTimeline({
   // Each request's number; an answer to an older one is dropped.
   let sequence = 0;
   let inflight = null;
-  // How many steps the snapshot applied last stood past the one before it.
-  let lastSteps = 1;
+  // Where the clock was as the last snapshot was applied, when the layer took
+  // its contacts as last seen (null: none yet), and how far it had come since
+  // the one before.
+  let appliedAt = null;
+  let appliedGapMs = 0;
   // The times of the newest and oldest snapshots applied since the last jump.
   let lead = null;
   let base = null;
@@ -307,6 +307,8 @@ export function createSnapshotTimeline({
         resume();
       }, SNAPSHOT_RETRY_MS);
     };
+    // Where the clock was as it was applied.
+    let takenAt = null;
     Promise.resolve()
       .then(() =>
         load(atMs, {
@@ -316,8 +318,9 @@ export function createSnapshotTimeline({
           // The rows are planned as they apply: what they tell is known by
           // then, not only once the load answers.
           applying: () => {
-            if (mine === sequence && !controller.signal.aborted)
-              held(atMs, replace);
+            if (mine !== sequence || controller.signal.aborted) return;
+            takenAt ??= clock.now();
+            held(atMs, replace);
           },
         }),
       )
@@ -333,7 +336,10 @@ export function createSnapshotTimeline({
           }
           settle(true);
           inflight = null;
-          lastSteps = steps;
+          takenAt ??= clock.now();
+          appliedGapMs =
+            replace || appliedAt === null ? 0 : takenAt - appliedAt;
+          appliedAt = takenAt;
           if (replace) refreshOwed = false;
           behind = told;
           held(atMs, replace, applied?.reachMs);
@@ -742,14 +748,18 @@ export function createSnapshotTimeline({
     stepsApplied: () => inflight?.steps ?? 1,
     /** How long (ms of the timeline) a layer keeps a contact since it was
      *  last in a snapshot, while the one being applied is incomplete and
-     *  lacks it. A play slowed down reaches the step after a long one only
-     *  once it has played through it, so the one before counts too. */
+     *  lacks it: as far as the clock came since the last was applied, however
+     *  late either was, and half as far as it had come to that one, so a
+     *  contact the last lacked too goes. */
     keepMissingMs: () =>
       Math.max(
         SNAPSHOT_KEEP_MISSING_MS,
-        Math.max(inflight?.steps ?? 1, lastSteps) *
-          (timeline?.stepMs ?? 0) *
-          KEEP_MISSING_SNAPSHOTS,
+        (appliedAt === null ? 0 : clock.now() - appliedAt) +
+          Math.max(
+            appliedGapMs,
+            (inflight?.steps ?? 1) * (timeline?.stepMs ?? 0),
+          ) /
+            2,
       ),
     /** The source's timeline while the layer follows the clock, else null. */
     get timeline() {

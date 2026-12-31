@@ -978,11 +978,9 @@ async function playedAt(rate, forMs) {
   h.furthest = 0;
   h.nearest = Infinity;
   h.steps = new Set();
-  h.keeps = new Set();
   const answerAll = async () => {
     while (h.pending.length) {
       h.steps.add(h.follower.stepsApplied());
-      h.keeps.add(h.follower.keepMissingMs());
       const ahead = h.pending[0].atMs - h.clock.now();
       h.furthest = Math.max(h.furthest, ahead);
       if (h.clock.isPlaying() && h.clock.now() > at + 60_000)
@@ -1015,10 +1013,6 @@ test('with fixes past each snapshot, a fast play asks for a snapshot about every
   assert.ok(h.nearest >= 60 * SNAPSHOT_AHEAD_MS + stride - 2 * 6_000);
   assert.ok(h.furthest <= 60 * SNAPSHOT_AHEAD_MS + stride);
   assert.deepEqual([...h.steps].sort(), [1, 6], 'the first, then each');
-  // A contact one incomplete snapshot lacks is there still for the next, and
-  // goes with it if that lacks it too.
-  assert.deepEqual([...h.keeps], [SNAPSHOT_KEEP_MISSING_MS, 540_000]);
-  assert.ok(stride < 540_000 && 2 * stride > 540_000);
   assert.equal(h.follower.stepsApplied(), 1, 'none being applied');
   // Stopped, the snapshot of the very step it stopped at is asked for.
   h.advance(1_100);
@@ -1031,27 +1025,112 @@ test('with fixes past each snapshot, a fast play asks for a snapshot about every
   h.follower.stop();
 });
 
-test('slowed down after a fast play, a contact the next snapshot lacks is kept through the long step before it', async () => {
-  const { h } = await playedAt(60, 20_000);
-  h.keeps.clear();
-  h.steps.clear();
-  h.clock.setRate(10);
-  for (let ms = 0; ms < 120_000 && h.steps.size < 1; ms += 100) {
-    h.advance(100);
-    h.clock.coverageChanged();
-    await flush();
-    await h.answerAll();
+/**
+ * Play `legs` (`{rate, forMs}`), each load after the first answered
+ * `delays[k]` ms after it is asked for (none: at once), or failed for
+ * 'fails'. For each applied: the clock then, and how long a contact it lacks
+ * is kept.
+ */
+async function appliedOver(legs, delays) {
+  const h = harness({
+    spanMs: 1_200_000,
+    stepMs: 60_000,
+    coverage: { start: WALL - 14_400_000, end: WALL },
+  });
+  h.follower.start();
+  h.clock.seek(WALL - 7_200_000);
+  await flush();
+  const applied = [{ at: h.clock.now(), keepMs: h.follower.keepMissingMs() }];
+  await h.answer();
+  let asked = 0;
+  let left = null;
+  h.clock.play();
+  for (const { rate, forMs } of legs) {
+    h.clock.setRate(rate);
+    for (let ms = 0; ms < forMs; ms += 100) {
+      h.advance(100);
+      h.clock.coverageChanged();
+      await flush();
+      if (!h.pending.length) continue;
+      left ??= delays[asked++] ?? 0;
+      if (left === 'fails') {
+        h.pending.shift().reject(new Error('down'));
+        left = null;
+        await flush();
+        continue;
+      }
+      if (left > 0) {
+        left -= 100;
+        continue;
+      }
+      left = null;
+      applied.push({
+        at: h.clock.now(),
+        keepMs: h.follower.keepMissingMs(),
+      });
+      await h.answer();
+    }
   }
-  assert.deepEqual([...h.steps], [1], 'the next step');
-  assert.deepEqual([...h.keeps], [540_000]);
-  for (let ms = 0; ms < 60_000 && h.keeps.size < 2; ms += 100) {
-    h.advance(100);
-    h.clock.coverageChanged();
-    await flush();
-    await h.answerAll();
-  }
-  assert.deepEqual([...h.keeps], [540_000, SNAPSHOT_KEEP_MISSING_MS]);
   h.follower.stop();
+  return applied;
+}
+
+/** One snapshot's lack never takes a contact away; the next one's does, or,
+ * where some came close together around a late one, at most the fourth's
+ * (`within`), for those not seen for over SNAPSHOT_KEEP_MISSING_MS. */
+function keptThroughOne(applied, name, within = 2) {
+  for (let k = 1; k < applied.length; k++) {
+    const { at, keepMs } = applied[k];
+    assert.ok(at - applied[k - 1].at < keepMs, `${name}: kept at ${k}`);
+    const before = applied[k - within];
+    if (before && at - before.at > 2 * SNAPSHOT_KEEP_MISSING_MS)
+      assert.ok(at - before.at >= keepMs, `${name}: gone at ${k}`);
+  }
+}
+
+test('a contact one snapshot lacks is kept through it, however late it comes', async () => {
+  const fast = [{ rate: 60, forMs: 40_000 }];
+  const steady = await appliedOver(fast, []);
+  assert.ok(steady.length > 4);
+  keptThroughOne(steady, 'steady');
+  const late = await appliedOver(fast, [0, 0, 6_500, 0, 6_500]);
+  assert.ok(late.length > 4);
+  assert.ok(
+    late.some(({ at }, k) => k > 0 && at - late[k - 1].at > 540_000),
+    "over one and a half times the snapshots' distance",
+  );
+  keptThroughOne(late, 'late', 4);
+  const failed = await appliedOver(fast, [0, 0, 'fails', 0]);
+  assert.ok(
+    failed.some(({ at }, k) => k > 0 && at - failed[k - 1].at > 540_000),
+  );
+  keptThroughOne(failed, 'failed', 4);
+});
+
+test('slowed down after a fast play, a contact the next snapshot lacks is kept through it', async () => {
+  for (const [from, to] of [
+    [60, 1],
+    [60, 10],
+    [120, 1],
+    [300, 10],
+  ]) {
+    const applied = await appliedOver(
+      [
+        { rate: from, forMs: 15_000 },
+        { rate: to, forMs: 1_500_000 / to },
+      ],
+      [],
+    );
+    assert.ok(applied.length > 4);
+    keptThroughOne(applied, `${from}x to ${to}x`);
+  }
+});
+
+test('played a step at a time, a contact is kept SNAPSHOT_KEEP_MISSING_MS', async () => {
+  const applied = await appliedOver([{ rate: 10, forMs: 40_000 }], []);
+  assert.ok(applied.length > 4);
+  for (const { keepMs } of applied)
+    assert.equal(keepMs, SNAPSHOT_KEEP_MISSING_MS);
 });
 
 test('however fast it plays, snapshots stay within SNAPSHOT_STRIDE_MAX_MS of each other and no further ahead', async () => {
