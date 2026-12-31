@@ -1144,11 +1144,79 @@ const groundQuery = () => {
     pickEllipsoid: at,
     pickRay: () => null,
     pickGlobe: () => null,
+    project: (position) => {
+      const { longitude, latitude } =
+        Cesium.Cartographic.fromCartesian(position);
+      return {
+        x: ((Cesium.Math.toDegrees(longitude) + 98) / 0.1) * 800,
+        y: 600 - ((Cesium.Math.toDegrees(latitude) - 30) / 0.1) * 600,
+      };
+    },
   };
 };
 const settleFinish = async () => {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 };
+
+test("a click on an area's first point closes it, adding no point, and its double-click picks nothing below", async () => {
+  const h = harness({ query: groundQuery() });
+  try {
+    const band = () =>
+      [...h.draw.sets.values()]
+        .find((set) => set.kind === 'lines' && !set.disposed)
+        .items.get('band');
+    h.act('toggleDraw');
+    h.tool.setShape('area');
+    h.input.click({ x: 200, y: 200 });
+    h.input.click({ x: 400, y: 200 });
+    // With two points there is nothing to close: a click there is a point.
+    h.input.click({ x: 203, y: 197 });
+    assert.equal(h.tool.session.vertices.length, 3);
+    h.tool.session.vertices.pop();
+    h.input.click({ x: 400, y: 400 });
+    h.input.move({ x: 300, y: 300 });
+    assert.equal(band().positions.length, 5, 'the band follows the pointer');
+    h.input.move({ x: 203, y: 197 });
+    assert.equal(band().positions.length, 4, 'closed over the first point');
+    h.input.click({ x: 203, y: 197 });
+    await settleFinish();
+    assert.equal(h.annotations.calls.annotate.length, 1);
+    assert.equal(
+      h.annotations.calls.annotate[0].specs[0].ring.length,
+      4,
+      'three points and the first again',
+    );
+    // The rest of a double-click.
+    assert.equal(h.tool.active, true);
+    h.input.click({ x: 203, y: 197 });
+    assert.equal(h.tool.session.vertices.length, 0);
+    await new Promise((resolve) => setTimeout(resolve, 560));
+    assert.equal(h.tool.active, false, 'Draw goes off after one shape');
+    assert.equal(h.annotations.calls.annotate.length, 1);
+    // Another shape chosen right after takes its clicks.
+    h.act('toggleDraw');
+    h.tool.setShape('area');
+    for (const [x, y] of [
+      [200, 200],
+      [400, 200],
+      [400, 400],
+      [200, 200],
+    ])
+      h.input.click({ x, y });
+    h.tool.setShape('line');
+    h.input.click({ x: 500, y: 300 });
+    assert.equal(h.tool.session.vertices.length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 560));
+    // A line is not closed: a click on its first point is a point.
+    if (!h.tool.active) h.act('toggleDraw');
+    h.tool.setShape('line');
+    for (const x of [200, 300, 400]) h.input.click({ x, y: 200 + x / 4 });
+    h.input.click({ x: 203, y: 250 });
+    assert.equal(h.tool.session.vertices.length, 4);
+  } finally {
+    h.restore();
+  }
+});
 
 test('a rectangle is dragged corner to corner, with the camera held only while the drag lasts', async () => {
   const h = harness({ query: groundQuery() });
