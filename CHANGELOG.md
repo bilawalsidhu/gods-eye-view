@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- From and To in Directions' Setup look like the form's other fields again. They
+  were the browser's own white boxes (Denis Groshev, @ZloyS).
 - A line of text that changes, such as the place under the map or a clock, no
   longer has the browser style the whole page again, which took about 10 ms and
   dropped a frame each time. Nine `:has()` rules now name what they style, and a
