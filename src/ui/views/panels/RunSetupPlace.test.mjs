@@ -146,6 +146,9 @@ test('a Setup placed by its fields has no Runs on, and its first pick waits as i
   assert.match(text($('[data-place-picking]')), /Click the globe to place From/);
   assert.equal($('[data-param="from"] [data-place-pick]').getAttribute('aria-pressed'), 'true');
   assert.equal($('.run-setup__run').disabled, true);
+  // Its box looks like Setup's other fields, not the browser's white one.
+  for (const param of ['from', 'to'])
+    assert.ok(field(param).classList.contains('gev-field'), param);
 });
 
 test('two clicks on the globe set From and To and run at once', async (t) => {

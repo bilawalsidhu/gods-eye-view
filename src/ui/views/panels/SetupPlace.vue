@@ -108,6 +108,7 @@ const pickingHint = computed(() =>
     <div class="run-setup__place-row">
       <input
         :id="id"
+        class="gev-field"
         type="text"
         role="combobox"
         autocomplete="off"
