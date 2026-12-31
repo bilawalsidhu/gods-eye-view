@@ -914,3 +914,75 @@ test('fires for a time before, far on or live are listed at once, the next hour 
     );
   }
 });
+
+/** A layer of 7,500 fires with its 5,000th selected, listed; and its refresh, that fire selected again. */
+function refreshedWithSelected(maxCount = EVERY.maxCount) {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const picked = (layerState._selectedFire = layer.fires[5_000]);
+  const query = { ...EVERY, maxCount };
+  methods.getDetectionSource(query);
+  const fires = refreshFires(layer, 300, 500);
+  layerState._selectedFire = fires.find(
+    (fire) => fire.lat === picked.lat && fire.lon === picked.lon,
+  );
+  assert.notEqual(layerState._selectedFire, picked);
+  return { layer, fires, query };
+}
+
+/** `layer`'s rows are those of its fires and selected fire listed at once by another. */
+function assertListedAsWhole(layer, query = EVERY) {
+  const whole = firmsLayer(1);
+  // Fires of its own: a fire keeps its pin and anchor point.
+  const { _firesByFrp, _selectedFire } = layer.layerState;
+  whole.layerState._firesByFrp = _firesByFrp.map((fire) => ({
+    ...fire,
+    _anchorPoint: undefined,
+    _pinnedPoint: undefined,
+  }));
+  whole.layerState._selectedFire =
+    whole.layerState._firesByFrp[_firesByFrp.indexOf(_selectedFire)] ?? null;
+  const source = layer.methods.getDetectionSource(query);
+  assert.equal(source.listing, false);
+  assert.deepEqual(rows(source), rows(whole.methods.getDetectionSource(query)));
+  assert.equal(layer.counts.pinned.size, source.count);
+  assert.equal(source.slots.size, source.count);
+}
+
+test('with a fire selected, a refresh that has it again is listed in parts, it first and at once', () => {
+  for (const maxCount of [EVERY.maxCount, 6_500]) {
+    const { layer, query } = refreshedWithSelected(maxCount);
+    const { layerState, methods } = layer;
+    const source = methods.getDetectionSource(query);
+    assert.equal(source.listing, true);
+    // The walk before is read, its selected fire the one selected now.
+    assert.equal(source.describe(source.order[0]), layerState._selectedFire);
+    assert.equal(source.flags[source.order[0]], FLAG_SKIP_LABEL | FLAG_TRACKED);
+    let paints = 1;
+    while (methods.getDetectionSource(query).listing)
+      assert.ok(++paints < 100, 'the refresh is listed in the end');
+    assertListedAsWhole(layer, query);
+    // A cap changed after goes on from this walk as from one made at once.
+    assertListedAsWhole(layer, { ...EVERY, maxCount: 6_200 });
+    assertListedAsWhole(layer, { ...EVERY, maxCount: 7_600 });
+  }
+});
+
+test('another fire picked, or none, while a refresh is listed in parts shows at once', () => {
+  for (const next of [40, null]) {
+    const { layer, fires } = refreshedWithSelected();
+    assert.equal(layer.methods.getDetectionSource(EVERY).listing, true);
+    layer.methods.getDetectionSource(null);
+    layer.layerState._selectedFire = next === null ? null : fires[next];
+    assertListedAsWhole(layer);
+  }
+});
+
+test('a refresh without the selected fire, or with another picked, is listed at once', () => {
+  for (const next of [40, null]) {
+    const { layer, fires } = refreshedWithSelected();
+    layer.layerState._selectedFire = next === null ? null : fires[next];
+    assertListedAsWhole(layer);
+  }
+});
