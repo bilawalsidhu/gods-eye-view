@@ -15464,7 +15464,10 @@ test('analyst_query over more than an idle layer has loaded says how far it reac
     });
   const started = Date.now();
   const refused = await ask(50);
-  assert.ok(Date.now() - started < 6_000, 'not the whole wait for a loading layer');
+  assert.ok(
+    Date.now() - started < 6_000,
+    'not the whole wait for a loading layer',
+  );
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'AREA_NOT_LOADED');
   assert.equal(refused.count, null, 'a part is never given as the area');
@@ -15478,7 +15481,12 @@ test('analyst_query over more than an idle layer has loaded says how far it reac
   // A read that begins during the short wait, and covers the area later, answers.
   const begins = setTimeout(() => setSnapshot({ loading: true }), 300);
   const lands = setTimeout(
-    () => setSnapshot({ loading: false, appliedGeneration: 2, appliedArea: { ...around, radiusKm: 60 } }),
+    () =>
+      setSnapshot({
+        loading: false,
+        appliedGeneration: 2,
+        appliedArea: { ...around, radiusKm: 60 },
+      }),
     3_200,
   );
   t.after(() => [begins, lands].forEach(clearTimeout));
