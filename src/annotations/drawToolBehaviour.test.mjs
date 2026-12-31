@@ -1190,11 +1190,25 @@ test("a click on an area's first point closes it, adding no point, and its doubl
     assert.equal(h.tool.active, true);
     h.input.click({ x: 203, y: 197 });
     assert.equal(h.tool.session.vertices.length, 0);
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 560));
     assert.equal(h.tool.active, false, 'Draw goes off after one shape');
     assert.equal(h.annotations.calls.annotate.length, 1);
-    // A line is not closed: a click on its first point is a point.
+    // Another shape chosen right after takes its clicks.
     h.act('toggleDraw');
+    h.tool.setShape('area');
+    for (const [x, y] of [
+      [200, 200],
+      [400, 200],
+      [400, 400],
+      [200, 200],
+    ])
+      h.input.click({ x, y });
+    h.tool.setShape('line');
+    h.input.click({ x: 500, y: 300 });
+    assert.equal(h.tool.session.vertices.length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 560));
+    // A line is not closed: a click on its first point is a point.
+    if (!h.tool.active) h.act('toggleDraw');
     h.tool.setShape('line');
     for (const x of [200, 300, 400]) h.input.click({ x, y: 200 + x / 4 });
     h.input.click({ x: 203, y: 250 });

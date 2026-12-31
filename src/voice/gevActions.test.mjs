@@ -15475,8 +15475,18 @@ test('analyst_query over more than an idle layer has loaded says how far it reac
   const answer = await ask(km, { lat, lon });
   assert.equal(answer.ok, true);
   assert.equal(answer.count, 1);
+  // A read that begins during the short wait, and covers the area later, answers.
+  const begins = setTimeout(() => setSnapshot({ loading: true }), 300);
+  const lands = setTimeout(
+    () => setSnapshot({ loading: false, appliedGeneration: 2, appliedArea: { ...around, radiusKm: 60 } }),
+    3_200,
+  );
+  t.after(() => [begins, lands].forEach(clearTimeout));
+  const later = await ask(50);
+  assert.equal(later.ok, true, later.error);
+  assert.equal(later.count, 2);
   // One that still reads is told as before.
-  setSnapshot({ loading: true });
+  setSnapshot({ loading: true, appliedArea: around });
   assert.equal((await ask(50)).code, 'NOT_READY');
 });
 

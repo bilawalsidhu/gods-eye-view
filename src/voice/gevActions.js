@@ -3696,24 +3696,28 @@ export function createGevActionRunner({
             }
             const readiness = await Promise.all(
               viewportLayers.map(async (layerId) => {
-                const most =
-                  !didAutoFly && loadedAreaOf(dataManager, layerId)
-                    ? ANALYST_IDLE_LAYER_MS
-                    : ANALYST_FIRST_DATA_MS;
-                const remaining = Math.max(0, most - (Date.now() - startedAt));
-                const outcome = await waitForLayerCoverageAtMost(
-                  dataManager,
-                  layerId,
-                  {
-                    signal: queryAbort.signal,
-                    isCurrent: queryStillCurrent,
-                    target: autoFlyTarget,
-                    expectedAtMs,
-                    minGeneration: baselineGenerations.get(layerId) ?? 0,
-                    didMove: didAutoFly,
-                  },
-                  remaining,
-                );
+                const wait = (most) =>
+                  waitForLayerCoverageAtMost(
+                    dataManager,
+                    layerId,
+                    {
+                      signal: queryAbort.signal,
+                      isCurrent: queryStillCurrent,
+                      target: autoFlyTarget,
+                      expectedAtMs,
+                      minGeneration: baselineGenerations.get(layerId) ?? 0,
+                      didMove: didAutoFly,
+                    },
+                    Math.max(0, most - (Date.now() - startedAt)),
+                  );
+                const idle = () =>
+                  !didAutoFly && loadedAreaOf(dataManager, layerId);
+                let outcome = idle()
+                  ? await wait(ANALYST_IDLE_LAYER_MS)
+                  : { status: 'loading' };
+                // A read can have begun meanwhile (the refresh above).
+                if (outcome.status === 'loading' && !idle())
+                  outcome = await wait(ANALYST_FIRST_DATA_MS);
                 return { layerId, ...outcome };
               }),
             );
@@ -3869,6 +3873,9 @@ export function createGevActionRunner({
               coverageStatus: 'partial',
               complete: false,
               count: null,
+              ...(unready.layersUnavailable
+                ? { layersUnavailable: unready.layersUnavailable }
+                : {}),
               ...(turned || {}),
               loadedArea,
               error: `${layerName(loadingIds[0])} has loaded only what lies within ${km} km of ${lat}, ${lon} (the view), and waiting brings no more. For those, ask again with scope ${JSON.stringify({ kind: 'radius', center: { lat, lon }, km })} and say how far they reach; for the whole area, fly there first.`,

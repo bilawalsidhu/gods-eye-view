@@ -91,7 +91,7 @@ function noteText(text) {
 /** A click this near an area's first point, in pixels, closes the area. */
 const CLOSE_PX = 12;
 /** How long after such a click a second one is still its double-click. */
-const DOUBLE_CLICK_MS = 300;
+const DOUBLE_CLICK_MS = 500;
 
 /** The id this tool claims the pointer under. */
 const DRAW_POINTER_OWNER = 'draw';
@@ -153,8 +153,9 @@ export function initDrawTool({
   // freehand sample was taken. The camera is held still only while it lasts.
   let drag = null;
   let releaseCamera = null;
-  // An area was just closed by a click on its first point.
-  let closing = false;
+  // The empty session after an area was closed by a click on its first point:
+  // the rest of a double-click there is no point of it.
+  let closing = null;
   // Bumped by anything that supersedes an in-flight finish: cancelling, clearing
   // the board, leaving draw mode, teardown. An `annotate()` that resolves after
   // one of those must not write its outcome over the newer state.
@@ -332,13 +333,20 @@ export function initDrawTool({
     const at = findQuery(viewer)?.project(
       fromDegrees(first.lon, first.lat, first.height || 0),
     );
-    return Boolean(at) && !farOnScreen(at, position, CLOSE_PX);
+    return (
+      Boolean(at) && hypot2(at.x - position.x, at.y - position.y) <= CLOSE_PX
+    );
   };
   const onClick = (event) => {
-    if (!session || destroyed || closing || isDragShape(session.shape)) return;
+    if (!session || destroyed || isDragShape(session.shape)) return;
+    if (session === closing) return;
     if (onFirstVertex(event.position)) {
-      closing = true;
-      void finish().finally(() => (closing = false));
+      const finished = finish({ closed: true });
+      const after = session;
+      closing = after;
+      void finished.finally(() => {
+        if (closing === after) closing = null;
+      });
       return;
     }
     const p = worldAt(event.position);
@@ -367,7 +375,7 @@ export function initDrawTool({
     const p = worldAt(event.pickPosition ?? event.endPosition);
     // Over the first point the band shows the area closed, as a click makes it.
     cursor =
-      p && !onFirstVertex(event.endPosition)
+      p && !onFirstVertex(event.pickPosition ?? event.endPosition)
         ? fromDegrees(p.lon, p.lat, p.height || 0)
         : null;
     cursorPoint = p;
@@ -444,7 +452,7 @@ export function initDrawTool({
   };
 
   // ---- finish / cancel -------------------------------------------------
-  const finish = async () => {
+  const finish = async ({ closed = false } = {}) => {
     if (destroyed || !session) return null;
     const reason = finishReason(session);
     if (reason !== 'ok') {
@@ -485,7 +493,7 @@ export function initDrawTool({
         openCard: once ? once.openCard : true,
       };
       settleOnce(id);
-      if (closing) {
+      if (closed && closing === session) {
         // The second half of a double-click there is still the drawing's, not
         // a pick of whatever lies under it.
         present();
