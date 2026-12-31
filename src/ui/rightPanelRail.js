@@ -12,6 +12,36 @@ import { settleSideAccordion } from './panelAccordion.js';
 
 const pendingCollapseRetries = new WeakSet();
 const settledContextHeights = new WeakMap();
+/** By panel: its height as last measured, its scroller, and how tall what that
+ *  held was. */
+const measuredContents = new WeakMap();
+
+/**
+ * The scroller a panel's contents run past, or null where they do not (they
+ * are as tall as the scroller then, not as they are) or more than one scrolls.
+ * One laid out with no box of its own (`display: contents`, inside a scroller)
+ * does not.
+ */
+function overflownScroller(panel) {
+  const boxes = [
+    ...(panel.querySelectorAll?.('[data-rail-scroller]') ?? []),
+  ].filter((scroller) => scroller.clientHeight > 0);
+  const [scroller] = boxes;
+  return boxes.length === 1 && scroller.scrollHeight > scroller.clientHeight
+    ? scroller
+    : null;
+}
+
+/**
+ * Whether a mutation is inside a panel's scroller: it changes how tall the
+ * panel's contents are, and nothing else of the rail.
+ * @param {MutationRecord} record Observed mutation.
+ */
+export function isRailScrollerMutation({ target, type }) {
+  const element = target.nodeType === 1 ? target : target.parentElement;
+  const from = type === 'attributes' ? element?.parentElement : element;
+  return Boolean(from?.closest?.('[data-rail-scroller]'));
+}
 
 /**
  * Where the left rail's top will settle, not where it is mid-transition:
@@ -67,6 +97,11 @@ function settledCssTop(element, getComputedStyle) {
  * @param {HTMLElement} options.displayPanel Panel whose allocation owns its scroll.
  * @param {Function} options.readDisplayScrollTop Read the caller's scroll restoration value.
  * @param {Document} [options.documentRef] Document supplying current keyboard focus.
+ * @param {boolean} [options.contentsOnly] Only what is in the panels' scrollers
+ *   changed since the last pass (`isRailScrollerMutation`). A panel whose
+ *   contents ran past its scroller then and do now is as much taller as they
+ *   are: worked out so, without lifting its height to measure it, which lays
+ *   the whole column out twice more.
  */
 export function layoutRightPanelRail({
   stack,
@@ -80,6 +115,7 @@ export function layoutRightPanelRail({
   displayPanel,
   readDisplayScrollTop,
   documentRef = stack?.ownerDocument,
+  contentsOnly = false,
   getComputedStyle = (element) => windowRef.getComputedStyle(element),
 }) {
   if (!stack) return;
@@ -189,12 +225,25 @@ export function layoutRightPanelRail({
     .map((node) => [node, node.scrollTop || 0])
     .filter(([, top]) => top > 0);
   const naturalHeights = new Map();
+  const scrolled = measuredPanels.map(overflownScroller);
+  if (contentsOnly)
+    measuredPanels.forEach((panel, index) => {
+      const last = measuredContents.get(panel);
+      const scroller = scrolled[index];
+      if (scroller && last?.scroller === scroller)
+        naturalHeights.set(
+          panel,
+          last.height + scroller.scrollHeight - last.content,
+        );
+    });
+  const contents = scrolled.map((scroller) => scroller?.scrollHeight);
+  const worked = naturalHeights.size === measuredPanels.length;
   // Remove live height allocations through a synchronous CSS override. Keeping
   // the stored properties intact avoids REMOVE/SET churn on unchanged panels.
   // Do not toggle layout classes here: the class observer schedules new passes.
-  stack.setAttribute('data-rail-measuring', '');
+  if (!worked) stack.setAttribute('data-rail-measuring', '');
   try {
-    for (const panel of measuredPanels) {
+    for (const [index, panel] of measuredPanels.entries()) {
       const collapsed = panel.classList.contains('collapsed');
       const context = panel.id === 'global-context-panel' && !collapsed;
       const moving =
@@ -202,6 +251,7 @@ export function layoutRightPanelRail({
       const settled = moving ? settledContextHeights.get(panel) : undefined;
       const height =
         settled ??
+        (worked ? naturalHeights.get(panel) : undefined) ??
         Math.max(
           panel.getBoundingClientRect().height,
           panel.scrollHeight || 0,
@@ -209,9 +259,15 @@ export function layoutRightPanelRail({
         );
       if (context && !moving) settledContextHeights.set(panel, height);
       naturalHeights.set(panel, height);
+      if (settled === undefined)
+        measuredContents.set(panel, {
+          height,
+          scroller: scrolled[index],
+          content: contents[index],
+        });
     }
   } finally {
-    stack.removeAttribute('data-rail-measuring');
+    if (!worked) stack.removeAttribute('data-rail-measuring');
     for (const [node, top] of scrollers)
       if (node.scrollTop !== top) node.scrollTop = top;
   }

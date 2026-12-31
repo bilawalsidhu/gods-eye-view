@@ -12,12 +12,23 @@ import { acquisitionMsUtc } from './firmsCsv.js';
  * `contextEntity`/`position` start null and are lazily filled by the layer,
  * as are the fields declared unset after them.
  * @param {?Array<Object>} records - /api/firms `fires` array.
+ * @param {{records: ?Array<Object>, fires: Array<Object>}|null} [before] - The
+ *   records adapted last and what they became. Where a source hands the same
+ *   record again (the same object, in the same order as before), its fire
+ *   takes over what was worked out from the record alone: its detection key,
+ *   metric, card id and anchor point.
  * @returns {Array<Object>} Internal fire records.
  */
-export function adaptFirmsRecords(records) {
+export function adaptFirmsRecords(records, before = null) {
   const fires = [];
   if (!Array.isArray(records)) return fires;
   const acqCache = new Map();
+  // The fires before by their records' places, but where some were skipped.
+  const held =
+    before?.records?.length === before?.fires?.length ? before : null;
+  // Where the records before go on from: later records follow those held, and
+  // earlier ones come before them.
+  let next = held ? Math.max(0, held.records.indexOf(records[0])) : 0;
   for (const record of records) {
     const lat = Number(record?.lat);
     const lon = Number(record?.lon);
@@ -30,6 +41,8 @@ export function adaptFirmsRecords(records) {
       Math.abs(lon) > 180
     )
       continue;
+    const known =
+      held && held.records[next] === record ? held.fires[next++] : null;
     fires.push({
       index: fires.length,
       lat,
@@ -52,13 +65,13 @@ export function adaptFirmsRecords(records) {
       // number at code that meets fires of many shapes boxes it.
       positionHeight: undefined,
       cullPosition: undefined,
-      _anchorPoint: undefined,
-      _anchorPointOf: undefined,
+      _anchorPoint: known?._anchorPoint,
+      _anchorPointOf: known?._anchorPointOf,
       // The anchor point pinned while the detection walk lists it.
       _pinnedPoint: undefined,
-      _detKey: undefined,
-      _detMetric: undefined,
-      _detCardId: undefined,
+      _detKey: known?._detKey,
+      _detMetric: known?._detMetric,
+      _detCardId: known?._detCardId,
       _detSelCardId: undefined,
     });
   }

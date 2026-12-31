@@ -921,12 +921,39 @@ export function createQueries({
     // unpinned for it.
     const position = components.model.firePosition(fire);
     const before = detect.listed.get(key);
-    if (before !== undefined && before !== fire) unpinListed(before);
+    if (before !== undefined && before !== fire) {
+      // The same detection at the same anchor point: the pin is passed on.
+      if (before._pinnedPoint && before._pinnedPoint === fire._anchorPoint) {
+        if (fire._pinnedPoint) unpinListed(before);
+        else fire._pinnedPoint = before._pinnedPoint;
+        before._pinnedPoint = undefined;
+      } else unpinListed(before);
+    }
     if (fire._pinnedPoint !== fire._anchorPoint) {
       unpinListed(fire);
       pinListed(fire);
-    } else if (before !== fire) pinListed(fire);
+    } else if (before !== fire && !fire._pinnedPoint) pinListed(fire);
     src.setPoint(slot, position);
+    // Listed before and neither selected then nor now: all but its point is
+    // written as it would be.
+    if (
+      before === undefined ||
+      isSelected ||
+      src.flags[slot] !== 0 ||
+      before.frp !== fire.frp
+    )
+      writeFire(slot, metric, cardEntryId, frp, isSelected);
+    detect.bySlot[slot] = fire;
+    const j = detect.count++;
+    detect.slots[j] = slot;
+    detect.walkedAt[j] = walked;
+    detect.firesAt[j] = at;
+    next.set(key, fire);
+  }
+
+  /** What a listed fire's slot says of it, but its point. */
+  function writeFire(slot, metric, cardEntryId, frp, isSelected) {
+    const src = detect.source;
     src.setType(slot, 'FIRE');
     src.setTier(slot, 'fire');
     src.setLabel(slot, 'FIRE');
@@ -942,12 +969,6 @@ export function createQueries({
     // false`), as its object is.
     src.setFlags(slot, isSelected ? FLAG_SKIP_LABEL | FLAG_TRACKED : 0);
     src.setNoSize(slot);
-    detect.bySlot[slot] = fire;
-    const j = detect.count++;
-    detect.slots[j] = slot;
-    detect.walkedAt[j] = walked;
-    detect.firesAt[j] = at;
-    next.set(key, fire);
   }
 
   /**
