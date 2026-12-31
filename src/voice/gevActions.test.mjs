@@ -15442,6 +15442,44 @@ test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial 
   }
 });
 
+test('analyst_query over more than an idle layer has loaded says how far it reaches, and that waiting brings no more', async (t) => {
+  const rows = [
+    vesselRow('NEAR', '244000001', { lat: 51.96, lon: 4.06 }),
+    vesselRow('FAR', '244000002', { lat: 51.9, lon: 4.48 }),
+  ];
+  const around = { lat: 51.95, lon: 4.05, radiusKm: 17.254530715990477 };
+  const { run, setSnapshot } = makeAisCoverageRunner(t, {
+    appliedArea: around,
+    camera: { ...around, height: 30_000 },
+    region: null,
+    loading: false,
+    withActivity: true,
+    rows,
+  });
+  const ask = (km, center = { lat: 51.95, lon: 4.05 }) =>
+    run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'radius', center, km },
+      show: 'list',
+    });
+  const started = Date.now();
+  const refused = await ask(50);
+  assert.ok(Date.now() - started < 6_000, 'not the whole wait for a loading layer');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'AREA_NOT_LOADED');
+  assert.equal(refused.count, null, 'a part is never given as the area');
+  assert.deepEqual(refused.loadedArea, { lat: 51.95, lon: 4.05, km: 17 });
+  assert.doesNotMatch(refused.error, /still loading|try again in a moment/);
+  // The scope it names is answered at once.
+  const { lat, lon, km } = refused.loadedArea;
+  const answer = await ask(km, { lat, lon });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.count, 1);
+  // One that still reads is told as before.
+  setSnapshot({ loading: true });
+  assert.equal((await ask(50)).code, 'NOT_READY');
+});
+
 test('analyst_query mixed-layer historical exclusion, paused worldClock earthquake ageHours, and fire key preservation', async (t) => {
   // 1) Mixed-layer historical query excludes enabled live-only AIS and preserves
   //    partial coverage across immediate followUp (with omitted or repeated layers).

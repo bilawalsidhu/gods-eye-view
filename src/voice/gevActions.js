@@ -454,6 +454,8 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/** How long it waits for a layer that has loaded around the view and reads nothing more. */
+const ANALYST_IDLE_LAYER_MS = 2500;
 /**
  * Whether a layer's coverage wait ended with it still loading: not ready, not
  * failed, and not at a time outside its data.
@@ -3694,10 +3696,11 @@ export function createGevActionRunner({
             }
             const readiness = await Promise.all(
               viewportLayers.map(async (layerId) => {
-                const remaining = Math.max(
-                  0,
-                  ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
-                );
+                const most =
+                  !didAutoFly && loadedAreaOf(dataManager, layerId)
+                    ? ANALYST_IDLE_LAYER_MS
+                    : ANALYST_FIRST_DATA_MS;
+                const remaining = Math.max(0, most - (Date.now() - startedAt));
                 const outcome = await waitForLayerCoverageAtMost(
                   dataManager,
                   layerId,
@@ -3849,6 +3852,26 @@ export function createGevActionRunner({
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
               layersStillLoading: loadingIds,
+            };
+          }
+          // Around the view the layer has all it reads, at the time shown:
+          // asked again, it would answer the same.
+          const loadedArea =
+            loadingIds.length === 1 && !didAutoFly
+              ? loadedAreaOf(dataManager, loadingIds[0])
+              : null;
+          if (loadedArea) {
+            const { lat, lon, km } = loadedArea;
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'AREA_NOT_LOADED',
+              coverageStatus: 'partial',
+              complete: false,
+              count: null,
+              ...(turned || {}),
+              loadedArea,
+              error: `${layerName(loadingIds[0])} has loaded only what lies within ${km} km of ${lat}, ${lon} (the view), and waiting brings no more. For those, ask again with scope ${JSON.stringify({ kind: 'radius', center: { lat, lon }, km })} and say how far they reach; for the whole area, fly there first.`,
             };
           }
           return {
@@ -6485,6 +6508,30 @@ function evaluateLayerCoverage(
     }
   }
   return 'ready';
+}
+
+/**
+ * The circle a layer that loads around the view has loaded, at the world
+ * clock's time, when it reads nothing more: its middle and its radius in whole
+ * km. Null while it loads, when it holds the whole world, or when it does not
+ * say.
+ * @returns {{lat: number, lon: number, km: number}|null}
+ */
+function loadedAreaOf(dataManager, layerId) {
+  let stats = null;
+  try {
+    stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+  } catch {
+    return null;
+  }
+  const area = stats?.appliedArea;
+  // A little under it, as the middle is rounded.
+  const km = Math.floor(Number(area?.radiusKm) - 0.1);
+  if (stats?.loading !== false || !(km >= 1)) return null;
+  const expectedAtMs = worldClock.isLive() ? null : worldClock.now();
+  if (evaluateLayerCoverage(stats, { expectedAtMs }) !== 'ready') return null;
+  const degrees = (value) => Math.round(Number(value) * 1e4) / 1e4;
+  return { lat: degrees(area.lat), lon: degrees(area.lon), km };
 }
 
 /** Whether a coverage check has settled: waiting longer changes nothing. */
