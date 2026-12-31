@@ -160,8 +160,8 @@ export function mayRunOnEnter(item, text, parsed, context) {
       return verb;
     case 'workflow':
       // "run …", or a workflow named in full with a place or "here"
-      // (omnibarWorkflows.js).
-      return Boolean(item.asked);
+      // (omnibarWorkflows.js); the name alone opens Setup, which runs nothing.
+      return Boolean(item.asked || item.setup);
     case 'plan':
       // A plan the whole line asked for in so many words ("hide everything
       // except flights") runs.

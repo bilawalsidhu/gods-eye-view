@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
 import {
   LAYER_STATE_REGISTRY,
   LAYER_STATE_TOKEN_ALPHABET,
@@ -1898,10 +1900,36 @@ test('filtered views preserve their mode, predicates and region; plain views kee
   ]);
 });
 
+test('a spotlight link preserves the sender’s camera frame', () => {
+  const frame = viewFrameOf(poseAt(60, 10, 50000, 135, -35));
+  const spotlight = {
+    layers: ['flights'],
+    mode: 'spotlight',
+    region: { frame },
+  };
+  const code = assertRoundTrip({
+    lat: 60,
+    lon: 10,
+    worldTime: NOW_MS,
+    spotlight,
+  });
+  assert.ok(code.length < 700);
+  assert.deepEqual(decodeOk(code).state.spotlight, spotlight);
+});
+
 test('filtered links reject unknown constraints, out-of-range regions and invalid filter operators in full', () => {
   const spec = { layers: ['earthquakes'], mode: 'isolate', minMagnitude: 4 };
   const layer = layerTokenNumber('e');
+  const frame = viewFrameOf(poseAt(60, 10, 50000, 135, -35));
   for (const override of [
+    { region: { frame: { ...frame, extra: true } } },
+    { region: { frame, center: { lat: 10, lon: 45 }, radiusKm: 5 } },
+    { region: { frame: { ...frame, groundM: 1.5 } } },
+    { region: { frame: { ...frame, tanX: 0 } } },
+    {
+      region: { frame: { ...frame, direction: { ...frame.direction, x: 2 } } },
+    },
+    { region: { frame: { ...frame, up: undefined } } },
     { region: { bbox: [10, -100, 20, 40] } },
     { region: { center: { lat: 10, lon: 45 }, radiusKm: 0 } },
     {

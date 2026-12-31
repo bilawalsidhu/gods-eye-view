@@ -20,6 +20,9 @@
 
 /** @type {Set<string>} Converted contact ids, lower-cased ICAO 24-bit hex. */
 const _converted = new Set();
+// Changes whenever a conversion is added or dropped (tr3bRegistryVersion), so
+// an answer kept per contact can tell when to ask again.
+let _version = 0;
 
 /** The class/type label a converted contact reports in place of its real type. */
 export const TR3B_TYPE_LABEL = 'TR-3B';
@@ -79,8 +82,10 @@ export function isTr3b(id) {
 export function setTr3b(id, on) {
   const k = key(id);
   if (!k) return false;
+  const before = _converted.size;
   if (on === true) _converted.add(k);
   else _converted.delete(k);
+  if (_converted.size !== before) _version += 1;
   return _converted.has(k);
 }
 
@@ -100,7 +105,16 @@ export function tr3bConvertedIds() {
 
 /** Drop every conversion. Test/reset seam — production has no caller. */
 export function clearTr3bRegistry() {
+  if (_converted.size > 0) _version += 1;
   _converted.clear();
+}
+
+/**
+ * A number that changes whenever any contact is converted or restored.
+ * @returns {number}
+ */
+export function tr3bRegistryVersion() {
+  return _version;
 }
 
 /**

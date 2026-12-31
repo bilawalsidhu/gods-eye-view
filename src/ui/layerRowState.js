@@ -1,4 +1,4 @@
-import { getLocale, msg, t } from '../i18n/index.js';
+import { formatNumber, msg, sentenceCase, t } from '../i18n/index.js';
 import { layerFeedState } from '../data/feedState.js';
 import { updatedAgoText } from './dataAge.js';
 import { layerDataAgeMs, layerDataTime } from '../time/ageUnit.js';
@@ -53,9 +53,7 @@ export function inspectorFeedLabel(tone, times = {}, now = Date.now()) {
     );
     return age === null ? t('Cached') : updatedAgoText(age);
   }
-  const locale = getLocale();
-  const label = t(FEED_STATE_LABEL_KEYS[tone]).toLocaleLowerCase(locale);
-  return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
+  return sentenceCase(t(FEED_STATE_LABEL_KEYS[tone]));
 }
 
 /** Why Flights lists no aircraft, as a feed tone: 'unavailable', 'loading' (also before its first update), 'stale' (its data stopped updating) or 'degraded'; '' when none is near. */
@@ -79,8 +77,11 @@ export function flightsFeedStatus(tile, now = Date.now()) {
 export const CONTEXT_EXEMPT = Object.freeze(['radio', 'directions']);
 export const MISSIONS_LAYER = 'rocket-launches';
 
+/** A layer counts as on while its first load is still in progress. */
+export const rowOn = (row) => row.enabled || row.lifecycleState === 'enabling';
+
 export function inspectorLayerRows(rows) {
-  return rows.filter((row) => row.enabled && !CONTEXT_EXEMPT.includes(row.id));
+  return rows.filter((row) => rowOn(row) && !CONTEXT_EXEMPT.includes(row.id));
 }
 
 export function shownApart(id, missionsEnabled) {
@@ -89,8 +90,7 @@ export function shownApart(id, missionsEnabled) {
 
 export function inspectorHasLayers(rows, missionsEnabled) {
   return (
-    missionsEnabled ||
-    rows.some((row) => row.enabled && row.id !== 'directions')
+    missionsEnabled || rows.some((row) => rowOn(row) && row.id !== 'directions')
   );
 }
 
@@ -160,3 +160,51 @@ export function layerKindOf(module) {
 /** A feed in trouble: neither live nor still loading. */
 export const feedTroubled = (tone) =>
   Boolean(tone) && !['nominal', 'loading'].includes(tone);
+
+/**
+ * A live cap whose own total is confirmed worldwide. A summary from another
+ * poll never stands in for that total.
+ */
+export const canPairWorldwide = (stats) =>
+  stats?.totalCountWorldwide === true &&
+  stats.totalCount > 0 &&
+  stats.loadedCountArea == null &&
+  !Number.isFinite(stats.atMs) &&
+  !Number.isFinite(stats.appliedAtMs);
+
+/**
+ * The count shown by a capped layer when the total is larger. Returns null
+ * for an initial load or an error. Only an explicit filtered count can
+ * report zero. A refresh keeps the last shown count.
+ * @param {{count?: number, acceptedRowCount?: number, cappedShownCount?: number, capped?: boolean,
+ *   loading?: boolean, error?: unknown}|null|undefined} stats
+ * @param {number|null|undefined} total
+ * @returns {number|null}
+ */
+export function cappedShown(stats, total) {
+  if (stats?.error) return null;
+  // Category filters can hide every contact in an already loaded snapshot.
+  if (stats?.loading && !(stats.count > 0 || stats.acceptedRowCount > 0))
+    return null;
+  const shown = stats?.cappedShownCount ?? stats?.count;
+  return stats?.capped === true &&
+    (shown > 0 || stats.cappedShownCount === 0) &&
+    Number.isFinite(total) &&
+    total > shown
+    ? shown
+    : null;
+}
+
+/** A capped count in the current locale's compact notation. */
+export function shortCount(n) {
+  return formatNumber(n, { notation: 'compact', maximumFractionDigits: 1 });
+}
+
+/** Keep both numbers exact when compact rounding hides their difference. */
+export function formatCappedCounts(shown, total) {
+  const compactShown = shortCount(shown);
+  const compactTotal = shortCount(total);
+  return compactShown === compactTotal
+    ? { shown: formatNumber(shown), total: formatNumber(total) }
+    : { shown: compactShown, total: compactTotal };
+}

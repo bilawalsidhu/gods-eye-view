@@ -129,9 +129,12 @@ function initialState(panel) {
       open: false,
       minimized: false,
       busy: false,
-      status: () => t('Silent chat · microphone off'),
+      status: '',
       empty: true,
-      quickChecked: true,
+      quickChecked: false,
+      // Past questions, newest first, and whether their list is open.
+      recent: [],
+      recentOpen: false,
       // The latest reply, shown above the minimized bar.
       miniReply: '',
       // A reply is typing out; the conversation is busy for screen readers.
@@ -153,7 +156,12 @@ function initialState(panel) {
     },
     // Whether the voice and chat panels float where they were dragged, and
     // whether a drag is under way (src/voice/panelLayout.js).
-    placement: { floating: false, dragging: false },
+    placement: {
+      floating: false,
+      dragging: false,
+      expanded: false,
+      expandable: false,
+    },
     // The minimized voice bar's last sentence from each side.
     mini: { user: '', assistant: '' },
     previewEmpty: {
@@ -305,7 +313,9 @@ export function createVoiceControl({
      * `chat-prompt`, `chat-suggestion`, `chat-quick-change`,
      * `chat-attach-toggle`, `chat-layer`, `chat-file-button`, `chat-files`,
      * `chat-attachment-remove`, `chat-item`; and `locale` after a locale change, for an
-     * owner's own words.
+     * owner's own words. `chat-ask` takes a question, or `{text, reference,
+     * resolveReference}` for one with the data it is about, and a callback
+     * given whether chat accepted it (false, or a promise).
      * @returns {() => void} Removes the listener.
      */
     on(name, listener) {

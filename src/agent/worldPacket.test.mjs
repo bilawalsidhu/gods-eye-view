@@ -112,6 +112,23 @@ test('World Packet keeps stale/unavailable feed semantics distinct from empty', 
   assert.match(packet.feedProvenance.note, /fixture unavailable/i);
 });
 
+test('World Packet gives a layer of map pictures no count', () => {
+  const { viewer, dataManager, styleManager } = harness();
+  dataManager.getAll = () => [
+    {
+      id: 'sea-marks',
+      name: 'Sea Marks',
+      enabled: true,
+      // As the layer manager reports it, with its own default count.
+      stats: { count: 0, lastUpdate: null, pictureOnly: true, error: null },
+    },
+  ];
+
+  const packet = getWorldPacket({ viewer, dataManager, styleManager });
+  assert.equal(packet.layers[0].count, null);
+  assert.equal(packet.layers[0].feedState, 'nominal');
+});
+
 // The 2026-10 main voice contract omits disabled layers from the model payload.
 test('World Packet and voice preserve enabled-only payload and count disabled layers', async () => {
   const { viewer, dataManager, styleManager } = harness();

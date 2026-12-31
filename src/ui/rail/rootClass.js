@@ -104,19 +104,22 @@ export const vRootClass = {
  * Hold `name` on `doc`'s root element while `test()` holds, testing again
  * after every change a MutationObserver reports. `observe(observer)` points
  * the observer at what to follow; it is called again after every change, so
- * it can follow nodes that come and go.
+ * it can follow nodes that come and go. `concerns(records)`, where given,
+ * says whether a change can matter; one that cannot is passed over.
  * @param {Document} doc
  * @param {string} name
  * @param {() => boolean} test
  * @param {(observer: MutationObserver) => void} observe
+ * @param {(records: MutationRecord[]) => boolean} [concerns]
  * @returns {() => void} Stops following and lets go of the class.
  */
-export function followRootClass(doc, name, test, observe) {
+export function followRootClass(doc, name, test, observe, concerns) {
   const entry = rootClassSwitch(doc, name);
   const Observer = doc?.defaultView?.MutationObserver;
   const observer =
     Observer &&
-    new Observer(() => {
+    new Observer((records) => {
+      if (concerns && !concerns(records)) return;
       observer.disconnect();
       observe(observer);
       entry.set(Boolean(test()));

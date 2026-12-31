@@ -197,7 +197,6 @@ test('thumbnail entries use every shared thumbnail token and wildlife altitude c
     thumbnailLeaderColor: 'leader',
     thumbnailRuleColor: 'rule',
     thumbnailRuleHeight: 'ruleHeight',
-    thumbnailRadius: 'radius',
   };
   for (const [field, token] of Object.entries(mapping))
     assert.equal(entry[field], CCTV_THUMBNAIL_STYLE[token]);

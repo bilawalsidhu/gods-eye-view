@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- From and To in Directions' Setup look like the form's other fields again. They
+  were the browser's own white boxes (Denis Groshev, @ZloyS).
+- A line of text that changes, such as the place under the map or a clock, no
+  longer has the browser style the whole page again, which took about 10 ms and
+  dropped a frame each time. Nine `:has()` rules now name what they style, and a
+  test keeps new ones doing so (Sameh Khamis, @samehkhamis).
+- Weather radar and satellite pictures are no longer given up on while the page
+  is in the background, nor while their tiles keep arriving, as they do when the
+  view keeps moving; a view outside the area a product covers waits for nothing.
+  A picture is still shown only once all its tiles are in (Sameh Khamis,
+  @samehkhamis).
+- A vessel request has 30 seconds, not 10, before it is given up, so a slow
+  connection finishes downloading the worldwide snapshot instead of failing
+  every minute. Flights' refresh of the known military aircraft has the same 30
+  seconds, and works in browsers without `AbortSignal.any` (Sameh Khamis,
+  @samehkhamis).
+- The Cockpit's Regional News lists the 24 hours before the world time its
+  brief was asked at, with headline ages counted from that time, so a brief
+  asked at a past time keeps its headlines; a seek clears them until the new
+  brief arrives. A News read refused with `noNews` (a time with no news)
+  clears the map, the list and Local's reports, and Local drops what it read
+  once the clock moves back before that read (Sameh Khamis, @samehkhamis).
 - Street Level's coverage lines no longer blank for a few frames on a zoom
   across bands: the lines drawn before stay until the new tile's draped lines
   are on screen (where the renderer says when a set is drawn), not only

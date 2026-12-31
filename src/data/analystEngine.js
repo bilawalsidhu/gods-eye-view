@@ -21,17 +21,27 @@
  *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
- *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
+ *   resolveRegionRing(name, {signal}?) → Promise<{name, level?, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
- *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, prepared,
- *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
- *   getViewContext() → {lat, lon, viewRadiusKm, bounds?}  (camera-derived)
+ *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
+ *     source, approximate, bboxOnly?, namedPlace?}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
+ *   getViewContext({signal}?) → {lat, lon, viewRadiusKm, frame?}  (lat/lon under
+ *     the camera, viewRadiusKm only when viewFrameOf cannot supply a frame;
+ *     `frame` may be a promise, read only for a `view` scope)
  *
  * @module data/analystEngine
  */
 
+import { isAircraftLayer } from './aircraftLayerIds.js';
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
+import {
+  coverageNoteOf,
+  coverageRangeText,
+  outsideCoverageEntry,
+} from './timeCoverage.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { greatCircleKm } from '../geoDistance.js';
 import {
   pointInPreparedArea,
@@ -345,6 +355,20 @@ function refusal(code, error, extra = {}) {
   return { ok: false, code, error, ...extra };
 }
 
+/**
+ * What an answer carries for the layers whose time coverage does not reach
+ * the world clock's time: each with where its data starts and ends, and the
+ * same in words.
+ * @param {Array<{layerKey: string, dataFrom: string, dataTo: string|null, note: string}>} outsideLayers
+ */
+function outsideFields(outsideLayers) {
+  if (!outsideLayers.length) return {};
+  return {
+    layersOutsideCoverage: outsideLayers,
+    coverageNote: coverageNoteOf(outsideLayers),
+  };
+}
+
 const validLat = (v) => typeof v === 'number' && v >= -90 && v <= 90;
 const validLon = (v) => typeof v === 'number' && v >= -180 && v <= 180;
 
@@ -595,15 +619,29 @@ export function validateAnalystSpec(spec, layerKeys, fieldsOf = null) {
 }
 
 /**
- * Where a queried layer stands, so "off", "loading", "feed down" and a real
- * zero never read alike.
- * @returns {'off'|'loading'|'error'|'empty'|'ok'} Layer status.
+ * Where a queried layer stands, so "off", "loading", "feed down", "no data
+ * at this time" and a real zero never read alike. `outside`: the layer's
+ * time coverage does not reach the world clock's time, so whatever it holds
+ * is not of that time. `failedAtTime`: the layer's read at the world
+ * clock's time failed, so what it holds is not of that time either.
+ * @returns {'off'|'outside_coverage'|'loading'|'error'|'empty'|'ok'} Layer status.
  */
-function layerStatus(snapshot, rowCount, warming) {
+function layerStatus(
+  snapshot,
+  rowCount,
+  warming,
+  outside = false,
+  failedAtTime = false,
+) {
   if (snapshot && snapshot.enabled === false) return 'off';
+  if (outside) return 'outside_coverage';
+  // Its read at the time failed: what it still holds is from before.
+  if (failedAtTime) return 'error';
   if (rowCount > 0) return 'ok';
+  // A read that failed is no warm-up: it is not loading.
+  if (snapshot?.feedState === 'unavailable') return 'error';
   if (warming || snapshot?.feedState === 'loading') return 'loading';
-  if (snapshot?.feedState === 'unavailable' || snapshot?.error) return 'error';
+  if (snapshot?.error) return 'error';
   return 'empty';
 }
 /** A layer in one of these states can answer, including with a real zero. */
@@ -889,7 +927,10 @@ export async function selectAnalystRows(
   // A row that fails only filters whose field it has no value for (a flight
   // without a known destination) is not a non-match: its value is unknown.
   // Counted per field, so an answer of 0 can say the filter, not the area,
-  // emptied it.
+  // emptied it. A row of a layer that has no such field (a vessel, for a
+  // flight's destination) is a non-match. An aircraft has the fields of every
+  // queried aircraft layer: a military feed carries no route, so its route is
+  // unknown, not absent.
   const checkable = filters.map(
     ({ field }) =>
       !INDIRECT_FILTER_FIELDS.has(field) &&
@@ -897,16 +938,30 @@ export async function selectAnalystRows(
       field !== AGE_FIELD,
   );
   const anyCheckable = checkable.some(Boolean);
+  const aircraft = layerKeys.filter(isAircraftLayer);
+  const layerFields = new Map(
+    groups.map(({ key }) => [
+      key,
+      new Set(analystFieldsFor(isAircraftLayer(key) ? aircraft : [key])),
+    ]),
+  );
   const unknown = {};
+  let unknownRecords = 0;
   const countUnknown = (key, row) => {
     const missing = new Set();
     for (const [i, test] of passes.tests.entries()) {
       if (test(key, row)) continue;
       const { field } = filters[i];
-      if (!checkable[i] || !isUnknownValue(read(key, row, field))) return;
+      if (
+        !checkable[i] ||
+        !layerFields.get(key)?.has(field) ||
+        !isUnknownValue(read(key, row, field))
+      )
+        return;
       missing.add(field);
     }
     for (const field of missing) unknown[field] = (unknown[field] || 0) + 1;
+    if (missing.size) unknownRecords++;
   };
   const sortField = sortBy === 'distance' ? 'distanceKm' : sortBy;
   const sortType =
@@ -938,7 +993,7 @@ export async function selectAnalystRows(
         if (!isCurrent()) return null;
         sliceStart = clockMs();
       }
-      if (inScope && !inScope(row)) continue;
+      if (inScope && !inScope(row, key)) continue;
       if (!passes(key, row)) {
         if (anyCheckable) countUnknown(key, row);
         continue;
@@ -958,7 +1013,7 @@ export async function selectAnalystRows(
     matched.push({ key, rows: kept });
   }
   const summary = { count };
-  if (Object.keys(unknown).length) summary.unknown = unknown;
+  if (unknownRecords) Object.assign(summary, { unknown, unknownRecords });
   if (sortField && sortBy !== 'distance' && Number.isFinite(min)) {
     summary[`${sortBy}Min`] = min;
     summary[`${sortBy}Max`] = max;
@@ -976,6 +1031,15 @@ export async function selectAnalystRows(
     return item;
   });
   return { count, items, matched, summary };
+}
+
+/**
+ * How an area asked for by name is counted: inside its outline, inside an
+ * approximate one, or in a box around it.
+ */
+function namedAreaKind({ prepared, approximate, bboxOnly }) {
+  if (bboxOnly || prepared.bboxOnly) return 'place_box';
+  return approximate ? 'place_approximate' : 'place_outline';
 }
 
 /**
@@ -1067,21 +1131,46 @@ export function createAnalystEngine(providers) {
     let layersQueried;
     let queriedSnapshots;
     let unanswered = [];
+    // Layers whose time coverage does not reach the world clock's time.
+    const outsideLayers = [];
+    // The world clock's time, read once: every layer is judged at it.
+    const queriedAtMs = providers.now?.() ?? Date.now();
+    const clockNow = () => queriedAtMs;
     if (followUp) {
       groups = lastResult.matched;
       layersQueried = lastResult.coverage.layersQueried;
       queriedSnapshots = lastResult.coverage.feedProvenance?.layers || [];
       unanswered = [...(lastResult.unanswered || [])];
+      // The remembered layers with no data at that time stay named so.
+      for (const layer of layersQueried)
+        if (layer.status === 'outside_coverage' && layer.dataFrom)
+          outsideLayers.push({
+            layerKey: layer.layerKey,
+            dataFrom: layer.dataFrom,
+            dataTo: layer.dataTo ?? null,
+            note: `${layer.layerKey} ${layer.note}`,
+          });
     } else {
       groups = [];
       layersQueried = [];
       queriedSnapshots = [];
       for (const key of layers) {
-        const rows = providers.getRecords(key) || [];
+        // Outside its time coverage, what a layer still holds is not of the
+        // time asked: none of it is read, counted or remembered.
+        const outside =
+          providers.getTimeOutsideCoverage?.(key, queriedAtMs) || null;
+        // Its read at the time failed: likewise none of what it holds.
+        const failedAtTime =
+          !outside && providers.getTimeReadFailed?.(key) === true;
+        const unread = outside !== null || failedAtTime;
+        const rows = unread ? [] : providers.getRecords(key) || [];
         recordsAt.set(key, providers.getRecordsAt?.(key) ?? null);
         const snapshot = providers.getLayerSnapshot?.(key);
         if (snapshot) queriedSnapshots.push(snapshot);
-        const coverage = providers.getRecordCoverage?.(key, rows) || {};
+        // None read: none held back either, whatever an earlier read left.
+        const coverage = unread
+          ? { total: 0 }
+          : providers.getRecordCoverage?.(key, rows) || {};
         // Unknown when a capped layer cannot say how many it holds.
         const total = Number.isFinite(coverage.total)
           ? coverage.total
@@ -1093,14 +1182,29 @@ export function createAnalystEngine(providers) {
           snapshot,
           rows.length,
           providers.isWarming?.(key) === true,
+          outside !== null,
+          failedAtTime,
         );
-        // Why an enabled layer holds nothing here ("fly below 400 km…").
+        const outsideEntry =
+          status === 'outside_coverage'
+            ? outsideCoverageEntry(key, outside, clockNow())
+            : null;
+        // Why an enabled layer holds nothing here ("fly below 400 km…", or
+        // where its data starts).
         const emptyNote =
-          status === 'empty' ? providers.getEmptyNote?.(key) || null : null;
+          status === 'empty'
+            ? providers.getEmptyNote?.(key) || null
+            : outsideEntry
+              ? coverageRangeText(outside, clockNow())
+              : null;
+        if (outsideEntry) outsideLayers.push(outsideEntry);
         layersQueried.push({
           layerKey: key,
           status,
           ...(emptyNote ? { note: emptyNote } : {}),
+          ...(outsideEntry
+            ? { dataFrom: outsideEntry.dataFrom, dataTo: outsideEntry.dataTo }
+            : {}),
           returned: rows.length,
           total,
           truncated:
@@ -1129,6 +1233,7 @@ export function createAnalystEngine(providers) {
             status,
           })),
           coverage: { layersQueried, scope: 'none' },
+          ...outsideFields(outsideLayers),
         };
         const names = `${layers.join(', ')} ${layers.length > 1 ? 'are' : 'is'}`;
         if (statuses.every((status) => status === 'off'))
@@ -1137,15 +1242,37 @@ export function createAnalystEngine(providers) {
             `${names} off, so there are no records to read.`,
             detail,
           );
-        if (statuses.includes('loading'))
+        // The rest, named alone, so a layer with no data at this time is
+        // never called loading.
+        const others = layersQueried.filter(
+          ({ status }) => status !== 'outside_coverage',
+        );
+        const rest = others.map(({ layerKey }) => layerKey);
+        const restNames = `${rest.join(', ')} ${rest.length > 1 ? 'are' : 'is'}`;
+        const note = detail.coverageNote ? ` ${detail.coverageNote}` : '';
+        if (others.every(({ status }) => status === 'off'))
           return refusal(
-            'NOT_READY',
-            `${names} still loading or off — no records yet.`,
+            'OUTSIDE_COVERAGE',
+            `${detail.coverageNote}${rest.length ? ` ${restNames} off.` : ''}`,
             detail,
           );
+        if (statuses.includes('loading')) {
+          // A layer whose read failed is said apart: it is not loading.
+          const keysIs = (keys) =>
+            `${keys.join(', ')} ${keys.length > 1 ? 'are' : 'is'}`;
+          const failed = others
+            .filter(({ status }) => status === 'error')
+            .map(({ layerKey }) => layerKey);
+          const waiting = rest.filter((key) => !failed.includes(key));
+          return refusal(
+            'NOT_READY',
+            `${keysIs(waiting)} still loading or off — no records yet.${failed.length ? ` ${keysIs(failed)} unavailable right now.` : ''}${note}`,
+            detail,
+          );
+        }
         return refusal(
           'FEED_UNAVAILABLE',
-          `${names} unavailable or off right now.`,
+          `${restNames} unavailable or off right now.${note}`,
           detail,
         );
       }
@@ -1165,6 +1292,7 @@ export function createAnalystEngine(providers) {
       ? lastResult.distanceOf || null
       : null;
     let resolvedScope = null;
+    let inFrame = null;
     let scopeNote =
       rememberedPresentation?.coverageScope ||
       (inheritsRememberedScope ? lastResult.coverage?.scope : null) ||
@@ -1179,6 +1307,8 @@ export function createAnalystEngine(providers) {
     let scopeLabel =
       rememberedPresentation?.scopeLabel || 'anywhere in the loaded data';
     let scopeDetail = rememberedPresentation?.display?.scope || scopeLabel;
+    let scopeAreaLevel = rememberedPresentation?.display?.areaLevel || null;
+    let areaKind = rememberedPresentation?.areaKind || null;
     // A follow-up re-filters a set that was already scoped, so it only narrows
     // further when a new scope is given.
     const scope = spec.scope || { kind: followUp ? 'anywhere' : 'view' };
@@ -1239,9 +1369,12 @@ export function createAnalystEngine(providers) {
       resolvedScope = { ...region, prepared };
       scopeNote = `region:${region.name}`;
       scopeSource = region.source || null;
-      scopeLabel = `over ${region.name}`;
+      // An approximate area says so in the words the model speaks, too.
+      scopeLabel = `over ${region.name}${region.approximate ? ' (approximate outline)' : ''}`;
+      scopeAreaLevel = region.level || null;
+      areaKind = namedAreaKind(resolvedScope);
       const regionSource = region.sourceLabel || region.source;
-      scopeDetail = `${scopeLabel}${region.approximate ? ' (approximate outline)' : ''}${regionSource ? ` · ${regionSource}` : ''}`;
+      scopeDetail = `${scopeLabel}${regionSource ? ` · ${regionSource}` : ''}`;
     } else if (
       scope.kind === 'area' ||
       scope.kind === 'drawn' ||
@@ -1273,9 +1406,11 @@ export function createAnalystEngine(providers) {
         ...(area.approximate ? { approximate: true } : {}),
       };
       scopeNote = `area:${area.areaId || scope.kind}`;
-      scopeLabel = `inside ${area.name}`;
+      scopeLabel = `inside ${area.name}${area.approximate ? ' (approximate outline)' : ''}`;
+      scopeAreaLevel = area.level || null;
+      if (area.namedPlace) areaKind = namedAreaKind(area);
       const sourceLabel = area.sourceLabel || area.source;
-      scopeDetail = `${scopeLabel}${area.approximate ? ' (approximate outline)' : ''}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
+      scopeDetail = `${scopeLabel}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
       if (area.areaId) resolvedScope.areaId = area.areaId;
     } else if (scope.kind === 'radius') {
       // An explicit center always wins. Otherwise, when Contacts is active its
@@ -1308,18 +1443,28 @@ export function createAnalystEngine(providers) {
       scopeLabel = resolvedScope.centeredOn
         ? `within ${resolvedScope.km} km of ${resolvedScope.centeredOn}`
         : `within ${resolvedScope.km} km`;
+      scopeAreaLevel = null;
       scopeDetail = scopeLabel;
     } else if (scope.kind === 'view') {
-      const view = providers.getViewContext();
-      resolvedScope = {
-        center: { lat: view.lat, lon: view.lon },
-        km: view.viewRadiusKm,
-      };
-      scopeNote = `view:${Math.round(view.viewRadiusKm)}km`;
-      // TODO: "in view" is a radius around the camera centre, not the visible
-      // footprint; the display detail says so until a footprint scope lands.
-      scopeLabel = 'in view';
-      scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
+      const view = providers.getViewContext({ signal });
+      const frame = await view?.frame;
+      if (signal?.aborted || !isCurrent()) return cancelled();
+      inFrame = recordFrameTest(frame);
+      if (inFrame) {
+        resolvedScope = { frame };
+        scopeNote = 'view:frame';
+        scopeLabel = 'in view';
+      } else {
+        resolvedScope = {
+          center: { lat: view.lat, lon: view.lon },
+          km: view.viewRadiusKm,
+        };
+        const km = Math.round(view.viewRadiusKm);
+        scopeNote = `view:${km}km`;
+        scopeLabel = `within ${km} km of the view centre`;
+      }
+      scopeAreaLevel = null;
+      scopeDetail = scopeLabel;
     }
     // A fixed scope (an area, or a radius around a given centre) places a
     // record at its own area point when it has one; in view and around the
@@ -1349,7 +1494,9 @@ export function createAnalystEngine(providers) {
               greatCircleKm(resolvedScope.center, at) <= resolvedScope.km
             );
           }
-        : null;
+        : inFrame
+          ? (row, key) => inFrame(key, row)
+          : null;
 
     // Around a given place, distance is to the point the radius measured;
     // a follow-up keeps it.
@@ -1408,7 +1555,7 @@ export function createAnalystEngine(providers) {
     }
     const distanceScoped =
       spec.sortBy === 'distance' ||
-      scope.kind === 'view' ||
+      (scope.kind === 'view' && !inFrame) ||
       scope.kind === 'radius';
     for (const key of layers) {
       const caveat = ANALYST_LAYERS[key]?.caveat;
@@ -1420,13 +1567,26 @@ export function createAnalystEngine(providers) {
     const unknownValues = Object.entries(selection.summary?.unknown || {}).map(
       ([field, records]) => ({ field, records }),
     );
-    if (unknownValues.length)
-      caveats.unshift(
-        ...unknownValues.map(
-          ({ field, records }) =>
-            `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
-        ),
-      );
+    const unknownNotes = unknownValues.map(
+      ({ field, records }) =>
+        `${field} is unknown for ${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'} that ${records === 1 ? 'matches' : 'match'} the rest of the query, so ${records === 1 ? 'it is' : 'they are'} not counted`,
+    );
+    // What a follow-up keeps: the scope, the window and the caveats of the
+    // set it filters. The notes on unknown values are each query's own.
+    const standingCaveat =
+      rememberedPresentation?.display?.caveat || caveats.join('; ');
+    const standingDisplay = {
+      scope: scopeDetail,
+      ...(scopeAreaLevel ? { areaLevel: scopeAreaLevel } : {}),
+      ...(rememberedPresentation?.display?.window || windows.length
+        ? {
+            window:
+              rememberedPresentation?.display?.window || windows.join('; '),
+          }
+        : {}),
+      ...(standingCaveat ? { caveat: standingCaveat } : {}),
+    };
+    const caveat = [...unknownNotes, standingCaveat].filter(Boolean).join('; ');
 
     const result = {
       ok: true,
@@ -1435,26 +1595,13 @@ export function createAnalystEngine(providers) {
       // ranking covers only the records examined.
       complete: !totals.truncated,
       ...(unanswered.length ? { partial: true, unanswered } : {}),
+      ...outsideFields(outsideLayers),
       ...(unknownValues.length ? { unknownValues } : {}),
       items: selection.items,
       summary: selection.summary,
       scopeLabel,
-      // For on-screen text; the model speaks the count and scopeLabel only.
-      display: {
-        scope: scopeDetail,
-        ...(rememberedPresentation?.display?.window || windows.length
-          ? {
-              window:
-                rememberedPresentation?.display?.window || windows.join('; '),
-            }
-          : {}),
-        ...(rememberedPresentation?.display?.caveat || caveats.length
-          ? {
-              caveat:
-                rememberedPresentation?.display?.caveat || caveats.join('; '),
-            }
-          : {}),
-      },
+      // For on-screen text; the spoken line (src/voice/speech.js) does not read it.
+      display: { ...standingDisplay, ...(caveat ? { caveat } : {}) },
       coverage: {
         layersQueried,
         records: totals,
@@ -1481,6 +1628,7 @@ export function createAnalystEngine(providers) {
         : rememberedPresentation?.areaId
           ? { areaId: rememberedPresentation.areaId }
           : {}),
+      ...(areaKind ? { areaKind } : {}),
     };
     const memoryOverride =
       typeof beforeCommit === 'function'
@@ -1506,7 +1654,7 @@ export function createAnalystEngine(providers) {
       presentation: structuredClone(
         memoryOverride?.presentation || {
           scopeLabel: result.scopeLabel,
-          display: result.display,
+          display: standingDisplay,
           coverageScope: result.coverage?.scope,
           ...(result.coverage?.scopeSource
             ? { coverageScopeSource: result.coverage.scopeSource }
@@ -1517,6 +1665,7 @@ export function createAnalystEngine(providers) {
           ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
           ...(result.window ? { window: result.window } : {}),
           ...(result.areaId ? { areaId: result.areaId } : {}),
+          ...(areaKind ? { areaKind } : {}),
         },
       ),
     };
@@ -1530,16 +1679,22 @@ export function createAnalystEngine(providers) {
      * so a follow-up filters exactly what the user just heard about.
      * @param {string} layerKey Queryable layer the rows belong to.
      * @param {Array<object>} rows Records in that layer's analyst shape.
-     * @param {{scope?: string, presentation?: object|null, truncated?: boolean}} [options]
+     * @param {{scope?: string, presentation?: object|null, truncated?: boolean, recordsAt?: number|null}} [options]
      *   `presentation` is how the set was scoped ("inside Kathmandu"), so a
      *   follow-up names the same scope instead of "anywhere". `truncated`
      *   says the set is only the first part of a larger one, so follow-ups
      *   stay incomplete (a count is a floor) rather than claiming the whole.
+     *   `recordsAt` is the moment the rows show, epoch ms, when it is not now.
      */
     remember(
       layerKey,
       rows,
-      { scope = 'handoff', presentation = null, truncated = false } = {},
+      {
+        scope = 'handoff',
+        presentation = null,
+        truncated = false,
+        recordsAt = null,
+      } = {},
     ) {
       if (!ANALYST_LAYERS[layerKey] || !Array.isArray(rows)) return false;
       const capped = truncated === true;
@@ -1551,6 +1706,7 @@ export function createAnalystEngine(providers) {
           : {}),
         matched: [{ key: layerKey, rows: rows.slice() }],
         layerKeys: [layerKey],
+        recordsAt: new Map([[layerKey, recordsAt]]),
         coverage: {
           layersQueried: [
             {

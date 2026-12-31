@@ -1,4 +1,11 @@
 import { msg } from '../i18n/index.js';
+import { keepsFullLoad } from './contextNearby.js';
+import {
+  canPairWorldwide,
+  cappedShown,
+  feedTroubled,
+  rowOn,
+} from './layerRowState.js';
 
 /** The layers that get a count tile, in this order: feeds not billed per request. */
 export const COUNT_TILE_LAYERS = Object.freeze([
@@ -48,8 +55,19 @@ export function ownWorldwideCount(id, tone, stats) {
   return { count, at: stats.lastUpdate };
 }
 
-/** The newer of a layer's own worldwide count and the summary's: a feed that has failed since keeps no older count over a newer summary. */
-function newerCount(own, summary) {
+/** A live cap and its own total describe one poll, even when its rows lack worldwide coverage. */
+function selectWorldwideCount(id, tone, stats, summary) {
+  if (stats?.capped && !stats.error && canPairWorldwide(stats))
+    return {
+      count: stats.totalCount,
+      at: Number.isFinite(stats.totalCountAt)
+        ? stats.totalCountAt
+        : Number.isFinite(stats.lastUpdate)
+          ? stats.lastUpdate
+          : null,
+    };
+  // Otherwise use the newer of a complete snapshot and the summary.
+  const own = ownWorldwideCount(id, tone, stats);
   if (!own) return summary ?? null;
   if (!summary || !Number.isFinite(summary.at)) return own;
   if (own.at === null) return summary;
@@ -60,10 +78,7 @@ function newerCount(own, summary) {
 export const worldwideCountOf = (counts, id, tone, stats = null) =>
   usesLoadedCount(id, tone)
     ? null
-    : newerCount(
-        ownWorldwideCount(id, tone, stats),
-        counts?.state?.counts?.[id],
-      );
+    : selectWorldwideCount(id, tone, stats, counts?.state?.counts?.[id]);
 
 /** A layer that never has a count tile: hidden from Data Layers, Directions, or a source that is unavailable. */
 const tileless = (row) =>
@@ -74,23 +89,28 @@ const tileless = (row) =>
 function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const { id, stats } = row;
   if (tileless(row)) return null;
-  const worldwideCount = newerCount(
-    row.enabled ? ownWorldwideCount(id, tone, stats) : null,
-    worldwide[id],
-  );
-  const known =
-    worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
-      ? worldwideCount
-      : null;
-  const remembered = !known && !row.enabled ? recent(id, now) : null;
-  const live = row.enabled ? stats : null;
+  const on = rowOn(row);
+  const live = on ? stats : null;
+  const worldwideCount = selectWorldwideCount(id, tone, live, worldwide[id]);
+  const kept = on ? null : recent(id, now);
+  // The summary covers only the core groups. Older versions also saved
+  // partial loads, so only a verified complete load outranks the summary.
+  const loadWins = on
+    ? usesLoadedCount(id, tone)
+    : keepsFullLoad(id) && kept?.complete === true;
+  const known = worldwideCount?.count > 0 && !loadWins ? worldwideCount : null;
+  const remembered = known ? null : kept;
   const count = known?.count ?? remembered?.count ?? live?.count;
   if (
     !Number.isFinite(count) ||
-    count <= 0 ||
-    (!known && row.enabled && kind !== 'items')
-  )
+    (count <= 0 && (!row.enabled || feedTroubled(tone))) ||
+    (!known && on && kind !== 'items')
+  ) {
+    const core = TILE_IDS.has(id);
+    if (row.lifecycleState === 'enabling' && (kind === 'items' || core))
+      return { count: null, at: null, worldwide: core, pending: true };
     return null;
+  }
   const stamp = known
     ? known.at
     : remembered
@@ -106,6 +126,11 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
     count,
     at: Number.isFinite(stamp) ? stamp : null,
     worldwide: Boolean(known),
+    // A capped layer that is on shows part of its own poll's total.
+    shown:
+      known && live && canPairWorldwide(live)
+        ? cappedShown(live, known.count)
+        : null,
   };
 }
 
@@ -121,15 +146,10 @@ export function countLayerRank(id, layers = []) {
 
 export const COUNT_TILE_PAGE = 4;
 
-const byPlace = (a, b) =>
-  Number(b.on) - Number(a.on) ||
-  countLayerRank(a.id) - countLayerRank(b.id) ||
-  (b.at ?? 0) - (a.at ?? 0);
-
 /** Choose the count tiles Inspect shows, including placeholders until counts arrive. */
 export function selectCountTiles(
   rows,
-  { worldwide, recent, now, toneOf, kindOf, settled = {} },
+  { worldwide, recent, now, toneOf, kindOf, settled = {}, autoRank = () => 0 },
 ) {
   const byId = new Map();
   for (const row of rows) {
@@ -142,14 +162,14 @@ export function selectCountTiles(
       kind: kindOf(id),
     });
     if (!tile) continue;
-    const on = Boolean(row.enabled);
+    const on = rowOn(row);
     byId.set(id, { id, row, ...tile, on });
   }
   // Placeholders fill the row to four; a layer the server answered is no longer pending.
   for (const { id } of COUNT_TILE_LAYERS) {
     if (byId.size >= COUNT_TILE_PAGE) break;
     const row = rows.find((candidate) => candidate.id === id);
-    if (byId.has(id) || !row || row.enabled || tileless(row)) continue;
+    if (byId.has(id) || !row || rowOn(row) || tileless(row)) continue;
     byId.set(id, {
       id,
       row,
@@ -160,7 +180,20 @@ export function selectCountTiles(
       pending: !settled[id],
     });
   }
-  return [...byId.values()].sort(byPlace).slice(0, COUNT_TILE_PAGE * 3);
+  return [...byId.values()]
+    .map((tile) => ({
+      tile,
+      auto: tile.on ? autoRank(tile.id) : 0,
+      rank: countLayerRank(tile.id, rows),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.tile.on) - Number(a.tile.on) ||
+        a.auto - b.auto ||
+        a.rank - b.rank,
+    )
+    .slice(0, COUNT_TILE_PAGE * 3)
+    .map(({ tile }) => tile);
 }
 
 /** Minimum time between asks each time Inspect is shown again. */

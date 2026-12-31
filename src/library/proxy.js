@@ -51,6 +51,8 @@ const TILE_CACHE_LIMIT = 512;
 const VIEW_CACHE_LIMIT = 64;
 const IN_FLIGHT_LIMIT = 64;
 const TILE_TYPES = /^image\/(png|jpeg|webp)$/;
+/** Upstream statuses that mean "no imagery for this tile", not an outage. */
+const NO_TILE_STATUSES = new Set([404, 410]);
 
 /** The configured value for a manifest key, through the key registry. */
 export function libraryKeyValue(key, env) {
@@ -228,8 +230,12 @@ export function createLibraryHandler({
   async function okUpstream(entry, url, options) {
     const result = await upstream(entry, url, options);
     if (!result.response.ok) {
+      const upstreamStatus = result.response.status;
       await result.response.body?.cancel?.().catch?.(() => {});
-      throw Object.assign(new Error('upstream_unavailable'), { status: 502 });
+      throw Object.assign(new Error('upstream_unavailable'), {
+        status: 502,
+        upstreamStatus,
+      });
     }
     return result;
   }
@@ -459,6 +465,14 @@ export function createLibraryHandler({
         },
       });
     } catch (error) {
+      // A provider marks "no imagery here" (a quadrangle it does not hold)
+      // with a 404 or 410. Pass that status through: the renderer draws
+      // nothing there, instead of counting an outage against the layer.
+      // Other 4xx (401, 403, 429) mean the layer cannot be served, so they
+      // stay 502s the renderer counts.
+      const upstreamStatus = error?.upstreamStatus;
+      if (NO_TILE_STATUSES.has(upstreamStatus))
+        return json(upstreamStatus, { error: 'no_tile' });
       return failure(error);
     }
   }

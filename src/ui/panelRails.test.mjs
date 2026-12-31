@@ -230,6 +230,21 @@ test('left corridor respects a lower obstacle but ignores an obstacle hidden by 
   assert.equal(Number(f.stack.dataset.safeBottomPct), 65.47);
 });
 
+test('sharing a column with chat, the left panels keep to its edges', () => {
+  const f = fixture('left');
+  f.options.obstacles = [element('readout', { top: 90, height: 90 })];
+  f.options.column = { top: 97, bottom: 431 };
+  f.expand(f.first, 700);
+  f.run();
+  assert.equal(Number(f.stack.dataset.safeTopPct), 10.78);
+  assert.equal(Number(f.stack.dataset.safeBottomPct), 47.89);
+  assert.equal(
+    f.first.style.getPropertyValue('--left-panel-allocated-height'),
+    '334.0px',
+  );
+  assert.equal(f.stack.style.getPropertyValue('--panel-rail-offset'), '0.0px');
+});
+
 test('in a short window the left corridor stays clear of an obstacle across the midpoint', () => {
   // 480px window, midpoint 240.
   const f = fixture('left');
@@ -569,6 +584,22 @@ test('natural height includes visible content, margins and wrapper chrome, exclu
   assert.equal(
     measurePanelNaturalHeight(panel, (node) => node.computed),
     100,
+  );
+});
+
+test('natural height of a header and a scrolling body counts what the body hides', () => {
+  const panel = element('panel');
+  const header = element('header');
+  const body = element('body');
+  panel.scrollHeight = 400;
+  body.scrollHeight = 900;
+  body.clientHeight = 340;
+  panel.computed.borderTopWidth = '1px';
+  panel.computed.borderBottomWidth = '1px';
+  panel.children = [header, body];
+  assert.equal(
+    measurePanelNaturalHeight(panel, (node) => node.computed),
+    962,
   );
 });
 
@@ -1055,4 +1086,68 @@ test('showing the first-visit Stories card leaves the Context top and height alo
   assert.deepEqual(bounds(), closed);
   shown = false;
   assert.deepEqual(bounds(), closed);
+});
+
+// 1280x575 with the Tactical HUD: the title, the HUD's top-left readout under
+// it and its bottom-left readout leave Data Layers about one row of list.
+function shortDataLayers({ innerHeight = 575, hudDisplay = 'block' } = {}) {
+  const f = fixture('left');
+  f.options.windowRef.innerHeight = innerHeight;
+  f.first.id = 'data-panel';
+  const dock = { id: 'command-dock' };
+  f.options.documentRef.getElementById = (id) =>
+    id === 'gev-omnibar'
+      ? {}
+      : id === 'gev-voice-control'
+        ? { parentElement: dock }
+        : null;
+  const title = element('title-bar', { top: 32, height: 49 });
+  // overlays.css takes the HUD out of display at 640px tall or less.
+  const hud = element('intel-hud');
+  hud.computed.display = hudDisplay;
+  const topLeft = element('hud-top-left', { top: 110, height: 72 });
+  topLeft.classList.add('hud-corner', 'hud-top-left');
+  const bottomLeft = element('hud-bottom-left', {
+    top: innerHeight - 106,
+    height: 52,
+  });
+  bottomLeft.classList.add('hud-corner', 'hud-bottom-left');
+  topLeft.parentElement = hud;
+  bottomLeft.parentElement = hud;
+  f.options.obstacles = [title, topLeft, bottomLeft];
+  return { f, title, topLeft, bottomLeft };
+}
+
+function openDataLayers(f, innerHeight) {
+  f.expand(f.first, 900);
+  f.run();
+  const pct = (name) => (Number(f.stack.dataset[name]) * innerHeight) / 100;
+  return {
+    top: pct('safeTopPct'),
+    bottom: pct('safeBottomPct'),
+    allocated: parseFloat(
+      f.first.style.getPropertyValue('--left-panel-allocated-height'),
+    ),
+  };
+}
+
+test('in a short window with the HUD not displayed an open Data Layers shows about four rows', () => {
+  const { f, title } = shortDataLayers({ hudDisplay: 'none' });
+  const { top, allocated } = openDataLayers(f, 575);
+  assert.equal(f.stack.dataset.layoutMode, 'focus');
+  // Room for its header, filters and footer and about four rows between.
+  assert.ok(allocated >= 340, `allocated ${allocated}`);
+  assert.ok(top >= title.rect.bottom, `top ${top}`);
+});
+
+test('an open Data Layers never covers a displayed HUD readout, however short the window', () => {
+  for (const innerHeight of [575, 900]) {
+    const { f, topLeft, bottomLeft } = shortDataLayers({ innerHeight });
+    const { top, bottom } = openDataLayers(f, innerHeight);
+    assert.ok(top >= topLeft.rect.bottom, `${innerHeight}: top ${top}`);
+    assert.ok(
+      bottom <= bottomLeft.rect.top,
+      `${innerHeight}: bottom ${bottom}`,
+    );
+  }
 });

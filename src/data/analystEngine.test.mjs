@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnalystEngine } from './analystEngine.js';
+import { createAnalystEngine, selectAnalystRows } from './analystEngine.js';
+import { scenes } from '../testSupport/cameraPoses.mjs';
+import { prepareArea } from './areaGeometry.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 
@@ -113,7 +115,11 @@ test('analyst: every scope names itself in words', async () => {
   const inView = await makeEngine().query({
     layers: ['flights'], scope: { kind: 'view' }, limit: 1,
   });
-  assert.equal(inView.scopeLabel, 'in view');
+  assert.equal(inView.scopeLabel, 'within 150 km of the view centre');
+  assert.equal(inView.display.scope, inView.scopeLabel);
+  assert.equal(inView.coverage.scope, 'view:150km');
+  assert.equal(inView.count, 3);
+  assert.deepEqual(inView.items.map((row) => row.id), ['SWA1']);
 
   const region = await makeEngine().query({
     layers: ['flights'], scope: { kind: 'region', name: 'Texland' }, limit: 1,
@@ -124,6 +130,59 @@ test('analyst: every scope names itself in words', async () => {
     layers: ['flights'], scope: { kind: 'anywhere' }, limit: 1,
   });
   assert.equal(anywhere.scopeLabel, 'anywhere in the loaded data');
+});
+
+const viewQuery = { layers: ['flights', 'earthquakes'], scope: { kind: 'view' }, limit: 50 };
+
+function assertMatches(result, expected) {
+  assert.equal(result.count, expected.length);
+  assert.deepEqual(result.items.map((row) => row.id).sort(), expected);
+}
+
+for (const [name, scene] of Object.entries(scenes)) {
+  test(`analyst: in view tests each record at its height (${name})`, async () => {
+    const result = await createAnalystEngine(scene).query(viewQuery);
+    assertMatches(result, Object.values(scene.expected).flat().sort());
+    assert.equal(result.scopeLabel, 'in view');
+    assert.equal(result.display.scope, 'in view');
+    assert.equal(result.coverage.scope, 'view:frame');
+  });
+}
+
+test('analyst: grounded and unknown heights use the ground, drawn heights take precedence', async () => {
+  const records = [
+    { id: 'grounded', onGround: true, altitudeM: 11000 },
+    { id: 'unknown', altitudeM: null },
+    { id: 'drawn', onGround: false, altitudeM: null, renderAltitudeM: 11000 },
+    { id: 'lower', altitudeM: 11000, renderAltitudeM: 100 },
+  ].map((row) => ({ ...row, lat: 45, lon: 16.35 }));
+  const engine = createAnalystEngine({ ...scenes.flight, getRecords: () => records });
+  assertMatches(await engine.query({ layers: ['flights'] }), ['drawn']);
+});
+
+test('analyst: a follow-up keeps the in-view scope and its records', async () => {
+  const engine = createAnalystEngine(scenes.globe);
+  const ids = ['3100km-east', '40deg-north', 'air-3100km', 'centre'];
+  assertMatches(await engine.query(viewQuery), ids);
+  const result = await engine.query({ followUp: true, sortBy: 'distance' });
+  assertMatches(result, ids);
+  assert.equal(result.scopeLabel, 'in view');
+  assert.equal(result.coverage.scope, 'view:frame');
+});
+
+test('analyst: explicit radius, region and pointer scopes ignore the frame', async () => {
+  const engine = createAnalystEngine({
+    ...scenes.globe,
+    resolveRegionRing: () => ({ name: 'East', ring: [[29, 19], [31, 19], [31, 21], [29, 21]] }),
+  });
+  for (const fromPointer of [false, true]) {
+    const scope = { kind: 'radius', center: { lat: 20, lon: 0 }, km: 100, fromPointer };
+    const result = await engine.query({ ...viewQuery, scope });
+    assertMatches(result, ['centre']);
+    assert.equal(result.scopeLabel, 'within 100 km');
+  }
+  const result = await engine.query({ ...viewQuery, scope: { kind: 'region', name: 'East' } });
+  assertMatches(result, ['3100km-east', 'air-3100km']);
 });
 
 test('analyst: count flights over a region', async () => {
@@ -737,6 +796,17 @@ test('analyst: rows with no value for a filtered field are reported as unknown, 
   // DAL3 is a real non-match (going to ATL); UAL4 fails the airline filter.
   assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
   assert.deepEqual(r.summary.unknown, { routeDestination: 2 });
+  assert.equal(r.summary.unknownRecords, 2);
+  // Two unknown fields on one record: it is left out once.
+  const both = await engine.query({
+    layers: ['flights'], scope: { kind: 'view' },
+    filters: [
+      { field: 'routeOrigin', op: 'eq', value: 'LAX' },
+      { field: 'routeDestination', op: 'eq', value: 'JFK' },
+    ],
+  });
+  assert.deepEqual(both.summary.unknown, { routeOrigin: 3, routeDestination: 3 });
+  assert.equal(both.summary.unknownRecords, 3);
   assert.match(r.display.caveat, /^routeDestination is unknown for 2 records that match the rest of the query/);
 
   const known = await engine.query({
@@ -768,6 +838,104 @@ test('analyst: rows with no value for a filtered field are reported as unknown, 
   });
   assert.equal(plain.count, 3);
   assert.equal(plain.unknownValues, undefined, 'an airline match is not a missing value');
+});
+
+test('analyst: a follow-up states the unknown values of its own filters, not the remembered ones', async () => {
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, altitudeM: 3000, routeDestination: null },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.7, lon: -73.8, altitudeM: 9000, routeDestination: null },
+    { id: 'DAL3', callsign: 'DAL3', lat: 40.6, lon: -73.7, altitudeM: 9000, routeDestination: 'JFK' },
+  ];
+  const JFK = { field: 'routeDestination', op: 'eq', value: 'JFK' };
+  // The layer held more than it handed over, so the first answer has a
+  // caveat of its own for the follow-up to keep.
+  const capped = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getRecordCoverage: () => ({ truncated: true }),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const first = await capped.query({ layers: ['flights'], scope: { kind: 'view' } });
+  assert.match(first.display.caveat, /^counted the first 3 loaded records/);
+  const narrowed = await capped.query({ followUp: true, filters: [JFK] });
+  assert.deepEqual(narrowed.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+  assert.equal(
+    narrowed.display.caveat,
+    `routeDestination is unknown for 2 records that match the rest of the query, so they are not counted; ${first.display.caveat}`,
+  );
+  // The next follow-up keeps the caveat but not the previous query's unknown note.
+  const again = await capped.query({ followUp: true, filters: [JFK] });
+  assert.equal(again.unknownValues, undefined);
+  assert.equal(again.display.caveat, first.display.caveat);
+
+  const engine = createAnalystEngine({
+    getRecords: (key) => (key === 'flights' ? flights : []),
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const routed = await engine.query({ layers: ['flights'], scope: { kind: 'view' }, filters: [JFK] });
+  assert.match(routed.display.caveat, /^routeDestination is unknown for 2 records/);
+  const high = await engine.query({
+    followUp: true,
+    filters: [{ field: 'altitudeM', op: 'gte', value: 5000 }],
+  });
+  assert.equal(high.count, 1);
+  assert.equal(high.unknownValues, undefined);
+  assert.equal(high.display.caveat, undefined);
+});
+
+test('analyst: a filter on a field one layer lacks does not count the other layers as unknown', async () => {
+  const flights = [
+    { id: 'DAL1', callsign: 'DAL1', lat: 40.64, lon: -73.78, routeDestination: 'JFK' },
+    { id: 'DAL2', callsign: 'DAL2', lat: 40.7, lon: -73.8, routeDestination: null },
+  ];
+  const others = {
+    'ais-live-vessels': [
+      { id: 'SHIP1', name: 'SHIP1', lat: 40.6, lon: -73.9, speedKts: 3, destination: 'NEW YORK' },
+      { id: 'SHIP2', name: 'SHIP2', lat: 40.62, lon: -73.95, speedKts: 1, destination: 'NEWARK' },
+    ],
+    earthquakes: [{ id: 'Q1', lat: 40.7, lon: -73.6, magnitude: 2.1, time: Date.now() - 3_600_000 }],
+  };
+  for (const [other, rows] of Object.entries(others)) {
+    const engine = createAnalystEngine({
+      getRecords: (key) => (key === 'flights' ? flights : key === other ? rows : []),
+      getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+    });
+    const r = await engine.query({
+      layers: ['flights', other],
+      scope: { kind: 'view' },
+      filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    });
+    assert.equal(r.ok, true, other);
+    assert.equal(r.count, 1, other);
+    // Only the flight without a destination: the other layer has no such field.
+    assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 1 }], other);
+  }
+  // Military aircraft carry no route in their feed: theirs is unknown too.
+  const engine = createAnalystEngine({
+    getRecords: (key) =>
+      key === 'flights' ? flights : key === 'military' ? [{ id: 'RCH1', callsign: 'RCH1', lat: 40.65, lon: -73.7 }] : [],
+    getViewContext: () => ({ lat: 40.64, lon: -73.78, viewRadiusKm: 100 }),
+  });
+  const r = await engine.query({
+    layers: ['flights', 'military'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+  });
+  assert.equal(r.count, 1);
+  assert.deepEqual(r.unknownValues, [{ field: 'routeDestination', records: 2 }]);
+});
+
+// A follow-up after a partial Flights+military answer (Flights still loading):
+// the remembered rows are military only, the remembered layerKeys hold both.
+// A military aircraft with no route is unknown for a route filter.
+test('analyst: a follow-up over remembered military rows counts their route as unknown', async () => {
+  const rows = [{ id: 'm', icao24: 'm', lat: 30, lon: -97, routeDestination: null }];
+  const selection = await selectAnalystRows([{ key: 'military', rows }], {
+    filters: [{ field: 'routeDestination', op: 'eq', value: 'JFK' }],
+    layerKeys: ['flights', 'military'],
+  });
+  assert.equal(selection.count, 0);
+  assert.equal(selection.summary.unknownRecords, 1, JSON.stringify(selection.summary));
+  assert.deepEqual(selection.summary.unknown, { routeDestination: 1 });
 });
 
 test('analyst: satellites and local infrastructure are queryable layers', async () => {
@@ -1189,6 +1357,21 @@ test('unambiguous numeric strings are numbers; blanks, booleans and words are no
     assert.equal((await engine.query({ layers: ['flights'], filters: [{ field: 'altitudeM', op: 'gt', value }] })).code, 'BAD_VALUE', JSON.stringify(value));
 });
 
+test('the largest ship: vessels rank by hull length, those that report none last', async () => {
+  const ship = (id, length) => ({ id, lat: 1, lon: 1, shipType: 'Cargo', length });
+  const engine = createAnalystEngine({
+    getRecords: () => [ship('SMALL', 40), ship('NONE', null), ship('BIG', 399), ship('MID', 180)],
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'nominal' }),
+    getViewContext: () => ({ lat: 1, lon: 1, viewRadiusKm: 25 }),
+  });
+  const r = await engine.query({ layers: ['ais-live-vessels'], scope: { kind: 'anywhere' }, sortBy: 'lengthM' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((i) => i.id), ['BIG', 'MID', 'SMALL', 'NONE']);
+  // A ship without a length is unknown to a length filter, not shorter.
+  const long = await engine.query({ layers: ['ais-live-vessels'], scope: { kind: 'anywhere' }, filters: [{ field: 'lengthM', op: 'gte', value: 100 }] });
+  assert.equal(long.count, 2);
+});
+
 test('any supplied centre must be a real coordinate', async () => {
   const engine = makeEngine();
   for (const center of [{ lat: 0 }, { lat: 999, lon: 0 }, { lat: 10, lon: 200 }, { lat: '10', lon: 20 }])
@@ -1207,6 +1390,10 @@ test('mixed off/loading/unavailable layers refuse; a partly answerable query say
   assert.equal(none.ok, false);
   assert.equal(none.code, 'NOT_READY');
   assert.deepEqual(none.layerStatus.map((l) => l.status), ['error', 'loading', 'off']);
+  assert.equal(
+    none.error,
+    'local-firms, flights are still loading or off — no records yet. earthquakes is unavailable right now.',
+  );
   assert.equal(engine.hasMemory(), false, 'a refusal never becomes follow-up memory');
   const down = await engine.query({ layers: ['earthquakes', 'flights'] });
   assert.equal(down.code, 'FEED_UNAVAILABLE');
@@ -1215,6 +1402,95 @@ test('mixed off/loading/unavailable layers refuse; a partly answerable query say
   assert.equal(partial.partial, true);
   assert.deepEqual(partial.unanswered, ['earthquakes']);
   assert.match(partial.display.caveat, /earthquakes error/);
+});
+
+test('a layer whose time coverage does not reach the world clock says where its data is, never that it is loading', async () => {
+  const atMs = Date.parse('2026-06-12T12:00:00Z');
+  const coverage = { start: Date.parse('2026-06-17T00:00:00Z'), end: null };
+  const engine = createAnalystEngine({
+    now: () => atMs,
+    // Flights still holds records of another time: none of them count.
+    getRecords: (key) => ({ 'ais-live-vessels': SHIPS, flights: FLIGHTS }[key] || []),
+    // The layer reads as loading: with its coverage known, that no longer decides.
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'loading' }),
+    getTimeOutsideCoverage: (key) => (key === 'flights' ? coverage : null),
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  const none = await engine.query({ layers: ['flights'], scope: { kind: 'anywhere' } });
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'OUTSIDE_COVERAGE');
+  assert.equal(
+    none.error,
+    'flights has data from 2026-06-17T00:00Z; the world clock (2026-06-12T12:00Z) is before that, so it has no records at this time.',
+  );
+  assert.doesNotMatch(none.error, /loading/);
+  assert.deepEqual(none.layersOutsideCoverage, [
+    {
+      layerKey: 'flights',
+      dataFrom: '2026-06-17T00:00:00.000Z',
+      dataTo: null,
+      note: none.error,
+    },
+  ]);
+  assert.deepEqual(none.layerStatus, [{ layerKey: 'flights', status: 'outside_coverage' }]);
+
+  // Answerable layers still answer; the one without data at the time is named.
+  const partial = await engine.query({ layers: ['ais-live-vessels', 'flights'], scope: { kind: 'anywhere' } });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.count, SHIPS.length);
+  assert.deepEqual(partial.unanswered, ['flights']);
+  assert.deepEqual(partial.layersOutsideCoverage.map((l) => l.layerKey), ['flights']);
+  assert.match(partial.display.caveat, /flights: has data from 2026-06-17T00:00Z/);
+  assert.ok(partial.items.every((item) => item.layerKey === 'ais-live-vessels'));
+  const flightsQueried = partial.coverage.layersQueried.find((l) => l.layerKey === 'flights');
+  assert.equal(flightsQueried.returned, 0);
+  assert.equal(flightsQueried.total, 0);
+  const again = await engine.query({ followUp: true, sortBy: 'speedKts' });
+  assert.equal(again.count, SHIPS.length, 'follow-up memory holds no flights');
+  assert.ok(again.items.every((item) => item.layerKey === 'ais-live-vessels'));
+
+  // A failed read is no warm-up: unavailable, not loading.
+  const warming = createAnalystEngine({
+    getRecords: () => [],
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'unavailable' }),
+    isWarming: () => true,
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  assert.equal((await warming.query({ layers: ['military'] })).code, 'FEED_UNAVAILABLE');
+
+  // Another layer still loading is named alone, with the coverage words after.
+  const mixed = await engine.query({ layers: ['flights', 'earthquakes'] });
+  assert.equal(mixed.code, 'NOT_READY');
+  assert.match(mixed.error, /^earthquakes is still loading or off — no records yet\. flights has data from/);
+});
+
+test('a layer whose read at the time failed counts none of what it still holds', async () => {
+  let truncatedAsked = 0;
+  const engine = createAnalystEngine({
+    // Military still holds aircraft from before its read failed.
+    getRecords: (key) => ({ 'ais-live-vessels': SHIPS, military: FLIGHTS }[key] || []),
+    getRecordCoverage: () => {
+      truncatedAsked += 1;
+      return { truncated: true };
+    },
+    getLayerSnapshot: () => ({ enabled: true, feedState: 'live' }),
+    getTimeReadFailed: (key) => key === 'military',
+    getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }),
+  });
+  const none = await engine.query({ layers: ['military'], scope: { kind: 'anywhere' } });
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'FEED_UNAVAILABLE');
+  assert.deepEqual(none.layerStatus, [{ layerKey: 'military', status: 'error' }]);
+  const partial = await engine.query({ layers: ['ais-live-vessels', 'military'], scope: { kind: 'anywhere' } });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.count, SHIPS.length);
+  assert.deepEqual(partial.unanswered, ['military']);
+  assert.ok(partial.items.every((item) => item.layerKey === 'ais-live-vessels'));
+  const military = partial.coverage.layersQueried.find((l) => l.layerKey === 'military');
+  assert.equal(military.status, 'error');
+  assert.equal(military.total, 0);
+  assert.equal(military.truncated, false);
+  assert.equal(truncatedAsked, 1, 'only the vessels were read');
 });
 
 test('returned items are copies: mutating them cannot change the remembered answer', async () => {
@@ -1328,8 +1604,24 @@ test('analyst: region lookup receives the caller lifetime signal', async () => {
   assert.equal(result.code, 'region-timeout');
 });
 
+test('analyst: area and region scopes carry their level for the card; view and radius do not', async () => {
+  const prepared = prepareArea([[box(-100, 28, -94, 33)]]);
+  const engine = makeAreaEngine({
+    resolveRegionRing: async () => ({ ...TEXLAND, level: 'natural' }),
+    resolveAreaScope: async ({ areaId }) => ({
+      ok: true,
+      area: { areaId, name: 'Georgia', level: 'admin1', prepared },
+    }),
+  });
+  const level = async (scope) =>
+    (await engine.query({ layers: ['flights'], scope })).display.areaLevel;
+  assert.equal(await level({ kind: 'region', name: 'Texland' }), 'natural');
+  assert.equal(await level({ kind: 'area', areaId: 'ne:state:georgia' }), 'admin1');
+  assert.equal(await level({ kind: 'view' }), undefined);
+  assert.equal(await level({ kind: 'radius', km: 50 }), undefined);
+});
+
 test('analyst: an area scope counts inside the stored handle and names it', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   const prepared = prepareArea([[box(-99, 30, -97.5, 31)]]);
   const seen = [];
   const engine = makeAreaEngine({
@@ -1363,7 +1655,6 @@ test('analyst: an area scope counts inside the stored handle and names it', asyn
 });
 
 test('analyst: an area scope superseded while resolving is cancelled and leaves no memory', async () => {
-  const { prepareArea } = await import('./areaGeometry.js');
   let current = true;
   const engine = makeAreaEngine({
     resolveAreaScope: async () => {

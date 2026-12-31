@@ -18,6 +18,25 @@ export function createState({ services }) {
   // satelliteClass, ucs, satcat } } — class, UCS and SATCAT records from
   // src/layers/satellites/classes.js and the sources the update read.
 
+  /**
+   * The satellite catalog, NORAD id → entry. Readers use `get`, `has`,
+   * `size`, `forEach`, `values()`, `entries()` and `for…of`.
+   *
+   * An entry read from the catalog is valid until the next read or step of
+   * the catalog: the next `get`, or the next entry of a `forEach`, `for…of`
+   * or `values()` walk. A catalog may hold its entries in arrays and answer
+   * every read with one reused view. So keep the NORAD id, not the entry,
+   * and read again by id; read the fields needed before anything that may
+   * read the catalog (another entry, a class or style check, the tracked
+   * sample), and never keep an entry in a Map, Set, closure, record, cache
+   * or answer, or across a frame or an `await`. An entry's `satrec`,
+   * `sensor` (a sensors.js pack entry), `groups` and the `cockpitIdentity`
+   * written on it may be kept: the catalog keeps those objects alive an id.
+   * Its other object fields (`ucs`, `satcat`) are read with the entry.
+   * src/testSupport/leasedCatalog.mjs is such a catalog, and
+   * catalogLifetime.test.mjs runs the layer's tests against it.
+   * @type {Map<number, object>}
+   */
   state._catalog = new Map();
 
   /** The draw sets (`{points, tracked, rings}`), owned by the rendering part. */
@@ -40,6 +59,7 @@ export function createState({ services }) {
   state._count = 0;
 
   state._lastUpdate = null;
+  state._countCompletedAt = null;
 
   /** @type {string|null} Surfaced fatal feed error (e.g. CelesTrak unreachable). */
 
@@ -60,6 +80,8 @@ export function createState({ services }) {
   /** Group paths whose SATCAT endpoint returned 400/404 (bounded suppression). */
   state._satcatUnsupportedGroups = new Set();
   state._denseStale = false;
+  state._coreCountIncomplete = false;
+  state._denseFallback = false;
 
   state._activeUpdateControllers = new Set();
 
@@ -182,6 +204,8 @@ export function createState({ services }) {
 
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
   state._panel = null;
+  /** Moves when the positions worker answers (positionsClient.js). */
+  state._nearbyRevision = 0;
 
   /** @type {Set<number>} NORAD ids co-located with the tracked satellite. */
 

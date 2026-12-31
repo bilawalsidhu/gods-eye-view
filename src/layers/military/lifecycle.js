@@ -78,6 +78,7 @@ export function createLifecycle({
       flightState.feed._retryAt = 0;
       flightState.feed._lastError = null;
       flightState.feed._lastStatus = null;
+      flightState.feed._timedReads?.reset();
       flightState._trackedIcao = null;
       parts.tracking._resetTrackedSelectionState();
       flightState._trackedEntity = null;

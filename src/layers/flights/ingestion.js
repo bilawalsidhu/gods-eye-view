@@ -1,3 +1,4 @@
+import { timedReadFailures } from '../../time/timedReads.js';
 import { ERROR_BACKOFF_INTERVAL, isSimulated } from './recordPolicy.js';
 
 // Marks English the Layers panel translates when it shows the error. Kept
@@ -16,6 +17,10 @@ function countRecords(snapshot) {
  * Own acquisition, cancellation, freshness and backoff independently of
  * rendering.
  *
+ * `applySnapshot(snapshot, viewer, options)` applies a snapshot. One at a time
+ * that moves on (not `replace`) may be applied over several frames: it then
+ * returns a promise, asks `options.wanted()` before each part, and answers null
+ * once it was dropped.
  * `applyLive(snapshot, viewer, wanted)`, when given, applies a live poll (not
  * one at a time, nor the handover) in place of `applySnapshot`, and may do so
  * later: it resolves what `applySnapshot` returns, or null when it dropped
@@ -92,18 +97,36 @@ export function createIngestion({
      * whether it was applied: `{ reachMs }`, the newest fix its records
      * carry, when they carry fixes; else true, or false when it was not.
      * @param {number} atMs
-     * @param {{signal?: AbortSignal|null, replace?: boolean, viewer?: object,
-     *   applying?: () => void}} [options] `applying` is called just before
-     *   the snapshot's rows replace the drawn ones (snapshotTimeline).
+     * @param {{signal?: AbortSignal|null, replace?: boolean, quiet?: boolean,
+     *   viewer?: object, applying?: () => void}} [options] `applying` is
+     *   called just before the snapshot's rows replace the drawn ones
+     *   (snapshotTimeline). Whether reads at the time failed is kept in
+     *   the feed's `_timedReads` (timedReadFailures) for its stats.
      * @returns {Promise<boolean|{reachMs: number}>}
      */
     async loadAt(
       atMs,
-      { signal = null, replace = false, viewer = null, applying = null } = {},
+      {
+        signal = null,
+        replace = false,
+        quiet = false,
+        viewer = null,
+        applying = null,
+      } = {},
     ) {
       // Whatever polls or loads for another time no longer applies.
       if (replace) abortActiveUpdates();
-      return acquire(viewer, { signal, atMs, replace, applying });
+      const read = { signal, replace, quiet };
+      feed._timedReads ??= timedReadFailures();
+      feed._timedReads.starting(atMs, read);
+      const applied = await acquire(viewer, {
+        signal,
+        atMs,
+        replace,
+        applying,
+      });
+      feed._timedReads.settled(atMs, read, applied);
+      return applied;
     },
   };
 
@@ -150,7 +173,13 @@ export function createIngestion({
       if (timed) applying?.();
       const live = !timed && !handover ? applyLive : null;
       const accepted = timed
-        ? applySnapshot(snapshot, viewer, { replace })
+        ? await applySnapshot(
+            snapshot,
+            viewer,
+            replace
+              ? { replace }
+              : { replace, wanted: () => !updateSignal.aborted },
+          )
         : handover
           ? applySnapshot(snapshot, viewer, { handover: true })
           : live
@@ -168,6 +197,9 @@ export function createIngestion({
                 return true;
               })
             : applySnapshot(snapshot, viewer);
+      // A snapshot at a time may be applied over several frames; one dropped
+      // meanwhile answers nothing, and its time is asked for again.
+      if (timed && !accepted) throw new DOMException('Dropped', 'AbortError');
       if (live) {
         // Applied later, a poll can be dropped meanwhile: aborted, a
         // later-started one applied first, or the clock left the live edge.
@@ -329,6 +361,8 @@ export function createFlightFeed(source) {
   feed._lastError = null;
   feed._activeUpdateControllers = new Set();
   feed._lastStatus = null;
+  // Whether its reads at the world clock's time failed (timedReadFailures).
+  feed._timedReads = timedReadFailures();
   feed._lastSource = source?.label || 'Aircraft';
   feed._lastCoverage = 'worldwide upstream snapshot';
   feed._worldwideCount = null;

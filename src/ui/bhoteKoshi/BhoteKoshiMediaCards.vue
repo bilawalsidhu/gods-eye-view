@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../../i18n/index.js';
+import UiIcon from '../kit/UiIcon.vue';
 import ExternalMediaNotice from '../privacy/ExternalMediaNotice.vue';
 
 // The Bhote Koshi event's embedded media cards and the hidden YouTube
@@ -62,10 +63,15 @@ defineProps({
       <path
         pathLength="1"
         fill="none"
-        stroke="rgba(147,213,228,.72)"
+        stroke="rgb(var(--color-accent-pale-rgb) / 0.72)"
         stroke-width="1.5"
       />
-      <circle r="4" fill="#6be8ff" stroke="#ffffff" stroke-width="1.5" />
+      <circle
+        r="4"
+        fill="var(--color-accent-pale)"
+        stroke="var(--color-white)"
+        stroke-width="1.5"
+      />
     </svg>
     <div class="bhote-embedded-callout-body" data-overlay-input>
       <div
@@ -99,9 +105,9 @@ defineProps({
       <footer>
         <strong>{{ card.title }}</strong>
         <small role="status">{{ card.status }}</small>
-        <a :href="card.url" target="_blank" rel="noopener noreferrer">{{
-          t('OPEN ORIGINAL ↗')
-        }}</a>
+        <a :href="card.url" target="_blank" rel="noopener noreferrer"
+          >{{ t('OPEN ORIGINAL') }} <UiIcon name="arrow_outward" :size="14"
+        /></a>
       </footer>
     </div>
   </section>

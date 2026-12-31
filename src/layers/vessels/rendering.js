@@ -61,6 +61,7 @@ import {
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { vesselPartState } from '../../data/modelPartDrivers.js';
 import {
+  isFixedMarkKind,
   nonVesselKind,
   vesselCategory,
   vesselKind,
@@ -112,6 +113,7 @@ import {
   layerMatchesSpotlightTarget,
   spotlightVisit,
 } from '../../data/spotlight.js';
+import { setDrawnPoint } from '../../geo/viewFrame.js';
 
 function haversineKm(aLat, aLon, bLat, bLon) {
   const rad = Math.PI / 180;
@@ -402,9 +404,6 @@ const _movedFrom = vec();
  * line runs under 2 m inside the great circle the layer reads it on. */
 const SEGMENT_PIECE_M = 10000;
 
-/** What is not a vessel and is drawn standing still and upright. */
-const FIXED_MARKS = new Set(['aid', 'station', 'platform', 'beacon']);
-
 /** Each record's kind and category, with the fields they were read from. */
 const recordClasses = new WeakMap();
 
@@ -441,7 +440,7 @@ function recordClass(record) {
       fixed: false,
       shipKind: vesselKind(record.type),
     };
-    entry.fixed = FIXED_MARKS.has(entry.kind);
+    entry.fixed = isFixedMarkKind(entry.kind);
     recordClasses.set(record, entry);
   }
   return entry;
@@ -456,6 +455,16 @@ function recordClass(record) {
  */
 export function isFixedMark(record) {
   return recordClass(record).fixed;
+}
+
+/**
+ * What a record is when it is not a vessel ({@link nonVesselKind}), from
+ * the cached classification: read on every frame without working it out.
+ * @param {Object} record - Vessel record.
+ * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
+ */
+export function recordMarkKind(record) {
+  return recordClass(record).kind;
 }
 
 export function createRendering({
@@ -495,6 +504,25 @@ export function createRendering({
       visual.position
     );
   }
+
+  // Following the world clock, or placed by a host, an icon moves on from
+  // its record's fix. `record` may be an analyst row, keyed by `vesselId`.
+  function drawnPoint(record, _id, out) {
+    const own = state.records.byId?.get(record?.vesselId ?? record?.id);
+    const visual = own && visualRecords.get(own);
+    if (!visual?.position || visual.groundUnknown === true) return false;
+    const at =
+      (segmentsOn() &&
+        state.icons?.position(visual.iconId, vesselState.worldNow(), out)) ||
+      visual.position;
+    out.x = at.x;
+    out.y = at.y;
+    out.z = at.z;
+    return true;
+  }
+  // The highlight asks under both names.
+  setDrawnPoint('ais-live-vessels', drawnPoint);
+  setDrawnPoint('vessels', drawnPoint);
 
   function prepareRecordVisual(record) {
     let visual = visualRecords.get(record);
@@ -1105,14 +1133,18 @@ export function createRendering({
   }
 
   /**
-   * Take the category tally of a visibility pass; the row is painted again
-   * when it changed.
+   * Publish the tallies from the visibility pass. A selected ship can
+   * change the cap hint without changing the chip counts.
    * @param {Map<string, number>} counts
+   * @param {number} shownShips
    */
-  function setCategoryCounts(counts) {
+  function setCategoryCounts(counts, shownShips) {
     const previous = vesselState.categoryCounts;
+    const previousShownShips = vesselState.shownShipCount;
     vesselState.categoryCounts = counts;
+    vesselState.shownShipCount = shownShips;
     if (
+      (state.feed.countCap && shownShips !== previousShownShips) ||
       previous.size !== counts.size ||
       [...counts].some(([category, count]) => previous.get(category) !== count)
     )
@@ -2382,7 +2414,7 @@ export function createRendering({
       if (regularPass) {
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
-        setCategoryCounts(new Map());
+        setCategoryCounts(new Map(), 0);
         if (
           layerMatchesSpotlightTarget('ais-live-vessels') &&
           !state.feed?.loading
@@ -2429,6 +2461,7 @@ export function createRendering({
       let cameIntoView = false;
       // The chips' counts, taken in the pass that visits every record.
       const categoryCounts = new Map();
+      let shownShips = 0;
       const all = state.records.all;
       const total = all.length;
 
@@ -2727,12 +2760,21 @@ export function createRendering({
             !thinned &&
             !spotlightHidden &&
             isVisible(visual.cullPosition, occluder, record);
+        const seen = seenYet(record);
+        if (
+          record.inSnapshot &&
+          cls.kind === null &&
+          seen &&
+          !spotlightHidden &&
+          categoryShown(record, visual, cls)
+        )
+          shownShips++;
         // A vessel the time drawn reaches (or leaves), a buoy crossing the
         // 45 km altitude ceiling, a contact crossing an altitude-thinning
         // tier, or a spotlight isolate/exclude flip shows (or hides) its icon.
         if (
           !movedOnReveal &&
-          (visual.seen !== seenYet(record) ||
+          (visual.seen !== seen ||
             visual.aidHidden !== aidHidden ||
             thinFlipped ||
             spotlightHiddenFlipped ||
@@ -2753,7 +2795,7 @@ export function createRendering({
       }
       if (anySpotlightVisibilityFlip) modelCandidatesAtMs = -Infinity;
       if (cameIntoView) placeNow();
-      setCategoryCounts(categoryCounts);
+      setCategoryCounts(categoryCounts, shownShips);
       updateClusteredLabels(labelCandidates);
     }
     if (focusPass && query && pose) {

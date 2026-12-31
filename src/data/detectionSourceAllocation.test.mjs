@@ -5,7 +5,9 @@
  */
 import assert from 'node:assert/strict';
 import { Session } from 'node:inspector/promises';
-import { runScene } from '../testSupport/detectionGolden.mjs';
+import { portBenchScene, runScene } from '../testSupport/detectionGolden.mjs';
+import { rng } from '../testSupport/rng.mjs';
+import { countTypedArrays } from '../testSupport/typedArrayAllocations.mjs';
 import { useDetectionPhaseTimeline } from './detectionPhases.js';
 import { PackedDetectionColumns } from './detectionSource.js';
 import { predictableTests } from '../testSupport/predictableV8.mjs';
@@ -230,5 +232,43 @@ allocationTest(
     // `portRegional` (48 frames): every glyph drawn, the collection read
     // again between solves, military moved on the CPU.
     assert.deepEqual(await sourceAllocations('portRegional', 12, 47), []);
+  },
+);
+
+allocationTest(
+  'a source row read into a record of its own makes no typed array for it',
+  async () => {
+    // 3,000 aircraft over the globe given as a source (the bench scene), a
+    // few hundred of them read into records. Their objects are made once,
+    // outside the counted run, and the scene run whole first, so what is
+    // counted is detection's own.
+    const bench = portBenchScene(3000, 8);
+    const layers = bench.build(rng(7), { width: 1600, height: 900 });
+    const scene = { ...bench, build: () => layers };
+    let records = 0;
+    const variant = {
+      beforeInit(ctx) {
+        ctx.world.handObjects = false;
+        ctx.world.placePorts = false;
+        ctx.world.portWritesOnce = true;
+      },
+      afterFrame(ctx) {
+        if (ctx.frame !== bench.frames - 1) return;
+        records = 0;
+        for (const obj of ctx.world.registry)
+          if (obj._detected?.() !== undefined) records++;
+      },
+    };
+    await runScene('bench', { scene, variant });
+    const { made } = await countTypedArrays(() =>
+      runScene('bench', { scene, variant }),
+    );
+    assert.ok(records > 300, `${records} records`);
+    // A record holds its point in `position` only (it kept a
+    // `Float64Array` of the same numbers too, one a record).
+    assert.deepEqual(
+      made.filter((m) => m.kind === 'Float64Array' && m.bytes === 24),
+      [],
+    );
   },
 );

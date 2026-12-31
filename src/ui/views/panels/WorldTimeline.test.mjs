@@ -3,7 +3,7 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, nextTick } from 'vue';
+import { createApp, h, nextTick, shallowRef } from 'vue';
 import { createPinia } from 'pinia';
 import { worldClock } from '../../../time/worldClock.js';
 import WorldTimeline from './WorldTimeline.vue';
@@ -18,13 +18,13 @@ const elapse = (ms) => {
   monotonicMs += ms;
 };
 
-function mount(t) {
+function mount(t, props) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   monotonicMs = 0;
   t.mock.method(globalThis.performance, 'now', () => monotonicMs);
   document.body.replaceChildren();
   const pinia = createPinia();
-  const app = createApp(WorldTimeline).use(pinia);
+  const app = createApp(WorldTimeline, props).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => {
     app.unmount();
@@ -97,12 +97,38 @@ test('the timeline hides while no layer with time to show is on', async (t) => {
   worldClock.seek(at);
   await nextTick();
   assert.equal(bar() === null, true, 'away from live, but nothing to play');
+  const changes = [];
+  let measure;
+  const observer = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { measure = callback; }
+    observe() {}
+    disconnect() { measure = null; }
+  };
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    document.body.classList.remove('mobile-shell');
+    globalThis.ResizeObserver = observer;
+  });
+  const layout = () => changes.push(Boolean(bar()));
+  window.addEventListener('gev:timeline-layout', layout);
+  t.after(() => window.removeEventListener('gev:timeline-layout', layout));
   const remove = supportingLayer(t, at);
   await nextTick();
   assert.ok(bar());
+  assert.equal(changes.at(-1), true);
+  for (const height of [78, 112]) {
+    bar().getBoundingClientRect = () => ({ height });
+    measure();
+    assert.equal(document.body.style.getPropertyValue('--world-timeline-lift'),
+      `calc(${height}px + var(--timeline-tab-gap, 6px) + 4px)`);
+  }
   remove();
   await nextTick();
   assert.equal(bar() === null, true, 'the layer went off');
+  assert.equal(changes.at(-1), false);
+  assert.equal(measure, null);
+  assert.equal(document.body.style.getPropertyValue('--world-timeline-lift'), '');
 });
 
 test('the hidden timeline does not redraw as the world time moves', async (t) => {
@@ -124,6 +150,104 @@ test('the hidden timeline does not redraw as the world time moves', async (t) =>
   }
   assert.equal(bar(), null);
   assert.equal(renders, 0, 'nothing drawn, nothing redrawn');
+});
+
+/** DOM writes (attribute, text and child-list changes) in the page over `count` clock moves. */
+async function writesOver(count, move) {
+  let writes = 0;
+  const observer = new MutationObserver((records) => {
+    writes += records.length;
+  });
+  observer.observe(document.body, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  for (let i = 1; i <= count; i += 1) {
+    move(i);
+    await nextTick();
+  }
+  writes += observer.takeRecords().length;
+  observer.disconnect();
+  return writes;
+}
+
+test('with its controls off, the bar keeps its place and draws nothing as the clock moves', async (t) => {
+  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
+  const replay = (i) => worldClock.seek(at - 3_600_000 + i * 30_000);
+  const counts = {};
+  for (const controls of [true, false]) {
+    await t.test(`controls ${controls ? 'shown' : 'off'}`, async (each) => {
+      const bar = mount(each, { controls });
+      const release = supportingLayer(each, at);
+      worldClock.seek(at - 3_600_000);
+      await nextTick();
+      assert.ok(bar(), 'the bar shows with a layer that has time to show');
+      assert.ok(
+        document.documentElement.classList.contains('has-world-timeline'),
+      );
+      counts[controls ? 'shown' : 'off'] = await writesOver(100, replay);
+      release();
+      await nextTick();
+      assert.equal(bar(), null, 'and goes with it, controls or not');
+    });
+  }
+  t.diagnostic(
+    `DOM writes per 100 clock moves: controls shown ${counts.shown}, off ${counts.off}`,
+  );
+  assert.ok(counts.shown > 0);
+  assert.equal(counts.off, 0);
+});
+
+test('with its controls off, the view does not render again; on, it shows the time at once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  monotonicMs = 0;
+  t.mock.method(globalThis.performance, 'now', () => monotonicMs);
+  document.body.replaceChildren();
+  const controls = shallowRef(false);
+  const pinia = createPinia();
+  const app = createApp({
+    render: () => h(WorldTimeline, { controls: controls.value }),
+  }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    useWorldTimeStore(pinia).$dispose();
+    worldClock.goLive();
+    worldClock.setRate(1);
+  });
+  const at = Date.UTC(2026, 9, 30, 6, 15, 42);
+  supportingLayer(t, at);
+  worldClock.seek(at - 3_600_000);
+  await nextTick();
+  const bar = () => document.getElementById('world-timeline');
+  assert.ok(bar());
+  const view = app._instance.subTree.component;
+  let renders = 0;
+  const run = view.effect.run;
+  view.effect.run = function (...args) {
+    renders += 1;
+    return run.apply(this, args);
+  };
+  for (let i = 1; i <= 100; i += 1) {
+    worldClock.seek(at - 3_600_000 + i * 30_000);
+    await nextTick();
+  }
+  assert.equal(renders, 0, 'nothing drawn again');
+  const end = at - 3_600_000 + 100 * 30_000;
+  assert.notEqual(
+    bar().querySelector('time').getAttribute('datetime'),
+    new Date(end).toISOString(),
+  );
+
+  controls.value = true;
+  await nextTick();
+  assert.equal(
+    bar().querySelector('time').getAttribute('datetime'),
+    new Date(end).toISOString(),
+  );
+  assert.equal(Number(bar().querySelector('input').value), end);
 });
 
 test('the track runs over the time the layers show, to now, and scrubs', async (t) => {

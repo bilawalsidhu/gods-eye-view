@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poseAt, viewOf } from '../testSupport/cameraPoses.mjs';
 import { inLocale } from '../testSupport/inLocale.mjs';
 import { baladSite } from '../testSupport/baladInstallation.mjs';
 import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
@@ -1414,6 +1415,49 @@ test("a card says where its photo lookup stands: the selected aircraft's, the ve
   assert.equal(card('flights', 'aa0002').photoStatus, null);
 });
 
+test('an aircraft card says where its route lookup stands, none for a layer that looks up no routes', () => {
+  const aircraft = (icao24) => ({ id: icao24, icao24, lat: 34, lon: -118 });
+  const layers = manager({
+    flights: { name: 'Live Flights', records: [aircraft('aa0001')] },
+    'military-flights': { name: 'Military', records: [aircraft('ae0001')] },
+  });
+  const flights = layers.layers.get('flights').module;
+  flights.getAircraftRouteStatus = (id) => (id === 'aa0001' ? 'pending' : null);
+  const status = (layerId, id) =>
+    describeEntity(layers, { layerId, id }).routeStatus;
+  assert.equal(status('flights', 'aa0001'), 'pending');
+  assert.equal(status('military-flights', 'ae0001'), null);
+  flights.getAircraftRouteStatus = () => {
+    throw new Error('stopped');
+  };
+  assert.equal(status('flights', 'aa0001'), null);
+});
+
+test('an aid or a platform on the vessels layer flies no flag, whatever its MMSI names', () => {
+  const card = (shipType) =>
+    describeEntity(
+      manager({
+        'ais-live-vessels': {
+          name: 'Vessels',
+          records: [
+            {
+              id: 'MARK',
+              vesselId: 'v1',
+              mmsi: '235123456',
+              shipType,
+              lat: 54,
+              lon: 1,
+            },
+          ],
+        },
+      }),
+      { layerId: 'ais-live-vessels', id: 'MARK' },
+    );
+  assert.equal(card('70').countryCode, 'GB');
+  for (const shipType of ['Navigation Aid', 'Platform'])
+    assert.equal(card(shipType).countryCode, null, shipType);
+});
+
 test('a train naming no category or mode picks its model as plain rail', () => {
   const trains = manager({
     rail: {
@@ -2106,6 +2150,19 @@ test('a vessel card leads with Type, Speed and Course and lists Destination, MMS
   assert.equal(shown.mmsi, '240490800');
   assert.equal(shown.size, '144 × 23 m');
   assert.equal(shown.positionTime, '17:41:48Z');
+  assert.equal(shown.imo, undefined);
+  // The flag its MMSI names, and how old its position is.
+  assert.equal(card.countryCode, 'GR');
+  const fixAtMs = Date.UTC(2026, 0, 1, 17, 41, 48);
+  assert.equal(card.observedAtMs, fixAtMs);
+  assert.equal(
+    describeEntity(
+      ships,
+      { layerId: 'ais-live-vessels', id: 'ECODIAMOND' },
+      { nowMs: fixAtMs + 240_000 },
+    ).observedAgeMs,
+    240_000,
+  );
   assert.equal(shown.shipType, undefined);
 });
 
@@ -2540,6 +2597,37 @@ test('a sky-only view counts an airborne aircraft with no reported altitude at t
   assert.equal(result.count, 1);
 });
 
+test('a sky-only view from an eye below the ellipsoid counts the aircraft in it', () => {
+  const pose = poseAt(40.75, -73.98, -31, 0, 20);
+  const tanY = Math.tan(pose.fovy / 2);
+  const skyFrustum = { ...pose, tanY, tanX: tanY * pose.aspectRatio };
+  const at = (id, lat) => ({
+    id,
+    icao24: id,
+    lat,
+    lon: -73.98,
+    onGround: false,
+    altitudeM: 10000,
+  });
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [at('a00001', 41), at('a00002', 40.5)],
+    },
+  });
+  const result = viewSummaryForLayer(
+    data,
+    data.layers.get('flights'),
+    null,
+    { lat: 40.75, lon: -73.98 },
+    { hemisphere: true, skyFrustum, includeEmpty: true },
+  );
+  assert.deepEqual(
+    result.items.map((item) => item.identity.id),
+    ['a00001'],
+  );
+});
+
 test('what each layer has inside an outline: most first, none left out, off layers not read', () => {
   const square = {
     type: 'Polygon',
@@ -2642,4 +2730,49 @@ test('area records count inside an outline, once per record when any of its plac
   assert.deepEqual(layerCountsInside(layers, square).rows, [
     { layerId: 'news', name: 'News', count: 2 },
   ]);
+});
+
+function viewportIds(pose, id, records, framed = true) {
+  const { rect, center, eye, heightM, frustum } = viewOf(pose);
+  const data = manager({ [id]: { name: id, records } });
+  const result = viewSummaryForLayer(data, data.layers.get(id), rect, center, {
+    frame: framed ? frustum : null,
+    clipViewport: true,
+    hemisphere: false,
+    includeEmpty: true,
+    eye,
+    heightM,
+  });
+  return result.items.map((item) => item.identity.id);
+}
+
+test('a frame decides membership where the rectangle would drop it', () => {
+  const pose = poseAt(60, 10, 50000, 135, -35);
+  const points = [{ id: 'south', lat: 59.43, lon: 11.13 }];
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points), ['south']);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points, false), []);
+});
+
+test('a frame decides membership across the antimeridian', () => {
+  const pose = poseAt(0, 179.5, 800000, 90, -60);
+  const air = [
+    { id: 'air', lat: 0, lon: -158, altitudeM: 10000, onGround: false },
+  ];
+  const ground = [
+    { id: 'inside', lat: -9, lon: -172 },
+    { id: 'outside', lat: 0, lon: -160 },
+  ];
+  assert.deepEqual(viewportIds(pose, 'flights', air), []);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', ground), ['inside']);
+  assert.deepEqual(viewportIds(pose, 'flights', air, false), ['air']);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', ground, false), [
+    'outside',
+  ]);
+});
+
+test('below globe height a frame replaces the hemisphere stand-in', () => {
+  const pose = poseAt(0, 0, 5e6);
+  const points = [{ id: 'north', lat: 45, lon: 0 }];
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points), []);
+  assert.deepEqual(viewportIds(pose, 'earthquakes', points, false), ['north']);
 });

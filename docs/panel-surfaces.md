@@ -39,7 +39,8 @@ surface. Keep the header and any outward popup outside the scrolling body:
 ```
 
 Use native controls and accessible names. `.panel-surface-control` is an
-optional skin for buttons, text fields, selects and textareas; it provides
+optional skin for buttons, text fields and textareas (a dropdown is the kit's
+`UiSelect`); it provides
 hover, focus, disabled and invalid-state styling. Native `disabled` owns actual
 disablement; `aria-disabled` alone only describes a state and must be enforced
 by the controller. `.panel-surface-error` supplies error color, not announcement

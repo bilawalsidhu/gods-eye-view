@@ -9,10 +9,12 @@ import {
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
 import {
+  isStationaryMarkKind,
   nonVesselKind,
   normalizeMmsi,
   vesselCategory,
 } from '../../data/vesselTypes.js';
+import { recordMarkKind } from './rendering.js';
 import {
   resolveRecordFlagIso,
   resolveVesselCategoryForRecord,
@@ -29,6 +31,7 @@ import {
 } from './policy.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { createLightPoints } from '../../data/lightPoints.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 import { IconSizer } from '../../data/iconTrueSize.js';
 
@@ -506,7 +509,7 @@ export function createQueries({
    * cannot be derived client-side.
    * @param {Object|null|undefined} record - `state.records.byId`/`state.records.all` entry.
    * @returns {{id: string|null, vesselId: string|null, mmsi: string|null,
-   *   name: string|null,
+   *   imo?: string, name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
    *   length: number|null, beam: number|null, destination: string|null,
@@ -523,12 +526,14 @@ export function createQueries({
     const vesselId = text(record?.id);
     const mmsi = text(record?.mmsi);
     const name = text(record?.name);
+    const imo = text(record?.imo);
     return {
       // A display label, as every layer's analyst `id` is; `vesselId` is the
       // key and `mmsi` the vessel's MMSI when known.
       id: name || mmsi || vesselId,
       vesselId,
       mmsi,
+      ...(imo && { imo }),
       name,
       lat: num(record?.lat),
       lon: num(record?.lon),
@@ -580,7 +585,7 @@ export function createQueries({
 
     name: 'Live AIS Vessels',
 
-    icon: '◭',
+    icon: 'directions_boat',
 
     source: 'AISStream',
     // Without an AISStream key the feed cannot start; the panel names the key.
@@ -852,6 +857,26 @@ export function createQueries({
       return result;
     },
 
+    /**
+     * Where each vessel `getAnalystRecords` lists is, its record built only
+     * when asked for (src/data/lightPoints.js).
+     */
+    getNearbyRecords: createLightPoints({
+      ids: () => (state.feed.enabled && state.records.all) || [],
+      place(record, point) {
+        if (
+          !Number.isFinite(record?.lat) ||
+          !Number.isFinite(record.lon) ||
+          !components.rendering.categoryShown(record)
+        )
+          return false;
+        point.lat = record.lat;
+        point.lon = record.lon;
+        return true;
+      },
+      record: mapAnalystRecord,
+    }),
+
     // A Context card refresh names a specific source vessel. A bare legacy
     // lookup can still try the MMSI when the key does not identify a row.
     getContextRecord(key, { exact = false } = {}) {
@@ -933,17 +958,14 @@ export function createQueries({
      * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
      *   link's vessel, followed even when its category is hidden.
      * @returns {boolean} True if the camera follows the vessel; false for a
-     *   vessel of a hidden category otherwise, and for a station whose
-     *   ground is not known yet.
+     *   vessel of a hidden category otherwise, and for what never moves (an
+     *   aid to navigation, station or platform), which is left unselected.
      */
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
       if (!record) return false;
-      if (groundPending(record)) {
-        components.rendering.warmStationGround?.([record]);
-        return false;
-      }
+      if (isStationaryMarkKind(nonVesselKind(record))) return false;
       if (!shown(record) && origin !== 'share-restore') return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
@@ -1032,7 +1054,12 @@ export function createQueries({
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const record = state.selectedRecord;
-      const info = vesselCockpitInfo(record);
+      // What it is, from the layer's cached classification: this runs on
+      // every bridge frame.
+      const info = vesselCockpitInfo(
+        record,
+        record ? recordMarkKind(record) : null,
+      );
       if (!info || groundPending(record)) return null;
       // The time its fix's age counts to: the world's while following the
       // clock.
@@ -1201,12 +1228,29 @@ export function createQueries({
       : {}),
 
     getStats() {
+      const timeCoverage = vesselState.timeline?.coverage?.() ?? null;
+      // Its read of the time shown failed, or play ran past the positions
+      // applied after a read failed (timedReadFailures): what it holds is
+      // not of that time.
+      const timedFailed =
+        followsClock(vesselState) &&
+        state.feed.timedReads?.failed(
+          () =>
+            vesselState.timeline?.reachesAt?.(vesselState.worldNow()) === true,
+        ) === true;
       const waitingForFirstPosition =
         state.feed.firstConnectPhase === 'loading';
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
         loadedCountArea: state.feed.loadedCountArea,
+        capped: Boolean(state.feed.countCap),
+        ...(state.feed.countCap
+          ? {
+              cappedShownCount: vesselState.shownShipCount,
+              ...state.feed.countCap,
+            }
+          : { totalCount: null }),
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
           ? t('awaiting first AIS position…')
@@ -1215,9 +1259,10 @@ export function createQueries({
         stale: state.feed.stale,
         partial: state.feed.partial,
         status:
-          state.feed.firstConnectPhase === 'unavailable'
+          timedFailed || state.feed.firstConnectPhase === 'unavailable'
             ? 'unavailable'
             : undefined,
+        ...(timedFailed && { timedReadFailed: true }),
         transportStatus: state.feed.transportStatus,
         keyRequired: state.feed.transportStatus === 'missing-key',
         lastMessageAt: state.feed.lastMessageAt,
@@ -1240,6 +1285,9 @@ export function createQueries({
         }),
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(vesselState) && { atMs: vesselState.worldNow() }),
+        // The time the source has data for, so an answer at a time outside
+        // it says where the data is instead of waiting for it.
+        ...(timeCoverage && { timeCoverage }),
       };
     },
   };

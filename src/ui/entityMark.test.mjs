@@ -11,6 +11,7 @@ import {
   nonVesselSprite,
   vesselSprite,
 } from '../data/vesselSprites.js';
+import { entityKind } from '../data/entityContext.js';
 import { AID_MARK, markKind, markSprite } from './entityMark.js';
 
 let mount;
@@ -34,6 +35,11 @@ test('an item takes its kind from its card or its layer record', () => {
   );
   assert.equal(markKind('local-adsb', { typeCode: 'ZVEH' }), 'vehicle');
   assert.equal(markKind('military', { type: 'EC35' }), 'helicopter');
+  // A type the record's own speed and height prove wrong is not drawn.
+  assert.equal(
+    markKind('flights', { typeCode: 'GLID', speedMps: 246.9, altitudeM: 9982 }),
+    'unknown',
+  );
   assert.equal(
     markKind('ais-live-vessels', { modelSubject: { type: '84' } }),
     'tanker',
@@ -159,4 +165,15 @@ test('a sprite can override the size inherited from its row', () => {
     `url("${aircraftIcon('glider')}")`,
   );
   wrapper.unmount();
+});
+
+test('Context names these layers with the icon Data Layers gives them', () => {
+  for (const [layer, icon] of [
+    ['flights', 'flight'],
+    ['military', 'fighter_jet'],
+    ['ais-live-vessels', 'directions_boat'],
+    ['transit', 'airport_shuttle'],
+    ['rail', 'train'],
+  ])
+    assert.equal(entityKind(layer).icon, icon, layer);
 });

@@ -9,6 +9,16 @@
  */
 
 /**
+ * The shader code Cesium places a polyline's corners with. Used by
+ * `drawLineRuns.js`, whose lines are drawn as Cesium's own.
+ * @param {object} Cesium The Cesium module.
+ * @returns {string} GLSL.
+ */
+export function polylineShaderCommon({ _shadersPolylineCommon }) {
+  return _shadersPolylineCommon;
+}
+
+/**
  * The scene's main view, whose per-pass command arrays outlive a frame.
  * Used by `sceneCommandRelease.js` to drop references to destroyed commands.
  * @param {object} scene Cesium Scene.
@@ -236,6 +246,38 @@ export function rawTexture(texture) {
 }
 
 /**
+ * The WebGL binding point a Cesium Buffer was made for: `ARRAY_BUFFER` for a
+ * vertex buffer, `ELEMENT_ARRAY_BUFFER` for an index buffer,
+ * `PIXEL_PACK_BUFFER` for one `readPixels` writes. `bufferReadCopies.js`
+ * keeps copies of the first two only.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {number|undefined} A WebGL enum.
+ */
+export function bufferTarget(buffer) {
+  return buffer._bufferTarget;
+}
+
+/**
+ * The WebGL context a Cesium Buffer's methods call.
+ * @param {object} buffer Cesium Buffer.
+ * @returns {WebGL2RenderingContext|WebGLRenderingContext|object|undefined}
+ */
+export function bufferGl(buffer) {
+  return buffer._gl;
+}
+
+/**
+ * Give a Cesium Buffer's methods another context to call, or its own back.
+ * `bufferReadCopies.js` answers `getBufferData`'s `getBufferSubData` from a
+ * copy this way, for the length of that call only.
+ * @param {object} buffer Cesium Buffer.
+ * @param {object} gl A WebGL context, or an object with the methods used.
+ */
+export function setBufferGl(buffer, gl) {
+  buffer._gl = gl;
+}
+
+/**
  * The entity Cesium's EntityView tracks: set once tracking has started and
  * framed its entity, which can be frames after `trackedEntity` is set.
  * @param {object} widget Viewer or CesiumWidget.
@@ -354,8 +396,10 @@ export function customShaderTexture(shader, uniform) {
  * one read for several frames this way. Not enumerable: `destroyObject` reads
  * every enumerable field of a scene it has already half taken apart.
  * @param {object} scene Cesium Scene.
- * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
- *   What Cesium is told of its own flag, and a call after each ground read.
+ * @param {{get: (stale: boolean, settle: () => void) => boolean,
+ *   cleared: () => void}} answer What Cesium is told of its own flag (`get`
+ *   may `settle` it, clearing it as a read would, without `cleared`), and a
+ *   call after each ground read.
  * @returns {() => void} Give the flag back, set. Nothing is done to a scene
  *   without the flag.
  */
@@ -363,10 +407,13 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
   const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
   if (!own?.configurable || !('value' in own)) return () => {};
   let stale = own.value;
+  const settle = () => {
+    stale = false;
+  };
   Object.defineProperty(scene, '_globeHeightDirty', {
     configurable: true,
     enumerable: false,
-    get: () => get(stale),
+    get: () => get(stale, settle),
     set(value) {
       stale = value;
       if (!value) cleared();
@@ -385,6 +432,72 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
  */
 export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
+}
+
+/**
+ * Set the ground height Cesium keeps under its camera (`Scene#globeHeight`),
+ * the one `Scene.initializeFrame` tells the camera underground by.
+ * @param {object} scene Cesium Scene.
+ * @param {number|undefined} height Metres above the ellipsoid.
+ */
+export function setGroundHeightUnderCamera(scene, height) {
+  scene._globeHeight = height;
+}
+
+/**
+ * Stop the 3D tilesets refreshing the ground height under the camera as
+ * their tiles load. After each read under the camera `Scene.initializeFrame`
+ * follows the ground under the eye (`Scene#updateHeight` at the camera's own
+ * `positionCartographic`); each tileset keeps that follow in its
+ * `_addHeightCallbacks` and, after a frame that selects a new tile under the
+ * eye, reads the height again (`Scene#getHeight`, which copies tile geometry
+ * back from the GPU). Here the tilesets' entries for the camera lose their
+ * callback, as Cesium's own removal does; the globe's follow (which reads no
+ * GPU memory) and every other follow (clamped billboards and models) are
+ * left as they are. The next read under the camera removes these entries
+ * and follows afresh. Allocates nothing.
+ * @param {object} scene Cesium Scene.
+ * @returns {number} How many it muted.
+ */
+export function muteTilesetGroundFollow(scene) {
+  const eye = scene?.camera?.positionCartographic;
+  const primitives = scene?.primitives;
+  if (!eye || !primitives) return 0;
+  let muted = 0;
+  // Cesium follows on the scene's own primitives, not nested ones.
+  for (let i = 0; i < primitives.length; i++) {
+    const primitive = primitives.get(i);
+    if (primitive?.isCesium3DTileset !== true) continue;
+    const follows = primitive._addHeightCallbacks;
+    if (!Array.isArray(follows)) continue;
+    for (let j = 0; j < follows.length; j++) {
+      const follow = follows[j];
+      if (follow.positionCartographic !== eye || !follow.callback) continue;
+      follow.callback = undefined;
+      muted++;
+    }
+  }
+  return muted;
+}
+
+/**
+ * The tiles a 3D tileset selected in its last update, those it draws and
+ * that `Cesium3DTileset#pick` (its height reads) intersects.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {object[]|undefined} Cesium3DTile, not to be changed.
+ */
+export function selectedTiles(tileset) {
+  return tileset?._selectedTiles;
+}
+
+/**
+ * The volume a 3D tile and all its descendants lie in: an oriented box (a
+ * region's too) or a sphere, both with `distanceSquaredTo`.
+ * @param {object} tile Cesium3DTile.
+ * @returns {object|undefined}
+ */
+export function tileVolume(tile) {
+  return tile?._boundingVolume?.boundingVolume;
 }
 
 /**
@@ -629,6 +742,105 @@ export function dropFailedBuildError(primitive, owner = primitive) {
 }
 
 /**
+ * Write geometry made for a loaded `Primitive` over its vertex arrays, as if
+ * it had been built with it: a line that only moved draws without a new
+ * primitive. `combined` is `PrimitivePipeline.combineGeometry`'s answer for
+ * the new geometry, asked with the primitive's own options. Its attributes
+ * are written over the primitive's buffers, and its bounds set as
+ * `createVertexArray` and `Primitive._updateBoundingVolumes` set them (its
+ * model matrix is unchanged, so Cesium keeps them as they are). Not loaded,
+ * or anything that does not fit its buffers as they are (more vertices, or
+ * geometry split differently), changes nothing and answers false.
+ * Reads `_va` and `_attributeLocations`; writes `_instanceBoundingSpheres`,
+ * `_instanceBoundingSpheresCV`, `_boundingSpheres`, `_boundingSphereWC`,
+ * `_boundingSphereCV`, `_boundingSphere2D` and `_boundingSphereMorph`.
+ * @param {object} primitive A loaded Cesium `Primitive`.
+ * @param {object} combined `PrimitivePipeline.combineGeometry`'s answer.
+ * @param {boolean} scene3DOnly The scene's `scene3DOnly`.
+ * @param {{BoundingSphere: object}} Cesium The Cesium namespace.
+ * @returns {boolean} Whether it was written.
+ */
+export function rewriteLoadedGeometry(
+  primitive,
+  combined,
+  scene3DOnly,
+  { BoundingSphere },
+) {
+  const arrays = primitive._va;
+  const locations = primitive._attributeLocations;
+  const geometries = combined.geometries;
+  if (!arrays?.length || !locations || geometries?.length !== arrays.length)
+    return false;
+  // Every write found first: one that cannot be made changes nothing.
+  const writes = [];
+  for (let g = 0; g < geometries.length; g++) {
+    const va = arrays[g];
+    const attributes = geometries[g].attributes;
+    let found = 0;
+    for (const name in attributes) {
+      const values = attributes[name]?.values;
+      if (!values) continue;
+      const at = combined.attributeLocations[name];
+      if (at !== locations[name]) return false;
+      let buffer = null;
+      for (let k = 0; k < va.numberOfAttributes; k++)
+        if (va.getAttribute(k).index === at)
+          buffer = va.getAttribute(k).vertexBuffer;
+      if (!buffer || buffer.sizeInBytes !== values.byteLength) return false;
+      writes.push(buffer, values);
+      found++;
+    }
+    let kept = 0;
+    for (let k = 0; k < va.numberOfAttributes; k++)
+      if (va.getAttribute(k).vertexBuffer) kept++;
+    if (found !== kept) return false;
+    const indices = geometries[g].indices;
+    const indexBuffer = va.indexBuffer;
+    if (Boolean(indices) !== Boolean(indexBuffer)) return false;
+    if (indices) {
+      if (indexBuffer.sizeInBytes !== indices.byteLength) return false;
+      writes.push(indexBuffer, indices);
+    }
+  }
+  for (let w = 0; w < writes.length; w += 2)
+    writes[w].copyFromArrayView(writes[w + 1], 0);
+  primitive._instanceBoundingSpheres = combined.boundingSpheres;
+  primitive._instanceBoundingSpheresCV = combined.boundingSpheresCV;
+  for (let g = 0; g < geometries.length; g++) {
+    const sphere = BoundingSphere.clone(
+      geometries[g].boundingSphere,
+      primitive._boundingSpheres[g],
+    );
+    primitive._boundingSpheres[g] = sphere;
+    primitive._boundingSphereWC[g] = BoundingSphere.transform(
+      sphere,
+      primitive.modelMatrix,
+      primitive._boundingSphereWC[g],
+    );
+    if (scene3DOnly) continue;
+    const cv = geometries[g].boundingSphereCV;
+    const { x, y, z } = cv.center;
+    cv.center.x = z;
+    cv.center.y = x;
+    cv.center.z = y;
+    primitive._boundingSphereCV[g] = BoundingSphere.clone(
+      cv,
+      primitive._boundingSphereCV[g],
+    );
+    primitive._boundingSphere2D[g] = BoundingSphere.clone(
+      primitive._boundingSphereCV[g],
+      primitive._boundingSphere2D[g],
+    );
+    primitive._boundingSphereMorph[g] = BoundingSphere.union(
+      primitive._boundingSphereWC[g],
+      primitive._boundingSphereCV[g],
+      primitive._boundingSphereMorph[g],
+    );
+  }
+  return true;
+}
+
+/**
  * The collections inside an `OrderedGroundPrimitiveCollection`, one for each
  * z-index, where entities keep their ground shapes; empty for anything else.
  * @param {object} collection
@@ -649,4 +861,19 @@ export function orderedGroundLayers(collection) {
  */
 export function onEngineTask({ TaskProcessor }, cb) {
   return TaskProcessor.taskCompletedEvent.addEventListener(cb);
+}
+
+/**
+ * Whether a material has read the image its uniform `id` names into a texture,
+ * and will not read it again. An update of the material queues a new image
+ * (`_loadedImages`, with the image as its `_texturePaths`), the next uploads it.
+ * @param {object} material Cesium Material.
+ * @param {string} id The uniform's name.
+ * @returns {boolean}
+ */
+export function materialReadImage(material, id) {
+  return (
+    material._texturePaths?.[id] === material.uniforms[id] &&
+    material._loadedImages?.length === 0
+  );
 }

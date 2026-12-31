@@ -1,4 +1,5 @@
 import { KNOT_MPS } from '../../data/units.js';
+import { isStationaryMarkKind, nonVesselKind } from '../../data/vesselTypes.js';
 
 const finiteOrNaN = (value) =>
   typeof value === 'number' && Number.isFinite(value) ? value : NaN;
@@ -81,6 +82,10 @@ export function createVesselSnapshotRenderer({
           if (record.id === state.trailId)
             tracking.appendSelectedVesselTrailFix(record);
           if (selected) {
+            // Found to be what never moves (a station, an aid, a platform):
+            // nothing to follow, so the camera lets it go; it stays selected.
+            if (isStationaryMarkKind(nonVesselKind(record)))
+              selection.releaseCameraOwnership();
             photos?.requestVesselPhoto(record);
             cards.updateSelectedVesselHud(record);
             selection.registerSelectedContext(record);

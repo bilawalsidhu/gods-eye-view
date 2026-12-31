@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
+import UiIcon from '../kit/UiIcon.vue';
 
 const props = defineProps({
   // { label, playing, steps: [{ key, minute, label, tick, current }] }
@@ -50,7 +51,9 @@ function onKey(event) {
       ><UiButton
         class="ri-label ri-time-play"
         @click="onSetPlaying(!time.playing)"
-        >{{ time.playing ? `❚❚ ${t('Pause')}` : `▶ ${t('Play')}` }}</UiButton
+        ><UiIcon :name="time.playing ? 'pause' : 'play_arrow'" :size="14" />{{
+          time.playing ? t('Pause') : t('Play')
+        }}</UiButton
       ></div
     ><div
       ref="strip"

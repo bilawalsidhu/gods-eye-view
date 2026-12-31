@@ -79,6 +79,7 @@ export function loadDefaultRenderer() {
 export async function createApplicationScene({
   renderer: givenPlugin,
   requestServices,
+  surfaceServices = null,
   googleApiKey,
   googleTokens = null,
   cesiumToken,
@@ -92,6 +93,7 @@ export async function createApplicationScene({
   const operations = createApplicationOperations({
     requests: requestServices,
     signal,
+    surfaceServices,
   });
   defer(initLogoGaze());
   const previousKey = window.__GOOGLE_MAPS_API_KEY__;
@@ -145,6 +147,16 @@ export async function createApplicationScene({
       rendererPlugin.applicationHooks(renderer),
     );
   const hooks = applicationHooksOf(renderer);
+  // The renderer bounds the ground under its camera by the application's
+  // terrain floor, read through its own terrain request service.
+  if (typeof hooks.terrainFloor === 'function') {
+    const { blockFloorTopM, warmFloorBlock } = operations.surface.groundFloor;
+    defer(
+      hooks.terrainFloor(
+        Object.freeze({ topM: blockFloorTopM, warm: warmFloorBlock }),
+      ),
+    );
+  }
   // The renderer follows its container's size (`Renderer.resize`).
   if (typeof ResizeObserver === 'function' && container) {
     const resizes = new ResizeObserver(() => renderer.resize());

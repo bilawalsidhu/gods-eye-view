@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { formatNumber, t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
+import UiToggle from '../kit/UiToggle.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
@@ -104,10 +105,9 @@ const modeOptions = computed(() =>
         >{{ view.notice.text }}</span
       ><UiButton
         id="ri-zoom-in"
-        :class="[
-          'data-toggle-chip ri-zoom-in',
-          { 'is-reserved': !view.notice.fit },
-        ]"
+        variant="chip"
+        size="compact"
+        :class="['ri-zoom-in', { 'is-reserved': !view.notice.fit }]"
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"
@@ -117,7 +117,7 @@ const modeOptions = computed(() =>
       id="recent-imagery"
       class="ri-block ri-strip"
       :title="t('Recent imagery')"
-      icon="satellite_alt"
+      icon="satellite"
       :tone="view.strip.tone"
       :items="view.strip.cards"
       :item-key="(card) => card.key"
@@ -246,7 +246,9 @@ const modeOptions = computed(() =>
         v-show="seeingOpen"
         id="ri-seeing"
         class="ri-seeing"
-        ><p class="ri-seeing-text">{{ view.show.notes.text }}</p
+        ><p v-if="view.show.notes.text" class="ri-seeing-text">{{
+          view.show.notes.text
+        }}</p
         ><p v-if="view.show.notes.fallback" class="ri-seeing-text is-muted">{{
           view.show.notes.fallback
         }}</p
@@ -258,6 +260,26 @@ const modeOptions = computed(() =>
             :style="{ '--ri-stop': stop.colour }"
             >{{ stop.label }}</span
           ></div
+        ><template v-if="view.show.notes.key"
+          ><dl class="ri-key"
+            ><template
+              v-for="(row, index) in view.show.notes.key.rows"
+              :key="index"
+              ><dt class="ri-key-sees"
+                ><span
+                  v-if="row.swatch"
+                  class="ri-key-swatch"
+                  :style="{ '--ri-swatch': row.swatch }"
+                  aria-hidden="true"
+                ></span
+                >{{ row.sees }}</dt
+              ><dd class="ri-key-means">{{ row.means }}</dd></template
+            ></dl
+          ><p
+            v-if="view.show.notes.key.caveat"
+            class="ri-seeing-text is-muted"
+            >{{ view.show.notes.key.caveat }}</p
+          ></template
         ></div
       ></section
     ><div
@@ -290,10 +312,7 @@ const modeOptions = computed(() =>
         ><span class="ri-slot-value" :title="slot.text">{{ slot.text }}</span
         ><UiCloseButton
           :id="`ri-unpin-${slot.id}`"
-          :class="[
-            'data-toggle-chip ri-unpin',
-            { 'is-reserved': !slot.pinned },
-          ]"
+          :class="['ri-unpin', { 'is-reserved': !slot.pinned }]"
           :data-unpin="slot.id"
           :disabled="!slot.pinned"
           :aria-hidden="String(!slot.pinned)"
@@ -312,17 +331,19 @@ const modeOptions = computed(() =>
         max="100"
         step="1"
         :aria-label="t('Imagery opacity')"
-        :disabled="!view.opacityEnabled" /><UiButton
+        :disabled="!view.opacityEnabled" /><label
         v-if="view.inRun && !view.clouds.hidden"
-        id="ri-clouds"
-        class="data-toggle-chip ri-clouds"
-        :pressed="view.clouds.shown"
-        pressed-class="active"
-        :label="view.clouds.label"
-        :aria-disabled="String(!view.clouds.available)"
-        ><UiIcon
-          :name="view.clouds.shown ? 'cloud' : 'cloud_off'"
-          :size="null" /></UiButton
+        class="ri-clouds"
+        :title="view.clouds.label"
+      >
+        <UiIcon name="cloud" :size="18" />
+        <UiToggle
+          id="ri-clouds"
+          :pressed="view.clouds.shown"
+          :label="t('Show clouds')"
+          :title="view.clouds.label"
+          :aria-disabled="String(!view.clouds.available)"
+        /> </label
       ><UiButton
         id="ri-swap"
         :class="[
@@ -334,7 +355,7 @@ const modeOptions = computed(() =>
         :aria-hidden="String(!view.swap.live)"
         :pressed="Boolean(view.swap.pressed)"
         pressed-class="active"
-        >{{ t('SWAP') }}</UiButton
+        >{{ t('Swap') }}</UiButton
       ><div class="ri-exports"
         ><RailCardBlocks
           :blocks="view.exports"

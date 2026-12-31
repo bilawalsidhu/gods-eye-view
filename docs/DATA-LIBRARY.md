@@ -66,7 +66,7 @@ are hidden from Browse unless a viewer already added them.
   "title": "US power plants, 100 MW and up (EIA)",
   "provider": "EIA",
   "description": "Operating US power plants with at least 100 MW of capacity.",
-  "icon": "ϟ",
+  "icon": "bolt",
   "maintainer": "github:your-handle",
   "coverage": { "countries": ["US"], "bbox": [-180, 13, -64, 72] },
   "source": {
@@ -96,6 +96,7 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | Field | Required | Notes |
 | --- | --- | --- |
 | `id`, `kind`, `family`, `title` (≤ 60), `provider` (≤ 32), `description` (≤ 240), `maintainer`, `status` | yes | `family` is one of movement, cameras, infrastructure, events, weather, environment, imagery. `provider` is the short name the panel row shows. |
+| `icon` | no | The name of a Material Symbols glyph the app loads (`videocam`, `bolt`, `water`; the list is `icon_names` in `index.html`), never an emoji or a text symbol. Default `map` for tiles, `category` otherwise. A new glyph must be added to `icon_names`. |
 | `coverage` | yes | `global: true`, ISO 3166-1 alpha-2 `countries`, and/or a `bbox` `[west, south, east, north]`. |
 | `source.url` | yes | https, a real hostname, no credentials or fragment. |
 | `source.format` | yes | Datasets: `geojson`, `geojsonl`, `csv`, `json`, `arcgis`, `geoparquet`, `grid`. Tiles: `xyz` (`{z}`, `{x}` and `{y}` or `{reverseY}`) or `bbox` (one `{bbox-epsg-3857}`, filled with the tile's Web Mercator bounds in metres, as MapLibre does). Packs: `host`. |
@@ -117,7 +118,7 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.bounded` | no | Tiles with `coverage.bbox`: `true` requests tiles inside the bbox only. Required for aerial imagery, whose servers paint a fill (white, a flat ocean, a coarse world mosaic) everywhere they have no photos. A 4xx tile answer is treated as "no imagery here", never retried or counted as an error. |
 | `source.key` | no | `{ "id": "<key registry id>", "in": "query" \| "header", "name": "…" }`. The id must exist in `src/keySetupCore.mjs`. A keyed entry must be `proxied`, so the key never reaches the browser. |
 | `display.color`, `display.label`, `display.fields` (≤ 4, two shown) | no | Datasets other than grids. |
-| `display.rank` | no | `{ "field": "…", "order": "desc" \| "asc" }`. Keeps the most important features when capped and lets the map prefer them at global zoom. Numbers or ISO dates. Without it, a zoomed-out view shows whichever features come first. |
+| `display.rank` | no | `{ "field": "…", "order": "desc" \| "asc" }`. Keeps the most important features when capped and lets the map prefer them at global zoom. Numbers or ISO dates. Without it, a zoomed-out view shows whichever features come first, so a feed sorted by region shows its first region at global zoom; `display.rank` is the remedy. |
 | `display.colorBy` | no | View-bounded datasets: `{ "field": "…", "colors": { "<value>": "#rrggbb" }, "labels": { "<value>": "…" } }`, up to 12 values. Colours each feature by value; the row legend lists each label with the count in view. |
 | `display.legend` | no | `[{ "label": "…", "color": "#rrggbb" }]`, up to 16: a static legend, such as a tile layer's colour scale. Take the colours from the provider's own legend or colour map. Not for grids: their legend is the ramp stops that carry a label. |
 | `display.threshold` | grids | The lowest value drawn. Cells without a value stay transparent, and so do cells below it, except where the smoothing towards a neighbour at or above it colours part of one (see [Grids](#grids)). |

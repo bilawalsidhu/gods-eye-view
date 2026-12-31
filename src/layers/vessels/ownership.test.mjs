@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVesselLayer } from './index.js';
 import { createVesselState } from './state.js';
+import { createVesselSource } from '../../sources/live/standalone.js';
+import {
+  LAYER_COUNTS_REFETCH_MS,
+  selectCountTiles,
+  worldwideCountOf,
+} from '../../ui/layerCounts.js';
+import { presentLayerCount } from '../../ui/layerPanel.js';
+import { worldClock } from '../../time/worldClock.js';
 import * as Cesium from 'cesium';
 import { createIconBook } from '../../render/motion/iconBook.js';
 import { liftedForHorizon } from '../../geo/horizon.js';
@@ -121,6 +129,163 @@ test('missing vessel source fails before mutating the viewer', () => {
   const layer = createVesselLayer({ services: services() });
   assert.throws(() => layer.init({}), /snapshot source/);
   layer.setSource({ getSnapshot: noop });
+});
+
+test('a capped snapshot reports its cap and total in the layer stats', async () => {
+  let current = snapshot([observation('111')], {
+    capped: true,
+    totalCount: 215047,
+  });
+  const { layer } = setup({
+    async getSnapshot() {
+      return current;
+    },
+  });
+  await layer.update();
+  assert.equal(layer.getStats().capped, true);
+  assert.equal(layer.getStats().totalCount, 215047);
+  current = snapshot([observation('111')]);
+  await layer.update();
+  assert.equal(layer.getStats().capped, false);
+  assert.equal(layer.getStats().totalCount, null);
+});
+
+function vesselCounts(layer, summary) {
+  const id = 'ais-live-vessels';
+  const now = Date.now();
+  const stats = layer.getStats();
+  const [tile] = selectCountTiles([{ id, enabled: true, stats }], {
+    worldwide: summary ? { [id]: { count: summary, at: now } } : {},
+    recent: () => null,
+    now,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  return [presentLayerCount(stats).text, tile.count, tile.shown];
+}
+
+test('a vessel cap pairs only compatible subscriptions with the worldwide summary', async () => {
+  const now = Date.now();
+  const body = {
+    rows: [{ mmsi: '366999001', lat: 4.2, lon: 6.2 }],
+    status: 'live',
+    countScope: 'truncated',
+  };
+  const { layer } = setup(
+    createVesselSource({ fetchImpl: async () => Response.json(body) }),
+  );
+  const read = async (summary = 2) => {
+    await layer.update();
+    return vesselCounts(layer, summary);
+  };
+  // Older responses omit the total. A regional subscription and the mixed
+  // cache just after switching back explicitly withhold it.
+  assert.deepEqual(await read(), ['1', 2, null]);
+  body.truncated = true;
+  body.totalCount = null;
+  for (const scope of ['configured-region', 'warming-up']) {
+    body.countScope = scope;
+    assert.deepEqual(await read(), ['1', 2, null], scope);
+  }
+  const shipTime = now - 20 * 60_000;
+  body.countScope = 'warming-up';
+  body.totalCount = 3;
+  body.totalCountAt = new Date(shipTime).toISOString();
+  body.newestPositionAt = new Date(now).toISOString();
+  assert.deepEqual(await read(null), ['1 of 3', 1, null]);
+  assert.equal(
+    worldwideCountOf(null, 'ais-live-vessels', 'nominal', layer.getStats()),
+    null,
+  );
+  assert.deepEqual(await read(), ['1 of 3', 2, null]);
+  body.countScope = 'truncated';
+  assert.deepEqual(await read(), ['1 of 3', 3, 1]);
+  assert.equal(layer.getStats().totalCountAt, shipTime);
+  assert.equal(layer.getStats().lastUpdate, now);
+});
+
+test('a legacy vessel cut never pairs with an independently configured count service', async () => {
+  const rows = Array.from({ length: 3 }, (_, i) => ({
+    mmsi: `36699901${i}`,
+    lat: 4.2 + i,
+    lon: 6.2,
+  }));
+  const body = { rows, status: 'live', countScope: 'truncated' };
+  const { layer } = setup(
+    createVesselSource({ fetchImpl: async () => Response.json(body) }),
+  );
+  await layer.update();
+  // Another provider's summary, or an older poll of the same feed.
+  for (const summary of [34000, 17000]) {
+    const [row, count, shown] = vesselCounts(layer, summary);
+    assert.equal(row, '3');
+    assert.equal(count, summary, 'the summary stays a last-known total');
+    assert.equal(shown, null);
+  }
+  assert.equal(layer.getStats().totalCountWorldwide, false);
+});
+
+test('a capped vessel source needs confirmed coverage to use a worldwide summary', async () => {
+  const current = snapshot([observation('111')], {
+    capped: true,
+    loadedCountArea: { lat: 51.93, lon: 4.05, radiusKm: 25 },
+  });
+  const { layer } = setup({ getSnapshot: async () => current });
+  await layer.update();
+  assert.deepEqual(vesselCounts(layer, 1000), ['1', 1000, null]);
+  current.totalCount = 10;
+  await layer.update();
+  assert.deepEqual(vesselCounts(layer, 1000), ['1 of 10', 1000, null]);
+  delete current.loadedCountArea;
+  await layer.update();
+  assert.deepEqual(vesselCounts(layer, 1000), ['1 of 10', 1000, null]);
+});
+
+test('a vessel cap follows the applied snapshot across live and replay', async (t) => {
+  const now = Date.now();
+  const poll = (totalCount) =>
+    snapshot([observation('111')], { capped: true, totalCount });
+  const replay = Promise.withResolvers();
+  const live = Promise.withResolvers();
+  let answer = poll(20);
+  const { layer } = setup({
+    timeline: {
+      stepMs: 60_000,
+      coverage: () => ({ start: now - 7_200_000, end: now }),
+    },
+    getSnapshot: async () => answer,
+  });
+  const { timeline } = layer.testing.vesselState;
+  t.after(() => {
+    timeline.stop();
+    worldClock.goLive();
+  });
+  const invalidate = t.mock.fn();
+  layer.testing._setVesselStateForTest({ viewer: {}, panel: { invalidate } });
+  const row = () => presentLayerCount(layer.getStats()).text;
+  timeline.start();
+  await layer.update();
+  assert.equal(row(), '1 of 20');
+  answer = replay.promise;
+  invalidate.mock.resetCalls();
+  worldClock.seek(now - 3_600_000);
+  await new Promise(setImmediate);
+  assert.equal(row(), '1');
+  assert.ok(invalidate.mock.callCount());
+  replay.resolve(poll(10));
+  await new Promise(setImmediate);
+  assert.equal(row(), '1 of 10');
+  answer = live.promise;
+  invalidate.mock.resetCalls();
+  worldClock.goLive();
+  await new Promise(setImmediate);
+  assert.equal(row(), '1');
+  assert.ok(invalidate.mock.callCount());
+  invalidate.mock.resetCalls();
+  live.resolve(poll(10));
+  await new Promise(setImmediate);
+  assert.equal(row(), '1 of 10');
+  assert.ok(invalidate.mock.callCount(), 'same total, new clock mode');
 });
 
 test('partial observations retain missing contacts only until their receipt deadline', async () => {
@@ -764,4 +929,60 @@ test('the bridge reads the lake under its ship, and its floor is the lower of se
   assert.ok(Math.abs(subject.seaSurfaceHeightM - 140.4) < 0.01);
   // The sprite is drawn 3 m above the lake.
   assert.ok(Math.abs(subject.markHeightM - 143.4) < 0.01);
+});
+
+test('a capped worldwide vessel total is dated on the browser clock', async (t) => {
+  const serverNow = Date.parse('2026-12-22T12:00:00Z');
+  const browserNow = serverNow + 2 * 60 * 60_000;
+  t.mock.timers.enable({ apis: ['Date'], now: browserNow });
+  const positionAt = new Date(serverNow - 60_000).toISOString();
+  const body = {
+    rows: [
+      {
+        mmsi: '211000001',
+        lat: 10,
+        lon: 20,
+        type: 'Cargo',
+        last_position_UTC: positionAt,
+      },
+    ],
+    source: 'AISStream',
+    truncated: true,
+    totalCount: 30_000,
+    totalCountAt: positionAt,
+    countScope: 'truncated',
+    status: 'live',
+    newestPositionAt: positionAt,
+    lastMessageAt: serverNow,
+    now: serverNow,
+  };
+  const source = createVesselSource({
+    fetchImpl: async () => Response.json(body),
+  });
+  const snapshot = await source.getSnapshot({});
+  const stats = {
+    count: 1,
+    lastUpdate: browserNow,
+    loadedCountArea: snapshot.loadedCountArea,
+    capped: snapshot.capped,
+    cappedShownCount: 1,
+    totalCount: snapshot.totalCount,
+    totalCountAt: snapshot.totalCountAt,
+    totalCountWorldwide: snapshot.totalCountWorldwide,
+  };
+  const counts = {
+    state: {
+      counts: {
+        'ais-live-vessels': { count: 29_000, at: browserNow - 60_000 },
+      },
+    },
+  };
+  const known = worldwideCountOf(counts, 'ais-live-vessels', 'nominal', stats);
+  assert.equal(known.count, 30_000);
+  const ageMs = browserNow - known.at;
+  assert.ok(
+    ageMs < LAYER_COUNTS_REFETCH_MS,
+    `age ${ageMs} ms marks the fresh capped total last known`,
+  );
+  assert.equal(ageMs, 60_000);
 });

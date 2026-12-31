@@ -14,6 +14,7 @@
  */
 import * as Cesium from 'cesium';
 import { createCesiumCamera, createPointsVisibility } from './camera.js';
+import { dropCanvasSize, keepCanvasSize } from './canvasSize.js';
 import { createControlledCamera } from './controlledCamera.js';
 import { listenerList, toCartesian, uncaught } from './common.js';
 import { createCesiumCredits } from './credits.js';
@@ -23,7 +24,12 @@ import { createCesiumEffects } from './effects.js';
 import { renderNow, willDraw } from './frame.js';
 import { createCesiumGlobe } from './globe.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
-import { createCesiumQuery, queryCapabilities } from './query.js';
+import {
+  createCesiumQuery,
+  disposeCesiumQuery,
+  queryCapabilities,
+  surfaceWithin,
+} from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
 import {
@@ -39,10 +45,11 @@ export { listenerList, toCartesian };
 export { toColor, toImage } from './draw.js';
 
 /**
- * The scale view sheets are decoded at: 0.5 on a device short of memory
- * (`isConstrainedMemoryClass`), else 1. A halved sheet keeps no mip levels,
- * so its texture is about a fifth of the whole one (aircraft: about 8 MiB,
- * not 39).
+ * The scale view sheets are drawn at: 0.5 on a device short of memory
+ * (`isConstrainedMemoryClass`), else 1. At 0.5 a sheet with a half-size copy
+ * (`halfImage`) is drawn from that copy, uploaded as it is with no mip
+ * levels, so its texture is about a fifth of the whole one (aircraft: about
+ * 8 MiB, not 39).
  * @param {{touchOnly?: boolean, deviceMemory?: number}} [device]
  * @returns {number}
  */
@@ -104,6 +111,11 @@ export function cesiumCapabilities(scene, only) {
     'lineBreaks',
     // Shape and line sets say when their latest write is drawn (`draw.js`).
     'setDrawn',
+    // Line sets built off the frame by Cesium's workers (`draw.js`).
+    'backgroundLines',
+    // Floored points and icons tell the height they are drawn at
+    // (`flooredItems.js`).
+    'flooredItems',
     'followFrame',
     'pointVisibility',
     'eyeHeight',
@@ -124,6 +136,10 @@ export function cesiumCapabilities(scene, only) {
       : []),
     // The anchored wheel zoom reads the scene's own controller.
     ...(scene?.screenSpaceCameraController ? ['zoomAnchor'] : []),
+    // A lifted follow gives that controller the user's own eye (`follow.js`).
+    ...(scene?.screenSpaceCameraController && scene?.postUpdate
+      ? ['followLift']
+      : []),
     ...gpuIconCapabilities(scene),
     // Icon sets cluster on screen, on billboards and the GPU (`draw.js`).
     'cluster',
@@ -166,7 +182,8 @@ const destroyedError = () => new Error('renderer destroyed');
  *   With `cameraController`, the camera port is that controller's over
  *   Cesium's camera (`controlledCamera.js`); the ports then have
  *   `attachInput` and `suspendCamera`, which the renderer's input port is
- *   wired with.
+ *   wired with. Optional `createGpuIcons` and `createPointSets` factories
+ *   override the draw port's GPU icon set and point set hosts.
  */
 export function createCesiumPorts(
   widget,
@@ -174,6 +191,8 @@ export function createCesiumPorts(
     capabilities,
     credentials = {},
     cameraController,
+    createGpuIcons,
+    createPointSets,
     now: clockNow = () => performance.now(),
     date = null,
   },
@@ -220,6 +239,8 @@ export function createCesiumPorts(
   let liveTick = null;
   // The time Cesium stamps the frame in `preUpdate` with, while it runs.
   let stampTime = null;
+  // Whether the tick under way draws, once `preRender` says so.
+  let drawsNow = false;
   const settleTick = (drawn) => {
     if (liveTick)
       Object.defineProperty(liveTick, 'rendering', {
@@ -231,8 +252,14 @@ export function createCesiumPorts(
   // The camera's `changed`, measured before any `preUpdate` listener moves
   // the camera, in a frame that had no clock tick to measure it at.
   let measureCameraChanged = null;
-  const settleUndrawn = () => void settleTick(false);
+  const settleUndrawn = () => {
+    // A tick that draws still has its postRender listeners to run.
+    if (!drawsNow) dropCanvasSize(scene);
+    settleTick(false);
+  };
   const tick = () => {
+    drawsNow = false;
+    keepCanvasSize(scene);
     measureCameraChanged?.();
     settleTick(false);
     // A tick that does not draw settles at its end; one that does, at
@@ -288,6 +315,7 @@ export function createCesiumPorts(
   const pendingReasons = [];
   let answering = 0;
   const drawing = () => {
+    drawsNow = true;
     settleTick(true);
     answering = pendingReasons.length;
   };
@@ -320,6 +348,7 @@ export function createCesiumPorts(
     scene.preRender.addEventListener(() => drawPart.beforeRender()),
     scene.postRender.addEventListener(() => drawPart.afterRender()),
     scene.postRender.addEventListener(() => trimGlobeAfterDraw()),
+    scene.postRender.addEventListener(() => dropCanvasSize(scene)),
   ];
 
   // Holds keep the loop drawing every frame; counted per reason.
@@ -476,6 +505,8 @@ export function createCesiumPorts(
     date,
     now: clockNow,
     viewSheetScale: viewSheetScale(browserMemoryClass()),
+    ...(createGpuIcons ? { createGpuIcons } : {}),
+    ...(createPointSets ? { createPointSets } : {}),
   });
   const { port: draw, sets, tilesets } = drawPart;
 
@@ -497,7 +528,10 @@ export function createCesiumPorts(
           ? { pickPosition: (x, y) => query.pickPosition(x, y) }
           : {}),
         ...(typeof query.sampleHeightNow === 'function'
-          ? { sampleHeightNow: (p, o) => query.sampleHeightNow(p, o) }
+          ? {
+              sampleHeightNow: (p, o) => query.sampleHeightNow(p, o),
+              surfaceWithin: (p, m, o) => surfaceWithin(query, p, m, o),
+            }
           : {}),
       },
       // Where the draw port draws an item, at the scene clock's time.
@@ -593,7 +627,12 @@ export function createCesiumPorts(
    */
   async function capture({ type = 'png', quality, crop, scale = 1 } = {}) {
     if (disposed) throw destroyedError();
-    if (!frameKept()) scene.render(widget.clock.currentTime);
+    if (!frameKept()) {
+      // In request-render mode a scene draws only a frame asked for: asked
+      // here, the read below sees a drawn frame, not a cleared buffer.
+      scene.requestRender();
+      scene.render(widget.clock.currentTime);
+    }
     const out = document.createElement('canvas').getContext('2d');
     copyFrame(out, crop, scale);
     return new Promise((resolve, reject) =>
@@ -915,6 +954,7 @@ export function createCesiumPorts(
       effectsPart.dispose();
       globePart.dispose();
       qualityPart.dispose();
+      disposeCesiumQuery(query);
       for (const settle of [...pendingRenders]) settle(destroyedError());
     },
   };

@@ -194,3 +194,52 @@ export function resetPointerOwnership() {
 function normalizeOwner(owner) {
   return typeof owner === 'string' && owner.trim() ? owner.trim() : null;
 }
+
+/**
+ * How long after a click that started a follow the rest of its double-click
+ * may arrive, ms: a system's double-click (500 ms), and as much again for the
+ * page to draw the new view, which holds the second click up.
+ */
+const FOLLOW_CLICK_MS = 1000;
+/** How far apart the clicks of a double-click may land, CSS px (a finger's). */
+const DOUBLE_CLICK_REACH_PX = 32;
+
+const realNow = () => globalThis.performance?.now?.() ?? Date.now();
+let now = realNow;
+
+/** @type {{x: number, y: number, untilMs: number}|null} */
+let followClick = null;
+
+/**
+ * Note that a click at `at` started a follow. The follow frames its target at
+ * once, so if that click was the first of a double-click, the second lands on
+ * whatever is drawn there by then: it is not a click on that.
+ * @param {{x: number, y: number}|null|undefined} at The click, in the pick
+ *   buffer's CSS px (`event.position`).
+ */
+export function noteFollowClick(at) {
+  followClick =
+    Number.isFinite(at?.x) && Number.isFinite(at?.y)
+      ? { x: at.x, y: at.y, untilMs: now() + FOLLOW_CLICK_MS }
+      : null;
+}
+
+/**
+ * Whether a click at `position` is the rest of a double-click whose first
+ * click started a follow. Read once a click: the answer is given once.
+ * @param {{x: number, y: number}|null|undefined} position
+ */
+export function takeRestOfFollowClick(position) {
+  const first = followClick;
+  followClick = null;
+  if (!first || now() > first.untilMs) return false;
+  const dx = position?.x - first.x;
+  const dy = position?.y - first.y;
+  return dx * dx + dy * dy <= DOUBLE_CLICK_REACH_PX * DOUBLE_CLICK_REACH_PX;
+}
+
+/** Read the time from `clock` (ms), or the real clock again (tests). */
+export function _setFollowClickClockForTest(clock = null) {
+  now = typeof clock === 'function' ? clock : realNow;
+  followClick = null;
+}

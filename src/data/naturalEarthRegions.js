@@ -40,7 +40,7 @@ function ringAreaKm2(ring) {
  * Normalize a query/name for matching: lowercase, strip diacritics and
  * punctuation, collapse whitespace, strip a leading "the ".
  */
-function normalizeName(s) {
+export function normalizeName(s) {
   return String(s || '')
     .toLowerCase()
     .normalize('NFD')
@@ -85,7 +85,54 @@ const ALIASES = {
   'yucatan peninsula': 'pen de yucatan',
   kamchatka: 'kamchatka peninsula',
   'sierra nevada mountains': 'sierra nevada',
+  bosphorus: 'bosporus',
+  oresund: 'resund',
 };
+
+/**
+ * What a strait ask names once the strait word is dropped ("Strait of
+ * Bosphorus", "Formosa Strait") → the pack's canonical (normalized) name.
+ * Only reached through a strait word, so "Taiwan" alone stays the island.
+ */
+const STRAIT_NAMES = {
+  bosporus: 'bosporus',
+  bosphorus: 'bosporus',
+  istanbul: 'bosporus',
+  dardanelles: 'dardanelles',
+  canakkale: 'dardanelles',
+  formosa: 'taiwan strait',
+  tsushima: 'korea strait',
+};
+
+/**
+ * The name a strait ask carries without its strait word: "strait of x",
+ * "straits of x" and "x strait(s)" → "x". Null when the ask has no strait word.
+ * @param {string} norm A normalizeName() form.
+ */
+export function straitCore(norm) {
+  const match = /^straits? of (.+)$/.exec(norm) || /^(.+) straits?$/.exec(norm);
+  return match ? match[1] : null;
+}
+
+/**
+ * Every key a normalized ask may be filed under, most specific first: the ask,
+ * its alias, its other strait spellings ("Strait of Taiwan" ↔ "Taiwan
+ * Strait"), then the generic suffix rewrites.
+ */
+function nameKeys(norm) {
+  const core = straitCore(norm);
+  const keys = [norm, ALIASES[norm]];
+  if (core)
+    keys.push(
+      STRAIT_NAMES[core],
+      `strait of ${core}`,
+      `straits of ${core}`,
+      `${core} strait`,
+      `${core} straits`,
+    );
+  keys.push(...suffixVariants(ALIASES[norm] || norm));
+  return [...new Set(keys.filter(Boolean))];
+}
 
 /** Generic suffix rewrites tried when there is no exact/alias hit. */
 function suffixVariants(norm) {
@@ -121,6 +168,29 @@ const PACKS = {
   },
 };
 
+/**
+ * A water shape narrower than this on average (km) is a sliver Natural Earth
+ * left along the line where two seas meet, not the water it is named for:
+ * its Strait of Gibraltar is 7 km² beside one shore. The narrowest real
+ * strait in the pack, the Bosporus, is 4 km wide.
+ */
+const MIN_WATER_WIDTH_KM = 1.5;
+
+/** The mean width of a shape (km): its area over half its boundary. */
+function meanWidthKm(polygons, areaKm2) {
+  let boundaryKm = 0;
+  for (const ring of polygons)
+    for (let i = 0; i < ring.length; i++) {
+      const [lon1, lat1] = ring[i];
+      const [lon2, lat2] = ring[(i + 1) % ring.length];
+      boundaryKm += greatCircleKm(
+        { lat: lat1, lon: lon1 },
+        { lat: lat2, lon: lon2 },
+      );
+    }
+  return boundaryKm > 0 ? (2 * areaKm2) / boundaryKm : 0;
+}
+
 function buildEntries(pack, kind) {
   const out = [];
   for (const ft of pack.features || []) {
@@ -140,6 +210,12 @@ function buildEntries(pack, kind) {
         if (lat > maxLat) maxLat = lat;
       }
     }
+    // Never handed out as an area: a count inside it would find nothing.
+    if (
+      kind === 'marine' &&
+      meanWidthKm(polygons, areaKm2) < MIN_WATER_WIDTH_KM
+    )
+      continue;
     out.push({
       name: ft.name,
       namealt: ft.namealt || null,
@@ -273,13 +349,7 @@ export async function findNaturalRegion(query) {
   const norm = normalizeName(query);
   if (!norm) return null;
   const index = await loadIndex();
-  const candidates = [
-    norm,
-    ALIASES[norm],
-    ...suffixVariants(ALIASES[norm] || norm),
-  ];
-  for (const key of candidates) {
-    if (!key) continue;
+  for (const key of nameKeys(norm)) {
     const list = index.get(key);
     if (list && list.length) return toResult(list[0], list.length, list);
   }
@@ -321,12 +391,7 @@ export async function lookupNaturalRegionOutline(query, lat, lon) {
   const norm = normalizeName(query);
   if (!norm || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   const index = await loadIndex();
-  const candidates = [
-    norm,
-    ALIASES[norm],
-    ...suffixVariants(ALIASES[norm] || norm),
-  ];
-  for (const key of new Set(candidates.filter(Boolean))) {
+  for (const key of nameKeys(norm)) {
     const containing = [];
     for (const entry of index.get(key) || []) {
       const ring = entry.polygons.find((candidate) =>

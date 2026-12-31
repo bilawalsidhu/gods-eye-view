@@ -5,7 +5,7 @@
   "title": "Hamburg traffic camera positions",
   "provider": "Stadt Hamburg (BVM)",
   "description": "Where 22 of the Hamburg traffic control centre's cameras stand, from the city's open-data register, with the junction each watches. Positions only, no live image: the control centre steers each camera, which can face several ways.",
-  "icon": "◉",
+  "icon": "videocam",
   "maintainer": "github:Herr-Enklo",
   "coverage": { "countries": ["DE"], "bbox": [9.88, 53.451, 10.179, 53.658] },
   "source": {

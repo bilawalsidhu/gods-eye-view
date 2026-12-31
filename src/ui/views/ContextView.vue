@@ -8,6 +8,7 @@ import StreetLevelViewer from './panels/StreetLevelViewer.vue';
 import StreetLevelConsentNotice from './panels/StreetLevelConsentNotice.vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../i18n/index.js';
+import { waitForSignal } from '../../sources/requestDeadline.js';
 import RailPanel from '../rail/RailPanel.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useBhoteKoshiPanelStore } from '../stores/bhoteKoshiPanel.js';
@@ -37,8 +38,9 @@ import LocalReceiverPlayer from './panels/LocalReceiverPlayer.vue';
 import DockedView from './panels/DockedView.vue';
 import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
-import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
+import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, escapeOwningDialogOpen } from '../contextEvents.js';
 import { missionCardControl } from '../cardFocus.js';
+import { scrollerOf } from '../cardView.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
@@ -65,6 +67,7 @@ import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiSearchField from '../kit/UiSearchField.vue';
 import { closeContextSearch, contextNeedle, contextSearchOpen, contextSearchText } from '../contextSearch.js';
+import { clearContextDockTop, placeContextDockTop } from '../contextDockTop.js';
 
 // While the Bhote Koshi event is on, its panel is the rail's only content.
 const { visiblePanel: bhotePanel } = storeToRefs(useBhoteKoshiPanelStore());
@@ -280,9 +283,8 @@ const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
 onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
-// Weather, News, Recent Imagery add a list while they are on.
-// Their bodies stay mounted while another tab shows. Space Missions
-// has its roster in Inspect.
+// News adds the Lists tab while on. Its list stays mounted on other tabs.
+// Space Missions has its roster in Inspect.
 const lists = computed(() => listsOn(contextListPresence));
 const listShown = shownContextList;
 // A camera card adds a Camera settings tab while the Cameras layer is on.
@@ -624,7 +626,7 @@ function onEscape(event) {
   // An open dialog keeps its Esc. A camera's enlarged view (CctvPreview)
   // takes it at the document, before this handler, and stops it; one still
   // open here is left alone all the same.
-  if (globalThis.document?.querySelector(ESCAPE_OWNING_DIALOGS)) return;
+  if (escapeOwningDialogOpen(globalThis.document)) return;
   // On a phone, Esc (back) closes the sheet first, as every sheet does.
   if (globalThis.document?.body?.classList.contains('mobile-shell')) return;
   // Focus inside the card or the search goes with them; it moves to the
@@ -659,6 +661,10 @@ function onEscape(event) {
   event.preventDefault();
   if (leaving || !event.target.isConnected) contextScroller.value?.focus({ preventScroll: true });
 }
+
+const panelScroller = () => scrollerOf(contextScroller.value);
+// Where the view was with nothing picked: clearing the pick returns there.
+let viewScrollTop = null;
 
 // A new pick starts at the top of the panel, not wherever the last one was
 // scrolled to, and shows on Inspect.
@@ -730,6 +736,10 @@ function camerasNearPlace(near) {
   if (!name || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
   return { name, lat, lon };
 }
+const weatherNavigation = ref(0);
+function supersedeWeatherReveal() {
+  weatherNavigation.value++;
+}
 function showView(event) {
   if (event?.detail?.camerasNear) {
     const near = camerasNearPlace(event.detail.camerasNear);
@@ -746,6 +756,10 @@ function showView(event) {
     // A tool whose settings live here (Draw) opens the panel too.
     if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
+      // Record the switch to the unfiltered overview before a weather retry
+      // gives the user time to navigate elsewhere.
+      if (event.detail.section === 'weather')
+        event.detail.navigated = !viewContextPresent.value || Boolean(shownCameraId.value) || contextSearchOpen.value;
       const doc = globalThis.document;
       const focused = doc?.activeElement;
       const inPanel = focused?.closest?.('#global-context-panel');
@@ -770,15 +784,55 @@ function showView(event) {
       missionFollowGeneration.value = null;
     }
     selectTab('inspect');
+    supersedeWeatherReveal();
     if (event.detail.overview === true) event.detail.shown = viewContextPresent.value;
-    if (event.detail.overview === true && event.detail.section)
-      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail.section));
+    if (event.detail.overview === true && event.detail.section) {
+      const navigation = weatherNavigation.value;
+      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail, navigation));
+    }
   }
 }
-// A section asked for by name, scrolled into the panel once Inspect has rendered.
-function revealSection(section) {
-  const target = contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
-  if (!target) return false;
+// Scroll a named overview section into view once Inspect renders it.
+// For Weather, wait for an async centre sample or due/active retry, stopping
+// if navigation, search, panel visibility, or the caller's signal supersedes it.
+async function revealSection({ section, isCurrent, signal }, navigation) {
+  const weather = section === 'weather';
+  const canRevealWeather = () =>
+    weatherNavigation.value === navigation &&
+    inspectorShown.value &&
+    !contextSearchOpen.value &&
+    !contextNeedle.value &&
+    !signal?.aborted &&
+    isCurrent?.() !== false;
+  if (weather && !canRevealWeather()) return false;
+  const findSection = () => contextScroller.value?.querySelector(
+    `${weather ? '#context-tab-view > .view-context ' : ''}[data-context-section="${section}"]`,
+  );
+  let target = findSection();
+  if (!target && weather) {
+    // Layer rows can also mount Weather while the point retry waits.
+    const retry = entityCards.refreshViewWeather();
+    let stop;
+    const rendered = new Promise((resolve) => {
+      stop = watch(
+        () => [weatherNavigation.value, inspectorShown.value, entityCards.inspectorRows, entityCards.viewWeather],
+        () => { if (!canRevealWeather() || findSection()) resolve(); },
+        { flush: 'post' },
+      );
+    });
+    try {
+      // Stop waiting on cancellation while Inspect keeps its shared retry.
+      await waitForSignal(Promise.race([rendered, retry]), signal);
+    } catch (error) {
+      if (signal?.aborted) return false;
+      throw error;
+    } finally {
+      stop();
+    }
+    await nextTick();
+    target = findSection();
+  }
+  if (!target || (weather && !canRevealWeather())) return false;
   target.scrollIntoView?.({ block: 'nearest' });
   return true;
 }
@@ -810,6 +864,21 @@ const miniPlayerTo = stickyTeleportTarget(
 );
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
+const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
+const overviewShown = computed(() => cardSetAside.value || missionSetAside.value);
+watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => {
+  if (was && !present && showInspect.value) {
+    viewScrollTop = panelScroller()?.scrollTop ?? null;
+  } else if (present && !was && viewScrollTop !== null) {
+    const top = viewScrollTop;
+    viewScrollTop = null;
+    // An overview over the pick that is not at its top stays where it is. A
+    // camera's card does not: the panel's height changes as the card goes.
+    if (wasOverview && panelScroller()?.scrollTop > 0) return;
+    await nextTick();
+    panelScroller()?.scrollTo({ top, behavior: 'instant' });
+  }
+});
 const contextSurfaceShown = computed(() =>
   contextOpen.value &&
   pageVisible.value &&
@@ -819,12 +888,31 @@ const contextSurfaceShown = computed(() =>
   !cockpit.value?.active,
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
+provide('contextVisible', computed(() => contextOpen.value && contextOnScreen.value));
 provide('contextViewShown', contextViewShown);
+provide('supersedeWeatherReveal', supersedeWeatherReveal);
 provide('missionSetAside', missionSetAside);
 provide('returnToSetAsideMission', returnToMission);
 watchEffect(() => entityCards.coverRadiusRing(railCovered.value));
 const inspectorShown = computed(() =>
   inspectorMount.value !== null && viewContextPresent.value && contextViewShown.value,
+);
+// A pending Weather reveal may only scroll the overview it opened.
+watch(
+  [
+    contextOpen,
+    tab,
+    cardSetAside,
+    missionSetAside,
+    cameraListScope,
+    shownCameraId,
+    () => entityCards.selectionGeneration(),
+    () => missions.mission?.id,
+    contextSearchOpen,
+    contextNeedle,
+  ],
+  supersedeWeatherReveal,
+  { flush: 'sync' },
 );
 const inspectorTab = ref(null);
 let keyboardOrigin = null;
@@ -1133,6 +1221,7 @@ function alignCorner() {
 }
 function liftHudCorner() {
   liftFrame = 0;
+  placeContextDockTop();
   alignCorner();
 }
 // After the layout settles; a timer, not a frame, so a background tab
@@ -1158,8 +1247,6 @@ onMounted(() => {
   if (typeof ResizeObserver === 'function' && contextCorner.value) {
     cornerObserver = new ResizeObserver(queueLift);
     cornerObserver.observe(contextCorner.value);
-    const hud = globalThis.document?.querySelector('#intel-hud .hud-bottom-right');
-    if (hud) cornerObserver.observe(hud);
     const panel = globalThis.document?.getElementById('global-context-panel');
     if (panel) cornerObserver.observe(panel);
     const voiceBar = globalThis.document?.getElementById('command-dock');
@@ -1169,9 +1256,7 @@ onMounted(() => {
     layoutObserver = new MutationObserver(queueLift);
     layoutObserver.observe(globalThis.document.body, { attributes: true, attributeFilter: ['class'] });
     // The World Timeline lifts the voice bar without resizing it, and marks <html>.
-    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    const hudRoot = globalThis.document.getElementById('intel-hud');
-    if (hudRoot) layoutObserver.observe(hudRoot, { attributes: true });
+    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class', 'dir', 'style'] });
     // The column moves Context without resizing it (its top rises or
     // settles): its own style changes say so, and the dock follows.
     const column = globalThis.document.getElementById('right-context-rail');
@@ -1181,16 +1266,25 @@ onMounted(() => {
       column.addEventListener('transitionend', queueLift);
     }
   }
+  // The HUD mounts after Context in the page's view order.
+  void nextTick(() => {
+    const hud = globalThis.document?.getElementById('intel-hud');
+    if (!hud) return;
+    layoutObserver?.observe(hud, { attributes: true });
+    for (const corner of hud.querySelectorAll('.hud-bottom-left, .hud-bottom-right')) cornerObserver?.observe(corner);
+  });
 });
 onBeforeUnmount(() => {
   cornerObserver?.disconnect();
   layoutObserver?.disconnect();
+  cornerObserver = layoutObserver = null;
   globalThis.document?.getElementById('right-context-rail')?.removeEventListener('transitionend', queueLift);
   globalThis.removeEventListener?.('resize', queueLift);
   clearTimeout(liftFrame);
   clearTimeout(settleTimer);
   clearTimeout(settlingTimer);
   if (contextCorner.value) clearColumn(contextCorner.value, globalThis.document?.getElementById('right-context-rail'));
+  clearContextDockTop();
 });
 
 // The selected tab is scrolled into view, and the row's fade measured again,
@@ -1209,18 +1303,18 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
-    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
-        <!-- Folded, the name opens the panel too, not only the ◀ button. -->
+    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" scroll rail-scroller>
+        <!-- Folded, the name opens the panel too, not only the collapse button. -->
         <template #title>
           <UiButton v-if="!contextOpen" class="ui-panel__title panel-title context-title-open" :label="t('Expand {name}', { name: t('CONTEXT') })" :native-title="false" @click="openContext">{{ t('CONTEXT') }}</UiButton>
           <span v-else class="ui-panel__title panel-title">{{ t('CONTEXT') }}</span>
         </template>
         <template #actions>
-          <UiButton v-if="searchAvailable" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
-            <UiIcon name="search" :size="null" />
+          <UiButton v-if="searchAvailable" variant="icon" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
+            <UiIcon name="search" :size="16" />
           </UiButton>
-          <UiButton class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
-            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="null" />
+          <UiButton variant="icon" class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
+            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="16" />
           </UiButton>
         </template>
         <div ref="contextScroller" class="cyber-panel-body ui-scroll" data-rail-scroller tabindex="-1">
@@ -1230,13 +1324,13 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <!-- Inspect holds the start of the row; the other tabs scroll
                  beside it on one line, the row's end fading while more are
                  out of view. -->
-            <UiButton id="context-tab-inspect" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
+            <UiButton id="context-tab-inspect" variant="chip" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
-            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
-            <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
-            <UiButton v-if="areasTabAvailable" id="context-tab-areas" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
-            <UiButton v-if="runsTabAvailable" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
-            <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
+            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" variant="chip" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
+            <UiButton v-if="lists.length" id="context-tab-lists" variant="chip" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
+            <UiButton v-if="areasTabAvailable" id="context-tab-areas" variant="chip" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
+            <UiButton v-if="runsTabAvailable" id="context-tab-runs" variant="chip" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
+            <UiButton v-if="pins.length" id="context-tab-pinned" variant="chip" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
             </UiButton>
             </div>
@@ -1264,10 +1358,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               </UiButton>
               <MissionDetail v-if="missionVisible" standalone :back-name="missionBack ? missionBack.title : entityCard && entityCard.layerId !== 'rocket-launches' && entityCard.place?.missionId !== missions.mission?.id ? entityCard.title : ''" @back="missionDetailBack" />
               <EntityCard v-else-if="!inlineCameraId && !cardSetAside && !missionSetAside" />
-              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection">
+              <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
-                <template #cameras><div ref="cameraListHost"></div></template>
+                <template #cameras><div ref="cameraListHost" class="view-context__cameras"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1285,7 +1379,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
              tab: each readout renders into its own body. -->
         <div v-show="contextOpen && tab === 'lists'" id="context-lists" role="tabpanel" aria-labelledby="context-tab-lists">
           <div v-if="lists.length > 1" class="context-pin-tabs context-list-tabs" role="tablist" :aria-label="t('Lists')" @keydown="onListKey">
-            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
+            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" variant="chip" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
             <!-- Recent Imagery's body moves into its live run's panel in

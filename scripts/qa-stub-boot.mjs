@@ -8,6 +8,8 @@
  *   `vite-plugin-cesium` links into every page is reported, not failed);
  * - the credits show in the application's own line, and its list opens
  *   with the data credits;
+ * - left alone, it does not keep laying its right rail out, with Context
+ *   closed or open;
  * - each data layer named below turns on, and off, without a page error or
  *   a console error (a feed's failed response is reported as the feed's,
  *   not failed: without network access or keys a feed answers with an
@@ -172,6 +174,15 @@ export function createRecording() {
  */
 const QUIET_MS = 4_000;
 
+/** How long the page is left alone while its panel layouts are counted. */
+const IDLE_MS = 3_000;
+/**
+ * The most layouts of the right rail that may fall in it: one for a late
+ * answer or font is fair, a loop makes dozens. A slow machine makes fewer, so
+ * it cannot fail this by being slow.
+ */
+const MAX_IDLE_LAYOUTS = 5;
+
 /** A JSON answer over this size keeps only the start of its longest list. */
 const TRIM_OVER_BYTES = 100_000;
 /** How much of that list it keeps. */
@@ -286,6 +297,45 @@ async function startViteServer(port) {
   });
   await server.listen();
   return server;
+}
+
+/**
+ * In the page: how many times the right rail lays itself out while nothing
+ * touches the page, with Context closed and then open. The rail marks itself
+ * `data-rail-measuring` for each layout.
+ */
+async function countIdleLayouts(idleMs) {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const rail = document.getElementById('right-context-rail');
+  const context = document.getElementById('global-context-panel');
+  const button = context?.querySelector('.panel-collapse-btn');
+  if (!rail || !button)
+    throw new Error('Missing the right rail or Context for the idle check');
+  const isClosed = () => context.classList.contains('collapsed');
+  const wasClosed = isClosed();
+  const count = async (closed) => {
+    if (isClosed() !== closed) button.click();
+    // The panel's own opening or closing, and the layouts it asks for.
+    await wait(1_000);
+    if (isClosed() !== closed)
+      throw new Error(`Context did not ${closed ? 'close' : 'open'}`);
+    let layouts = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) if (record.oldValue === null) layouts += 1;
+    });
+    observer.observe(rail, {
+      attributes: true,
+      attributeFilter: ['data-rail-measuring'],
+      attributeOldValue: true,
+    });
+    await wait(idleMs);
+    observer.disconnect();
+    return layouts;
+  };
+  const closed = await count(true);
+  const open = await count(false);
+  if (isClosed() !== wasClosed) button.click();
+  return { closed, open };
 }
 
 /**
@@ -484,15 +534,128 @@ async function run(args) {
       const visible =
         Boolean(box && box.width > 0 && box.height > 0) &&
         getComputedStyle(line).visibility !== 'hidden';
+      // Like an embedded player, the frame handles input in its own document.
+      const frame = document.createElement('iframe');
+      frame.style.cssText =
+        'position:fixed;top:0;left:0;width:40px;height:40px;z-index:2147483647;pointer-events:auto';
+      document.body.append(frame);
+      const hit = () => document.elementFromPoint(20, 20);
+      const reachable = hit() === frame;
       expand?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const listed =
         panel?.hidden === false ? panel.querySelectorAll('li').length : 0;
-      expand?.click();
+      const blocked = hit() === panel;
+      panel?.querySelector('.ui-dialog-close')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const restored = hit() === frame;
+      frame.remove();
+      if (!reachable || !blocked || !restored)
+        throw new Error(
+          'Data attribution must shield the frame only while open',
+        );
       return { visible, line: line?.textContent ?? null, listed };
     });
     console.log(
       `credits: ${report.credits.visible ? 'shown' : 'NOT shown'}; line "${report.credits.line}"; ${report.credits.listed} listed`,
+    );
+    // At 800x320 with Context expanded and the World Timeline shown, the globe
+    // actions shift beside Context and docked Chat must still leave Reset and
+    // its own controls hit-testable.
+    await page.setViewport({ width: 800, height: 320 });
+    report.shortWindow = await page.evaluate(async () => {
+      const settle = () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            450,
+          ),
+        );
+      const hitCenter = (element) => {
+        const rect = element?.getBoundingClientRect();
+        if (!rect || !rect.width || !rect.height) return false;
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return Boolean(hit && element.contains(hit));
+      };
+      const cover = document.getElementById('loading-screen');
+      const hadCover = cover && !cover.classList.contains('hidden');
+      if (hadCover) cover.classList.add('hidden');
+      const launcher = document.getElementById('first-run-launcher');
+      const launcherWasHidden = launcher?.hidden ?? true;
+      if (launcher) launcher.hidden = true;
+      const ctxPanel = document.getElementById('global-context-panel');
+      const wasCollapsed = Boolean(ctxPanel?.classList.contains('collapsed'));
+      const collapseBtn = ctxPanel?.querySelector('.panel-collapse-btn');
+      if (wasCollapsed) {
+        if (!collapseBtn)
+          throw new Error('Missing Context collapse button for 800x320 check');
+        collapseBtn.click();
+        await settle();
+      }
+      const expandBtn = document.querySelector(
+        '#global-context-panel .context-dock-btn:not(.context-search-toggle)',
+      );
+      if (!expandBtn)
+        throw new Error('Missing Context expand button for 800x320 check');
+      const wasDocked = document.body.classList.contains('context-docked');
+      if (!wasDocked) {
+        expandBtn.click();
+        await settle();
+      }
+      const railRect = document
+        .getElementById('right-context-rail')
+        ?.getBoundingClientRect();
+      if (
+        !document.body.classList.contains('context-docked') ||
+        !(railRect?.width > 0)
+      )
+        throw new Error('Context failed to dock for 800x320 check');
+      // dev/stub-app/main.js does not expose a worldClock/timeline driver.
+      const hadTimeline =
+        document.documentElement.classList.contains('has-world-timeline');
+      document.documentElement.classList.add('has-world-timeline');
+      window.dispatchEvent(new Event('resize'));
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const reset = document.getElementById('reset-globe-view');
+      const resetBeforeChat = hitCenter(reset);
+      document.getElementById('gev-chat-button')?.click();
+      await settle();
+      if (launcher) launcher.hidden = true;
+      const resetWithChat = hitCenter(reset);
+      const chat = document.getElementById('gev-chat-panel');
+      let chatControls = false;
+      if (chat && !chat.hidden) {
+        chat.scrollTop = 0;
+        const closeOk = hitCenter(document.getElementById('gev-chat-close'));
+        const settingsOk = hitCenter(
+          document.getElementById('gev-voice-settings-button'),
+        );
+        chat.scrollTop = chat.scrollHeight;
+        const sendOk = hitCenter(document.getElementById('gev-chat-send'));
+        chatControls = closeOk && settingsOk && sendOk;
+        chat.scrollTop = 0;
+        document.getElementById('gev-chat-close')?.click();
+      }
+      if (!wasDocked) expandBtn.click();
+      if (wasCollapsed) collapseBtn.click();
+      if (!hadTimeline)
+        document.documentElement.classList.remove('has-world-timeline');
+      if (launcher) launcher.hidden = launcherWasHidden;
+      if (hadCover) cover.classList.remove('hidden');
+      if (!resetBeforeChat || !resetWithChat || !chatControls)
+        throw new Error(
+          `800x320 short-window hit test failed (resetBeforeChat=${resetBeforeChat}, resetWithChat=${resetWithChat}, chatControls=${chatControls})`,
+        );
+      return { resetBeforeChat, resetWithChat, chatControls };
+    });
+    await page.setViewport({ width: 1280, height: 800 });
+    report.idleLayouts = await page.evaluate(countIdleLayouts, IDLE_MS);
+    console.log(
+      `left alone for ${IDLE_MS / 1000} s, the right rail laid out ${report.idleLayouts.closed} time(s) with Context closed, ${report.idleLayouts.open} with it open`,
     );
     const known = await page.evaluate(() =>
       window.__godsEyeView.dataManager.getAll().map((layer) => layer.id),
@@ -633,6 +796,11 @@ async function run(args) {
     (!report.credits?.visible || !report.credits.listed)
   )
     problems.push('the credits line is not shown, or its list is empty');
+  for (const [context, layouts] of Object.entries(report.idleLayouts ?? {}))
+    if (layouts > MAX_IDLE_LAYOUTS)
+      problems.push(
+        `with Context ${context}, the right rail laid itself out ${layouts} times in ${IDLE_MS / 1000} s with nothing changing: a layout that writes what its own observer watches`,
+      );
   if (cesiumRequests.length)
     problems.push(`Cesium was requested: ${cesiumRequests.join(', ')}`);
   if (report.unanswered.length)

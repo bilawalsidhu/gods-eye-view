@@ -783,3 +783,64 @@ test('the model set loads once, every GLB up front, shared by every layer', asyn
   assert.equal(requested.length, Object.keys(catalog).length + 2);
   resetFleetModelSet();
 });
+
+test('a kept spec is made again when its catalog entry is replaced or changed, or its elevation moves', () => {
+  const own = structuredClone({ catalog, types });
+  const name = 'tug';
+  const first = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.equal(fleetModelSpec(own, name, 30, { beam: 9 }), first, 'kept');
+  own.catalog[name] = { ...own.catalog[name], file: 'tug-2.glb' };
+  const replaced = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.notEqual(replaced, first);
+  assert.equal(replaced.url, `${FLEET_MODEL_BASE}tug-2.glb`);
+  own.catalog[name].clearance += 1;
+  const changed = fleetModelSpec(own, name, 30, { beam: 9 });
+  assert.notEqual(changed, replaced);
+  assert.deepEqual(
+    changed,
+    fleetModelSpec(structuredClone(own), name, 30, { beam: 9 }),
+  );
+  own.types.transit ??= {};
+  own.types.transit.elevation = { ...own.types.transit.elevation, [name]: 7 };
+  assert.equal(fleetModelSpec(own, name, 30, { beam: 9 }).elevationM, 7);
+  // A fixed mark's spec follows the spec it is made from.
+  const aid = vesselModelSpec(own, { type: 'Buoy', mmsi: 992351000 });
+  assert.equal(aid.fixed, true);
+  own.catalog[aid.model] = { ...own.catalog[aid.model], file: 'buoy-2.glb' };
+  const aidAgain = vesselModelSpec(own, { type: 'Buoy', mmsi: 992351000 });
+  assert.equal(aidAgain.url, `${FLEET_MODEL_BASE}buoy-2.glb`);
+  assert.equal(aidAgain.fixed, true);
+});
+
+test('specs asked for again stay kept while many more are asked for once', () => {
+  const own = structuredClone({ catalog, types });
+  const hot = Array.from({ length: 200 }, (_, i) => 20 + i);
+  const kept = hot.map((length) => fleetModelSpec(own, 'tug', length));
+  // Far more one-off sizes than a set keeps, the hot ones asked for between.
+  for (let i = 0; i < 12_000; i++) {
+    fleetModelSpec(own, 'tug', 1000 + i / 8);
+    if (i % 50 === 0)
+      for (let k = 0; k < hot.length; k++)
+        assert.equal(fleetModelSpec(own, 'tug', hot[k]), kept[k]);
+  }
+  for (let k = 0; k < hot.length; k++)
+    assert.equal(
+      fleetModelSpec(own, 'tug', hot[k]),
+      kept[k],
+      `${hot[k]} m kept`,
+    );
+});
+
+test('a feed asking for more specs than a set keeps, in the same order over and over, finds nearly all', () => {
+  const own = structuredClone({ catalog, types });
+  // One more than a set keeps.
+  const lengths = Array.from({ length: 4097 }, (_, i) => 20 + i / 16);
+  for (const length of lengths) fleetModelSpec(own, 'tug', length);
+  for (let pass = 0; pass < 3; pass++) {
+    const before = lengths.map((length) => fleetModelSpec(own, 'tug', length));
+    let found = 0;
+    for (let i = 0; i < lengths.length; i++)
+      if (fleetModelSpec(own, 'tug', lengths[i]) === before[i]) found++;
+    assert.ok(found >= lengths.length - 4, `${found} of ${lengths.length}`);
+  }
+});
