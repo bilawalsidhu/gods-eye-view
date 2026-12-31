@@ -475,10 +475,7 @@ export const FEATURE_GUIDES = Object.freeze({
   preferences: () => [
     {
       targets: () => [$('#corner-actions')],
-      text: () =>
-        t(
-          'Add provider keys with Power Up, or change the color theme or the language',
-        ),
+      text: () => t('Add provider keys with Power Up, or change the language'),
     },
   ],
   edge: () => [

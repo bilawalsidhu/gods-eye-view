@@ -1,7 +1,7 @@
 /* ============================================================
-   Bottom-right corner row: the POWER UP chip (provider-settings.css),
-   the color theme picker and, in the very corner, the interface language
-   picker (CornerPicker.vue in src/ui/views/panels, which both draw). Logical properties throughout, so a
+   Bottom-right corner row: the POWER UP chip (provider-settings.css)
+   and, in the very corner, the interface language picker (LocalePicker.vue,
+   which CornerPicker.vue in src/ui/views/panels draws). Logical properties throughout, so a
    right-to-left page mirrors the row and the list.
    ============================================================ */
 

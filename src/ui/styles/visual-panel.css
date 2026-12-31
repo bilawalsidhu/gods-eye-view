@@ -1,5 +1,5 @@
 /* ── Visual panel: sections and one card style for every control ───────
-   Look · Map source · Overlay (HUD, detection, 3D, Scope, Clean UI) ·
+   Look · Map source · Color theme · Overlay (HUD, detection, 3D, Scope, Clean UI) ·
    Effects (Celestial, Bloom, Sharpen) · Reset. Each control is a card: a
    header row with its icon, name and an on/off pill, and its settings
    underneath. */
@@ -94,6 +94,58 @@
   position: absolute;
   top: 3px;
   inset-inline-end: 3px;
+}
+
+/* The color themes (ThemePicker): the look tiles again, each as wide as its
+   name needs, since a theme may have a wider font. Where five names do not
+   fit, the longest is cut short and the panel keeps its width. */
+.visual-presets__themes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, auto));
+  gap: 4px;
+  min-width: 0;
+}
+
+.visual-presets__themes .visual-presets__style {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 2px;
+}
+
+.visual-presets__themes .visual-presets__label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A theme's raised surface and accent. The palette holds only the theme in
+   use, so each tile names its own two; colors.test.mjs keeps them in step. */
+.visual-presets__swatch {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1px solid rgb(var(--color-white-rgb) / 0.35);
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+
+[data-theme-option='classic'] .visual-presets__swatch {
+  background: linear-gradient(135deg, #12121c 50%, #00d4ff 50%);
+}
+
+[data-theme-option='slate'] .visual-presets__swatch {
+  background: linear-gradient(135deg, #161d26 50%, #ffb86b 50%);
+}
+
+[data-theme-option='graphite'] .visual-presets__swatch {
+  background: linear-gradient(135deg, #252a31 50%, #68a2f6 50%);
+}
+
+[data-theme-option='ember'] .visual-presets__swatch {
+  background: linear-gradient(135deg, #1f150d 50%, #ff9f43 50%);
+}
+
+[data-theme-option='orchid'] .visual-presets__swatch {
+  background: linear-gradient(135deg, #1f193a 50%, #c48cff 50%);
 }
 
 .visual-presets__chips {

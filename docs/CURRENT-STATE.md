@@ -1469,8 +1469,10 @@ Setup panel describes in `setupPanel.inputs`. No Core workflow uses either.
 
 Visual (`#pp-toggles`, `src/ui/views/panels/DisplayPanel.vue`) is headed
 VISUAL, has the edge switch in its header like the other side panels, and is
-grouped from the top: Look, the six style presets with their 1–6 keys, and
-Map source, the map source chips (`VisualPresets.vue`); Overlay, the HUD,
+grouped from the top: Look, the six style presets with their 1–6 keys,
+Map source, the map source chips, and Color theme, the page's own look
+(Classic) and the four themes (`VisualPresets.vue`, `ThemePicker.vue`), left
+out where the application passes `themePicker: false`; Overlay, the HUD,
 detection, style parameters, 3D aircraft, Scope and Clean UI; Effects,
 Celestial, Bloom and Sharpen; and Reset to default at the foot. Each control
 is a card (`src/ui/styles/visual-panel.css`) whose header row ends in an
@@ -1547,7 +1549,8 @@ for less than 50% opens at 50%. Scenes do not
 save it: a scene shot leaves the opacity as it is.
 
 Reset to default (`resetVisual` in `src/ui/displayBindings.js`) brings back
-the out-of-the-box look: the Normal style, every style's default parameters,
+the out-of-the-box look: the Normal style, the Classic color theme (where
+the panel offers the themes), every style's default parameters,
 the first-run post defaults (bloom off, sharpen on at 49%, the HUD shown in
 Tactical layout, Dense detection at 75% with its fade and outside opacity,
 the celestial ring off), the Dual Reg HUD style, Sonar off with its default

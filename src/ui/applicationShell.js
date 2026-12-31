@@ -126,7 +126,7 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.localePicker=true] - false removes the language
    *   picker, for a host that offers its own language choice.
    * @param {boolean} [options.themePicker=true] - false removes the color
-   *   theme picker, for a host that offers the themes elsewhere.
+   *   themes from the Visual panel, for a host that offers the themes elsewhere.
    * @param {{lon: number, lat: number, height: number, heading?: number,
    *   pitch?: number}|null} [options.homeView] - where the title's logo goes
    *   back to (degrees): the view the app started from.
@@ -975,7 +975,7 @@ export class StyleManager extends ShellFacade {
     this._lifetime.own(
       onLocaleChange(() => nextTick(() => this._sizeDisplayLabelColumn())),
     );
-    // The color theme picker stands beside it, unless the host has its own.
+    // The Visual panel offers the color themes, unless the host does.
     if (this._themePickerEnabled)
       useThemePickerStore(applicationPinia()).shown = true;
     // A host that offers its own language choice shows no picker.

@@ -9,6 +9,7 @@ import UiPanelHeader from '../../kit/UiPanelHeader.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useDisplayStore } from '../../stores/display.js';
+import { useThemePickerStore } from '../../stores/themePicker.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiToggle from '../../kit/UiToggle.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -75,6 +76,13 @@ const autoTier = computed(() =>
     : quality.value?.resolved === 'low'
       ? t('Low', { context: 'Display quality' })
       : t('Balanced'),
+);
+// Reset brings back the page's own colors only where the panel offers themes.
+const { shown: themesShown } = storeToRefs(useThemePickerStore());
+const resetTitle = computed(() =>
+  themesShown.value
+    ? t('Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects')
+    : t('Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects'),
 );
 const models3dOn = computed(() => models3d.value?.pressed ?? true);
 const modelsMode = computed(() => models3d.value?.mode ?? 'proximity');
@@ -288,7 +296,7 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-value" id="sharpen-intensity-value">{{ pct(view?.sharpen.intensity ?? 49) }}</span>
     </div>
   </div>
-  <UiButton size="regular" class="pp-reset-btn" :title="t('Reset Visual to its defaults: Normal look, HUD, Sonar, quality, frame rate, sky, scope, labels and effects')" @click="act('resetVisual')">
+  <UiButton size="regular" class="pp-reset-btn" :title="resetTitle" @click="act('resetVisual')">
     <UiIcon name="restart_alt" :size="null" />{{ t('Reset to default') }}
   </UiButton>
 </div>
