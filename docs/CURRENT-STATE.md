@@ -1570,7 +1570,7 @@ imagery.
 
 ## Side rails and the screen edge
 
-Visual (`#pp-toggles`, the display settings, rail item `palette`) is the last
+Visual (`#pp-toggles`, the display settings, rail item `tune`) is the last
 panel of the left column, after Data Layers, Tools and Authoring, and
 opens from the left rail like them (`PanelLayoutController`, falling back to
 the right column in a host without a left stack). Context and the Bhote Koshi event panel share
