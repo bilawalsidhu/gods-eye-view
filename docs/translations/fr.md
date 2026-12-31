@@ -103,3 +103,4 @@ The `many` form is the `other` text with « de » (« d' » before a vowel) afte
 | ChatGPT sign-in (action) / opening sign-in / sign-in expired | connexion / page de connexion / la session a expiré                     |
 | authored shot (scene)                                        | plan scénarisé                                                          |
 | report / record (USGS event card) / readout, reading         | rapport / relevé (a measured value only)                                |
+| AR view / Exit AR                                            | vue RA / quitter la RA                                                  |

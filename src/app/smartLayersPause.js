@@ -38,7 +38,9 @@ export function isCoreSmartLayersPaused({
   }
   if (
     styleManager?.cockpitView?.active ||
-    bodyClasses?.contains('cockpit-mode')
+    bodyClasses?.contains('cockpit-mode') ||
+    // The AR view stands at street height but looks at the sky.
+    bodyClasses?.contains('ar-mode')
   ) {
     return true;
   }

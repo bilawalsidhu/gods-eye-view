@@ -5776,5 +5776,17 @@
   "Any strong earthquakes this week?": "¿Ha habido terremotos fuertes esta semana?",
   "Take me to Tokyo": "Llévame a Tokio",
   "Try “{example}”": "Prueba «{example}»",
-  "No recent questions": "No hay preguntas recientes"
+  "No recent questions": "No hay preguntas recientes",
+  "Allow the camera, motion sensors and location to look around": "Permite el acceso a la cámara, los sensores de movimiento y la ubicación para mirar a tu alrededor",
+  "Tip the phone towards the ground for a moment to find north": "Inclina el teléfono hacia el suelo un momento para encontrar el norte",
+  "No motion sensors answered. Allow motion access for this site and try again.": "Ningún sensor de movimiento respondió. Permite el acceso al movimiento en este sitio e inténtalo de nuevo.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "La cámara está apagada o bloqueada. Permite el acceso a la cámara en este sitio e inténtalo de nuevo.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "Tu ubicación está desactivada o bloqueada. Permite el acceso a la ubicación en este sitio e inténtalo de nuevo.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "No hay capas activas. Sal y activa los vuelos o los satélites para verlos aquí.",
+  "The AR view could not start. Try again.": "No se pudo iniciar la vista de RA. Inténtalo de nuevo.",
+  "AR view": "Vista de RA",
+  "Line up with the compass": "Alinear con la brújula",
+  "Exit AR": "Salir de RA",
+  "Look around with the camera (AR)": "Mirar alrededor con la cámara (RA)",
+  "See the active layers over your camera, where they really are": "Mira las capas activas sobre tu cámara, donde están en realidad"
 }

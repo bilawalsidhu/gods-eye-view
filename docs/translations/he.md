@@ -63,4 +63,5 @@ With {count} shown as a digit, `two` and `other` share the plural noun (2 מצל
 | forecast (weather)                             | תחזית                                                 |
 | witness / geolocated source                    | עד ראייה / מקור מאוכן                                 |
 | contained (wildland fire) / FRP                | הכלה / FRP, בלי שינוי                                 |
+| AR view / Exit AR                              | תצוגת AR / יציאה מ-AR                                 |
 

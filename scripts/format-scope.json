@@ -2031,5 +2031,10 @@
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
   "src/ui/reachText.js",
-  "src/app/hostExtensionPoints.test.mjs"
+  "src/app/hostExtensionPoints.test.mjs",
+  "src/arPose.test.mjs",
+  "src/arView.test.mjs",
+  "src/ui/arView.test.mjs",
+  "src/ui/styles/ar.css",
+  "scripts/qa-ar-view.mjs"
 ]

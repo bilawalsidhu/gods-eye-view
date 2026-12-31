@@ -9,6 +9,7 @@ import { useRecordingStore } from '../stores/recording.js';
 import { useStatusStore } from '../stores/status.js';
 import { useWorldOverlayActionsStore } from '../stores/worldOverlayActions.js';
 import { vClassToggle } from '../rail/classToggle.js';
+import ArView from './panels/ArView.vue';
 import ImagerySplitView from './panels/ImagerySplitView.vue';
 import MissionReplayOverlay from './panels/MissionReplayOverlay.vue';
 import DataPacks from './panels/DataPacks.vue';
@@ -118,6 +119,8 @@ function onToastLeave(kind, event) {
 </script>
 
 <template>
+  <!-- Before the globe, so the camera's video is under its canvas -->
+  <ArView />
   <div id="cesiumContainer"></div>
   <RenderFailure />
   <div id="world-overlay-root" aria-hidden="true">

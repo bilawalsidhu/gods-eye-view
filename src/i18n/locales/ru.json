@@ -5964,5 +5964,17 @@
   "Any strong earthquakes this week?": "Были ли сильные землетрясения на этой неделе?",
   "Take me to Tokyo": "Перенеси меня в Токио",
   "Try “{example}”": "Попробуйте «{example}»",
-  "No recent questions": "Недавних вопросов нет"
+  "No recent questions": "Недавних вопросов нет",
+  "Allow the camera, motion sensors and location to look around": "Разрешите доступ к камере, датчикам движения и геопозиции, чтобы осмотреться",
+  "Tip the phone towards the ground for a moment to find north": "Ненадолго наклоните телефон к земле, чтобы найти север",
+  "No motion sensors answered. Allow motion access for this site and try again.": "Датчики движения не ответили. Разрешите этому сайту доступ к движению и повторите попытку.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "Камера выключена или заблокирована. Разрешите этому сайту доступ к камере и повторите попытку.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "Геопозиция выключена или заблокирована. Разрешите этому сайту доступ к геопозиции и повторите попытку.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "Нет включённых слоёв. Выйдите и включите рейсы или спутники, чтобы увидеть их здесь.",
+  "The AR view could not start. Try again.": "Не удалось запустить AR-вид. Повторите попытку.",
+  "AR view": "AR-вид",
+  "Line up with the compass": "Выровнять по компасу",
+  "Exit AR": "Выйти из AR",
+  "Look around with the camera (AR)": "Осмотреться через камеру (AR)",
+  "See the active layers over your camera, where they really are": "Включённые слои поверх изображения камеры, там, где они находятся на самом деле"
 }

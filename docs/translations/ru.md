@@ -63,3 +63,4 @@ When a word next to a number cannot agree in every form, move the number after a
 | SIG / NEWS / LOCAL (briefing tabs)          | СИГН. / НОВОСТИ / МЕСТН.                                           |
 | compass points (N, NNE, …)                  | С, ССВ, …                                                          |
 | L / R (relative bearing)                    | Л / П                                                              |
+| AR view / Exit AR                           | AR-вид / выйти из AR                                               |

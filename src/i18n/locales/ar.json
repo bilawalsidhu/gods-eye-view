@@ -6340,5 +6340,17 @@
   "Any strong earthquakes this week?": "هل وقعت زلازل قوية هذا الأسبوع؟",
   "Take me to Tokyo": "خذني إلى طوكيو",
   "Try “{example}”": "جرّب «{example}»",
-  "No recent questions": "لا توجد أسئلة حديثة"
+  "No recent questions": "لا توجد أسئلة حديثة",
+  "Allow the camera, motion sensors and location to look around": "اسمح بالوصول إلى الكاميرا ومستشعرات الحركة والموقع للنظر من حولك",
+  "Tip the phone towards the ground for a moment to find north": "أمِل الهاتف نحو الأرض للحظة لتحديد اتجاه الشمال",
+  "No motion sensors answered. Allow motion access for this site and try again.": "لم تستجب مستشعرات الحركة. اسمح لهذا الموقع بالوصول إلى الحركة وأعد المحاولة.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "الكاميرا متوقفة أو محظورة. اسمح لهذا الموقع بالوصول إلى الكاميرا وأعد المحاولة.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "تحديد موقعك متوقف أو محظور. اسمح لهذا الموقع بالوصول إلى موقعك وأعد المحاولة.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "لا توجد طبقات مفعّلة. اخرج وفعّل الرحلات الجوية أو الأقمار الصناعية لرؤيتها هنا.",
+  "The AR view could not start. Try again.": "تعذّر بدء عرض الواقع المعزز. حاول مرة أخرى.",
+  "AR view": "عرض الواقع المعزز",
+  "Line up with the compass": "المحاذاة مع البوصلة",
+  "Exit AR": "الخروج من الواقع المعزز",
+  "Look around with the camera (AR)": "انظر من حولك بالكاميرا (الواقع المعزز)",
+  "See the active layers over your camera, where they really are": "شاهد الطبقات المفعّلة فوق صورة الكاميرا، في أماكنها الحقيقية"
 }

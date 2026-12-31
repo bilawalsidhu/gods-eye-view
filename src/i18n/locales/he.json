@@ -5776,5 +5776,17 @@
   "Any strong earthquakes this week?": "היו רעידות אדמה חזקות השבוע?",
   "Take me to Tokyo": "קח אותי לטוקיו",
   "Try “{example}”": "נסה „{example}”",
-  "No recent questions": "אין שאלות אחרונות"
+  "No recent questions": "אין שאלות אחרונות",
+  "Allow the camera, motion sensors and location to look around": "יש לאפשר גישה למצלמה, לחיישני התנועה ולמיקום כדי להביט סביב",
+  "Tip the phone towards the ground for a moment to find north": "הטה את הטלפון לעבר הקרקע לרגע כדי למצוא את הצפון",
+  "No motion sensors answered. Allow motion access for this site and try again.": "חיישני התנועה לא הגיבו. אפשר לאתר זה גישה לתנועה ונסה שוב.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "המצלמה כבויה או חסומה. אפשר לאתר זה גישה למצלמה ונסה שוב.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "המיקום כבוי או חסום. אפשר לאתר זה גישה למיקום ונסה שוב.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "אין שכבות פעילות. צא והפעל טיסות או לוויינים כדי לראות אותם כאן.",
+  "The AR view could not start. Try again.": "לא ניתן היה להפעיל את תצוגת ה-AR. נסה שוב.",
+  "AR view": "תצוגת AR",
+  "Line up with the compass": "יישור לפי המצפן",
+  "Exit AR": "יציאה מ-AR",
+  "Look around with the camera (AR)": "מבט סביב דרך המצלמה (AR)",
+  "See the active layers over your camera, where they really are": "השכבות הפעילות על גבי תמונת המצלמה, במקום שבו הן נמצאות באמת"
 }

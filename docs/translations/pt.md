@@ -106,3 +106,4 @@ The `many` form is the `other` text with «de» after the number: «{count} de c
 | {layers} just turned on (any list of layers)  | «{layers}: ativação recente» (no agreement needed)           |
 | {label} on / off (one layer)                  | «{label}: camada ativada / desativada»                       |
 | turn-by-turn: turn left / keep left / lane    | vire à esquerda / mantenha-se à esquerda / faixa da esquerda |
+| AR view / Exit AR                             | vista de RA / sair da RA                                     |

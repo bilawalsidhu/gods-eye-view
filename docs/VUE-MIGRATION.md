@@ -826,7 +826,9 @@ slot whenever its view is drawn.
    that `bindCameraOrientationControls` publishes each drawn frame it
    changes, which only `GlobeCompass` renders; an owner publishes only
    while it answers the button, so a shell replaced by a newer one leaves
-   its state alone), the recording safe frame (the scene chrome renders
+   its state alone), the AR view (`ArView` renders what `src/arView.js`
+   publishes to the `gev-ar` store, as the bar's camera button does), the
+   recording safe frame (the scene chrome renders
    the frame `RecordingControls` publishes to the `gev-recording` store),
    the Scene actions panel (`SceneInteractions`
    teleports what the scene interactions owner publishes to the

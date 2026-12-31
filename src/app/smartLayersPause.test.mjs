@@ -168,6 +168,13 @@ test('R3 #12: direct DOM removal of #first-run-launcher wakes Smart Layers via M
   assert.equal(manager.isEnabled('earthquakes'), true);
 });
 
+test('the AR view pauses Smart Layers while it is open', (t) => {
+  t.after(() => document.body.classList.remove('ar-mode'));
+  assert.equal(isCoreSmartLayersPaused({ doc: document }), false);
+  document.body.classList.add('ar-mode');
+  assert.equal(isCoreSmartLayersPaused({ doc: document }), true);
+});
+
 test('active Spotlight pauses Smart Layers and clearing Spotlight resumes evaluation', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   applySpotlight({

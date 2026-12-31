@@ -5400,5 +5400,17 @@
   "Any strong earthquakes this week?": "本週有強震嗎？",
   "Take me to Tokyo": "帶我去東京",
   "Try “{example}”": "試試“{example}”",
-  "No recent questions": "暫無最近的提問"
+  "No recent questions": "暫無最近的提問",
+  "Allow the camera, motion sensors and location to look around": "請允許訪問相機、運動傳感器和位置，以便環顧四周",
+  "Tip the phone towards the ground for a moment to find north": "請將手機朝地面傾斜片刻，以確定北方",
+  "No motion sensors answered. Allow motion access for this site and try again.": "運動傳感器沒有響應。請允許此網站訪問運動數據後重試。",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "相機已關閉或被阻止。請允許此網站訪問相機後重試。",
+  "Your location is off or blocked. Allow location access for this site and try again.": "位置已關閉或被阻止。請允許此網站訪問位置後重試。",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "沒有開啟的圖層。請退出並開啟航班或衛星，即可在此查看。",
+  "The AR view could not start. Try again.": "無法啟動 AR 視圖。請重試。",
+  "AR view": "AR 視圖",
+  "Line up with the compass": "與指南針對齊",
+  "Exit AR": "退出 AR",
+  "Look around with the camera (AR)": "用相機環顧四周（AR）",
+  "See the active layers over your camera, where they really are": "在相機畫面上按真實方位查看已開啟的圖層"
 }

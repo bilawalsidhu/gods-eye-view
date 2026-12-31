@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { useArStore } from './stores/ar.js';
 import { useGlobeActionsStore } from './stores/globeActions.js';
 import GlobeActions from './views/panels/GlobeActions.vue';
 import CockpitView from './views/CockpitView.vue';
@@ -25,7 +26,7 @@ function mount(t) {
   const app = createApp(GlobeActions).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
-  return { calls, store, token };
+  return { calls, store, token, ar: useArStore(pinia) };
 }
 const $ = (id) => document.getElementById(id);
 
@@ -37,6 +38,20 @@ test('every button calls its owner', (t) => {
   $('north-up-view').click();
   $('reset-globe-view').click();
   assert.deepEqual(calls, ['clear', 'share', 'tilt', 'northUp', 'reset']);
+});
+
+test('the AR button is there only where the device can show the AR view', async (t) => {
+  const { ar } = mount(t);
+  assert.equal($('ar-view-btn'), null, 'no owner');
+  ar.publish({ supported: false });
+  await nextTick();
+  assert.equal($('ar-view-btn'), null, 'a computer');
+  let started = 0;
+  ar.connect({ start: () => started++ });
+  ar.publish({ supported: true });
+  await nextTick();
+  $('ar-view-btn').click();
+  assert.equal(started, 1);
 });
 
 test('the share button renders a Material Symbol icon matching its siblings', (t) => {

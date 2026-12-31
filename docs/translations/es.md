@@ -74,3 +74,4 @@ The `many` form is the `other` text with «de» after the number: «{count} de c
 | PITCH / HGT (CCTV calibration chips)          | INCL. / ALT.                                                      |
 | NOT AN ALL-CLEAR                              | NO IMPLICA TODO DESPEJADO                                         |
 | click / click to …                            | haz clic / clic para …                                            |
+| AR view / Exit AR                             | vista de RA / salir de RA                                         |

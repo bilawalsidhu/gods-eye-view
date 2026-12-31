@@ -105,3 +105,4 @@ A `tn()` entry needs four forms. `Intl.PluralRules('uk')` picks:
 | downrange (rocket stage)                        | дальність                                                        |
 | resolution (spatial)                            | роздільна здатність (not роздільність)                           |
 | shared follow expired                           | посилання на стеження застаріло                                  |
+| AR view / Exit AR                               | AR-вигляд / вийти з AR                                           |

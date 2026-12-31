@@ -75,3 +75,4 @@ Translation sources: abiyeenzo (#914) and EDIT-Aeterna (#979).
 | forecast uncertainty cone             | 预报不确定范围              |
 | seed (catalog data)                    | 预置                        |
 | frame (bring into view)               | 将…纳入视野                 |
+| AR view / Exit AR                     | AR 视图 / 退出 AR           |

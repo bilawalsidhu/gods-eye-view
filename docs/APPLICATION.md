@@ -499,10 +499,10 @@ supplies its own Data Layers markup, Context opens it without applying the
 stock Suggestions filter. Omitting `scene-chrome` removes the before/after
 imagery dividers (the imagery still splits, with no line or handle to move
 it), the status chips, the toast, the ORBIT indicator, the FPS readout, the
-Scene actions panel, the data-pack attribution cards, the wind inspection
-marker, the Space Missions replay vehicle, the full-globe celestial ring,
-the screen-space map annotations, the visible map target list and the Global
-Context compass. Omitting `command-dock` removes the voice control and its
+Scene actions panel, the AR view's screen, the data-pack attribution cards,
+the wind inspection marker, the Space Missions replay vehicle, the full-globe
+celestial ring, the screen-space map annotations, the visible map target list
+and the Global Context compass. Omitting `command-dock` removes the voice control and its
 pointer reticle. Omitting `context` removes the right-side Context rail and
 the Space Missions and Bhote Koshi reconstruction panels. Omitting `intel-hud`
 removes the Intel HUD overlay (`#intel-hud`), whose readouts the HUD
@@ -512,7 +512,8 @@ the language with the `./i18n` entry (`await startPageLocale(document)`
 before `createApplication`, which renders the views; `followPageLocale`,
 `switchLocale`; see [I18N.md](./I18N.md)) and passes `localePicker: false` to
 `createApplicationControls` instead of editing the markup. One that offers the
-color themes itself passes `themePicker: false` likewise. Node tests that
+color themes itself passes `themePicker: false` likewise, and one that leaves
+out the AR view passes `arView: false`. Node tests that
 import application modules register the component loader with
 `node --import=<core package>/build/register-vue`.
 

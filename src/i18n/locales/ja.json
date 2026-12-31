@@ -5400,5 +5400,17 @@
   "Any strong earthquakes this week?": "今週、強い地震はあった？",
   "Take me to Tokyo": "東京へ連れて行って",
   "Try “{example}”": "「{example}」と聞いてみる",
-  "No recent questions": "最近の質問はありません"
+  "No recent questions": "最近の質問はありません",
+  "Allow the camera, motion sensors and location to look around": "周囲を見るには、カメラ、モーションセンサー、位置情報を許可してください",
+  "Tip the phone towards the ground for a moment to find north": "スマートフォンを少しの間地面に向けて傾けると、北を検出します",
+  "No motion sensors answered. Allow motion access for this site and try again.": "モーションセンサーが応答しませんでした。このサイトにモーションへのアクセスを許可して、もう一度お試しください。",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "カメラがオフかブロックされています。このサイトにカメラへのアクセスを許可して、もう一度お試しください。",
+  "Your location is off or blocked. Allow location access for this site and try again.": "位置情報がオフかブロックされています。このサイトに位置情報へのアクセスを許可して、もう一度お試しください。",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "オンのレイヤーがありません。終了してフライトか衛星をオンにすると、ここに表示されます。",
+  "The AR view could not start. Try again.": "ARビューを開始できませんでした。もう一度お試しください。",
+  "AR view": "ARビュー",
+  "Line up with the compass": "コンパスに合わせる",
+  "Exit AR": "ARを終了",
+  "Look around with the camera (AR)": "カメラで周囲を見る（AR）",
+  "See the active layers over your camera, where they really are": "オンのレイヤーを、実際の方向でカメラ映像に重ねて表示します"
 }
