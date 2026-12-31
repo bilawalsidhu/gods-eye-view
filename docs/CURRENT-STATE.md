@@ -4754,12 +4754,17 @@ its barometric altitude is below it, as one rolling out that still reports itsel
 in the air is on a high-pressure day.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead). At a high
-rate it passes over the steps between, so its loads are about 3 seconds of play
-apart, at most 3 minutes of the timeline (at 60x every third minute; at 10x and
-slower every minute), each asked for no further ahead than a step at a time would
-be: contacts are drawn from the fixes of the snapshots either side. An aircraft a
+rate it passes over the steps between, so its loads are about 6 seconds of play
+apart, at most 6 minutes of the timeline (at 60x every sixth minute; at 10x and
+slower every minute), each asked for while the newest is still 2 seconds of play
+ahead of the time, so a contact first seen between two is loaded before its time
+comes: contacts are drawn from the fixes of the snapshots either side. An aircraft a
 snapshot lacks has missed every step it stands for, and goes with the second that
-lacks it. Stopped, the snapshot of the very step is asked for. Play
+lacks it. A contact an incomplete snapshot lacks is kept five minutes, or one
+and a half times as far as this snapshot or the one before stands past the last
+when that is longer
+(`keepMissingMs` in `src/time/snapshotTimeline.js`), so one snapshot never takes
+it away. Stopped, the snapshot of the very step is asked for. Play
 holds only a minute short of where the newest snapshot's fixes end (as far as
 nine in ten of its records' fixes reach, at most the declared span; the minute
 at most half of it), not at the step still loading. An aircraft keeps the fixes it holds

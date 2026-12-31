@@ -21,13 +21,27 @@ export const SNAPSHOT_PREFETCH_MS = 4_000;
  * carry fixes: at a high rate it passes over the steps between, whose
  * contacts the fixes either side of them place.
  */
-export const SNAPSHOT_EVERY_MS = 3_000;
+export const SNAPSHOT_EVERY_MS = 6_000;
 /**
- * The most of the timeline it passes over so: a layer keeps a contact that an
- * incomplete snapshot lacks for five minutes, so the next must come sooner,
- * with time to load; and one first seen between two comes with the later.
+ * How far, in real time at the clock's rate, the newest snapshot is still
+ * ahead of the time when a fast play asks for the next: a contact first seen
+ * between the two is loaded before its time comes.
  */
-export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
+export const SNAPSHOT_AHEAD_MS = 2_000;
+/**
+ * The most of the timeline it passes over so: one first seen between two
+ * snapshots comes with the later.
+ */
+export const SNAPSHOT_STRIDE_MAX_MS = 360_000;
+
+/**
+ * The least of the timeline a layer keeps a contact for that an incomplete
+ * snapshot lacks (`keepMissingMs`).
+ */
+export const SNAPSHOT_KEEP_MISSING_MS = 5 * 60_000;
+/** The snapshots it keeps one for at least, however far apart they come: past
+ *  the first that lacks it, so a single one never takes it away. */
+const KEEP_MISSING_SNAPSHOTS = 1.5;
 
 /**
  * How far apart, in real time, the layers on one clock ask for their next
@@ -141,6 +155,8 @@ export function createSnapshotTimeline({
   // Each request's number; an answer to an older one is dropped.
   let sequence = 0;
   let inflight = null;
+  // How many steps the snapshot applied last stood past the one before it.
+  let lastSteps = 1;
   // The times of the newest and oldest snapshots applied since the last jump.
   let lead = null;
   let base = null;
@@ -317,6 +333,7 @@ export function createSnapshotTimeline({
           }
           settle(true);
           inflight = null;
+          lastSteps = steps;
           if (replace) refreshOwed = false;
           behind = told;
           held(atMs, replace, applied?.reachMs);
@@ -515,8 +532,12 @@ export function createSnapshotTimeline({
     }
     const step = timeline.stepMs;
     const stride = strideMs(state);
-    // Asked for as far ahead of the time as a step at a time would be.
-    if (lead + stride - step - timeMs >= prefetchMs(state)) {
+    // Asked for as far ahead of the time as a step at a time would be, and
+    // never later than SNAPSHOT_AHEAD_MS of play before the newest's time.
+    if (
+      lead + Math.min(stride - step, aheadMs(state)) - timeMs >=
+      prefetchMs(state)
+    ) {
       setGate(hold);
       return;
     }
@@ -568,6 +589,13 @@ export function createSnapshotTimeline({
       Math.max(step, reach - margin),
       Math.max(step, rate * SNAPSHOT_PREFETCH_MS) + turnMs(state, rate),
     );
+  }
+
+  // How much of its prefetch a play passing over steps may let go by: what
+  // leaves the newest snapshot SNAPSHOT_AHEAD_MS of play ahead of the time.
+  function aheadMs(state) {
+    const rate = Number.isFinite(state.rate) ? Math.abs(state.rate) : 1;
+    return rate * (SNAPSHOT_PREFETCH_MS - SNAPSHOT_AHEAD_MS);
   }
 
   // How much earlier than the first layer this one asks, in its turn among
@@ -712,6 +740,17 @@ export function createSnapshotTimeline({
     /** How many steps the snapshot being applied stands past the one before:
      *  a contact it lacks has been missing for as many. 1 for any other. */
     stepsApplied: () => inflight?.steps ?? 1,
+    /** How long (ms of the timeline) a layer keeps a contact since it was
+     *  last in a snapshot, while the one being applied is incomplete and
+     *  lacks it. A play slowed down reaches the step after a long one only
+     *  once it has played through it, so the one before counts too. */
+    keepMissingMs: () =>
+      Math.max(
+        SNAPSHOT_KEEP_MISSING_MS,
+        Math.max(inflight?.steps ?? 1, lastSteps) *
+          (timeline?.stepMs ?? 0) *
+          KEEP_MISSING_SNAPSHOTS,
+      ),
     /** The source's timeline while the layer follows the clock, else null. */
     get timeline() {
       return started ? timeline : null;

@@ -397,6 +397,7 @@ export class MilitaryFlightRecords {
       tracked = false,
       nowMs = this.now(),
       polls = 1,
+      keepMissingMs = 300000,
     },
   ) {
     // A snapshot that stands for several polls (`polls`: a fast play passes
@@ -424,7 +425,7 @@ export class MilitaryFlightRecords {
     // still takes the landed limit.
     if (
       (!complete || (retainIds?.has(id) && !likelyLanded)) &&
-      nowMs - (this.data.get(id)?.observedReceiptMs ?? 0) < 300000
+      nowMs - (this.data.get(id)?.observedReceiptMs ?? 0) < keepMissingMs
     )
       return 'retain';
     const limit = likelyLanded ? LANDED_MISSING_POLL_LIMIT : MISSING_POLL_LIMIT;
