@@ -5,7 +5,14 @@
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
+import {
+  formatDate,
+  formatNumber,
+  formatTimeZone,
+  msg,
+  t,
+  tn,
+} from '../i18n/index.js';
 import { formatRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
@@ -189,7 +196,8 @@ export function barTicks(entries, span) {
 
 /**
  * The passes by the day they rise on (or of the time `when` gives), in the
- * page's time zone (or `timeZone`), each day with its label ("Wed, Dec 9").
+ * page's time zone (or `timeZone`), each day with its label, which names that
+ * zone for the clock times under it ("Wed, Dec 9, UTC").
  * @returns {Array<{key: string, label: string, entries: Array<{item: object, index: number}>}>}
  */
 export function passDays(
@@ -214,6 +222,7 @@ export function passDays(
           month: 'short',
           day: 'numeric',
           timeZone,
+          timeZoneName: 'short',
         }),
         entries: [],
       };
@@ -308,7 +317,12 @@ function imagingFacts(item) {
       ? t('Imaged it')
       : t('Images it');
   return [
-    { key: 'images', label, value: formatRunTime(imaging.closest) },
+    {
+      key: 'images',
+      label,
+      zone: formatTimeZone(Date.parse(imaging.closest)),
+      value: formatRunTime(imaging.closest),
+    },
     {
       key: 'track',
       label: t('Ground track'),
@@ -351,7 +365,7 @@ function imagingFacts(item) {
  * `{key, label, value}` (a pass judged by what it can image has its own). A
  * pass up since before the searched `window` (`{from, to}`, ISO) rises
  * "before" its start; one still up at its end sets "after" it, and lasts
- * "over" what the window holds.
+ * "over" what the window holds. The first one has the time `zone` they are in.
  */
 export function passFacts(item, window) {
   if (item.pass.imaging) return imagingFacts(item);
@@ -361,6 +375,9 @@ export function passFacts(item, window) {
     {
       key: 'rises',
       label: t('Rises'),
+      zone: formatTimeZone(
+        Date.parse(pass.before ? window.from : item.window.from),
+      ),
       value: pass.before
         ? t('before {time}', { time: formatRunTime(window.from) })
         : t('{time} · {direction}', {
