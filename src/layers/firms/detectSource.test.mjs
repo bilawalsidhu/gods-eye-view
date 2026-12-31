@@ -585,3 +585,87 @@ test('an orbital trip keeps the walk unpinned, and coming back lists nothing ane
   layer.resetCaches();
   assert.equal(layer.counts.pinned.size, 0);
 });
+
+/** A day's records in the order a source gives them, `count` from `first`. */
+const dayRecords = Array.from({ length: 12 }, (_, i) => ({
+  lat: 10 + i * 0.01,
+  lon: 20 + i * 0.01,
+  frp: 5 + ((i * 37) % 150),
+  acqDate: '2026-12-01',
+  acqTime: '0800',
+}));
+
+test('a fire whose record comes again keeps its key, texts and anchor point, and lists as one made anew', () => {
+  for (const [from, to] of [
+    // The window moves on, back, not at all, past every fire, and to none.
+    [3, 12],
+    [0, 7],
+    [2, 9],
+    [9, 12],
+    [0, 0],
+  ]) {
+    const carried = firmsLayer(0);
+    const anew = firmsLayer(0);
+    const byFrp = (fires) => [...fires].sort((a, b) => b.frp - a.frp);
+    const first = dayRecords.slice(2, 9);
+    const held = adaptFirmsRecords(first);
+    for (const layer of [carried, anew])
+      layer.layerState._firesByFrp = byFrp(
+        layer === carried ? held : adaptFirmsRecords(first),
+      );
+    // One of them selected, then let go as the fires change.
+    for (const layer of [carried, anew]) {
+      layer.layerState._selectedFire = layer.layerState._firesByFrp[1];
+      layer.methods.getDetectionSource(QUERY);
+      layer.layerState._selectedFire = null;
+    }
+    const next = dayRecords.slice(from, to);
+    const again = adaptFirmsRecords(next, { records: first, fires: held });
+    const plain = adaptFirmsRecords(next);
+    assert.equal(again.length, plain.length);
+    again.forEach((fire, i) => {
+      const before = held[first.indexOf(next[i])];
+      assert.notEqual(fire, before);
+      assert.equal(fire._detKey, before?._detKey);
+      assert.equal(fire._anchorPoint, before?._anchorPoint);
+      assert.equal(fire.index, i);
+      assert.equal(fire.position, null);
+      assert.equal(fire.contextEntity, null);
+    });
+    carried.layerState._firesByFrp = byFrp(again);
+    anew.layerState._firesByFrp = byFrp(plain);
+    // The ground read higher since: both stand on it.
+    for (const layer of [carried, anew]) layer.height.value = 300;
+    const source = carried.methods.getDetectionSource(QUERY);
+    const expected = anew.methods.getDetectionSource(QUERY);
+    assert.deepEqual(source && rows(source), expected && rows(expected));
+    // Each listed fire's point pinned once, and no other.
+    assert.equal(carried.counts.pinned.size, next.length);
+    const points = new Set(again.map((fire) => fire._anchorPoint));
+    for (const [point, n] of carried.counts.pinned) {
+      assert.equal(n, 1);
+      assert.ok(points.has(point));
+    }
+  }
+});
+
+test("where a record was skipped, or the records are others, no fire takes over another's", () => {
+  const bad = { lat: 'x', lon: 1 };
+  const records = [dayRecords[0], bad, dayRecords[1]];
+  const fires = adaptFirmsRecords(records);
+  fires.forEach((fire, i) => (fire._detKey = `held-${i}`));
+  for (const next of [records, dayRecords.map((each) => ({ ...each }))])
+    for (const fire of adaptFirmsRecords(next, { records, fires }))
+      assert.equal(fire._detKey, undefined);
+  const whole = [dayRecords[0], dayRecords[1], dayRecords[2]];
+  const before = adaptFirmsRecords(whole);
+  before.forEach((fire, i) => (fire._detKey = `held-${i}`));
+  const skipped = adaptFirmsRecords([whole[0], bad, whole[1], whole[2]], {
+    records: whole,
+    fires: before,
+  });
+  assert.deepEqual(
+    skipped.map((fire) => fire._detKey),
+    ['held-0', 'held-1', 'held-2'],
+  );
+});

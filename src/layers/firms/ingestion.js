@@ -68,7 +68,10 @@ export function createIngestion({
       // trailing 24 hours to now does not.
       layerState._at = isSnapshotEnd(payload?.at) ? payload.at : null;
       const previousSelection = layerState._selectedFire;
-      layerState._allFires = adaptFirmsRecords(payload?.fires);
+      layerState._allFires = adaptFirmsRecords(payload?.fires, {
+        records: layerState._allFiresPayload?.fires,
+        fires: layerState._allFires,
+      });
       // The snapshot these came from: `ingestedSnapshot()` returns it, and a
       // stand-in gets it with them.
       layerState._allFiresPayload = payload;
