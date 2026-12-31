@@ -607,7 +607,12 @@ export function createQueries({
         // A paint that reads the last walk again lists its part too; the
         // next ask with a query takes them.
         if (coming.fires !== null && coming.fires === layerState._firesByFrp)
-          listPart(coming.fires, coming.maxCount, coming.revision);
+          listPart(
+            coming.fires,
+            coming.selected,
+            coming.maxCount,
+            coming.revision,
+          );
         return detect.source;
       }
       const wasUsed = detect.used;
@@ -651,7 +656,7 @@ export function createQueries({
         isNew &&
         (coming.fires === null || coming.fires === fires) &&
         mayListInParts(fires, selectedFire, maxCount, wasUsed);
-      if (inParts && listPart(fires, maxCount, revision)) {
+      if (inParts && listPart(fires, selectedFire, maxCount, revision)) {
         takeParts();
         // Points read before the anchors changed are read again.
         if (revision === null || coming.revision !== revision)
@@ -928,6 +933,8 @@ export function createQueries({
   // as `detect`'s the rest. No fires: none is.
   const coming = {
     fires: null,
+    // The selected fire, walked first, or null: the walk's own, come again.
+    selected: null,
     maxCount: 0,
     revision: null,
     counted: 0,
@@ -1106,13 +1113,30 @@ export function createQueries({
       !detect.quiet &&
       detect.count > 0 &&
       fires.length > LISTED_A_PAINT &&
-      !selectedFire &&
-      !detect.selected &&
+      isSameSelection(fires, selectedFire) &&
       detect.maxCount === maxCount &&
       detect.filter === layerState._filter &&
       detect.allFires !== layerState._allFires &&
       detect.jumps === worldClock.getState().jumps &&
       isNextSnapshot()
+    );
+  }
+
+  /**
+   * Whether the selected fire is the walk's own come again (or neither has
+   * one): a refresh's fires are new objects, so its key says so. Any other
+   * pick shows at once, as does one gone from the fires.
+   */
+  function isSameSelection(fires, selectedFire) {
+    if (coming.fires === fires)
+      return coming.selected === (selectedFire ?? null);
+    const before = detect.selected;
+    if (!selectedFire || !before) return !selectedFire && !before;
+    return (
+      detect.emittedSelected &&
+      (selectedFire._detKey ??= fireDetectionKey(selectedFire)) ===
+        before._detKey &&
+      fires.includes(selectedFire)
     );
   }
 
@@ -1129,17 +1153,18 @@ export function createQueries({
   }
 
   /**
-   * One paint's part of listing a refresh's fires (the new
-   * ones counted first, so the columns grow once): each is written to its slot, which
-   * detection does not read until all are listed and the order is theirs
-   * (`takeParts`).
+   * One paint's part of listing a refresh's fires: the selected one first, in
+   * the slot it has, then (the new ones counted, so the columns grow once) the
+   * rest. Each is written to its slot, which detection does not read until all
+   * are listed and the order is theirs (`takeParts`).
    * @returns {boolean} Whether all are listed.
    */
-  function listPart(fires, maxCount, revision) {
+  function listPart(fires, selectedFire, maxCount, revision) {
     const src = detect.source;
     const most = Math.min(fires.length, maxCount);
     if (coming.fires !== fires) {
       coming.fires = fires;
+      coming.selected = selectedFire ?? null;
       coming.maxCount = maxCount;
       coming.revision = revision;
       coming.at = 0;
@@ -1149,6 +1174,15 @@ export function createQueries({
       coming.counted = 0;
       coming.fresh = 0;
       src.listing = true;
+      if (coming.selected)
+        listFire(
+          selectedFire,
+          -1,
+          ++coming.walked,
+          selectedFire,
+          detect.next,
+          coming,
+        );
     }
     if (coming.counted < most) {
       const last = Math.min(most, coming.counted + COUNTED_A_PAINT);
@@ -1165,11 +1199,15 @@ export function createQueries({
       }
       return false;
     }
-    const end = Math.min(most, coming.at + LISTED_A_PAINT);
-    for (let i = coming.at; i < end; i++)
-      listFire(fires[i], i, ++coming.walked, undefined, detect.next, coming);
-    coming.at = end;
-    return end === most;
+    const end = Math.min(fires.length, coming.at + LISTED_A_PAINT);
+    let i = coming.at;
+    for (; i < end && coming.walked < maxCount; i++) {
+      const fire = fires[i];
+      if (fire === coming.selected) continue;
+      listFire(fire, i, ++coming.walked, coming.selected, detect.next, coming);
+    }
+    coming.at = i;
+    return i === fires.length || coming.walked >= maxCount;
   }
 
   /** The fires listed in parts are all listed: they are the walk now. */
@@ -1182,13 +1220,14 @@ export function createQueries({
     detect.count = coming.count;
     detect.at = coming.at;
     detect.walked = coming.walked;
-    detect.emittedSelected = false;
+    detect.emittedSelected = coming.selected !== null;
     detect.fires = coming.fires;
     detect.selected = layerState._selectedFire;
     coming.slots = slots;
     coming.walkedAt = walkedAt;
     coming.firesAt = firesAt;
     coming.fires = null;
+    coming.selected = null;
     detect.source.listing = false;
     noteWalkedFrom();
     orderWalk(coming.maxCount);
@@ -1206,6 +1245,7 @@ export function createQueries({
     }
     detect.next.clear();
     coming.fires = null;
+    coming.selected = null;
     coming.slots.length = 0;
     coming.walkedAt.length = 0;
     coming.firesAt.length = 0;
