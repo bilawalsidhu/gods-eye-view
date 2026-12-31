@@ -8614,6 +8614,56 @@ test('detection uses reconciled spotlight state identically on solve and non-sol
   }
 });
 
+test("a frame reads a row's own record for the spotlight only where no committed result answers", () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const source = new DetectionSource();
+    const callsigns = { dal: 'DAL999', ual: 'UAL111', late: 'DAL123' };
+    const described = [];
+    source.describe = (slot) => {
+      const id = source.ids[slot];
+      described.push(id);
+      return { sourceId: id, callsign: callsigns[id] };
+    };
+    const slots = ['dal', 'ual', 'late'].map((id, i) => {
+      const slot = source.slotFor(id);
+      source.setPoint(slot, worldAtScreen(500 + i * 140, 360));
+      source.setType(slot, 'AIR');
+      source.setLabel(slot, id);
+      source.setFixedSize(slot, 12, 12);
+      return slot;
+    });
+    source.setOrder(slots, slots.length);
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectionSource: () => source }],
+      () => {},
+    );
+    setMode('BALANCED');
+    for (const mode of ['spotlight', 'isolate', 'exclude']) {
+      applySpotlight({ mode, layers: ['flights'], operator: 'Delta' });
+      beginSpotlightReconcile('flights');
+      spotlightVisit('flights', 'dal', { callsign: callsigns.dal });
+      spotlightVisit('flights', 'ual', { callsign: callsigns.ual });
+      endSpotlightReconcile('flights');
+      described.length = 0;
+      let solves = 0;
+      const frames = 10;
+      for (let f = 0; f < frames; f++) {
+        env.advance(16);
+        env.postRender.raise();
+        if (getDetectionDiagnostics().didSolve) solves++;
+      }
+      assert.ok(solves > 0 && solves < frames, `${mode}: both kinds of frame`);
+      assert.deepEqual([...new Set(described)], ['late'], mode);
+    }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
 test('detection reconciled spotlight resolves FIRMS detectionKey alias on local-firms and vessel MMSI on vessels', () => {
   const env = installHostEnv({ altitudeM: 600_000 });
   try {

@@ -17,7 +17,7 @@
  * @module voice/areaActions
  */
 
-import { msg, t } from '../i18n/index.js';
+import { isolate, msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
@@ -797,6 +797,15 @@ export function createVoiceAreas({
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
+                ...(record.meta.bboxOnly ? { bboxOnly: true } : {}),
+                // Found by its name: not a drawing, nor the area around a
+                // landmark or within a flight time.
+                ...(record.source === 'drawn' ||
+                record.source === 'annotation' ||
+                record.meta.around ||
+                record.meta.reach
+                  ? {}
+                  : { namedPlace: true }),
               },
             }
           : null;
@@ -927,7 +936,10 @@ export function createVoiceAreas({
       source: hosted.source,
       level: 'natural',
       approximate: hosted.approximate !== false,
-      meta: hosted.basis ? { basis: hosted.basis } : {},
+      meta: {
+        bboxOnly: true,
+        ...(hosted.basis ? { basis: hosted.basis } : {}),
+      },
     });
   }
 
@@ -1422,7 +1434,7 @@ export function createVoiceAreas({
           result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(reach
           ? {
-              title: reachTitle(reach),
+              title: reachTitle({ ...reach, place: isolate(reach.place) }),
               basis: `${reachView(reach).radius} · ${reachView(reach).speed}`,
               caveat: t(REACH_NOTE),
             }

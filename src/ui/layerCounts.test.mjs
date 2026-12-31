@@ -727,33 +727,50 @@ test('a capped worldwide snapshot without totalCountAt falls back to lastUpdate'
   assert.equal(tile(base).at, null);
 });
 
-test('pending tiles preserve the recency order of enabled nonpriority counts', () => {
-  const tiles = selectCountTiles(
-    [
-      {
-        id: 'earthquakes',
-        enabled: true,
-        stats: { count: 7, lastUpdate: 2000 },
-      },
-      {
-        id: 'ais-live-vessels',
-        enabled: true,
-        stats: { count: 8, lastUpdate: 1000 },
-      },
-      { id: 'flights', enabled: false },
-      { id: 'cctv', enabled: false },
-    ],
-    {
-      worldwide: {},
-      recent: () => null,
-      now: 2000,
-      toneOf: () => 'nominal',
-      kindOf: () => 'items',
-    },
-  );
+for (const enabled of [true, false]) {
+  test(`${enabled ? 'enabled' : 'disabled'} tiles keep row order when counts refresh`, () => {
+    const ids = ['earthquakes', 'ais-live-vessels'];
+    for (const newer of ids) {
+      const at = (id) => (id === newer ? 2000 : 1000);
+      const rows = ids.map((id) => ({
+        id,
+        enabled,
+        stats: { count: 7, lastUpdate: at(id) },
+      }));
+      const tiles = selectCountTiles(
+        [...rows, { id: 'flights', enabled: false }],
+        {
+          worldwide: {},
+          recent: (id) =>
+            ids.includes(id) ? { count: 7, at: at(id), seenAt: 2000 } : null,
+          now: 2000,
+          toneOf: () => 'nominal',
+          kindOf: () => 'items',
+          autoRank: (id) => (id === 'flights' ? 1 : 0),
+        },
+      );
+      assert.deepEqual(
+        tiles.map(({ id }) => id),
+        enabled ? [...ids, 'flights'] : ['flights', ...ids],
+      );
+    }
+  });
+}
+
+test('tiles held by Smart Layers follow manual tiles in arrival order', () => {
+  const ids = ['flights', 'earthquakes', 'ais-live-vessels', 'satellites'];
+  const rows = ids.map((id) => ({ id, enabled: true, stats: { count: 1 } }));
+  const tiles = selectCountTiles(rows, {
+    worldwide: {},
+    recent: () => null,
+    now: 2000,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+    autoRank: (id) => ({ earthquakes: 1, flights: 2 })[id] ?? 0,
+  });
   assert.deepEqual(
     tiles.map(({ id }) => id),
-    ['earthquakes', 'ais-live-vessels', 'flights', 'cctv'],
+    ['satellites', 'ais-live-vessels', 'earthquakes', 'flights'],
   );
 });
 
@@ -909,4 +926,49 @@ test('a layer on whose snapshot covers the world counts with each poll, not the 
     ).count,
     5,
   );
+});
+
+test('an enabling layer uses its live count or worldwide summary as an On tile', () => {
+  const tiles = selectCountTiles(
+    [
+      { id: 'flights', enabled: false, lifecycleState: 'enabling' },
+      {
+        id: 'satellites',
+        enabled: false,
+        lifecycleState: 'enabling',
+        stats: { count: 12, lastUpdate: 2000 },
+      },
+    ],
+    {
+      worldwide: { flights: { count: 30, at: 1000 } },
+      recent: () => null,
+      now: 2000,
+      toneOf: () => 'loading',
+      kindOf: () => 'items',
+    },
+  );
+  assert.deepEqual(
+    tiles.map(({ id, on, count }) => [id, on, count]),
+    [
+      ['flights', true, 30],
+      ['satellites', true, 12],
+    ],
+  );
+});
+
+test('a layer that is on keeps its tile at zero, unless its feed is in trouble', () => {
+  const tilesAt = (tone) =>
+    selectCountTiles(
+      [{ id: 'bikeshare', enabled: true, stats: { count: 0 } }],
+      {
+        worldwide: {},
+        recent: () => null,
+        now: 2000,
+        toneOf: () => tone,
+        kindOf: () => 'items',
+      },
+    ).map(({ id, count }) => [id, count]);
+  assert.deepEqual(tilesAt('nominal'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('loading'), [['bikeshare', 0]]);
+  assert.deepEqual(tilesAt('unavailable'), []);
 });

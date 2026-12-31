@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
 import { presentResult } from './resultDisplay.js';
+import { setLocale } from '../i18n/index.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -1154,6 +1155,27 @@ test('resolve_area honors explicit draw: false with around: true while keeping d
   }
 });
 
+test('an area found by its name is marked so; a drawn one and one around a landmark are not', async () => {
+  const { areas, annotations } = makeAreas();
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(0, 0, 1, 1), label: null },
+  ]);
+  const drawn = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(drawn.area.name, 'the drawn area');
+  assert.equal(drawn.area.namedPlace, undefined);
+  for (const [extra, namedPlace] of [
+    [{}, true],
+    [{ around: true, draw: false }, undefined],
+  ]) {
+    const { areaId } = await areas.resolveAreaAction({
+      query: 'Bagmati',
+      ...extra,
+    });
+    const { area } = await areas.resolveAreaScope({ kind: 'area', areaId });
+    assert.equal(area.namedPlace, namedPlace);
+  }
+});
+
 test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
   const strategicCalls = [];
   const { areas, annotations } = makeAreas({
@@ -1635,6 +1657,13 @@ test('a host answer with only an extent is the same rectangle in resolve_area an
     assert.equal(count.ok, true, count.error);
     assert.equal(count.count, 1, scopeArg.kind);
     assert.match(count.scopeLabel, /\(approximate outline\)$/);
+    const narrowed = await engine.query({
+      followUp: true,
+      filters: [{ field: 'speedKts', op: 'gt', value: 5 }],
+    });
+    assert.equal(narrowed.count, 1, scopeArg.kind);
+    for (const { areaKind } of [count, narrowed])
+      assert.equal(areaKind, 'place_box', scopeArg.kind);
   }
 
   // A box across 180° stays as today: the ladder's own answer.
@@ -1759,6 +1788,62 @@ test('a flight from coordinates is named by both of them, from a place by its fi
     assert.ok(annotations.calls[0][0].label.startsWith(`${name} · `));
   }
 });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`the place in a flight-time card's title keeps its order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    for (const place of ['30 St Mary Axe', '-85, 20']) {
+      const { areas, annotations } = makeAreas({
+        placeSearch: geocoder({ [place]: { lat: -85, lng: 20 } }),
+      });
+      const result = await areas.resolveAreaAction({
+        query: place,
+        reach: { minutes: 45, by: 'helicopter' },
+      });
+      const { title } = presentResult('resolve_area', result).display;
+      assert.ok(
+        title.startsWith(
+          locale === 'en' ? `${place} · ` : `\u2068${place}\u2069 · `,
+        ),
+        title,
+      );
+      // The name saved with the drawing and the spoken line stay plain.
+      assert.ok(annotations.calls[0][0].label.startsWith(`${place} · `));
+      assert.doesNotMatch(result.say, /[\u2066-\u2069]/);
+    }
+  });
+
+// Hebrew and German write km as English does.
+for (const [locale, area, basis] of [
+  [
+    'ar',
+    '\u2068101,760 كم²\u2069',
+    '\u2068180 كم\u2069 · \u2068240 كم/س\u2069',
+  ],
+  [
+    'he',
+    '\u2068101,760 קמ"ר\u2069',
+    '\u2068180 km\u2069 · \u2068240 km/h\u2069',
+  ],
+  ['ru', '101 760 км²', '180 км · 240 км/ч'],
+  ['de', '101.760 km²', '180 km · 240 km/h'],
+  ['en', '101,760 km²', '180 km · 240 km/h'],
+])
+  test(`an area card gives each number its unit in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const { areas } = makeAreas({ placeSearch: geocoder(ARUSHA) });
+    const result = await areas.resolveAreaAction({
+      query: 'Arusha',
+      reach: { minutes: 45, by: 'helicopter' },
+    });
+    const { lines } = presentResult('resolve_area', result).display;
+    assert.deepEqual(
+      lines.map((line) => line.replaceAll('\u00a0', ' ')),
+      [area, basis],
+    );
+  });
 
 test('a flight time with no place starts at the selected aircraft', async () => {
   const { areas } = makeAreas({

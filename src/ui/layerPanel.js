@@ -1266,6 +1266,8 @@ export class LayerPanel {
     ) {
       return `${source} · ${translateStatusMessage(stats.statusMessage.trim())}`;
     }
+    // A layer of map pictures has no update to give the age of.
+    if (stats.pictureOnly) return source;
     const ago = stats.lastUpdate
       ? this._timeAgo(stats.lastUpdate, stats.atMs)
       : t('never');

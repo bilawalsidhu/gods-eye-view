@@ -25,6 +25,18 @@ function keyBlockedText(ids) {
     : 'key required: add a provider key in Provider Settings';
 }
 
+/**
+ * How many items a layer holds, for voice, the HUD and the world packet:
+ * null for a layer of map pictures (`pictureOnly`), which has none to count.
+ * @param {object|null} [stats] Layer getStats() result.
+ * @returns {number|null}
+ */
+export function layerItemCount(stats) {
+  if (stats?.pictureOnly) return null;
+  const count = Number(stats?.count);
+  return Number.isFinite(count) ? count : 0;
+}
+
 /** Feed states the Data Layers chips and voice/HUD provenance share. */
 export const LAYER_FEED_STATES = Object.freeze([
   'nominal',
@@ -138,7 +150,7 @@ export function worstFeedState(states) {
  *   enabled: boolean,
  *   feedState: string,
  *   source: string|null,
- *   count: number,
+ *   count: number|null,
  *   lastUpdate: number|null,
  *   ageSec: number|null,
  *   ageLabel: string|null,
@@ -149,8 +161,7 @@ export function layerSnapshot(layer = {}, { now = Date.now() } = {}) {
   const stats = (layer && typeof layer.stats === 'object' && layer.stats) || {};
   const source = String(stats.source || layer.source || '').trim() || null;
   const enabled = Boolean(layer.enabled);
-  const countRaw = Number(stats.count);
-  const count = Number.isFinite(countRaw) ? countRaw : 0;
+  const count = layerItemCount(stats);
   const lastUpdate = Number.isFinite(Number(stats.lastUpdate))
     ? Number(stats.lastUpdate)
     : null;

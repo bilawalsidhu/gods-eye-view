@@ -36,7 +36,7 @@ function fixture(t) {
     <div id="intel-hud" data-variant="tactical"><div class="hud-bottom-right"></div></div>
     <div id="corner-actions">
       <button id="key-setup-chip"><span class="material-symbols-outlined"></span></button>
-      <button class="locale-picker-button"><span class="locale-picker-globe"></span></button>
+      <button class="corner-picker-button"><span class="corner-picker-icon"></span></button>
     </div>
     <div id="right-context-rail"><section id="global-context-panel">
       <div class="global-context-panel-inner"></div><div class="panel-glow"></div>
@@ -275,8 +275,8 @@ test('at 1280×600 expanded Context clears the corner chips with Tactical hidden
     Math.max(
       chip('#key-setup-chip', parseFloat(css('#key-setup-chip span').fontSize)),
       chip(
-        '.locale-picker-button',
-        parseFloat(css('.locale-picker-globe').height),
+        '.corner-picker-button',
+        parseFloat(css('.corner-picker-icon').height),
       ),
     );
   const dock = css('#right-context-rail');
@@ -303,7 +303,7 @@ test('at 750px the desktop corner chips stack above the bottom edge', (t) => {
   const css = fixture(t);
   document.body.classList.add('context-docked');
   assert.equal(css('#corner-actions').flexDirection, 'column');
-  assert.equal(floorOf(css('#right-context-rail')), 'max(0px,0px,6rem)');
+  assert.equal(floorOf(css('#right-context-rail')), 'max(0px,0px,8.4rem)');
 });
 
 test('expanded Context clears the dock at 800×320 and keeps a control on resize to 800×240', (t) => {
@@ -626,4 +626,42 @@ test('without its search field, Context scrolls a focused card just below the he
     padding,
   );
   assert.doesNotMatch(padding, /34px/);
+});
+
+test('a layer card reserves the folded height while loading or empty', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__cards"><div class="layer-card"></div></div>',
+  );
+  const card = css('.layer-card');
+  assert.equal(card.getPropertyValue('min-block-size'), '5.1375rem');
+  assert.equal(card.boxSizing, 'border-box');
+});
+
+test('the place name reserves two lines and clamps longer names there', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card', 'context-dock', 'mobile-shell'],
+    '<h3 class="view-context__title view-context__title--place"><span>This view</span></h3>',
+  );
+  const name = css('.view-context__title--place > span');
+  const lineHeight = Number(name.lineHeight);
+  assert.ok(lineHeight > 0, name.lineHeight);
+  assert.equal(name.getPropertyValue('block-size'), `${2 * lineHeight}em`);
+  assert.equal(name.getPropertyValue('line-clamp'), '2');
+  assert.equal(name.overflow, 'hidden');
+});
+
+test('the idle Overhead range is dimmed and point weather reserves its loaded height', (t) => {
+  const css = styleFixture(
+    t,
+    ['entity-card'],
+    '<div class="view-context__radius--idle"></div><div class="view-context__weather-point"></div>',
+  );
+  const range = css('.view-context__radius--idle');
+  assert.equal(range.opacity, '0.4');
+  assert.notEqual(range.visibility, 'hidden');
+  const point = css('.view-context__weather-point');
+  assert.equal(point.getPropertyValue('min-block-size'), '4.33125rem');
 });

@@ -9,7 +9,7 @@
   padding: 8px;
   overflow: hidden;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: linear-gradient(
     180deg,
     rgb(var(--color-surface-recessed-rgb) / 0.92),
@@ -175,7 +175,7 @@
   min-height: 30px;
   padding: 6px 3px;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.28);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   color: var(--color-accent-pale);
   background: rgb(var(--color-accent-deep-rgb) / 0.14);
   font: 8px/1 var(--font-mono);
@@ -972,7 +972,7 @@ html:not([lang='en']) .data-row-list-text {
   margin-top: 3px;
   padding: 9px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.03);
 }
 .sdr-radio-heading,

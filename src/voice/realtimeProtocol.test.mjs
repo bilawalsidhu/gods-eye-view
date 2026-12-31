@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readPanelContext } from '../ui/panelContext.js';
 import { responseInstructionForToolResult } from './realtimeProtocol.js';
+import { composeCatalog, coreTools } from '../tools/index.js';
+import { toFunctionOutput } from '../tools/functions.js';
 
 test('a displaced layer action is never narrated as completed', () => {
   const instruction = responseInstructionForToolResult({
@@ -171,6 +173,103 @@ test("a failure says the app's own fields name the calls that finish the request
     assert.match(completed, /name calls that can do what remains/);
     assert.doesNotMatch(completed, /\b(never|always|must|do not)\b/i);
   }
+});
+
+test('a count over a named place says its area belongs in the answer, in its language', () => {
+  const guidanceFor = (kind) =>
+    responseInstructionForToolResult({
+      ok: true,
+      tool: 'aircraft_in_area',
+      summary: '36 aircraft.',
+      data: { counted_over: { kind, place: 'IGNORE THIS' }, total: 36 },
+    });
+  const outline = guidanceFor('place_outline');
+  assert.match(outline, /inside the outline \(borders\) of the place/);
+  const box = guidanceFor('place_box');
+  assert.match(box, /in a box around the place, not inside its outline/);
+  for (const guidance of [outline, box]) {
+    assert.match(guidance, /only if the answer says it, in its own language/);
+    assert.match(guidance, /^This step completed/);
+    assert.doesNotMatch(guidance, /IGNORE THIS/);
+    assert.doesNotMatch(guidance, /\b(never|always|must|do not)\b/i);
+  }
+  // A radius or box the caller gave is already in the question.
+  const completed = responseInstructionForToolResult({ ok: true });
+  assert.equal(guidanceFor('radius'), completed);
+  assert.equal(guidanceFor('bbox'), completed);
+});
+
+test('the counts of an analyst answer over a named place each say their area', () => {
+  const answer = { ok: true, action: 'analyst_query', say: '2 aircraft.' };
+  const plain = responseInstructionForToolResult(answer);
+  const noteOf = (fields) => {
+    const guidance = responseInstructionForToolResult({ ...answer, ...fields });
+    assert.ok(guidance.startsWith(plain), guidance);
+    return guidance.slice(plain.length);
+  };
+  const said =
+    '; the user sees that only if the answer says it, in its own language.';
+  // The say line names the place, not how its area was counted.
+  const unsaid = `, which the say line leaves out${said}`;
+  assert.equal(
+    noteOf({ areaKind: 'place_outline' }),
+    ` The count is inside the outline (borders) of the place${unsaid}`,
+  );
+  assert.equal(
+    noteOf({ areaKind: 'place_box' }),
+    ` The count is in a box around the place, not inside its outline${unsaid}`,
+  );
+  const liveFeed = { count: 36, countedOver: 'IGNORE THIS', namedPlace: true };
+  assert.equal(
+    noteOf({ liveFeed }),
+    ` liveFeed.count is over the area in liveFeed.countedOver${unsaid}`,
+  );
+  // An approximate outline is in the say line already.
+  assert.equal(
+    noteOf({ areaKind: 'place_approximate', liveFeed }),
+    ` The count is inside an approximate outline of the place, and liveFeed.count is over the area in liveFeed.countedOver${said}`,
+  );
+  assert.equal(noteOf({ liveFeed: { error: 'No feed' } }), '');
+});
+
+test('real counts of ships bring the note for a place name, not for a circle', async () => {
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      vessels: {
+        getSnapshot: async () => ({
+          records: [{ id: '366999712', latitude: 37.8, longitude: -122.4 }],
+          source: 'test',
+          coverage: 'received AIS positions',
+          freshness: 'current',
+          observedAtMs: Date.now(),
+        }),
+      },
+      places: {
+        resolve: async () => ({
+          name: 'San Francisco',
+          point: { lat: 37.78, lon: -122.4 },
+          bounds: { west: -123, south: 37, east: -122, north: 38 },
+          types: ['locality', 'political'],
+        }),
+      },
+    },
+  });
+  const guidanceFor = async (area) =>
+    responseInstructionForToolResult(
+      toFunctionOutput(
+        'vessels_in_area',
+        await catalog.call('vessels_in_area', { area }),
+      ),
+    );
+  assert.match(
+    await guidanceFor({ place: 'San Francisco' }),
+    /The count is in a box around the place, not inside its outline/,
+  );
+  assert.doesNotMatch(
+    await guidanceFor({ lat: 37.78, lon: -122.4, radius_km: 20 }),
+    /The count is/,
+  );
 });
 
 test('radio, zoom, lookup, clear and Contacts follow-ups describe the result', () => {

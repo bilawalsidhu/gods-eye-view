@@ -1,7 +1,8 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t } from '../../../i18n/index.js';
+import { msg, t } from '../../../i18n/index.js';
+import { prefersReducedMotion } from '../../../reducedMotion.js';
 import { answerSlots } from '../../answerSlots.js';
 import { vOwnedValue } from '../../rail/ownedValue.js';
 import { useVoiceStore } from '../../stores/voice.js';
@@ -13,6 +14,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
+import UiEmpty from '../../kit/UiEmpty.vue';
 import UiSelect from '../../kit/UiSelect.js';
 
 // The typed chat in the command dock, as its owner (src/voice/chatControl.js)
@@ -59,6 +61,16 @@ watch(messages, (next, previous) => {
   });
 });
 
+// A shorter chat (Shrink, a panel opened above it) keeps it in view too.
+watch(list, (el, _, onCleanup) => {
+  if (!el || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    if (stuck && messages.value?.length) el.scrollTop = el.scrollHeight;
+  });
+  observer.observe(el);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
 // Arrow keys only move the layer choice (a closed select changes on each
 // press on Windows and Linux); the Attach button or Enter attaches it.
 function attachLayer() {
@@ -66,6 +78,40 @@ function attachLayer() {
   layerChoice.value = '';
   if (value) emit('chat-layer', value);
 }
+
+// Until the first message, the input suggests one question at a time. It
+// keeps turning while focused, as opening chat focuses it; text typed over it
+// hides it. With reduced motion the first one stays.
+const EXAMPLE_MS = 6000;
+const EXAMPLES = [
+  msg("What's flying over London right now?"),
+  msg('Where are the biggest fires today?'),
+  msg('Show ships near Rotterdam'),
+  msg('Any strong earthquakes this week?'),
+  msg('Take me to Tokyo'),
+];
+// The minimized bar is too narrow for them.
+const suggestsExamples = () =>
+  props.view.chat.empty && !props.view.chat.minimized;
+const example = ref(0);
+let exampleTimer;
+const stopExamples = () => clearInterval(exampleTimer);
+watch(
+  () => props.view.chat.open && suggestsExamples(),
+  (suggesting) => {
+    stopExamples();
+    if (!suggesting || prefersReducedMotion()) return;
+    exampleTimer = setInterval(() => {
+      example.value = (example.value + 1) % EXAMPLES.length;
+    }, EXAMPLE_MS);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(stopExamples);
+const placeholder = () =>
+  suggestsExamples()
+    ? t('Try “{example}”', { example: t(EXAMPLES[example.value]) })
+    : t('Ask GEV anything about the map…');
 
 const quickPrompts = () => [t('Fly to Tokyo'), t('Show live flights')];
 
@@ -93,12 +139,17 @@ function inlineRuns(value) {
   <section id="gev-chat-panel" :hidden="!props.view.chat.open" :data-minimized="props.view.chat.minimized ? 'true' : undefined" :data-floating="props.view.placement?.floating ? 'true' : undefined" :data-dragging="props.view.placement?.dragging ? 'true' : undefined" :aria-label="t('AI chat')">
     <UiPanelHeader tag="header" class="gev-chat-header" :title="t('GEV CHAT')">
       <template #actions>
+        <UiButton variant="icon" id="gev-chat-recent-button" :aria-label="t('Recent')" :title="t('Recent')" aria-controls="gev-chat-recent-list" :aria-expanded="String(props.view.chat.recentOpen)" @click="emit('chat-recent-toggle')" @keydown="emit('chat-recent-keydown', $event)"><UiIcon name="history" :size="16" /></UiButton>
         <UiButton v-if="props.view.panel" variant="icon" id="gev-voice-settings-button" :aria-label="t('Settings')" :title="t('Settings')" aria-controls="gev-voice-panel" :aria-expanded="String(props.view.voicePanel.settingsExpanded)" @click="emit('settings-button')"><UiIcon name="settings" :size="16" /></UiButton>
+        <UiButton v-if="props.view.placement?.expandable" variant="icon" id="gev-chat-expand" :pressed="Boolean(props.view.placement.expanded)" :aria-label="t('Expand chat to a full-height column')" :title="props.view.placement.expanded ? t('Shrink') : t('Expand')" @click="emit('panel-expand')"><UiIcon :name="props.view.placement.expanded ? 'close_fullscreen' : 'open_in_full'" :size="16" /></UiButton>
       </template>
       <template #collapse><PanelLayoutButtons :floating="props.view.placement?.floating" @dock="emit('panel-dock')" :minimized="props.view.chat.minimized" @minimize="emit('chat-minimize')" /></template>
       <template #close><UiCloseButton id="gev-chat-close" :label="t('Close chat')" :title="t('Close chat')" @click="emit('chat-close')" /></template>
     </UiPanelHeader>
-    <p class="gev-chat-tagline">{{ t('Ask about the map. Tell it where to go.') }}</p>
+    <div id="gev-chat-recent-list" role="group" :aria-label="t('Recent')" :hidden="!props.view.chat.recentOpen" @keydown="emit('chat-recent-keydown', $event)">
+      <UiButton v-for="question in props.view.chat.recent" :key="question" :title="question" @click="emit('chat-recent-pick', question)">{{ question }}</UiButton>
+      <UiEmpty v-if="!props.view.chat.recent.length" :title="t('No recent questions')" />
+    </div>
     <div id="gev-chat-messages" ref="list" role="log" :aria-label="t('Conversation')" aria-live="polite" :aria-busy="props.view.chat.busy || props.view.chat.revealing ? 'true' : undefined" @scroll.passive="onListScroll">
       <div id="gev-chat-empty" :hidden="!props.view.chat.empty">
         <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><ellipse cx="12" cy="12" rx="4" ry="10"></ellipse><path d="M2 12h20"></path></svg>
@@ -146,7 +197,7 @@ function inlineRuns(value) {
       <span class="gev-chat-drag-grip" aria-hidden="true"><svg viewBox="0 0 10 14" width="10" height="14" fill="currentColor"><circle cx="3" cy="3" r="1.1"></circle><circle cx="7" cy="3" r="1.1"></circle><circle cx="3" cy="7" r="1.1"></circle><circle cx="7" cy="7" r="1.1"></circle><circle cx="3" cy="11" r="1.1"></circle><circle cx="7" cy="11" r="1.1"></circle></svg></span>
       <UiCollapseButton id="gev-chat-restore" :expanded="!props.view.chat.minimized" controls="gev-chat-messages" :label="t('Expand chat')" @click="emit('chat-restore')" />
       <UiButton id="gev-chat-attach" :disabled="props.view.chat.busy" :aria-label="t('Add attachment')" :aria-expanded="String(props.view.chat.attachMenuOpen)" aria-controls="gev-chat-attach-menu" @click="emit('chat-attach-toggle')" @keydown="emit('chat-attach-keydown', $event)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"></path></svg></UiButton>
-      <textarea id="gev-chat-input" v-owned-value="{ text: props.view.chat.draft, revision: props.view.chat.draftRevision }" :rows="props.view.chat.rows" maxlength="4000" :aria-label="t('Message GEV')" :placeholder="t('Ask GEV anything about the map…')" @input="emit('chat-input', $event.target.value)" @keydown="emit('chat-keydown', $event)"></textarea>
+      <textarea id="gev-chat-input" v-owned-value="{ text: props.view.chat.draft, revision: props.view.chat.draftRevision }" :rows="props.view.chat.rows" maxlength="4000" :aria-label="t('Message GEV')" :placeholder="placeholder()" @input="emit('chat-input', $event.target.value)" @keydown="emit('chat-keydown', $event)"></textarea>
       <UiButton variant="primary" id="gev-chat-send" :type="props.view.chat.busy ? 'button' : 'submit'" :disabled="props.view.chat.sendDisabled" :data-busy="String(props.view.chat.busy)" :aria-label="props.view.chat.busy ? t('Stop reply') : t('Send message')" :title="props.view.chat.busy ? t('Stop reply') : t('Send message')" @click="props.view.chat.busy && emit('chat-stop')"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path class="gev-chat-enter-icon" d="M19 5v8H5m5-5-5 5 5 5"></path><rect class="gev-chat-stop-icon" x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"></rect></svg></UiButton>
     </form>
   </section>

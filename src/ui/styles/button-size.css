@@ -24,8 +24,8 @@
   --button-height-small: 24px;
   --button-height-regular: 32px;
   --button-height-large: 40px;
-  --button-radius-small: 6px;
-  --button-radius: 8px;
+  --button-radius-small: calc(6px * var(--corner-scale));
+  --button-radius: calc(8px * var(--corner-scale));
   --button-font-small: 9px;
   --button-font: 10px;
   --button-font-words: 0.72rem;
