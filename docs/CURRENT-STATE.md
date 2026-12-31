@@ -1377,8 +1377,8 @@ cannot read leaves the card as it was). A typed
 place or the view gets a pin for the observer, named for
 the place; a selected item or a drawn shape already shows where it is and
 gets none.
-The card's first label and each day's heading name the time zone of the times
-under them ("Rises · UTC", "Thu, Dec 31, UTC").
+The card's first row and each day's heading name the time zone of the times
+under them ("Rises · UTC", "Images it Dec 31, 2:08 PM UTC", "Thu, Dec 31, UTC").
 
 An evidence item may also carry a `band`: rings of `{lat, lon}` that Path
 draws under its track as amber areas with no size label (`measure: false` in

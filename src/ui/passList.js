@@ -13,7 +13,7 @@ import {
   t,
   tn,
 } from '../i18n/index.js';
-import { formatRunTime } from '../workflows/runText.js';
+import { formatRunTime, formatZonedRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
 /**
@@ -320,8 +320,7 @@ function imagingFacts(item) {
     {
       key: 'images',
       label,
-      zone: formatTimeZone(Date.parse(imaging.closest)),
-      value: formatRunTime(imaging.closest),
+      value: formatZonedRunTime(imaging.closest),
     },
     {
       key: 'track',
@@ -365,7 +364,8 @@ function imagingFacts(item) {
  * `{key, label, value}` (a pass judged by what it can image has its own). A
  * pass up since before the searched `window` (`{from, to}`, ISO) rises
  * "before" its start; one still up at its end sets "after" it, and lasts
- * "over" what the window holds. The first one has the time `zone` they are in.
+ * "over" what the window holds. Rises has the `zone` of them all, for its label:
+ * beside its time and direction it does not fit on a line.
  */
 export function passFacts(item, window) {
   if (item.pass.imaging) return imagingFacts(item);

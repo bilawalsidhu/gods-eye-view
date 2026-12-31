@@ -25,7 +25,7 @@ const AREA = {
 };
 const MIN = 60_000;
 const at = (minutes) => new Date(Date.now() + minutes * MIN).toISOString();
-// The time zone a card's first fact and each day's heading name.
+// The time zone the first row of a card and each day's heading name.
 const zone = formatTimeZone(Date.now());
 
 /** A pass of `name` rising `rise` minutes from now and lasting `minutes`. */
@@ -317,8 +317,9 @@ test('an imaging pass: the card says when it images the place, how far its track
   assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · SENTINEL-2C');
   assert.deepEqual(
     $$('[data-run-pass-card] dt').map(text),
-    [`Images it · ${zone}`, 'Ground track', 'Sun', 'Highest', 'Sensor'],
+    ['Images it', 'Ground track', 'Sun', 'Highest', 'Sensor'],
   );
+  assert.ok(text($('[data-run-pass-card] [data-fact="images"] dd')).endsWith(` ${zone}`));
   assert.ok(text($('.run-passes__day-label')).endsWith(`, ${zone}`));
   assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '50 km away · swath reaches 145 km');
   assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
@@ -578,7 +579,7 @@ test('a recent pass picked: the card says when it imaged the place, and Image sh
   await nextTick();
   assert.equal(text($('[data-run-pass-label]')), 'Recent pass · SENTINEL-2B');
   assert.match(text($('[data-run-pass-countdown]')), / ago$/);
-  assert.equal(text($('[data-run-pass-card] dt')), `Imaged it · ${zone}`);
+  assert.equal(text($('[data-run-pass-card] dt')), 'Imaged it');
   const image = $('[data-run-pass-card] [data-run-action="image"]');
   assert.equal(words(image), 'Image');
   image.click();
@@ -677,7 +678,7 @@ test('Every pass overhead: a satellite without sensor data rises and sets, one i
   assert.equal(text($('[data-run-pass-label]')), 'Next pass · NONAME-1');
   $('[data-run-pass-row="1"]').click();
   await nextTick();
-  assert.equal(text($('[data-run-pass-card] dt')), `Closest · ${zone}`);
+  assert.equal(text($('[data-run-pass-card] dt')), 'Closest');
 });
 
 test('Group by menu by keyboard: arrows reach the options, and a choice returns focus to the pill', async (t) => {
