@@ -615,6 +615,135 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
   ctrl2.destroy();
 });
 
+function camerasProbe(t, options = {}) {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({
+    camerasNear: null,
+    cctvLoadImmediate: false,
+    ...options,
+  });
+  const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    host: { eligible: (id) => id === 'cctv' },
+  });
+  t.after(() => ctrl.destroy());
+  let published = ctrl.getState();
+  ctrl.subscribe((event) => {
+    if (event.type === 'change') published = event.state;
+  });
+  const checkPending = (ids) => {
+    assert.deepEqual(ctrl.getState().pendingAutoIds, ids);
+    assert.deepEqual(published.pendingAutoIds, ids);
+  };
+  return { ...fm, fc, ctrl, advance, checkPending, published: () => published };
+}
+
+test('Cameras are pending before the probe enables them and active only after confirmation', async (t) => {
+  const probe = camerasProbe(t);
+  let atEnable;
+  probe.manager.subscribeVisibilityRequests(() => {
+    atEnable = probe.published();
+  });
+  await probe.advance(LONG_DWELL_MS);
+  assert.deepEqual(atEnable.pendingAutoIds, ['cctv']);
+  assert.deepEqual(atEnable.autoActiveIds, []);
+  assert.equal(probe.ctrl.isAuto('cctv'), false);
+  probe.checkPending(['cctv']);
+  probe.setCamerasNear(true);
+  probe.emitChange({ type: 'data-updated', layerId: 'cctv' });
+  probe.checkPending([]);
+  assert.deepEqual(probe.published().autoActiveIds, ['cctv']);
+});
+
+test('moving during a probe keeps Cameras pending until the next settled view', async (t) => {
+  const probe = camerasProbe(t);
+  await probe.advance(LONG_DWELL_MS);
+  probe.fc.emit('moveStart');
+  assert.equal(probe.manager.isEnabled('cctv'), true);
+  probe.checkPending(['cctv']);
+  probe.setCamerasNear(true);
+  probe.fc.emit('moveEnd');
+  await probe.advance(SETTLE_MS);
+  probe.checkPending([]);
+  assert.deepEqual(probe.published().autoActiveIds, ['cctv']);
+});
+
+test('a timed-out probe keeps Cameras pending until the disable succeeds', async (t) => {
+  const probe = camerasProbe(t);
+  const enable = Promise.withResolvers();
+  const disable = Promise.withResolvers();
+  const setEnabled = probe.manager.setEnabled;
+  probe.manager.setEnabled = async (id, next, options) => {
+    if (next) {
+      await setEnabled(id, next, options);
+      return enable.promise;
+    }
+    await disable.promise;
+    return setEnabled(id, next, options);
+  };
+  await probe.advance(LONG_DWELL_MS + PROBE_TIMEOUT_MS);
+  probe.checkPending(['cctv']);
+  enable.resolve(true);
+  await probe.advance(0);
+  probe.checkPending(['cctv']);
+  disable.resolve();
+  await probe.advance(0);
+  assert.equal(probe.manager.isEnabled('cctv'), false);
+  probe.checkPending([]);
+});
+
+test('a failed probe enable clears pending Cameras', async (t) => {
+  const probe = camerasProbe(t, { failIds: new Set(['cctv']) });
+  await probe.advance(LONG_DWELL_MS);
+  assert.equal(probe.calls[0].id, 'cctv');
+  probe.checkPending([]);
+  assert.deepEqual(probe.published().autoActiveIds, []);
+});
+
+test('switching Cameras on by hand takes them from a pending probe immediately', async (t) => {
+  const probe = camerasProbe(t);
+  await probe.advance(LONG_DWELL_MS);
+  probe.checkPending(['cctv']);
+  await probe.manager.setEnabled('cctv', true, { origin: 'user' });
+  probe.checkPending([]);
+  assert.deepEqual(probe.published().sessionLockedOn, ['cctv']);
+});
+
+test('switching Smart Layers off clears pending Cameras', async (t) => {
+  const probe = camerasProbe(t);
+  await probe.advance(LONG_DWELL_MS);
+  probe.checkPending(['cctv']);
+  probe.ctrl.setEnabled(false);
+  probe.checkPending([]);
+});
+
+test('a share restore releases the place of an interrupted Cameras probe', async (t) => {
+  const probe = camerasProbe(t);
+  await probe.advance(LONG_DWELL_MS);
+  probe.fc.emit('moveStart');
+  probe.checkPending(['cctv']);
+  await probe.manager.setEnabled('cctv', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  probe.checkPending([]);
+});
+
+test('Clear All clears pending Cameras', async (t) => {
+  const probe = camerasProbe(t);
+  await probe.advance(LONG_DWELL_MS);
+  probe.checkPending(['cctv']);
+  probe.emitChange({
+    type: 'selection-cleared',
+    origin: 'user',
+    enabledLayerIds: [],
+  });
+  probe.checkPending([]);
+});
+
 test('Cameras probe announces only when cameras are near and retires silently otherwise', async () => {
   // Case 1: cameras near after load -> announced.
   {

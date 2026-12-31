@@ -511,7 +511,8 @@ error. An application that offers its own language choice starts and switches
 the language with the `./i18n` entry (`await startPageLocale(document)`
 before `createApplication`, which renders the views; `followPageLocale`,
 `switchLocale`; see [I18N.md](./I18N.md)) and passes `localePicker: false` to
-`createApplicationControls` instead of editing the markup. Node tests that
+`createApplicationControls` instead of editing the markup. One that offers the
+color themes itself passes `themePicker: false` likewise. Node tests that
 import application modules register the component loader with
 `node --import=<core package>/build/register-vue`.
 

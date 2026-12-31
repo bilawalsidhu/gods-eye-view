@@ -49,6 +49,8 @@ function desktopOmnibarDock(documentRef) {
  * @param {Function} [options.getComputedStyle] Optional DOM style reader override.
  * @param {Map<string, number>} options.collapsedHeights Caller-owned measurement cache.
  * @param {Function} options.onAligned Notify the caller after the left rail moves.
+ * @param {{top: number, bottom: number}|null} [options.column] The edges the
+ *   panels keep to while chat shares their column; it has cleared them.
  * @param {Document} [options.documentRef] Document supplying current keyboard focus.
  */
 export function layoutLeftPanelRail({
@@ -61,6 +63,7 @@ export function layoutLeftPanelRail({
   onRetry,
   collapsedHeights,
   onAligned,
+  column = null,
   documentRef = stack?.ownerDocument,
   getComputedStyle = (element) => windowRef.getComputedStyle(element),
 }) {
@@ -177,6 +180,10 @@ export function layoutLeftPanelRail({
     obstacles: bottomObstacles,
     safeGap,
   });
+  if (column) {
+    obstacleSafeTop = safeTop = column.top;
+    safeBottom = column.bottom;
+  }
 
   const obstacleSafeBottom = safeBottom;
 
@@ -184,14 +191,15 @@ export function layoutLeftPanelRail({
   // useful. During live viewport-height changes, retain the aligned lane
   // instead of extending a tiny midpoint corridor through a lower obstacle.
   const minimumLaneHeight = viewportHeight * 0.16;
-  ({ safeTop, safeBottom } = resolvePanelStackCorridor({
-    viewportHeight,
-    safeTop,
-    safeBottom,
-    obstacleSafeTop,
-    obstacleSafeBottom,
-    minimumHeight: minimumLaneHeight,
-  }));
+  if (!column)
+    ({ safeTop, safeBottom } = resolvePanelStackCorridor({
+      viewportHeight,
+      safeTop,
+      safeBottom,
+      obstacleSafeTop,
+      obstacleSafeBottom,
+      minimumHeight: minimumLaneHeight,
+    }));
   const viewportMidpoint = viewportHeight * 0.5;
   for (const panel of panels) {
     const rect = panel.getBoundingClientRect();

@@ -11,7 +11,8 @@
  *   writes it exactly (out of any `lookAt` transform), its vertical field
  *   of view as Cesium's `fov`, which spans the wider side of the canvas;
  * - `viewport()` is the canvas's CSS size, `pickPosition` and
- *   `sampleHeightNow` the query port's, `requestRender` the frame port's,
+ *   `sampleHeightNow` the query port's, `surfaceWithin` its `query.js`
+ *   beside it, `requestRender` the frame port's,
  *   `itemPosition` where the draw port draws an item it moves itself.
  *
  * Cesium's own camera controls are kept off for as long as the port lives
@@ -64,7 +65,7 @@ const plain = (v) => ({ x: v.x, y: v.y, z: v.z });
  * @param {{
  *   scene: object,
  *   controller: import('../contract/camera').CameraControllerFactory,
- *   query: {pickPosition?: Function, sampleHeightNow?: Function},
+ *   query: {pickPosition?: Function, sampleHeightNow?: Function, surfaceWithin?: Function},
  *   itemPosition?: (item: {set: string, id: string|number}, aheadMs?: number) => object|null,
  *   requestRender: (reason: string) => void,
  *   report: (error: unknown) => void,
@@ -218,6 +219,12 @@ export function createControlledCamera({
       ? {
           sampleHeightNow: (point, options) =>
             query.sampleHeightNow(point, options),
+        }
+      : {}),
+    ...(query.surfaceWithin
+      ? {
+          surfaceWithin: (point, reachM, options) =>
+            query.surfaceWithin(point, reachM, options),
         }
       : {}),
     ...(itemPosition ? { itemPosition } : {}),

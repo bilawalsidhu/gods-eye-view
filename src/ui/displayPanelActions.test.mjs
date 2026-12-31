@@ -26,6 +26,8 @@ import { createViewQuality } from '../viewQuality.js';
 import { createViewSky } from '../viewSky.js';
 import { useAreasStore } from './stores/areas.js';
 import { useDisplayStore } from './stores/display.js';
+import { useThemePickerStore } from './stores/themePicker.js';
+import { getPageTheme, setPageTheme } from './pageTheme.js';
 import { DisplayBindings } from './displayBindings.js';
 import { VisualSettings } from './visualSettings.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -714,6 +716,7 @@ test('StyleManager DisplayBindings wires _resetCyberSonar into resetVisual and r
       renderer.destroy();
       setCyberSonarEnabled(savedSonarEnabled);
       applyCyberSonarSettings(savedSonarSettings);
+      setPageTheme('');
       if (priorStorage)
         Object.defineProperty(globalThis, 'localStorage', priorStorage);
       else delete globalThis.localStorage;
@@ -727,6 +730,7 @@ test('StyleManager DisplayBindings wires _resetCyberSonar into resetVisual and r
   store.act('setQualityPreset', 'low');
   store.act('setFrameRate', 30);
   store.act('setSkyMilkyWay', 80);
+  setPageTheme('ember');
   assert.equal(isCyberSonarEnabled(), true);
   assert.equal(readCyberSonarSettings().rings, 12);
   assert.equal(readCyberSonarSettings().opacity, 50);
@@ -742,4 +746,11 @@ test('StyleManager DisplayBindings wires _resetCyberSonar into resetVisual and r
   assert.equal(store.quality.preset, 'auto');
   assert.equal(store.frameRate.fps, 60);
   assert.equal(store.sky.milkyWay, Math.round(boot.milkyWay * 100));
+  assert.equal(getPageTheme(), '', 'the color theme is Classic again');
+
+  // An application that offers the themes itself keeps its choice.
+  useThemePickerStore(applicationPinia()).shown = false;
+  setPageTheme('ember');
+  store.act('resetVisual');
+  assert.equal(getPageTheme(), 'ember');
 });

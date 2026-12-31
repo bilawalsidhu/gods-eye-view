@@ -7,8 +7,9 @@ import { mountVoiceView } from '../testSupport/voiceView.mjs';
 import { readStylesheet } from '../testSupport/readStylesheet.mjs';
 import { attachVoiceResult } from './speech.js';
 import { VoiceCardControls } from './voiceCard.js';
-import { getLocale, setLocale } from '../i18n/index.js';
+import { getLocale, setLocale, t as t18n } from '../i18n/index.js';
 import {
+  formatResultCardView,
   initialVoiceCardState,
   reduceVoiceCard,
   voiceCardView,
@@ -814,3 +815,148 @@ test('a typed command does not extend the card idle deadline', () => {
   advance(14000);
   assert.equal(card.state.visible, false, 'hides at the original deadline');
 });
+
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
+])
+  test(`a voice card's result made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const card = new VoiceCardControls({
+      ui: createTestVoiceUi({ pinia }),
+      idleMs: null,
+    });
+    t.after(() => card.destroy());
+    card.handle({ type: 'interruption' });
+    card.handle({
+      type: 'action-call',
+      name: 'resolve_area',
+      callId: 'c1',
+      arguments: {},
+    });
+    card.handle({
+      type: 'action-result',
+      name: 'resolve_area',
+      callId: 'c1',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+      },
+    });
+    const directions = (selector) => [
+      ...new Set(
+        [...document.querySelectorAll(selector)].map((el) =>
+          el.getAttribute('dir'),
+        ),
+      ),
+    ];
+    const own =
+      '#gev-voice-card-result-title, #gev-voice-card-chips .ui-chip, #gev-voice-card-lines li';
+    const note = () => document.querySelector('#gev-voice-card-note-list li');
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    assert.equal(note().getAttribute('dir'), made);
+    await setLocale(to);
+    card.render();
+    await settle();
+    assert.deepEqual(directions(own), [made]);
+    // The source note is worded again with the card's labels.
+    assert.equal(
+      note().textContent,
+      `${isolate}${t18n('Source: {label}', { label: 'OpenStreetMap' })}\u2069`,
+    );
+    assert.equal(note().getAttribute('dir'), made);
+  });
+
+for (const [from, to] of [
+  ['en', 'ar'],
+  ['ar', 'en'],
+])
+  test(`merged and joined notes made in ${from} stay apart from the sources worded in ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const unknown = (field) =>
+      `${field} is unknown for 1 record that matches the rest of the query, so it is not counted`;
+    const source = () => t18n('Source: {label}', { label: 'OpenSky' });
+    const switched = async (...notes) => {
+      await setLocale(from);
+      const state = fold([
+        { type: 'interruption' },
+        { type: 'action-call', name: 'analyst_query', callId: 'c1' },
+        {
+          type: 'action-result',
+          name: 'analyst_query',
+          callId: 'c1',
+          result: {
+            ok: true,
+            count: 3,
+            layerKeys: ['flights'],
+            coverage: {
+              note: notes.join('; '),
+              layersQueried: [{ key: 'flights', source: 'OpenSky' }],
+            },
+          },
+        },
+      ]);
+      const made = voiceCardView(state).result.notes;
+      const madeSource = source();
+      await setLocale(to);
+      const isolated = `${to === 'ar' ? '\u2067' : '\u2066'}${source()}\u2069`;
+      assert.deepEqual(
+        voiceCardView(state).result.notes,
+        made.map((note) => note.replace(madeSource, isolated)),
+      );
+      return made;
+    };
+    // The two unknown values read the same, so the card shows one note for both.
+    const merged = await switched(
+      unknown('altitudeM'),
+      unknown('verticalRateMps'),
+    );
+    assert.equal(merged.length, 2);
+    // The sixth row holds a note of the result and the source.
+    const joined = await switched(
+      unknown('altitudeM'),
+      unknown('routeOrigin'),
+      unknown('routeDestination'),
+      'checked the first 100',
+      'counted the first 50 loaded records',
+      'counted 10 of 20 loaded records',
+    );
+    assert.equal(joined.length, 6);
+    assert.match(joined[5], /; /);
+  });
+
+for (const [made, to, isolate] of [
+  ['ltr', 'ar', '\u2067'],
+  ['rtl', 'en', '\u2066'],
+])
+  test(`a note worded in ${to} on a card made ${made} is cut where a new card cuts it`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(to);
+    const notes = (dir, length) =>
+      formatResultCardView({
+        display: {
+          title: 'Marked 3 places',
+          sources: [{ label: 'x'.repeat(60 + length) }],
+        },
+        outlines: [
+          'John F. Kennedy International Airport',
+          'Los Angeles International Airport',
+          '5'.repeat(length),
+        ].map((label, id) => ({ id: String(id), label, status: 'failed' })),
+        dir,
+      }).notes;
+    // From notes that fit whole to notes well over the limit.
+    for (let length = 1; length <= 40; length++)
+      assert.deepEqual(
+        notes(made, length),
+        notes(made === 'ltr' ? 'rtl' : 'ltr', length).map(
+          (note) => `${isolate}${note}\u2069`,
+        ),
+      );
+  });
