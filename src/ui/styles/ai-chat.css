@@ -96,6 +96,11 @@
 #gev-chat-panel [hidden] {
   display: none;
 }
+/* Typed and spoken text takes its direction from its words (dir="auto"),
+   so it aligns to its own start rather than the panel's left. */
+#gev-chat-panel [dir='auto'] {
+  text-align: start;
+}
 #command-dock > #gev-voice-control[data-chat-open='true'] {
   z-index: 102;
 }
