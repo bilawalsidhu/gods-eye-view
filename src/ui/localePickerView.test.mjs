@@ -319,6 +319,19 @@ test('arrow keys on the button open the list; the Space that chose an option doe
   assert.equal(nextKeyup.defaultPrevented, false);
 });
 
+test('Enter on the button of an open list chooses nothing', async (t) => {
+  const { $, chosen, key, settle } = fixture(t);
+  const button = $('.corner-picker-button');
+  button.click();
+  await settle();
+  key($('#locale-picker-listbox'), { key: 'ArrowDown' });
+  button.focus();
+  // Left to the button, whose own click closes the list.
+  assert.equal(key(button, { key: 'Enter' }), true);
+  await settle();
+  assert.deepEqual(chosen, []);
+});
+
 test('pointing at an option makes it the active one', async (t) => {
   const { $, settle } = fixture(t);
   $('.corner-picker-button').click();

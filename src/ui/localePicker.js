@@ -3,8 +3,8 @@
  * opens a listbox of the shipped languages.
  *
  * What is about languages is here; how a corner picker behaves is in
- * cornerPicker.js, which the theme picker shares. The shell decides what a
- * choice does (src/ui/applicationShell.js `_chooseLocale`).
+ * cornerPicker.js. The shell decides what a choice does
+ * (src/ui/applicationShell.js `_chooseLocale`).
  */
 
 import { LOCALES, LOCALE_NAMES } from '../i18n/locale.js';
