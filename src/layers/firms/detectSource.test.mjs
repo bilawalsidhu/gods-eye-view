@@ -716,7 +716,7 @@ test('a refresh of many fires is listed over several paints, the walk before rea
   const source = layer.methods.getDetectionSource(EVERY);
   assert.equal(source.listing, true);
   assert.deepEqual(rows(source), before);
-  assert.equal(paintsToList(layer), 1);
+  assert.equal(paintsToList(layer), 2);
   assert.equal(source.listing, false);
   const whole = firmsLayer(1);
   whole.layerState._firesByFrp = layer.layerState._firesByFrp;

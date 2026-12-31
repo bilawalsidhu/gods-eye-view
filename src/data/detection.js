@@ -3259,6 +3259,7 @@ export function registerDetectionLayers(layers) {
  * that found nothing — they are emptied rather than keeping those alive.
  */
 function _releaseKeptPaintState() {
+  _listingSource = null;
   _bracketGroups.clear();
   _releaseRows();
   _releaseOrbitalSlots();

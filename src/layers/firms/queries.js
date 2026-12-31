@@ -47,6 +47,8 @@ import {
  * one paint hold it for about 200 ms.
  */
 const LISTED_A_PAINT = 6_000;
+/** And those looked at a paint, to count the new ones first. */
+const COUNTED_A_PAINT = 30_000;
 /** The furthest a playing timeline's next snapshot is past the one before. */
 const NEXT_SNAPSHOT_MS = 2 * HOUR_MS;
 
@@ -922,11 +924,14 @@ export function createQueries({
     snapshotAt: null,
   };
   // A refresh's walk while it is listed in parts (`listPart`), its fires by
-  // key in `detect.next`: as `detect`'s the rest. No fires: none is.
+  // key in `detect.next`: `counted` fires looked at, `fresh` of them new, and
+  // as `detect`'s the rest. No fires: none is.
   const coming = {
     fires: null,
     maxCount: 0,
     revision: null,
+    counted: 0,
+    fresh: 0,
     at: 0,
     walked: 0,
     count: 0,
@@ -1123,17 +1128,6 @@ export function createQueries({
     return now >= before && now - before <= NEXT_SNAPSHOT_MS;
   }
 
-  /** How many of the first `most` fires the walk does not list. */
-  function countFresh(fires, most) {
-    let fresh = 0;
-    for (let i = 0; i < most; i++) {
-      const fire = fires[i];
-      if (!detect.listed.has((fire._detKey ??= fireDetectionKey(fire))))
-        fresh++;
-    }
-    return fresh;
-  }
-
   /**
    * One paint's part of listing a refresh's fires (the new
    * ones counted first, so the columns grow once): each is written to its slot, which
@@ -1152,11 +1146,24 @@ export function createQueries({
       coming.walked = 0;
       coming.count = 0;
       detect.next.clear();
-      const fresh = countFresh(fires, most);
-      const grown = fresh - src.free.length;
-      if (grown > 0) src.reserve(src.high + grown);
-      src.reserveStrings(2 * fresh);
+      coming.counted = 0;
+      coming.fresh = 0;
       src.listing = true;
+    }
+    if (coming.counted < most) {
+      const last = Math.min(most, coming.counted + COUNTED_A_PAINT);
+      for (let i = coming.counted; i < last; i++) {
+        const fire = fires[i];
+        if (!detect.listed.has((fire._detKey ??= fireDetectionKey(fire))))
+          coming.fresh++;
+      }
+      coming.counted = last;
+      if (last === most) {
+        const grown = coming.fresh - src.free.length;
+        if (grown > 0) src.reserve(src.high + grown);
+        src.reserveStrings(2 * coming.fresh);
+      }
+      return false;
     }
     const end = Math.min(most, coming.at + LISTED_A_PAINT);
     for (let i = coming.at; i < end; i++)
