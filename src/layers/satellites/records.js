@@ -345,6 +345,55 @@ export function createRecords({ state, parts }) {
       : { pending: true };
   }
 
+  // The names that read as a number, of the catalog (and revision) listed:
+  // the list a card is found in matches a name as it does a NORAD id.
+  const numberNames = new Set();
+  let numberNamesCatalog = null;
+  let numberNamesRevision;
+  function namedAsNumber(key) {
+    if (
+      numberNamesCatalog !== state._catalog ||
+      numberNamesRevision !== state._catalogRevision
+    ) {
+      numberNames.clear();
+      state._catalog.forEach((sat) => {
+        const name = String(sat?.name ?? '').trim();
+        if (/^\d+$/.test(name)) numberNames.add(name);
+      });
+      numberNamesCatalog = state._catalog;
+      numberNamesRevision = state._catalogRevision;
+    }
+    return numberNames.has(key);
+  }
+
+  /**
+   * One satellite's record for its card, by its NORAD id: the one
+   * `getAnalystRecords` lists for it, without making every other's
+   * (`findRecord` asks for it first, on each of an open card's reads).
+   * Undefined, left to that list, wherever it could answer otherwise: a key
+   * that is no NORAD id held, a satellite not shown or not placed, or one
+   * another satellite's name reads as.
+   * @param {string|number} key
+   * @returns {Object|undefined}
+   */
+  function getContextRecord(key) {
+    try {
+      if (!state._enabled || !state._catalog.size) return undefined;
+      const noradId = Number(key);
+      if (String(noradId) !== String(key) || !state._catalog.has(noradId))
+        return undefined;
+      if (!isVisible(noradId) || namedAsNumber(String(key))) return undefined;
+      const sat = state._catalog.get(noradId);
+      const pos = analystGeo(noradId, sat, new Date(state.now()));
+      if (!pos) return undefined;
+      const record = catalogRecord(noradId, sat, pos);
+      return record.lat !== null && record.lon !== null ? record : undefined;
+    } catch {
+      // The list handles a satellite that fails to read.
+      return undefined;
+    }
+  }
+
   /** The widest standard swath of a sensor-pack entry, in km, or null. */
   function widestSwathKm(sensor) {
     const widths = (sensor?.modes || [])
@@ -461,6 +510,7 @@ export function createRecords({ state, parts }) {
 
   return {
     getAnalystRecords,
+    getContextRecord,
     getNearbyRecords,
     getViewRecords,
     describeSatellite,

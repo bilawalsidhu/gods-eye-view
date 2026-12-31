@@ -1,7 +1,11 @@
 import { pickRenderAltitudeM } from '../../data/renderAltitude.js';
 import { stickyText, stickyNumber } from '../../data/aircraftMeta.js';
 import { courseFromFixes } from '../../data/courseFromFixes.js';
-import { classifyAircraft } from '../../data/aircraftClass.js';
+import {
+  classifyAircraft,
+  isJetCategory,
+  wrongAircraftType,
+} from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
 import {
   feedJudgement,
@@ -269,7 +273,18 @@ export class MilitaryFlightRecords {
       !!prevMeta && (prevMeta.onGround === true) !== onGround;
     // Sticky merge — adsb.lol intermittently drops flight/t/r/ownOp; hold
     // last-known-good (bounded by the layer's eviction, which deletes the entry).
-    const stickyType = stickyText(type, prevMeta?.type);
+    const givenType = stickyText(type, prevMeta?.type);
+    // As Flights: a small aircraft's type this one's speed and height prove
+    // wrong is dropped for good, and a small aircraft's category with it.
+    const wrongType = wrongAircraftType(
+      givenType,
+      aircraft.speedMps,
+      baroAltitudeM ?? geoAltitudeM,
+      prevMeta?.wrongType,
+    );
+    const stickyType = givenType === wrongType ? '' : givenType;
+    const heldCategory = aircraft?.category ?? prevMeta?.category ?? null;
+    const typeWrong = !stickyType && wrongType !== null;
     const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
     const course = positionHeld
       ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
@@ -285,20 +300,25 @@ export class MilitaryFlightRecords {
       newestFixMs: this._noteFix(icao24, prevMeta, fixEpochMs),
       callsign: stickyText(callsign, prevMeta?.callsign),
       type: stickyType,
+      wrongType,
       // The emitter category, kept for the fleet model a type-less row draws.
-      category: aircraft?.category ?? prevMeta?.category ?? null,
+      category: typeWrong && !isJetCategory(heldCategory) ? null : heldCategory,
       // Type outranks category automatically inside classifyAircraft. A
       // ground transmitter or a test transmitter on the ground is a station
       // whatever its type; one reported airborne classes as any other.
       klass: classifyAircraft({
         typeCode: stickyType,
-        category: aircraft?.category,
+        category: typeWrong ? heldCategory : aircraft?.category,
         // The held callsign, as Flights: a report that omits it keeps the
-        // class (and the mast or aircraft model it picks).
+        // class (and the mast or aircraft model it picks). Beside a wrong type
+        // an airline's callsign still says airliner.
         callsign:
-          onGround === true ? stickyText(callsign, prevMeta?.callsign) : null,
+          onGround === true || typeWrong
+            ? stickyText(callsign, prevMeta?.callsign)
+            : null,
         onGround: onGround === true,
         transmitter: onGround === true && aircraft?.transmitter === true,
+        wrongType,
       }),
       registration: stickyText(registration, prevMeta?.registration),
       operator: stickyText(operator, prevMeta?.operator),

@@ -984,6 +984,7 @@
   "src/data/transitPresetStyle.js",
   "src/data/transitPresetStyle.test.mjs",
   "src/data/transitIcons.test.mjs",
+  "src/overlays/overlayLook.test.mjs",
   "src/overlays/worldOverlayTokens.test.mjs",
   "src/app/layers/transit.test.mjs",
   "src/layers/transit/qaMetrics.js",

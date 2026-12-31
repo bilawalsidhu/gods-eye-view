@@ -1,7 +1,7 @@
 /* ============================================================
    Bottom-right corner row: the POWER UP chip (provider-settings.css)
-   and, in the very corner, the interface language picker
-   (src/ui/views/panels/LocalePicker.vue). Logical properties throughout, so a
+   and, in the very corner, the interface language picker (LocalePicker.vue,
+   which CornerPicker.vue in src/ui/views/panels draws). Logical properties throughout, so a
    right-to-left page mirrors the row and the list.
    ============================================================ */
 
@@ -24,13 +24,18 @@
   pointer-events: auto;
 }
 
-.locale-picker {
+.corner-picker {
   position: relative;
   display: flex;
 }
 
+/* Over the button beside it, which a phone's sheet can reach. */
+.corner-picker.is-open {
+  z-index: 1;
+}
+
 /* Same HUD frame as #key-setup-chip, so the two read as one group. */
-.locale-picker-button {
+.corner-picker-button {
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -60,9 +65,9 @@
     transform var(--transition-fast);
 }
 
-.locale-picker-button:hover,
-.locale-picker-button:focus-visible,
-.locale-picker.is-open .locale-picker-button {
+.corner-picker-button:hover,
+.corner-picker-button:focus-visible,
+.corner-picker.is-open .corner-picker-button {
   background: linear-gradient(
     145deg,
     rgb(var(--color-surface-overlay-rgb) / 0.95),
@@ -72,19 +77,21 @@
   outline: none;
 }
 
-.locale-picker-button:hover,
-.locale-picker-button:focus-visible {
+.corner-picker-button:hover,
+.corner-picker-button:focus-visible {
   transform: translateY(-1px);
 }
 
-.locale-picker-globe {
+.corner-picker-icon {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
+  /* An icon of the font is this size too. */
+  font-size: 0.95rem;
   color: var(--color-accent-bright);
 }
 
-.locale-picker-caret {
+.corner-picker-caret {
   flex: none;
   width: 0.62rem;
   height: 0.62rem;
@@ -93,12 +100,12 @@
   transition: transform var(--transition-fast);
 }
 
-.locale-picker.is-open .locale-picker-caret {
+.corner-picker.is-open .corner-picker-caret {
   transform: rotate(180deg);
 }
 
 /* Opens upward, aligned to the corner edge. */
-.locale-picker-popup {
+.corner-picker-popup {
   position: absolute;
   inset-block-end: calc(100% + 0.4rem);
   inset-inline-end: 0;
@@ -129,11 +136,11 @@
   -webkit-backdrop-filter: blur(24px) saturate(1.25);
 }
 
-.locale-picker-popup[hidden] {
+.corner-picker-popup[hidden] {
   display: none;
 }
 
-.locale-picker-heading {
+.corner-picker-heading {
   padding: 0.2rem 0.4rem 0.45rem;
   color: rgb(var(--color-accent-bright-rgb) / 0.85);
   font-family: var(--font-mono);
@@ -143,14 +150,14 @@
 }
 
 /* A UiSearchField (search-field.css), across the popup. */
-.locale-picker-search-field {
-  /* The languages set the popup's width; the field fills it. */
+.corner-picker-search-field {
+  /* The options set the popup's width; the field fills it. */
   width: 0;
   min-width: 100%;
   margin: 0 0 0.4rem;
 }
 
-.locale-picker-list {
+.corner-picker-list {
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -159,7 +166,7 @@
   overscroll-behavior: contain;
 }
 
-.locale-picker-option {
+.corner-picker-option {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -169,41 +176,41 @@
   cursor: pointer;
 }
 
-/* The language in use wears the selected look (selected.css); the one under
+/* The option in use wears the selected look (selected.css); the one under
    the pointer or the arrow keys is a quiet hover. */
-.locale-picker-option.is-active {
+.corner-picker-option.is-active {
   background: rgb(var(--color-white-rgb) / 0.06);
   border-color: rgb(var(--color-white-rgb) / 0.14);
 }
 
-.locale-picker-option[aria-selected='true'] {
+.corner-picker-option[aria-selected='true'] {
   background: var(--selected-fill);
   border-color: var(--selected-border);
 }
 
 /* Keyboard focus lives on the list (aria-activedescendant): show it. */
-.locale-picker-list:focus-visible .locale-picker-option.is-active,
-.locale-picker-search-field:focus-within
-  ~ .locale-picker-list
-  .locale-picker-option.is-active {
+.corner-picker-list:focus-visible .corner-picker-option.is-active,
+.corner-picker-search-field:focus-within
+  ~ .corner-picker-list
+  .corner-picker-option.is-active {
   border-color: rgb(var(--color-white-rgb) / 0.6);
 }
 
-.locale-picker-text {
+.corner-picker-text {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
 }
 
-.locale-picker-native {
+.corner-picker-name {
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.85rem;
   line-height: 1.2;
 }
 
-.locale-picker-option[aria-selected='true'] .locale-picker-native {
+.corner-picker-option[aria-selected='true'] .corner-picker-name {
   color: var(--color-accent-bright);
 }
 
@@ -217,7 +224,7 @@
   letter-spacing: 0.05rem;
 }
 
-.locale-picker-check {
+.corner-picker-check {
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
@@ -225,7 +232,7 @@
   color: var(--color-accent-bright);
 }
 
-.locale-picker-empty {
+.corner-picker-empty {
   margin: 0;
   padding: 0.5rem;
   color: rgb(var(--color-text-cool-rgb) / 0.62);
@@ -233,7 +240,7 @@
   font-size: 0.6rem;
 }
 
-.locale-picker-empty[hidden] {
+.corner-picker-empty[hidden] {
   display: none;
 }
 
@@ -271,16 +278,16 @@ body.scene-playback-mode #corner-actions {
 
   /* Phone: the globe alone; the label stays in aria-label. */
   .locale-picker-code,
-  .locale-picker-caret {
+  .corner-picker-caret {
     display: none;
   }
 
-  .locale-picker-button {
+  .corner-picker-button {
     padding-inline: 0.5rem;
   }
 
   /* The list becomes a bottom sheet across the screen. */
-  .locale-picker-popup {
+  .corner-picker-popup {
     position: fixed;
     inset-inline: 16px;
     inset-block-end: 16px;
@@ -292,13 +299,13 @@ body.scene-playback-mode #corner-actions {
     padding: 0.6rem;
   }
 
-  .locale-picker-option {
+  .corner-picker-option {
     padding-block: 0.7rem;
   }
 }
 
 /* Keep filtered options above both the tabs and the software keyboard. */
-body.mobile-shell .locale-picker-popup {
+body.mobile-shell .corner-picker-popup {
   --picker-bottom: calc(
     max(var(--mobile-tab-space), var(--mobile-keyboard-inset, 0px)) + 8px
   );

@@ -197,6 +197,6 @@
 }
 
 .gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled)
-  > :not(.ui-toggle, .ui-switch) {
+  > :is(.gev-tool-toggle__name, .gev-tool-toggle__state) {
   opacity: 0.45;
 }

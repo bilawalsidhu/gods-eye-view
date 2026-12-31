@@ -433,7 +433,7 @@ body.mobile-shell.mobile-keyboard-open #corner-actions {
   visibility: hidden;
 }
 
-body.mobile-shell.mobile-keyboard-open #corner-actions .locale-picker-popup {
+body.mobile-shell.mobile-keyboard-open #corner-actions .corner-picker-popup {
   visibility: visible;
 }
 

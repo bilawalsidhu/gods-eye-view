@@ -67,7 +67,9 @@ test('an engine event reaches the cards and the session once', () => {
   f.marks.delete('a1');
   f.changed();
   assert.deepEqual(f.cards, [['a1', 'failed']]);
-  assert.deepEqual(f.events, [{ id: 'a1', status: 'failed', label: 'Barajas' }]);
+  assert.deepEqual(f.events, [
+    { id: 'a1', status: 'failed', label: 'Barajas' },
+  ]);
 });
 
 test('an outline that ended before its result arrived is read from the board', () => {

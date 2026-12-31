@@ -12,8 +12,12 @@ import { createControls as createWildlifeControls } from '../layers/wildlifeSigh
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { createControls as createInstallationControls } from '../layers/installations/controls.js';
 import { baladSite } from '../testSupport/baladInstallation.mjs';
-import { setLocale } from '../i18n/index.js';
+import { setLocale, t as t18n } from '../i18n/index.js';
 import { bindChatControl } from './chatControl.js';
+import {
+  createAssistantPanelPlacement,
+  PANEL_EXPANDED_KEY,
+} from './panelLayout.js';
 import { attachVoiceResult } from './speech.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from './cloudVoiceAuth.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
@@ -481,6 +485,19 @@ test('a layer attaches with the Attach button or Enter, not as the choice moves'
 });
 
 test('the conversation follows new messages only while read at the bottom', async (t) => {
+  const { ResizeObserver } = globalThis;
+  const resized = new Map();
+  globalThis.ResizeObserver = class {
+    constructor(run) {
+      this.run = run;
+    }
+    observe(element) {
+      resized.set(element, this.run);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  t.after(() => (globalThis.ResizeObserver = ResizeObserver));
   const { pinia, settle } = mountVoiceView(t);
   const { ui } = chat(t, { pinia });
   ui.emit('chat-button');
@@ -504,11 +521,19 @@ test('the conversation follows new messages only while read at the bottom', asyn
     );
     await settle();
   };
+  resized.get(list)();
+  assert.equal(top, 0, 'the welcome text shows from its top');
   await show(['user', 'Fly to Tokyo'], ['assistant', 'Fly']);
+  assert.equal(top, 800);
+  // Chat gets shorter: the newest message stays in view.
+  top = 500;
+  resized.get(list)();
   assert.equal(top, 800);
   // The reader scrolls up; the reply keeps typing out below them.
   top = 300;
   list.dispatchEvent(new Event('scroll'));
+  resized.get(list)();
+  assert.equal(top, 300);
   await show(['user', 'Fly to Tokyo'], ['assistant', 'Flying to Tokyo.']);
   assert.equal(top, 300);
   // Sending brings them back to the newest message.
@@ -574,6 +599,50 @@ test('the chat gear is named for the settings it opens', async (t) => {
   );
 });
 
+test('chat offers Expand between Settings and Undock where the column has room', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  assert.equal($('#gev-chat-expand'), null);
+  ui.update('placement', { expandable: true, expanded: false });
+  await settle();
+  const button = $('#gev-chat-expand');
+  assert.equal(button.previousElementSibling.id, 'gev-voice-settings-button');
+  assert.equal(button.title, 'Expand');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  let asked = 0;
+  t.after(ui.on('panel-expand', () => asked++));
+  button.click();
+  assert.equal(asked, 1);
+  ui.update('placement', { expanded: true });
+  await settle();
+  assert.equal(button.title, 'Shrink');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
+test('Settings takes chat’s frame, but none from chat beside the dock', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const panel = ui.element('chatPanel');
+  panel.getBoundingClientRect = () => ({ width: 290, height: 750 });
+  ui.update('voicePanel', { hidden: false });
+  ui.emit('settings-button');
+  assert.equal(ui.state.voicePanel.context, 'chat');
+  assert.equal(ui.state.voicePanel.frameWidth, 290);
+  assert.equal(ui.state.voicePanel.frameHeight, 750);
+  ui.emit('chat-back');
+  await settle();
+  panel.dataset.besideDock = 'panel';
+  ui.update('voicePanel', { hidden: false });
+  ui.emit('settings-button');
+  assert.equal(ui.state.voicePanel.context, 'chat');
+  assert.equal(ui.state.voicePanel.frameWidth, null);
+  assert.equal(ui.state.voicePanel.frameHeight, null);
+});
+
 test('a provider switch carries chat Settings to the next mount', async (t) => {
   const mount = () => {
     const ui = createTestVoiceUi({ panel: true });
@@ -604,6 +673,34 @@ test('a provider switch carries chat Settings to the next mount', async (t) => {
   open.ui.emit('chat-button');
   assert.equal(open.chat.presentation(), null);
   assert.equal(mount().chat.presentation(), null);
+});
+
+test('a provider switch keeps a chat shrunk for a panel shrunk', async (t) => {
+  const storage = new Map([[PANEL_EXPANDED_KEY, '1']]);
+  const mount = () => {
+    const ui = createTestVoiceUi({ panel: true });
+    const placement = createAssistantPanelPlacement({
+      ui,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value),
+        removeItem: (key) => storage.delete(key),
+      },
+    });
+    const chat = bindChatControl({ ui, session: typedSession(), placement });
+    t.after(() => chat.destroy());
+    return { ui, chat, placement };
+  };
+  const before = mount();
+  before.ui.emit('chat-button');
+  before.placement.setExpanded(false, { persist: false });
+  before.ui.update('voicePanel', { hidden: false });
+  before.ui.emit('settings-button');
+  const after = mount();
+  assert.equal(after.placement.expanded, true);
+  after.chat.restorePresentation(before.chat.presentation());
+  assert.equal(after.placement.expanded, false);
+  assert.equal(storage.get(PANEL_EXPANDED_KEY), '1', 'the choice stays');
 });
 
 test('an Omnibar question is sent alone and leaves the draft and its attached item', async (t) => {
@@ -690,6 +787,8 @@ test('history navigation restores the map reference of an unsent Ask draft', asy
 
 test('a sent map-item question restores the empty-draft suggestions', async (t) => {
   const { ui, session } = chat(t);
+  ui.emit('chat-quick-change', true);
+  t.after(() => localStorage.removeItem('gev.chat.preferences'));
   const empty = ui.state.chat.suggestions;
   assert.ok(empty.length, 'quick commands show for an empty draft');
   ui.emit('chat-prompt', {
@@ -1277,3 +1376,220 @@ test('a typed chat that fails to connect adds no assistant message', async (t) =
   await send('Hello');
   assert.deepEqual(ui.chatMessages, []);
 });
+
+test('Recent lists past questions behind its button and puts one in the input', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, send } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const list = $('#gev-chat-recent-list');
+  const button = $('#gev-chat-recent-button');
+  assert.equal(button.nextElementSibling.id, 'gev-voice-settings-button');
+  assert.equal(list.hidden, true);
+  button.click();
+  await settle();
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(list.textContent.trim(), 'No recent questions');
+  await send('Fly to Tokyo');
+  session.emit({ type: 'completion', status: 'completed' });
+  await settle();
+  assert.equal($('#gev-chat-status').textContent, '', 'an idle chat is quiet');
+  list.querySelector('button').click();
+  await settle();
+  assert.equal(ui.state.chat.draft, 'Fly to Tokyo');
+  assert.equal(list.hidden, true);
+});
+
+test('Escape closes an open Recent list from its button or a question, and is the page’s when closed', async (t) => {
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, send } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await send('Fly to Tokyo');
+  session.emit({ type: 'completion', status: 'completed' });
+  await settle();
+  const list = $('#gev-chat-recent-list');
+  const button = $('#gev-chat-recent-button');
+  let reachedPage = 0;
+  const count = () => reachedPage++;
+  document.addEventListener('keydown', count);
+  t.after(() => document.removeEventListener('keydown', count));
+  const escape = (element) => {
+    element.focus();
+    element.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  for (const from of [() => button, () => list.querySelector('button')]) {
+    button.click();
+    await settle();
+    assert.equal(list.hidden, false);
+    escape(from());
+    await settle();
+    assert.equal(list.hidden, true);
+    assert.equal(reachedPage, 0);
+    assert.equal(document.activeElement, button);
+  }
+  escape(button);
+  assert.equal(reachedPage, 1);
+});
+
+test('the empty chat turns through example questions until the first message', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  const shown = () => $('#gev-chat-input').placeholder;
+  const first = shown();
+  assert.match(first, /^Try “.+”$/);
+  t.mock.timers.tick(6000);
+  await settle();
+  assert.match(shown(), /^Try “.+”$/);
+  assert.notEqual(shown(), first);
+  ui.update('chat', { minimized: true });
+  await settle();
+  assert.equal(shown(), 'Ask GEV anything about the map…');
+  ui.update('chat', { minimized: false, empty: false });
+  await settle();
+  assert.equal(shown(), 'Ask GEV anything about the map…');
+  // Nothing turns behind a conversation, a minimized or a closed chat: the
+  // question is the one that was showing.
+  for (const away of [{ empty: false }, { minimized: true }, { open: false }]) {
+    ui.update('chat', { open: true, minimized: false, empty: true });
+    await settle();
+    const before = shown();
+    ui.update('chat', away);
+    await settle();
+    t.mock.timers.tick(6000);
+    ui.update('chat', { open: true, minimized: false, empty: true });
+    await settle();
+    assert.equal(shown(), before, JSON.stringify(away));
+  }
+});
+
+test('a closed chat opens docked; the bar and Settings keep its place', (t) => {
+  const ui = createTestVoiceUi({ panel: true });
+  let fresh = 0;
+  const control = bindChatControl({
+    ui,
+    session: typedSession(),
+    onFreshOpen: () => fresh++,
+  });
+  t.after(() => control.destroy());
+  ui.emit('chat-button');
+  assert.equal(fresh, 1);
+  ui.emit('chat-minimize');
+  ui.emit('chat-restore');
+  assert.equal(fresh, 1);
+  ui.emit('chat-close');
+  ui.emit('chat-button');
+  assert.equal(fresh, 2);
+});
+
+for (const [from, to, dir] of [
+  ['en', 'ar', 'ltr'],
+  ['ar', 'en', 'rtl'],
+])
+  test(`a chat card made in ${from} keeps its direction after a switch to ${to}`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const { session, send, reply } = chat(t, { pinia });
+    await send('How far is 45 minutes by helicopter from Arusha?');
+    session.emit({
+      type: 'action-call',
+      callId: 'call-1',
+      name: 'resolve_area',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId: 'call-1',
+      name: 'resolve_area',
+      result: {
+        ok: true,
+        name: 'Arusha',
+        areaKm2: 101760,
+        approximate: true,
+        display: { source: 'OpenStreetMap' },
+      },
+    });
+    await reply('Done.', { final: true });
+    await settle();
+    const directions = () => [
+      ...new Set(
+        [
+          ...document.querySelectorAll(
+            '.gev-chat-result :is(.gev-chat-result-title, .ui-chip, li)',
+          ),
+        ].map((el) => el.getAttribute('dir')),
+      ),
+    ];
+    assert.deepEqual(directions(), [dir]);
+    await setLocale(to);
+    await settle();
+    assert.deepEqual(directions(), [dir]);
+    assert.equal($('.gev-chat-result').getAttribute('dir'), null);
+  });
+
+for (const [from, to, made, isolate] of [
+  ['en', 'ar', 'ltr', '\u2067'],
+  ['ar', 'en', 'rtl', '\u2066'],
+])
+  test(`an outline that ends after a switch from ${from} to ${to} gives its note the direction it is worded in`, async (t) => {
+    t.after(() => setLocale('en'));
+    await setLocale(from);
+    const { pinia, settle } = mountVoiceView(t);
+    const { session, control, send, reply } = chat(t, { pinia });
+    await send('Outline Cairo and Atlantis');
+    session.emit({
+      type: 'action-call',
+      callId: 'call-1',
+      name: 'annotate_map',
+      arguments: {},
+    });
+    session.emit({
+      type: 'action-result',
+      callId: 'call-1',
+      name: 'annotate_map',
+      result: attachVoiceResult('annotate_map', {
+        ok: true,
+        outlinePending: true,
+        failedLabels: ['Atlantis'],
+        items: [{ ok: true, id: 'a1', label: 'Cairo', outlinePending: true }],
+      }),
+    });
+    await reply('Done.', { final: true });
+    await settle();
+    const title = () => $('.gev-chat-result-title').getAttribute('dir');
+    const notes = () =>
+      [...document.querySelectorAll('.gev-chat-result-notes li')].map((li) => [
+        li.textContent,
+        li.getAttribute('dir'),
+      ]);
+    const notFound = [
+      t18n('Not found: {places}', { places: 'Atlantis' }),
+      made,
+    ];
+    const tracing = [t18n('Tracing outlines'), made];
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [notFound, tracing]);
+    await setLocale(to);
+    await settle();
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [notFound, tracing]);
+    control.outline({ id: 'a1', status: 'failed' });
+    await settle();
+    assert.equal(title(), made);
+    assert.deepEqual(notes(), [
+      notFound,
+      [
+        `${isolate}${t18n('No outline: {places}', { places: 'Cairo' })}\u2069`,
+        made,
+      ],
+    ]);
+  });

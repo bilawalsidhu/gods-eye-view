@@ -481,7 +481,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     pointer-events: none;
   }
 }
-/* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
+/* Hover / keyboard-focus popover showing the full unclipped active supplier list.
+   While it is open the line rises above the dock's layer (omnibar-dock.css),
+   or chat docked beside the search bar would cover it. */
+#gev-credits:has(.gev-credits-popover) {
+  z-index: 150;
+}
 #gev-credits .gev-credits-popover {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -1039,4 +1044,10 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 :root[data-theme='slate'] {
   --corner-scale: 0.5;
+}
+
+:root[data-theme='graphite'] {
+  --corner-scale: 0.25;
+  --font-mono: var(--font-sans);
+  --accent-glow: transparent;
 }

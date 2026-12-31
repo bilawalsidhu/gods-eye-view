@@ -35,6 +35,7 @@ export const WORLD_OVERLAY_OCCLUDER_SELECTORS = Object.freeze([
   '#global-loading-status',
   '#toast.visible',
   '#gev-voice-control',
+  '#gev-voice-control [data-beside-dock]',
   '#cesium-credits',
   '#gev-credits',
   '.hud-top-left',

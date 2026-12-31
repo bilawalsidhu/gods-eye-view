@@ -9,10 +9,10 @@
 /** The most entries of one source the overlay host keeps before projecting them. */
 export const MAX_SOURCE_COHORT_LIMIT = 900;
 
-// The page's theme, read once as this module loads: a canvas cannot use CSS
-// variables, and a frame must not look them up. Each default is the one
-// src/ui/styles/map-cards.css sets, for a page without that sheet, and stands in
-// for a value the canvas could not use.
+// The page's theme, read as this module loads and again when the page changes
+// theme: a canvas cannot use CSS variables, and a frame must not look them up.
+// Each default is the one src/ui/styles/map-cards.css sets, for a page without
+// that sheet, and stands in for a value the canvas could not use.
 const _root = globalThis.document?.documentElement;
 const _theme = _root && globalThis.getComputedStyle?.(_root);
 const themed = (name) => _theme?.getPropertyValue?.(name)?.trim() || '';
@@ -44,62 +44,177 @@ function pixels(name, fallback) {
   return value ? Number(value[1]) : fallback;
 }
 
-const CARD = channels('--map-card-rgb', '4, 12, 16');
-const LINE = channels('--map-line-rgb', '190, 232, 242');
-const LEADER = channels('--map-leader-rgb', '147, 213, 228');
-const ACCENT_RGB = channels('--map-accent-rgb', '107, 232, 255');
-const GLASS = channels('--map-glass-rgb', '2, 18, 26');
-const BRACKET = channels('--map-bracket-rgb', '0, 244, 255');
-const INK_HEX = hex('--map-ink-rgb', '#05080C');
-// Labels beside contacts are placed by one digit's width, so theirs is a
-// fixed-pitch font.
-const FIXED_FONT = themed('--map-fixed-font') || 'JetBrains Mono, monospace';
-const LABEL_RADIUS = pixels('--map-label-radius', 2);
+/** Every value the page's theme decides, as the theme stands now. */
+function readLook() {
+  const CARD = channels('--map-card-rgb', '4, 12, 16');
+  const LINE = channels('--map-line-rgb', '190, 232, 242');
+  const LEADER = channels('--map-leader-rgb', '147, 213, 228');
+  const ACCENT_RGB = channels('--map-accent-rgb', '107, 232, 255');
+  const GLASS = channels('--map-glass-rgb', '2, 18, 26');
+  const BRACKET = channels('--map-bracket-rgb', '0, 244, 255');
+  const INK_HEX = hex('--map-ink-rgb', '#05080C');
+  // Labels beside contacts are placed by one digit's width, so theirs is a
+  // fixed-pitch font.
+  const FIXED_FONT = themed('--map-fixed-font') || 'JetBrains Mono, monospace';
+  const LABEL_RADIUS = pixels('--map-label-radius', 2);
+  // Map-card fonts: JetBrains Mono has no Arabic or Hebrew glyphs and the
+  // generic monospace fallback is a fixed-pitch Arabic face that stretches every
+  // word; Arabic falls through to Noto Sans Arabic, Hebrew to Noto Sans Hebrew
+  // (both loaded with the page fonts).
+  const FONT =
+    themed('--map-font') ||
+    '"JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace';
 
-/** Shared visual tokens used by every world-overlay source. */
-// Map-card fonts: JetBrains Mono has no Arabic or Hebrew glyphs and the
-// generic monospace fallback is a fixed-pitch Arabic face that stretches every
-// word; Arabic falls through to Noto Sans Arabic, Hebrew to Noto Sans Hebrew
-// (both loaded with the page fonts).
-const FONT =
-  themed('--map-font') ||
-  '"JetBrains Mono", "Noto Sans Arabic", "Noto Sans Hebrew", monospace';
+  const NEWS_FONT =
+    themed('--map-news-font') ||
+    'Inter, "Noto Sans Arabic", system-ui, sans-serif';
 
-const NEWS_FONT =
-  themed('--map-news-font') ||
-  'Inter, "Noto Sans Arabic", system-ui, sans-serif';
+  return {
+    NEWS_CARD_FONTS: {
+      title: `600 11px ${NEWS_FONT}`,
+      meta: `9px ${FONT}`,
+      credit: `8px ${NEWS_FONT}`,
+    },
+    WORLD_OVERLAY_STYLE: {
+      background: `rgba(${CARD}, 0.82)`,
+      selectedBackground: `rgba(${channels('--map-card-selected-rgb', '5, 18, 24')}, 0.94)`,
+      border: `rgba(${LINE}, 0.18)`,
+      selectedBorder: `rgba(${ACCENT_RGB}, 0.72)`,
+      title: `rgba(${channels('--map-text-rgb', '232, 240, 244')}, 0.96)`,
+      detail: `rgba(${channels('--map-detail-rgb', '147, 161, 173')}, 0.92)`,
+      leader: `rgba(${LEADER}, 0.58)`,
+      accent: hex('--map-accent-rgb', '#6be8ff'),
+      // A selected or outlined mark that is not a card.
+      mark: hex('--map-mark-rgb', '#00d4ff'),
+      fontLabel: `500 10px ${FONT}`,
+      fontTrack: `600 10px ${FONT}`,
+      fontTitle: `600 12px ${FONT}`,
+      fontDetail: `500 10.5px ${FONT}`,
+      fontSelected: `600 13px ${FONT}`,
+      fontTrackedTitle: `600 13px ${FONT}`,
+      fontTrackedDetail: `500 11px ${FONT}`,
+      radius: pixels('--map-card-radius', 4),
+      anchorDotRadius: 3.2,
+      anchorDotStrokeWidth: 1,
+      anchorDotStroke: `rgba(${CARD}, 0.96)`,
+      leaderWidth: 1.35,
+    },
+    CCTV_THUMBNAIL_STYLE: {
+      padding: 4,
+      titleHeight: 13,
+      titleChars: 15,
+      background: `rgba(${CARD}, 0.82)`,
+      titleColor: `rgba(${channels('--map-caption-rgb', '210, 236, 244')}, 0.95)`,
+      titleFont: `600 10px ${FIXED_FONT}`,
+      accent: `rgb(${ACCENT_RGB})`,
+      leader: `rgba(${ACCENT_RGB}, 0.6)`,
+      rule: `rgba(${ACCENT_RGB}, 0.95)`,
+      ruleHeight: 2,
+      radius: LABEL_RADIUS,
+    },
+    NATIVE_CARD_STYLE: {
+      radius: LABEL_RADIUS,
+      plateAlpha: 0.84,
+      borderColor: hex('--map-glass-line-rgb', '#e8f4ff'),
+      borderAlpha: 0.18,
+      borderWidth: 0.85,
+      shelfCasingColor: INK_HEX,
+      shelfCasingAlpha: 0.24,
+      shelfCasingWidth: 2.0,
+      shelfAccentAlpha: 0.92,
+      shelfAccentWidth: 1.25,
+      dividerColor: `rgba(${channels('--map-glass-line-rgb', '232, 244, 255')}, 0.12)`,
+      dividerHeight: 6,
+      detailColor: `rgba(${channels('--map-glass-detail-rgb', '214, 228, 236')}, 0.88)`,
+      mutedColor: `rgba(${channels('--map-glass-muted-rgb', '147, 168, 182')}, 0.78)`,
+      microColor: `rgba(${channels('--map-glass-small-rgb', '200, 224, 238')}, 0.86)`,
+      emphasisInk: INK_HEX,
+      filledInk: hex('--map-filled-ink-rgb', '#06130b'),
+      emphasisStroke: `rgba(${channels('--map-chip-line-rgb', '3, 8, 12')}, 0.55)`,
+      // Behind the glass close in, and around the words on it.
+      smokeColor: hex('--map-smoke-rgb', '#050a12'),
+      haloColor: hex('--map-halo-rgb', '#04080e'),
+      padX: 8,
+      padY: 6,
+      minWidth: 132,
+      maxWidth: 236,
+      titleHeight: 15,
+      lineHeight: 14,
+      microGap: 6,
+      chipPadX: 4,
+      chipGap: 6,
+      chipHeight: 13,
+      tickGapPx: 10,
+      morphDurationMs: 160,
+      detailFadeStartMs: 80,
+      detailFadeEndMs: 200,
+      fontTitle: `600 12px ${FONT}`,
+      fontMicro: `500 10px ${FONT}`,
+      fontDetail: `500 10px ${FONT}`,
+      fontChip: `700 9px ${FONT}`,
+    },
+    DETECTION_STYLE: {
+      font: `600 10px ${FIXED_FONT}`,
+      microFont: `500 9px ${FIXED_FONT}`,
+      glowPx: 3,
+    },
+    bracket: {
+      line: `rgba(${BRACKET}, 0.9)`,
+      label: `rgba(${channels('--map-bracket-text-rgb', '200, 250, 255')}, 0.97)`,
+      labelBg: `rgba(${GLASS}, 0.66)`,
+      calloutPlate: `rgba(${GLASS}, 0.46)`,
+      calloutPlateSpace: `rgba(${GLASS}, 0.54)`,
+      glow: `rgba(${BRACKET}, 0.4)`,
+      dim: 'rgba(150, 200, 215, 0.66)',
+      cardBorder: 'rgba(255, 255, 255, 0.12)',
+      blend: 'screen',
+      filter: 'contrast(1.05) saturate(1.05)',
+      scanline: 0.05,
+      tiers: {
+        civil: '#22e0ff',
+        military: '#ffb347',
+        sea: '#3fe0c8',
+        space: '#bda4ff',
+        vehicle: '#8fa6b4',
+        veh_jam: '#e05252',
+        veh_slow: '#f0b23e',
+        veh_free: '#2ecc71',
+        veh_nodata: '#c9c9c9',
+        transit_bus: '#5EF08A',
+        transit_trolleybus: '#B6F04A',
+        transit_tram: '#FFC24A',
+        transit_cable_tram: '#FF8F4A',
+        transit_subway: '#FF4538',
+        transit_monorail: '#FF6FB8',
+        transit_rail: '#D9A6FF',
+        transit_funicular: '#E8C98A',
+        transit_aerial_lift: '#7FA8FF',
+        transit_ferry: '#5FD6FF',
+        transit_unknown: '#D8DDE5',
+        fire: '#ff5a36',
+        seismic: '#ff5fa2',
+        launch: '#fff1c2',
+        fixture: '#7fb6c4',
+        site: '#c9a36a',
+        emergency: '#ff3b30',
+        aq_good: '#2ecc71',
+        aq_moderate: '#f1c40f',
+        aq_usg: '#ff8c38',
+        aq_unhealthy: '#ff4538',
+        aq_very_unhealthy: '#c85aff',
+        aq_hazardous: '#d6336c',
+      },
+    },
+  };
+}
+
+const look = readLook();
 
 /** The fonts of a news card. */
-export const NEWS_CARD_FONTS = Object.freeze({
-  title: `600 11px ${NEWS_FONT}`,
-  meta: `9px ${FONT}`,
-  credit: `8px ${NEWS_FONT}`,
-});
+export const NEWS_CARD_FONTS = look.NEWS_CARD_FONTS;
 
-export const WORLD_OVERLAY_STYLE = Object.freeze({
-  background: `rgba(${CARD}, 0.82)`,
-  selectedBackground: `rgba(${channels('--map-card-selected-rgb', '5, 18, 24')}, 0.94)`,
-  border: `rgba(${LINE}, 0.18)`,
-  selectedBorder: `rgba(${ACCENT_RGB}, 0.72)`,
-  title: `rgba(${channels('--map-text-rgb', '232, 240, 244')}, 0.96)`,
-  detail: `rgba(${channels('--map-detail-rgb', '147, 161, 173')}, 0.92)`,
-  leader: `rgba(${LEADER}, 0.58)`,
-  accent: hex('--map-accent-rgb', '#6be8ff'),
-  // A selected or outlined mark that is not a card.
-  mark: hex('--map-mark-rgb', '#00d4ff'),
-  fontLabel: `500 10px ${FONT}`,
-  fontTrack: `600 10px ${FONT}`,
-  fontTitle: `600 12px ${FONT}`,
-  fontDetail: `500 10.5px ${FONT}`,
-  fontSelected: `600 13px ${FONT}`,
-  fontTrackedTitle: `600 13px ${FONT}`,
-  fontTrackedDetail: `500 11px ${FONT}`,
-  radius: pixels('--map-card-radius', 4),
-  anchorDotRadius: 3.2,
-  anchorDotStrokeWidth: 1,
-  anchorDotStroke: `rgba(${CARD}, 0.96)`,
-  leaderWidth: 1.35,
-});
+/** Shared visual tokens used by every world-overlay source. */
+export const WORLD_OVERLAY_STYLE = look.WORLD_OVERLAY_STYLE;
 
 /** Host options for a source that shows one selected, still card. */
 export const SELECTED_CARD_SOURCE_OPTIONS = Object.freeze({
@@ -156,19 +271,7 @@ export function cardClearance(
 }
 
 /** CCTV's field-tested thumbnail-card overrides on top of shared card chrome. */
-export const CCTV_THUMBNAIL_STYLE = Object.freeze({
-  padding: 4,
-  titleHeight: 13,
-  titleChars: 15,
-  background: WORLD_OVERLAY_STYLE.background,
-  titleColor: `rgba(${channels('--map-caption-rgb', '210, 236, 244')}, 0.95)`,
-  titleFont: `600 10px ${FIXED_FONT}`,
-  accent: `rgb(${ACCENT_RGB})`,
-  leader: `rgba(${ACCENT_RGB}, 0.6)`,
-  rule: `rgba(${ACCENT_RGB}, 0.95)`,
-  ruleHeight: 2,
-  radius: LABEL_RADIUS,
-});
+export const CCTV_THUMBNAIL_STYLE = look.CCTV_THUMBNAIL_STYLE;
 
 /**
  * Shared visual tokens for the unified native selected/tracked map card
@@ -177,54 +280,10 @@ export const CCTV_THUMBNAIL_STYLE = Object.freeze({
  * cardinal tick T-junction, zero `shadowBlur`) so ambient labels and selected
  * cards belong to one coherent AR family.
  */
-export const NATIVE_CARD_STYLE = Object.freeze({
-  radius: LABEL_RADIUS,
-  plateAlpha: 0.84,
-  borderColor: hex('--map-glass-line-rgb', '#e8f4ff'),
-  borderAlpha: 0.18,
-  borderWidth: 0.85,
-  shelfCasingColor: INK_HEX,
-  shelfCasingAlpha: 0.24,
-  shelfCasingWidth: 2.0,
-  shelfAccentAlpha: 0.92,
-  shelfAccentWidth: 1.25,
-  dividerColor: `rgba(${channels('--map-glass-line-rgb', '232, 244, 255')}, 0.12)`,
-  dividerHeight: 6,
-  detailColor: `rgba(${channels('--map-glass-detail-rgb', '214, 228, 236')}, 0.88)`,
-  mutedColor: `rgba(${channels('--map-glass-muted-rgb', '147, 168, 182')}, 0.78)`,
-  microColor: `rgba(${channels('--map-glass-small-rgb', '200, 224, 238')}, 0.86)`,
-  emphasisInk: INK_HEX,
-  filledInk: hex('--map-filled-ink-rgb', '#06130b'),
-  emphasisStroke: `rgba(${channels('--map-chip-line-rgb', '3, 8, 12')}, 0.55)`,
-  // Behind the glass close in, and around the words on it.
-  smokeColor: hex('--map-smoke-rgb', '#050a12'),
-  haloColor: hex('--map-halo-rgb', '#04080e'),
-  padX: 8,
-  padY: 6,
-  minWidth: 132,
-  maxWidth: 236,
-  titleHeight: 15,
-  lineHeight: 14,
-  microGap: 6,
-  chipPadX: 4,
-  chipGap: 6,
-  chipHeight: 13,
-  tickGapPx: 10,
-  morphDurationMs: 160,
-  detailFadeStartMs: 80,
-  detailFadeEndMs: 200,
-  fontTitle: `600 12px ${FONT}`,
-  fontMicro: `500 10px ${FONT}`,
-  fontDetail: `500 10px ${FONT}`,
-  fontChip: `700 9px ${FONT}`,
-});
+export const NATIVE_CARD_STYLE = look.NATIVE_CARD_STYLE;
 
 /** Detection fonts and compositor glow retained for the sensor overlay. */
-export const DETECTION_STYLE = Object.freeze({
-  font: `600 10px ${FIXED_FONT}`,
-  microFont: `500 9px ${FIXED_FONT}`,
-  glowPx: 3,
-});
+export const DETECTION_STYLE = look.DETECTION_STYLE;
 
 /**
  * Alpha of the tracked readout card's backing plate — the legibility reference
@@ -402,69 +461,23 @@ export const DETECTION_THEME_MAP = Object.freeze({
       aq_hazardous: '#d6336c',
     },
   },
-  _default: {
-    line: `rgba(${BRACKET}, 0.9)`,
-    label: `rgba(${channels('--map-bracket-text-rgb', '200, 250, 255')}, 0.97)`,
-    labelBg: `rgba(${GLASS}, 0.66)`,
-    calloutPlate: `rgba(${GLASS}, 0.46)`,
-    calloutPlateSpace: `rgba(${GLASS}, 0.54)`,
-    glow: `rgba(${BRACKET}, 0.4)`,
-    dim: 'rgba(150, 200, 215, 0.66)',
-    cardBorder: 'rgba(255, 255, 255, 0.12)',
-    blend: 'screen',
-    filter: 'contrast(1.05) saturate(1.05)',
-    scanline: 0.05,
-    tiers: {
-      civil: '#22e0ff',
-      military: '#ffb347',
-      sea: '#3fe0c8',
-      space: '#bda4ff',
-      vehicle: '#8fa6b4',
-      veh_jam: '#e05252',
-      veh_slow: '#f0b23e',
-      veh_free: '#2ecc71',
-      veh_nodata: '#c9c9c9',
-      transit_bus: '#5EF08A',
-      transit_trolleybus: '#B6F04A',
-      transit_tram: '#FFC24A',
-      transit_cable_tram: '#FF8F4A',
-      transit_subway: '#FF4538',
-      transit_monorail: '#FF6FB8',
-      transit_rail: '#D9A6FF',
-      transit_funicular: '#E8C98A',
-      transit_aerial_lift: '#7FA8FF',
-      transit_ferry: '#5FD6FF',
-      transit_unknown: '#D8DDE5',
-      fire: '#ff5a36',
-      seismic: '#ff5fa2',
-      launch: '#fff1c2',
-      fixture: '#7fb6c4',
-      site: '#c9a36a',
-      emergency: '#ff3b30',
-      aq_good: '#2ecc71',
-      aq_moderate: '#f1c40f',
-      aq_usg: '#ff8c38',
-      aq_unhealthy: '#ff4538',
-      aq_very_unhealthy: '#c85aff',
-      aq_hazardous: '#d6336c',
-    },
-  },
+  _default: look.bracket,
 });
 
 function plateWithAlpha(rgba, alpha) {
   const match = /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,/.exec(String(rgba));
   return match
     ? `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`
-    : `rgba(${GLASS}, ${alpha})`;
+    : `rgba(${channels('--map-glass-rgb', '2, 18, 26')}, ${alpha})`;
 }
 
 /**
  * Precomputed native-card backing plates derived directly from each detection
  * theme's `calloutPlate` hue at `NATIVE_CARD_STYLE.plateAlpha` (0.84), plus a
- * neutral dark glass tone for monochrome Noir. Resolved once at module load so
+ * neutral dark glass tone for monochrome Noir. Resolved as the page's theme is read, so
  * theme switches and per-frame paints allocate nothing.
  */
-export const NATIVE_CARD_THEME_PLATES = Object.freeze({
+export const NATIVE_CARD_THEME_PLATES = {
   retro: plateWithAlpha(
     DETECTION_THEME_MAP.retro.calloutPlate,
     NATIVE_CARD_STYLE.plateAlpha,
@@ -482,7 +495,7 @@ export const NATIVE_CARD_THEME_PLATES = Object.freeze({
     DETECTION_THEME_MAP._default.calloutPlate,
     NATIVE_CARD_STYLE.plateAlpha,
   ),
-});
+};
 
 /**
  * Resolve any visual preset / alias (`crt`, `nvg`, `flir`, `noir`, `normal`,
@@ -515,13 +528,13 @@ export function nativeCardPlateForTheme(themeName) {
  * each detection theme's `calloutPlate` so ambient glass labels/cards share
  * the exact backdrop grammar as Flights/Vessels/Satellites callouts.
  */
-export const GLASS_CALLOUT_THEME_PLATES = Object.freeze({
+export const GLASS_CALLOUT_THEME_PLATES = {
   retro: DETECTION_THEME_MAP.retro.calloutPlate,
   surveillance: DETECTION_THEME_MAP.surveillance.calloutPlate,
   thermal: DETECTION_THEME_MAP.thermal.calloutPlate,
   noir: 'rgba(18, 18, 20, 0.46)',
   _default: DETECTION_THEME_MAP._default.calloutPlate,
-});
+};
 
 /**
  * Return the precomputed translucent callout plate color for a visual theme.
@@ -595,3 +608,55 @@ export function mixColorTowardWhite(color, pct = 0.28) {
   const b = Math.round(parsed.b * (1 - ratio) + 255 * ratio);
   return `rgb(${r}, ${g}, ${b})`;
 }
+
+const _lookListeners = new Set();
+let _lookRevision = 0;
+
+/** Changes with the page's theme: a key for what was painted in one. */
+export const overlayLookRevision = () => _lookRevision;
+
+/**
+ * Called after the page changes theme, with the new values already in the
+ * exports above. `renewed` is a card value of the old look as the new one has
+ * it, for what was copied from them; any other value comes back as it was.
+ * @param {(renewed: (value: *) => *) => void} listener
+ * @returns {() => void} Stops the calls.
+ */
+export function onOverlayLook(listener) {
+  _lookListeners.add(listener);
+  return () => _lookListeners.delete(listener);
+}
+
+/** Take the page's theme as it is now: the same objects, with its values. */
+export function refreshOverlayLook() {
+  const next = readLook();
+  const swaps = new Map();
+  for (const [name, values] of Object.entries(next)) {
+    // Bracket colours are looked up as they are drawn, never copied.
+    if (name !== 'bracket')
+      for (const [key, value] of Object.entries(values))
+        // Only the news layer uses the mark, and it draws its markers again;
+        // other layers have that colour as their own.
+        if (
+          key !== 'mark' &&
+          typeof value === 'string' &&
+          look[name][key] !== value
+        )
+          swaps.set(look[name][key], value);
+    Object.assign(look[name], values);
+  }
+  NATIVE_CARD_THEME_PLATES._default = plateWithAlpha(
+    look.bracket.calloutPlate,
+    NATIVE_CARD_STYLE.plateAlpha,
+  );
+  GLASS_CALLOUT_THEME_PLATES._default = look.bracket.calloutPlate;
+  _lookRevision++;
+  const renewed = (value) => swaps.get(value) ?? value;
+  for (const listener of _lookListeners) listener(renewed);
+}
+
+if (_theme && typeof globalThis.MutationObserver === 'function')
+  new globalThis.MutationObserver(refreshOverlayLook).observe(_root, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  });
