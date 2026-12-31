@@ -16,7 +16,7 @@ export const PANEL_RAIL_ITEMS = Object.freeze({
   'scene-panel': { icon: 'movie', label: msg('AUTHORING') },
   // `context` keeps the panel's name apart from the satellite class of the
   // same English word.
-  'pp-toggles': { icon: 'palette', label: msg('VISUAL'), context: 'panel' },
+  'pp-toggles': { icon: 'tune', label: msg('VISUAL'), context: 'panel' },
   // Weather, News and Recent Imagery have list tabs in Context.
   // Space Missions shows its list in Inspect.
   'global-context-panel': { icon: 'radar', label: msg('CONTEXT') },

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { msg, t } from '../../../i18n/index.js';
+import { formatNumber, msg, t } from '../../../i18n/index.js';
 import { prefersReducedMotion } from '../../../reducedMotion.js';
 import { answerSlots } from '../../answerSlots.js';
 import { vOwnedValue } from '../../rail/ownedValue.js';
@@ -40,6 +40,20 @@ const attachedCount = computed(
     props.view.chat.attachments.length +
     (props.view.chat.draftReferenceName ? 1 : 0),
 );
+
+// The browser cuts a longer paste at the box's limit without a word, so near it
+// the box counts what it holds.
+const MESSAGE_MAX = 4000;
+const written = ref(0);
+watch(
+  () => props.view.chat.draftRevision,
+  () => (written.value = props.view.chat.draft?.length ?? 0),
+  { immediate: true },
+);
+const onInput = ({ target }) => {
+  written.value = target.value.length;
+  emit('chat-input', target.value);
+};
 
 // Keep the newest message in view as the conversation grows, while the
 // reader is at the bottom: one who scrolled up to read stays there until
@@ -197,7 +211,8 @@ function inlineRuns(value) {
       <span class="gev-chat-drag-grip" aria-hidden="true"><svg viewBox="0 0 10 14" width="10" height="14" fill="currentColor"><circle cx="3" cy="3" r="1.1"></circle><circle cx="7" cy="3" r="1.1"></circle><circle cx="3" cy="7" r="1.1"></circle><circle cx="7" cy="7" r="1.1"></circle><circle cx="3" cy="11" r="1.1"></circle><circle cx="7" cy="11" r="1.1"></circle></svg></span>
       <UiCollapseButton id="gev-chat-restore" :expanded="!props.view.chat.minimized" controls="gev-chat-messages" :label="t('Expand chat')" @click="emit('chat-restore')" />
       <UiButton id="gev-chat-attach" :disabled="props.view.chat.busy" :aria-label="t('Add attachment')" :aria-expanded="String(props.view.chat.attachMenuOpen)" aria-controls="gev-chat-attach-menu" @click="emit('chat-attach-toggle')" @keydown="emit('chat-attach-keydown', $event)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"></path></svg></UiButton>
-      <textarea id="gev-chat-input" v-owned-value="{ text: props.view.chat.draft, revision: props.view.chat.draftRevision }" :rows="props.view.chat.rows" maxlength="4000" :aria-label="t('Message GEV')" :placeholder="placeholder()" @input="emit('chat-input', $event.target.value)" @keydown="emit('chat-keydown', $event)"></textarea>
+      <textarea id="gev-chat-input" v-owned-value="{ text: props.view.chat.draft, revision: props.view.chat.draftRevision }" :rows="props.view.chat.rows" :maxlength="MESSAGE_MAX" :aria-label="t('Message GEV')" :placeholder="placeholder()" @input="onInput" @keydown="emit('chat-keydown', $event)"></textarea>
+      <output v-if="written >= MESSAGE_MAX * 0.9" id="gev-chat-length" for="gev-chat-input" :data-full="String(written >= MESSAGE_MAX)">{{ formatNumber(written) }} / {{ formatNumber(MESSAGE_MAX) }}</output>
       <UiButton variant="primary" id="gev-chat-send" :type="props.view.chat.busy ? 'button' : 'submit'" :disabled="props.view.chat.sendDisabled" :data-busy="String(props.view.chat.busy)" :aria-label="props.view.chat.busy ? t('Stop reply') : t('Send message')" :title="props.view.chat.busy ? t('Stop reply') : t('Send message')" @click="props.view.chat.busy && emit('chat-stop')"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path class="gev-chat-enter-icon" d="M19 5v8H5m5-5-5 5 5 5"></path><rect class="gev-chat-stop-icon" x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"></rect></svg></UiButton>
     </form>
   </section>

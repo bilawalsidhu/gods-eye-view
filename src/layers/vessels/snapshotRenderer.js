@@ -35,6 +35,7 @@ export function createVesselSnapshotRenderer({
   cards,
   photos,
   followsClock,
+  keepMissingMs = () => undefined,
 }) {
   /**
    * `replace`: the rows are the world at another time (see VesselRecords).
@@ -66,7 +67,10 @@ export function createVesselSnapshotRenderer({
         cap: rendering.renderRowLimit(),
         ...(replace && { replace }),
         ...(handover && { handover }),
-        ...(follow && { follow }),
+        ...(follow && {
+          follow,
+          keepMissingMs: keepMissingMs(),
+        }),
       },
       {
         add(record) {
