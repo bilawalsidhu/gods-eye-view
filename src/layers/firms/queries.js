@@ -33,6 +33,7 @@ import {
   isFirmsOrbitalQuiet,
 } from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { worldClock } from '../../time/worldClock.js';
 import { canvasOf } from '../../render/rendererOf.js';
 import {
   getSpotlightMode,
@@ -42,11 +43,12 @@ import {
 } from '../../data/spotlight.js';
 
 /**
- * A refresh's fires listed a paint, and those only counted: a day's fires
- * (some 100,000) listed in one paint hold it for about 200 ms.
+ * A refresh's fires listed a paint: a day's fires (some 100,000) listed in
+ * one paint hold it for about 200 ms.
  */
 const LISTED_A_PAINT = 6_000;
-const COUNTED_A_PAINT = 30_000;
+/** The furthest a playing timeline's next snapshot is past the one before. */
+const NEXT_SNAPSHOT_MS = 2 * HOUR_MS;
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
@@ -911,19 +913,20 @@ export function createQueries({
     quiet: false,
     // Each slot's fire, for the spotlight's tests (`describe`).
     bySlot: [],
-    // The feed's fires and the filter it was made from (`mayListInParts`).
+    // The feed's fires, the filter and the map clock's jumps it was made
+    // from (`mayListInParts`).
     allFires: null,
     filter: null,
+    jumps: 0,
+    // The time its fires were for (`_at`), null live.
+    snapshotAt: null,
   };
   // A refresh's walk while it is listed in parts (`listPart`), its fires by
-  // key in `detect.next`: `counted` fires looked at, `fresh` of them new, and
-  // as `detect`'s the rest. No fires: none is.
+  // key in `detect.next`: as `detect`'s the rest. No fires: none is.
   const coming = {
     fires: null,
     maxCount: 0,
     revision: null,
-    counted: 0,
-    fresh: 0,
     at: 0,
     walked: 0,
     count: 0,
@@ -1089,7 +1092,8 @@ export function createQueries({
   /**
    * Whether a refresh's fires may be listed over several paints, the walk
    * before read until they are: only where nothing but the feed's fires
-   * changed, so a filter, a cap or a pick shows at once.
+   * changed, so a filter, a cap or a pick shows at once, and so does a jump in
+   * time, where labels of the fires before would hold the places of others.
    */
   function mayListInParts(fires, selectedFire, maxCount, wasUsed) {
     return (
@@ -1101,46 +1105,58 @@ export function createQueries({
       !detect.selected &&
       detect.maxCount === maxCount &&
       detect.filter === layerState._filter &&
-      detect.allFires !== layerState._allFires
+      detect.allFires !== layerState._allFires &&
+      detect.jumps === worldClock.getState().jumps &&
+      isNextSnapshot()
     );
   }
 
   /**
-   * One paint's part of listing a refresh's fires: first how many are new is
-   * counted, so the columns grow once, then each is written to its slot, which
+   * Whether the fires held are for the time of the walk's or a little on. A
+   * read under way at a jump may land after it, for the time before: the
+   * clock's jumps alone would take the jump's own fires for the next.
+   */
+  function isNextSnapshot() {
+    const before = detect.snapshotAt;
+    const now = layerState._at ?? null;
+    if (before === null || now === null) return before === now;
+    return now >= before && now - before <= NEXT_SNAPSHOT_MS;
+  }
+
+  /** How many of the first `most` fires the walk does not list. */
+  function countFresh(fires, most) {
+    let fresh = 0;
+    for (let i = 0; i < most; i++) {
+      const fire = fires[i];
+      if (!detect.listed.has((fire._detKey ??= fireDetectionKey(fire))))
+        fresh++;
+    }
+    return fresh;
+  }
+
+  /**
+   * One paint's part of listing a refresh's fires (the new
+   * ones counted first, so the columns grow once): each is written to its slot, which
    * detection does not read until all are listed and the order is theirs
    * (`takeParts`).
    * @returns {boolean} Whether all are listed.
    */
   function listPart(fires, maxCount, revision) {
     const src = detect.source;
+    const most = Math.min(fires.length, maxCount);
     if (coming.fires !== fires) {
       coming.fires = fires;
       coming.maxCount = maxCount;
       coming.revision = revision;
-      coming.counted = 0;
-      coming.fresh = 0;
       coming.at = 0;
       coming.walked = 0;
       coming.count = 0;
       detect.next.clear();
+      const fresh = countFresh(fires, most);
+      const grown = fresh - src.free.length;
+      if (grown > 0) src.reserve(src.high + grown);
+      src.reserveStrings(2 * fresh);
       src.listing = true;
-    }
-    const most = Math.min(fires.length, maxCount);
-    if (coming.counted < most) {
-      const end = Math.min(most, coming.counted + COUNTED_A_PAINT);
-      for (let i = coming.counted; i < end; i++) {
-        const fire = fires[i];
-        if (!detect.listed.has((fire._detKey ??= fireDetectionKey(fire))))
-          coming.fresh++;
-      }
-      coming.counted = end;
-      if (end === most) {
-        const grown = coming.fresh - src.free.length;
-        if (grown > 0) src.reserve(src.high + grown);
-        src.reserveStrings(2 * coming.fresh);
-      }
-      return false;
     }
     const end = Math.min(most, coming.at + LISTED_A_PAINT);
     for (let i = coming.at; i < end; i++)
@@ -1189,10 +1205,12 @@ export function createQueries({
     src.listing = false;
   }
 
-  /** The feed's fires and the filter the walk was made from. */
+  /** The feed's fires, the filter and the clock's jumps it was made from. */
   function noteWalkedFrom() {
     detect.allFires = layerState._allFires;
     detect.filter = layerState._filter;
+    detect.jumps = worldClock.getState().jumps;
+    detect.snapshotAt = layerState._at ?? null;
   }
 
   /** `next` is the walk: those it does not list are let go and unpinned. */

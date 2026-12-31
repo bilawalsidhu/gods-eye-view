@@ -8,6 +8,7 @@ import {
   NUM_FRP,
   NUM_SALIENCE,
 } from '../../data/detectionSource.js';
+import { worldClock } from '../../time/worldClock.js';
 import { createModel } from './model.js';
 import { createQueries } from './queries.js';
 
@@ -715,7 +716,7 @@ test('a refresh of many fires is listed over several paints, the walk before rea
   const source = layer.methods.getDetectionSource(EVERY);
   assert.equal(source.listing, true);
   assert.deepEqual(rows(source), before);
-  assert.ok(paintsToList(layer) > 1);
+  assert.equal(paintsToList(layer), 1);
   assert.equal(source.listing, false);
   const whole = firmsLayer(1);
   whole.layerState._firesByFrp = layer.layerState._firesByFrp;
@@ -741,8 +742,7 @@ test('a filter, a pick, a cap or another refresh met while listing in parts show
     layerState._allFires = layer.fires;
     methods.getDetectionSource(EVERY);
     let fires = refreshFires(layer, 300, 500);
-    methods.getDetectionSource(EVERY);
-    methods.getDetectionSource(EVERY);
+    assert.equal(methods.getDetectionSource(EVERY).listing, true);
     let query = EVERY;
     if (change === 'filter') {
       layerState._filter = { minFrp: 100 };
@@ -784,7 +784,7 @@ test('anchors that change while listing in parts are read for every fire', () =>
   layer.layerState._allFires = layer.fires;
   layer.methods.getDetectionSource(EVERY);
   refreshFires(layer, 0, 500);
-  for (let i = 0; i < 2; i++) layer.methods.getDetectionSource(EVERY);
+  layer.methods.getDetectionSource(EVERY);
   layer.height.value = 900;
   layer.revision.value++;
   paintsToList(layer);
@@ -802,7 +802,7 @@ test('leaving for orbital heights while listing in parts lets go of what was lis
   layer.layerState._allFires = layer.fires;
   const source = layer.methods.getDetectionSource(EVERY);
   refreshFires(layer, 300, 500);
-  for (let i = 0; i < 2; i++) layer.methods.getDetectionSource(EVERY);
+  layer.methods.getDetectionSource(EVERY);
   layer.setCameraHeight(9_000_000);
   assert.equal(layer.methods.getDetectionSource(EVERY), null);
   assert.equal(layer.counts.pinned.size, 0);
@@ -818,7 +818,7 @@ test('the fires before, come back while a refresh is listed in parts, are listed
   const before = rows(methods.getDetectionSource(EVERY));
   // The same detections, some at another power.
   for (const fire of refreshFires(layer, 300, 500)) fire.frp += 1;
-  for (let i = 0; i < 2; i++) methods.getDetectionSource(EVERY);
+  assert.equal(methods.getDetectionSource(EVERY).listing, true);
   layerState._allFires = layer.fires;
   layerState._firesByFrp = layer.fires;
   const source = methods.getDetectionSource(EVERY);
@@ -870,4 +870,47 @@ test('refresh after refresh of new fires keeps no string of the fires gone', () 
     rows(source).map((row) => row.cardEntryId),
     layerState._firesByFrp.map((fire) => `fire:${fire._detKey}`),
   );
+});
+
+test('a jump in time is listed at once, whether before a refresh or while one is listed in parts', () => {
+  try {
+    for (const listing of [false, true]) {
+      const layer = firmsLayer(7_500);
+      layer.layerState._allFires = layer.fires;
+      layer.methods.getDetectionSource(EVERY);
+      refreshFires(layer, 300, 500);
+      if (listing)
+        assert.equal(layer.methods.getDetectionSource(EVERY).listing, true);
+      worldClock.seek(Date.UTC(2026, 11, 1, listing ? 9 : 8));
+      const source = layer.methods.getDetectionSource(EVERY);
+      assert.equal(source.listing, false);
+      assert.equal(source.count, 7_700);
+    }
+  } finally {
+    worldClock.goLive();
+  }
+});
+
+test('fires for a time before, far on or live are listed at once, the next hour in parts', () => {
+  const hour = 3_600_000;
+  const at = Date.UTC(2026, 11, 1, 8);
+  for (const [next, inParts] of [
+    [at, true],
+    [at + hour, true],
+    [at + 3 * hour, false],
+    [at - hour, false],
+    [null, false],
+  ]) {
+    const layer = firmsLayer(7_500);
+    layer.layerState._allFires = layer.fires;
+    layer.layerState._at = at;
+    layer.methods.getDetectionSource(EVERY);
+    refreshFires(layer, 300, 500);
+    layer.layerState._at = next;
+    assert.equal(
+      layer.methods.getDetectionSource(EVERY).listing,
+      inParts,
+      String(next),
+    );
+  }
 });
