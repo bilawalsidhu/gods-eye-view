@@ -52,6 +52,7 @@ function layer() {
     feed: { _count: 0 },
     _icons: createContactIcons(),
     _models: new Map(),
+    _specCache: new Map(),
     _detectionObjects: new Map(),
     _simulatedIds: new Set(),
     _trackedIcao: null,
@@ -175,4 +176,47 @@ test('a lookup that answers without a field leaves the record’s own', () => {
   assert.equal(card.registration, 'N123AB');
   assert.equal(card.operator, 'Test Air');
   assert.equal(card.routeOrigin, 'KSFO');
+});
+
+test('a looked-up small aircraft type the flight proves wrong is not taken', () => {
+  const { records, lookups, enrichment } = layer();
+  const id = 'a1b2c5';
+  const cruise = { ...OWN, speedMps: 246.9, baroAltitudeM: 9982 };
+  const poll = (fields) => {
+    const { meta } = records.receive(
+      observation(id, { ...cruise, ...fields }),
+      {},
+    );
+    records.data.set(id, meta);
+    return meta;
+  };
+  const meta = poll({ typeCode: 'A333' });
+  enrichment._requestTypeEnrichment(id);
+  lookups.get(`t:${id}`)({ typeCode: 'GLID', typeName: 'Glider' });
+  assert.equal(meta.typeCode, 'A333');
+  assert.equal(meta.typeName, null);
+  assert.equal(meta.klass, 'widebody');
+  assert.equal(poll({ typeCode: 'A333', speedMps: 70 }).klass, 'widebody');
+});
+
+test('a small aircraft type looked up on the approach is not taken once one was wrong', () => {
+  const { records, lookups, enrichment } = layer();
+  const id = 'a1b2c6';
+  const poll = (fields) => {
+    const { meta } = records.receive(
+      observation(id, { ...OWN, callsign: 'SAA366', ...fields }),
+      {},
+    );
+    records.data.set(id, meta);
+    return meta;
+  };
+  poll({ typeCode: 'GLID', speedMps: 246.9, baroAltitudeM: 9982 });
+  const approach = { typeCode: 'GLID', speedMps: 72, baroAltitudeM: 500 };
+  const meta = poll(approach);
+  enrichment._requestTypeEnrichment(id);
+  lookups.get(`t:${id}`)({ typeCode: 'EC35', typeName: 'EC135' });
+  assert.equal(meta.typeCode, null);
+  assert.equal(meta.typeName, null);
+  assert.equal(meta.klass, 'airliner');
+  assert.equal(poll(approach).klass, 'airliner');
 });

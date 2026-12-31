@@ -46,14 +46,14 @@ const stepMark = (status) => STEP_ICONS[status] ?? STEP_ICONS.pending;
         <div id="gev-voice-card-result" class="gev-voice-card-result" :hidden="!card.result.visible">
           <component :is="Body" v-if="Body" :card="card.result" surface="voice" />
           <template v-else>
-          <div id="gev-voice-card-result-title" class="gev-voice-card-result-title">{{ card.result.title }}</div>
-          <div id="gev-voice-card-chips" class="gev-voice-card-chips" :hidden="card.result.chips.length === 0"><UiChip v-for="(chip, index) in card.result.chips" :key="index" class="gev-voice-card-chip" :data-tone="card.result.chipTones?.[index] ?? chip">{{ chip }}</UiChip></div>
-          <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li v-for="(line, index) in card.result.lines" :key="index">{{ line }}</li></ul>
+          <div id="gev-voice-card-result-title" class="gev-voice-card-result-title" :dir="card.result.dir">{{ card.result.title }}</div>
+          <div id="gev-voice-card-chips" class="gev-voice-card-chips" :hidden="card.result.chips.length === 0"><UiChip v-for="(chip, index) in card.result.chips" :key="index" class="gev-voice-card-chip" :dir="card.result.dir" :data-tone="card.result.chipTones?.[index] ?? chip">{{ chip }}</UiChip></div>
+          <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li v-for="(line, index) in card.result.lines" :key="index" :dir="card.result.dir">{{ line }}</li></ul>
           </template>
           <VoiceResultRows :result="card.result" list-id="gev-voice-card-referents" />
           <details v-if="!Body" id="gev-voice-card-notes" class="gev-voice-card-notes" :hidden="card.result.notes.length === 0">
             <summary>{{ t('NOTES & SOURCES') }}</summary>
-            <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index">{{ note }}</li></ul>
+            <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li v-for="(note, index) in card.result.notes" :key="index" :dir="card.result.dir">{{ note }}</li></ul>
           </details>
         </div><component :is="footer" v-for="footer in footers" :key="'footer'" :results="card.turnResults ?? []" surface="voice" />
         <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true">{{ card.announce }}</div>

@@ -342,7 +342,9 @@ const wire = {
     reply: (call) => ({
       content: {
         role: 'model',
-        parts: [call ? { functionCall: { ...call, id: 'c1' } } : { text: 'Done' }],
+        parts: [
+          call ? { functionCall: { ...call, id: 'c1' } } : { text: 'Done' },
+        ],
       },
       finishReason: 'STOP',
     }),
@@ -405,7 +407,11 @@ for (const provider of ['openai', 'gemini'])
       assert.match(text, /"type":"pointer_context"/, turn);
       assert.match(text, /"pointing":"ground"/, turn);
       assert.doesNotMatch(text, /"lat"|"lon"/, 'only the kind is sent');
-      assert.deepEqual(marks.pop(), { type: 'pin', latitude: 20, longitude: 30 });
+      assert.deepEqual(marks.pop(), {
+        type: 'pin',
+        latitude: 20,
+        longitude: 30,
+      });
     }
 
     h.moveCamera('pose-B');

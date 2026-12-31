@@ -256,9 +256,10 @@ test('sv: an unnamed drawn or outlined area reads Swedish on the card', () => {
       'Livefartyg laddas fortfarande för det ritade området',
     ]);
     setLocale('en');
-    assert.deepEqual(presentResult('analyst_query', loadingResult).display.notes, [
-      'Live Vessels still loading for the drawn area',
-    ]);
+    assert.deepEqual(
+      presentResult('analyst_query', loadingResult).display.notes,
+      ['Live Vessels still loading for the drawn area'],
+    );
   } finally {
     setLocale('en');
   }

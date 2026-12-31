@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { shallowRef } from 'vue';
 
 /**
- * Whether the corner row shows the color theme picker. The shell shows it; a
+ * Whether the Visual panel shows the color themes. The shell shows them; a
  * host that offers the themes elsewhere (`themePicker: false`) never does.
  */
 export const useThemePickerStore = defineStore('gev-theme-picker', () => {
