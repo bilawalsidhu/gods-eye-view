@@ -25,6 +25,7 @@ import { t, tn } from '../i18n/index.js';
 
 import { greatCircleMeters } from '../geoDistance.js';
 import { hypot2, wrapLongitude } from '../geo/vector.js';
+import { uncrossedRing } from '../data/areaGeometry.js';
 import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 
 export const DRAW_SHAPES = Object.freeze([
@@ -200,7 +201,8 @@ export function rectangleRing(a, b) {
 /**
  * A freehand stroke as a closed outline: thinned to the points that shape it
  * (Douglas-Peucker, to half a percent of its size), then its corners rounded
- * (Chaikin), at most MAX_VERTICES points.
+ * (Chaikin), at most MAX_VERTICES points. A stroke that runs over its own start
+ * loses the small loop it makes there: an outline that crosses itself is no area.
  * @param {Array<{lon:number, lat:number}>} samples
  */
 export function freehandRing(samples) {
@@ -227,10 +229,13 @@ export function freehandRing(samples) {
       (_, i) => xy[Math.floor(i * step)],
     );
   }
-  return xy.map(([x, y]) => ({
-    lon: rewrapLongitude(x / kx),
-    lat: Math.max(-90, Math.min(90, y / ky)),
-  }));
+  const outline = closeRing(xy.map(([x, y]) => [x / kx, y / ky]));
+  return uncrossedRing(outline)
+    .slice(0, -1)
+    .map(([lon, lat]) => ({
+      lon: rewrapLongitude(lon),
+      lat: Math.max(-90, Math.min(90, lat)),
+    }));
 }
 
 /** Douglas-Peucker on an open path of [x, y] metres, keeping both ends. */
