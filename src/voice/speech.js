@@ -28,6 +28,7 @@ import {
   formatDate,
   formatNumber,
   getLocale,
+  isolate,
   msg,
   t,
   tn,
@@ -657,9 +658,10 @@ function setLayerVisibility(result, args = {}) {
 
 function flyToLocation(result) {
   const label = spokenLabel(result?.label || result?.query || 'there');
-  const title =
+  const title = isolate(
     spokenLabel(localizePlaceName(result?.label || result?.query)) ||
-    t('there');
+      t('there'),
+  );
   if (result?.cancelled) return null;
   if (!result?.ok) {
     // A miss and an outage are said apart; an outage never claims there is
@@ -901,7 +903,7 @@ function showStreetLevel(result) {
       display: {
         title: shownSource,
         lines: [
-          shown,
+          isolate(shown),
           t('Google Street View loads only after you allow Google'),
         ],
         sources: [{ label: shownSource }],
@@ -912,7 +914,7 @@ function showStreetLevel(result) {
       say: sentence(`${source} is ready at ${place}: press Open to load it`),
       display: {
         title: shownSource,
-        lines: [shown, t('Press Open to load the photo')],
+        lines: [isolate(shown), t('Press Open to load the photo')],
         sources: [{ label: shownSource }],
       },
     };
@@ -923,7 +925,7 @@ function showStreetLevel(result) {
     display: {
       title: shownSource,
       lines: [
-        title || shown,
+        isolate(title || shown),
         month ? t('Captured {month}', { month }) : null,
       ].filter(Boolean),
       sources: [{ label: shownSource }],
@@ -971,7 +973,7 @@ function getEntityContext(result) {
     return {
       say: null,
       display: {
-        title: spokenLabel(shownEntityLabel(title)),
+        title: isolate(spokenLabel(shownEntityLabel(title))),
         lines: [
           selected.layerName
             ? shownLayerName(selected.layerName, selected.layerId)
@@ -1058,7 +1060,8 @@ function getCurrentViewState(result) {
       title: t('View state'),
       lines: enabled.map(
         (layer) =>
-          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)} · ${layer.count ?? 0} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
+          // A null count is a layer of map pictures: nothing to count.
+          `${spokenLabel(shownLayerName(layer.name, layer.id), 32)}${layer.count === null ? '' : ` · ${layer.count ?? 0}`} · ${feedStateLabel(layer.feedState || 'nominal', layer.ageSec)}`,
       ),
     },
     schedule: 'silent',
@@ -1114,12 +1117,11 @@ function annotateMap(result) {
         ? tn(drawn.length, 'Marked {count} place', 'Marked {count} places')
         : t('Nothing marked'),
       // The numbered referents list the marks; lines stay for extra facts.
-      lines: fromList ? marks.map(({ label }) => label) : [],
+      lines: fromList ? marks.map(({ label }) => isolate(label)) : [],
       notes: [
         ...(failed.length
           ? [t('Not found: {places}', { places: failed.join(', ') })]
           : []),
-        ...(result?.outlinePending ? [t('Tracing outlines')] : []),
       ],
     },
     referents: fromList ? [] : marks,

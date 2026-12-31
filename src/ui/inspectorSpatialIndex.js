@@ -1,5 +1,6 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 import { hypot2, unitVector } from '../geo/vector.js';
+import { isViewFrame, seenHeightM } from '../geo/viewFrame.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
@@ -137,6 +138,30 @@ export function inspectorGroundDistance(view, rect, hemisphere) {
     footprintGroundDistance(view.corners, eye, view.heightM) ??
     ((at) => distanceToInspectorBounds(at, rect))
   );
+}
+
+/**
+ * How far a record outside the view is, km. The bounds and the horizon also
+ * hold ground that the camera's frame leaves out, so with a frame only the
+ * view's four ground corners give an edge to measure from. Without that edge
+ * the distance starts at the view's centre. `edgeKm` can bound a whole cell
+ * or line; `rowKm` is what a row shows: over the ground in view but off
+ * screen (an aircraft above the frame) it starts at the centre too, never 0.
+ */
+export function inspectorOutsideDistance(view, hemisphere) {
+  const centreKm = (at) => greatCircleKm(view.center, at);
+  let edgeKm = null;
+  if (isViewFrame(view.frustum))
+    edgeKm = footprintGroundDistance(
+      view.corners,
+      view.eye ?? view.center,
+      view.heightM,
+    );
+  else if (view.rect && view.groundFootprint !== false)
+    edgeKm = inspectorGroundDistance(view, view.rect, hemisphere);
+  return edgeKm
+    ? { edgeKm, rowKm: (at) => edgeKm(at) || centreKm(at) }
+    : { edgeKm: centreKm, rowKm: centreKm };
 }
 
 const hasGeometry = (point) =>
@@ -423,6 +448,7 @@ export function createInspectorSpatialIndex() {
   const boxes = new WeakMap();
   const unit = { x: 0, y: 0, z: 0 };
   let count = 0;
+  let ceilingM = 0;
 
   function pack() {
     const n = records.length;
@@ -533,7 +559,11 @@ export function createInspectorSpatialIndex() {
     get count() {
       return count;
     },
+    get ceilingM() {
+      return ceilingM;
+    },
     add(point) {
+      ceilingM = Math.max(ceilingM, seenHeightM(point));
       const at = recordPosition(point);
       // A static record with known bounds has geometry: not read again.
       if (
@@ -646,9 +676,10 @@ export function createInspectorSpatialIndex() {
     },
     /**
      * The records in the bounds: the position cells' in cell order, then
-     * those with geometry in theirs. Its iterator reuses one result.
+     * those with geometry in theirs. With `all`, visit every cell in the
+     * same grid order. Its iterator reuses one result.
      */
-    points(bounds) {
+    points(bounds, all = false) {
       // 0 unread, 1 position cells, 2 records with geometry, 3 done.
       let phase = 0;
       let members, starts, list, geometry;
@@ -664,11 +695,12 @@ export function createInspectorSpatialIndex() {
             const scale = cellScale(bounds);
             const cells = cellsFor(scale);
             ({ members, starts } = cells);
-            list = listPackedCells(cells, bounds, scale, new CellList());
+            if (all) end = members.length;
+            else list = listPackedCells(cells, bounds, scale, new CellList());
             phase = 1;
           }
           if (phase === 1) {
-            while (i >= end && c < list.count) {
+            while (i >= end && list && c < list.count) {
               i = starts[list.cells[c]];
               end = starts[list.cells[c++] + 1];
             }
@@ -677,7 +709,10 @@ export function createInspectorSpatialIndex() {
               return result;
             }
             phase = 2;
-            geometry = geometryPoints.length ? geometryIn(bounds) : [];
+            geometry =
+              all || !geometryPoints.length
+                ? geometryPoints
+                : geometryIn(bounds);
           }
           if (phase === 2 && g < geometry.length) {
             result.value = geometry[g++];

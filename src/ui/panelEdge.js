@@ -16,10 +16,21 @@ function read() {
 
 export const panelEdge = ref(read());
 
+// Chat under the left panels lines up beside their rail, so they stay beside
+// it too until chat gives the column back.
+let leftHeld = false;
+
+/** Keep the left panels beside their rail whatever the setting, or let go. */
+export function holdLeftPanelEdge(held) {
+  if (leftHeld === held) return;
+  leftHeld = held;
+  apply();
+}
+
 function apply() {
   const body = globalThis.document?.body;
   if (!body) return;
-  body.classList.toggle('panels-edge-left', panelEdge.value.left);
+  body.classList.toggle('panels-edge-left', panelEdge.value.left && !leftHeld);
   body.classList.toggle('panels-edge-right', panelEdge.value.right);
 }
 apply();

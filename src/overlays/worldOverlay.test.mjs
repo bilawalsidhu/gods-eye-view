@@ -385,6 +385,7 @@ function installMockEnvironment({
         filter: style.filter || 'none',
         transform: style.transform || 'none',
         mixBlendMode: style.mixBlendMode || 'normal',
+        clipPath: style.clipPath || 'none',
       };
     },
   };
@@ -1324,7 +1325,7 @@ test('chrome observers scope: body is childList discovery; occluder attributes a
   );
   for (const { options } of chromeObservations) {
     assert.equal(options.attributes, true);
-    for (const name of ['class', 'style', 'hidden']) {
+    for (const name of ['class', 'style', 'hidden', 'data-chat-beside-dock']) {
       assert.ok(
         options.attributeFilter.includes(name),
         `attributeFilter carries ${name}`,
@@ -2058,6 +2059,71 @@ test('UI exclusions stay per-rect: overlapping chrome never merges into a boundi
     'the card sits inside the union the old coalescer would have produced',
   );
   env.cleanup();
+});
+
+test('a panel dragged off its docked place no longer refreshes the UI exclusions', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    const control = env.document.createElement('div');
+    control.id = 'gev-voice-control';
+    const chat = env.document.createElement('div');
+    chat._rect = { left: 20, top: 100, width: 100, height: 60 };
+    control.appendChild(chat);
+    env.document.body.appendChild(control);
+    chat.matches = (selector) =>
+      Boolean(chat.docked) && selector.includes('[data-beside-dock]');
+    initWorldOverlay(env.viewer);
+    registerWorldOverlayPaintLane('detection', () => {}, {
+      id: 'detection',
+      active: true,
+      target: 'detection',
+    });
+    env.postRender.raise();
+    let renders = 0;
+    env.viewer.scene.requestRender = () => renders++;
+    const moved = () =>
+      env.mutationObservers[0].callback([
+        { type: 'attributes', attributeName: 'style', target: chat },
+      ]);
+    chat.docked = false;
+    moved();
+    assert.equal(renders, 0, 'dragged, it is no exclusion');
+    chat.docked = true;
+    moved();
+    assert.equal(renders, 1, 'docked, it is one');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('readouts chat clips away leave their part of the map free', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  try {
+    const corner = env.document.createElement('div');
+    corner._classes.add('hud-bottom-left');
+    corner._rect = { left: 20, top: 200, width: 100, height: 60 };
+    env.document.body.appendChild(corner);
+    env.document.body.dataset ??= {};
+    env.document.body.dataset.chatBesideDock = 'bar';
+    initWorldOverlay(env.viewer);
+    let count = null;
+    registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => {
+        count = frame.uiRectCount;
+      },
+      { id: 'detection', active: true, target: 'detection' },
+    );
+    env.postRender.raise();
+    assert.equal(count, 1, 'a readout that shows keeps its place');
+    corner.style.clipPath = 'inset(50%)';
+    for (const observer of env.mutationObservers) observer.callback();
+    env.advanceTime(150);
+    env.postRender.raise();
+    assert.equal(count, 0);
+  } finally {
+    env.cleanup();
+  }
 });
 
 test('floating Context chrome moves a card to a clear placement on either edge', () => {

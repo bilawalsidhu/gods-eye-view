@@ -113,6 +113,27 @@ test('selecting right after a same-task collapse reads the panel, not the store'
   ui.destroy();
 });
 
+test('under chat the rail shows no panel open, and selecting the open one asks for it', async (t) => {
+  const { coverStartPanels } = await import('./coveredStartPanels.js');
+  const { left, calls, ui, navigation } = setup();
+  const release = coverStartPanels(() => {});
+  t.after(release);
+  await nextTick();
+  assert.deepEqual(railItems(left), [
+    ['data-panel', 'false'],
+    ['scene-panel', 'false'],
+  ]);
+  assert.equal(
+    left.querySelector('.ui-rail').classList.contains('ui-rail--expanded'),
+    false,
+    'icons only, clear of chat',
+  );
+  left.querySelector('[data-rail-item="data-panel"]').click();
+  assert.deepEqual(calls, [['data-panel', false, { explicit: true }]]);
+  navigation.destroy();
+  ui.destroy();
+});
+
 test('the rails follow disclosure and availability changes', async () => {
   const { left, right, ui, navigation } = setup();
   document.getElementById('data-panel').classList.add('collapsed');

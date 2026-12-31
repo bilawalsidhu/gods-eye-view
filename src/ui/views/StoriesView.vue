@@ -322,7 +322,7 @@ async function playFromExplore({ id, from }) {
   const b = rectOf(map);
   g.animate(
     [
-      { ...a, borderRadius: '9px', opacity: 1 },
+      { ...a, borderRadius: 'calc(9px * var(--corner-scale))', opacity: 1 },
       { ...b, borderRadius: '0px', opacity: 1, offset: 0.8 },
       { ...b, borderRadius: '0px', opacity: 0 },
     ],
@@ -352,7 +352,7 @@ async function backFromStory() {
   g.animate(
     [
       { ...a, borderRadius: '0px', opacity: 1 },
-      { ...rectOf(dst), borderRadius: '9px', opacity: 1 },
+      { ...rectOf(dst), borderRadius: 'calc(9px * var(--corner-scale))', opacity: 1 },
     ],
     { duration: 560, easing: 'cubic-bezier(.2,.9,.2,1)' },
   ).onfinish = () => {

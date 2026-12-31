@@ -5,7 +5,10 @@ import {
   mergeCountCells,
   withoutLoneCameras,
 } from '../../data/cctvCellCounts.js';
-import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
+import {
+  WORLD_OVERLAY_STYLE,
+  onOverlayLook,
+} from '../../overlays/worldOverlayTokens.js';
 import {
   CAMERA_GREEN,
   CCTV_COUNT_RING_HEX,
@@ -40,7 +43,9 @@ const DEFAULT_COUNT_STYLE = Object.freeze({
   glyphTopMaxPx: 4,
   glyphPaddingPx: 2,
   labelDrop: 0.2,
-  font: WORLD_OVERLAY_STYLE.fontTitle,
+  get font() {
+    return WORLD_OVERLAY_STYLE.fontTitle;
+  },
   ringPx: 2,
   rimStroke: 'rgba(8, 14, 20, 0.85)',
   fill: '#0e1720',
@@ -62,7 +67,9 @@ const COMPACT_COUNT_STYLE = Object.freeze({
   glyphTopMaxPx: 0,
   glyphPaddingPx: 0,
   labelDrop: 0,
-  font: WORLD_OVERLAY_STYLE.fontTrack,
+  get font() {
+    return WORLD_OVERLAY_STYLE.fontTrack;
+  },
   ringPx: 1,
   rimStroke: 'rgba(4, 10, 16, 0.72)',
   fill: 'rgba(8, 16, 24, 0.56)',
@@ -90,6 +97,7 @@ export function createCountMarkers(
   const hits = [];
   const textMetrics = new Map();
   const fonts = globalThis.document?.fonts;
+  let font = style.font;
   let measureCtx;
   let hitCount = 0;
   // Paint on the lazy z4 surface canvas so CCTV counts stay strictly below
@@ -109,6 +117,11 @@ export function createCountMarkers(
     sprite.src = style.spriteUrl;
   }
   fonts?.addEventListener?.('loadingdone', fontsLoaded);
+  // A theme may change the font too.
+  const removeLookListener = onOverlayLook(() => {
+    font = style.font;
+    fontsLoaded();
+  });
 
   /** Font changes can widen a pill enough to merge it with its neighbor. */
   function fontsLoaded() {
@@ -126,7 +139,7 @@ export function createCountMarkers(
       measureCtx ??= globalThis.document
         .createElement('canvas')
         .getContext('2d');
-      measureCtx.font = style.font;
+      measureCtx.font = font;
       measureCtx.textBaseline = 'middle';
       metrics = measureCtx.measureText(text);
       textMetrics.set(text, metrics);
@@ -332,7 +345,7 @@ export function createCountMarkers(
     let refresh = false;
     ctx.save();
     try {
-      ctx.font = style.font;
+      ctx.font = font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < markers.length; i++) {
@@ -446,6 +459,7 @@ export function createCountMarkers(
   function dispose() {
     hide();
     fonts?.removeEventListener?.('loadingdone', fontsLoaded);
+    removeLookListener();
     lane?.unregister();
   }
 
