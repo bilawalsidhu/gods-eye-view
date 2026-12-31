@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'vue/compiler-sfc';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { PAGE_THEMES } from '../pageTheme.js';
+import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 
 const names = new Set(
   `
@@ -133,12 +135,35 @@ const CONTEXT_TONES = [
   color,
 ]);
 
+// The Visual panel shows every color theme at once, while the palette holds
+// only the one in use: each tile's surface and accent, read off the palette.
+const THEME_SWATCHES = ['classic', ...PAGE_THEMES].flatMap((theme) => {
+  const root = postcss.parse(read(PALETTE));
+  const wanted = theme === 'classic' ? ':root' : `:root[data-theme='${theme}']`;
+  const block = root.nodes.find((node) => node.selector === wanted);
+  return ['--color-surface-raised-rgb', '--color-accent-rgb'].map((channel) => {
+    const { value } = block.nodes.find((node) => node.prop === channel);
+    const hex = value
+      .split(' ')
+      .map((part) => Number(part).toString(16).padStart(2, '0'));
+    return [
+      'visual-panel.css',
+      `[data-theme-option='${theme}'] .visual-presets__swatch`,
+      'background',
+      `#${hex.join('')}`,
+    ];
+  });
+});
+
 const signature = (file, rule, property, color, embedded) =>
   JSON.stringify([file, selector(rule), property, color, embedded]);
 const allowances = () =>
   [
     ...EMBEDDED_PAINT.map((entry) => [...entry, true]),
-    ...[...BRAND_PAINT, ...CONTEXT_TONES].map((entry) => [...entry, false]),
+    ...[...BRAND_PAINT, ...CONTEXT_TONES, ...THEME_SWATCHES].map((entry) => [
+      ...entry,
+      false,
+    ]),
   ].map(([file, ...rest]) => signature('src/ui/styles/' + file, ...rest));
 
 const channelName = /^--color-[\w-]+-rgb$/;
@@ -232,7 +257,12 @@ function inspectPalette(css) {
     violations.push(
       `${bases.size} base colors exceeds the ceiling of ${maxBaseColors}`,
     );
-  return { bases, names: new Set([...bases.keys(), ...roles]), violations };
+  return {
+    bases,
+    roles,
+    names: new Set([...bases.keys(), ...roles]),
+    violations,
+  };
 }
 
 const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
@@ -367,6 +397,75 @@ test('the palette stays within 40 base colors', () => {
   assert.deepEqual(inspectPalette(`:root { ${excess.join(' ')} }`).violations, [
     '41 base colors exceeds the ceiling of 40',
   ]);
+});
+
+function channels(value) {
+  const resolved = resolvePaletteColors(value);
+  if (/^#[\da-f]{6}$/i.test(resolved))
+    return resolved
+      .slice(1)
+      .match(/../g)
+      .map((hex) => parseInt(hex, 16));
+  const match = resolved.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/);
+  assert.ok(match, value);
+  assert.ok(Number(match[4]) <= 1, value);
+  return match.slice(1).map(Number);
+}
+
+test('all palette roles resolve and status colors stay distinct', () => {
+  assert.equal(palette.bases.size, 40);
+  for (const prop of palette.roles) channels('var(' + prop + ')');
+  const statuses = [
+    'on',
+    'feed-stale',
+    'feed-degraded',
+    'feed-unavailable',
+    'warning',
+    'danger',
+  ];
+  const colors = statuses.map((name) =>
+    resolvePaletteColors('var(--color-' + name + ')'),
+  );
+  assert.equal(new Set(colors).size, statuses.length);
+});
+
+function over(value, background) {
+  const [r, g, b, alpha = 1] = channels(value);
+  return [r, g, b].map((c, i) => c * alpha + background[i] * (1 - alpha));
+}
+
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+test('OFF and unavailable stay legible on glass over white terrain', () => {
+  const glass = over(
+    'var(--color-surface-glass)',
+    channels('var(--color-white)'),
+  );
+  const fill = over('var(--color-off-fill)', glass);
+  // The background paints under the border, which has to clear both edges.
+  const edge = over('var(--color-off-border)', fill);
+  const contrast = (light, dark) =>
+    (luminance(light) + 0.05) / (luminance(dark) + 0.05);
+  assert.ok(contrast(edge, glass) >= 3);
+  assert.ok(contrast(edge, fill) >= 3);
+  assert.ok(contrast(over('var(--color-off-text)', fill), fill) >= 4.5);
+
+  const radio = postcss.parse(read('src/ui/styles/radio.css'));
+  const unavailable = radio.nodes.find(
+    (rule) =>
+      rule.selector === ".data-toggle-status[data-status='unavailable']",
+  );
+  const property = (name) =>
+    unavailable.nodes.find((node) => node.prop === name).value;
+  // A coloured word on the panel's glass, with no box of its own: white ground
+  // straight behind the glass is its worst case.
+  assert.ok(contrast(over(property('color'), glass), glass) >= 3);
 });
 
 test('a theme is one block that overrides colours the palette has', () => {

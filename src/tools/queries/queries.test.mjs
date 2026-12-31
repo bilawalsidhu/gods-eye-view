@@ -124,6 +124,58 @@ test('get_earthquakes excludes a USGS explosion from counts and strongest-event 
   assert.match(result.summary, /strongest M2\.6 near the test site/);
 });
 
+test('get_earthquakes reads the USGS feed that covers the days asked', async () => {
+  const now = Date.UTC(2026, 0, 31);
+  const quake = (id, mag, daysAgo) => ({
+    id,
+    geometry: { type: 'Point', coordinates: [10, 20, 5] },
+    properties: {
+      type: 'earthquake',
+      mag,
+      place: id,
+      time: now - daysAgo * 86_400_000,
+    },
+  });
+  const asked = [];
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      earthquakes: createUsgsEarthquakeSource({
+        now: () => now,
+        fetchImpl: async (url) => {
+          asked.push(url.split('/').at(-1));
+          return Response.json({
+            features: [quake('near', 5.4, 0.5), quake('older', 6.1, 5)],
+          });
+        },
+      }),
+    },
+  });
+  const week = await catalog.call('get_earthquakes', {
+    days: 7,
+    min_magnitude: 5,
+  });
+  assert.equal(
+    week.summary,
+    '2 earthquakes of M5+ in the last 7 days worldwide; strongest M6.1 older.',
+  );
+  // A week's feed read for fewer days keeps only those days.
+  const three = await catalog.call('get_earthquakes', { days: 3 });
+  assert.deepEqual(
+    three.data.rows.map((row) => row.id),
+    ['near'],
+  );
+  await catalog.call('get_earthquakes', { days: 30 });
+  await catalog.call('get_earthquakes', {});
+  assert.deepEqual(asked, [
+    '2.5_week.geojson',
+    '2.5_week.geojson',
+    '2.5_month.geojson',
+    'all_day.geojson',
+  ]);
+  await assert.rejects(catalog.call('get_earthquakes', { days: 31 }));
+});
+
 test('fires need an area and report a missing key as unavailable', async () => {
   const snapshot = {
     fires: [
@@ -220,6 +272,103 @@ test('recent launches are newest first with missing fields as null', async () =>
   await assert.rejects(
     broken.call('get_recent_launches', {}),
     (error) => error.code === 'malformed',
+  );
+});
+
+test('upcoming launches are soonest first, within the days asked for', async () => {
+  const day = 86_400_000;
+  const at = (days) => new Date(Date.now() + days * day).toISOString();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      launches: {
+        getUpcomingSnapshot: async () => ({
+          payload: {
+            results: [
+              { id: 'flown', name: 'Just flown', net: at(-0.01) },
+              { id: 'second', name: 'Electron | Two', net: at(5) },
+              { id: 'first', name: 'Falcon 9 | One', net: at(1) },
+              { id: 'far', name: 'Too far', net: at(9) },
+            ],
+          },
+          stale: false,
+        }),
+      },
+    },
+  });
+  const result = await catalog.call('get_recent_launches', { days_ahead: 7 });
+  assert.deepEqual(
+    result.data.rows.map(({ id }) => id),
+    ['first', 'second'],
+  );
+  assert.match(
+    result.summary,
+    /^2 launches planned in the next 7 days; next Falcon 9 \| One at /,
+  );
+  // The layer draws past launches only.
+  assert.equal(result.data.view, undefined);
+  const without = composeCatalog({
+    tools: coreTools,
+    services: { launches: launches({ results: [] }) },
+  });
+  await assert.rejects(
+    without.call('get_recent_launches', { days_ahead: 7 }),
+    (error) => error.code === 'unsupported',
+  );
+});
+
+test('an upcoming launch with only a month or quarter is counted apart, never given a time', async () => {
+  const now = new Date();
+  const ends = (months) =>
+    new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + months + 1, 0),
+    ).toISOString();
+  const soon = new Date(now.getTime() + 3_600_000).toISOString();
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      launches: {
+        getUpcomingSnapshot: async () => ({
+          payload: {
+            results: [
+              {
+                id: 'month',
+                name: 'Some day this month',
+                net: ends(0),
+                net_precision: { name: 'Month' },
+              },
+              {
+                id: 'quarter',
+                name: 'Next year',
+                net: ends(12),
+                net_precision: { name: 'Quarter 1' },
+              },
+              {
+                id: 'dated',
+                name: 'Dated',
+                net: soon,
+                net_precision: { name: 'Minute' },
+              },
+            ],
+          },
+          stale: false,
+        }),
+      },
+    },
+  });
+  const { data, summary } = await catalog.call('get_recent_launches', {
+    days_ahead: 30,
+  });
+  assert.deepEqual(
+    data.rows.map(({ id, time }) => [id, time]),
+    [
+      ['dated', soon],
+      ['month', ends(0).slice(0, 7)],
+    ],
+  );
+  assert.match(
+    summary,
+    /^1 launch planned in the next 30 days; .*1 more may fall in them, with only a month or quarter given\.$/,
   );
 });
 

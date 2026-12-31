@@ -596,6 +596,10 @@ const GEODESIC_STEP_M =
 /** The fewest straight steps a geodesic line is drawn in. */
 const GEODESIC_LINE_STEPS = 64;
 
+/** How far a position may be from where a line's turn puts it, metres, for
+ *  the line to have only turned (`turnCut`). */
+const TURNED_TOLERANCE_M = 1e-3;
+
 /** The `flow` line material's type. */
 const FLOW_MATERIAL = 'DrawFlowLine';
 
@@ -5621,7 +5625,10 @@ export function createCesiumDraw({
     // One that moves by as many points (a front stepping out) is written
     // into the points it has, which the polyline then takes again.
     const positions =
-      unmoved || rewrite(drawn, item) ? drawn : linePositions(item);
+      unmoved || rewrite(drawn, item) || turnCut(was.cut, drawn, item)
+        ? drawn
+        : linePositions(item);
+    if (positions !== drawn) was.cut = cutOf(item, positions, was.cut);
     if (!unmoved) was.polyline.positions = positions;
     was.polyline.show = show;
     if (recolour) paintLine(was.polyline.material, item.style);
@@ -5657,6 +5664,91 @@ export function createCesiumDraw({
     if (positions.length !== drawn.length) return false;
     for (let i = 0; i < drawn.length; i++)
       toCartesianInto(positions[i], drawn[i]);
+    return true;
+  }
+
+  /**
+   * What a geodesic line given by packed triples was cut from, and its
+   * points as cut (`linePositions`), both copied, into `into`'s arrays where
+   * they fit; null for any other line.
+   */
+  function cutOf(item, cut, into) {
+    if (item.mode !== 'geodesic' || !(item.positions instanceof Float64Array))
+      return null;
+    const points =
+      into?.points.length === cut.length * 3
+        ? into.points
+        : new Float64Array(cut.length * 3);
+    for (let i = 0; i < cut.length; i++) {
+      points[i * 3] = cut[i].x;
+      points[i * 3 + 1] = cut[i].y;
+      points[i * 3 + 2] = cut[i].z;
+    }
+    const from =
+      into?.from.length === item.positions.length
+        ? into.from
+        : new Float64Array(item.positions.length);
+    from.set(item.positions);
+    return { from, points };
+  }
+
+  /**
+   * Write a geodesic line's points into `drawn` where the line only turned
+   * about the Earth's axis since it was cut (an orbit's ring, every frame):
+   * the ellipsoid is the same all the way round, so the cut turns with it.
+   * Each time from the cut, so no error adds up. False, writing nothing,
+   * where any position is elsewhere.
+   */
+  function turnCut(cut, drawn, item) {
+    const to = item.positions;
+    if (
+      !cut ||
+      item.mode !== 'geodesic' ||
+      !(to instanceof Float64Array) ||
+      !Array.isArray(drawn)
+    )
+      return false;
+    const { from, points } = cut;
+    if (to.length !== from.length || points.length !== drawn.length * 3)
+      return false;
+    // The turn, read where the line is farthest from the axis.
+    let far = 0;
+    let farSq = 0;
+    for (let i = 0; i < from.length; i += 3) {
+      const sq = from[i] * from[i] + from[i + 1] * from[i + 1];
+      if (sq > farSq) {
+        farSq = sq;
+        far = i;
+      }
+    }
+    if (!(farSq > 0)) return false;
+    const fx = from[far];
+    const fy = from[far + 1];
+    const c = (fx * to[far] + fy * to[far + 1]) / farSq;
+    const s = (fx * to[far + 1] - fy * to[far]) / farSq;
+    // A turn, not a stretch.
+    if (
+      !(Math.abs(Math.hypot(c, s) - 1) * Math.sqrt(farSq) <= TURNED_TOLERANCE_M)
+    )
+      return false;
+    for (let i = 0; i < from.length; i += 3) {
+      const x = from[i];
+      const y = from[i + 1];
+      if (
+        !(Math.abs(c * x - s * y - to[i]) <= TURNED_TOLERANCE_M) ||
+        !(Math.abs(s * x + c * y - to[i + 1]) <= TURNED_TOLERANCE_M) ||
+        !(Math.abs(from[i + 2] - to[i + 2]) <= TURNED_TOLERANCE_M)
+      )
+        return false;
+    }
+    for (let i = 0; i < drawn.length; i++) {
+      const x = points[i * 3];
+      const y = points[i * 3 + 1];
+      const p = drawn[i];
+      p.x = c * x - s * y;
+      p.y = s * x + c * y;
+      p.z = points[i * 3 + 2];
+    }
     return true;
   }
 

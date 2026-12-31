@@ -34,7 +34,8 @@ function assertSameOrigin(pixels, createCanvas) {
   const probe = createCanvas();
   probe.width = 1;
   probe.height = 1;
-  const context = probe.getContext('2d');
+  // Read back at once: on the GPU, the page waited there for the whole image.
+  const context = probe.getContext('2d', { willReadFrequently: true });
   context.drawImage(pixels, 0, 0, 1, 1, 0, 0, 1, 1);
   context.getImageData(0, 0, 1, 1);
 }

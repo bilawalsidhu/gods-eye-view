@@ -5,6 +5,7 @@ import {
   CALL_DEDUPE_MS,
   CALL_TURN_MS,
   SUPERSEDED_RESPONSE_MEMORY,
+  countedAreaGuidance,
   responseInstructionForToolResult,
   isGlobeViewRefusal,
   extractFunctionCalls,
@@ -82,6 +83,10 @@ export class RealtimeTurns {
     this.pendingReplyCalls = null;
     this.callTurnMs = CALL_TURN_MS;
     this.pendingUserTextResponse = false;
+    // Speech that ended while a response was being made, by item id: the
+    // server makes no reply to it, so the client asks for one.
+    this.unansweredSpeech = new Set();
+    this.userSpeaking = false;
     this.activeResponseId = null;
     this.supersededResponseIds = new Set();
     this.globeRefusals = new Map();
@@ -244,6 +249,41 @@ export class RealtimeTurns {
     if (!sent) this.responseCreatePending = false;
   }
 
+  /**
+   * Follow the user's speech, to find turns the server leaves unanswered. The
+   * session lets a reply finish when the user talks over it
+   * (`interrupt_response: false`), and then the server makes no reply to that
+   * speech. A sound that turns out to have no words needs none.
+   * @param {object} payload Server event.
+   */
+  observeUserSpeech(payload) {
+    if (payload.type === 'input_audio_buffer.speech_started')
+      this.userSpeaking = true;
+    else if (payload.type === 'input_audio_buffer.committed') {
+      this.userSpeaking = false;
+      if (this.responseActive) this.unansweredSpeech.add(payload.item_id);
+    } else if (
+      payload.type ===
+        'conversation.item.input_audio_transcription.completed' &&
+      !payload.transcript?.trim()
+    )
+      this.unansweredSpeech.delete(payload.item_id);
+  }
+
+  /**
+   * Ask for the reply to speech the server left unanswered. While the user is
+   * speaking again, the server's reply to that covers both.
+   * @returns {boolean} Whether a reply was asked for.
+   */
+  answerWaitingSpeech() {
+    if (!this.unansweredSpeech.size || this.userSpeaking) return false;
+    this.unansweredSpeech.clear();
+    // The user's own turn is the single answer now, as for a typed one.
+    this.pendingResponseInstructions = null;
+    this.requestUserTextResponse();
+    return true;
+  }
+
   ownsConversation(channel) {
     return this.dc === channel && channel?.readyState === 'open';
   }
@@ -260,6 +300,7 @@ export class RealtimeTurns {
     if (sessionEvent) this.emitSessionEvent(sessionEvent);
     this.metrics?.serverEvent(payload);
     this.observeSpeech(payload);
+    this.observeUserSpeech(payload);
     // Streaming deltas are skipped: their `.done` events carry the full text,
     // and logging every token spent the debug sink's per-minute write budget,
     // dropping later turns' records.
@@ -380,6 +421,7 @@ export class RealtimeTurns {
     ) {
       if (payload.response?.status !== 'completed' || this.userTurnPending) {
         this.radio.clearPendingPlayback();
+        this.answerWaitingSpeech();
         return;
       }
       // The first response.done closes the tool-call response. Only then may
@@ -1432,8 +1474,13 @@ export class RealtimeTurns {
     return true;
   }
 
+  /**
+   * A count's output says what area it covers itself: the reply's one
+   * instruction may be about another call, or that the tool rounds are spent.
+   */
   sendToolOutput(callId, result) {
     if (!callId || !this.dc || this.dc.readyState !== 'open') return false;
+    const responseGuidance = countedAreaGuidance(result).trim();
     return Boolean(
       this.sendRealtimeEvent(
         {
@@ -1441,7 +1488,9 @@ export class RealtimeTurns {
           item: {
             type: 'function_call_output',
             call_id: callId,
-            output: JSON.stringify(result),
+            output: JSON.stringify(
+              responseGuidance ? { ...result, responseGuidance } : result,
+            ),
           },
         },
         'client.function_call_output',
@@ -1461,6 +1510,8 @@ export class RealtimeTurns {
       this.responseActive = true;
       this.responseCreatePending = false;
       this.userTurnPending = false;
+      // A reply made after the speech has it in the conversation.
+      this.unansweredSpeech.clear();
       this.activeResponseId =
         payload.response?.id || payload.response_id || null;
       // Late calls retain only their globe reset/request ownership. Ordinary
@@ -1517,7 +1568,7 @@ export class RealtimeTurns {
         // A typed command deferred behind this response is the operator's own
         // turn — answer it before any tool-result follow-up.
         if (this.pendingUserTextResponse) this.requestUserTextResponse();
-        else this.flushPendingResponse();
+        else if (!this.answerWaitingSpeech()) this.flushPendingResponse();
       }
       return;
     }
@@ -1625,6 +1676,8 @@ export class RealtimeTurns {
     this.responseCallsEpoch++;
     this.pendingReplyCalls = null;
     this.pendingUserTextResponse = false;
+    this.unansweredSpeech.clear();
+    this.userSpeaking = false;
     this.activeResponseId = null;
     this.supersededResponseIds.clear();
     this.globeRefusals.clear();

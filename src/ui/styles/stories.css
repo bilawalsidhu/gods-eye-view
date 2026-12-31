@@ -452,7 +452,7 @@
 }
 #gev-stories .s-home {
   display: grid;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 #gev-stories .s-home .eye {
   display: block;
@@ -635,7 +635,7 @@
   display: grid;
   gap: 8px;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   border: 1px solid transparent;
   text-align: left;
   transition:
@@ -668,7 +668,7 @@
 #gev-stories .thumb {
   position: relative;
   aspect-ratio: 16 / 9;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   overflow: hidden;
   background: var(--gs-thumb-ph);
   border: 1px solid var(--glass-border);
@@ -712,7 +712,7 @@
 #gev-stories .c-layers span {
   font: 400 11px var(--font-mono);
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.05);
   color: var(--text-secondary);
 }
@@ -777,7 +777,7 @@
 #gev-stories .pin .pin-thumb {
   width: 96px;
   aspect-ratio: 16 / 9;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   overflow: hidden;
   border: 1px solid rgb(var(--color-white-rgb) / 0.25);
   box-shadow: 0 8px 20px rgb(var(--color-black-rgb) / 0.5);
@@ -793,7 +793,7 @@
   font: 600 11px var(--font-mono);
   letter-spacing: 0.08em;
   padding: 2px 6px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.85);
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   white-space: nowrap;
@@ -916,7 +916,8 @@
     width: 88px;
     height: 20px;
     margin-left: -44px;
-    border-radius: 0 0 10px 10px;
+    border-radius: 0 0 calc(10px * var(--corner-scale))
+      calc(10px * var(--corner-scale));
     cursor: inherit;
   }
   #gev-stories .feed-grip::before {
@@ -1066,7 +1067,7 @@
   grid-template-columns: 22px minmax(0, 1fr);
   gap: 10px;
   padding: 9px 8px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   text-align: left;
   color: var(--text-secondary);
 }
@@ -1115,7 +1116,7 @@
   left: 14px;
   width: min(360px, calc(100% - 200px));
   padding: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   transition: opacity 0.25s;
   overflow: hidden;
   touch-action: pan-y;
@@ -1159,7 +1160,7 @@
   z-index: 1;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   display: grid;
   place-items: center;
   color: var(--text-secondary);
@@ -1399,7 +1400,7 @@
   top: 14px;
   right: 14px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   text-align: right;
   font: 500 12px var(--font-mono);
   letter-spacing: 0.06em;
@@ -1438,7 +1439,7 @@
   gap: 6px;
   height: 26px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   font: 500 11px var(--font-mono);
   color: var(--text-secondary);
 }
@@ -1471,7 +1472,7 @@
 #gev-stories .ov-play button {
   width: 72px;
   height: 72px;
-  border-radius: 22px;
+  border-radius: calc(22px * var(--corner-scale));
   display: grid;
   place-items: center;
   background: rgb(var(--color-accent-rgb) / 0.16);
@@ -1540,7 +1541,7 @@
   height: 40px;
   touch-action: none;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 #gev-stories .tl-pip {
   position: absolute;
@@ -1574,7 +1575,7 @@
   bottom: calc(100% + 6px);
   transform: translateX(-50%);
   padding: 6px 10px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   background: var(--glass-strong);
   border: 1px solid var(--glass-border-hover);
   white-space: nowrap;
@@ -1597,7 +1598,7 @@
   width: 160px;
   height: 90px;
   margin: 0 auto 6px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   border: 1px solid var(--glass-border-hover);
   background: var(--color-surface-recessed);
 }
@@ -1666,7 +1667,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   background: rgb(var(--color-accent-rgb) / 0.14);
   color: var(--accent);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.5);
@@ -1784,7 +1785,7 @@
 #gev-stories .tl-vol {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   border-color: transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -1884,7 +1885,7 @@
   margin: -19px 0 0 -11px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: transparent;
   box-shadow: none;
   display: grid;
@@ -1930,7 +1931,7 @@
   column-gap: 7px;
   align-items: center;
   padding: 6px 10px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   background: var(--glass-strong);
   border: 1px solid var(--glass-border-hover);
   box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.5);
@@ -2056,7 +2057,7 @@
   gap: 10px;
   align-items: center;
   padding: 6px 6px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   text-align: left;
 }
 #gev-stories .cx-anchors button:hover {
@@ -2083,7 +2084,7 @@
   align-items: center;
   height: 24px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
   background: rgb(var(--color-accent-rgb) / 0.08);
   color: var(--accent);
@@ -2113,7 +2114,7 @@
   width: 30px;
   height: 30px;
   flex: none;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   display: grid;
   place-items: center;
   color: var(--text-secondary);
@@ -2145,7 +2146,7 @@
   gap: 10px;
   align-items: center;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   text-align: left;
 }
 #gev-stories .cx-results button:hover {
@@ -2157,7 +2158,7 @@
 #gev-stories .cx-results .ic {
   width: 26px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   display: grid;
   place-items: center;
   font: 600 11px var(--font-mono);
@@ -2193,7 +2194,7 @@
 }
 #gev-stories .cx-h .flag {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   border: 1px dashed var(--color-warning);
   color: var(--color-warning);
   letter-spacing: 0.04em;
@@ -2239,13 +2240,13 @@
   text-align: left;
   align-items: center;
   padding: 4px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
 }
 #gev-stories .cx-related button:hover {
   background: rgb(var(--color-white-rgb) / 0.04);
 }
 #gev-stories .cx-related .thumb {
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 #gev-stories .cx-related b {
   font-size: 13px;
@@ -2351,7 +2352,8 @@
     height: 100px;
     border: 0;
     border-top: 1px solid var(--glass-border-hover);
-    border-radius: 18px 18px 0 0;
+    border-radius: calc(18px * var(--corner-scale))
+      calc(18px * var(--corner-scale)) 0 0;
     background: rgb(var(--color-surface-rgb) / 0.96);
     backdrop-filter: blur(18px);
     box-shadow: 0 -16px 40px rgb(var(--color-black-rgb) / 0.5);
@@ -2509,7 +2511,7 @@
     gap: 5px;
     height: 26px;
     padding: 0 9px;
-    border-radius: 8px;
+    border-radius: calc(8px * var(--corner-scale));
     background: rgb(var(--color-white-rgb) / 0.05);
     border: 1px solid var(--glass-border);
     font: 500 11px var(--font-mono);
@@ -2612,7 +2614,7 @@
     left: 14px;
     right: 14px;
     bottom: 112px;
-    border-radius: 16px;
+    border-radius: calc(16px * var(--corner-scale));
     border-image: none;
     border: 1px solid var(--glass-border-hover);
     background: rgb(var(--color-surface-rgb) / 0.9);
@@ -2711,20 +2713,26 @@
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  margin-right: -16px;
+  margin-inline-end: -16px;
   scrollbar-width: none;
+  padding-inline-end: 14px;
+}
+/* The row's end fades while more chips are out of view there (ExploreScreen
+   measures it), and not once the last chip is in view. */
+#gev-stories .fh-chips.is-clipped {
   -webkit-mask: linear-gradient(
-    90deg,
+    var(--fade-direction, 90deg),
     var(--color-black) calc(100% - 48px),
     transparent
   );
   mask: linear-gradient(
-    90deg,
+    var(--fade-direction, 90deg),
     var(--color-black) calc(100% - 48px),
     transparent
   );
-  /* As wide as the fade, so the last topic scrolls clear of it. */
-  padding-right: 48px;
+}
+:root[dir='rtl'] #gev-stories .fh-chips {
+  --fade-direction: 270deg;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
@@ -2755,7 +2763,7 @@
   flex: none;
   width: 30px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   display: grid;
   place-items: center;
   border: 1px solid var(--glass-border-hover);
@@ -2791,7 +2799,7 @@
   top: -4px;
   width: min(280px, calc(100% - 32px));
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.98);
   border: 1px solid var(--glass-border-hover);
   box-shadow: 0 20px 50px rgb(var(--color-black-rgb) / 0.6);
@@ -2906,13 +2914,14 @@
 @container app (max-width: 720px) {
   #gev-stories .ex-body .ex-feed,
   #gev-stories .ex-body[data-side='right'] .ex-feed {
-    border-radius: 18px 18px 0 0;
+    border-radius: calc(18px * var(--corner-scale))
+      calc(18px * var(--corner-scale)) 0 0;
     border-top: 1px solid var(--glass-border-hover);
   }
 }
 #gev-stories .pin .pin-thumb {
   border: 2px solid rgb(var(--color-accent-rgb) / 0.85);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   box-shadow:
     0 0 0 1px rgb(var(--color-black-rgb) / 0.7),
     0 0 16px rgb(var(--color-accent-rgb) / 0.55),
@@ -3018,10 +3027,10 @@
   }
 }
 #gev-stories .thumb-play {
-  border-radius: 12px !important;
+  border-radius: calc(12px * var(--corner-scale)) !important;
 }
 #gev-stories .pin .pin-thumb::after {
-  border-radius: 9px !important;
+  border-radius: calc(9px * var(--corner-scale)) !important;
 }
 #gev-stories .pin .pin-thumb::after {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 6.5v11l9-5.5z' fill='white'/%3E%3C/svg%3E")
@@ -3033,13 +3042,13 @@
 }
 @container app (max-width: 720px) {
   #gev-stories .thumb-play {
-    border-radius: 9px !important;
+    border-radius: calc(9px * var(--corner-scale)) !important;
   }
   #gev-stories .scr-explore .pins .pin[aria-pressed='true'] .pin-thumb {
-    border-radius: 11px;
+    border-radius: calc(11px * var(--corner-scale));
   }
   #gev-stories .scr-explore .pins .pin[aria-pressed='true'] .pin-thumb::after {
-    border-radius: 11px !important;
+    border-radius: calc(11px * var(--corner-scale)) !important;
   }
 }
 #gev-stories .ex-feed-top {
@@ -3119,7 +3128,7 @@
   bottom: calc(100% + 6px);
   transform: translateX(-50%);
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.92);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
   font: 600 10px var(--font-mono);
@@ -3143,7 +3152,7 @@
   overflow: visible;
 }
 #gev-stories .pin .pin-thumb img {
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 #gev-stories
   .scr-explore
@@ -3157,7 +3166,7 @@
     width: auto;
     height: 38px;
     padding: 0 14px 0 34px;
-    border-radius: 11px;
+    border-radius: calc(11px * var(--corner-scale));
     display: flex;
     align-items: center;
   }
@@ -3235,7 +3244,7 @@
     transform: translate(-50%, 50%);
     height: 40px;
     padding: 0 18px !important;
-    border-radius: 12px;
+    border-radius: calc(12px * var(--corner-scale));
     border: 1px solid rgb(var(--color-white-rgb) / 0.9);
     background:
       linear-gradient(
@@ -3420,7 +3429,7 @@
   z-index: 90;
   max-width: min(92%, 420px);
   padding: 10px 16px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.92);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.35);
   color: var(--color-text-primary);

@@ -17,7 +17,7 @@
  * @module voice/areaActions
  */
 
-import { msg, t } from '../i18n/index.js';
+import { isolate, msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
@@ -37,6 +37,7 @@ import {
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
 import {
+  GEOBOUNDARIES_CREDIT,
   NATURAL_EARTH_CREDIT,
   US_CENSUS_CREDIT,
   WOF_CREDIT,
@@ -121,6 +122,7 @@ const ENTITY_KIND = Object.freeze({
 /** How each area source is named on screen. The card translates the phrases (resultDisplay). */
 const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
+  geoboundaries: 'geoBoundaries',
   'us-census': 'US Census',
   wof: "Who's On First",
   datasf: 'DataSF',
@@ -207,6 +209,7 @@ function circleAroundPoint(query) {
 function outlineOrigin(outlineSource) {
   switch (outlineSource) {
     case 'natural-earth':
+    case 'geoboundaries':
     case 'us-census':
     case 'wof':
     case 'datasf':
@@ -610,6 +613,7 @@ export function createVoiceAreas({
     onCredit: (source) => {
       const credit = {
         'natural-earth': NATURAL_EARTH_CREDIT,
+        geoboundaries: GEOBOUNDARIES_CREDIT,
         'us-census': US_CENSUS_CREDIT,
         wof: WOF_CREDIT,
       }[source];
@@ -793,6 +797,15 @@ export function createVoiceAreas({
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
+                ...(record.meta.bboxOnly ? { bboxOnly: true } : {}),
+                // Found by its name: not a drawing, nor the area around a
+                // landmark or within a flight time.
+                ...(record.source === 'drawn' ||
+                record.source === 'annotation' ||
+                record.meta.around ||
+                record.meta.reach
+                  ? {}
+                  : { namedPlace: true }),
               },
             }
           : null;
@@ -923,7 +936,10 @@ export function createVoiceAreas({
       source: hosted.source,
       level: 'natural',
       approximate: hosted.approximate !== false,
-      meta: hosted.basis ? { basis: hosted.basis } : {},
+      meta: {
+        bboxOnly: true,
+        ...(hosted.basis ? { basis: hosted.basis } : {}),
+      },
     });
   }
 
@@ -1418,7 +1434,7 @@ export function createVoiceAreas({
           result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(reach
           ? {
-              title: reachTitle(reach),
+              title: reachTitle({ ...reach, place: isolate(reach.place) }),
               basis: `${reachView(reach).radius} · ${reachView(reach).speed}`,
               caveat: t(REACH_NOTE),
             }

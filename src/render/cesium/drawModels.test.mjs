@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as Cesium from 'cesium';
 import {
   advanceSpins,
+  environmentStepM,
   loopAnimation,
   newSpins,
   partHighlightColor,
@@ -45,6 +46,20 @@ const normalsOf = (data, k) => ({
 });
 
 const near = (a, b, eps = 1e-5) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+
+test('a model high up moves farther before its surroundings light it anew', () => {
+  const at = (heightM, lat = 0) =>
+    environmentStepM(
+      Cesium.Transforms.eastNorthUpToFixedFrame(
+        Cesium.Cartesian3.fromDegrees(20, lat, heightM),
+      ),
+    );
+  assert.equal(at(0), 1000, 'on the ground, as Cesium has it');
+  assert.equal(at(10_000), 1000, 'as an airliner');
+  assert.equal(at(-400, 90), 1000, 'at a pole');
+  assert.ok(Math.abs(at(420_000) - 42_000) < 1, 'as a space station');
+  assert.equal(at(20_200_000), 50_000, 'and no farther in a high orbit');
+});
 
 test('a part moved writes its matrix in the mesh’s own frame, the rest identity', () => {
   for (const node of [{}, { scale: 4, turnDeg: 90, translation: [3, 2, -1] }]) {

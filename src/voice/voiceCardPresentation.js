@@ -7,8 +7,10 @@ import {
 } from './speech.js';
 import { MAX_SHOWN_LINE as MAX_LINE, presentResult } from './resultDisplay.js';
 import { MAX_DISPLAYED_REFERENTS, normalizeReferents } from './referents.js';
+import { outlineMarksOf, settleOutline } from './outlineOutcomes.js';
 
 import { getLocale, msg, t } from '../i18n/index.js';
+import { isRtlLocale } from '../i18n/locale.js';
 /**
  * Pure presentation of the voice card nested in the voice control: captions,
  * the current plan, the latest result and its numbered referents.
@@ -30,6 +32,9 @@ const MAX_TRANSLATED_TITLE = 120;
 
 const titleMax = () =>
   getLocale() === 'en' ? MAX_TITLE : MAX_TRANSLATED_TITLE;
+
+/** The direction of the language texts are worded in now. */
+export const textDirection = () => (isRtlLocale(getLocale()) ? 'rtl' : 'ltr');
 
 const STATUS_TEXT = Object.freeze({
   running: msg('in progress'),
@@ -109,10 +114,33 @@ function patchStep(state, event, match, patch) {
   return state;
 }
 
-function annotationIds(result) {
-  return (Array.isArray(result.items) ? result.items : [])
-    .filter((item) => item?.ok && item.outlinePending && item.id)
-    .map((item) => String(item.id));
+/** Names the marks that stay points; '' when there are none to name. */
+function missingOutlines(marks) {
+  const places = marks
+    .filter((mark) => mark.status === 'failed')
+    .map((mark) => spokenLabel(mark.label, 40))
+    .filter(Boolean)
+    .join(', ');
+  return places && cardLine(t('No outline: {places}', { places }), 96);
+}
+
+/** What a result card says about its marks' outlines; a traced one, nothing. */
+function outlineNotes(marks = []) {
+  return [
+    marks.some((mark) => mark.status === 'pending') && t('Tracing outlines'),
+    missingOutlines(marks),
+  ].filter(Boolean);
+}
+
+/** The same for the plan step that drew the marks, in one line. */
+function outlineDetail(marks = []) {
+  if (!marks.length) return '';
+  const has = (status) => marks.some((mark) => mark.status === status);
+  if (has('pending')) return t('Tracing outline');
+  if (!has('failed')) return t('Outline traced');
+  return (
+    (has('resolved') && missingOutlines(marks)) || t('Outline unavailable')
+  );
 }
 
 /**
@@ -208,7 +236,7 @@ export function reduceVoiceCard(state, event) {
             label: planStepLabel(event.name, event.arguments || {}),
             status: 'running',
             detail: '',
-            annotationIds: [],
+            outlines: [],
             args: event.arguments || {},
           },
         ].slice(-MAX_STEPS),
@@ -236,8 +264,8 @@ export function reduceVoiceCard(state, event) {
             : result.ok || result.needsClarification
               ? 'done'
               : 'failed',
-          detail: result.outlinePending ? t('Tracing outline') : '',
-          annotationIds: result.outlinePending ? annotationIds(result) : [],
+          detail: '',
+          outlines: outlineMarksOf(result),
         }),
       );
       // A result for a call this turn never showed is stale.
@@ -267,6 +295,8 @@ export function reduceVoiceCard(state, event) {
         ...next,
         result: {
           display: shown.display,
+          // Its text keeps the language it was made in after a switch.
+          dir: textDirection(),
           // A failed result's lines are its error: shown whole, wrapped.
           wholeLines: result.ok === false,
           referents: normalizeReferents(
@@ -279,38 +309,34 @@ export function reduceVoiceCard(state, event) {
           show: shown.show ?? null,
           kind: shown.kind ?? null,
           extra: shown.extra ?? null,
+          outlines: outlineMarksOf(result),
         },
         announce: spokenLabel(shown.display.title, titleMax()),
       });
     }
     case 'outline': {
-      const id = event.id == null ? null : String(event.id);
-      if (!id) return state;
-      for (let index = state.steps.length - 1; index >= 0; index--) {
-        const step = state.steps[index];
-        if (!step.annotationIds?.includes(id)) continue;
-        const remaining = step.annotationIds.filter((other) => other !== id);
-        const steps = state.steps.slice();
-        steps[index] = {
-          ...step,
-          annotationIds: remaining,
-          detail: remaining.length
-            ? t('Tracing outline')
-            : event.status === 'resolved'
-              ? t('Outline traced')
-              : t('Outline unavailable'),
-        };
-        return reveal({ ...state, steps });
-      }
-      return state;
+      let changed = false;
+      const settle = (part) => {
+        const outlines = settleOutline(part?.outlines, event);
+        if (outlines === part?.outlines) return part;
+        changed = true;
+        return { ...part, outlines };
+      };
+      const steps = state.steps.map(settle);
+      const result = settle(state.result);
+      if (!changed) return state;
+      const next = { ...state, steps, result };
+      // Clearing the map does not bring a hidden card back.
+      return event.status === 'removed' ? next : reveal(next);
     }
     default:
       return state;
   }
 }
 
-// The title and lines keep the bidi isolates t() puts around values (U+2066–U+2069),
-// so a Latin name keeps its order and stays apart from its source in RTL text.
+// The title, lines and notes keep the bidi isolates t() puts around values
+// (U+2066–U+2069), so a Latin name keeps its order and stays apart from its
+// source in RTL text.
 function cardLine(line, max) {
   const text = boundedLabel(
     String(line ?? '').replace(/(?:(?![\u2066-\u2069])[\p{Cc}\p{Cf}])+/gu, ' '),
@@ -322,6 +348,16 @@ function cardLine(line, max) {
   return open > 0 ? text + '\u2069'.repeat(open) : text;
 }
 
+// A card's text prints in the direction of the language it was made in. A note
+// worded now, in a language of the other direction, carries its own in its
+// text, so it keeps it when notes are merged or joined. The note is cut before:
+// the characters added here do not count towards its limit.
+function wordedNow(note, cardDir) {
+  const dir = textDirection();
+  if (!cardDir || cardDir === dir) return note;
+  return `${dir === 'rtl' ? '\u2067' : '\u2066'}${note}\u2069`;
+}
+
 /**
  * Format one presented tool result (`presentResult` output or voice card
  * `state.result`) into the structured card view shared by VoiceCard and
@@ -330,22 +366,23 @@ function cardLine(line, max) {
  */
 export function formatResultCardView(resultState) {
   const display = resultState?.display || null;
+  const noteLine = (note) =>
+    cardLine(note, display?.preserveNotes ? Infinity : 96);
   const allNotes = [
-    ...(display?.notes || []),
-    ...(display?.sources || []).map((source) =>
-      t('Source: {label}', { label: source.label }),
-    ),
+    ...(display?.notes || []).map(noteLine),
+    ...[
+      ...outlineNotes(resultState?.outlines),
+      ...(display?.sources || []).map((source) =>
+        t('Source: {label}', { label: source.label }),
+      ),
+    ].map((note) => wordedNow(noteLine(note), resultState?.dir)),
   ];
   // Analyst notes carry count/scope/provenance qualifications. Preserve their
   // full sanitized text in at most six existing rows, joining overflow into
   // the last row. Keep t()'s bidi isolates as the title and lines do.
   // Other tool cards retain their compact note contract.
   const completeNotes = display?.preserveNotes
-    ? [
-        ...new Set(
-          allNotes.map((note) => cardLine(note, Infinity)).filter(Boolean),
-        ),
-      ]
+    ? [...new Set(allNotes.filter(Boolean))]
     : null;
   const notes = completeNotes
     ? completeNotes.length > MAX_NOTES
@@ -354,7 +391,7 @@ export function formatResultCardView(resultState) {
           completeNotes.slice(MAX_NOTES - 1).join('; '),
         ]
       : completeNotes
-    : allNotes.map((note) => spokenLabel(note, 96)).slice(0, MAX_NOTES);
+    : allNotes.slice(0, MAX_NOTES);
   const rawReferents = resultState?.referents || [];
   const normalized =
     rawReferents.length && rawReferents.every((ref) => Number.isInteger(ref?.n))
@@ -372,11 +409,13 @@ export function formatResultCardView(resultState) {
     visible: Boolean(display?.title),
     title: cardLine(display?.title || '', titleMax()),
     chips: (display?.chips || []).map((chip) => spokenLabel(chip.label, 24)),
+    chipTones: (display?.chips || []).map((chip) => chip.tone),
     lines: (display?.lines || [])
       .map((line) =>
         cardLine(line, resultState?.wholeLines ? Infinity : MAX_LINE),
       )
       .slice(0, MAX_LINES),
+    dir: resultState?.dir,
     referents,
     notes,
     totalCount:
@@ -417,7 +456,7 @@ export function voiceCardView(state) {
       label: step.label,
       status: step.status,
       statusText: STATUS_TEXT[step.status] ? t(STATUS_TEXT[step.status]) : '',
-      detail: step.detail || '',
+      detail: step.detail || outlineDetail(step.outlines),
     })),
     result: formatResultCardView(state.result),
     turnResults: state.turnResults || [],

@@ -8,7 +8,7 @@
 .cockpit-context-window,
 .cockpit-signal-window {
   border: 1px solid var(--glass-border);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner-scale));
   background: var(--glass-bg);
   box-shadow: var(--glass-elevation);
   backdrop-filter: var(--glass-backdrop);
@@ -22,6 +22,15 @@
 .cockpit-signal-window:not([data-collapsed='true']) {
   width: min(280px, 23vw);
   height: min(27vh, 260px);
+}
+
+/* Leave room for Local Info and its collapse button on tablet. */
+body.cockpit-bridge .cockpit-signal-window:not([data-collapsed='true']) {
+  min-width: 212px;
+}
+
+body.cockpit-bridge .cockpit-brief-actions {
+  flex-wrap: wrap;
 }
 
 /* In Orbital View the cards grow to fit their telemetry, switcher and weather
@@ -116,12 +125,18 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   gap: 0.5rem;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.035);
   color: var(--color-text-primary);
   font: 500 11px/1.2 var(--font-mono);
   text-align: start;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  :is(.cockpit-context-flight, .cockpit-orbital-contact) {
+    min-height: var(--tap-area);
+  }
 }
 
 :is(.cockpit-context-flight, .cockpit-orbital-contact) span:last-child {
@@ -189,7 +204,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
 
 .cockpit-context-window[data-collapsed='true'],
 .cockpit-signal-window[data-collapsed='true'] {
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.66);
 }
 
@@ -210,7 +225,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
 .cockpit-news-list li,
 .cockpit-local-grid > div {
   border: 1px solid rgb(var(--color-white-rgb) / 0.06);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.035);
 }
 
@@ -236,7 +251,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-control.is-expanded {
   border-color: rgb(var(--color-white-rgb) / 0.08);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.72);
   box-shadow:
     0 8px 32px rgb(var(--color-black-rgb) / 0.42),
@@ -288,7 +303,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
   > .ui-tooltip::before {
   inset: -4px -5px;
   border-width: 1px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-scale));
 }
 
 /* Authoring, Tools or Visual may still be open underneath; its hidden icon must
@@ -358,7 +373,7 @@ body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
    same height (COCKPIT_UTILITY_MIN_TOP_PX / _RATIO in cockpitPresentation.js). */
 :root body.cockpit-mode:not(.mobile-shell) #left-panel-stack {
   --left-stack-x: calc(40px + var(--panel-rail-clearance));
-  top: max(238px, 24vh) !important;
+  top: var(--bridge-rail-top, max(238px, 24vh)) !important;
 }
 
 /* Bottom HUD readouts: scale from their foot, and drop the three-line right
@@ -720,7 +735,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   inset: -5px;
   z-index: -1;
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-scale));
   background: rgb(var(--color-surface-raised-rgb) / 0.82);
   box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(20px);
@@ -734,12 +749,12 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-rail:has(.cockpit-utility-rail__item:nth-child(1):hover)
   .cockpit-utility-rail__labels
-  > span:nth-child(1),
+  > .cockpit-utility-rail__label:nth-child(1),
 :root
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-rail:has(.cockpit-utility-rail__item:nth-child(2):hover)
   .cockpit-utility-rail__labels
-  > span:nth-child(2) {
+  > .cockpit-utility-rail__label:nth-child(2) {
   color: var(--text-primary, var(--color-white));
 }
 

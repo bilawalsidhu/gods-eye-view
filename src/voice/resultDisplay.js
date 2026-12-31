@@ -31,6 +31,7 @@ import {
   formatList,
   formatNumber,
   getLocale,
+  isolate,
   msg,
   t,
   tn,
@@ -91,10 +92,14 @@ function candidateLines(candidates) {
         ? t(LEVEL_WORDS[candidate.level])
         : candidate.level
       : null;
-    const detail = [level, candidate?.region, candidate?.country]
+    const detail = [
+      level,
+      candidate?.region && isolate(candidate.region),
+      candidate?.country && isolate(candidate.country),
+    ]
       .filter(Boolean)
       .join(', ');
-    return `${i + 1} · ${spokenLabel(candidate?.name || 'Unnamed', 40)}${detail ? ` — ${detail}` : ''}`;
+    return `${i + 1} · ${isolate(spokenLabel(candidate?.name || 'Unnamed', 40))}${detail ? ` — ${detail}` : ''}`;
   });
 }
 
@@ -711,11 +716,16 @@ function analystCard(result, args = {}) {
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState, provenance) }]
+          ? [
+              {
+                label: shownFeedState(result.feedState, provenance),
+                tone: result.feedState,
+              },
+            ]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'
-          ? [{ label: t('partial') }]
+          ? [{ label: t('partial'), tone: 'partial' }]
           : []),
       ],
       // Coverage qualifications lead the feed detail. The bounded card groups
@@ -752,9 +762,13 @@ function areaCard(result, args = {}) {
     display: {
       title:
         display.title ||
-        `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        isolate(
+          `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        ),
       lines: [
-        Number.isFinite(km2) && km2 > 0 ? `${formatNumber(km2)} km²` : null,
+        Number.isFinite(km2) && km2 > 0
+          ? formatQuantity(km2, 'km²', { useGrouping: true })
+          : null,
         shownLine(display.basis),
         shownLine(display.parts),
         shownLine(display.drawnParts),
@@ -763,8 +777,12 @@ function areaCard(result, args = {}) {
           : null,
       ].filter(Boolean),
       chips: [
-        ...(result.approximate ? [{ label: t('approximate') }] : []),
-        ...(result.partial ? [{ label: shownFeedState('partial') }] : []),
+        ...(result.approximate
+          ? [{ label: t('approximate'), tone: 'approximate' }]
+          : []),
+        ...(result.partial
+          ? [{ label: shownFeedState('partial'), tone: 'partial' }]
+          : []),
       ],
       notes: notesOf(display.caveat).map(shownNote),
       sources: display.source ? [{ label: display.source }] : [],
@@ -823,7 +841,7 @@ function imageryCard(result) {
       lines: lines.filter(Boolean),
       chips:
         shown && (!shown.onMap || result.before?.onMap === false)
-          ? [{ label: shownFeedState('loading') }]
+          ? [{ label: shownFeedState('loading'), tone: 'loading' }]
           : [],
       notes: notesOf(display.caveat).map(shownNote),
     },

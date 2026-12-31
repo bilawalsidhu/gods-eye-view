@@ -476,6 +476,11 @@ test('spoken kinds map to curated presets', () => {
   assert.equal(matchOsmPreset('the power plants').id, 'power_plant');
   assert.equal(matchOsmPreset('ev chargers').id, 'charging_station');
   assert.equal(matchOsmPreset('fire_station').id, 'fire_station');
+  assert.equal(matchOsmPreset('traffic lights').id, 'traffic_signals');
+  assert.equal(
+    matchOsmPreset('signalised intersections').id,
+    'traffic_signals',
+  );
   assert.equal(matchOsmPreset('quantum foam'), null);
   assert.ok(OSM_PRESET_IDS.length >= 60);
   assert.deepEqual(boxDeg2([179, 0, -179, 1]), 2, 'antimeridian box');

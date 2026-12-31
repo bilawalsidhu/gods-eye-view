@@ -146,6 +146,41 @@ const FAILED_SAY_LINE = `${NOT_COMPLETED} Its say line states what happened. ${A
 const FAILED_ERROR = `${NOT_COMPLETED} Its error states why. ${APP_GUIDANCE} ${EXTERNAL_TEXT} ${REQUEST_PROGRESS}`;
 const COMPLETED_STEP = `This step completed; its result is what it did. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
 
+const COUNTED_AREA = Object.freeze({
+  place_outline: 'inside the outline (borders) of the place',
+  place_approximate: 'inside an approximate outline of the place',
+  place_box: 'in a box around the place, not inside its outline',
+});
+
+/**
+ * What area the counts over a named place cover, for the reply to say, or ''
+ * (it starts with a space, to follow an instruction).
+ * Asked how many are "over Sweden", a model tends to answer "over Sweden" and
+ * leave out what was counted. Static text: the place's name stays in the
+ * result, as data. The wording here and in COUNTED_AREA is delicate: check a
+ * change with a live model, in more than one language.
+ */
+export function countedAreaGuidance(result) {
+  const area =
+    COUNTED_AREA[result?.areaKind ?? result?.data?.counted_over?.kind];
+  const feed = result?.liveFeed;
+  const counts = [
+    area && `The count is ${area}`,
+    feed?.namedPlace &&
+      feed.countedOver &&
+      'liveFeed.count is over the area in liveFeed.countedOver',
+  ].filter(Boolean);
+  // A model repeats the say line, which has the area only for an approximate
+  // outline ("over Sweden (approximate outline)").
+  const unsaid =
+    hasSayLine(result) && result.areaKind !== 'place_approximate'
+      ? ', which the say line leaves out'
+      : '';
+  return counts.length
+    ? ` ${counts.join(', and ')}${unsaid}; the user sees that only if the answer says it, in its own language.`
+    : '';
+}
+
 /**
  * Model responses with tool calls one user turn may run, as typed chat's
  * rounds. The follow-up after the last one may call no more tools.
@@ -248,14 +283,16 @@ export function responseInstructionForToolResult(result) {
   if (result?.ok === false) {
     if (RETRY_ONCE_CODES.has(result.code))
       return `The lookup timed out and did not complete; the same call again can succeed. ${EXTERNAL_TEXT}`;
-    if (hasSayLine(result)) return FAILED_SAY_LINE;
-    return FAILED_ERROR;
+    return (
+      (hasSayLine(result) ? FAILED_SAY_LINE : FAILED_ERROR) +
+      countedAreaGuidance(result)
+    );
   }
   if (result?.action === 'clear_annotations') {
     return `The map annotations are cleared. ${REQUEST_PROGRESS}`;
   }
   if (typeof result?.say === 'string' && result.say) {
-    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
+    return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}${countedAreaGuidance(result)}`;
   }
   if (
     result?.ok &&
@@ -270,7 +307,7 @@ export function responseInstructionForToolResult(result) {
       : 'The camera has stopped; nothing was moving, so it is holding still.';
     return `${stopped} ${REQUEST_PROGRESS}`;
   }
-  return COMPLETED_STEP;
+  return COMPLETED_STEP + countedAreaGuidance(result);
 }
 
 export function extractFunctionCalls(event) {

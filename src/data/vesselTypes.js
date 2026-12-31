@@ -720,6 +720,20 @@ function textCategory(text) {
 }
 
 /**
+ * Whether a vessel reports no type: neither its detailed nor its broad type
+ * says anything ("Unknown", "Unspecified", empty, or the AIS code 0). Such a
+ * vessel is in the `other` category, with the types no rule places.
+ * @param {{type?: string|number|null, typeBroad?: string|null}} [vessel]
+ * @returns {boolean}
+ */
+export function hasNoVesselType(vessel = {}) {
+  return [vessel.type, vessel.typeBroad].every((value) => {
+    const text = typeText(value);
+    return !text || /^0+$/.test(text) || UNKNOWN_TYPE_TEXT.test(text);
+  });
+}
+
+/**
  * Category by AIS ship-type code (ITU-R M.1371), 1 to 99. Wing-in-ground,
  * reserved and local codes, and 90 to 99, are `other`.
  */

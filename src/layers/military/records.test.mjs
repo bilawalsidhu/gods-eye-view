@@ -668,3 +668,49 @@ test("military records ask for a flying contact's floor only near the camera, it
     1,
   );
 });
+
+test('a snapshot that stands for several polls counts for them, but two are needed in flight', () => {
+  const judged = (likelyLanded, polls, times) => {
+    const kept = store();
+    kept.receive(observation(), context());
+    return Array.from({ length: times }, () =>
+      kept.absence('aaa001', { complete: true, likelyLanded, polls }),
+    );
+  };
+  assert.deepEqual(judged(false, 1, 3), ['stale', 'stale', 'remove']);
+  assert.deepEqual(judged(false, 2, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(false, 4, 2), ['stale', 'remove']);
+  assert.deepEqual(judged(true, 4, 1), ['remove']);
+});
+
+test('a small aircraft type the flight proves wrong is dropped for good', () => {
+  const records = store();
+  const report = (fields) =>
+    records.receive(observation({ typeCode: 'GLID', ...fields }), context())
+      .meta;
+  assert.equal(report({ speedMps: 40 }).klass, 'glider');
+  const heavy = report({ speedMps: 240, baroAltitudeM: 10000, category: 'A5' });
+  assert.equal(heavy.klass, 'widebody');
+  assert.equal(heavy.type, '');
+  // Slower, and with a report that omits the category.
+  const landing = report({ speedMps: 80, baroAltitudeM: 500 });
+  assert.equal(landing.klass, 'widebody');
+  assert.equal(landing.category, 'A5');
+  // Another small aircraft's type is no better.
+  const second = { typeCode: 'C172', speedMps: 75, baroAltitudeM: 400 };
+  assert.equal(report(second).klass, 'widebody');
+  assert.equal(report(second).type, '');
+  // A small aircraft's category is no better than its type: the callsign is
+  // left, an airline's or not.
+  const small = { speedMps: 80, baroAltitudeM: 500, category: 'B1' };
+  assert.equal(report(small).klass, 'airliner');
+  assert.equal(report(small).category, null);
+  assert.equal(report({ ...small, callsign: 'HAWK1' }).klass, 'unknown');
+  // A V-22 at its best speed with a tailwind keeps its type.
+  const osprey = store().receive(
+    observation({ typeCode: 'V22', speedMps: 195, baroAltitudeM: 7300 }),
+    context(),
+  ).meta;
+  assert.equal(osprey.klass, 'helicopter');
+  assert.equal(osprey.type, 'V22');
+});

@@ -54,6 +54,14 @@
   pointer-events: none;
 }
 
+/* Dense labels and feed states need a darker backing over bright clouds. */
+.data-panel-inner,
+.utilities-panel-inner,
+.global-context-panel-inner,
+#pp-toggles:not(.collapsed) {
+  --glass-bg: var(--glass-bg-strong);
+}
+
 .data-panel-inner,
 .utilities-panel-inner {
   position: relative;
@@ -105,7 +113,7 @@
 
 .data-toggle-row {
   padding: 8px 10px 6px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   transition: background var(--transition-fast);
 }
 
@@ -282,7 +290,7 @@ body.recording-mode .gev-panel-rail {
   gap: 6px;
   padding: 5px;
   border: 1px solid var(--glass-border);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
 }
 
 [data-layer-id='rocket-launches'] .data-toggle-controls-info {
@@ -342,7 +350,7 @@ body.recording-mode .gev-panel-rail {
   margin: 1px 0 10px;
   padding: 8px 10px 6px;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.2);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   background: rgb(var(--color-surface-blue-rgb) / 0.36);
 }
 #space-mission-panel .mission-replay-speed-control[hidden] {
@@ -655,7 +663,7 @@ body.recording-mode .gev-panel-rail {
   min-width: 54px;
   padding: 4px 7px;
   border: 1px solid rgb(var(--color-info-rgb) / 0.3);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   color: var(--color-info);
   background: rgb(var(--color-blue-deep-rgb) / 0.12);
   font: 7px/1.1 var(--font-mono);
@@ -895,7 +903,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: rgb(var(--color-accent-rgb) / 0.06);
   color: var(--text-primary);
   font-size: 0.75rem;
@@ -973,7 +981,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   padding: 4px;
   list-style: none;
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: var(--color-surface-raised);
   box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
@@ -1031,12 +1039,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   :is(input[type='number'], input[type='date'], input[type='text']) {
   flex: 1 1 auto;
   min-width: 0;
-  font: inherit;
-  color: var(--text-primary);
-  background: rgb(var(--color-white-rgb) / 0.04);
-  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: var(--button-radius);
-  padding: 4px 8px;
   min-height: var(--button-height-regular);
   box-sizing: border-box;
 }
@@ -1093,7 +1096,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   min-width: 130px;
   padding: 6px 4px;
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: var(--color-surface-raised);
   box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.55);
 }
@@ -1101,7 +1104,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   gap: 8px;
   color: var(--text-primary);
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1161,7 +1164,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   max-width: 270px;
   padding: 14px 14px 12px;
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   background: var(--color-surface-raised);
   box-shadow: 0 10px 30px rgb(var(--color-black-rgb) / 0.6);
 }
@@ -1195,8 +1198,15 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* An Edit's foot: Update this run, then Cancel beside it. */
 .run-setup__foot--edit {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
+}
+#global-context-panel
+  .run-setup__foot--edit
+  :is(.run-setup__run, .run-setup__cancel) {
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* The one primary action here: full width, icon and word on one line. */
 #global-context-panel .run-setup__run {
@@ -1336,28 +1346,16 @@ body.mobile-shell #smart-layers-row {
 }
 
 .data-auto-chip {
-  position: relative;
   flex: none;
-  padding: 2px 5px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 1.2px;
-  line-height: 1.2;
   color: var(--smart-auto-color);
   background: var(--smart-auto-bg);
   border: 1px dashed var(--smart-auto-border);
-  border-radius: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast);
 }
 
-.data-auto-chip::before {
-  position: absolute;
-  inset: -7px -3px;
-  content: '';
+/* Narrow, so the layer's name keeps its line beside it. */
+.data-toggle-right .data-auto-chip {
+  padding-inline: 4px;
+  letter-spacing: 0.08em;
 }
 
 .data-auto-chip:hover,
@@ -1373,6 +1371,9 @@ body.mobile-shell #smart-layers-row {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #left-panel-stack,
+  #right-context-rail,
+  .gev-panel-rail,
   .data-auto-chip {
     transition: none;
   }

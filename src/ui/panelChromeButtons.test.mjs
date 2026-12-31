@@ -8,11 +8,12 @@ import { createApp, h, nextTick, withDirectives } from 'vue';
 import { createPinia } from 'pinia';
 import { settleSideAccordion } from './panelAccordion.js';
 import { PanelChrome } from './panelChrome.js';
+import { coverStartPanels, startColumn } from './coveredStartPanels.js';
 import { followPanelState, vPanelState } from './rail/panelState.js';
 import PanelCollapseButton from './rail/PanelCollapseButton.vue';
 import RailPanel from './rail/RailPanel.vue';
 import UiPanel from './kit/UiPanel.vue';
-import { usePanelChromeStore } from './stores/panelChrome.js';
+import { revealDataLayers, usePanelChromeStore } from './stores/panelChrome.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
 
@@ -269,6 +270,63 @@ function panelChrome(store) {
   });
 }
 
+test('toggling an open panel that chat covers uncovers it and leaves it open', (t) => {
+  document.body.innerHTML = `
+    <div id="left-panel-stack">
+      <section id="data-panel" data-panel-id="data-panel"></section>
+    </div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  t.after(() => chrome.destroy());
+  chrome._disclosurePanelIds = new Set(['data-panel']);
+  followPanelState(store, 'data-panel', document.getElementById('data-panel'));
+  chrome._presentPanel('data-panel', { collapsed: false });
+  let release;
+  let steps = 0;
+  release = coverStartPanels(() => {
+    steps++;
+    release();
+  });
+  chrome._togglePanel('data-panel');
+  assert.equal(steps, 1);
+  assert.equal(store.panels['data-panel'].collapsed, false);
+  chrome._togglePanel('data-panel');
+  assert.equal(store.panels['data-panel'].collapsed, true);
+});
+
+test('a panel opened while chat covers it uncovers it, also when open already', (t) => {
+  document.body.innerHTML = `
+    <div id="left-panel-stack">
+      <section id="data-panel" data-panel-id="data-panel" class="collapsed"></section>
+    </div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  let steps = 0;
+  const release = coverStartPanels(() => steps++);
+  t.after(() => {
+    release();
+    chrome.destroy();
+  });
+  followPanelState(store, 'data-panel', document.getElementById('data-panel'));
+  chrome.setPanelCollapsed('data-panel', false, { restore: true });
+  assert.equal(steps, 0, 'a saved layout stays under chat');
+  chrome.setPanelCollapsed('data-panel', false, { explicit: true });
+  chrome.setPanelCollapsed('data-panel', false, { explicit: true });
+  assert.equal(steps, 2);
+  chrome.setPanelCollapsed('data-panel', true, { explicit: true });
+  assert.equal(steps, 2);
+  // A style change opens its parameters without asking for the panel.
+  chrome.setPanelCollapsed('data-panel', false, {
+    explicit: true,
+    uncover: false,
+  });
+  assert.equal(steps, 2);
+  // Context's buttons for a layer, with Data Layers open under chat.
+  revealDataLayers(store);
+  assert.equal(steps, 3);
+  assert.equal(store.panels['data-panel'].collapsed, false);
+});
+
 test('opening a desktop right panel explicitly claims the rail while Context stays collapsed', (t) => {
   document.body.innerHTML = `
     <aside id="right-context-rail">
@@ -383,6 +441,20 @@ test('destroying the chrome inside Cockpit puts back the panels its entry closed
   assert.equal(data.classList.contains('collapsed'), false);
   chrome.exitCockpit();
   assert.equal(data.classList.contains('collapsed'), false);
+});
+
+test('a panel folded for want of room is open again after Cockpit', () => {
+  document.body.innerHTML = `<div id="data-panel"></div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  const data = document.getElementById('data-panel');
+  followPanelState(store, 'data-panel', data);
+  chrome._panelLayout._panelRoom.held = { panel: data, extent: 388 };
+  chrome._presentPanel(data, { collapsed: true, auto: 'accordion' });
+  chrome.enterCockpit();
+  chrome.exitCockpit();
+  assert.equal(data.classList.contains('collapsed'), false);
+  chrome.destroy();
 });
 
 test('Cockpit entry folds Context, which holds the Space Missions list, away and exit brings it back', () => {

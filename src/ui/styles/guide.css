@@ -17,7 +17,7 @@
 .gev-guide-ring {
   position: fixed;
   border: 1px solid rgb(var(--color-orange-pale-rgb) / 0.28);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   box-shadow: 0 0 0 200vmax rgb(var(--color-surface-recessed-rgb) / 0.55);
   opacity: 0;
   transition:
@@ -58,7 +58,7 @@
 /* A second frame inside the spotlight does not dim the screen again. */
 .gev-guide-ring--sub {
   border-color: rgb(var(--color-orange-pale-rgb) / 0.4);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   box-shadow: none;
 }
 
@@ -83,7 +83,7 @@
   color: rgb(var(--color-text-primary-rgb) / 0.95);
   background: rgb(var(--color-surface-overlay-rgb) / 0.9);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--corner-scale));
   box-shadow:
     0 16px 40px rgb(var(--color-black-rgb) / 0.55),
     inset 0 1px 0 rgb(var(--color-white-rgb) / 0.06);
@@ -225,7 +225,7 @@
 }
 
 .gev-guide-count {
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06rem;
 }
@@ -315,7 +315,7 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0;
-  color: rgb(var(--color-text-primary-rgb) / 0.45);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-size: 0.62rem;
 }
 
@@ -339,7 +339,7 @@
   white-space: nowrap;
   background: var(--gev-guide-accent);
   border: 1px solid var(--gev-guide-accent);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
   transition:
     background 140ms ease,

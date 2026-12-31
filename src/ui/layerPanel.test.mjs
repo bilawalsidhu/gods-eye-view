@@ -613,6 +613,26 @@ test('an omitted source is visibly unavailable and cannot be toggled on', async 
   );
 });
 
+test('a layer of map pictures shows its source alone: no count, no age', async () => {
+  const { LayerPanel, presentLayerCount, presentLayerToggle } =
+    await import('./layerPanel.js');
+  const { createOsmOverlayLayers } = await import('../data/osmOverlays.js');
+  const rows = createOsmOverlayLayers({}).map((layer) => {
+    layer.enable();
+    return { ...layer, enabled: true, stats: { pictureOnly: true } };
+  });
+  assert.deepEqual(
+    rows.map((row) => LayerPanel.prototype._buildMetaText(row)),
+    ['OpenSeaMap', 'OpenSnowMap'],
+  );
+  for (const row of rows) {
+    assert.equal(presentLayerCount(row.stats).empty, true);
+    assert.equal(presentLayerToggle(row).status, null);
+  }
+  const failed = { ...rows[0], stats: { pictureOnly: true, error: 'No map' } };
+  assert.match(LayerPanel.prototype._buildMetaText(failed), /No map/);
+});
+
 test('row text keeps a hyphenated code whole and never starts a line with the separator', async () => {
   const { rowTextRuns } = await import('./layerRowText.js');
   const text = (runs) => runs.map((run) => run.text).join('');
