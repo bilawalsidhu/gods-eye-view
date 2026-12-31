@@ -795,7 +795,7 @@ watch(
 
 
 <template>
-  <Transition name="entity-card">
+  <Transition name="entity-card" @leave="(el, done) => done()">
     <section v-if="card" ref="cardRoot" id="entity-card" class="entity-card" :aria-label="t('Selected on the map')" :data-layer="card.layerId" :data-kind="card.kind">
       <!-- The hero leads: what the item looks like, then what it does. -->
       <EntityPreview :card="card" :title="shownTitle" :swath-km="swathKm" :position-withheld="locationWithheld">
@@ -870,7 +870,7 @@ watch(
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <div :class="backRunId ? 'entity-card__action-row entity-card__action-row--lead' : 'entity-card__lead-slot'">
               <UiButton v-if="leadAction === 'cockpit'" variant="primary" class="entity-card__action entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
-                <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
+                <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ translateKnown(rideFace.label) }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
               </UiButton>
               <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><UiIcon name="chevron_left" directional :size="14" />{{ t('Back to the run') }}</UiButton>
             </div>

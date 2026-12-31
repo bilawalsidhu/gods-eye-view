@@ -51,8 +51,10 @@
   --menu-bg: var(--color-surface-raised);
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --panel-radius: 16px;
-  --btn-radius: 10px;
+  /* Every corner of 5px or more is multiplied by this: 0 is square. */
+  --corner-scale: 1;
+  --panel-radius: calc(16px * var(--corner-scale));
+  --btn-radius: calc(10px * var(--corner-scale));
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   /* Label type shared by the command dock and the side panel titles. */
   --dock-label-color: rgb(var(--color-text-primary-rgb) / 0.72);
@@ -479,7 +481,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     pointer-events: none;
   }
 }
-/* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
+/* Hover / keyboard-focus popover showing the full unclipped active supplier list.
+   While it is open the line rises above the dock's layer (omnibar-dock.css),
+   or chat docked beside the search bar would cover it. */
+#gev-credits:has(.gev-credits-popover) {
+  z-index: 150;
+}
 #gev-credits .gev-credits-popover {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -489,7 +496,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: min(440px, calc(100vw - 3rem));
   white-space: normal;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.94);
   border: 1px solid rgb(var(--color-text-primary-rgb) / 0.14);
   backdrop-filter: blur(12px);
@@ -527,8 +534,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: calc(100vw - 2rem);
   max-height: min(68dvh, 34rem);
   overflow: hidden;
-  border: 1px solid rgb(var(--color-text-primary-rgb) / 0.14);
-  border-radius: 10px;
   background: rgb(var(--color-surface-rgb) / 0.94);
   backdrop-filter: blur(16px);
   box-shadow: 0 18px 48px rgb(var(--color-black-rgb) / 0.65);
@@ -546,19 +551,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 .gev-credits-panel[hidden] {
   display: none;
 }
+/* The shared dialog header (dialog.css); the drawer pads it, since its body
+   scrolls edge to edge. */
 .gev-credits-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px 10px 16px;
-  border-bottom: 1px solid rgb(var(--color-white-rgb) / 0.07);
+  padding: 12px 16px 10px;
 }
-.gev-credits-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-tint);
-}
-/* Data attribution's close is the kit's (UiCloseButton). */
 .gev-credits-body {
   flex: 1;
   min-height: 0;
@@ -603,7 +600,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.035);
   border: 1px solid rgb(var(--color-white-rgb) / 0.08);
 }
@@ -657,23 +654,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: var(--color-white);
   text-decoration-color: rgb(var(--color-white-rgb) / 0.7);
 }
-/* Touch: a source's link answers a finger over 32px (tap-area.css) by its
-   own padding, which adds no height to its line and, with the margin, no
-   width: the list's text and line height stay as they are. The link sits
-   above the text of the lines around it, which would otherwise take the
-   taps on its padding. Where one source's link lies right over the next
-   one's, the two share the room between them: the sources sit 2px further
-   apart, so each still has 24px and neither lies over the other's words. */
+/* An inline box reserves its full line height, including wrapped links. */
 @media (pointer: coarse) {
-  .gev-credits-list {
-    gap: 9px;
-  }
-
   .gev-credits-panel a {
-    position: relative;
-    z-index: 1;
-    margin-inline: -2px;
-    padding: calc((var(--tap-area) + 2px - 1.2em) / 2) 2px;
+    display: inline-block;
+    max-width: 100%;
+    min-height: var(--tap-area);
+    line-height: var(--tap-area);
+    overflow-wrap: anywhere;
+    vertical-align: middle;
   }
 }
 @media (max-width: 575px) {
@@ -689,7 +678,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     border: 0;
   }
   .gev-credits-header {
-    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
+    padding: max(12px, env(safe-area-inset-top)) 16px 10px;
   }
   .gev-credits-body {
     padding: 12px 16px max(18px, env(safe-area-inset-bottom));
@@ -916,7 +905,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar button.title-logo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 #title-bar .title-logo::before,
@@ -1041,4 +1030,24 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   margin-top: 4px;
   text-shadow: 0 0 20px var(--accent-glow);
   transition: var(--transition-smooth);
+}
+
+/* The themes' corners and fonts; their colours are in tokens.css and
+   map-cards.css. */
+:root[data-theme='ember'] {
+  --corner-scale: 0.1;
+  --font-sans: var(--font-mono);
+}
+:root[data-theme='orchid'] {
+  --corner-scale: 1.4;
+  --font-mono: var(--font-sans);
+}
+:root[data-theme='slate'] {
+  --corner-scale: 0.5;
+}
+
+:root[data-theme='graphite'] {
+  --corner-scale: 0.25;
+  --font-mono: var(--font-sans);
+  --accent-glow: transparent;
 }

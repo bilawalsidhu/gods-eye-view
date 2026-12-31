@@ -42,3 +42,22 @@ test('a vehicle record carries the route type the globe draws its model from', (
   const { methods } = createQueries({ state, parts: {} });
   assert.equal(methods.getAnalystRecords()[0].routeType, 101);
 });
+
+test('a vehicle is found where it is drawn, by its key', () => {
+  const vehicle = {
+    key: 'feed:v1',
+    record: { id: 'v1', label: 'Bus 7', lat: 1, lon: 2 },
+    sample: { lat: 0.9, lon: 1.9 },
+  };
+  let shown = true;
+  const { methods } = createQueries({
+    state: { _vehicles: new Map([['feed:v1', vehicle]]) },
+    parts: { rendering: { categoryShown: () => shown } },
+  });
+  assert.deepEqual(methods.drawnPlaceOf('feed:v1'), { lat: 0.9, lon: 1.9 });
+  assert.equal(methods.drawnPlaceOf('Bus 7'), null);
+  vehicle.sample = { lat: NaN, lon: NaN };
+  assert.deepEqual(methods.drawnPlaceOf('feed:v1'), { lat: 1, lon: 2 });
+  shown = false;
+  assert.equal(methods.drawnPlaceOf('feed:v1'), null, 'a hidden category');
+});

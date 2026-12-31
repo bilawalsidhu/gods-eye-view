@@ -35,10 +35,11 @@
 }
 
 .data-library-dialog {
-  /* Frosted rather than opaque: a lighter surface than the rail panels
-     (0.72) keeps the globe's colour visible, and the blur stops the HUD text
-     behind the dialog from competing with the dialog's own. */
-  --glass-bg: rgb(var(--color-surface-rgb) / 0.55);
+  /* Keep labels and control edges legible over sunlit terrain. */
+  --glass-bg: rgb(var(--color-surface-rgb) / 0.84);
+  --text-secondary: rgb(var(--color-text-primary-rgb) / 0.76);
+  --gev-field-border-color: rgb(var(--color-white-rgb) / 0.5);
+  --gev-action-border-color: var(--gev-field-border-color);
   width: min(560px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 48px));
   margin: auto;
@@ -69,7 +70,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.38);
 }
 
@@ -125,6 +126,7 @@
 
 .data-library-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -137,11 +139,12 @@
   font: 10px/1.4 var(--font-mono);
 }
 
-.data-library-reset {
-  min-height: 26px;
-  padding: 3px 10px;
-  font: 600 10px/1.4 var(--font-mono);
-  letter-spacing: 1px;
+/* Remove all is the kit's danger action (action-button.css). Armed, it
+   waits for the confirming click in the danger colour. */
+/* Its armed words are long in some languages: they wrap. */
+.data-library-toolbar .data-library-reset {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .data-library-reset.is-armed {
@@ -165,7 +168,7 @@
   row-gap: 4px;
   padding: 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.38);
 }
 
@@ -224,15 +227,7 @@
   gap: 4px;
 }
 
-.data-library-badge {
-  padding: 0 5px;
-  border: 1px solid var(--glass-border-hover);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font: 600 9px/1.6 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-
+/* A badge is a read-only chip (chip.css); a tone keys it with a colour. */
 .data-library-badge--good {
   border-color: var(--accent-glow);
   color: var(--accent);

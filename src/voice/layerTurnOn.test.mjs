@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import { withToolCatalog } from './gevRealtime.js';
+import { responseInstructionForToolResult } from './realtimeProtocol.js';
 import { presentResult } from './resultDisplay.js';
 import {
   fakeVoiceViewer,
@@ -15,6 +16,7 @@ import { turns } from '../testSupport/until.mjs';
 import { worldClock } from '../time/worldClock.js';
 import { setLocale } from '../i18n/index.js';
 import { composeCatalog, coreTools } from '../tools/index.js';
+import { createOsmOverlayLayers } from '../data/osmOverlays.js';
 import { createBundledOutlineService } from '../tools/outlines.js';
 
 installVoiceWindow();
@@ -573,9 +575,15 @@ test('a flights count inside an outline that found aircraft says it holds only w
     layer: 'flights',
     count: 157,
     countedOver: 'a box around "Fixture Land", not its outline',
+    namedPlace: true,
     source: 'aircraft_in_area, the live feed',
     summary: '157 aircraft in a box around Fixture Land, not its outline.',
   });
+  // Two counts over two areas: the model is told which is over which.
+  assert.match(
+    responseInstructionForToolResult(answer),
+    /The count is inside an approximate outline of the place, and liveFeed\.count is over the area in liveFeed\.countedOver;/,
+  );
   runner.dispose();
 });
 
@@ -648,6 +656,7 @@ test('a flights count over a country carries the live feed count inside the same
     layer: 'flights',
     count: 4,
     countedOver: 'the Natural Earth outline of Sweden, the area asked about',
+    namedPlace: true,
     source: 'aircraft_in_area, the live feed',
     summary: '4 aircraft in the Natural Earth outline of Sweden.',
   });
@@ -1006,6 +1015,7 @@ test('the live feed count rides beside the analyst answer, saying what it covere
       layer: 'transit',
       count: 501,
       countedOver,
+      namedPlace: true,
       source: 'get_transit_vehicles, the live feed',
       summary: '501 transit vehicles in Boston.',
     },
@@ -1131,6 +1141,12 @@ test('a zero from a layer still loading stands when the live feed counts, and is
   assert.equal(inView.count, undefined);
   assert.equal(inView.liveFeed.count, 4);
   assert.match(inView.liveFeed.countedOver, /^the view \(west, south/);
+  // The reply need not read out a radius or the view's coordinates.
+  for (const answer of [answered, inView])
+    assert.doesNotMatch(
+      responseInstructionForToolResult(answer),
+      /liveFeed\.countedOver/,
+    );
   const refused = await silent('analyst_query', asked);
   assert.equal(refused.ok, false);
   assert.equal(refused.code, 'NOT_READY');
@@ -1197,6 +1213,13 @@ test('a zero from a layer still loading over an outline is not replaced by the f
     answer.liveFeed.countedOver,
     'a box around "Fixture City", not its outline',
   );
+  const guidance = responseInstructionForToolResult(answer);
+  assert.match(guidance, /^This step did not complete/);
+  assert.match(
+    guidance,
+    / liveFeed\.count is over the area in liveFeed\.countedOver;/,
+  );
+  assert.doesNotMatch(guidance, /The count is/);
   runner.dispose();
 });
 
@@ -1721,6 +1744,42 @@ test('frame_overhead on Flights with a failed read, before its first snapshot, s
   const result = await runner('frame_overhead', { target: 'flights' });
   assert.equal(result.code, 'OUTSIDE_COVERAGE', result.error);
   runner.dispose();
+});
+
+test('a layer of map pictures gives no count, on or never turned on, and is framed at once', async (t) => {
+  const globe = {
+    imagery: { add: () => ({ remove() {} }) },
+    isGlobeVisible: () => true,
+  };
+  const { runner, dataManager } = await runnerWith(
+    createOsmOverlayLayers({ globeOf: () => globe }),
+    { styleManager: { activeStyle: 'normal' } },
+  );
+  t.after(async () => {
+    runner.dispose();
+    await dataManager.destroyAll();
+  });
+  await dataManager.setEnabled('sea-marks', true, { origin: 'test' });
+
+  const menu = await runner('show_data_layers_menu');
+  assert.deepEqual(
+    menu.layers.map(({ id, count }) => [id, count]),
+    [
+      ['sea-marks', null],
+      ['ski-pistes', null],
+    ],
+  );
+  const view = await runner('get_current_view_state');
+  assert.equal(view.layers[0].count, null);
+  assert.equal(view.feedProvenance.layers[0].count, null);
+  assert.deepEqual(view.display.lines, ['Sea Marks · nominal']);
+  const context = await runner('get_entity_context');
+  assert.deepEqual(
+    context.scene.enabledLayers.map(({ id, count }) => [id, count]),
+    [['sea-marks', null]],
+  );
+  const framed = await runner('frame_overhead', { target: 'sea-marks' });
+  assert.notEqual(framed.code, 'NOT_READY', framed.error);
 });
 
 test('frame_overhead whose layer has not brought data after the wait says it is loading, not zero', async (t) => {

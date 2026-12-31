@@ -19,6 +19,7 @@ import { presentDrawMarks } from '../../../annotations/drawMarks.js';
 import { drawMark, freehandStroke } from '../../../testSupport/drawnMarks.mjs';
 import { reachPolygons } from '../../../data/reachArea.js';
 import { reachTitle } from '../../reachText.js';
+import { setLocale } from '../../../i18n/index.js';
 import AreaPage from './AreaPage.vue';
 
 const settle = async () => {
@@ -489,6 +490,32 @@ test("an area's page counts what each layer has inside it now, in place of a but
     ['vessels', 'Vessels', '14', '100%'],
     ['cameras', 'Cameras', '2', `${(2 / 14) * 100}%`],
   ]);
+});
+
+test('a layer that holds only some of what is inside says so, in its row and its bars', async (t) => {
+  mount(t, 'drawn:anno-2');
+  const cards = useEntityCardStore(getActivePinia());
+  cards.countInside = () => ({
+    on: 2,
+    rows: [
+      { layerId: 'vessels', name: 'Vessels', count: 23, partial: true },
+      { layerId: 'cameras', name: 'Cameras', count: 2 },
+    ],
+  });
+  cards.detailInside = () => ({
+    fields: [{ key: 'kind', title: 'Kind' }],
+    field: 'kind',
+    buckets: [{ key: 'cargo', label: 'Cargo', count: 20 }],
+    bucket: 'cargo',
+    items: [],
+    records: [],
+  });
+  await settle();
+  const counts = () => $$('.area-inside__count').map((node) => node.textContent.trim());
+  assert.deepEqual(counts(), ['23+', '2']);
+  $('[data-area-inside-layer="vessels"] [data-area-inside-open]').click();
+  await settle();
+  assert.deepEqual(counts(), ['23+', '20+', '2']);
 });
 
 test("a layer row opens in place: a switch, bars, then the picked bar's items, five at a time", async (t) => {
@@ -1132,6 +1159,34 @@ test('Choose lines for this file picks up to three of the file’s fields', asyn
   assert.equal($('[data-lines-picker]'), null, 'Escape closes it');
 });
 
+for (const locale of ['ar', 'he', 'en'])
+  test(`an area's name keeps its own order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const name = '30 St Mary Axe';
+    mount(t, 'drawn:anno-2', { marks: [{ ...BOX, title: name, name }] });
+    await settle();
+    assert.equal($('[data-area-title]').textContent, locale === 'en' ? name : `\u2068${name}\u2069`);
+    $('[data-area-action="rename"]').click();
+    await settle();
+    assert.equal($('[data-area-rename]').value, name, 'the name to edit stays plain');
+  });
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`the line under an area's name keeps the file's name and the size in order in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    setLocale(locale);
+    const pieces = () => $('[data-area-subtitle]').textContent.trim().split(' · ');
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    mount(t, 'drawn:anno-2');
+    await settle();
+    assert.equal(pieces().at(-1), whole('5000 m²'));
+    mount(t, 'import:i1:1', { files: [{ ...FILE, name: '30 zones.geojson' }] });
+    await settle();
+    assert.equal(pieces()[0], whole('30 zones.geojson'));
+    assert.match(pieces().at(-1), locale === 'en' ? /^\d/ : /^\u2068\d.+\u2069$/);
+  });
+
 test("a flight-time area's page says its time and aircraft, and offers a switch only when it was assumed", async (t) => {
   const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 60, by: 'jetliner', roundTrip: false, assumed: true };
   const row = (of) =>
@@ -1142,19 +1197,54 @@ test("a flight-time area's page says its time and aircraft, and offers a switch 
   await settle();
   assert.equal($('[data-area-title]').textContent.trim(), 'Arusha');
   assert.equal($('[data-area-reach-time]').textContent, '1 h');
-  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850 km\/h · assumed$/);
+  assert.match($('[data-area-reach-aircraft]').textContent, /^Jetliner · 850\skm\/h · assumed$/);
   assert.match($('[data-area-reach-note]').textContent, /^Estimate: no wind/);
-  assert.match(document.body.textContent, /850 km around/);
+  assert.match(document.body.textContent, /850\skm around/);
   assert.equal($$('[data-area-reach-by]').length, 3);
   $('[data-area-reach-by="helicopter"]').click();
   await settle();
   assert.deepEqual(calls.filter(([name]) => name === 'setDrawMarkReach'), [['setDrawMarkReach', 'anno-9', 'helicopter']]);
   display.publishDraw({ active: false, marks: [row({ ...reach, by: 'helicopter' })] });
   await settle();
-  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240 km/h', 'one picked on the switch is no guess');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Helicopter · 240\u00a0km/h', 'one picked on the switch is no guess');
   assert.equal($$('[data-area-reach-by]').length, 3, 'and can be switched again');
   display.publishDraw({ active: false, marks: [row({ ...reach, assumed: false })] });
   await settle();
   assert.equal($$('[data-area-reach-by]').length, 0, 'a named aircraft is not questioned');
-  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850 km/h');
+  assert.equal($('[data-area-reach-aircraft]').textContent, 'Jetliner · 850\u00a0km/h');
+});
+
+for (const locale of ['ar', 'he', 'en'])
+  test(`a flight-time area's page is headed by the whole name when it is not the automatic one in ${locale}`, async (t) => {
+    t.after(() => setLocale('en'));
+    const place = '37.78, -122.44';
+    const reach = { place, lat: 37.78, lon: -122.44, minutes: 90, by: 'jetliner', roundTrip: true, assumed: true };
+    setLocale(locale === 'he' ? 'ar' : 'he');
+    const older = reachTitle(reach);
+    setLocale(locale);
+    const name = reachTitle(reach);
+    const page = (name) => ({
+      marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name, reach, polygons: reachPolygons(reach) }]),
+    });
+    const whole = (text) => (locale === 'en' ? text : `\u2068${text}\u2069`);
+    const { display } = mount(t, 'drawn:anno-9', page(name));
+    await settle();
+    assert.equal($('[data-area-title]').textContent, whole(place));
+    // Words the person added, a name the engine cut, one made in another language.
+    for (const kept of [`${name} (West)`, name.slice(0, -5), older]) {
+      display.publishDraw({ active: false, ...page(kept) });
+      await settle();
+      assert.equal($('[data-area-title]').textContent, whole(kept.replace(place, whole(place))));
+    }
+  });
+
+test("a short flight's radius is in the page's language, to a tenth of a kilometre", async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const reach = { place: 'Arusha', lat: -3.37, lon: 36.69, minutes: 1, by: 'light_aircraft', roundTrip: false, assumed: false };
+  mount(t, 'drawn:anno-9', {
+    marks: presentDrawMarks([{ id: 'anno-9', type: 'area', manual: true, color: 'amber', name: reachTitle(reach), reach, polygons: reachPolygons(reach) }]),
+  });
+  await settle();
+  assert.match($('[data-area-subtitle]').textContent, /3,7\sкм/);
 });

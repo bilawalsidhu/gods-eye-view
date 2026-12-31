@@ -40,6 +40,7 @@ import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
 import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, escapeOwningDialogOpen } from '../contextEvents.js';
 import { missionCardControl } from '../cardFocus.js';
+import { scrollerOf } from '../cardView.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
@@ -282,9 +283,8 @@ const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
 onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
-// Weather, News, Recent Imagery add a list while they are on.
-// Their bodies stay mounted while another tab shows. Space Missions
-// has its roster in Inspect.
+// News adds the Lists tab while on. Its list stays mounted on other tabs.
+// Space Missions has its roster in Inspect.
 const lists = computed(() => listsOn(contextListPresence));
 const listShown = shownContextList;
 // A camera card adds a Camera settings tab while the Cameras layer is on.
@@ -662,6 +662,10 @@ function onEscape(event) {
   if (leaving || !event.target.isConnected) contextScroller.value?.focus({ preventScroll: true });
 }
 
+const panelScroller = () => scrollerOf(contextScroller.value);
+// Where the view was with nothing picked: clearing the pick returns there.
+let viewScrollTop = null;
+
 // A new pick starts at the top of the panel, not wherever the last one was
 // scrolled to, and shows on Inspect.
 watch(
@@ -860,6 +864,21 @@ const miniPlayerTo = stickyTeleportTarget(
 );
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
+const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
+const overviewShown = computed(() => cardSetAside.value || missionSetAside.value);
+watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => {
+  if (was && !present && showInspect.value) {
+    viewScrollTop = panelScroller()?.scrollTop ?? null;
+  } else if (present && !was && viewScrollTop !== null) {
+    const top = viewScrollTop;
+    viewScrollTop = null;
+    // An overview over the pick that is not at its top stays where it is. A
+    // camera's card does not: the panel's height changes as the card goes.
+    if (wasOverview && panelScroller()?.scrollTop > 0) return;
+    await nextTick();
+    panelScroller()?.scrollTo({ top, behavior: 'instant' });
+  }
+});
 const contextSurfaceShown = computed(() =>
   contextOpen.value &&
   pageVisible.value &&
@@ -869,6 +888,7 @@ const contextSurfaceShown = computed(() =>
   !cockpit.value?.active,
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
+provide('contextVisible', computed(() => contextOpen.value && contextOnScreen.value));
 provide('contextViewShown', contextViewShown);
 provide('supersedeWeatherReveal', supersedeWeatherReveal);
 provide('missionSetAside', missionSetAside);
@@ -1341,7 +1361,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
-                <template #cameras><div ref="cameraListHost"></div></template>
+                <template #cameras><div ref="cameraListHost" class="view-context__cameras"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>

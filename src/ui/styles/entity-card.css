@@ -7,7 +7,7 @@
   color: rgb(var(--color-text-primary-rgb) / 0.92);
   background: rgb(var(--color-surface-overlay-rgb) / 0.55);
   border: 1px solid rgb(var(--color-white-rgb) / 0.09);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .entity-card__head {
@@ -45,7 +45,7 @@
   color: var(--color-accent-bright);
   background: rgb(var(--color-accent-deep-rgb) / 0.35);
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.55);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .entity-card__find:hover,
@@ -208,27 +208,23 @@
   outline-offset: 2px;
 }
 
-.entity-card-enter-active,
-.entity-card-leave-active {
+.entity-card-enter-active {
   transition:
     opacity 200ms ease,
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.entity-card-enter-from,
-.entity-card-leave-to {
+.entity-card-enter-from {
   opacity: 0;
   transform: translateY(-6px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entity-card-enter-active,
-  .entity-card-leave-active {
+  .entity-card-enter-active {
     transition: opacity 120ms ease;
   }
 
-  .entity-card-enter-from,
-  .entity-card-leave-to {
+  .entity-card-enter-from {
     transform: none;
   }
 }
@@ -247,7 +243,7 @@
   color: rgb(var(--color-text-primary-rgb) / 0.92);
   background: rgb(var(--color-surface-overlay-rgb) / 0.55);
   border: 1px solid rgb(var(--color-white-rgb) / 0.09);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .view-context__title {
@@ -272,7 +268,7 @@
   line-height: 1.35;
   background: rgb(var(--color-red-strong-rgb) / 0.16);
   border: 1px solid rgb(var(--color-red-strong-rgb) / 0.55);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .entity-card__warning .material-symbols-outlined {
@@ -424,7 +420,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   padding: 0.55rem 0.6rem;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .reading-hero__top {
@@ -500,11 +496,11 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   padding: 0.45rem 0.4rem;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .entity-card__tile span {
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.54rem;
   letter-spacing: 0.06rem;
   text-transform: uppercase;
@@ -559,7 +555,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 
 #entity-card .entity-card__kind {
   display: block;
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.56rem;
   letter-spacing: 0.08rem;
   text-transform: uppercase;
@@ -689,7 +685,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   overflow: hidden;
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
@@ -764,16 +760,16 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   .entity-card__action-row--joined
   .entity-card__action:first-child,
 .cctv-tools__row .gev-tool-button:first-child {
-  border-start-start-radius: 8px;
-  border-end-start-radius: 8px;
+  border-start-start-radius: calc(8px * var(--corner-scale));
+  border-end-start-radius: calc(8px * var(--corner-scale));
 }
 
 :is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
   .entity-card__action-row--joined
   .entity-card__action:last-child,
 .cctv-tools__row .gev-tool-button:last-child {
-  border-start-end-radius: 8px;
-  border-end-end-radius: 8px;
+  border-start-end-radius: calc(8px * var(--corner-scale));
+  border-end-end-radius: calc(8px * var(--corner-scale));
 }
 
 #entity-card .entity-card__action.entity-card__action--lead {
@@ -787,7 +783,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   place-items: center;
   width: 1.65rem;
   height: 1.65rem;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   color: inherit;
   font-size: 1rem;
 }
@@ -920,7 +916,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 .view-context__label,
 .nearby-lists__title {
   margin: 0;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -935,6 +931,17 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   column-gap: 0.35rem;
 }
 
+.view-context__title--place > span {
+  display: -webkit-box;
+  /* Reserve two lines so the panel stays still when the name changes. */
+  block-size: 2.6em;
+  overflow: hidden;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 /* The button has its own column so it stays alongside a wrapped place name. */
 .view-context__title .view-context__pin {
   display: inline-grid;
@@ -945,7 +952,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   color: rgb(var(--color-text-cool-rgb) / 0.7);
   background: none;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -973,7 +980,6 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   margin-bottom: 0.4rem;
 }
 
-/* Reserve a minimum height for the Inspector weather card as its spot changes. */
 .spot-conditions__weather.view-context__weather {
   box-sizing: border-box;
   block-size: auto;
@@ -981,7 +987,15 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 0.5rem;
   margin-top: 0.6rem;
   padding: 0.6rem 0.65rem;
-  min-block-size: 6.6rem;
+}
+
+/* Reserve the temperature and facts while reading. A note adds its own line. */
+.view-context__weather-point {
+  --weather-point-block: 4.33125rem;
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-block-size: var(--weather-point-block);
 }
 
 .view-context__temperature {
@@ -1023,7 +1037,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   overflow: hidden;
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .view-context__weather .spot-conditions__weather-facts div {
@@ -1087,6 +1101,10 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   border-top: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 
+.view-context__radius--idle {
+  opacity: 0.4;
+}
+
 .view-context__radius-head {
   display: flex;
   align-items: center;
@@ -1133,7 +1151,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   grid-column: 1 / -1;
 }
 .view-context__tile-age {
-  color: rgb(var(--color-text-cool-rgb) / 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.52rem;
   overflow-wrap: anywhere;
@@ -1150,7 +1168,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   padding: 0.45rem 0.55rem;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .view-context__tile-name {
@@ -1274,11 +1292,20 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   gap: 0.4rem;
 }
 
+.view-context__cameras:empty {
+  display: none;
+}
+
+.view-context__cards > .layer-card {
+  box-sizing: border-box;
+  min-block-size: 5.1375rem;
+}
+
 .view-context__block {
   padding: 0.5rem 0.6rem;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .view-context__block-head {
@@ -1356,7 +1383,12 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 
 /* Pager and folded card carets follow the reading direction. */
 :root[dir='rtl']
-  :is(.layer-card__toggle, .context-list-card__page-button)
+  :is(
+    .layer-card__toggle[aria-expanded='false'],
+    .context-list-card__page-button,
+    .view-context__pointer-go,
+    [data-entity-action='back-to-run']
+  )
   .material-symbols-outlined {
   transform: scaleX(-1);
 }
@@ -1517,7 +1549,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   text-align: start;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -1663,7 +1695,7 @@ body.mobile-shell .entity-card__route .airport-link__flag {
 
 .nearby-lists__meta {
   flex: none;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 0.6rem;
 }
@@ -1865,6 +1897,12 @@ body.mobile-shell .entity-card__route .airport-link__flag {
   flex: none;
   transition: transform 0.15s ease;
 }
+:root[dir='rtl']
+  .areas-group__fold[aria-expanded='false']
+  > .ui-icon:first-child {
+  transform: scaleX(-1);
+}
+
 .areas-group__fold[aria-expanded='true'] > .ui-icon:first-child {
   transform: rotate(90deg);
 }
@@ -2108,7 +2146,7 @@ body.mobile-shell .areas-tick {
   box-sizing: border-box;
   padding: 2px 6px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.04);
   color: var(--text-primary);
   font: inherit;
@@ -2156,10 +2194,24 @@ body.mobile-shell .areas-tick {
   justify-content: flex-end;
   gap: 6px;
 }
+/* A long translation wraps; on a phone it is as tall as the icons beside it. */
 .area-page .entity-card__action.area-page__run-menu {
   flex: 1 1 auto;
   min-width: 0;
-  height: 30px;
+  height: auto;
+  min-height: 30px;
+  padding-block: 4px;
+  line-height: 1.3;
+  text-wrap: balance;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  .area-page .entity-card__action.area-page__run-menu {
+    min-height: 44px;
+  }
+}
+body.mobile-shell .area-page .entity-card__action.area-page__run-menu {
+  min-height: 44px;
 }
 .area-page .entity-card__action-row .entity-card__action,
 .area-page .drawn-shape-controls .drawn-shape-controls__action {
@@ -2428,7 +2480,7 @@ body.mobile-shell .areas-tick {
 .area-inside__bucket {
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
 }
 .area-inside__bucket:hover {
   background: rgb(var(--color-white-rgb) / 0.04);
@@ -2535,7 +2587,7 @@ body.mobile-shell .areas-tick {
   padding: 9px 10px;
   background: rgb(var(--color-accent-bright-rgb) / 0.04);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.28);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 .area-page .area-page__run-card:hover,
 .area-page .area-page__run-card:focus-visible {
@@ -2611,12 +2663,16 @@ body.mobile-shell .areas-tick {
   font-size: 0.7rem;
 }
 
-/* Clear all, Setup's and Areas' buttons as a
-   Context card's Fly to and Pin: the shared tool tokens, 30px tall. A
-   row's own Fly to, Path, Image and Open keep the kit's compact size. The
-   main action (Run) has the same shape under the kit's fill. */
+/* Only unsized card actions take the local tool dimensions. */
 :is(.run-detail, .workflow-runs__tools, .run-setup, .areas-panel)
-  :is(.ui-button--action, .ui-button--primary):not(.ui-button--compact) {
+  .ui-button--action:where(
+    :not(
+      .ui-button--compact,
+      .ui-button--small,
+      .ui-button--regular,
+      .ui-button--large
+    )
+  ) {
   min-height: 1.9rem;
   padding: 0 0.6rem;
   font-family: var(--font-mono);
@@ -2632,6 +2688,17 @@ body.mobile-shell .areas-tick {
   color: var(--gev-tool-text);
   background: var(--gev-tool-fill);
   border-color: var(--gev-tool-border);
+}
+:is(.workflow-runs__confirm, .areas-panel__confirm)
+  .ui-button--action.ui-button--danger:enabled {
+  color: var(--color-red-soft);
+  border-color: var(--color-feed-unavailable);
+  background: rgb(var(--color-danger-rgb) / 0.12);
+}
+:is(.workflow-runs__confirm, .areas-panel__confirm)
+  .ui-button--action.ui-button--danger:enabled:hover {
+  border-color: var(--color-red-soft);
+  background: rgb(var(--color-danger-rgb) / 0.22);
 }
 .run-detail .run-detail__rename-button {
   display: grid;
@@ -2742,7 +2809,7 @@ body.mobile-shell .areas-tick {
   width: 100%;
   padding: 4px 6px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.04);
   color: var(--text-primary);
   font: inherit;
@@ -2754,7 +2821,7 @@ body.mobile-shell .areas-tick {
 .run-detail__place {
   flex: 1 0 100%;
   margin: 0;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-family: var(--font-mono);
   font-size: 9.5px;
   letter-spacing: 0.02em;
@@ -2779,7 +2846,7 @@ body.mobile-shell .areas-tick {
   min-width: 2.4rem;
   padding: 3px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: none;
   color: var(--accent);
   cursor: pointer;
@@ -2852,7 +2919,7 @@ body.mobile-shell .areas-tick {
   gap: 4px;
   padding: 10px 12px;
   border: 1px solid rgb(var(--color-accent-rgb) / 0.45);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-accent-rgb) / 0.08);
 }
 .run-detail__next .run-detail__section {
@@ -3227,6 +3294,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes__facts dt {
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   font-size: 0.68rem;
 }
 
@@ -3404,6 +3472,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .run-passes .run-passes__time {
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   display: block;
   overflow: hidden;
   font-weight: 400;
@@ -3417,7 +3486,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   grid-column: 2 / -1;
   overflow: hidden;
   margin-top: -0.1rem;
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.8);
   white-space: nowrap;
   text-align: start;
   text-overflow: ellipsis;
@@ -3512,7 +3581,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   padding: 4px;
   background: var(--color-surface-raised);
   border: 1px solid rgb(var(--color-white-rgb) / 0.16);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   box-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.5);
 }
 
@@ -3530,7 +3599,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   text-transform: none;
   background: none;
   border: 0;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .run-passes .run-passes__group-option:hover,
@@ -3680,7 +3749,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   width: 22px;
   height: 22px;
   border: 1px solid rgb(var(--color-white-rgb) / 0.16);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   color: rgb(var(--color-text-cool-rgb) / 0.85);
   transition: transform 120ms ease;
 }
@@ -3873,7 +3942,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   overflow: hidden;
   background: var(--color-surface-recessed);
   border: 1px solid rgb(var(--color-white-rgb) / 0.08);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .cctv-preview__frame img {
@@ -4110,7 +4179,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: rgb(var(--color-text-tint-rgb) / 0.9);
   background: rgb(var(--color-surface-recessed-rgb) / 0.7);
   border: 1px solid rgb(var(--color-white-rgb) / 0.18);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -4157,7 +4226,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   padding: 0.7rem;
   background: rgb(var(--color-surface-rgb) / 0.92);
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 14px;
+  border-radius: calc(14px * var(--corner-scale));
   box-shadow: 0 24px 60px rgb(var(--color-black-rgb) / 0.6);
 }
 
@@ -4196,7 +4265,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   max-height: 72vh;
   object-fit: contain;
   background: var(--color-black);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .cctv-popup__credit {
@@ -4231,7 +4300,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   position: relative;
   margin: 0 0 0.6rem;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 /* Both previews fill the tile, one over the other; the hidden one keeps its
@@ -4243,7 +4312,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 
 /* The accepted photo uses the viewer; other states can show its still. */
 .sl-hero__slot .sl-viewer-wrap {
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .sl-hero__still {
@@ -4254,7 +4323,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   overflow: hidden;
   background: var(--color-surface-recessed);
   border: 1px solid rgb(var(--color-white-rgb) / 0.08);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .sl-hero__still img {
@@ -4312,7 +4381,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
     ),
     rgb(var(--color-white-rgb) / 0.025);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
 }
 
 .entity-hero__placeholder--bare {
@@ -4348,7 +4417,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 /* Cued from the tracked box over the map: one accent pulse round the
    controls. */
 #entity-card .entity-card__actions--cued {
-  border-radius: 9px;
+  border-radius: calc(9px * var(--corner-scale));
   animation: entity-card-controls-cue 1.4s ease-out 1;
 }
 
@@ -4380,7 +4449,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   margin: 0 0 0.7rem;
   padding: 0.5rem 0.6rem 0.45rem;
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.025);
 }
 
@@ -4547,7 +4616,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
       rgb(var(--color-white-rgb) / 0.025),
       rgb(var(--color-white-rgb) / 0)
     );
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .aircraft-hero__scene,
@@ -4789,7 +4858,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   padding: 2px;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.07);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .entity-card__preview-switch button {
@@ -4800,7 +4869,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   text-transform: uppercase;
   background: none;
   border: 0;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -5507,14 +5576,14 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   border-inline-start: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-start-start-radius: 0;
   border-end-start-radius: 0;
-  border-start-end-radius: 5px;
-  border-end-end-radius: 5px;
+  border-start-end-radius: calc(5px * var(--corner-scale));
+  border-end-end-radius: calc(5px * var(--corner-scale));
 }
 
 /* Alone in its row (a satellite's card), Play has no views to set off. */
 .entity-card__preview-switch .entity-card__preview-play:first-child {
   border-inline-start: 0;
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
 }
 
 /* ── Close-up map: the hero for items without a photo ── */
@@ -5582,7 +5651,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: var(--color-text-tint);
   background: var(--color-surface-raised);
   border: 1px solid rgb(var(--color-text-muted-rgb) / 0.6);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
   pointer-events: auto;
 }
@@ -5788,8 +5857,9 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   overflow-x: auto;
   scrollbar-width: none;
   /* Room for a focused tab's outline. */
-  padding: 2px;
-  margin: -2px;
+  padding: 4px;
+  scroll-padding-inline: 4px;
+  margin: -4px;
 }
 
 .context-pin-tabs__strip::-webkit-scrollbar {
@@ -5849,7 +5919,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 0.64rem;
   background: rgb(var(--color-warning-rgb) / 0.1);
   border: 1px solid rgb(var(--color-warning-rgb) / 0.35);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
 }
 
 .context-pin-notice span {
@@ -5915,7 +5985,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   overflow: hidden;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .pinned-grid__open {
@@ -6130,7 +6200,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: rgb(var(--color-text-cool-rgb) / 0.8);
   background: rgb(var(--color-white-rgb) / 0.05);
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 5px;
+  border-radius: calc(5px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -6201,7 +6271,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   text-align: start;
   background: rgb(var(--color-white-rgb) / 0.04);
   border: 1px solid rgb(var(--color-white-rgb) / 0.16);
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -6226,7 +6296,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   text-align: start;
   background: none;
   border: 1px dashed rgb(var(--color-white-rgb) / 0.16);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -6287,7 +6357,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
 }
 
 .radio-stations__state.is-error {
-  color: var(--color-danger);
+  color: var(--color-red-soft);
 }
 
 /* The local receiver in Context (LocalReceiverPlayer.vue): its status line
@@ -6433,7 +6503,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: rgb(var(--color-text-primary-rgb) / 0.92);
   background: rgb(var(--color-surface-raised-rgb) / 0.94);
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   box-shadow: 0 6px 18px rgb(var(--color-black-rgb) / 0.4);
 }
 
@@ -6584,7 +6654,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 0.66rem;
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .entity-hero--docked > span:not(.feed-dot) {
@@ -6623,7 +6693,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   font-size: 0.68rem;
   background: rgb(var(--color-surface-raised-rgb) / 0.92);
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   box-shadow: 0 6px 18px rgb(var(--color-black-rgb) / 0.4);
 }
 
@@ -6655,7 +6725,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: var(--gev-tool-text);
   background: var(--gev-tool-fill);
   border: 1px solid var(--gev-tool-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -6718,7 +6788,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: var(--gev-tool-text);
   background: var(--gev-tool-fill);
   border: 1px solid var(--gev-tool-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   cursor: pointer;
 }
 
@@ -6761,7 +6831,7 @@ body.mobile-shell :is(.run-place-link, .workflow-runs .workflow-runs__area) {
   color: inherit;
   background: rgb(var(--color-surface-raised-rgb) / 0.96);
   border: 1px solid rgb(var(--color-white-rgb) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   box-shadow: 0 6px 18px rgb(var(--color-black-rgb) / 0.4);
   pointer-events: auto;
 }
@@ -7243,7 +7313,7 @@ button.airport-link:focus-visible {
   padding: 0;
   list-style: none;
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.03);
 }
 
@@ -7734,7 +7804,7 @@ button.airport-link:focus-visible {
   text-transform: uppercase;
   background: rgb(var(--color-white-rgb) / 0.03);
   border: 1px solid rgb(var(--color-white-rgb) / 0.12);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 .context-fold-button:hover {
@@ -8011,7 +8081,7 @@ button.airport-link:focus-visible {
   gap: 0.6rem;
   padding: 0.45rem 0.5rem;
   border: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: transparent;
   color: inherit;
   text-align: start;

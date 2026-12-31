@@ -22,7 +22,7 @@
   background: rgb(var(--color-accent-rgb) / 0.06);
   border: 1px solid rgb(var(--color-accent-rgb) / 0.34);
   border-radius: 0.18rem;
-  color: var(--text-secondary);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-family: var(--font-mono);
   font-size: 0.4rem;
   letter-spacing: 0.045rem;
@@ -159,7 +159,7 @@ html:not([lang='en'])
   gap: 4px;
   padding: 8px 6px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: var(--bg-panel, var(--color-surface-blue));
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -235,8 +235,7 @@ html:not([lang='en'])
   pointer-events: auto;
 }
 #gev-voice-control:has(> .gev-voice-settings-button)
-  .gev-voice-provider-field
-  > span {
+  .gev-voice-provider-field__name {
   position: absolute;
   width: 1px;
   height: 1px;

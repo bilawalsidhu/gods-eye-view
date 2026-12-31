@@ -60,6 +60,26 @@ so derived roles and existing aliases resolve together, and the guard allows
 only names the palette already has. Check the contrast of the resulting states
 and the native control color scheme when adding a theme.
 
+The themes are Slate, Graphite, Ember and Orchid. `?theme=ember` on a link opens
+one for that visit; `setPageTheme('ember')` (`src/ui/pageTheme.js`, exported as
+`./ui/theme`) shows one at once, keeps it for the next and drops the link's.
+Color theme in the Visual panel does that (`ThemePicker.vue`), and Reset to
+default brings Classic back; an application that offers the themes elsewhere
+passes `themePicker: false` to `createApplicationControls`. A theme's corners
+and fonts are in `foundation.css`: `--corner-scale` multiplies every corner of
+5px or more, so write one as `calc(8px * var(--corner-scale))`.
+
+The cards and labels drawn on the globe are painted on a canvas, which cannot
+use custom properties. Their look is in `src/ui/styles/map-cards.css` (colors,
+corners, font), and `src/overlays/worldOverlayTokens.js` reads it as the
+page loads and when `data-theme` changes, so painting a frame looks nothing up.
+What copies one of its values follows a change through `onOverlayLook`. A theme overrides them in a
+`:root[data-theme='name']` block of that sheet: a color as `r g b`, a corner in
+`px`. A value the canvas could not use keeps the default. The sheet must be
+applied before the application's script runs.
+The colors that tell kinds of contact apart are the same in every theme, as are
+the CRT, NVG and FLIR views' plates and brackets.
+
 ## Component kit
 
 `src/ui/kit/` holds the generic components: `UiRail`, `UiTooltip`, `UiIcon`,
@@ -109,7 +129,7 @@ Three meanings have three looks, each defined once in the kit
   `variant="primary"`, at most one in a view (Capture shot in Authoring; the
   card's Cockpit, Bridge view or Orbital view, else Follow or Fly to; Browse
   stories in the first-visit popup; Play story on the picked story; Send in
-  chat). Every
+  chat; Save keys in the keys dialog and Enter Keyhole in the welcome). Every
   other action is an ordinary one, and no feature class fills a control with
   the accent on its own.
 - **Selected**, the option chosen among several and a state a button holds,
@@ -229,9 +249,9 @@ mouse nothing changes.
   room for a coarse pointer only (a row gap, a taller row): the map source
   chips, a scene's shot rows, the nearby rows, the chat suggestions,
   and a scene's tag chips. A link in running text (the data attribution
-  list, the keys dialog's Get key) takes the area as padding on the link
-  itself, which adds no height to its line, so the text keeps its size and
-  line height.
+  list) takes the area as padding on the link itself, which adds no height
+  to its line, so the text keeps its size and line height. The keys dialog's
+  Get key is a chip that is a link, so its area is the kit's.
   `src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
   a stylesheet sizes a control, or sets its area, under it for a coarse
   pointer (the named exceptions are in the test), or when a feature claims a
@@ -239,18 +259,18 @@ mouse nothing changes.
 
 **A dialog is open** is one signal (`src/ui/openDialogs.js`): `dialogOpen`,
 and the root class `dialog-open`, are on while the page has a native
-`<dialog>` that is open (a `UiDialog`) or an element with the dialog role
-that is not `hidden` (key setup, the data attribution sheet, the welcome
-card, a camera's enlarged view, a guide's callout). It reads the page, so a
+`<dialog>` that is open (a `UiDialog`) or a rendered `dialog` or
+`alertdialog` (Keys, attribution, Welcome or a confirmation). A confirmation
+inside a closed phone sheet should release the guard. It reads the page, so a
 dialog needs no code to take part. The Stories first-visit card
 (`StoriesView.vue`) gives way to it. Until a person has seen the card it
 waits: it never opens over a dialog (the welcome too) and appears once none
 is open. Once seen, a dialog that opens closes it for the rest of the
 visit; it does not come back when the dialog closes, and it is not marked
 read, so the next visit shows it again. On a
-desktop page the card sits beside the Stories button, left of the HUD clock
-(`popPlacement`); on a phone it docks above the search bar as a short strip,
-and gives way to an open sheet and to the keyboard too.
+desktop page the card moves inward from Stories to clear the clock and open
+drawers. On a phone it sits above the raised search bar and gives way to
+sheets, search results, the assistant and the keyboard.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at
@@ -295,14 +315,9 @@ day chips, Swap and Zoom in, map sources, cities and places, and the view
 context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.
-The welcome card's buttons (SKIP, the three start tiles, BROWSE STORIES,
-BACK and the main NEXT / ENTER KEYHOLE action) are ghost `UiButton`s:
-the start tiles are pressed toggles, and all but SKIP keep `aria-disabled`
-rather than `disabled`, so they stay focusable while the card is busy. Its
-tile, tip, Stories and arrow glyphs are `UiIcon`s with `:size="null"`, so
-first-run.css still sizes them.
-Default mode's preview globe and callouts stay inline SVG drawings, and
-its outbound links stay links.
+The single-screen welcome uses a primary Enter Keyhole button that stays
+focusable while busy, a UiCheckbox for the saved preference and a UiChip
+for the Cinematic badge. The preview globe and callouts stay inline SVG.
 Every button in the Stories views (the Stories entry and its popup and
 toast, Explore, the Story screen, its header, rail, timeline and context
 panel) is a ghost `UiButton`. Explore's topic chips and map pins, the
@@ -501,8 +516,8 @@ in a span) except an imported file's Remove, one of the row's icon
 `UiButton`s (show or hide, fly to, remove) that draw the icon the file
 import names for each. The Story context sheet's Close is a text button, a
 plain `UiButton`. On a touch screen it keeps its size and takes a larger
-tap area around it (below). Its `glyph` and `bare` props are retired and ignored; the
-dialogs PR #2076 owns still pass them.
+tap area around it (below). It takes no size and no look from its caller:
+a dialog's close, which `UiDialogHeader` draws, is the same 24px button.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder`, `size` and `tag` (`div`, given
 `role="search"` by the site, or `label`); attributes and classes go to the
@@ -606,6 +621,16 @@ Explore's filter, the credits, the Omnibar guide's callout) and the render
 failure's `alertdialog` are
 other controls. The two dialogs share no declarations, so it has no kit
 rules.
+
+**Core's four dialogs share one frame** (`src/ui/styles/dialog.css`,
+`src/ui/kit/dialogs.test.mjs`). Data Library, key setup, attribution and the
+welcome use `.ui-dialog-frame` and `UiDialogHeader`. The header provides
+the labelled title, an optional extra slot and a UiCloseButton with a 44px
+touch target. Each owner handles the close event and restores focus.
+The welcome and key setup use a wrapping `.ui-dialog-footer` with one
+primary action. On phones each provider's fields stack above its actions
+and the rows scroll between the header and Save keys.
+
 `UiSlider` keeps the native range input rather than drawing a
 `role="slider"` track, so Core's keyboard, form behaviour and styling stay;
 it takes `v-model`, `min`, `max`, `step` and `disabled`, emits a
@@ -937,8 +962,9 @@ than `body:has(...)`. Chrome checks a `:has()` on body again after every node
 added or removed anywhere on the page and restyles the whole page when it
 does; a class changes only with the state it names. `src/ui/rail/rootClass.js`
 holds them: `v-root-class` on the element whose presence or state it names
-(the Omnibar, the voice control in the dock, `#intel-hud`, the first-run
-launcher, the World Timeline, the language picker), its hooks running inside
+(the Omnibar, the voice control in the dock, `#intel-hud`, a panel rail
+hidden because its one panel is open, the first-run launcher, the World
+Timeline, the language picker), its hooks running inside
 Vue's patch so the class changes with the element; `followSelectorRootClass()`
 for markup Vue does not render (the loading screen, followed by the Stories
 view wherever in body it is added, removed or shown, as `:has()` would); and
@@ -949,6 +975,14 @@ again. A rule selects one as `body:is(.has-omnibar *, #gev-omnibar)`: the
 second argument never matches body and keeps the specificity the
 `:has(#gev-omnibar)` it replaced had. `src/ui/pageRootClasses.test.mjs`
 holds each class to its state and every stylesheet to the pattern.
+
+A `:has()` lower down is fine while the selector's last part names an id, a
+class or an attribute: `.pp-row:has(:disabled) > :is(.pp-icon, .pp-label)`,
+not `.pp-row:has(:disabled) > :not(.ui-toggle)` or `> span`. Chrome looks up
+by that name what an added node may have changed, and where there is none it
+styles every element, or every `span`, on the page again. `canvas` and
+`select` may stand alone: a page has few.
+`src/ui/styles/hasSelectors.test.mjs` holds every stylesheet to it.
 
 ## Verification
 

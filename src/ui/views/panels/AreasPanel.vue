@@ -12,7 +12,8 @@
 // area's page (areas.openId). The model is areaList.js.
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { formatNumber, t, tn } from '../../../i18n/index.js';
+import { useContextConfirmation } from '../../openDialogs.js';
+import { formatNumber, isolate, t, tn } from '../../../i18n/index.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGroups, areaSizeText, featureName, fileFieldNames, importedScopeOf, pictureAreaId } from '../../areaList.js';
 import UiToggle from '../../kit/UiToggle.vue';
@@ -214,6 +215,9 @@ function moveRow(row, folderId) {
   rowMenuFor.value = null;
   areas.moveToFolder(row.id, folderId);
 }
+// A flight-time area's place is isolated, so that in right-to-left text the
+// time and the aircraft after a Latin place still read right to left.
+const rowName = ({ name, place }) => (place ? isolate(place) + name.slice(place.length) : name);
 const folderName = (id) => folders.value.find((folder) => folder.id === id)?.name ?? '';
 async function moveRowToNew(row) {
   rowMenuFor.value = null;
@@ -251,6 +255,9 @@ const selecting = ref(false);
 const tickedShapes = ref(new Set());
 const tickedFiles = ref(new Set());
 const confirming = ref(false);
+const { confirmTrigger, cancelButton, cancelConfirm } = useContextConfirmation(() => {
+  confirming.value = false;
+});
 const selectedShapes = computed(() => {
   const live = new Set((draw.value?.marks ?? []).map((mark) => `drawn:${mark.id}`));
   return [...tickedShapes.value].filter((id) => live.has(id));
@@ -425,7 +432,7 @@ function pick() {
           <span class="areas-panel__selected">{{ selectedText }}</span>
           <template v-if="!confirming">
             <UiButton variant="action" data-areas-select-all @click="toggleAll">{{ allTicked ? t('Deselect all') : t('Select all') }}</UiButton>
-            <UiButton variant="action" tone="danger" class="areas-panel__icon-button" data-areas-remove :label="t('Remove')" :disabled="selectedCount === 0" @click="confirming = true"><UiIcon name="delete" :size="null" /></UiButton>
+            <UiButton variant="action" tone="danger" class="areas-panel__icon-button" ref="confirmTrigger" data-areas-remove :label="t('Remove')" :disabled="selectedCount === 0" @click="confirming = true"><UiIcon name="delete" :size="null" /></UiButton>
             <UiButton variant="action" data-areas-done @click="stopSelecting">{{ t('Cancel') }}</UiButton>
           </template>
         </div>
@@ -434,11 +441,11 @@ function pick() {
           <UiSelect size="small" :model-value="sort" class="areas-panel__sort" :aria-label="t('Sort areas')" :options="sortOptions" @update:model-value="(value) => (sort = value)" />
           <UiButton variant="action" class="areas-panel__icon-button" data-areas-action="remove" :label="t('Remove')" @click="startSelecting"><UiIcon name="delete" :size="null" /></UiButton>
         </div>
-        <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" :aria-label="t('Remove')">
+        <div v-if="selecting && confirming" class="areas-panel__confirm" role="alertdialog" data-owns-escape @keydown.esc.stop.prevent="cancelConfirm" :aria-label="t('Remove')">
           <span class="areas-group__ask" data-areas-ask>{{ tn(selectedCount, 'Remove {count} selected?', 'Remove {count} selected?', { count: formatNumber(selectedCount) }) }}</span>
           <span v-for="line in selectedFileLines" :key="line.id" class="areas-group__ask" data-areas-ask-file>{{ line.text }}</span>
           <UiButton variant="action" tone="danger" data-areas-confirm-remove @click="deleteSelected">{{ t('Remove') }}</UiButton>
-          <UiButton variant="action" data-areas-keep @click="confirming = false">{{ t('Cancel') }}</UiButton>
+          <UiButton variant="action" ref="cancelButton" data-areas-keep @click="cancelConfirm">{{ t('Cancel') }}</UiButton>
         </div>
         <!-- A picture is no place for a Setup to pick. -->
         <ul v-if="model.pictures.length && !picking" class="areas-group__rows view-context__block-rows" data-area-pictures>
@@ -497,7 +504,7 @@ function pick() {
                   <span class="areas-row__swatch" :style="{ background: swatch(row.color) }" aria-hidden="true"></span>
                   <UiIcon class="areas-row__kind" :name="row.icon" :size="null" />
                   <span class="areas-row__text">
-                    <span class="nearby-lists__name areas-row__name" :title="row.name">{{ row.name }}</span>
+                    <span class="nearby-lists__name areas-row__name" :title="row.name">{{ rowName(row) }}</span>
                     <span v-if="row.latestText" class="areas-row__latest">{{ row.latestText }}</span>
                   </span>
                   <span v-if="row.sizeText" class="nearby-lists__meta areas-row__size">{{ row.sizeText }}</span>
@@ -511,7 +518,7 @@ function pick() {
                 </div>
               </li>
             </ul>
-            <p v-else-if="group.type !== 'file' || group.count > 0" class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s ⋮') : t('No matches') }}</p>
+            <p v-else-if="group.type !== 'file' || group.count > 0" class="areas-group__none">{{ group.type === 'folder' && group.count === 0 ? t('Move areas here from a row’s menu') : t('No matches') }}</p>
             <nav v-if="paged(group)" class="context-list-card__pager context-list-card__pager--paged" :aria-label="t('Pages')">
               <UiButton class="context-list-card__page-button" data-list-previous :label="t('Previous')" :aria-disabled="String(pageOf(group) === 0)" @click="turn(group, -1)"><UiIcon name="chevron_left" :size="null" /></UiButton>
               <span class="context-list-card__range" data-list-range>{{ rangeText(group) }}</span>

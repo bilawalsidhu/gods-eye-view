@@ -115,7 +115,7 @@
 .news-readout__chosen {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 10px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -138,7 +138,7 @@
 
 .news-card {
   border: 1px solid var(--glass-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.02);
 }
 .news-card:hover,
@@ -331,7 +331,7 @@ html[dir='rtl'] .news-card__chevron {
 }
 /* The service a report came through: credited, and kept quiet. */
 .news-card__via {
-  color: var(--text-dim);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 9px var(--font-mono);
 }
 .news-card__severity {

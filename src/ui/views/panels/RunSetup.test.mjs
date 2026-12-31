@@ -5,7 +5,15 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, defineComponent, h, markRaw, nextTick, reactive } from 'vue';
+import {
+  createApp,
+  defineComponent,
+  h,
+  markRaw,
+  nextTick,
+  reactive,
+  ref,
+} from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -440,8 +448,12 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Imaging');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
   assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  const scroll = t.mock.method(HTMLElement.prototype, 'scrollIntoView', () => {});
   field().click();
   await nextTick();
+  await nextTick();
+  assert.ok(scroll.mock.calls.at(-1).this === $('.run-setup__picks-list'));
+  assert.deepEqual(scroll.mock.calls.at(-1).arguments, [{ block: 'nearest' }]);
   assert.equal(field().getAttribute('aria-expanded'), 'true');
   const boxes = () => $$('[data-param="category"] .run-setup__picks-list input[type="checkbox"]');
   assert.deepEqual(
@@ -509,7 +521,12 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   t.after(() => store.connect(null));
   document.body.replaceChildren();
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
+  const visible = ref(true);
+  app.provide('contextVisible', visible);
+  const context = document.body.appendChild(document.createElement('div'));
+  context.id = 'global-context-panel';
+  const beside = context.appendChild(document.createElement('button'));
+  app.mount(context.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
   store.openSetup('dark_ships');
   await nextTick();
@@ -526,7 +543,20 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.');
   assert.equal(store.runs.length, 0, 'nothing runs yet');
   assert.equal(document.activeElement, $('[data-confirm-action="cancel"]'), 'Cancel takes focus');
-  $('[data-confirm-action="cancel"]').click();
+  const cancel = $('[data-confirm-action="cancel"]');
+  const run = $('[data-confirm-action="run"]');
+  const outside = document.body.appendChild(document.createElement('button'));
+  for (const [shiftKey, target] of [[false, run], [false, cancel], [true, run], [true, cancel]]) {
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(tab);
+    assert.ok(tab.defaultPrevented);
+    assert.ok(document.activeElement === target);
+  }
+  beside.focus();
+  assert.ok(document.activeElement === cancel, 'the rest of Context gives focus back');
+  outside.focus();
+  assert.ok(document.activeElement === outside, 'the rest of the page keeps it');
+  cancel.click();
   await nextTick();
   assert.equal($('.run-setup__confirm'), null);
   assert.equal(store.runs.length, 0, 'Cancel runs nothing');
@@ -537,6 +567,18 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   await nextTick();
   assert.equal($('.run-setup__confirm'), null, 'Escape cancels');
   assert.equal(store.setupWorkflowId, 'dark_ships', 'and leaves Setup open');
+  await nextTick();
+  assert.ok(document.activeElement === $('.run-setup__run'));
+  submit();
+  await nextTick();
+  visible.value = false;
+  await nextTick();
+  outside.focus();
+  visible.value = true;
+  await nextTick();
+  assert.ok(document.activeElement === outside, 'no late focus return after sheet exit');
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 0);
   submit();
   await nextTick();
   $('[data-confirm-action="run"]').click();

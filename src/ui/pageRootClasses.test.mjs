@@ -180,6 +180,28 @@ test('the dock holds dock-has-voice and assistant-voice-mode with its voice cont
   assert.ok(!on('dock-has-voice') && !on('assistant-voice-mode'));
 });
 
+test('the phone corner clears expanded assistant panels and returns on minimize', async (t) => {
+  const { pinia, unmount } = mount(t, CommandDockView);
+  const ui = createTestVoiceUi({ pinia, panel: true });
+  await settle();
+  assert.ok(!on('assistant-panel-open'));
+  for (const [key, state] of [
+    ['chat', { open: true }],
+    ['voicePanel', { hidden: false }],
+  ]) {
+    for (const minimized of [false, true]) {
+      ui.replace(key, { ...ui.state[key], ...state, minimized });
+      await settle();
+      assert.equal(on('assistant-panel-open'), !minimized);
+    }
+  }
+  ui.replace('chat', { ...ui.state.chat, minimized: false });
+  await settle();
+  assert.ok(on('assistant-panel-open'));
+  unmount();
+  assert.ok(!on('assistant-panel-open'));
+});
+
 test('the dock holds chat-panel-open while the chat is open and not minimized', async (t) => {
   const { pinia, unmount } = mount(t, CommandDockView);
   const ui = createTestVoiceUi({ panel: true, pinia });
@@ -465,6 +487,8 @@ const ROOT_CLASSES = Object.freeze({
   'assistant-voice-mode': "#gev-voice-control[data-assistant-mode='voice']",
   'chat-panel-open': "#gev-chat-panel:not([hidden], [data-minimized='true'])",
   'left-panel-open': '#left-panel-stack > .panel-collapsible:not(.collapsed)',
+  'left-rail-sole-open': '.ui-rail--sole-open',
+  'right-rail-sole-open': '.ui-rail--sole-open',
   'launcher-shown': '#first-run-launcher',
   'loading-screen-shown': '#loading-screen:not(.hidden)',
   'has-world-timeline': '#world-timeline',

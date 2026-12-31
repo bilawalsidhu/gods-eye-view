@@ -20,7 +20,7 @@
   color: rgb(var(--color-text-tint-rgb) / 0.92);
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
-  border-radius: 0.38rem;
+  border-radius: calc(0.38rem * var(--corner-scale));
   box-shadow:
     0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
     0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
@@ -202,6 +202,8 @@
   gap: 0.3rem;
   padding-top: 0.42rem;
   border-top: 1px solid var(--glass-border);
+  /* As .gev-chat-result: the page's side, whatever a text's own `dir`. */
+  text-align: left;
 }
 
 .gev-voice-card-result-title {
@@ -216,21 +218,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
-}
-
-/* A UiChip in the card's own type and size: the card's line height and
-   weight, not the shared chip's (chip.css). */
-.gev-voice-card-chip {
-  min-height: 0;
-  padding: 0.08rem 0.3rem;
-  color: var(--text-secondary);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
-  border-radius: 0.18rem;
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 0.44rem;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
 }
 
 /* A feed whose data stopped updating shows its age in the usual colour. */
@@ -278,16 +265,6 @@
    as complete. */
 .gev-result-rows-count {
   align-self: flex-end;
-  padding: 0.04rem 0.32rem;
-  color: var(--text-dim);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
-  border-radius: 0.18rem;
-  font-family: var(--font-mono);
-  font-size: 0.46rem;
-  font-weight: 600;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .gev-result-rows-list {
@@ -366,6 +343,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The name is cut in its own direction: a long English name keeps its start
+   on an Arabic card. */
+.gev-result-row-label > bdi {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .gev-result-row-go {
@@ -529,7 +516,7 @@ body.recording-mode .gev-pointer-reticle {
   color: rgb(var(--color-text-tint-rgb) / 0.92);
   background: rgb(var(--color-surface-blue-rgb) / 0.96);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
-  border-radius: 0.6rem;
+  border-radius: calc(0.6rem * var(--corner-scale));
   box-shadow:
     0 0.85rem 2rem rgb(var(--color-black-rgb) / 0.58),
     0 0 1.2rem rgb(var(--color-accent-rgb) / 0.08);
