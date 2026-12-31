@@ -1521,7 +1521,7 @@ function _packedFor(mod) {
 function _sourceOf(layer, query) {
   if (typeof layer.getDetectionSource !== 'function') return null;
   const source = layer.getDetectionSource(query);
-  if (source?.listing === true) _listingSeen = true;
+  if (source?.listing === true) _listingSource = source;
   return source && typeof source === 'object' && source.packed === false
     ? source
     : null;
@@ -2384,10 +2384,9 @@ let _surfaceDepthFallbackReported = false;
  */
 const _lastLabelSolve = new Float64Array(1);
 let _labelSolveDirty = true;
-// Whether a source asked this paint is still listing (`listing`), and whether
-// one was the paint before.
-let _listingSeen = false;
-let _wasListing = false;
+// The source still listing (`listing`) when last asked, or none: asked for
+// again at each solve, as a layer let go of may never say it has listed all.
+let _listingSource = null;
 let _lastDiagnostics = null;
 let _lastSolveSnapshot = {
   demandByLayer: {},
@@ -4253,7 +4252,7 @@ function _collectDetectableObjects(allGlyphs = false) {
       }
       packed.trim();
     }
-    if (allGlyphs && _rowCount > start) {
+    if (allGlyphs && (_rowCount > start || source?.listing === true)) {
       const range = (_collectedRanges[rangeCount] ??= {});
       rangeCount++;
       range.layer = layer;
@@ -4284,7 +4283,8 @@ function _refreshSources() {
     const layer = range.layer;
     if (layer._record?.enabled === false) continue;
     try {
-      if (layer.getDetectionSource(null)?.listing === true) _listingSeen = true;
+      const asked = layer.getDetectionSource(null);
+      if (asked?.listing === true) _listingSource = asked;
     } catch {
       // A layer can be unavailable during teardown.
       continue;
@@ -8173,7 +8173,6 @@ function _drawOverlay(frame) {
     }
     _labelSolveDirty = true;
   }
-  _listingSeen = false;
   let shouldSolve =
     _labelSolveDirty ||
     isSettle ||
@@ -8236,6 +8235,7 @@ function _drawOverlay(frame) {
   );
   const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
   phaseBegin(PHASE_COLLECT);
+  if (shouldSolve) _listingSource = null;
   _rowsViewed = false;
   _rowsHeight = height;
   _collectOccluder = frame.occluder ?? null;
@@ -9784,15 +9784,18 @@ function _drawOverlay(frame) {
   _releaseSweepRefs();
   // A source's new list is all there: labels are picked from it even if
   // nothing else asks for a paint.
-  if (_wasListing && !_listingSeen && !pass.didSolve) _labelSolveDirty = true;
-  _wasListing = _listingSeen;
+  if (_listingSource !== null && !_listingSource.listing) {
+    _listingSource = null;
+    if (!pass.didSolve) _labelSolveDirty = true;
+  }
   return {
     didSolve: pass.didSolve,
     solveMs: pass.solveMs,
     fadingCount,
     animatingCount: totalAnimatingLabels,
     animatingBoxCount,
-    solvePending: _labelSolveDirty || pass.settleRampPending || _listingSeen,
+    solvePending:
+      _labelSolveDirty || pass.settleRampPending || _listingSource !== null,
     nextCooldownRetryAt: pass.nextCooldownRetryAt,
   };
 }

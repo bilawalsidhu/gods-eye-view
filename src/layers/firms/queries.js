@@ -635,8 +635,12 @@ export function createQueries({
       const fires = layerState._firesByFrp;
       const selectedFire = layerState._selectedFire;
       const revision = services.anchors?.fireAnchorRevision?.() ?? null;
-      const isNew = detect.fires !== fires || detect.selected !== selectedFire;
-      if (!isNew) dropParts();
+      // Listing a refresh wrote what it says of the fires both list, so the
+      // walk's own fires come back before it is done are listed again.
+      const isNew =
+        detect.fires !== fires ||
+        detect.selected !== selectedFire ||
+        coming.fires !== null;
       // Another refresh before one is listed is listed at once, so that a
       // feed that never stops cannot keep the first walk.
       const inParts =

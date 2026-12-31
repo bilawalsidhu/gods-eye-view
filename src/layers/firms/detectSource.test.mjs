@@ -816,7 +816,8 @@ test('the fires before, come back while a refresh is listed in parts, are listed
   const { layerState, methods } = layer;
   layerState._allFires = layer.fires;
   const before = rows(methods.getDetectionSource(EVERY));
-  refreshFires(layer, 300, 500);
+  // The same detections, some at another power.
+  for (const fire of refreshFires(layer, 300, 500)) fire.frp += 1;
   for (let i = 0; i < 2; i++) methods.getDetectionSource(EVERY);
   layerState._allFires = layer.fires;
   layerState._firesByFrp = layer.fires;
@@ -841,4 +842,32 @@ test('paints that read the last walk list their part too, and only an ask with a
   }
   assert.equal(methods.getDetectionSource(EVERY).listing, false);
   assert.equal(source.count, 7_700);
+});
+
+test('refresh after refresh of new fires keeps no string of the fires gone', () => {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const source = methods.getDetectionSource(EVERY);
+  let most = 0;
+  for (let k = 0; k < 40; k++) {
+    const fires = adaptFirmsRecords(
+      Array.from({ length: 1_000 }, (_, i) => ({
+        lat: -40 + k + i * 0.0009,
+        lon: -100 + i * 0.01,
+        frp: 5 + (i % 50),
+        acqDate: '2026-12-01',
+        acqTime: '0900',
+      })),
+    );
+    layerState._allFires = layerState._firesByFrp = fires;
+    methods.getDetectionSource(EVERY);
+    assert.equal(source.count, fires.length);
+    most = Math.max(most, source.strings.length);
+  }
+  assert.ok(most < 20_000, `at most ${most} strings kept`);
+  assert.deepEqual(
+    rows(source).map((row) => row.cardEntryId),
+    layerState._firesByFrp.map((fire) => `fire:${fire._detKey}`),
+  );
 });

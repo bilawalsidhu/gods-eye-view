@@ -4708,3 +4708,51 @@ test('labels are picked anew once a source that was still listing has listed all
     env.cleanup();
   }
 });
+
+test('a source still listing with every contact past the horizon is asked each paint, and forces no solve', () => {
+  const env = installEnvironment();
+  const source = new DetectionSource();
+  source.setHorizonCulls(true, 0, true);
+  const slot = source.slotFor('FAR');
+  source.setPoint(slot, new Cesium.Cartesian3(0, 0, -6_356_752));
+  source.setType(slot, 'FIRE');
+  source.setTier(slot, 'fire');
+  source.setLabel(slot, 'FAR');
+  source.setNoSize(slot);
+  source.setOrder([slot], 1);
+  source.listing = true;
+  let asked = 0;
+  const seen = detectableLayer();
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        seen,
+        {
+          id: 'local-firms',
+          getDetectionSource: () => {
+            asked++;
+            return source;
+          },
+        },
+      ],
+      () => {},
+    );
+    setMode('DENSE');
+    for (let i = 0; i < 2; i++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+    const { solveRevision } = getDetectionDiagnostics();
+    asked = 0;
+    for (let i = 0; i < 6; i++) {
+      env.advance(5);
+      env.postRender.raise();
+    }
+    assert.equal(asked, 6);
+    assert.equal(getDetectionDiagnostics().solveRevision, solveRevision);
+  } finally {
+    env.cleanup();
+  }
+});
