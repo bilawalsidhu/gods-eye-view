@@ -1,6 +1,10 @@
-import { nextTick } from 'vue';
+import { nextTick, watch } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { coverStartPanels, startColumn } from '../ui/coveredStartPanels.js';
+import {
+  coverStartPanels,
+  startPanelsBottom,
+  startPanelsTop,
+} from '../ui/coveredStartPanels.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -32,15 +36,16 @@ const TOP_ACTIONS = '#top-center-actions';
 const RESET_ACTION = '#reset-globe-view';
 const MIN_ROOM = 240;
 const MIN_PANEL_HEIGHT = 120;
-/** The least a panel above chat needs, with less room chat covers it: Data
-    Layers' own controls take 195px of it while its search is open. */
-const MIN_ABOVE = 260;
+/** The least chat and a panel above it each need; with less room chat covers
+    the panel. Data Layers' own controls take 195px while its search is open. */
+const MIN_HALF = 220;
 const MIN_WIDTH = 280;
 /** The lane the side panels' icons take (--panel-rail-clearance). */
 const RAIL_LANE = 48;
 /** The gap between a panel and what it sits beside. */
 const SIDE_GAP = 12;
-// Where chat docks beside the command dock: under the title, from its logo.
+// Where chat docks beside the command dock: under the title, clear of the
+// side panels' icons; its minimized bar starts at the title's logo.
 const TITLE = '#title-bar';
 const TITLE_LOGO = '#title-bar .title-logo';
 const START_RAIL = '#left-panel-stack > .gev-panel-rail';
@@ -312,9 +317,9 @@ function layOut({ ui, name, placement = null, handle = null }) {
     }
     return start;
   };
-  // The space under the title and beside the dock, or null where chat does not
-  // fit there. The bar ends at the dock's bottom edge, the open panel
-  // COMPOSER_INSET below it.
+  // The space beside the dock, from the line the start-side panels start on,
+  // or null where chat does not fit there. The bar ends at the dock's bottom
+  // edge, the open panel COMPOSER_INSET below it.
   const spaceBesideDock = (rtl, w, dockRect, minimized) => {
     if (!dockRect?.height || doc.body.classList.contains('cockpit-mode'))
       return null;
@@ -326,41 +331,40 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const titleRect = title && onScreen(title);
     const logoRect = logo && onScreen(logo);
     if (!titleRect || !logoRect) return null;
-    const edge = Math.max(EDGE, rtl ? w - logoRect.right : logoRect.left);
-    // The open panel leaves the side panels' icons a lane under the logo.
+    // The open panel leaves the side panels' icons their lane and starts
+    // where the panels do.
     const rail = minimized ? null : doc.querySelector?.(START_RAIL);
-    const lane =
-      rail && onScreen(rail)
-        ? parseFloat(
-            view
-              .getComputedStyle?.(rail)
-              ?.getPropertyValue('--panel-rail-clearance'),
-          ) || RAIL_LANE
-        : 0;
-    const start = edge + lane;
+    const railRect = rail && onScreen(rail);
+    const lane = railRect
+      ? parseFloat(
+          view
+            .getComputedStyle?.(rail)
+            ?.getPropertyValue('--panel-rail-clearance'),
+        ) || RAIL_LANE
+      : 0;
+    const edge = railRect || logoRect;
+    const start = Math.max(EDGE, rtl ? w - edge.right : edge.left) + lane;
     const width = dockRowStart(rtl, w, dockRect) - SIDE_GAP - start;
     if (width < MIN_WIDTH) return null;
     const left = rtl ? w - start - width : start;
-    const top =
-      Math.max(
-        titleRect.bottom,
-        actionsBottom(doc.querySelector?.(TOP_ACTIONS), left, left + width),
-      ) + GAP;
+    const top = Math.max(
+      titleRect.bottom + GAP,
+      actionsBottom(doc.querySelector?.(TOP_ACTIONS), left, left + width) + GAP,
+      (railRect && startPanelsTop.value) || 0,
+    );
     const bottom = dockRect.bottom + (minimized ? 0 : COMPOSER_INSET);
     const room = Math.floor(bottom - top);
     if (room < MIN_ROOM) return null;
     // Half the column, where a panel fits in the rest.
-    const half = Math.min(
-      Math.floor((room - SIDE_GAP) / 2),
-      room - SIDE_GAP - MIN_ABOVE,
-    );
-    const split = lane && half >= MIN_ROOM ? half : null;
-    const column = lane && {
-      top,
-      bottom: split ? bottom - split - SIDE_GAP : bottom,
-      start: edge,
-    };
-    return { start, width, room, bottom, split, column };
+    const half = Math.floor((room - SIDE_GAP) / 2);
+    const split = lane && half >= MIN_HALF ? half : null;
+    // Where the panels end: above chat, or behind it where it covers them.
+    const panelsBottom = lane
+      ? split
+        ? bottom - split - SIDE_GAP
+        : bottom
+      : null;
+    return { start, width, room, bottom, split, panelsBottom };
   };
   // Uncover the start-side panels: chat shrinks to leave them room, or steps
   // down to its bar where the column is too short for both.
@@ -370,19 +374,9 @@ function layOut({ ui, name, placement = null, handle = null }) {
     animateNext = true;
     placement.setExpanded(false, { persist: false });
   };
-  const shareColumn = (column) => {
-    const was = startColumn.value;
-    if (
-      column && was
-        ? Object.keys(column).some((key) => column[key] !== was[key])
-        : column !== was
-    )
-      startColumn.value = column;
-  };
   // What chat beside the dock lies over steps out of the way (ai-chat.css).
-  // `split` shares the column with the start-side panels and hides only the
-  // readouts, `panel` covers the panels too, and the minimized `bar` hides
-  // only the bottom readout.
+  // Every mode hides the bottom readout: `split` shares the column with the
+  // start-side panels, `panel` covers them too, and `bar` is minimized.
   let uncovered = null;
   const markBesideDock = (mode) => {
     if ((panel.dataset.besideDock ?? null) === mode) return;
@@ -403,7 +397,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       else delete element.dataset.chatBesideDock;
     }
     // Last: the panels are laid out at once, and hidden they measure empty.
-    if (!current || current === 'bar') shareColumn(null);
+    if (!current || current === 'bar') startPanelsBottom.value = null;
   };
   const actionsBottom = (element, left, right) => {
     const rect = element ? onScreen(element) : null;
@@ -452,6 +446,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       placement?.offset?.x,
       placement?.offset?.y,
       placement?.expanded,
+      startPanelsTop.value,
     ].join('|');
     if (
       heightAnimation?.playState === 'running' &&
@@ -566,8 +561,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     else panel.style.removeProperty('max-width');
     let rect = panel.getBoundingClientRect();
     let height = rect.height;
-    // The panels above chat are as wide as it is.
-    if (space?.column) shareColumn({ ...space.column, width: rect.width });
+    if (space?.panelsBottom) startPanelsBottom.value = space.panelsBottom;
     // The minimized chat's latest reply floats above its bar; keep it on
     // screen too.
     const replyRect = floatingReply?.getBoundingClientRect();
@@ -824,6 +818,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       attributes: true,
       attributeFilter: ['class', 'data-variant'],
     });
+  const stopPanelsTop = watch(startPanelsTop, schedule);
   const topActions = doc.querySelector?.(TOP_ACTIONS);
   if (topActions)
     surroundings.observe(topActions, {
@@ -1013,6 +1008,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     resize.disconnect();
     changes.disconnect();
     surroundings.disconnect();
+    stopPanelsTop();
     offPlacement?.();
     offDock?.();
     offExpand?.();

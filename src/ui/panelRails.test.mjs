@@ -230,17 +230,22 @@ test('left corridor respects a lower obstacle but ignores an obstacle hidden by 
   assert.equal(Number(f.stack.dataset.safeBottomPct), 65.47);
 });
 
-test('sharing a column with chat, the left panels keep to its edges', () => {
+test('chat docked under the left panels takes their height, never their place', () => {
   const f = fixture('left');
   f.options.obstacles = [element('readout', { top: 90, height: 90 })];
-  f.options.column = { top: 97, bottom: 431 };
+  const tops = [];
+  f.options.onAligned = (top) => tops.push(top);
   f.expand(f.first, 700);
   f.run();
-  assert.equal(Number(f.stack.dataset.safeTopPct), 10.78);
+  const alone = f.stack.dataset.safeTopPct;
+  f.options.bottomLimit = 431;
+  f.run();
+  assert.equal(f.stack.dataset.safeTopPct, alone);
+  assert.equal(tops[0], tops[1]);
   assert.equal(Number(f.stack.dataset.safeBottomPct), 47.89);
   assert.equal(
     f.first.style.getPropertyValue('--left-panel-allocated-height'),
-    '334.0px',
+    `${(431 - tops[1]).toFixed(1)}px`,
   );
   assert.equal(f.stack.style.getPropertyValue('--panel-rail-offset'), '0.0px');
 });

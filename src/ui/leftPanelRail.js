@@ -48,9 +48,10 @@ function desktopOmnibarDock(documentRef) {
  * @param {Function} options.onRetry Request another pass after automatic collapse.
  * @param {Function} [options.getComputedStyle] Optional DOM style reader override.
  * @param {Map<string, number>} options.collapsedHeights Caller-owned measurement cache.
- * @param {Function} options.onAligned Notify the caller after the left rail moves.
- * @param {{top: number, bottom: number}|null} [options.column] The edges the
- *   panels keep to while chat shares their column; it has cleared them.
+ * @param {Function} options.onAligned Notify the caller after the left rail
+ *   moves, with where the rail starts.
+ * @param {number|null} [options.bottomLimit] Where the panels end while chat
+ *   is docked under them; it has cleared what lies below.
  * @param {Document} [options.documentRef] Document supplying current keyboard focus.
  */
 export function layoutLeftPanelRail({
@@ -63,7 +64,7 @@ export function layoutLeftPanelRail({
   onRetry,
   collapsedHeights,
   onAligned,
-  column = null,
+  bottomLimit = null,
   documentRef = stack?.ownerDocument,
   getComputedStyle = (element) => windowRef.getComputedStyle(element),
 }) {
@@ -180,26 +181,23 @@ export function layoutLeftPanelRail({
     obstacles: bottomObstacles,
     safeGap,
   });
-  if (column) {
-    obstacleSafeTop = safeTop = column.top;
-    safeBottom = column.bottom;
-  }
-
-  const obstacleSafeBottom = safeBottom;
+  let obstacleSafeBottom = safeBottom;
 
   // Keep the accordion visually centered when the balanced corridor remains
   // useful. During live viewport-height changes, retain the aligned lane
   // instead of extending a tiny midpoint corridor through a lower obstacle.
   const minimumLaneHeight = viewportHeight * 0.16;
-  if (!column)
-    ({ safeTop, safeBottom } = resolvePanelStackCorridor({
-      viewportHeight,
-      safeTop,
-      safeBottom,
-      obstacleSafeTop,
-      obstacleSafeBottom,
-      minimumHeight: minimumLaneHeight,
-    }));
+  ({ safeTop, safeBottom } = resolvePanelStackCorridor({
+    viewportHeight,
+    safeTop,
+    safeBottom,
+    obstacleSafeTop,
+    obstacleSafeBottom,
+    minimumHeight: minimumLaneHeight,
+  }));
+  // Chat under the panels takes their height, never their place: they and
+  // the rail start where they do without it.
+  if (bottomLimit !== null) safeBottom = obstacleSafeBottom = bottomLimit;
   const viewportMidpoint = viewportHeight * 0.5;
   for (const panel of panels) {
     const rect = panel.getBoundingClientRect();
@@ -378,5 +376,5 @@ export function layoutLeftPanelRail({
   }
   // The right controls share this top baseline; update them after the left
   // accordion commits an HUD-variant or obstacle-driven position change.
-  onAligned();
+  onAligned(obstacleSafeTop);
 }

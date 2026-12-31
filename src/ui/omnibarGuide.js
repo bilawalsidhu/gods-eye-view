@@ -17,7 +17,7 @@ import { isAircraftLayer } from '../data/aircraftLayerIds.js';
 import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
-import { startColumn, uncoverStartPanels } from './coveredStartPanels.js';
+import { startPanelsBottom, uncoverStartPanels } from './coveredStartPanels.js';
 import { useVoiceStore } from './stores/voice.js';
 import { applicationPinia } from './vueRuntime.js';
 import { LABEL_LAYERS } from './labelLayers.js';
@@ -484,7 +484,7 @@ export const FEATURE_GUIDES = Object.freeze({
       // Above chat, panels keep to its column and have no switch: chat steps
       // down to its bar.
       prepare: async () => {
-        if (!startColumn.value) return;
+        if (startPanelsBottom.value === null) return;
         useVoiceStore(applicationPinia()).controls?.emit('chat-step-aside');
         await nextTick();
       },

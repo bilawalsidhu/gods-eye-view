@@ -8,7 +8,7 @@ import { createApp, h, nextTick, withDirectives } from 'vue';
 import { createPinia } from 'pinia';
 import { settleSideAccordion } from './panelAccordion.js';
 import { PanelChrome } from './panelChrome.js';
-import { coverStartPanels, startColumn } from './coveredStartPanels.js';
+import { coverStartPanels } from './coveredStartPanels.js';
 import { followPanelState, vPanelState } from './rail/panelState.js';
 import PanelCollapseButton from './rail/PanelCollapseButton.vue';
 import RailPanel from './rail/RailPanel.vue';

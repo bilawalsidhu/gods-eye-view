@@ -34,9 +34,17 @@ export function uncoverStartPanels() {
 }
 
 /**
- * The column chat shares with the start-side panels while it is docked beside
- * the search bar, or null: the edges the panels keep to, in viewport pixels.
- * `start` is where the rail starts, `width` how wide the panels beside it are.
- * @type {import('vue').ShallowRef<{top: number, bottom: number, start: number, width: number}|null>}
+ * Where the start-side panels and their rail start, in viewport pixels, or
+ * null before they are laid out. Chat docked beside the search bar opens on
+ * this line, so opening it moves neither them nor Context, which starts on
+ * the same line.
+ * @type {import('vue').ShallowRef<number|null>}
  */
-export const startColumn = shallowRef(null);
+export const startPanelsTop = shallowRef(null);
+
+/**
+ * Where the start-side panels end while chat is docked beside the search bar
+ * under them, in viewport pixels, or null.
+ * @type {import('vue').ShallowRef<number|null>}
+ */
+export const startPanelsBottom = shallowRef(null);
