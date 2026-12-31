@@ -57,6 +57,9 @@ export function markKind(layerId, source) {
     return classifyAircraft({
       typeCode: text(subject.typeCode ?? subject.type),
       category: subject.category ?? null,
+      speedMps: source.speedMps,
+      altitudeM: source.altitudeM,
+      wrongType: source.wrongType,
     });
   }
   if (VESSEL_LAYERS.has(layerId)) {

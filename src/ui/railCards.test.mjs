@@ -530,10 +530,9 @@ test('the card styles its own tiles: a two-column grid of framed tiles', async (
   // weather.css alone frames the tiles: no other stylesheet lends them rules.
   const { readFileSync } = await import('node:fs');
   const style = document.createElement('style');
-  style.textContent = readFileSync(
-    new URL('./styles/weather.css', import.meta.url),
-    'utf8',
-  );
+  style.textContent =
+    ':root { --corner-scale: 1 }' +
+    readFileSync(new URL('./styles/weather.css', import.meta.url), 'utf8');
   document.head.appendChild(style);
   try {
     const f = railFixture();
@@ -554,7 +553,7 @@ test('the card styles its own tiles: a two-column grid of framed tiles', async (
     const tile = block.querySelector('[data-tile-id="PM2.5"]');
     const look = getComputedStyle(tile);
     assert.equal(look.display, 'grid');
-    assert.equal(look.borderTopLeftRadius, '8px');
+    assert.match(look.borderTopLeftRadius, /^(8px|calc\(8px \* 1\))$/);
     assert.equal(look.textAlign, 'start');
     assert.equal(
       getComputedStyle(tile.querySelector('span')).textTransform,

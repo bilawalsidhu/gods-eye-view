@@ -51,8 +51,10 @@
   --menu-bg: var(--color-surface-raised);
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --panel-radius: 16px;
-  --btn-radius: 10px;
+  /* Every corner of 5px or more is multiplied by this: 0 is square. */
+  --corner-scale: 1;
+  --panel-radius: calc(16px * var(--corner-scale));
+  --btn-radius: calc(10px * var(--corner-scale));
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
   /* Label type shared by the command dock and the side panel titles. */
   --dock-label-color: rgb(var(--color-text-primary-rgb) / 0.72);
@@ -479,7 +481,12 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     pointer-events: none;
   }
 }
-/* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
+/* Hover / keyboard-focus popover showing the full unclipped active supplier list.
+   While it is open the line rises above the dock's layer (omnibar-dock.css),
+   or chat docked beside the search bar would cover it. */
+#gev-credits:has(.gev-credits-popover) {
+  z-index: 150;
+}
 #gev-credits .gev-credits-popover {
   position: absolute;
   bottom: calc(100% + 10px);
@@ -489,7 +496,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   max-width: min(440px, calc(100vw - 3rem));
   white-space: normal;
   padding: 7px 10px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: rgb(var(--color-surface-rgb) / 0.94);
   border: 1px solid rgb(var(--color-text-primary-rgb) / 0.14);
   backdrop-filter: blur(12px);
@@ -593,7 +600,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: rgb(var(--color-white-rgb) / 0.035);
   border: 1px solid rgb(var(--color-white-rgb) / 0.08);
 }
@@ -898,7 +905,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar button.title-logo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
 }
 
 #title-bar .title-logo::before,
@@ -1023,4 +1030,24 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   margin-top: 4px;
   text-shadow: 0 0 20px var(--accent-glow);
   transition: var(--transition-smooth);
+}
+
+/* The themes' corners and fonts; their colours are in tokens.css and
+   map-cards.css. */
+:root[data-theme='ember'] {
+  --corner-scale: 0.1;
+  --font-sans: var(--font-mono);
+}
+:root[data-theme='orchid'] {
+  --corner-scale: 1.4;
+  --font-mono: var(--font-sans);
+}
+:root[data-theme='slate'] {
+  --corner-scale: 0.5;
+}
+
+:root[data-theme='graphite'] {
+  --corner-scale: 0.25;
+  --font-mono: var(--font-sans);
+  --accent-glow: transparent;
 }

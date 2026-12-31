@@ -149,6 +149,65 @@ export function viewFrameTest(frame) {
   return frameTests(frame)?.place ?? null;
 }
 
+// Longer than either radius of curvature of the ellipsoid, metres.
+const CURVATURE_BOUND_M = 6_400_000;
+
+/**
+ * Whether the frame may show ground inside a box of degrees
+ * (`{south, north, west, east}`, `west <= east`). False only when none of it
+ * can be in `viewFrameTest`: a sphere around the box lies outside one of the
+ * screen edges. Null without a frame.
+ */
+export function viewFrameBoxTest(frame) {
+  if (!hasFrameShape(frame)) return null;
+  const { position, direction, right, up, tanX, tanY, groundM = 0 } = frame;
+  // How fast each edge's test changes with distance: a frame's axes are
+  // rounded, or as given.
+  const ahead = Math.hypot(direction.x, direction.y, direction.z);
+  const slope = (axis, tan) =>
+    Math.max(
+      ...[tan, -tan].map((t) =>
+        Math.hypot(
+          axis.x + t * direction.x,
+          axis.y + t * direction.y,
+          axis.z + t * direction.z,
+        ),
+      ),
+    );
+  const slopeX = slope(right, tanX);
+  const slopeY = slope(up, tanY);
+  const point = { x: 0, y: 0, z: 0 };
+  return (box) => {
+    const lat = (box.south + box.north) / 2;
+    const lon = (box.west + box.east) / 2;
+    // Along the box's middle parallel, then along a meridian: no place in it
+    // is further from the middle.
+    const reach =
+      (CURVATURE_BOUND_M + Math.max(0, groundM)) * boxReach(box, lat);
+    if (!Number.isFinite(reach)) return true;
+    fromDegreesInto(lon, lat, groundM, point);
+    const x = point.x - position.x;
+    const y = point.y - position.y;
+    const z = point.z - position.z;
+    const d = x * direction.x + y * direction.y + z * direction.z;
+    if (d < -reach * ahead) return false;
+    const across = Math.abs(x * right.x + y * right.y + z * right.z);
+    if (across - tanX * d > reach * slopeX) return false;
+    const along = Math.abs(x * up.x + y * up.y + z * up.z);
+    return !(along - tanY * d > reach * slopeY);
+  };
+}
+
+/** No place in a box lies further than this from its middle, radians. */
+export function boxReach(box, lat = (box.south + box.north) / 2) {
+  return (
+    (((box.north - box.south) / 2 +
+      ((box.east - box.west) / 2) * Math.cos((lat * Math.PI) / 180)) *
+      Math.PI) /
+    180
+  );
+}
+
 // Layer id -> where it draws a record now, for a layer that moves its
 // records on from the position they carry.
 const drawnPoints = new Map();

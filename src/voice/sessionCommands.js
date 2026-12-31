@@ -273,12 +273,17 @@ export function createVoiceCommands({
   const forwardEvents = onSessionEvent
     ? session.subscribe(onSessionEvent)
     : null;
+  // Voice and chat share one spot: docked, or where the person dragged either
+  // of them until chat is next opened.
+  const placement = panelMount ? createAssistantPanelPlacement({ ui }) : null;
   const chat = panelMount
     ? bindChatControl({
         ui,
         session,
         dataManager,
         onOpen: () => panelMount?.panel.close(),
+        onFreshOpen: () => placement?.reset(),
+        placement,
       })
     : null;
   // After the card and chat, which hold a result before its outlines settle.
@@ -307,9 +312,6 @@ export function createVoiceCommands({
           ?.focus?.({ focusVisible: false }),
       );
   }
-  // Voice and chat share one spot: docked at the bottom-start corner, or
-  // where the person dragged either of them.
-  const placement = panelMount ? createAssistantPanelPlacement({ ui }) : null;
   const layouts = panelMount
     ? [
         bindAssistantPanelLayout({
