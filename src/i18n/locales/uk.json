@@ -5966,5 +5966,10 @@
   "No recent questions": "Немає нещодавніх запитань",
   "Finland and the Baltic only": "Лише Фінляндія та Балтика",
   "Zoom in to load ships": "Наблизьте карту, щоб завантажити судна",
-  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}",
+  "NOAA SWPC solar wind": "Сонячний вітер NOAA SWPC",
+  "extrapolated": "екстрапольовано",
+  "Solar wind feed unavailable": "Потік даних сонячного вітру недоступний",
+  "Field lines not re-traced · previous lines kept": "Силові лінії не перераховано · попередні лінії збережено",
+  "Magnetosphere": "Магнітосфера"
 }

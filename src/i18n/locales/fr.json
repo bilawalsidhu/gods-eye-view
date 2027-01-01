@@ -5778,5 +5778,10 @@
   "No recent questions": "Aucune question récente",
   "Finland and the Baltic only": "Finlande et Baltique uniquement",
   "Zoom in to load ships": "Zoomez pour charger les navires",
-  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}"
+  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}",
+  "NOAA SWPC solar wind": "Vent solaire NOAA SWPC",
+  "extrapolated": "extrapolé",
+  "Solar wind feed unavailable": "Flux de vent solaire indisponible",
+  "Field lines not re-traced · previous lines kept": "Lignes de champ non retracées · lignes précédentes conservées",
+  "Magnetosphere": "Magnétosphère"
 }
