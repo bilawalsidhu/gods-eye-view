@@ -12,6 +12,7 @@ import {
   createPlaceTracker,
   divisionPolygons,
   landPolygons,
+  nearPlace,
   nearPlaceRadiusKm,
   placeBelow,
   placePolygons,
@@ -319,5 +320,23 @@ test('landPolygons honors per-feature decimal precision (Gibraltar/Vatican) and 
   assert.ok(
     strait,
     'placePolygons preserves marine featurecla (strait/bay) for minor-marine labels',
+  );
+});
+
+test('nearPlace finds high-latitude and pole-spanning places within the spherical cap', async () => {
+  // Alert (82.483 N, 62.25 W) is ~863 km from (81.5 N, 120 W) with dLon 57.75 deg,
+  // wider than the flat latSpan / cos(lat) bound (~54.9 deg) at 81.5 N.
+  assert.equal(await nearPlace(81.5, -120, 900), 'Alert');
+  // Amundsen-Scott South Pole Station (-90, 176.994) is ~222 km from (-88, 0)
+  // across the South Pole (dLon ~177 deg).
+  assert.equal(
+    (await placeBelow(-88, 0, { nearKm: 250 }))?.near,
+    'Amundsen–Scott South Pole Station',
+  );
+  // At (-86, -13) within 1000 km, the South Pole station (~445 km) is nearer
+  // than Sobral Base (~621 km) at the same rank and must not be pruned out.
+  assert.equal(
+    (await placeBelow(-86, -13, { nearKm: 1000 }))?.near,
+    'Amundsen–Scott South Pole Station',
   );
 });
