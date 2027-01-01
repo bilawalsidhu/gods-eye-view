@@ -1261,7 +1261,7 @@ test('forced colors keep a tab selection and search focus visible', () => {
   );
 });
 
-test("the Layers sheet's open Tools and Authoring keep their height, so neither runs under the next", () => {
+test('all three Layers sheet sections keep their natural height and share its scroll surface', () => {
   const read = (name) =>
     readFileSync(new URL(`./styles/${name}`, import.meta.url), 'utf8');
   const page = new Window({ width: 360, height: 688 });
@@ -1292,12 +1292,10 @@ ${read('mobile-shell.css')}`;
   // Shrunk to fit the sheet, an open Tools list ran on under Authoring's header.
   assert.equal(shrink(tools) === '0', true, `Tools shrinks: ${shrink(tools)}`);
   assert.equal(shrink(authoring) === '0', true);
-  // Data Layers scrolls inside itself: it gives way, but keeps a few rows.
-  assert.equal(shrink(data) === '0', false);
-  assert.equal(page.getComputedStyle(data).minHeight === '240px', true);
-  // Its list takes the panel's height and scrolls, not running on under Tools.
-  assert.equal(page.getComputedStyle(data).display, 'flex');
-  assert.equal(page.getComputedStyle(data).flexDirection, 'column');
+  // Data Layers now participates in the same outer scroller as Tools and Authoring.
+  assert.equal(shrink(data), '0');
+  assert.notEqual(page.getComputedStyle(data).minHeight, '240px');
+  assert.equal(page.getComputedStyle(stack).overflowY, 'auto');
   page.close();
 });
 
