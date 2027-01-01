@@ -40,6 +40,7 @@ import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
 import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, escapeOwningDialogOpen } from '../contextEvents.js';
 import { missionCardControl } from '../cardFocus.js';
+import { scrollerOf } from '../cardView.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
@@ -282,9 +283,8 @@ const pinned = usePinnedStore();
 // A drawn shape's card: from Draw's details button or a shape just finished.
 onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned, areas: useAreasStore() }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
-// Weather, News, Recent Imagery add a list while they are on.
-// Their bodies stay mounted while another tab shows. Space Missions
-// has its roster in Inspect.
+// News adds the Lists tab while on. Its list stays mounted on other tabs.
+// Space Missions has its roster in Inspect.
 const lists = computed(() => listsOn(contextListPresence));
 const listShown = shownContextList;
 // A camera card adds a Camera settings tab while the Cameras layer is on.
@@ -662,6 +662,10 @@ function onEscape(event) {
   if (leaving || !event.target.isConnected) contextScroller.value?.focus({ preventScroll: true });
 }
 
+const panelScroller = () => scrollerOf(contextScroller.value);
+// Where the view was with nothing picked: clearing the pick returns there.
+let viewScrollTop = null;
+
 // A new pick starts at the top of the panel, not wherever the last one was
 // scrolled to, and shows on Inspect.
 watch(
@@ -860,6 +864,21 @@ const miniPlayerTo = stickyTeleportTarget(
 );
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
+const unselectedView = computed(() => viewContextPresent.value && !entityCard.value && !missionSetAside.value);
+const overviewShown = computed(() => cardSetAside.value || missionSetAside.value);
+watch([unselectedView, overviewShown], async ([present], [was, wasOverview]) => {
+  if (was && !present && showInspect.value) {
+    viewScrollTop = panelScroller()?.scrollTop ?? null;
+  } else if (present && !was && viewScrollTop !== null) {
+    const top = viewScrollTop;
+    viewScrollTop = null;
+    // An overview over the pick that is not at its top stays where it is. A
+    // camera's card does not: the panel's height changes as the card goes.
+    if (wasOverview && panelScroller()?.scrollTop > 0) return;
+    await nextTick();
+    panelScroller()?.scrollTo({ top, behavior: 'instant' });
+  }
+});
 const contextSurfaceShown = computed(() =>
   contextOpen.value &&
   pageVisible.value &&
@@ -869,6 +888,7 @@ const contextSurfaceShown = computed(() =>
   !cockpit.value?.active,
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
+provide('contextVisible', computed(() => contextOpen.value && contextOnScreen.value));
 provide('contextViewShown', contextViewShown);
 provide('supersedeWeatherReveal', supersedeWeatherReveal);
 provide('missionSetAside', missionSetAside);
@@ -1283,18 +1303,18 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
-    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
-        <!-- Folded, the name opens the panel too, not only the ◀ button. -->
+    <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" scroll rail-scroller>
+        <!-- Folded, the name opens the panel too, not only the collapse button. -->
         <template #title>
           <UiButton v-if="!contextOpen" class="ui-panel__title panel-title context-title-open" :label="t('Expand {name}', { name: t('CONTEXT') })" :native-title="false" @click="openContext">{{ t('CONTEXT') }}</UiButton>
           <span v-else class="ui-panel__title panel-title">{{ t('CONTEXT') }}</span>
         </template>
         <template #actions>
-          <UiButton v-if="searchAvailable" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
-            <UiIcon name="search" :size="null" />
+          <UiButton v-if="searchAvailable" variant="icon" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
+            <UiIcon name="search" :size="16" />
           </UiButton>
-          <UiButton class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
-            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="null" />
+          <UiButton variant="icon" class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
+            <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="16" />
           </UiButton>
         </template>
         <div ref="contextScroller" class="cyber-panel-body ui-scroll" data-rail-scroller tabindex="-1">
@@ -1304,13 +1324,13 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <!-- Inspect holds the start of the row; the other tabs scroll
                  beside it on one line, the row's end fading while more are
                  out of view. -->
-            <UiButton id="context-tab-inspect" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
+            <UiButton id="context-tab-inspect" variant="chip" role="tab" :aria-selected="String(tab === 'inspect')" :tabindex="tab === 'inspect' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('inspect')">{{ t('Inspect') }}</UiButton>
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
-            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
-            <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
-            <UiButton v-if="areasTabAvailable" id="context-tab-areas" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
-            <UiButton v-if="runsTabAvailable" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
-            <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
+            <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" variant="chip" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
+            <UiButton v-if="lists.length" id="context-tab-lists" variant="chip" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
+            <UiButton v-if="areasTabAvailable" id="context-tab-areas" variant="chip" role="tab" :aria-selected="String(tab === 'areas')" :tabindex="tab === 'areas' ? 0 : -1" aria-controls="context-tab-panel" :label="areasTabName" :native-title="false" @click="selectTab('areas')">{{ areasTabLabel }}<span v-if="areasAttention" class="context-tab__dot" aria-hidden="true"></span></UiButton>
+            <UiButton v-if="runsTabAvailable" id="context-tab-runs" variant="chip" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
+            <UiButton v-if="pins.length" id="context-tab-pinned" variant="chip" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
             </UiButton>
             </div>
@@ -1341,7 +1361,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <ViewContext v-if="viewContextPresent" :inline-camera="Boolean(shownCameraId)" :inline-spatial-card="Boolean(shownCameraId && Number.isFinite(entityCard?.lat) && Number.isFinite(entityCard?.lon))" :list-search-matches="cameraListMatches || (radioListShown && radioListMatches)" @vue:mounted="inspectorMount = Symbol()" @vue:before-unmount="inspectorMount = null" @keyboard-selection="focusKeyboardSelection" @layer-card-opened="supersedeWeatherReveal">
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
-                <template #cameras><div ref="cameraListHost"></div></template>
+                <template #cameras><div ref="cameraListHost" class="view-context__cameras"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1359,7 +1379,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
              tab: each readout renders into its own body. -->
         <div v-show="contextOpen && tab === 'lists'" id="context-lists" role="tabpanel" aria-labelledby="context-tab-lists">
           <div v-if="lists.length > 1" class="context-pin-tabs context-list-tabs" role="tablist" :aria-label="t('Lists')" @keydown="onListKey">
-            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
+            <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" variant="chip" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
             <!-- Recent Imagery's body moves into its live run's panel in

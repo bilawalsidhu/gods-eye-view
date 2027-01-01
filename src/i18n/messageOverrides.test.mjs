@@ -35,13 +35,13 @@ test('overrides interpolate, take contexts and plurals, and reach translateKnown
   setMessageOverrides({
     en: {
       'Imported {file}': 'Opened {file}',
-      'action|CLEAR': 'WIPE',
+      'action|Clear': 'Wipe',
       '{count} cameras': { one: '{count} feed', other: '{count} feeds' },
     },
   });
   assert.equal(t('Imported {file}', { file: 'a.zip' }), 'Opened a.zip');
-  assert.equal(t('CLEAR', { context: 'action' }), 'WIPE');
-  assert.equal(t('CLEAR'), 'CLEAR');
+  assert.equal(t('Clear', { context: 'action' }), 'Wipe');
+  assert.equal(t('Clear'), 'Clear');
   assert.equal(tn(1, '{count} camera', '{count} cameras'), '1 feed');
   assert.equal(tn(3, '{count} camera', '{count} cameras'), '3 feeds');
   assert.equal(translateKnown('Imported {file}'), 'Opened {file}');

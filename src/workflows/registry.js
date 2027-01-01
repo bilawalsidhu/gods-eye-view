@@ -193,7 +193,8 @@ function defineControl(id, control) {
  * - `tool`: the catalog tool a run calls; or
  * - `live: {start, stop, panel}`: a run that holds something on the map
  *   until it is removed (see src/workflows/runs.js). `start({place, params,
- *   run, signal})` resolves `{summary?}`, or `{refused}` with the reason the
+ *   run, signal})` resolves `{summary?, artifacts?}` (overlays of its
+ *   own, kept with the run), or `{refused}` with the reason the
  *   place cannot be used; `stop(run)` takes it off the map; `panel` is the
  *   component its run shows in place of the evidence list; `mapToggle`
  *   (optional boolean, default true) is false where Hide and Show on map
@@ -203,7 +204,11 @@ function defineControl(id, control) {
  *   never read LIVE; `keep(run)` (optional) returns plain data, the
  *   readout the run keeps once it lets go of the map and across a reload
  *   (runs.js `keptView`), or null; `artifacts(keptView)` (optional) returns
- *   the map overlays Show draws for a kept run (src/workflows/artifacts.js).
+ *   the map overlays Show draws for a kept run (src/workflows/artifacts.js);
+ *   `tell(run, {signal})` (optional) resolves the English line chat and voice
+ *   are told of a finished run, when its card needs none, or null. It may wait
+ *   for what the run turned on (the run itself is over); `signal` aborts when
+ *   the answer cannot wait longer, and `tell` then says what it knows.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
  * - `phraseParams`: `{phrase: params}`, phrases that also set params ("iss
@@ -221,7 +226,9 @@ function defineControl(id, control) {
  *   it is suggested (see workflowApplies) and which items and shapes a run
  *   starts from. `appliesTo.moving: false` keeps
  *   a moving item (an aircraft, a ship, a satellite) from being where it
- *   runs.
+ *   runs. `appliesTo.placeBox: true` runs a place found by name on the box
+ *   around it, not on its boundary (ships off a port city, whose boundary
+ *   ends at the shore).
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, maxLength?, options?, default?, when?, head?}`.
  *   `maxLength` is the longest text `run_workflow` may set. `when: {param, value}`
@@ -321,6 +328,8 @@ export function defineWorkflow({
       fail(id, 'live.badge must be true or false');
     if (live.keep !== undefined && typeof live.keep !== 'function')
       fail(id, 'live.keep must be a function');
+    if (live.tell !== undefined && typeof live.tell !== 'function')
+      fail(id, 'live.tell must be a function');
     if (live.artifacts !== undefined && typeof live.artifacts !== 'function')
       fail(id, 'live.artifacts must be a function');
     if (toArgs !== undefined || collect !== undefined)
@@ -437,6 +446,7 @@ export function defineWorkflow({
             mapToggle: live.mapToggle ?? true,
             badge: live.badge ?? true,
             ...(live.keep ? { keep: live.keep } : {}),
+            ...(live.tell ? { tell: live.tell } : {}),
             ...(live.artifacts ? { artifacts: live.artifacts } : {}),
           }),
         }
@@ -460,6 +470,7 @@ export function defineWorkflow({
       ),
       scopes,
       moving: appliesTo?.moving !== false,
+      ...(appliesTo?.placeBox === true ? { placeBox: true } : {}),
     }),
     controls: Object.freeze(frozenControls),
     // Setup offers a buffer round an area (src/workflows/bufferRules.js).
@@ -650,6 +661,10 @@ export function controlProblem(control, value) {
       : `must be a list of any of ${listed}`;
   return values.includes(value) ? null : `must be one of ${listed}`;
 }
+
+/** Whether a control shows with these settings: its `when`, where it has one. */
+export const controlShown = ({ when }, params) =>
+  !when || params?.[when.param] === when.value;
 
 /** Whether a place field's value has its point on the globe. */
 export function placeIsSet(value) {

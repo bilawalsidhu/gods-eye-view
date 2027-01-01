@@ -13,6 +13,9 @@ import {
 } from '../../data/firmsIntensity.js';
 import { normalizeConfidence } from '../../data/firmsAdapt.js';
 
+/** The longest earthquake feed USGS publishes. */
+const MAX_EARTHQUAKE_DAYS = 30;
+
 function acquiredMsUtc(acqDate, acqTime) {
   if (typeof acqDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(acqDate))
     return NaN;
@@ -35,13 +38,15 @@ export const getEarthquakes = defineTool({
   name: 'get_earthquakes',
   title: 'Recent earthquakes',
   description:
-    'Earthquakes of magnitude 2.5 or more from the USGS feed for the last 24 ' +
-    'hours, strongest first. Optionally limited to an area and a minimum magnitude.',
+    'Earthquakes of magnitude 2.5 or more from the USGS feeds, strongest first: ' +
+    `the last 24 hours, or the last days (up to ${MAX_EARTHQUAKE_DAYS}; "this week" is 7). ` +
+    'Optionally limited to an area and a minimum magnitude.',
   inputSchema: {
     type: 'object',
     properties: {
       area: AREA_SCHEMA,
       min_magnitude: { type: 'number', minimum: 2.5, maximum: 10 },
+      days: { type: 'integer', minimum: 1, maximum: MAX_EARTHQUAKE_DAYS },
       limit: LIMIT_SCHEMA,
     },
     additionalProperties: false,
@@ -52,28 +57,32 @@ export const getEarthquakes = defineTool({
       ? await resolveArea(args.area, { services, signal })
       : null;
     const minimum = args.min_magnitude ?? 2.5;
-    const events = (await services.earthquakes.getSnapshot({ signal }))
+    const days = args.days ?? 1;
+    const events = (
+      await services.earthquakes.getSnapshot({
+        signal,
+        ...(days > 1 ? { days } : {}),
+      })
+    )
       .filter(
         (event) => event.mag >= minimum && (!area || areaContains(area, event)),
       )
       .sort((a, b) => b.mag - a.mag || (b.time ?? 0) - (a.time ?? 0));
     const result = capRows(events, args.limit);
     const where = area ? ` in ${area.label}` : ' worldwide';
+    // The layer shows the last 24 hours alone, so it cannot show older ones.
+    const layers = days > 1 ? [] : ['earthquakes'];
     const strongest = events[0]
       ? `; strongest M${events[0].mag.toFixed(1)}${events[0].place ? ` ${events[0].place}` : ''}`
       : '';
     return {
-      summary: `${countNoun(events.length, 'earthquake')} of M${minimum}+ in the last 24 hours${where}${strongest}.`,
+      summary: `${countNoun(events.length, 'earthquake')} of M${minimum}+ in the last ${days > 1 ? `${days} days` : '24 hours'}${where}${strongest}.`,
       data: {
         view: suggestView(
           services,
           area
-            ? { area, layers: ['earthquakes'] }
-            : {
-                point: { lat: 20, lon: 0 },
-                altitudeM: 15_000_000,
-                layers: ['earthquakes'],
-              },
+            ? { area, layers }
+            : { point: { lat: 20, lon: 0 }, altitudeM: 15_000_000, layers },
         ),
         ...result,
         rows: result.rows.map((event) => ({

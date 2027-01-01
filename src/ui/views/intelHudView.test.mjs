@@ -22,6 +22,7 @@ import {
 import { toDegrees as deg } from '../../geo/index.js';
 import { assertSameNode } from '../../testSupport/domAssert.mjs';
 import { worldClock } from '../../time/worldClock.js';
+import { indexCities, nearestCityIn } from '../../data/cityIndex.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import {
   DEFAULT_HUD_STYLE,
@@ -92,7 +93,10 @@ test('the corners are in the document from mount, before IntelHUD presents them'
   assert.equal(root.hasAttribute('data-variant'), false);
   assert.equal(root.getAttribute('style'), null);
   assert.equal(document.getElementById('hud-summary').textContent, '');
-  assert.equal(root.querySelector('.hud-rec').textContent, '●');
+  assert.equal(
+    root.querySelector('.hud-rec').textContent,
+    'fiber_manual_record',
+  );
 });
 
 test('the first view renders strictly 2 top-left lines with universal amber clearance and zero fake props', async (t) => {
@@ -145,7 +149,7 @@ test('the first view renders strictly 2 top-left lines with universal amber clea
   );
   assert.equal(
     root.querySelector('.hud-rec').textContent,
-    '● LIVE  2026-01-01 00:00:00Z',
+    'fiber_manual_record LIVE  2026-01-01 00:00:00Z',
   );
   // No fake ORB: 47xxx or BAND: PAN / BITS: 11 / LVL: 1A props.
   assert.equal(root.querySelector('.hud-orbital'), null);
@@ -591,6 +595,30 @@ test('setIdentity overrides and restores two-tone header and $0 local geography 
     'ALL-SOURCE // OSINT',
   );
   assert.equal(root.dataset.identityAccent, 'on');
+});
+
+test('the place line names the city in view down close, and the biggest around from high up', async (t) => {
+  // The steelworks in Duisburg, 20 km from the bigger Essen.
+  const cities = indexCities([
+    ['Essen', 51.458, 7.0147, 580_000, 'DE', 'Q2066'],
+    ['Duisburg', 51.4347, 6.7625, 500_000, 'DE', 'Q2100'],
+  ]);
+  const placeFrom = async (height) => {
+    const camera = fakeCameraPort({
+      pose: { lat: 51.482, lon: 6.721, height },
+    });
+    const { hud, root } = mount(t, {
+      camera: camera.port,
+      cityLookup: async (lat, lon, options) =>
+        nearestCityIn(cities, lat, lon, options),
+    });
+    hud.setMode('on');
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+    return root.querySelector('.hud-where-primary')?.textContent;
+  };
+  assert.equal(await placeFrom(683), 'DUISBURG, DE');
+  assert.equal(await placeFrom(90_000), 'ESSEN, DE');
 });
 
 test('Line 2 transitions cleanly between Fusion Bus (with 1 Hz Δ tick), Kinetic Turret slew, and Target Lock', async (t) => {

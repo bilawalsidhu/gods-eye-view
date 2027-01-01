@@ -367,6 +367,12 @@ export function createMilitarySnapshotRenderer({
         ? 'remove'
         : judged;
     };
+    const polls = followsClock(flightState)
+      ? (flightState.timeline?.stepsApplied?.() ?? 1)
+      : 1;
+    const keepMissingMs = followsClock(flightState)
+      ? flightState.timeline?.keepMissingMs?.()
+      : undefined;
     const absentIds = [];
     for (const icao24 of flightState._icons.ids()) {
       if (!currentIcaos.has(icao24)) absentIds.push(icao24);
@@ -382,6 +388,8 @@ export function createMilitarySnapshotRenderer({
               likelyLanded: queries._likelyLanded(icao24),
               tracked: icao24 === flightState._trackedIcao,
               nowMs: flightState.now?.(),
+              polls,
+              keepMissingMs,
             });
       if (absence === 'retain') continue;
       if (absence === 'stale') {

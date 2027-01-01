@@ -5,6 +5,7 @@ import {
   layerFinderFor,
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
+import { saysWord } from './layerRowText.js';
 import { layerFeedState } from '../data/feedState.js';
 import {
   FEED_STATE_LABEL_KEYS,
@@ -12,7 +13,7 @@ import {
   formatCappedCounts,
   staleAgeMs,
 } from './layerRowState.js';
-import { ageChipText, updatedAgoText } from './dataAge.js';
+import { updatedAgoText } from './dataAge.js';
 import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
 import { createWorldAgeWatch } from './worldAgeWatch.js';
 import { worldClock as pageWorldClock } from '../time/worldClock.js';
@@ -155,6 +156,7 @@ const PANEL_GROUPS = [
       'alpr-cameras',
       'military-installations',
       'drone-airspace',
+      'us-tfr',
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',
@@ -355,9 +357,13 @@ export function presentLayerCount(stats = {}, { enabled = true } = {}) {
 }
 
 /**
- * A row's lifecycle toggle: its classes, feed state, label and accessible
- * name. A busy or unavailable toggle is `ariaDisabled` and stays focusable;
- * native `disabled` would evict keyboard focus in Chromium.
+ * A row's lifecycle toggle: whether it is on, its state classes, feed state
+ * and accessible name, and the status under the name. The toggle itself only ever
+ * reads ON or OFF (UiToggle); what the layer is doing or how its feed fares
+ * (ENABLING, UNAVAILABLE) is `status`, a word in the line under the name, so a row
+ * that is on but unavailable shows both. A busy or unavailable toggle is
+ * `ariaDisabled` and stays focusable; native `disabled` would evict keyboard
+ * focus in Chromium.
  * @param {object} layer Row from the layer manager's getAll().
  */
 export function presentLayerToggle(layer, now = Date.now()) {
@@ -409,26 +415,36 @@ export function presentLayerToggle(layer, now = Date.now()) {
     name: panelLabel(layer),
     state: stateText,
   });
+  const presentedState = transitioning
+    ? layer.lifecycleState
+    : uncertain
+      ? 'uncertain'
+      : feedState;
   return {
+    pressed: Boolean(layer.enabled),
     classes,
-    feedState: transitioning
-      ? layer.lifecycleState
-      : uncertain
-        ? 'uncertain'
-        : feedState,
+    feedState: presentedState,
     ariaDisabled: transitioning || (unavailable && !layer.enabled),
     ariaBusy: transitioning,
-    // The chip may abbreviate where a language's word is wider than the
-    // status column; the meta line and the accessible name keep the full word.
-    text:
-      showsFeedState && feedState === 'unavailable'
-        ? t('UNAVAILABLE', { context: 'status chip' })
-        : age !== null
-          ? ageChipText(age)
-          : stateText,
+    // The word the meta line colours. Nothing while plainly on or off.
+    status:
+      presentedState === 'nominal' || presentedState === 'off'
+        ? null
+        : { state: presentedState, text: stateText },
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
+}
+
+/**
+ * A row's meta line, which always says what its status is.
+ * @param {string} meta The line, its parts joined by " · ".
+ * @param {{text: string}|null} status presentLayerToggle's status.
+ */
+export function metaWithStatus(meta, status) {
+  if (!status || meta.split(' · ').some((part) => saysWord(part, status.text)))
+    return meta;
+  return meta ? `${status.text} · ${meta}` : status.text;
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
@@ -1018,7 +1034,7 @@ export class LayerPanel {
         ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
         : null,
       toggle,
-      meta: this._buildMetaText(layer),
+      meta: metaWithStatus(this._buildMetaText(layer), toggle.status),
       controls,
     };
   }
@@ -1249,6 +1265,8 @@ export class LayerPanel {
     ) {
       return `${source} · ${translateStatusMessage(stats.statusMessage.trim())}`;
     }
+    // A layer of map pictures has no update to give the age of.
+    if (stats.pictureOnly) return source;
     const ago = stats.lastUpdate
       ? this._timeAgo(stats.lastUpdate, stats.atMs)
       : t('never');

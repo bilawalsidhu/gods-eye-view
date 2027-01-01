@@ -12,14 +12,16 @@
 // with its file.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, isolate, msg, t, translateKnown } from '../../../i18n/index.js';
 import { runName, runStatusText, runText } from '../../../workflows/runText.js';
 import { DRAW_COLOR_CSS } from '../../../annotations/drawMarks.js';
 import { areaById, areaGeoJson, areaRuns, areaSizeText, featureLines, featureName, fieldValueText, fileFieldNames, importedScopeOf } from '../../areaList.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
-import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText } from '../../reachText.js';
+import { REACH_AIRCRAFT, REACH_NOTE, reachAircraftText, reachPlace } from '../../reachText.js';
 import { useAreasStore } from '../../stores/areas.js';
 import { useDisplayStore } from '../../stores/display.js';
 import { useRunsStore } from '../../stores/runs.js';
@@ -56,6 +58,12 @@ const title = computed(() =>
   // Its time and aircraft are rows below: the place alone, until it is renamed.
   reach.value?.place && area.value.mark.title === reach.value.title ? reach.value.place : drawn.value ? area.value.mark.title : area.value ? featureName(area.value.feature) : '',
 );
+// The name as the heading shows it: in right-to-left text the place at the
+// start of a flight-time area's whole name keeps its own order.
+const heading = computed(() => {
+  const place = reach.value ? reachPlace(title.value, reach.value) : '';
+  return isolate(place ? isolate(place) + title.value.slice(place.length) : title.value);
+});
 // What a shape is, in the words an imported feature's kind uses: a drawn
 // area is a polygon, as a file's is.
 const KIND_WORDS = {
@@ -79,7 +87,7 @@ const subtitle = computed(() => {
   if (!found) return '';
   const size = areaSizeText(found);
   if (reach.value) return t('{distance} around', { distance: reach.value.radius });
-  if (drawn.value) return [t('Drawn'), drawnKindWord(found.mark), size].filter(Boolean).join(' · ');
+  if (drawn.value) return [t('Drawn'), drawnKindWord(found.mark), size].filter(Boolean).map(isolate).join(' · ');
   const features = found.file.features ?? [];
   return [
     found.fileName,
@@ -91,6 +99,7 @@ const subtitle = computed(() => {
     size,
   ]
     .filter(Boolean)
+    .map(isolate)
     .join(' · ');
 });
 
@@ -160,9 +169,7 @@ const hidden = computed(() =>
 const hideTitle = computed(() => {
   const found = area.value;
   if (!found) return '';
-  if (drawn.value) return found.mark.labels?.toggle ?? '';
-  const name = found.fileName;
-  return hidden.value ? t('Show {name}', { name }) : t('Hide {name}', { name });
+  return t('Show {name}', { name: drawn.value ? title.value : found.fileName });
 });
 function toggleHidden() {
   const found = area.value;
@@ -323,11 +330,11 @@ function openRun(run) {
     <div class="area-page__title-row" data-area-title-row>
       <ColorBubble v-if="drawn" :id="`area-page-colors-${area.mark.id}`" class="area-page__swatch" data-control="swatch" align="start" :label="area.mark.labels?.swatch" :colors-label="area.mark.labels?.colors" :model-value="area.mark.color" @update:model-value="recolor" />
       <input v-if="drawn && renaming" ref="renameField" type="text" class="area-page__rename" data-area-rename data-owns-escape maxlength="120" autocomplete="off" spellcheck="false" v-model="draftName" :placeholder="area.mark.placeholder" :aria-label="area.mark.labels?.name || t('Name')" @keydown="onRenameKey" @focusout="finishRename($event.currentTarget, true, false)" />
-      <h3 v-else class="area-page__title" data-area-title>{{ title }}</h3>
+      <h3 v-else class="area-page__title" data-area-title>{{ heading }}</h3>
       <template v-if="drawn">
         <UiButton variant="action" class="area-page__icon-button" data-area-action="inspect" :label="t('Open on Inspect')" @click="openOnInspect"><UiIcon name="info" :size="null" /></UiButton>
         <UiButton ref="renameButton" variant="action" class="area-page__icon-button" data-area-action="rename" :label="t('Rename')" @click="startRename"><UiIcon name="edit" :size="null" /></UiButton>
-        <UiButton variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiToggle data-area-action="hide" :pressed="!hidden" :label="hideTitle" :title="hideTitle" @click="toggleHidden" />
         <UiButton variant="action" tone="danger" class="area-page__icon-button" data-area-action="remove" :label="t('Remove')" :title="area.mark.labels?.remove" @click="display.act('removeDrawMark', area.mark.id)"><UiIcon name="delete" :size="null" /></UiButton>
       </template>
     </div>
@@ -335,7 +342,7 @@ function openRun(run) {
     <div v-if="fieldNames.length" class="area-page__lines" data-area-lines>
       <p v-for="line in lines" :key="line.name" class="area-page__subtitle area-page__line" data-area-line><span class="drawn-shape-workflows__head area-page__field-name" data-area-line-name>{{ line.name }}</span> {{ line.text }}</p>
       <div class="area-page__lines-choose">
-        <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><span aria-hidden="true">✎</span>{{ t('Choose lines for this file') }}</UiButton>
+        <UiButton class="area-inside__more" data-area-lines-choose :aria-expanded="String(choosingLines)" :aria-controls="`area-lines-${areaId}`" @click="choosingLines = !choosingLines"><UiIcon name="edit" :size="14" />{{ t('Choose lines for this file') }}</UiButton>
         <FileLinesPicker v-if="choosingLines" :id="`area-lines-${areaId}`" :names="fieldNames" :model-value="imported.file.lines ?? []" :label="t('Choose lines for this file')" @update:model-value="chooseLines" @close="choosingLines = false" />
       </div>
     </div>
@@ -349,11 +356,11 @@ function openRun(run) {
     </div>
     <div class="area-page__lead">
       <div class="area-page__run-row" data-area-run-row>
-      <UiButton v-if="fitting.length" class="entity-card__action entity-card__action--primary area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
+      <UiButton v-if="fitting.length" variant="primary" class="entity-card__action area-page__run-menu" data-area-run-menu :aria-expanded="String(menuOpen)" :aria-controls="`area-workflows-${areaId}`" @click="menuOpen = !menuOpen">
         <UiIcon name="play_arrow" :size="null" />{{ t('Run a workflow here') }}<UiIcon class="area-page__caret" name="arrow_drop_down" :size="null" />
       </UiButton>
         <UiButton variant="action" class="area-page__icon-button" data-area-action="zoom" :label="t('Fly to')" @click="zoom"><UiIcon name="my_location" :size="null" /></UiButton>
-        <UiButton v-if="!drawn" variant="action" class="area-page__icon-button" data-area-action="hide" :label="hidden ? t('Show') : t('Hide')" :title="hideTitle" @click="toggleHidden"><UiIcon :name="hidden ? 'visibility' : 'visibility_off'" :size="null" /></UiButton>
+        <UiToggle v-if="!drawn" data-area-action="hide" :pressed="!hidden" :label="hideTitle" :title="hideTitle" @click="toggleHidden" />
         <UiButton variant="action" class="area-page__icon-button" data-area-action="copy" :label="t('Copy as GeoJSON')" :disabled="!geojson" @click="copy"><UiIcon name="content_copy" :size="null" /></UiButton>
       </div>
       <div v-if="menuOpen && fitting.length" :id="`area-workflows-${areaId}`" class="area-page__menu" role="group" :aria-label="t('Workflows')">
@@ -367,13 +374,13 @@ function openRun(run) {
     <section v-if="fields.length" class="area-page__fields" data-area-fields :aria-label="t('Details from the file')">
       <UiButton class="area-page__fields-toggle" data-area-fields-toggle :aria-expanded="String(fieldsOpen)" @click="fieldsOpen = !fieldsOpen">
         <span class="drawn-shape-workflows__head">{{ fieldsHead }}</span>
-        <span class="drawn-shape-workflows__head area-page__fields-chevron" aria-hidden="true">›</span>
+        <UiIcon class="area-page__fields-chevron" name="chevron_right" directional :size="14" />
       </UiButton>
       <template v-if="fieldsOpen">
         <dl class="mission-card__rows area-page__field-rows">
           <div v-for="field in shownFields" :key="field.name" class="mission-card__row" data-area-field><dt class="area-page__field-name" :title="field.name">{{ field.name }}</dt><dd>{{ field.text }}</dd></div>
         </dl>
-        <UiButton v-if="!allFields && fields.length > FIELDS_SHOWN" class="area-inside__more" data-area-fields-all @click="allFields = true">{{ t('Show all {count}', { count: formatNumber(fields.length) }) }} ›</UiButton>
+        <UiButton v-if="!allFields && fields.length > FIELDS_SHOWN" class="area-inside__more" data-area-fields-all @click="allFields = true">{{ t('Show all {count}', { count: formatNumber(fields.length) }) }}<UiIcon name="chevron_right" directional :size="12" /></UiButton>
       </template>
     </section>
     <div v-if="pageSection" ref="sectionHost" class="area-page__host-section" data-area-page-section></div>
@@ -389,7 +396,7 @@ function openRun(run) {
               <span class="area-page__run-name">{{ runName(run) }}</span>
               <span class="area-page__run-result">{{ runText(runStatusText(run)) }}</span>
             </span>
-            <span v-if="run.liveOn" class="workflow-runs__live" data-area-run-live>{{ t('Live') }}</span>
+            <UiChip v-if="run.liveOn" selected class="workflow-runs__live" data-area-run-live>{{ t('Live') }}</UiChip>
             <UiIcon class="area-page__run-arrow" name="chevron_right" :size="null" />
           </UiButton>
         </li>

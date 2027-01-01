@@ -5,7 +5,7 @@
   "title": "Ortofotomapa Polski HD (GUGiK)",
   "provider": "GUGiK / geoportal.gov.pl",
   "description": "High-resolution aerial orthophotos from GUGiK's HighResolution WMS. Partial coverage of Poland; pair with Ortofotomapa Polski for the gaps.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:ynleborg",
   "coverage": {
     "countries": ["PL"],

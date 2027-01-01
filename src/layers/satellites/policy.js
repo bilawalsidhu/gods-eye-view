@@ -64,6 +64,13 @@ export function issTrackedOnStation(trackedNorad, dockedCompanions) {
  */
 export const ISS_MODEL_URL = '/models/iss.glb';
 
+/**
+ * The same model, its moving parts included, with its textures at half the
+ * side (scripts/shrink-model-textures.py): about 6 MB of GPU memory for the
+ * 25 the full ones take. Phones draw it at every distance.
+ */
+export const ISS_FAR_MODEL_URL = '/models/iss-far.glb';
+
 /** The real station across its main truss, end to end, in meters. */
 export const ISS_SPAN_M = 109;
 

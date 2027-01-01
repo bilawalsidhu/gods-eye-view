@@ -9,6 +9,7 @@
  */
 import { formatNumber, t } from '../i18n/index.js';
 import { snapToHalfPixel, strokeCenter } from '../overlays/pixelSnap.js';
+import { NATIVE_CARD_STYLE } from '../overlays/worldOverlayTokens.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -254,14 +255,16 @@ export function mixColorTowardWhite(color, pct = 0.28) {
  * Replaces both screen-blended brackets (which washed out on sunlit roofs) and
  * transit's heavy 3.25 px opaque black outline with one cohesive sensor look:
  * a subtle colour feather, a dialed-back 0.27-alpha dark casing, and a crisp
- * core — zero `shadowBlur` passes.
+ * core — zero `shadowBlur` passes. Leaves its stroke styles set: a caller saves
+ * and restores the context once around all its paths (each `save` makes an
+ * object in Chrome), or uses `paintDetectionBracket`.
  * @param {CanvasRenderingContext2D} ctx - Shared normal-blend context.
  * @param {Path2D} path - Batched pixel-snapped bracket geometry.
  * @param {string} color - Tier colour.
  * @param {number} [alpha=1] - Composed bracket opacity in `[0, 1]`.
  * @param {number} [coreWidth=1.05] - Core stroke width (1.05 ambient, 1.3 protected).
  */
-export function paintDetectionBracket(
+export function strokeDetectionBracket(
   ctx,
   path,
   color,
@@ -270,7 +273,6 @@ export function paintDetectionBracket(
   casingAlpha = 0.27,
   casingWidth = 2.15,
 ) {
-  ctx.save?.();
   ctx.globalCompositeOperation = 'source-over';
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'miter';
@@ -281,7 +283,7 @@ export function paintDetectionBracket(
   ctx.stroke(path);
   // Dark casing: vanishes on dark ground, holds contrast on sunlit concrete/roofs
   ctx.globalAlpha = alpha * casingAlpha;
-  ctx.strokeStyle = '#05080C';
+  ctx.strokeStyle = NATIVE_CARD_STYLE.shelfCasingColor;
   ctx.lineWidth = casingWidth;
   ctx.stroke(path);
   // Crisp tier-coloured core
@@ -289,6 +291,12 @@ export function paintDetectionBracket(
   ctx.strokeStyle = color;
   ctx.lineWidth = coreWidth;
   ctx.stroke(path);
+}
+
+/** `strokeDetectionBracket` alone, the context left as it was. */
+export function paintDetectionBracket(ctx, ...bracket) {
+  ctx.save?.();
+  strokeDetectionBracket(ctx, ...bracket);
   ctx.restore?.();
 }
 
@@ -297,7 +305,8 @@ export function paintDetectionBracket(
  * for street vehicle bounding boxes on the normal-blend canvas. Strokes a
  * whisper-thin hairline perimeter beneath strong corner L-ticks with subtle
  * additive corner luminance and zero dark `#05080C` casing so dense corridors
- * stay crisp and unified with orbital and airborne reticles.
+ * stay crisp and unified with orbital and airborne reticles. Leaves its stroke
+ * styles set, as `strokeDetectionBracket` does.
  * @param {CanvasRenderingContext2D} ctx - Shared normal-blend context.
  * @param {Path2D} path - Batched pixel-snapped thin rectangle geometry.
  * @param {string} color - Tier colour.
@@ -305,7 +314,7 @@ export function paintDetectionBracket(
  * @param {Path2D|null} [cornerPath=null] - Batched strong L-corner geometry.
  * @param {number} [coreWidth=1.05] - Base core width (1.05 ambient, 1.3 protected).
  */
-export function paintDetectionFrame(
+export function strokeDetectionFrame(
   ctx,
   path,
   color,
@@ -313,7 +322,6 @@ export function paintDetectionFrame(
   cornerPath = null,
   coreWidth = 1.05,
 ) {
-  ctx.save?.();
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'miter';
   ctx.strokeStyle = color;
@@ -333,6 +341,12 @@ export function paintDetectionFrame(
   ctx.globalAlpha = alpha * 0.96;
   ctx.lineWidth = Math.max(coreWidth, 1.2);
   ctx.stroke(strongPath);
+}
+
+/** `strokeDetectionFrame` alone, the context left as it was. */
+export function paintDetectionFrame(ctx, ...frame) {
+  ctx.save?.();
+  strokeDetectionFrame(ctx, ...frame);
   ctx.restore?.();
 }
 

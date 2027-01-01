@@ -29,7 +29,7 @@ const settle = async () => {
   }
 };
 
-function mount(t, { runWhenSet = true, suggestions = {} } = {}) {
+function mount(t, { runWhenSet = true, suggestions = {}, find = false } = {}) {
   const registry = createWorkflowRegistry();
   const started = [];
   registry.register({
@@ -39,8 +39,22 @@ function mount(t, { runWhenSet = true, suggestions = {} } = {}) {
     appliesTo: { scopes: ['global'] },
     runWhenSet,
     controls: [
+      ...(find
+        ? [
+            {
+              param: 'find',
+              kind: 'segmented',
+              label: 'Show',
+              options: [
+                { value: 'route', label: 'Route' },
+                { value: 'area', label: 'Area within' },
+              ],
+              default: 'route',
+            },
+          ]
+        : []),
       { param: 'from', kind: 'place', label: 'From', pickOnOpen: true },
-      { param: 'to', kind: 'place', label: 'To' },
+      { param: 'to', kind: 'place', label: 'To', ...(find ? { when: { param: 'find', value: 'route' } } : {}) },
       {
         param: 'mode',
         kind: 'select',
@@ -132,6 +146,9 @@ test('a Setup placed by its fields has no Runs on, and its first pick waits as i
   assert.match(text($('[data-place-picking]')), /Click the globe to place From/);
   assert.equal($('[data-param="from"] [data-place-pick]').getAttribute('aria-pressed'), 'true');
   assert.equal($('.run-setup__run').disabled, true);
+  // Its box looks like Setup's other fields, not the browser's white one.
+  for (const param of ['from', 'to'])
+    assert.ok(field(param).classList.contains('gev-field'), param);
 });
 
 test('two clicks on the globe set From and To and run at once', async (t) => {
@@ -314,4 +331,28 @@ test('on a touch screen the waiting pick asks to pick the place, not to click', 
   const hint = text($('[data-place-picking]'));
   assert.equal(/Pick From on the globe/.test(hint), true, hint);
   assert.equal(/click/i.test(hint), false, hint);
+});
+
+test('a choice that hides To ends its pick, and Run needs From alone', async (t) => {
+  const f = mount(t, { find: true });
+  f.store.openSetup('route_here');
+  await settle();
+  await f.click(1, 2);
+  assert.equal(f.picks.length, 1, 'To waits for its pick');
+  f.store.settingsOf(f.store.workflows[0]).to = { label: 'B', lat: 3, lon: 4 };
+  const area = [...document.querySelectorAll('[data-param="find"] button')].find((button) => /Area within/.test(button.textContent));
+  area.click();
+  await settle();
+  assert.equal(f.picks.length, 0);
+  assert.equal(field('to'), null);
+  assert.equal(f.started.length, 0);
+  submit();
+  await settle();
+  assert.equal(f.started.length, 1);
+  const [{ params, scope }] = f.started;
+  assert.equal(params.find, 'area');
+  // The To set before it hid is not the run's.
+  assert.equal(params.to ?? null, null);
+  assert.equal(scope.positions.length, 1);
+  assert.doesNotMatch(scope.name, /→/);
 });

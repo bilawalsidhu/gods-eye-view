@@ -77,6 +77,21 @@ test('civil records judge absence and receipt at the layer clock', () => {
   );
 });
 
+test('following a fast play, a contact an incomplete snapshot lacks is kept as long as the play says', () => {
+  const store = records();
+  store.receive(observation(), view());
+  const absent = (afterMs, keepMissingMs) =>
+    store.absence('abc123', {
+      complete: false,
+      nowMs: T + afterMs,
+      ...(keepMissingMs && { keepMissingMs }),
+    });
+  assert.equal(absent(360_000), 'stale', 'five minutes when not told');
+  store.missingPolls.clear();
+  assert.equal(absent(360_000, 540_000), 'retain');
+  assert.equal(absent(720_000, 540_000), 'stale');
+});
+
 test('a records reset forgets where airframes were and keeps what they are', () => {
   const store = records();
   const first = store.receive(observation(), view());

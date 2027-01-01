@@ -17,7 +17,7 @@
  * @module voice/areaActions
  */
 
-import { msg, t } from '../i18n/index.js';
+import { isolate, msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
@@ -37,6 +37,7 @@ import {
   findAdminCandidates as findBundledAdminCandidates,
 } from '../data/adminBoundaries.js';
 import {
+  GEOBOUNDARIES_CREDIT,
   NATURAL_EARTH_CREDIT,
   US_CENSUS_CREDIT,
   WOF_CREDIT,
@@ -55,6 +56,7 @@ import {
 import { REACH_NOTE, reachTitle, reachView } from '../ui/reachText.js';
 import { isUnavailableCapability } from '../sources/capability.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import {
   cardMarkId,
@@ -64,6 +66,8 @@ import {
 
 /** A spoken resolve waits this long before answering "still looking". */
 const RESOLVE_BUDGET_MS = 8_000;
+/** The same for a workflow's place: some city boundaries take 8 s, and a run's answer waits 25 s. */
+const PLACE_BUDGET_MS = 12_000;
 /** An analyst region scope waits this long (the base region-scope budget). */
 const REGION_BUDGET_MS = 3_000;
 /** Finding the landmark itself gives up after this. */
@@ -118,6 +122,7 @@ const ENTITY_KIND = Object.freeze({
 /** How each area source is named on screen. The card translates the phrases (resultDisplay). */
 const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
+  geoboundaries: 'geoBoundaries',
   'us-census': 'US Census',
   wof: "Who's On First",
   datasf: 'DataSF',
@@ -184,10 +189,27 @@ function administrativeIdentity(value) {
   };
 }
 
+/** The circle a workflow or a count gets when only coordinates name the place. */
+const POINT_RADIUS_KM = 10;
+
+/** Typed coordinates as an approximate circle, or null: a spot at sea has no outline. */
+function circleAroundPoint(query) {
+  const point = parseCoordinateQuery(query);
+  return point
+    ? {
+        name: point.label,
+        center: { lat: point.lat, lon: point.lon },
+        radiusKm: POINT_RADIUS_KM,
+        basis: 'buffer sized to the place',
+      }
+    : null;
+}
+
 /** Outline ladder source → area source and rung. */
 function outlineOrigin(outlineSource) {
   switch (outlineSource) {
     case 'natural-earth':
+    case 'geoboundaries':
     case 'us-census':
     case 'wof':
     case 'datasf':
@@ -240,7 +262,8 @@ export function createVoiceAreas({
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
-  findApproximateRegion = async (query) => findApproximateStrait(query),
+  findApproximateRegion = async (query) =>
+    findApproximateStrait(query) ?? circleAroundPoint(query),
   resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
   selectedAircraft = () => null,
@@ -540,6 +563,7 @@ export function createVoiceAreas({
       polygons,
       source,
       rung,
+      ...(outline.bundledUnit ? { bundledUnit: outline.bundledUnit } : {}),
       approximate: Boolean(outline.synthesized),
       ...(outline.synthesized ? { basis: 'buffer sized to the place' } : {}),
     };
@@ -589,6 +613,7 @@ export function createVoiceAreas({
     onCredit: (source) => {
       const credit = {
         'natural-earth': NATURAL_EARTH_CREDIT,
+        geoboundaries: GEOBOUNDARIES_CREDIT,
         'us-census': US_CENSUS_CREDIT,
         wof: WOF_CREDIT,
       }[source];
@@ -772,6 +797,15 @@ export function createVoiceAreas({
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
+                ...(record.meta.bboxOnly ? { bboxOnly: true } : {}),
+                // Found by its name: not a drawing, nor the area around a
+                // landmark or within a flight time.
+                ...(record.source === 'drawn' ||
+                record.source === 'annotation' ||
+                record.meta.around ||
+                record.meta.reach
+                  ? {}
+                  : { namedPlace: true }),
               },
             }
           : null;
@@ -902,7 +936,10 @@ export function createVoiceAreas({
       source: hosted.source,
       level: 'natural',
       approximate: hosted.approximate !== false,
-      meta: hosted.basis ? { basis: hosted.basis } : {},
+      meta: {
+        bboxOnly: true,
+        ...(hosted.basis ? { basis: hosted.basis } : {}),
+      },
     });
   }
 
@@ -1178,9 +1215,12 @@ export function createVoiceAreas({
       const budget = AbortSignal.timeout(AROUND_BUDGET_MS);
       try {
         const { place } =
-          (await placeSearch.geocode(query, {
-            signal: signal ? AbortSignal.any([signal, budget]) : budget,
-          })) || {};
+          exactPlace(
+            await placeSearch.geocode(query, {
+              signal: signal ? AbortSignal.any([signal, budget]) : budget,
+            }),
+            query,
+          ) || {};
         if (place)
           origin = {
             lat: place.lat,
@@ -1394,7 +1434,7 @@ export function createVoiceAreas({
           result.sourceLabel || SOURCE_LABELS[record.source] || record.source,
         ...(reach
           ? {
-              title: reachTitle(reach),
+              title: reachTitle({ ...reach, place: isolate(reach.place) }),
               basis: `${reachView(reach).radius} · ${reachView(reach).speed}`,
               caveat: t(REACH_NOTE),
             }
@@ -1413,9 +1453,19 @@ export function createVoiceAreas({
     };
   }
 
+  /** The stored boundary of a place by its name, or null; a rough circle is one too (`approximate`). */
+  async function findArea(ask, { signal } = {}) {
+    const result = await resolver.resolve(ask, {
+      signal,
+      budgetMs: PLACE_BUDGET_MS,
+    });
+    return result.ok ? result.record : null;
+  }
+
   return {
     store,
     resolver,
+    findArea,
     resolveAreaAction,
     resolveAreaScope,
     resolveRegion,

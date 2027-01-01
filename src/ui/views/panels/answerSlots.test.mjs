@@ -28,16 +28,16 @@ const CHAT_RESULT = {
 };
 // The markup both cards had before the slots, captured from the code then.
 const CHAT_BASELINE =
-  '<section class="gev-chat-result" data-tool="x"><div class="gev-chat-result-title">T</div> <div class="gev-chat-result-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul class="gev-chat-result-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label">A</span></span></li></ol></div> <details class="gev-chat-result-notes"><summary>NOTES &amp; SOURCES</summary> <ul class="gev-chat-result-lines"><li>n</li></ul></details></section>';
+  '<section class="gev-chat-result" data-tool="x"><div class="gev-chat-result-title">T</div> <div class="gev-chat-result-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul class="gev-chat-result-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label"><bdi>A</bdi></span></span></li></ol></div> <details class="gev-chat-result-notes"><summary>NOTES &amp; SOURCES</summary> <ul class="gev-chat-result-lines"><li>n</li></ul></details></section>';
 const VOICE_RESULT_BASELINE =
-  '<div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label">A</span></span></li></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes"><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li>n</li></ul></details></div>';
+  '<div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips"><span class="ui-chip gev-voice-card-chip" data-tone="c">c</span></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows"><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items"><li class="gev-result-row" value="1"><span class="gev-result-row-static"><span class="gev-result-row-n" aria-hidden="true">1</span><span class="gev-result-row-label"><bdi>A</bdi></span></span></li></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes"><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"><li>n</li></ul></details></div>';
 
 // A chat log and a whole voice card with no application, captured from the
 // code before the slots: the slots add no node, not even whitespace.
 const CHAT_MESSAGES_BASELINE =
   '<div class="gev-chat-message" data-role="user"><small>YOU</small><span>q</span> <!--v-if--></div><div class="gev-chat-message" data-role="assistant"><small>GEV</small><span>one</span> <!--v-if--></div><div class="gev-chat-message" data-role="assistant"><small>GEV</small><!--v-if--> <div class="gev-chat-results"><section class="gev-chat-result" data-tool="x"><div class="gev-chat-result-title">T</div> <div class="gev-chat-result-chips" hidden=""></div> <ul class="gev-chat-result-lines"><li>l</li></ul> <div class="gev-result-rows" hidden=""><!--v-if--> <ol class="gev-result-rows-list" aria-label="Referenced items" hidden=""></ol></div> <details class="gev-chat-result-notes" hidden=""><summary>NOTES &amp; SOURCES</summary> <ul class="gev-chat-result-lines"></ul></details></section></div></div>';
 const VOICE_CARD_BASELINE =
-  '<section id="gev-voice-card" class="gev-voice-card ui-scroll" data-busy="false" aria-label="Voice assistant"><div class="gev-voice-card-header"><span class="gev-voice-card-kicker">VOICE</span> <span id="gev-voice-card-phase" class="gev-voice-card-phase"></span> <button type="button" class="ui-button ui-focus ui-button--ghost ui-button--accent ui-close-button gev-voice-card-dismiss" aria-label="Dismiss voice card" id="gev-voice-card-dismiss">×</button></div> <p id="gev-voice-card-user" class="gev-voice-card-caption" data-role="user" hidden=""><span id="gev-voice-card-user-who" class="gev-voice-card-who">YOU</span><span id="gev-voice-card-user-text" class="gev-voice-card-text">…</span></p> <p id="gev-voice-card-pointer" class="gev-voice-card-pointer" hidden=""><span id="gev-voice-card-pointer-kind" class="gev-voice-card-who">THIS</span><span class="gev-voice-card-sr">: </span><span id="gev-voice-card-pointer-text" class="gev-voice-card-pointer-label"></span></p> <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" hidden=""><span class="gev-voice-card-who">GEV</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text"></span></p> <ol id="gev-voice-card-plan" class="gev-voice-card-plan" aria-label="Plan" hidden=""></ol> <div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips" hidden=""></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows" hidden=""><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items" hidden=""></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes" hidden=""><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"></ul></details></div> <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true"></div></section>';
+  '<section id="gev-voice-card" class="gev-voice-card ui-scroll" data-busy="false" aria-label="Voice assistant"><div class="gev-voice-card-header"><span class="gev-voice-card-kicker">VOICE</span> <span id="gev-voice-card-phase" class="gev-voice-card-phase"></span> <button type="button" class="ui-button ui-focus ui-button--icon ui-button--accent ui-close-button gev-voice-card-dismiss" aria-label="Dismiss voice card" id="gev-voice-card-dismiss"><span class="ui-icon material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">close</span></button></div> <p id="gev-voice-card-user" class="gev-voice-card-caption" data-role="user" hidden=""><span id="gev-voice-card-user-who" class="gev-voice-card-who">YOU</span><span id="gev-voice-card-user-text" class="gev-voice-card-text">…</span></p> <p id="gev-voice-card-pointer" class="gev-voice-card-pointer" hidden=""><span id="gev-voice-card-pointer-kind" class="gev-voice-card-who">THIS</span><span class="gev-voice-card-sr">: </span><span id="gev-voice-card-pointer-text" class="gev-voice-card-pointer-label"><bdi></bdi></span></p> <p id="gev-voice-card-assistant" class="gev-voice-card-caption" data-role="assistant" hidden=""><span class="gev-voice-card-who">GEV</span><span id="gev-voice-card-assistant-text" class="gev-voice-card-text"></span></p> <ol id="gev-voice-card-plan" class="gev-voice-card-plan" aria-label="Plan" hidden=""></ol> <div id="gev-voice-card-result" class="gev-voice-card-result"><div id="gev-voice-card-result-title" class="gev-voice-card-result-title">T</div> <div id="gev-voice-card-chips" class="gev-voice-card-chips" hidden=""></div> <ul id="gev-voice-card-lines" class="gev-voice-card-lines"><li>l</li></ul> <div class="gev-result-rows" hidden=""><!--v-if--> <ol id="gev-voice-card-referents" class="gev-result-rows-list" aria-label="Referenced items" hidden=""></ol></div> <details id="gev-voice-card-notes" class="gev-voice-card-notes" hidden=""><summary>NOTES &amp; SOURCES</summary> <ul id="gev-voice-card-note-list" class="gev-voice-card-lines"></ul></details></div> <div id="gev-voice-card-live" class="gev-voice-card-sr" aria-live="polite" aria-atomic="true"></div></section>';
 
 function mount(t, component, props, pinia = createPinia()) {
   const el = document.body.appendChild(document.createElement('div'));
@@ -112,7 +112,7 @@ test('no slots: chat messages serialize exactly as before', (t) => {
       toolResults: [],
     },
   ]);
-  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], recent: [], miniReply: '', status: '', rows: 1, draft: '' };
   const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
   const html = el.querySelector('#gev-chat-messages').innerHTML;
   assert.equal(html.slice(html.indexOf('<div class="gev-chat-message"')), CHAT_MESSAGES_BASELINE);
@@ -156,7 +156,7 @@ test('the footer gets each reply its own toolResults; none without a footer', (t
     empty: false,
     attachments: [],
     layers: [],
-    suggestions: [],
+    suggestions: [], recent: [],
     miniReply: '',
     status: '',
     rows: 1,
@@ -202,7 +202,7 @@ test('a reply footer sits in the reply column, not the avatar column', async (t)
       toolResults: [],
     },
   ]);
-  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], miniReply: '', status: '', rows: 1, draft: '' };
+  const chat = { open: true, empty: false, attachments: [], layers: [], suggestions: [], recent: [], miniReply: '', status: '', rows: 1, draft: '' };
   const el = mount(t, ChatPanel, { view: { chat, voicePanel: {}, placement: {}, panel: false } }, pinia);
   const footers = [...el.querySelectorAll('.footer')];
   assert.equal(footers.length, 2);
@@ -279,7 +279,7 @@ test("the attachments' note counts what the draft carries, and goes with the las
     ],
     draftReferenceName: '',
     layers: [],
-    suggestions: [],
+    suggestions: [], recent: [],
     miniReply: '',
     status: '',
     rows: 1,
@@ -289,10 +289,12 @@ test("the attachments' note counts what the draft carries, and goes with the las
   const box = el.querySelector('#gev-chat-attachments');
   assert.equal(box.querySelector('.note'), null, 'none without a slot');
   const chips = [...box.querySelectorAll('button')];
-  assert.equal(chips[0].querySelector('.ui-icon').textContent, 'crop_square');
+  const icons = (chip) =>
+    [...chip.querySelectorAll('.ui-icon')].map((icon) => icon.textContent);
+  assert.deepEqual(icons(chips[0]), ['crop_square', 'close']);
   assert.equal(chips[0].getAttribute('aria-label'), 'Remove attachment: Yard');
-  assert.equal(chips[1].querySelector('.ui-icon'), null);
-  assert.equal(chips[1].textContent, 'notes.txt ×');
+  assert.deepEqual(icons(chips[1]), ['close'], 'a file has no icon of its own');
+  assert.equal(chips[1].textContent, 'notes.txt close');
   const host = installAnswerHost({ attachmentsNote: Note });
   await nextTick();
   const note = box.querySelector('.note');

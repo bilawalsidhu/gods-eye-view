@@ -17,9 +17,11 @@ export function clearContextDockTop(doc = globalThis.document) {
   doc
     .getElementById('top-center-actions')
     ?.style.removeProperty('--top-actions-shift');
-  doc
-    .getElementById('right-context-rail')
-    ?.classList.remove('context-dock-compact');
+  // Only while it is there: `remove` writes the attribute either way, which wakes
+  // the rail's class observer, whose layout ends up here again.
+  const rail = doc.getElementById('right-context-rail');
+  if (rail?.classList.contains('context-dock-compact'))
+    rail.classList.remove('context-dock-compact');
   body.style.removeProperty('--context-dock-top');
   body.style.removeProperty('--context-dock-readout');
 }

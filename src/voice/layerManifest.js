@@ -5,7 +5,10 @@
  * the spoken aliases the action runner accepts, `toggle` (set_layer_visibility),
  * `context` (registers in-view entity context), `track` (track_entity), and
  * `query` — the analyst_query fields with type and unit — or `noQuery`, the
- * reason it has none. No layer has a voice timeline yet.
+ * reason it has none. `relation` is what osm_query calls the layer's records
+ * when they are one side of near or far from; only a layer that loads the
+ * whole world as points has it, since "none near" needs all of them. No layer
+ * has a voice timeline yet.
  *
  * Both the server tool builder (`actionSchemas.js` → the Realtime tool JSON)
  * and the browser runner (`gevActions.js`) derive their layer enums and alias
@@ -139,6 +142,7 @@ const layers = [
       fields: {
         speedKts: ['n', 'kn'],
         courseDeg: ['n', 'deg'],
+        lengthM: ['n', 'm'],
         name: ['t'],
         mmsi: ['t'],
         shipType: ['t'],
@@ -205,6 +209,8 @@ const layers = [
       timeField: 'timeMs',
       window: 'last 24 h',
     },
+    // The feed holds no weaker ones, so an answer of "none" says so.
+    relation: 'M2.5+ earthquakes',
   },
   {
     id: 'local-firms',
@@ -221,6 +227,7 @@ const layers = [
       timeField: 'acqTime',
       window: 'last 24 h',
     },
+    relation: 'active fires',
   },
   {
     id: 'fire-perimeters',
@@ -511,6 +518,7 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   // query for this layer wait until there is room.
   'drone-airspace':
     'informational airspace layer; no room in the prompt budget',
+  'us-tfr': 'informational airspace layer; no room in the prompt budget',
   // Same budget: a historical wreck archive waits for room too.
   shipwrecks: 'historical shipwreck archive; no room in the prompt budget',
   news: 'browsed in the News panel; voice tools are a later step',
@@ -545,6 +553,7 @@ function normalizeEntry(entry) {
     context: entry.context === true,
     track: entry.track === true,
     noQuery: entry.noQuery || null,
+    relation: entry.relation || null,
     query: fields
       ? Object.freeze({
           fields: Object.freeze(fields),

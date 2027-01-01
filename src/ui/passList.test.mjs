@@ -80,6 +80,21 @@ test('the card shows the picked pass, else the first not over, else none', () =>
   assert.equal(cardPassIndex(entries, START + 500 * MIN, null), null);
 });
 
+/** The page's own time zone at `ms`, as English writes it ("UTC", "GMT+1"). */
+const zoneAt = (ms) =>
+  new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
+    .formatToParts(ms)
+    .find((part) => part.type === 'timeZoneName').value;
+
+test('the first fact of a card names the time zone of its times', () => {
+  const rise = START + 60 * MIN;
+  const zones = (item) => passFacts(item, WINDOW).map((fact) => fact.zone);
+  const [first, ...rest] = zones(passItem(rise, 6));
+  assert.equal(first, zoneAt(rise));
+  assert.ok(rest.every((zone) => zone === undefined));
+  assert.equal(zones(passItem(START, 40, { before: true }))[0], zoneAt(START));
+});
+
 test('facts read rise, peak, set, length and whether it is to be seen', () => {
   const facts = passFacts(passItem(START + 60 * MIN, 6), WINDOW);
   assert.deepEqual(
@@ -216,8 +231,13 @@ test("days follow the page's time zone", () => {
     utc.map((day) => day.entries.length),
     [1, 1],
   );
-  assert.match(utc[0].label, /Dec 9/);
-  assert.match(utc[1].label, /Dec 10/);
+  // The heading names the zone of the clock times under it.
+  assert.equal(utc[0].label, 'Wed, Dec 9, UTC');
+  assert.equal(utc[1].label, 'Thu, Dec 10, UTC');
+  assert.equal(
+    passDays(entries, { timeZone: 'Asia/Tokyo' })[0].label,
+    'Thu, Dec 10, GMT+9',
+  );
 });
 
 test('days can follow the time each row shows, so a pass rising before midnight sits with the day it is shown on', () => {

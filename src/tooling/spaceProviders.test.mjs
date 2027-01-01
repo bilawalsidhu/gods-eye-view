@@ -11,6 +11,7 @@ import {
   celestrakOmmUrl,
   celestrakTleUrl,
   launchLibraryRecentUrl,
+  launchLibraryUpcomingUrl,
 } from 'gods-eye-view/sources/space';
 import { createLaunchSource } from 'gods-eye-view/layers/launches/source';
 
@@ -112,6 +113,37 @@ test('portable requests keep fixed origins, encode group data and preserve the 3
     mode: 'detailed',
   });
   assert.equal(end.toISOString(), '2026-03-01T12:34:56.000Z');
+  const ahead = launchLibraryUpcomingUrl(end);
+  assert.equal(ahead.pathname, '/2.3.0/launches/');
+  assert.deepEqual(Object.fromEntries(ahead.searchParams), {
+    net__gte: '2026-03-01T12:34:00.000Z',
+    net__lte: '2026-03-31T12:34:00.000Z',
+    ordering: 'net',
+    limit: '100',
+    mode: 'normal',
+  });
+});
+
+test('upcoming launches are a feed of their own, with a cache apart from the recent ones', async (t) => {
+  isolateDisk(t);
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const kind = url.searchParams.has('ordering') ? 'upcoming' : 'recent';
+    asked.push(kind);
+    return Response.json({ results: [{ id: kind }] });
+  });
+  const request = install(rocketLaunchesProxy(), false);
+  for (const [path, kind] of [
+    ['/upcoming', 'upcoming'],
+    ['/', 'recent'],
+    ['/upcoming', 'upcoming'],
+    ['/', 'recent'],
+  ])
+    assert.equal(
+      JSON.parse((await request('/api/launches', path)).body).results[0].id,
+      kind,
+    );
+  assert.deepEqual(asked, ['upcoming', 'recent']);
 });
 
 test('exported CelesTrak plugin coalesces refreshes, retains stale element sets, and reads disk in a new instance', async (t) => {

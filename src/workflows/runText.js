@@ -14,6 +14,7 @@ import {
   tn,
   translateKnown,
 } from '../i18n/index.js';
+import { controlShown } from './registry.js';
 
 const TIME = {
   hour: '2-digit',
@@ -54,6 +55,14 @@ export function runText(value) {
 export function formatRunTime(iso) {
   const at = Date.parse(iso);
   return Number.isFinite(at) ? formatDate(at, TIME) : '';
+}
+
+/** The same with its time zone: "Dec 31, 3:08 PM UTC". */
+export function formatZonedRunTime(iso) {
+  const at = Date.parse(iso);
+  return Number.isFinite(at)
+    ? formatDate(at, { ...TIME, timeZoneName: 'short' })
+    : '';
 }
 
 /** When a run last ran: Run again restarts it; a queued run has only its making. */
@@ -152,8 +161,7 @@ export function runSettingsText(def, params = {}) {
     return option ? translateKnown(option.label ?? option.value) : '';
   };
   for (const control of def?.controls ?? []) {
-    if (control.when && params[control.when.param] !== control.when.value)
-      continue;
+    if (!controlShown(control, params)) continue;
     if (control.unbuffered && buffered) continue;
     const value = params[control.param];
     const label = translateKnown(control.label ?? control.param);
@@ -256,8 +264,10 @@ const KEPT_LINE_OTHER = msg(
 
 /** The line a run kept from an earlier visit shows, in the page language. */
 export function keptLineOf(run) {
+  // Directions' area within a time is not a route.
+  const area = run?.resolvedInput?.params?.find === 'area';
   return t(
-    Object.hasOwn(KEPT_LINES, run?.workflowId)
+    !area && Object.hasOwn(KEPT_LINES, run?.workflowId)
       ? KEPT_LINES[run.workflowId]
       : KEPT_LINE_OTHER,
   );

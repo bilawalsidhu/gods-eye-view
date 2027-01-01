@@ -5,7 +5,7 @@
   "title": "Earth at night (NASA Black Marble 2016)",
   "provider": "NASA GIBS",
   "description": "VIIRS night lights composite: where people light the planet after dark. Drapes on globe maps and on Google 3D tiles.",
-  "icon": "☾",
+  "icon": "dark_mode",
   "maintainer": "github:asturksever",
   "coverage": { "global": true },
   "source": {

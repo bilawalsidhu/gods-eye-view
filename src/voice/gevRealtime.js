@@ -8,7 +8,7 @@ import {
 import { analystHeadline } from './speech.js';
 import { createVoiceCommands } from './commands.js';
 import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
-import { createPointerPicker } from './pointerPick.js';
+import { createPickKeeper, createPointerPicker } from './pointerPick.js';
 import { createReferentRegistry } from './referents.js';
 import { canvasOf } from '../render/rendererOf.js';
 import { viewBounds as viewBoundsOf } from './viewBounds.js';
@@ -120,6 +120,8 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
     countedOver: outline
       ? `the ${outline.source} outline of ${[outline.place, outline.country].filter(Boolean).join(', ')}${sameOutline ? ', the area asked about' : ''}`
       : search.countedOver,
+    // Asked for by name, not a radius or the view: the reply says its area.
+    ...(search.args.area.place ? { namedPlace: true } : {}),
     source: `${search.tool}, the live feed`,
     summary: found.summary,
   };
@@ -153,6 +155,7 @@ export function initGevVoiceCommands(options) {
     ? createPointerTracker({
         element: canvas,
         cameraKey,
+        keepsEntity: createPickKeeper(options.dataManager),
         pick: createPointerPicker({
           viewer: options.viewer,
           dataManager: options.dataManager,

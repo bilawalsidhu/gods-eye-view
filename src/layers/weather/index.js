@@ -134,7 +134,7 @@ export function radarAltitudeOpacityFactor(
 const SATELLITE = {
   feedKind: 'satellite',
   name: 'Satellite clouds',
-  icon: '☁',
+  icon: 'cloud',
   updateInterval: 120_000,
   alpha: 0.7,
   lightAlpha: 0.4,
@@ -151,7 +151,7 @@ const KINDS = Object.freeze({
   radar: Object.freeze({
     feedKind: 'radar',
     name: 'Rain radar',
-    icon: '◉',
+    icon: 'radar',
     updateInterval: 120_000,
     alpha: 0.48,
     lightAlpha: 0.28,
@@ -173,7 +173,7 @@ const KINDS = Object.freeze({
   lightning: Object.freeze({
     feedKind: 'lightning',
     name: 'Lightning density',
-    icon: 'ϟ',
+    icon: 'thunderstorm',
     updateInterval: 600_000,
     alpha: 0.8,
     lightAlpha: 0.4,
@@ -369,7 +369,11 @@ export function createWeatherLayer({
   // for the next, as long as its frames are apart (see atLeastFrameSpacing).
   const maxGap = () => atLeastFrameSpacing(kind().gapMs, manifest?.times ?? []);
   const clockState = () => clock?.getState() ?? IDLE_CLOCK;
-  const isLatest = () => clockState().mode === 'latest';
+  // Its mode and target alone (a host's own clock may offer only the whole
+  // state).
+  const clockMoment = () =>
+    (clock?.getMoment ? clock.getMoment() : clock?.getState()) ?? IDLE_CLOCK;
+  const isLatest = () => clockMoment().mode === 'latest';
   const getHost = () => imageryHost?.() ?? globeImageryHost(viewer);
   const notify = () => listener?.();
   const shownTime = () => (noFrame ? null : rendering?.getDiagnostics().time);
@@ -388,15 +392,20 @@ export function createWeatherLayer({
   // Ages and delays are measured from the time the layer shows: the world
   // clock's time at a past time, the wall clock while live.
   const worldNow = () => {
-    const shared = clockState();
+    const shared = clockMoment();
     return shared.mode === 'history' && shared.target
       ? Date.parse(shared.target)
       : Date.now();
   };
-  const observationDelayed = () =>
-    manifest?.latest &&
-    worldNow() - Date.parse(manifest.latest) >
-      atLeastFrameSpacing(kind().delayMs, manifest?.times ?? []);
+  const observationDelayed = () => {
+    if (!manifest?.latest) return false;
+    const age = worldNow() - Date.parse(manifest.latest);
+    const { delayMs } = kind();
+    // Within the product's own delay it is on time however far apart its
+    // frames come, so their times are not read.
+    if (age <= delayMs) return false;
+    return age > atLeastFrameSpacing(delayMs, manifest.times ?? []);
+  };
   const suspended = () => hostHidden || documentRef?.hidden || motion?.matches;
   /** Forget the frames: abort their requests and drop the shown imagery and the manifest. */
   const dropFrames = () => {
@@ -974,7 +983,7 @@ export function createWeatherLayer({
         lastUpdate: shownTime() ? Date.parse(shownTime()) : null,
         // At a past time the frame's age counts from that time, as the
         // layer's own readout does, not from the wall clock.
-        ...(clockState().mode === 'history' ? { atMs: worldNow() } : {}),
+        ...(clockMoment().mode === 'history' ? { atMs: worldNow() } : {}),
         loading,
         error: error || rendering?.getDiagnostics().error || null,
         stale: Boolean(manifest?.stale || observationDelayed()),

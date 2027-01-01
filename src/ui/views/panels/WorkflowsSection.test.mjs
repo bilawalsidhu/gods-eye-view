@@ -218,7 +218,10 @@ test('Satellite overhead pass ticks the Satellites layer’s categories, Imaging
   await choose('satellite_pass');
   const form = setup('satellite_pass');
   const field = form.querySelector('[data-param="category"] .run-setup__picks');
-  assert.equal(field.textContent.trim(), 'Imaging');
+  assert.equal(
+    field.querySelector('.run-setup__picks-text').textContent.trim(),
+    'Imaging',
+  );
   field.click();
   await nextTick();
   assert.deepEqual(
@@ -244,17 +247,16 @@ test('Satellite overhead pass ticks the Satellites layer’s categories, Imaging
   assert.equal(started.resolvedInput.params.satellite, '');
 });
 
-test('Imaging passes asks for a lowest peak only when Show all is ticked', async (t) => {
+test('Imaging passes asks for a lowest peak only when Show all is on', async (t) => {
   mount(t);
   await choose('satellite_passes');
   const form = setup('satellite_passes');
   const peak = () => Boolean(form.querySelector('[data-param="minElevationDeg"]'));
   assert.equal(form.querySelector('[data-param="show"]'), null, 'no Show dropdown');
-  const all = form.querySelector('[data-param="showAll"] input[type="checkbox"]');
-  assert.equal(all.checked, false);
+  const all = form.querySelector('[data-param="showAll"] .ui-switch');
+  assert.equal(all.getAttribute('aria-checked'), 'false');
   assert.equal(peak(), false, 'each sensor’s field decides what can image the place');
-  all.checked = true;
-  all.dispatchEvent(new Event('change'));
+  all.click();
   await nextTick();
   assert.equal(peak(), true);
 });
@@ -262,6 +264,12 @@ test('Imaging passes asks for a lowest peak only when Show all is ticked', async
 test('a workflow that does not fit the chosen place says so and does not run', async (t) => {
   const { runs } = mount(t);
   await choose('dark_ships');
+  // Setup opens on the view, which it can run on; the item is picked by hand.
+  const select = setup('dark_ships').querySelector('[data-param="scope"] select');
+  assert.equal(select.value, 'view');
+  select.value = 'selected';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
   await run('dark_ships');
   assert.equal(runs.list().length, 0);
   assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th. Draw an area at sea first.');
@@ -343,15 +351,15 @@ test('Run refuses when the place the list shows is gone, rather than run somewhe
   assert.equal($('.workflow-message').textContent, 'Live cameras here cannot run on Selected: Congress at 6th.');
 });
 
-test('an emptied number field runs with the control’s default, and a toggle is a kit checkbox', async (t) => {
+test('an emptied number field runs with the control’s default, and a toggle submits its new value', async (t) => {
   const { runs } = mount(t);
   await choose('satellite_pass');
   const hours = field('satellite_pass', 'hours');
   hours.value = '';
   hours.dispatchEvent(new Event('input'));
-  const visible = $('#workflow-setup-satellite_pass .ui-checkbox[data-param="visibleOnly"] input');
-  visible.checked = true;
-  visible.dispatchEvent(new Event('change'));
+  const visible = $('#workflow-setup-satellite_pass [data-param="visibleOnly"] .ui-switch');
+  assert.equal(visible.getAttribute('aria-checked'), 'false');
+  visible.click();
   await nextTick();
   await run('satellite_pass');
   const [started] = runs.list();

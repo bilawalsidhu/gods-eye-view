@@ -6,6 +6,7 @@ import {
   cornerControls,
   creditPlacement,
   entryPlacement,
+  popPlacement,
 } from '../stories/format.js';
 
 const css = readFileSync(
@@ -136,6 +137,34 @@ test('the corner controls are the readout and elements marked data-stories-corne
   assert.ok(other);
 });
 
+test('the first-visit card sits beside the Stories button, left of the HUD clock', () => {
+  const box = (left, top, width, height) => ({ left, top, width, height });
+  // GEV at 1600px: the button at 1337..1446, the clock from 1303 under it.
+  const entry = { top: 32, right: 154 };
+  // The clock reaches further left than the button: the card clears it.
+  assert.deepEqual(popPlacement(entry, 109, box(1303, 120, 261, 38), 1600), {
+    top: 32,
+    right: 309,
+  });
+  // No HUD (off, or not there yet): beside the button.
+  for (const readout of [null, undefined, box(0, 0, 0, 0)])
+    assert.deepEqual(popPlacement(entry, 109, readout, 1600), {
+      top: 32,
+      right: 275,
+    });
+  // Right to left the caller mirrors the boxes: a clock still at the top
+  // right comes in on the other side, and does not push the card off.
+  assert.deepEqual(popPlacement(entry, 109, box(36, 120, 261, 38), 1600), {
+    top: 32,
+    right: 275,
+  });
+  // A clock that starts right of the button's left edge changes nothing.
+  assert.deepEqual(popPlacement(entry, 109, box(1400, 120, 160, 38), 1600), {
+    top: 32,
+    right: 275,
+  });
+});
+
 test('the Stories button sits left of whatever is in the top-right corner', () => {
   const box = (left, top, width, height) => ({
     left,
@@ -173,5 +202,26 @@ test('the Stories button sits left of whatever is in the top-right corner', () =
   assert.deepEqual(
     entryPlacement([box(400, 24, 200, 40), null], 639, box(594, 60, 33, 70)),
     { top: 24, right: 249 },
+  );
+});
+
+test('the Stories card moves inward past a drawer in its row, and hides when none is left', () => {
+  const entry = { top: 24, right: 114 };
+  const drawer = { left: 900, right: 1230, top: 20, bottom: 500 };
+  Object.assign(drawer, { width: 330, height: 480 });
+  const layout = { size: 300, height: 120, obstacles: [drawer] };
+  assert.deepEqual(popPlacement(entry, 88, null, 1440, layout), {
+    top: 24,
+    right: 1440 - 900 + 8,
+  });
+  const below = { ...drawer, top: 400 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [below] }),
+    { top: 24, right: 214 },
+  );
+  const wide = { ...drawer, left: 100, width: 1130 };
+  assert.deepEqual(
+    popPlacement(entry, 88, null, 1440, { ...layout, obstacles: [wide] }),
+    { top: 24, right: 12, blocked: true },
   );
 });

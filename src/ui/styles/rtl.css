@@ -83,12 +83,6 @@ html:lang(he) :is(#intel-hud, #cockpit-hud) {
   }
 }
 
-/* The right rail sits on the left: its expand/collapse arrows point the
-   other way. (The first-run card flips its own arrow in first-run.css.) */
-html[dir='rtl'] #right-context-rail .panel-collapse-btn {
-  transform: scaleX(-1);
-}
-
 /* The cockpit is an aircraft panel, not page chrome: its windows keep their
    physical sides, so the data-layer stack goes back to the left edge instead
    of landing on the utility controls. Gauges, tapes and the roll counters stay
@@ -105,22 +99,43 @@ html[dir='rtl']
     .cockpit-compass,
     .cockpit-pitch-rail,
     .cockpit-altitude-rim,
-    .cockpit-roll-arc,
-    .cockpit-vision-controls
+    .cockpit-roll-arc
   ) {
   direction: ltr;
 }
 
-/* Feed text (news headlines, station names) arrives in its own language:
-   each line takes its direction from its first letter, so an English headline
-   reads and aligns left to right instead of moving its punctuation. */
+/* Feed text (news headlines, station names) arrives in its own language, and
+   so do the names in the Areas list and beside Keep: each line takes its
+   direction from its first letter, so an English one reads left to right
+   instead of moving its number or punctuation. */
 html[dir='rtl']
   :is(
     .cockpit-news-list li *,
     .radio-stations__now-head strong,
-    .radio-stations__name
+    .radio-stations__name,
+    .areas-row__name,
+    .areas-row__size,
+    .areas-group__title,
+    .gev-anno-hud-label
   ) {
   unicode-bidi: plaintext;
+}
+
+/* A name on two lines starts at its own side of the row. */
+html[dir='rtl'] .areas-row__name {
+  align-self: flex-start;
+  max-width: 100%;
+}
+/* A simplified file's name fills the line beside its icon (entity-card.css):
+   an English one stays at the icon. */
+html[dir='rtl'] .areas-group__fold .areas-group__title {
+  text-align: right;
+}
+
+/* A result card's texts stand at the page's side, also those made in a
+   left-to-right language before a switch (ai-chat.css, voice-card.css). */
+html[dir='rtl'] :is(.gev-chat-result, .gev-voice-card-result) {
+  text-align: right;
 }
 
 /* Clock readouts (~0:05 / 5:19) are numbers, not prose. */
@@ -200,11 +215,16 @@ html[dir='rtl'] #radio-tuner-value {
 
 /* The select chevron sits at the end of the field, where the text stops
    (form-field.css pads that side through padding-inline-end). */
-html[dir='rtl'] select.gev-field {
+html[dir='rtl'] .ui-select {
   background-position: left 8px center;
 }
-html[dir='rtl'] select.gev-field--compact {
+html[dir='rtl'] .ui-select--small {
   background-position: left 6px center;
+}
+
+/* Keep the time axis LTR, but reserve space on the caret side. */
+html[dir='rtl'] .world-timeline-speed {
+  direction: rtl;
 }
 
 /* A legend's range is printed under its colour ramp, which always runs low

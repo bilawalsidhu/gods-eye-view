@@ -9,24 +9,56 @@
  * controls by name. A workflow that starts from things of its own (a cable,
  * a satellite pass) reads their names itself (registry.js `fromWords`).
  */
-import { displayParts } from '../data/areaGeometry.js';
+import { exactPlace } from '../search/partialMatch.js';
 import { bufferable, bufferProblem } from '../workflows/bufferRules.js';
+import { namedPlaceScope, outlinedScope } from '../workflows/placeOutline.js';
 import {
   DRAWN_WORDS,
   drawnOption,
   namedAreaOption,
-  placeScope,
+  outlineKey,
+  viewArea,
 } from '../workflows/placeScope.js';
 import {
   cleanControlValue,
   controlProblem,
   defaultParams,
   findWorkflow,
+  controlShown,
   placeIsSet,
   scopeFits,
 } from '../workflows/registry.js';
 
 const ACTION = 'run_workflow';
+/**
+ * How long an answer waits for its run, from the call. Below CALL_TURN_MS (35 s,
+ * realtimeProtocol.js): past that the call reads as failed while the run goes on.
+ */
+const ANSWER_WAIT_MS = 25_000;
+/** How long a workflow's `tell` has to say what it knows, once the answer can wait no longer. */
+const LAST_WORD_MS = 100;
+
+/** What a live run's `tell` says of it, or null: its line is never worth failing the answer. */
+async function toldOf(def, run, signal, left) {
+  let timer;
+  const tooLate = left.then(
+    () =>
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), LAST_WORD_MS);
+      }),
+  );
+  try {
+    return (
+      (await Promise.race([def.live.tell(run, { signal }), tooLate])) || null
+    );
+  } catch (error) {
+    console.warn(`[RunWorkflow] ${def.workflowId} could not say more:`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const refusal = (code, say, extra = {}) => ({
   ok: false,
   action: ACTION,
@@ -56,6 +88,7 @@ function foundPlace(place, said) {
     name: place.label || place.name || said,
     latitude: place.lat,
     longitude: place.lng,
+    types: place.types,
     extent: !spot && sw && ne ? [sw.lng, ne.lat, ne.lng, sw.lat] : null,
   };
 }
@@ -134,7 +167,10 @@ async function lookUpPlaces(places, params, { placeSearch, signal }) {
     named.map(async ({ param }) => {
       const said = params[param].trim();
       try {
-        const { place } = await placeSearch.geocode(said, { signal });
+        const { place } = exactPlace(
+          await placeSearch.geocode(said, { signal }),
+          said,
+        );
         return {
           label: place.label || place.name || said,
           lat: place.lat,
@@ -162,52 +198,22 @@ async function lookUpPlaces(places, params, { placeSearch, signal }) {
 const superseded = () =>
   refusal('CANCELLED', 'This request was superseded.', { cancelled: true });
 
-/** The most vertices a resolved area keeps for a run, as a buffered outline does (workflows/buffer.js). */
-const AREA_VERTICES = 4000;
-
 /**
  * An area resolve_area drew, as a run's scope over every part it resolved,
- * not over its drawing (at most 24 parts), simplified to AREA_VERTICES; the
- * drawn scope when the area is no longer stored (the page reloaded since).
+ * not over its drawing (at most 24 parts); the drawn scope when the area is
+ * no longer stored (the page reloaded since).
  */
 function resolvedArea(scope, record) {
-  if (!scope.resolvedAreaId || !record?.geometry) return scope;
-  const { parts } = displayParts(record.geometry, {
-    maxVertices: AREA_VERTICES,
-    maxParts: Infinity,
-  });
-  if (!parts.length) return scope;
-  const polygons = parts.map(({ outer, holes }) => [outer, ...holes]);
-  return {
-    ...scope,
-    geometry: 'polygon',
-    // A ring repeats its first point at the end.
-    positions: parts.flatMap(({ outer }) =>
-      outer.slice(0, -1).map(([lon, lat]) => ({ lat, lon })),
-    ),
-    outline:
-      polygons.length === 1
-        ? { type: 'Polygon', coordinates: polygons[0] }
-        : { type: 'MultiPolygon', coordinates: polygons },
-  };
+  const outlined = scope.resolvedAreaId ? outlinedScope(scope, record) : scope;
+  return outlined === scope
+    ? scope
+    : // Changed since only when the drawing is, not for its simpler outline.
+      { ...outlined, drawnKey: outlineKey(scope) };
 }
 
 /** Whether a workflow starts from an area. */
 const takesArea = ({ appliesTo: { scopes, geometry } }) =>
   scopes.includes('aoi') && (!geometry.length || geometry.includes('polygon'));
-
-/** The view as an area, for a workflow that takes one and no view; null for half the world or more. */
-function viewArea({ bounds, name }) {
-  const { west, south, east, north } = bounds;
-  if ((east - west + 360) % 360 >= 180 || Math.abs(east - west) === 360)
-    return null;
-  return placeScope({
-    name,
-    latitude: south,
-    longitude: west,
-    extent: [west, north, east, south],
-  });
-}
 
 /**
  * The scope a workflow of areas runs on for a point or a line with a buffer
@@ -245,7 +251,7 @@ async function askedScope(
   workflows,
   def,
   args,
-  { placeSearch, signal, areaOf },
+  { placeSearch, signal, areaOf, findArea },
 ) {
   const refuse = (...reason) => ({ refusal: refusal(...reason) });
   const areaId = String(args.areaId ?? '').trim();
@@ -282,17 +288,36 @@ async function askedScope(
             ? resolvedArea(yours, areaOf(yours.resolvedAreaId))
             : yours,
       };
-    let place = null;
+    let found = null;
     try {
-      ({ place } = await placeSearch.geocode(said, { signal }));
+      ({ place: found } = await placeSearch.geocode(said, { signal }));
     } catch {
       // Not found, or superseded: told apart below.
     }
     if (signal?.aborted) return { refusal: superseded() };
-    const scope = place ? placeScope(foundPlace(place, said)) : null;
-    return scope
-      ? { scope }
-      : refuse('PLACE_NOT_FOUND', `I couldn't find ${said}.`);
+    const { place } = exactPlace({ place: found }, said);
+    const { scope = null, boxed = false } = place
+      ? await namedPlaceScope(
+          def,
+          foundPlace(place, said),
+          findArea && ((ask) => findArea(ask, { signal })),
+        )
+      : {};
+    if (signal?.aborted) return { refusal: superseded() };
+    if (scope)
+      return {
+        scope,
+        ...(boxed && {
+          note: `The boundary of ${said} was not found, so this is for the box around it.`,
+        }),
+      };
+    const other = found && !place ? found.label || found.name : '';
+    return refuse(
+      'PLACE_NOT_FOUND',
+      other
+        ? `I couldn't find ${said}. The search found only ${other}.`
+        : `I couldn't find ${said}.`,
+    );
   }
   const options = workflows.scopes();
   const where = saysDrawn
@@ -320,7 +345,7 @@ async function askedScope(
     !def.appliesTo.scopes.includes('scene')
   ) {
     const view = options.find(({ key }) => key === 'view')?.scope;
-    scope = (view && viewArea(view)) ?? scope;
+    scope = viewArea(view) ?? scope;
   }
   return scope
     ? { scope }
@@ -388,14 +413,24 @@ async function readWords(workflows, def, args, params, look, own) {
  *   `{label, lat, lon}`; `satellite` and `buffer_km` win over it. A name or
  *   value the workflow does not take is refused with what it takes.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal, origin?: 'voice' | 'chat',
- *   areaOf?: (areaId: string) => ?{geometry: Array}}} options `areaOf` gives
- *   the stored area resolve_area drew (src/data/areaStore.js).
+ *   areaOf?: (areaId: string) => ?{geometry: Array},
+ *   findArea?: (ask: {query: string, level?: string}, options: {signal?: AbortSignal}) => Promise<?object>, waitMs?: number}} options
+ *   `areaOf` gives the stored area resolve_area drew (src/data/areaStore.js),
+ *   `findArea` the boundary of a place by its name, stored there too, or null.
  */
 export async function runWorkflowAction(
   workflows,
   args,
-  { placeSearch, signal, origin = 'voice', areaOf = null } = {},
+  {
+    placeSearch,
+    signal,
+    origin = 'voice',
+    areaOf = null,
+    findArea = null,
+    waitMs = ANSWER_WAIT_MS,
+  } = {},
 ) {
+  const waitUntil = performance.now() + waitMs;
   if (!workflows?.registry || typeof workflows.start !== 'function')
     return refusal('UNAVAILABLE', 'Workflows are unavailable in this host.', {
       unavailable: true,
@@ -429,7 +464,9 @@ export async function runWorkflowAction(
           : cleanControlValue(control, given[control.param]);
   // Over the phrase's own satellite ("next ISS pass").
   if (satellite) params.satellite = satellite;
-  const places = controls.filter((control) => control.kind === 'place');
+  const places = controls.filter(
+    (control) => control.kind === 'place' && controlShown(control, params),
+  );
   if (def.placedByFields) {
     const missing = places
       .map(({ param }) => param)
@@ -450,7 +487,7 @@ export async function runWorkflowAction(
     // Its own places are where it runs, so no other is looked for.
     scope = { kind: 'global' };
   } else {
-    const look = { placeSearch, signal, areaOf };
+    const look = { placeSearch, signal, areaOf, findArea };
     // The request's own place, looked up once.
     let place = null;
     const own = () => (place ??= askedScope(workflows, def, args, look));
@@ -461,6 +498,7 @@ export async function runWorkflowAction(
     Object.assign(params, words?.params);
     const asked = words?.scope ? { scope: words.scope } : await own();
     if (asked.refusal) return asked.refusal;
+    if (asked.note) note = [note, asked.note].filter(Boolean).join(' ');
     const area = await asArea(def, asked.scope, args.buffer_km);
     if (area.refusal) return area.refusal;
     scope = area.scope;
@@ -501,17 +539,29 @@ export async function runWorkflowAction(
   if (error?.code === 'invalid_request' && 'buffer_km' in params)
     return refusal('INVALID_BUFFER', `${error.message}.`);
   if (error) return refusal('NOT_STARTED', `${def.title} could not start.`);
-  // A superseded turn stops waiting; the run carries on in Context.
+  // A superseded turn, or a long run, stops the waiting; the run carries on in Context.
   let stopWaiting = () => {};
-  const aborted = new Promise((resolve) => {
-    stopWaiting = () => resolve(null);
+  let timer;
+  const over = new AbortController();
+  const left = new Promise((resolve) => {
+    stopWaiting = () => {
+      over.abort();
+      resolve(null);
+    };
     if (signal?.aborted) stopWaiting();
     signal?.addEventListener('abort', stopWaiting, { once: true });
+    timer = setTimeout(stopWaiting, Math.max(0, waitUntil - performance.now()));
   });
-  const ended = await Promise.race([
-    workflows.runs.done(run.runId),
-    aborted,
-  ]).finally(() => signal?.removeEventListener('abort', stopWaiting));
+  let ended;
+  let line = null;
+  try {
+    ended = await Promise.race([workflows.runs.done(run.runId), left]);
+    if (ended?.status === 'succeeded' && def.live?.tell)
+      line = await toldOf(def, ended, over.signal, left);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stopWaiting);
+  }
   const record = ended ?? workflows.runs.get(run.runId) ?? run;
   const base = {
     action: ACTION,
@@ -528,8 +578,9 @@ export async function runWorkflowAction(
       ...base,
       ok: true,
       say: told(
-        `${def.title} is still running; it shows in Context, under Runs.`,
+        `${def.title} is still running; its result will show in Context, under Runs.`,
       ),
+      next: 'Not a failure: do not start it again.',
     };
   if (record.status !== 'succeeded')
     return {
@@ -539,12 +590,13 @@ export async function runWorkflowAction(
       error: record.error?.message ?? `${def.title} stopped.`,
       say: told(record.error?.message ?? `${def.title} stopped.`),
     };
+  const summary = line || record.toolSummary || record.summary;
   return {
     ...base,
     ok: true,
-    summary: record.toolSummary || record.summary,
+    summary,
     // A live run keeps no evidence: its summary says what it found.
     ...(record.live ? {} : { found: record.evidence.length }),
-    say: told(record.toolSummary || record.summary || `${def.title} finished.`),
+    say: told(summary || `${def.title} finished.`),
   };
 }

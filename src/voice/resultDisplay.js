@@ -31,6 +31,7 @@ import {
   formatList,
   formatNumber,
   getLocale,
+  isolate,
   msg,
   t,
   tn,
@@ -91,10 +92,14 @@ function candidateLines(candidates) {
         ? t(LEVEL_WORDS[candidate.level])
         : candidate.level
       : null;
-    const detail = [level, candidate?.region, candidate?.country]
+    const detail = [
+      level,
+      candidate?.region && isolate(candidate.region),
+      candidate?.country && isolate(candidate.country),
+    ]
       .filter(Boolean)
       .join(', ');
-    return `${i + 1} · ${spokenLabel(candidate?.name || 'Unnamed', 40)}${detail ? ` — ${detail}` : ''}`;
+    return `${i + 1} · ${isolate(spokenLabel(candidate?.name || 'Unnamed', 40))}${detail ? ` — ${detail}` : ''}`;
   });
 }
 
@@ -450,6 +455,67 @@ const NOTE_PATTERNS = [
       t('no {kind} mapped around here', { kind: spokenLabel(kind, 32) }),
   ],
   [
+    /^no (.+) in (.+) or within ([\d.]+) km of it$/,
+    ([, kind, area, km]) => {
+      const values = { kind: spokenLabel(kind, 32), distance: shownRadius(km) };
+      return area === 'the view'
+        ? t('no {kind} in the view or within {distance} of it', values)
+        : t('no {kind} in {area} or within {distance} of it', {
+            ...values,
+            area: spokenLabel(area, 48),
+          });
+    },
+  ],
+  [
+    /^only part of the (.+) feed loaded$/,
+    ([, kind]) =>
+      t('only part of the {kind} feed loaded', {
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
+    /^the (.+) feed was last updated (?:(\d+)([smh]) ago|just now|an unknown time ago), so newer ones are missing$/,
+    ([, name, n, unit]) => {
+      const kind = spokenLabel(name, 32);
+      return n
+        ? t(
+            'the {kind} feed was last updated {age}, so newer ones are missing',
+            {
+              kind,
+              age: dataAgeText(Number(n) * { s: 1e3, m: 6e4, h: 36e5 }[unit]),
+            },
+          )
+        : t('the {kind} feed is not updating, so newer ones are missing', {
+            kind,
+          });
+    },
+  ],
+  [
+    // When a live layer's side of the answer is from.
+    /^(.+): (.+) as of (\d{4}-\S+Z)$/,
+    ([, kind, window, time]) =>
+      t('{kind}: {window} as of {time}', {
+        kind: spokenLabel(kind, 32),
+        window: shownWindow(window),
+        time: shownSnapshotTime(time),
+      }),
+  ],
+  [
+    /^(.+) are as they are now, not at the map's time$/,
+    ([, kind]) =>
+      t('{kind} are as they are now, not at the map’s time', {
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
+    /^the layer's own filter hides ([\d,]+) (.+)$/,
+    ([, n, kind]) =>
+      t('the layer’s own filter hides {count} {kind}', {
+        count: formatNumber(countOf(n)),
+        kind: spokenLabel(kind, 32),
+      }),
+  ],
+  [
     /^checked the first ([\d,]+)$/,
     ([, limit]) =>
       t('checked the first {limit}', { limit: formatNumber(countOf(limit)) }),
@@ -650,11 +716,16 @@ function analystCard(result, args = {}) {
       ].filter(Boolean),
       chips: [
         ...(result.feedState && result.feedState !== 'nominal'
-          ? [{ label: shownFeedState(result.feedState, provenance) }]
+          ? [
+              {
+                label: shownFeedState(result.feedState, provenance),
+                tone: result.feedState,
+              },
+            ]
           : []),
         // A partial feed state already says it.
         ...(result.partial && result.feedState !== 'partial'
-          ? [{ label: t('partial') }]
+          ? [{ label: t('partial'), tone: 'partial' }]
           : []),
       ],
       // Coverage qualifications lead the feed detail. The bounded card groups
@@ -691,9 +762,13 @@ function areaCard(result, args = {}) {
     display: {
       title:
         display.title ||
-        `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        isolate(
+          `${result.name ? spokenLabel(result.name, 48) : t('Area', { context: 'voice area' })}${result.country ? `, ${spokenLabel(result.country, 24)}` : ''}`,
+        ),
       lines: [
-        Number.isFinite(km2) && km2 > 0 ? `${formatNumber(km2)} km²` : null,
+        Number.isFinite(km2) && km2 > 0
+          ? formatQuantity(km2, 'km²', { useGrouping: true })
+          : null,
         shownLine(display.basis),
         shownLine(display.parts),
         shownLine(display.drawnParts),
@@ -702,8 +777,12 @@ function areaCard(result, args = {}) {
           : null,
       ].filter(Boolean),
       chips: [
-        ...(result.approximate ? [{ label: t('approximate') }] : []),
-        ...(result.partial ? [{ label: shownFeedState('partial') }] : []),
+        ...(result.approximate
+          ? [{ label: t('approximate'), tone: 'approximate' }]
+          : []),
+        ...(result.partial
+          ? [{ label: shownFeedState('partial'), tone: 'partial' }]
+          : []),
       ],
       notes: notesOf(display.caveat).map(shownNote),
       sources: display.source ? [{ label: display.source }] : [],
@@ -762,7 +841,7 @@ function imageryCard(result) {
       lines: lines.filter(Boolean),
       chips:
         shown && (!shown.onMap || result.before?.onMap === false)
-          ? [{ label: shownFeedState('loading') }]
+          ? [{ label: shownFeedState('loading'), tone: 'loading' }]
           : [],
       notes: notesOf(display.caveat).map(shownNote),
     },
@@ -812,7 +891,9 @@ function osmCard(result) {
         shownLine(display.merged),
       ].filter(Boolean),
       notes: notesOf(display.caveat).map(shownNote),
-      sources: display.source ? [{ label: display.source }] : [],
+      sources: (display.sources || [display.source])
+        .filter(Boolean)
+        .map((label) => ({ label })),
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
     totalCount: Number.isFinite(count) ? count : null,

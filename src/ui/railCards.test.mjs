@@ -412,7 +412,7 @@ test('labelled rows, lists and results retain focus and dispatch current params'
   storm.click();
   assert.deepEqual(calls.at(-1), ['a', { stormId: 'b', focus: true }]);
   const clear = f.find((n) => n.dataset.actionId === 'clear');
-  assert.equal(clear.textContent, '×');
+  assert.equal(clear.textContent, 'close');
   assert.equal(clear.getAttribute('aria-label'), 'Clear reading');
   clear.click();
   assert.deepEqual(calls.at(-1), ['a', { inspect: false }]);
@@ -530,10 +530,9 @@ test('the card styles its own tiles: a two-column grid of framed tiles', async (
   // weather.css alone frames the tiles: no other stylesheet lends them rules.
   const { readFileSync } = await import('node:fs');
   const style = document.createElement('style');
-  style.textContent = readFileSync(
-    new URL('./styles/weather.css', import.meta.url),
-    'utf8',
-  );
+  style.textContent =
+    ':root { --corner-scale: 1 }' +
+    readFileSync(new URL('./styles/weather.css', import.meta.url), 'utf8');
   document.head.appendChild(style);
   try {
     const f = railFixture();
@@ -554,7 +553,7 @@ test('the card styles its own tiles: a two-column grid of framed tiles', async (
     const tile = block.querySelector('[data-tile-id="PM2.5"]');
     const look = getComputedStyle(tile);
     assert.equal(look.display, 'grid');
-    assert.equal(look.borderTopLeftRadius, '8px');
+    assert.match(look.borderTopLeftRadius, /^(8px|calc\(8px \* 1\))$/);
     assert.equal(look.textAlign, 'start');
     assert.equal(
       getComputedStyle(tile.querySelector('span')).textTransform,
@@ -583,7 +582,7 @@ test('a tile click dispatches its params', () => {
   view.destroy();
 });
 
-test('a toggle block flips aria-checked and dispatches its params', () => {
+test('a toggle block is the kit toggle: it reads ON or OFF and dispatches its params', () => {
   const f = railFixture();
   const calls = [];
   const view = railCards({
@@ -599,16 +598,19 @@ test('a toggle block flips aria-checked and dispatches its params', () => {
   });
   view.update([{ ...card, blocks: [toggle(true)] }]);
   const block = f.find((n) => n.dataset.blockId === 'toggle-stations');
-  assert.equal(block.textContent.trim(), 'STATIONS');
+  assert.equal(block.textContent.trim(), 'STATIONSON');
   const button = block.querySelector('button');
-  assert.equal(button.getAttribute('role'), 'switch');
-  assert.equal(button.getAttribute('aria-checked'), 'true');
+  assert.equal(button.hasAttribute('role'), false);
+  assert.ok(button.classList.contains('ui-toggle'));
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'ON');
   assert.equal(button.getAttribute('aria-label'), 'STATIONS');
   button.click();
   assert.deepEqual(calls, [['a', { stations: false }]]);
   view.update([{ ...card, blocks: [toggle(false)] }]);
   assertSameNode(block.querySelector('button'), button);
-  assert.equal(button.getAttribute('aria-checked'), 'false');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'OFF');
   button.click();
   assert.deepEqual(calls.at(-1), ['a', { stations: true }]);
   view.destroy();

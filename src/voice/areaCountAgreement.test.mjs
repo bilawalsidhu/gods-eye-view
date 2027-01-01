@@ -11,6 +11,8 @@ import {
 } from '../testSupport/voiceRunnerFakes.mjs';
 import { composeCatalog, coreTools } from '../tools/index.js';
 import { createBundledOutlineService } from '../tools/outlines.js';
+import { toFunctionOutput } from '../tools/functions.js';
+import { responseInstructionForToolResult } from './realtimeProtocol.js';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -123,6 +125,111 @@ test('for one feed snapshot, aircraft_in_area and the count of loaded aircraft a
     assert.deepEqual(feed.data.rows.map((row) => row.id).sort(), inside);
     assert.equal(feed.data.total, loaded.count);
     assert.equal(loaded.count, inside.length);
+    // Both tell the model that the answer has to name that outline, which the
+    // say line of the loaded count leaves out.
+    assert.match(loaded.say, /over Sweden\.$/);
+    assert.match(
+      responseInstructionForToolResult(loaded),
+      /The count is inside the outline \(borders\) of the place, which the say line leaves out; the user sees that only if/,
+    );
+    assert.match(
+      responseInstructionForToolResult(
+        toFunctionOutput('aircraft_in_area', feed),
+      ),
+      /The count is inside the outline \(borders\) of the place; the user sees that only if/,
+    );
   }
   runner.dispose();
+});
+
+test('a named area counted by its handle, and a follow-up on it, say how the area was counted', async (t) => {
+  const { createGevActionRunner } = await import('./gevActions.js');
+  const dataManager = new DataLayerManager(fakeVoiceViewer());
+  dataManager.register(flightsHolding(SNAPSHOT));
+  const viewer = fakeVoiceViewer();
+  bindFakeCesiumCamera(viewer);
+  const runner = createGevActionRunner({ viewer, dataManager });
+  t.after(() => runner.dispose());
+  await dataManager.setEnabled('flights', true, { origin: 'test' });
+  const airborne = [{ field: 'onGround', op: 'eq', value: false }];
+  const count = (args) =>
+    runner('analyst_query', { layers: ['flights'], ...args });
+  const { areaId } = await runner('resolve_area', { query: 'Sweden' });
+  for (const scope of [
+    { kind: 'region', name: 'Sweden' },
+    { kind: 'area', areaId },
+  ]) {
+    const counted = await count({ scope });
+    const narrowed = await count({ followUp: true, filters: airborne });
+    assert.deepEqual([counted.count, narrowed.count], [3, 2]);
+    for (const answer of [counted, narrowed]) {
+      assert.equal(answer.areaKind, 'place_outline');
+      assert.match(
+        responseInstructionForToolResult(answer),
+        /The count is inside the outline \(borders\) of the place, which/,
+      );
+    }
+  }
+  // A follow-up with a scope of its own does not keep the area's.
+  const near = await count({
+    followUp: true,
+    scope: { kind: 'radius', center: { lat: 59.33, lon: 18.07 }, km: 50 },
+  });
+  assert.equal(near.count, 1);
+  assert.equal(near.areaKind, undefined);
+});
+
+test('a country named in another language is one area for both counts, with one id', async () => {
+  const { createVoiceAreas } = await import('./areaActions.js');
+  const annotationResolver =
+    await import('../annotations/annotationResolver.js');
+  for (const { asked, found, lat, lon, type } of [
+    { asked: 'Sverige', found: 'Sweden', lat: 62, lon: 15, type: 'country' },
+    {
+      asked: 'Deutschland',
+      found: 'Germany',
+      lat: 51.16,
+      lon: 10.45,
+      type: 'country',
+    },
+    {
+      asked: 'Kalifornien',
+      found: 'California',
+      lat: 36.78,
+      lon: -119.42,
+      type: 'administrative_area_level_1',
+    },
+    // The packs have this name too, as the state's local one.
+    {
+      asked: 'Bayern',
+      found: 'Bavaria, Germany',
+      lat: 48.95,
+      lon: 11.4,
+      type: 'administrative_area_level_1',
+    },
+  ]) {
+    const viewer = fakeVoiceViewer();
+    bindFakeCesiumCamera(viewer);
+    const types = [type, 'political'];
+    const areas = createVoiceAreas({
+      viewer,
+      annotationResolver,
+      placeSearch: {
+        textSearch: async () => ({ places: [] }),
+        geocode: async () => ({
+          answered: true,
+          place: { lat, lng: lon, name: found, label: found, types },
+        }),
+      },
+    });
+    const loaded = await areas.resolveRegion(asked);
+    const outline = await createBundledOutlineService().resolve(asked, {
+      point: { lat, lon },
+      types,
+      found,
+    });
+    assert.match(outline.id, /^ne:/);
+    assert.equal(loaded.areaId, outline.id, asked);
+    assert.deepEqual(loaded.bbox, outline.bbox);
+  }
 });

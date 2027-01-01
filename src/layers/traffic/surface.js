@@ -1,6 +1,7 @@
 import { phaseTiming } from '../../sources/phaseTiming.js';
 import { DOT_HEIGHT_OFFSET, MAX_WAYPOINTS_PER_ROAD } from './policy.js';
-import { heightsOf } from '../../queries/heights.js';
+import { nextSlice } from './slices.js';
+import { heightsOf, loadedSurfaceHeight } from '../../queries/heights.js';
 import { fromDegreesInto, toLonLatH } from '../../geo/ellipsoid.js';
 import { distanceSquared } from '../../geo/vector.js';
 import {
@@ -197,25 +198,6 @@ const validHeight = (height) =>
   Number.isFinite(height) && Math.abs(height) <= 9000;
 
 /**
- * One loaded-surface height at a point, for the view-height estimate road
- * selection starts from: terrain while the globe is shown, otherwise what is
- * drawn where the renderer can sample it (draw sets, the layer's own dots
- * among them, are seen through). Undefined when it cannot say.
- * @param {object|undefined} viewer
- * @param {{lon: number, lat: number}} location Degrees.
- * @returns {number|null|undefined}
- */
-export function loadedSurfaceHeight(viewer, location) {
-  if (!viewer) return undefined;
-  const heights = heightsOf(viewer);
-  return globeShown(viewer)
-    ? heights.now(location, { against: 'terrain' })
-    : heights.supported().surface
-      ? heights.now(location)
-      : undefined;
-}
-
-/**
  * Reuse the rendered depth buffer instead of drawing a new pick frustum per
  * station. Iteration corrects the projection's height estimate. A depth hit
  * is accepted only at this road coordinate (2 m), never on a foreground roof
@@ -280,14 +262,6 @@ export function detailBand(cameraLon, cameraLat, cameraHeight, lon, lat) {
   const distance = Math.sqrt(dx * dx + dy * dy + cameraHeight * cameraHeight);
   return Math.max(0, Math.floor(Math.log2(distance / 100)));
 }
-// Yield across a paint boundary when visible so dense G6 road-clamping batches
-// never starve requestAnimationFrame / camera motion via continuation priority.
-const nextSlice = () =>
-  globalThis.document?.visibilityState === 'visible' &&
-  typeof globalThis.requestAnimationFrame === 'function'
-    ? new Promise((resolve) => globalThis.requestAnimationFrame(resolve))
-    : new Promise((resolve) => setTimeout(resolve, 0));
-
 /** Each camera's eye as `eyeMoved` last saw it: position x, y, z, then direction x, y, z. */
 const lastEyes = new WeakMap();
 /** How often the eye is looked at while heights are measured or wait, ms. */

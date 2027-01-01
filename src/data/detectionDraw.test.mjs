@@ -166,6 +166,24 @@ test('unified brackets paint a 3-pass Light-Casing stroke (feather, light dark c
   ]);
 });
 
+test('a bracket or frame stroked on its own saves nothing; painted, it leaves the context as it was', async () => {
+  const draw = await import('./detectionDraw.js');
+  const calls = [];
+  const ctx = {
+    save: () => calls.push('save'),
+    restore: () => calls.push('restore'),
+    stroke: () => calls.push('stroke'),
+  };
+  draw.strokeDetectionBracket(ctx, {}, '#22E0FF', 0.8);
+  draw.strokeDetectionFrame(ctx, {}, '#22E0FF', 0.8);
+  assert.deepEqual([...new Set(calls)], ['stroke']);
+  for (const paint of [draw.paintDetectionBracket, draw.paintDetectionFrame]) {
+    calls.length = 0;
+    paint(ctx, {}, '#22E0FF', 0.8);
+    assert.deepEqual(calls, ['save', 'stroke', 'stroke', 'stroke', 'restore']);
+  }
+});
+
 test('unified bracket passes force source-over under every inherited sensor theme', async () => {
   const { paintTransitBracket } = await import('./detectionDraw.js');
   for (const theme of ['normal', 'thermal', 'surveillance', 'noir', 'retro']) {
