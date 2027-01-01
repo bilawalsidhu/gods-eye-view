@@ -220,6 +220,9 @@ export function createAnnotationResolver({
    * @param {boolean} [opts.deferFootprint]  Progressive mode: return the anchor immediately
    *                                    (ring:null) plus a `resolveOutline()` continuation the
    *                                    caller runs AFTER drawing, upgrading the mark in place.
+   * @param {{lat: number, lon: number, radiusKm: number|null, bias: string|null}|null} [opts.view]
+   *                                    The view the name was asked over, for a lookup the camera
+   *                                    can move during. Default: the camera's view now.
    * @returns {Promise<null | {
    *   lon: number, lat: number, height: number,
    *   ring: Array<[number, number]> | null,
@@ -242,6 +245,7 @@ export function createAnnotationResolver({
     deferFootprint = false,
     allowDistant = false,
     onFarMatch = null,
+    view = null,
     screenX,
     screenY,
     osmId = null,
@@ -313,8 +317,7 @@ export function createAnnotationResolver({
       !compoundAsk &&
       !NON_ADMIN_ENTITY_KINDS.has(entityKind)
     ) {
-      const center =
-        pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+      const center = view ?? recoveryCenter(viewer);
       bundledCenter = center;
       const admin = await findAdminArea(trace.query, { near: center }).catch(
         () => null,
@@ -331,7 +334,7 @@ export function createAnnotationResolver({
       if (intent !== 'around_the_thing' && !isMonumentLikeQuery(trace.query)) {
         const area = await bundledAreaNear(trace.query, center, {
           entityKind,
-          viewRadiusKm: viewportProximity(viewer)?.radiusKm ?? null,
+          viewRadiusKm: (view ?? viewportProximity(viewer))?.radiusKm ?? null,
         });
         signal?.throwIfAborted();
         if (area) return bundledAdminTarget(viewer, area, trace.query, signal);
@@ -341,8 +344,7 @@ export function createAnnotationResolver({
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
       const query = String(target || '').trim();
       if (query) {
-        const center =
-          pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+        const center = view ?? recoveryCenter(viewer);
         // Monument / grounds names scatter under Geocoding — try a view-biased Places Text Search FIRST.
         // A hit near the view centre is trusted (skips the proximity gate, like the osm-local snap); on a
         // miss we fall through to geocode + fetchLocalMonument below. The model's entityKind counts too:
@@ -388,7 +390,7 @@ export function createAnnotationResolver({
         if (source !== 'places') {
           const geocoded = await geocodePlace(
             query,
-            viewportBias(viewer),
+            view ? view.bias : viewportBias(viewer),
             signal,
             placeSearch,
           );
@@ -492,8 +494,7 @@ export function createAnnotationResolver({
       source === 'geocode' &&
       (isMonumentLikeQuery(target) || entityKind === 'point_feature')
     ) {
-      const center =
-        pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+      const center = view ?? recoveryCenter(viewer);
       if (center) {
         const mon = await fetchLocalMonument(
           center.lat,
@@ -526,7 +527,7 @@ export function createAnnotationResolver({
     // footprint resolution below re-checks its own recentered centroid against the same bound — a
     // polygon that would drag a good anchor out of plausibility is dropped (the mark stays an
     // honest point) rather than rejecting the whole annotation.
-    const vpGate = viewportProximity(viewer);
+    const vpGate = view ?? viewportProximity(viewer);
     const gateDrift = (gLat, gLon) => {
       if (!vpGate) return null; // no camera info → pass
       const driftKm = approxDistanceKm(vpGate.lat, vpGate.lon, gLat, gLon);
@@ -965,7 +966,7 @@ export function createAnnotationResolver({
       pointLike,
       groundsLike,
       around: intent === 'around_the_thing',
-      view: viewportProximity(viewer),
+      view: vpGate,
       signal,
       credit: (kind) =>
         registerDynamicCredit(
@@ -2753,6 +2754,7 @@ export function createAnnotationResolver({
     isGroundsLikeAsk,
     selectFootprint,
     viewportBias,
+    viewportProximity,
     recoveryCenter,
     placesNearViewRecovery,
     resolveRegionRingForQuery,

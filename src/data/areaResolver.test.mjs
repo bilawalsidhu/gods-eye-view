@@ -6,17 +6,20 @@
 // Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createAreaStore, summarizeArea } from './areaStore.js';
 import {
   AREA_CANDIDATE_ID_PATTERN,
   createAreaResolver,
   distinctAdminPlaces,
   isAreaCandidateId,
+  isSharedAreaName,
   MAX_AREA_CANDIDATE_ID_LENGTH,
   splitLevelWord,
 } from './areaResolver.js';
 import { pointInPreparedArea } from './areaGeometry.js';
 import { findAdminCandidates } from './adminBoundaries.js';
+import { findNaturalRegion, listRegions } from './naturalEarthRegions.js';
 
 const square = (w, s, e, n) => [
   [w, s],
@@ -419,6 +422,47 @@ test('the view settles an ambiguous name only when it is inside one of them', as
   view = { lat: 31, lon: 71 };
   const again = await moving.resolver.resolve({ query: 'Punjab' });
   assert.equal(again.record.meta.country, 'Pakistan');
+  // The view the question was asked over decides, not a later one.
+  view = { lat: 0, lon: 0 };
+  const late = moving.resolver.resolve({ query: 'Punjab' });
+  view = { lat: 31, lon: 75.5 };
+  assert.equal((await late).needsClarification, true);
+});
+
+test('the shared names known before the packs load are the ones the packs share', async () => {
+  const names = new Set((await listRegions()).map(({ name }) => name));
+  for (const pack of ['countries', 'states_provinces']) {
+    const { features } = JSON.parse(
+      readFileSync(
+        new URL(`./local_data/natural_earth/${pack}.json`, import.meta.url),
+      ),
+    );
+    for (const { name, nameEn, alt = [] } of features)
+      for (const each of [name, nameEn, ...alt]) if (each) names.add(each);
+  }
+  const resolver = createAreaResolver({
+    store: createAreaStore(),
+    findNaturalRegion,
+    findAdminCandidates,
+  });
+  const wrong = [];
+  for (const name of names)
+    for (const query of [
+      name,
+      `${name} Province`,
+      `Province of ${name}`,
+      `${name} State`,
+      `State of ${name}`,
+    ]) {
+      const { needsClarification } = await resolver.resolve({ query });
+      if (Boolean(needsClarification) !== isSharedAreaName(query))
+        wrong.push(query);
+    }
+  assert.deepEqual(wrong, []);
+  assert.equal(isSharedAreaName('Central Province'), true);
+  assert.equal(isSharedAreaName('State of Georgia'), false);
+  assert.equal(isSharedAreaName('the Punjab'), true);
+  assert.equal(isSharedAreaName('Georgia, USA'), false);
 });
 
 test('a qualifier skips the natural-region pack, which cannot check it', async () => {

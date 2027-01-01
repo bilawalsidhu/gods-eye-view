@@ -17,12 +17,13 @@
  *   findNaturalRegion(query) → {name, polygons, kind}|null
  *   findAdminCandidates(query) → Array<AdminArea> (see data/adminBoundaries.js)
  *   findApproximateRegion(query) → {name, center, radiusKm, basis?}|null
- *   resolveNamedOutline(query, {level, levelHint, signal}) →
+ *   resolveNamedOutline(query, {level, levelHint, view, signal}) →
  *     {ok:true, name, polygons, source, rung, approximate?, country?, adminLevel?, bundledUnit?}
  *     |{ok:false, code, error}
  *     (`adminLevel`, the level of the resolved unit, wins over the level asked for;
  *     `bundledUnit`, the AdminArea an outline is, keeps that unit's own area id)
- *   viewCenter() → {lat, lon}|null
+ *   viewCenter() → {lat, lon}|null, read once as a lookup starts and handed to
+ *     `resolveNamedOutline` as `view`, with any other fields it has
  *
  * @module data/areaResolver
  */
@@ -62,6 +63,73 @@ export function normalizeAreaQuery(text) {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^the /, '');
+}
+
+/**
+ * The names the resolver asks about, because the bundled packs have several
+ * places of each, for a caller that cannot wait for the packs. Without accents.
+ * With "province" or "state" a name can mean one place ("Punjab Province"), so
+ * the ones that still mean several are listed too. A test holds the list to the
+ * packs.
+ */
+const SHARED_NAMES = new Set([
+  'adamawa',
+  'almaty',
+  'altai republic',
+  'amazonas',
+  'amazonas state',
+  'antananarivo',
+  'antananarivo province',
+  'bolivar',
+  'buenos aires',
+  'capital',
+  'central',
+  'central province',
+  'cordillera oriental',
+  'cordoba',
+  'eastern',
+  'flores',
+  'gaza',
+  'georgia',
+  'huila',
+  'kyiv',
+  'lima',
+  'maputo',
+  'maputo province',
+  'minsk',
+  'minsk oblast',
+  'misiones',
+  'moscow',
+  'niger',
+  'north',
+  'north province',
+  'north west',
+  'northern',
+  'northwestern',
+  'parwan',
+  'parwan province',
+  'port louis',
+  'punjab',
+  'santa cruz',
+  'south',
+  'south province',
+  'southern',
+  'sucre',
+  'tashkent',
+  'toamasina',
+  'toamasina province',
+  'urozgan',
+  'urozgan province',
+  'washington',
+  'western',
+  'western province',
+]);
+
+/** Whether a name alone means several bundled places ("Georgia", "Punjab"). */
+export function isSharedAreaName(query) {
+  const name = foldLatinMarks(normalizeAreaQuery(query));
+  // "State of Amazonas" is "Amazonas State".
+  return SHARED_NAMES.has(name.replace(/^(province|state) of (.+)$/, '$2 $1'));
 }
 
 /** Words that name the kind of area rather than the area. */
@@ -357,7 +425,7 @@ export function createAreaResolver({
     return { ok: true, record, confidence, rung: 'bundled' };
   }
 
-  async function lookup({ query, level, within }, { signal }) {
+  async function lookup({ query, level, within, center }, { signal }) {
     const { level: levelHint } = splitLevelWord(query);
     const searchText = within ? `${query}, ${within}` : query;
     let bundledRefusal = null;
@@ -479,7 +547,6 @@ export function createAreaResolver({
         return storeAdmin(places[0], 0.95, identity);
       }
       if (places.length > 1) {
-        const center = viewCenter();
         const holding = center
           ? places.filter((admin) => {
               const prepared = prepareArea(admin.polygons);
@@ -509,6 +576,7 @@ export function createAreaResolver({
     const outline = await resolveNamedOutline(searchText, {
       level,
       levelHint,
+      view: center,
       signal,
     });
     signal?.throwIfAborted?.();
@@ -620,8 +688,9 @@ export function createAreaResolver({
     // The outline ladder and geocoder pick by the view ("Springfield" over
     // Illinois), so an answer is reused or shared only within the same
     // ~2° view cell. A name that normalizes to nothing is never cached.
+    const center = viewCenter();
     const key = nameKey
-      ? `${nameKey}|${level || ''}|${normalizeAreaQuery(within)}|${viewCell(viewCenter())}`
+      ? `${nameKey}|${level || ''}|${normalizeAreaQuery(within)}|${viewCell(center)}`
       : null;
     const recalled = key ? store.recallQuery(key) : null;
     if (recalled)
@@ -643,7 +712,10 @@ export function createAreaResolver({
       // must not cancel the answer a repeat is waiting on. The resolver's own
       // lifetime still owns the provider work, so final teardown stops it.
       activeLookups += 1;
-      pending = lookup({ query, level, within }, { signal: lifetime.signal })
+      pending = lookup(
+        { query, level, within, center },
+        { signal: lifetime.signal },
+      )
         .then((result) => {
           assertActive();
           if (result.ok && key && !result.byView)

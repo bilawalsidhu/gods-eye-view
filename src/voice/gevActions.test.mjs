@@ -80,7 +80,7 @@ import {
   bindFakeCesiumCamera,
   fakeCameraPort,
 } from '../testSupport/fakeCameraPort.mjs';
-import { poseAt, scenes } from '../testSupport/cameraPoses.mjs';
+import { poseAt, scenes, viewOf } from '../testSupport/cameraPoses.mjs';
 import { seenHeightM, viewFrameOf, viewFrameTest } from '../geo/viewFrame.js';
 import { mapAnalystRecord } from '../data/flights.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
@@ -90,6 +90,7 @@ import {
 } from '../data/aircraftIconLayer.js';
 import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
 import { bindRenderer, cameraOf } from '../render/rendererOf.js';
+import { vesselViewArea } from '../layers/vessels/cameraArea.js';
 import { entityFollowTarget, isFollowing } from '../data/followed.js';
 import {
   beginSpotlightReconcile,
@@ -100,6 +101,7 @@ import {
   getSpotlightState,
   isSpotlightActive,
   isSpotlightMatch,
+  setSpotlight,
   spotlightVisit,
 } from '../data/spotlight.js';
 import { formatResultCardView } from './voiceCardPresentation.js';
@@ -14635,6 +14637,9 @@ function flyingVoiceViewer({
   lat = 37.77,
   lon = -122.42,
   height = 500_000,
+  holdFlights = false,
+  pose = null,
+  ports = {},
 } = {}) {
   const flights = [];
   const positionCartographic = {
@@ -14649,53 +14654,57 @@ function flyingVoiceViewer({
     positionCartographic.longitude = carto.longitude;
     positionCartographic.height = nextHeight ?? carto.height;
   };
-  return bindFakeCesiumCamera({
-    flights,
-    clock: { onTick: { addEventListener: () => () => {} } },
-    scene: {
-      globe: null,
-      canvas: {
-        clientWidth: 1280,
-        clientHeight: 720,
-        addEventListener() {},
-        removeEventListener() {},
+  return bindFakeCesiumCamera(
+    {
+      flights,
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: {
+        globe: null,
+        canvas: {
+          clientWidth: 1280,
+          clientHeight: 720,
+          addEventListener() {},
+          removeEventListener() {},
+        },
+      },
+      camera: {
+        positionCartographic,
+        moveEnd: { addEventListener: () => () => {} },
+        cancelFlight() {},
+        computeViewRectangle() {
+          const half = Math.max(
+            1,
+            Math.min(20, positionCartographic.height / 100_000),
+          );
+          const cLat = Cesium.Math.toDegrees(positionCartographic.latitude);
+          const cLon = Cesium.Math.toDegrees(positionCartographic.longitude);
+          return Cesium.Rectangle.fromDegrees(
+            cLon - half,
+            cLat - half,
+            cLon + half,
+            cLat + half,
+          );
+        },
+        ...pose,
+        flyTo(opts) {
+          flights.push(opts);
+          syncCarto(opts?.destination);
+          opts?.complete?.();
+        },
+        flyToBoundingSphere(sphere, opts) {
+          flights.push({ sphere, ...opts });
+          syncCarto(
+            sphere?.center,
+            opts?.offset?.range || Math.max(200_000, (sphere?.radius || 0) * 2),
+          );
+          if (!holdFlights) opts?.complete?.();
+        },
+        lookAt() {},
+        lookAtTransform() {},
       },
     },
-    camera: {
-      positionCartographic,
-      moveEnd: { addEventListener: () => () => {} },
-      cancelFlight() {},
-      computeViewRectangle() {
-        const half = Math.max(
-          1,
-          Math.min(20, positionCartographic.height / 100_000),
-        );
-        const cLat = Cesium.Math.toDegrees(positionCartographic.latitude);
-        const cLon = Cesium.Math.toDegrees(positionCartographic.longitude);
-        return Cesium.Rectangle.fromDegrees(
-          cLon - half,
-          cLat - half,
-          cLon + half,
-          cLat + half,
-        );
-      },
-      flyTo(opts) {
-        flights.push(opts);
-        syncCarto(opts?.destination);
-        opts?.complete?.();
-      },
-      flyToBoundingSphere(sphere, opts) {
-        flights.push({ sphere, ...opts });
-        syncCarto(
-          sphere?.center,
-          opts?.offset?.range || Math.max(200_000, (sphere?.radius || 0) * 2),
-        );
-        opts?.complete?.();
-      },
-      lookAt() {},
-      lookAtTransform() {},
-    },
-  });
+    ports,
+  );
 }
 
 function makeSpotlightRunner(
@@ -14708,6 +14717,7 @@ function makeSpotlightRunner(
     resolveNamedScope = region ? async () => region : null,
     onToggle = null,
     withActivity = false,
+    runnerOptions = {},
   } = {},
 ) {
   clearSpotlight();
@@ -14769,6 +14779,7 @@ function makeSpotlightRunner(
     styleManager,
     dataManager,
     ...(resolveNamedScope ? { areaOptions: { resolveNamedScope } } : {}),
+    ...runnerOptions,
   });
   t.after(() => {
     run.dispose();
@@ -15190,6 +15201,775 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.doesNotMatch(card.title, /\b0\b/);
   assert.equal(card.totalCount, null);
   assert.equal(card.coverageStatus, 'loading');
+});
+
+/** Singapore as the place search and the outline source give it. */
+const SINGAPORE = Object.freeze({
+  lat: 1.3521,
+  lng: 103.8198,
+  name: 'Singapore',
+  label: 'Singapore',
+  types: ['locality', 'political'],
+  viewport: {
+    southwest: { lat: 1.16, lng: 103.6 },
+    northeast: { lat: 1.47, lng: 104.1 },
+  },
+});
+const SINGAPORE_OUTLINE = Object.freeze({
+  ring: [
+    [103.6, 1.2],
+    [104.1, 1.2],
+    [104.1, 1.5],
+    [103.6, 1.5],
+    [103.6, 1.2],
+  ],
+  outlineSource: 'nominatim',
+});
+const SHIPS_NEAR_SINGAPORE = Object.freeze({
+  layers: ['ais-live-vessels'],
+  scope: { kind: 'region', name: 'Singapore' },
+  show: 'highlight',
+});
+
+const NEVER = new Promise(() => {});
+const placeBox = (west, south, east, north) => ({
+  southwest: { lat: south, lng: west },
+  northeast: { lat: north, lng: east },
+});
+
+/**
+ * A runner over New York with one ship off Singapore, whose boundary lookup
+ * runs until `outline` settles.
+ */
+function makeSlowBoundaryRunner(
+  t,
+  {
+    outline = NEVER,
+    camera,
+    place = SINGAPORE,
+    geocode = async () => ({ place, answered: true }),
+    styleManager,
+    modules = {
+      'ais-live-vessels': [
+        vesselRow('SG-1', '563000001', { lat: 1.25, lon: 103.8 }),
+      ],
+    },
+    areaOptions = {},
+    ...options
+  } = {},
+) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const outlineCalls = [];
+  const context = makeSpotlightRunner(t, {
+    camera: camera ?? { lat: 40.71, lon: -74.0, height: 60_000 },
+    styleManager,
+    modules,
+    ...options,
+    runnerOptions: {
+      placeSearch: { geocode },
+      // A flight by name waits for the region pack the boundary waits for.
+      searchNavigation: () => NEVER,
+      // The bundled outlines hold Singapore: without them the slow one is asked.
+      areaOptions: {
+        findRegion: async () => null,
+        findAdminCandidates: async () => [],
+        ...areaOptions,
+      },
+      annotationResolver: {
+        resolveAnnotationTarget: async ({ target }) => ({
+          lat: SINGAPORE.lat,
+          lon: SINGAPORE.lng,
+          label: target,
+          ring: null,
+          resolveOutline: () => {
+            outlineCalls.push(target);
+            // Only the first lookup ever answers.
+            return outlineCalls.length === 1 ? outline : NEVER;
+          },
+        }),
+      },
+    },
+  });
+  return { ...context, outlineCalls };
+}
+
+const showIn = (name, layer = 'ais-live-vessels') => ({
+  layers: [layer],
+  scope: { kind: 'region', name },
+  show: 'highlight',
+});
+
+/** Run a query, passing each 3 s wait, until it answers or `waits` have passed. */
+async function askPastBoundaryWaits(t, run, args, waits = 6) {
+  let answer = null;
+  run('analyst_query', args).then((result) => {
+    answer = result;
+  });
+  for (let i = 0; !answer && i < waits; i += 1) {
+    await turns(10);
+    t.mock.timers.tick(3_000);
+    await turns(10);
+  }
+  assert.ok(answer, `no answer after ${waits * 3} s`);
+  return answer;
+}
+
+/** Where the fake camera is, in degrees. */
+function cameraPoint(viewer) {
+  const { latitude, longitude } = viewer.camera.positionCartographic;
+  return {
+    lat: Cesium.Math.toDegrees(latitude),
+    lon: Cesium.Math.toDegrees(longitude),
+  };
+}
+
+function assertCameraOver(viewer, { lat, lng }) {
+  const at = cameraPoint(viewer);
+  assert.ok(
+    Math.abs(at.lat - lat) < 1 && Math.abs(at.lon - lng) < 1,
+    `the camera is at ${JSON.stringify(at)}`,
+  );
+}
+
+test('analyst_query with show flies to the place when its boundary lookup times out, and says nothing was highlighted', async (t) => {
+  const { run, viewer } = makeSlowBoundaryRunner(t);
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+  assert.equal(viewer.flights.length, 1, 'the camera flew once');
+  assertCameraOver(viewer, SINGAPORE);
+  assert.equal(answer.ok, false);
+  assert.equal(answer.code, 'region-timeout');
+  assert.equal(answer.autoFlew, true);
+  assert.match(answer.error, /map moved to Singapore/);
+  assert.match(answer.error, /nothing was counted or highlighted/);
+  assert.equal(isSpotlightActive(), false);
+});
+
+test('a timed-out boundary flies down to a place seen from far above', async (t) => {
+  for (const viewport of [SINGAPORE.viewport, null])
+    await t.test(viewport ? 'with an extent' : 'with no extent', async (t) => {
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        place: { ...SINGAPORE, viewport },
+        camera: { lat: SINGAPORE.lat, lon: SINGAPORE.lng, height: 23_000_000 },
+      });
+      const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+      assert.equal(viewer.flights.length, 1);
+      assert.equal(answer.autoFlew, true);
+      assert.match(answer.error, /map moved to Singapore/);
+    });
+});
+
+test('a place shown without its boundary is framed whole, over its own point', async (t) => {
+  for (const [name, place, leastRangeM] of [
+    [
+      'Port of Singapore',
+      { lat: 1.26, lng: 103.84, viewport: placeBox(103.6, 1, 104.05, 1.45) },
+      100_000,
+    ],
+    [
+      'Baltic Sea',
+      { lat: 58, lng: 20, viewport: placeBox(9, 53, 30, 66) },
+      1_000_000,
+    ],
+    ['South China Sea', { lat: 12, lng: 114, viewport: null }, 3_500_000],
+    // The name asked leaves out the word: the place found has it.
+    [
+      'Mediterranean',
+      { name: 'Mediterranean Sea', lat: 35, lng: 20, viewport: null },
+      3_500_000,
+    ],
+    // Extents that span every longitude: their middle is another continent.
+    [
+      'United States',
+      { lat: 39, lng: -98, viewport: placeBox(-180, -14, 180, 71) },
+      1_000_000,
+    ],
+    [
+      'New Zealand',
+      { lat: -41, lng: 174, viewport: placeBox(-180, -48, 180, -34) },
+      1_000_000,
+    ],
+  ])
+    await t.test(name, async (t) => {
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        camera: { lat: -33.9, lon: 18.4, height: 60_000 },
+        place: { name, label: name, types: [], ...place },
+      });
+      await askPastBoundaryWaits(t, run, showIn(name));
+      assert.equal(viewer.flights.length, 1);
+      assertCameraOver(viewer, place);
+      assert.ok(viewer.flights[0].offset.range >= leastRangeM);
+    });
+});
+
+test('a bundled strait is framed as a strait while its boundary is slow', async (t) => {
+  let searches = 0;
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    geocode: async () => {
+      searches += 1;
+      return { place: null, answered: true };
+    },
+    areaOptions: { findRegion: () => NEVER },
+  });
+  const answer = await askPastBoundaryWaits(t, run, showIn('Strait of Hormuz'));
+  assertCameraOver(viewer, { lat: 26.57, lng: 56.25 });
+  assert.equal(viewer.flights[0].offset.range, 210_000);
+  assert.match(answer.error, /map moved to Strait of Hormuz/);
+  assert.equal(searches, 0, 'the strait is known without a search');
+});
+
+test('a slow boundary asks an embedding application about the place first', async (t) => {
+  const circle = (name, lat, lon, radiusKm) => ({
+    name,
+    center: { lat, lon },
+    radiusKm,
+  });
+  const box = (name, west, south, east, north) => ({
+    name,
+    bbox: [west, south, east, north],
+  });
+  for (const { title, name, known, found, searched, over, says } of [
+    {
+      title: 'a circle it knows',
+      name: 'Harbour Approach',
+      known: circle('Harbour Approach', 4, 100, 400),
+      over: { lat: 4, lng: 100 },
+      says: /map moved to Harbour Approach/,
+    },
+    {
+      title: 'a box it knows',
+      name: 'Northern Sector',
+      known: box('Northern Sector', 30, 12, 60, 40),
+      over: { lat: 26, lng: 45 },
+      says: /map moved to Northern Sector/,
+    },
+    {
+      title: 'a region it gives a name of its own',
+      name: 'sector:7',
+      known: circle('Outer Harbour', 4, 100, 400),
+      over: { lat: 4, lng: 100 },
+      says: /map moved to Outer Harbour\./,
+    },
+    {
+      title: 'its own circle for a built-in strait',
+      name: 'Strait of Hormuz',
+      known: circle('Strait of Hormuz', 24, 60, 300),
+      over: { lat: 24, lng: 60 },
+      says: /map moved to Strait of Hormuz/,
+    },
+    {
+      title: 'a built-in strait it does not know',
+      name: 'Strait of Hormuz',
+      over: { lat: 26.57, lng: 56.25 },
+      says: /map moved to Strait of Hormuz/,
+    },
+    {
+      title: 'a place only its search knows',
+      name: 'Singapore',
+      found: SINGAPORE,
+      searched: ['Singapore'],
+      over: SINGAPORE,
+      says: /map moved to Singapore/,
+    },
+    {
+      title: 'a name its search refuses',
+      name: 'area:1',
+      searched: ['area:1'],
+      says: /map did not move/,
+    },
+  ])
+    await t.test(title, async (t) => {
+      const searches = [];
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        geocode: async () => assert.fail('the runner searched around it'),
+        areaOptions: {
+          findRegion: () => NEVER,
+          resolveNamedScope: async () => known ?? null,
+          placeSearch: {
+            geocode: async (query) => {
+              searches.push(query);
+              return { place: found ?? null, answered: true };
+            },
+          },
+        },
+      });
+      const answer = await askPastBoundaryWaits(t, run, showIn(name));
+      assert.equal(answer.code, 'region-timeout');
+      assert.match(answer.error, says);
+      assert.equal(answer.autoFlew, over ? true : undefined);
+      assert.equal(viewer.flights.length, over ? 1 : 0);
+      if (over) assertCameraOver(viewer, over);
+      assert.deepEqual(searches, searched ?? []);
+    });
+});
+
+test('a shared name is asked about, not shown where an embedding application has it', async (t) => {
+  let asked = 0;
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    areaOptions: {
+      findRegion: () => NEVER,
+      resolveNamedScope: async () => {
+        asked += 1;
+        return { center: { lat: 42, lon: 43.5 }, radiusKm: 250 };
+      },
+    },
+  });
+  const answer = await askPastBoundaryWaits(t, run, showIn('Georgia'));
+  assert.equal(answer.code, 'region-timeout');
+  assert.match(answer.error, /map did not move/);
+  assert.equal(viewer.flights.length, 0);
+  assert.equal(asked, 0);
+});
+
+test('analyst_query with show answers in full when the boundary arrives during the flight', async (t) => {
+  const outline = Promise.withResolvers();
+  const { run, viewer, outlineCalls } = makeSlowBoundaryRunner(t, {
+    outline: outline.promise,
+    camera: { lat: 40.71, lon: -74.0, height: 60_000, holdFlights: true },
+  });
+  const pending = run('analyst_query', SHIPS_NEAR_SINGAPORE);
+  await turns();
+  t.mock.timers.tick(3_000);
+  await until(() => viewer.flights.length === 1);
+  outline.resolve(SINGAPORE_OUTLINE);
+  await turns(10);
+  viewer.flights[0].complete();
+  const answer = await pending;
+  assert.equal(answer.ok, true, answer.error);
+  assert.equal(answer.count, 1);
+  assert.equal(answer.autoFlew, true);
+  assert.equal(viewer.flights.length, 1, 'no second flight');
+  assert.equal(outlineCalls.length, 1, 'one boundary lookup');
+  assert.equal(isSpotlightActive(), true);
+});
+
+test('a boundary wider than the view flown to is framed, so its ships can load', async (t) => {
+  const outline = Promise.withResolvers();
+  let viewer = null;
+  const context = makeSlowBoundaryRunner(t, {
+    outline: outline.promise,
+    withActivity: true,
+    place: { ...SINGAPORE, viewport: null },
+    modules: {
+      'ais-live-vessels': {
+        // The layer holds what the camera asks for, as it does in the app.
+        getStats: () => ({
+          count: 1,
+          lastUpdate: 1,
+          appliedGeneration: 2,
+          appliedArea: vesselViewArea(viewer),
+        }),
+        getAnalystRecords: () => [
+          vesselRow('SG-1', '563000001', { lat: 1.25, lon: 103.8 }),
+        ],
+      },
+    },
+  });
+  viewer = context.viewer;
+  const pending = context.run('analyst_query', SHIPS_NEAR_SINGAPORE);
+  await turns();
+  t.mock.timers.tick(3_000);
+  await until(() => viewer.flights.length === 1);
+  const [west, south, east, north] = [100, -2, 108, 5];
+  outline.resolve({
+    ring: [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+      [west, south],
+    ],
+    outlineSource: 'nominatim',
+  });
+  const answer = await pending;
+  assert.equal(viewer.flights.length, 2);
+  assert.equal(answer.coverageStatus, 'ready');
+  assert.equal(answer.count, 1);
+});
+
+test('a boundary that arrives while the place is searched is used', async (t) => {
+  for (const [name, camera, result] of [
+    [
+      'the place is not found',
+      undefined,
+      () => ({ place: null, answered: true }),
+    ],
+    ['the search fails', undefined, () => Promise.reject(new Error('down'))],
+    [
+      'the place is in view',
+      { lat: 1.35, lon: 103.8, height: 60_000 },
+      () => ({ place: SINGAPORE, answered: true }),
+    ],
+  ])
+    await t.test(name, async (t) => {
+      const outline = Promise.withResolvers();
+      const search = Promise.withResolvers();
+      const { run } = makeSlowBoundaryRunner(t, {
+        camera,
+        outline: outline.promise,
+        geocode: () => search.promise.then(result),
+      });
+      const pending = run('analyst_query', SHIPS_NEAR_SINGAPORE);
+      await turns();
+      t.mock.timers.tick(3_000);
+      await turns(10);
+      outline.resolve(SINGAPORE_OUTLINE);
+      await turns(10);
+      search.resolve();
+      const answer = await pending;
+      assert.equal(answer.ok, true, answer.error);
+      assert.equal(answer.count, 1);
+    });
+});
+
+/**
+ * A camera over Singapore, turned or tilted, and a place at a distance from
+ * it, inside the rectangle around the view.
+ */
+function seenFrom(height, heading, pitch, northKm, eastKm, groundM = 0) {
+  const pose = poseAt(1.35, 103.8, height, heading, pitch, {
+    fovy: Math.PI / 5,
+  });
+  const { position, direction, up, right, fovy, aspectRatio } = pose;
+  const { west, south, east, north } = viewOf(pose).rect;
+  return {
+    camera: {
+      lat: 1.35,
+      lon: 103.8,
+      height,
+      pose: {
+        positionWC: position,
+        directionWC: direction,
+        upWC: up,
+        rightWC: right,
+        frustum: { fovy, aspectRatio, near: 1, far: 1e10 },
+        computeViewRectangle: () =>
+          Cesium.Rectangle.fromDegrees(west, south, east, north),
+      },
+      ports: {
+        globe: { isGlobeVisible: () => true },
+        query: { sampleHeightNow: () => groundM },
+      },
+    },
+    place: {
+      ...SINGAPORE,
+      lat: 1.35 + northKm / 111.32,
+      lng: 103.8 + eastKm / 111.32,
+    },
+  };
+}
+
+test('a boundary is flown to when its middle is outside the rectangle around the view', async (t) => {
+  for (const [name, view, [west, south, east, north], flights] of [
+    // The middle is off the screen, over 10 km to the side.
+    ['a tilted view into it', [2_600, 0, -20], [103.7, 1.3, 104.1, 1.5], 0],
+    [
+      'a tilted view away from it',
+      [2_600, 0, -20],
+      [103.7, 1.1, 104.1, 1.3],
+      1,
+    ],
+    [
+      'a low view of one block of it',
+      [300, 0, -90],
+      [103.7, 1.3, 104.1, 1.5],
+      1,
+    ],
+    ['a level view over it', [2_600, 0, 0], [103.79, 1.34, 103.81, 1.36], 1],
+  ])
+    await t.test(name, async (t) => {
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        camera: seenFrom(...view, 0, 0).camera,
+        outline: Promise.resolve({
+          ring: [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+          outlineSource: 'nominatim',
+        }),
+        modules: {
+          'ais-live-vessels': [
+            vesselRow('SG-1', '563000001', {
+              lat: (south + north) / 2,
+              lon: (west + east) / 2,
+            }),
+          ],
+        },
+      });
+      const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+      assert.equal(answer.ok, true, answer.error);
+      assert.equal(answer.count, 1);
+      assert.equal(viewer.flights.length, flights);
+    });
+});
+
+test('a timed-out boundary moves the camera only for a place that is asked to be shown, found and out of view', async (t) => {
+  const cases = [
+    { name: 'list only', args: { show: 'list' }, says: null },
+    {
+      name: 'place not found',
+      options: { place: null },
+      says: /map did not move/,
+    },
+    {
+      name: 'already in view',
+      options: { camera: { lat: 1.35, lon: 103.8, height: 60_000 } },
+      says: /Singapore is already in view/,
+    },
+    {
+      name: 'off the screen of a turned camera',
+      options: seenFrom(2_000, 45, -90, 1, 1),
+      says: /map moved to Singapore/,
+      flights: 1,
+    },
+    {
+      name: 'off the screen of a tilted camera',
+      options: seenFrom(5_000, 0, -20, 10, 15),
+      says: /map moved to Singapore/,
+      flights: 1,
+    },
+    {
+      name: 'in the middle of a tilted screen over high ground',
+      options: seenFrom(2_600, 0, -20, 2.7, 0, 1_600),
+      says: /Singapore is already in view/,
+    },
+  ];
+  for (const { name, options, args, says, flights = 0 } of cases)
+    await t.test(name, async (t) => {
+      const { run, viewer } = makeSlowBoundaryRunner(t, options);
+      const answer = await askPastBoundaryWaits(t, run, {
+        ...SHIPS_NEAR_SINGAPORE,
+        ...args,
+      });
+      assert.equal(answer.code, 'region-timeout');
+      assert.equal(answer.autoFlew, flights ? true : undefined);
+      if (says) assert.match(answer.error, says);
+      assert.equal(viewer.flights.length, flights);
+    });
+});
+
+test('a name that means several places is asked about, and the camera chooses none of them', async (t) => {
+  for (const [name, lat, lng] of [
+    ['Georgia', 32.7, -83.2],
+    ['Punjab', 31, 75.4],
+  ])
+    await t.test(name, async (t) => {
+      const pack = Promise.withResolvers();
+      const { run, viewer } = makeSlowBoundaryRunner(t, {
+        place: {
+          name,
+          label: name,
+          lat,
+          lng,
+          types: ['administrative_area_level_1'],
+          viewport: placeBox(lng - 2, lat - 2, lng + 2, lat + 2),
+        },
+        // The bundled countries and states are the real ones.
+        areaOptions: {
+          findRegion: () => pack.promise,
+          findAdminCandidates: undefined,
+        },
+      });
+      const slow = await askPastBoundaryWaits(t, run, showIn(name));
+      assert.equal(slow.code, 'region-timeout');
+      assert.match(slow.error, /map did not move/);
+      // Asked again, the regions load after the first wait.
+      const pending = run('analyst_query', showIn(name));
+      await turns(10);
+      t.mock.timers.tick(3_000);
+      await turns(10);
+      pack.resolve(null);
+      const answer = await pending;
+      assert.equal(answer.code, 'NEEDS_CLARIFICATION');
+      assert.ok(answer.candidates.length > 1);
+      assert.equal(answer.autoFlew, undefined);
+      assert.equal(viewer.flights.length, 0);
+    });
+});
+
+test('a place with no boundary is shown with its layers, whichever answer comes first', async (t) => {
+  for (const first of ['the boundary', 'the place'])
+    await t.test(`${first} answers first`, async (t) => {
+      const outline = Promise.withResolvers();
+      const search = Promise.withResolvers();
+      const { run, viewer, toggled } = makeSlowBoundaryRunner(t, {
+        outline: outline.promise,
+        modules: { 'ais-live-vessels': false },
+        geocode: () => search.promise,
+      });
+      const place = { ...SINGAPORE, name: 'Fort Canning', types: [] };
+      const pending = run('analyst_query', showIn('Fort Canning'));
+      await turns();
+      t.mock.timers.tick(3_000);
+      await turns(10);
+      if (first === 'the boundary') {
+        outline.resolve(null);
+        await turns(10);
+        search.resolve({ place, answered: true });
+      } else {
+        search.resolve({ place, answered: true });
+        await until(() => viewer.flights.length === 1);
+        outline.resolve(null);
+      }
+      const answer = await pending;
+      assert.equal(answer.code, 'REGION_UNRESOLVED');
+      assert.equal(viewer.flights.length, 1);
+      assert.equal(answer.autoFlew, true);
+      assert.match(answer.error, /map moved to Fort Canning/);
+      assert.deepEqual(toggled, [['ais-live-vessels', true]]);
+      assert.deepEqual(answer.layersTurnedOn, ['ais-live-vessels']);
+    });
+});
+
+test('a city with no boundary is counted where the camera flew, not at a namesake', async (t) => {
+  const outline = Promise.withResolvers();
+  const illinois = { lat: 39.8, lng: -89.65 };
+  const massachusetts = { lat: 42.1, lng: -72.59 };
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    outline: outline.promise,
+    camera: { lat: 39.9, lon: -88.2, height: 60_000 },
+    modules: {
+      'ais-live-vessels': [
+        vesselRow('IL-1', '366000001', { lat: 39.8, lon: -89.65 }),
+      ],
+    },
+    geocode: async (_query, { bias } = {}) => {
+      const west = bias ? Number(bias.split('|')[0].split(',')[1]) : 0;
+      const at = west < -85 ? illinois : massachusetts;
+      return {
+        answered: true,
+        place: { ...at, name: 'Springfield', types: ['locality'] },
+      };
+    },
+  });
+  const pending = run('analyst_query', showIn('Springfield'));
+  await turns();
+  t.mock.timers.tick(3_000);
+  await until(() => viewer.flights.length === 1);
+  outline.resolve(null);
+  const answer = await pending;
+  assert.equal(answer.ok, true, answer.error);
+  assert.equal(answer.count, 1);
+  assertCameraOver(viewer, illinois);
+});
+
+test('a place shown without its boundary is searched near the view, as the boundary is', async (t) => {
+  const illinois = { lat: 39.8, lng: -89.65 };
+  const massachusetts = { lat: 42.1, lng: -72.59 };
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    camera: { lat: 39.9, lon: -88.2, height: 60_000 },
+    geocode: async (_query, { bias } = {}) => {
+      const west = bias ? Number(bias.split('|')[0].split(',')[1]) : 0;
+      const at = west < -85 ? illinois : massachusetts;
+      return {
+        answered: true,
+        place: { ...at, name: 'Springfield', types: ['locality'] },
+      };
+    },
+  });
+  await askPastBoundaryWaits(t, run, showIn('Springfield'));
+  // The camera flew to the nearer one, or already showed it.
+  assert.ok(cameraPoint(viewer).lon < -85);
+});
+
+test('a flight that never arrives is not reported as a moved map', async (t) => {
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    camera: { lat: 40.71, lon: -74.0, height: 60_000, holdFlights: true },
+  });
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE, 8);
+  assert.equal(viewer.flights.length, 1);
+  assert.equal(answer.autoFlew, undefined);
+  assert.match(answer.error, /on its way to Singapore but has not arrived/);
+});
+
+test('a hung place search does not hold a timed-out answer', async (t) => {
+  const { run, viewer } = makeSlowBoundaryRunner(t, { geocode: () => NEVER });
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE, 2);
+  assert.equal(answer.code, 'region-timeout');
+  assert.match(answer.error, /map did not move/);
+  assert.equal(viewer.flights.length, 0);
+});
+
+test('a partial match is named as the place it is', async (t) => {
+  const { run } = makeSlowBoundaryRunner(t, {
+    place: {
+      ...SINGAPORE,
+      name: 'Hamburg',
+      label: 'Hamburg, Germany',
+      lat: 53.55,
+      lng: 9.99,
+      viewport: null,
+      partial_match: true,
+    },
+  });
+  const answer = await askPastBoundaryWaits(t, run, showIn('Port of Hamburg'));
+  assert.equal(answer.approximate, true);
+  assert.match(answer.error, /map moved to Hamburg, Germany\./);
+});
+
+test('ships that are off are turned on, or named, with a place shown without its boundary', async (t) => {
+  for (const enableLayers of [undefined, false])
+    await t.test(`enableLayers: ${enableLayers}`, async (t) => {
+      const { run, toggled } = makeSlowBoundaryRunner(t, {
+        modules: { 'ais-live-vessels': false },
+      });
+      const answer = await askPastBoundaryWaits(t, run, {
+        ...SHIPS_NEAR_SINGAPORE,
+        enableLayers,
+      });
+      assert.equal(answer.code, 'region-timeout');
+      if (enableLayers === false) {
+        assert.deepEqual(toggled, []);
+        assert.deepEqual(answer.layersOff, ['ais-live-vessels']);
+      } else {
+        assert.deepEqual(toggled, [['ais-live-vessels', true]]);
+        assert.deepEqual(answer.layersTurnedOn, ['ais-live-vessels']);
+      }
+    });
+});
+
+test('a filter left from an earlier answer is named with a place shown without its boundary', async (t) => {
+  const { run } = makeSlowBoundaryRunner(t);
+  setSpotlight({
+    mode: 'isolate',
+    label: 'Tankers',
+    layerKey: 'ais-live-vessels',
+    matchedIds: ['HK-1'],
+  });
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+  assert.match(answer.error, /earlier filter still hides some contacts/);
+  assert.match(answer.error, /clear_spotlight/);
+});
+
+test('a timed-out boundary never moves the camera out of Cockpit', async (t) => {
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    styleManager: { getCockpitState: () => ({ active: true }) },
+  });
+  const answer = await askPastBoundaryWaits(t, run, SHIPS_NEAR_SINGAPORE);
+  assert.equal(answer.code, 'COCKPIT_CAMERA_LOCKED');
+  assert.equal(viewer.flights.length, 0);
+});
+
+test('a newer request during the place search cancels a query with a slow boundary', async (t) => {
+  const search = Promise.withResolvers();
+  let searches = 0;
+  const { run, viewer } = makeSlowBoundaryRunner(t, {
+    geocode: () => {
+      searches += 1;
+      return search.promise;
+    },
+  });
+  const pending = run('analyst_query', SHIPS_NEAR_SINGAPORE);
+  await turns();
+  t.mock.timers.tick(3_000);
+  await until(() => searches === 1);
+  await run('clear_spotlight', {});
+  search.resolve({ place: SINGAPORE, answered: true });
+  const answer = await pending;
+  assert.equal(answer.cancelled, true);
+  assert.equal(viewer.flights.length, 0);
 });
 
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {

@@ -5,8 +5,11 @@
 // Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createOutlineRungs } from '../annotations/outlineRungs.js';
+import { createAnnotationResolver } from '../annotations/resolver.js';
 import { createVoiceAreas, spokenArea } from './areaActions.js';
 import { pointInPreparedArea } from '../data/areaGeometry.js';
+import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { presentResult } from './resultDisplay.js';
 import { setLocale } from '../i18n/index.js';
 import { createAnalystEngine } from '../data/analystEngine.js';
@@ -787,6 +790,78 @@ test('a city with no boundary is counted over a radius around its geocoded point
   assert.equal(await areas.resolveRegion('Gotham'), null);
   assert.equal(await areas.resolveRegion('Atlantis'), null);
   assert.deepEqual(asked, ['Springfield', 'Gotham', 'Atlantis']);
+});
+
+test('a slow lookup picks a place by the view it was asked over, also after the camera flies', async () => {
+  const pack = Promise.withResolvers();
+  let pose = { lat: 39.96, lon: -83.0, height: 60_000 };
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      ...fakeCameraPort().port,
+      pose: () => pose,
+      viewRectangle: () => ({
+        west: pose.lon - 1,
+        south: pose.lat - 1,
+        east: pose.lon + 1,
+        north: pose.lat + 1,
+      }),
+    },
+  });
+  const biases = [];
+  const outlineAsks = [];
+  const { areas } = makeAreas({
+    viewer,
+    // The bundled places are the real ones: Springfield, Ohio is near Columbus.
+    annotationResolver: createAnnotationResolver({
+      featureSource: Object.fromEntries(
+        FEATURE_SOURCE_METHODS.map((method) => [
+          method,
+          async () => ({ unavailable: true, retryable: false }),
+        ]),
+      ),
+      outlineRungs: createOutlineRungs({
+        nominatim: {
+          lookup: async (ask) => {
+            outlineAsks.push(ask);
+            return null;
+          },
+        },
+      }),
+    }),
+    findRegion: () => pack.promise,
+    placeSearch: {
+      geocode: async (_name, { bias }) => {
+        biases.push(bias);
+        return {
+          answered: true,
+          place: {
+            lat: 53.96,
+            lng: -1.08,
+            name: 'Nowhereville',
+            label: 'Nowhereville, UK',
+            types: ['locality', 'political'],
+          },
+        };
+      },
+    },
+  });
+  const over = (region) =>
+    pointInPreparedArea(region.prepared, 39.92, -83.81) ? 'Ohio' : 'elsewhere';
+  const pending = areas.resolveRegion('Springfield');
+  // A name no bundled place has is searched near that view too.
+  const searched = areas.resolveRegion('Nowhereville');
+  pose = { lat: 39.8, lon: -89.65, height: 60_000 };
+  pack.resolve(null);
+  assert.equal(over(await pending), 'Ohio');
+  await searched;
+  assert.ok(biases.length > 0);
+  for (const bias of biases)
+    assert.equal(bias, '38.9600,-84.0000|40.9600,-82.0000');
+  assert.deepEqual(
+    outlineAsks.map(({ query, lat, lon }) => ({ query, lat, lon })),
+    [{ query: 'Nowhereville', lat: 39.96, lon: -83.0 }],
+  );
 });
 
 test('a boundary lookup that threw is asked again, never a radius around the city', async () => {

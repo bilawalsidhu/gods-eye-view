@@ -19,6 +19,10 @@
 
 import { isolate, msg, t } from '../i18n/index.js';
 import { UNNAMED_DRAWN_AREA, UNNAMED_OUTLINED_AREA } from '../ui/placeNames.js';
+import {
+  viewportBias,
+  viewportProximity,
+} from '../annotations/annotationResolver.js';
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
 import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
@@ -325,6 +329,21 @@ export function createVoiceAreas({
   }
 
   /**
+   * The view a lookup starts from: its centre, its reach and the box names are
+   * searched near. The camera can fly away before the lookup ends.
+   */
+  function lookupView() {
+    const center = viewCenter();
+    return (
+      center && {
+        ...center,
+        radiusKm: viewportProximity(viewer)?.radiusKm ?? null,
+        bias: viewportBias(viewer),
+      }
+    );
+  }
+
+  /**
    * The outline ladder for one resolved anchor, awaited with a budget.
    * Resolves the resolver's tri-state outline, or `{timeout: true}`.
    */
@@ -367,7 +386,10 @@ export function createVoiceAreas({
    * the view or confirmed by the geocoder, then the guarded Nominatim
    * outline, then an operator Overpass when configured.
    */
-  async function resolveNamedOutline(query, { level, levelHint, signal }) {
+  async function resolveNamedOutline(
+    query,
+    { level, levelHint, view, signal },
+  ) {
     if (typeof annotationResolver?.resolveAnnotationTarget !== 'function')
       return {
         ok: false,
@@ -385,6 +407,7 @@ export function createVoiceAreas({
         deferFootprint: true,
         entityKind: ENTITY_KIND[level || levelHint] || null,
         allowDistant: true,
+        view,
         signal,
       });
     } catch (error) {
@@ -609,7 +632,7 @@ export function createVoiceAreas({
     findAdminCandidates,
     findApproximateRegion,
     resolveNamedOutline,
-    viewCenter,
+    viewCenter: lookupView,
     onCredit: (source) => {
       const credit = {
         'natural-earth': NATURAL_EARTH_CREDIT,
@@ -851,10 +874,14 @@ export function createVoiceAreas({
    * A lookup that timed out or failed for now answers `region-timeout`; a
    * city with no boundary found is a radius around its geocoded point.
    */
-  async function resolveRegion(name, { signal } = {}) {
+  async function resolveRegion(
+    name,
+    { signal, budgetMs = REGION_BUDGET_MS } = {},
+  ) {
+    const bias = viewportBias(viewer);
     const result = await resolver.resolve(
       { query: name },
-      { signal, budgetMs: REGION_BUDGET_MS },
+      { signal, budgetMs },
     );
     const outranked = await hostOutranks(result, name, signal);
     if (signal?.aborted) return null;
@@ -892,7 +919,10 @@ export function createVoiceAreas({
       return askAgain;
     // A city with no boundary to be found: a radius around its point.
     if (result.code === 'AREA_NOT_FOUND' || result.code === 'AREA_UNAVAILABLE')
-      return regionFromFallback(name, await cityRadiusScope(name, signal));
+      return regionFromFallback(
+        name,
+        await cityRadiusScope(name, { bias, signal }),
+      );
     return null;
   }
 
@@ -961,14 +991,36 @@ export function createVoiceAreas({
   }
 
   /**
+   * Where a named place is while its boundary still loads, as `region` or as
+   * the place search's `place`; null when nothing knows it. The host's answer
+   * comes first and the built-in straits second, as in `resolveRegion`.
+   */
+  async function placeWithoutBoundary(name, { signal } = {}) {
+    const bias = viewportBias(viewer);
+    const region =
+      (await namedScopeRegion(name, signal)) ?? findApproximateStrait(name);
+    if (signal?.aborted) return null;
+    if (region) return { region };
+    const query = String(name).trim();
+    try {
+      const outcome = await placeSearch.geocode(query, { bias, signal });
+      const { place } = exactPlace(outcome, query);
+      return place ? { place } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * A city the place search knows, as a centre and a radius sized to the
    * place (`CITY_RADIUS_KM` when it gives no extent), or null for anything
-   * that is not a city, a partial match, or no answer.
+   * that is not a city, a partial match, or no answer. `bias` is the box it is
+   * searched near, as its boundary was.
    */
-  async function cityRadiusScope(name, signal) {
+  async function cityRadiusScope(name, { bias, signal }) {
     let outcome = null;
     try {
-      outcome = await placeSearch.geocode(String(name), { signal });
+      outcome = await placeSearch.geocode(String(name), { bias, signal });
     } catch (error) {
       if (signal?.aborted) throw error;
       return null;
@@ -1469,6 +1521,7 @@ export function createVoiceAreas({
     resolveAreaAction,
     resolveAreaScope,
     resolveRegion,
+    placeWithoutBoundary,
     viewCenter,
     drawArea,
     dispose: () => resolver.dispose(),

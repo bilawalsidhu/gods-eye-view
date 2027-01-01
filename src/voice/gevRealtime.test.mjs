@@ -4571,7 +4571,7 @@ test('voice runs app actions itself and other tools through the catalog', async 
   const calls = [];
   let loads = 0;
   const catalog = {
-    get: (name) => (name === 'get_wind' ? { name } : undefined),
+    get: (name) => (name === 'get_wind' ? { name, kind: 'query' } : undefined),
     async call(name, args, options) {
       calls.push([name, args, options.signal]);
       return { summary: 'Calm.', data: { calm: true } };
@@ -4589,7 +4589,14 @@ test('voice runs app actions itself and other tools through the catalog', async 
   assert.equal(loads, 0);
   assert.deepEqual(
     await run('get_wind', { location: { place: 'Oslo' } }, { signal }),
-    { ok: true, tool: 'get_wind', summary: 'Calm.', data: { calm: true } },
+    {
+      ok: true,
+      tool: 'get_wind',
+      summary: 'Calm.',
+      data: { calm: true },
+      // A read says it left the map as it was, so it is never narrated as shown.
+      mapChanged: false,
+    },
   );
   assert.deepEqual(calls, [
     ['get_wind', { location: { place: 'Oslo' } }, signal],

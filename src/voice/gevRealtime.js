@@ -30,11 +30,17 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
         options,
       );
     const catalog = await loadCatalog({ viewBounds });
-    if (!catalog?.get(name)) return runner(name, args, options);
+    const tool = catalog?.get(name);
+    if (!tool) return runner(name, args, options);
     const result = await catalog.call(name, args ?? {}, {
       signal: options.signal,
     });
-    return toFunctionOutput(name, result);
+    // A query tool only reads: the answer says the map is as it was, so the
+    // assistant does not say it is showing the place it read about.
+    return {
+      ...toFunctionOutput(name, result),
+      ...(tool.kind === 'query' ? { mapChanged: false } : {}),
+    };
   };
   runGevTool.resetConversation = (...args) =>
     runner.resetConversation?.(...args);
