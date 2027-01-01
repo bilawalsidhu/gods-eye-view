@@ -233,6 +233,7 @@ export function createIngestion({
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
     const previousCap = visibleCap(feed);
+    const previousStatus = feed.transportStatus;
     const wasReplay = Number.isFinite(feed.appliedAtMs);
     const wasRegional = feed.loadedCountArea != null;
     feed.loading = true;
@@ -410,6 +411,8 @@ export function createIngestion({
         feed.abort = null;
         const cap = visibleCap(feed);
         if (
+          // The row says what the feed waits for, such as a closer view.
+          previousStatus !== feed.transportStatus ||
           previousCap?.totalCount !== cap?.totalCount ||
           previousCap?.totalCountAt !== cap?.totalCountAt ||
           previousCap?.totalCountWorldwide !== cap?.totalCountWorldwide ||
