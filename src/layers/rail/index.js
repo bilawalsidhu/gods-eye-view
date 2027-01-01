@@ -66,8 +66,9 @@ function createState() {
     _catalog: null,
     /** The catalog request in flight: `{controller}`. */
     _catalogRequest: null,
-    /** Failed catalog requests in a row, and the timer of the next try. */
+    /** Failed catalog requests in a row, the next try time, and its timer. */
     _catalogFailures: 0,
+    _catalogRetryAt: 0,
     _catalogRetryTimer: null,
     /** feedId → faint route network built from that feed's path pack. */
     _networks: new Map(),
