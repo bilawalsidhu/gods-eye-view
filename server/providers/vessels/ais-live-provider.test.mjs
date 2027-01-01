@@ -402,6 +402,7 @@ test('a token that cannot be sent is refused without being repeated', async (t) 
   assert.equal(response.json().status, 'config-error');
   assert.match(response.json().error, /OPENWATERS_API_TOKEN/);
   assert.ok(!response.body.includes('secret'));
+  assert.equal(response.json().areaRead, null, 'nothing was read');
   assert.equal(asked.length, 0);
 });
 

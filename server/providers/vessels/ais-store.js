@@ -6,6 +6,8 @@ import {
 } from '../../../src/data/vesselTypes.js';
 export const AISSTREAM_CACHE_MAX = 50000;
 export const AISSTREAM_STALE_MS = 30 * 60 * 1000;
+/** How far ahead of this clock a polled position's time may be: clocks differ. */
+export const AIS_MAX_AHEAD_MS = 10 * 60_000;
 // A capped snapshot leads with SAR aircraft and distress beacons, up to this
 // share of it, so a burst of beacon MMSIs cannot push the ships out.
 const AISSTREAM_SAFETY_ROW_SHARE = 0.1;
@@ -70,8 +72,14 @@ export function ingestAisStreamEnvelope(
   // Heard again after the retention window: start afresh, as after a prune.
   const known = _aisStreamVessels.get(mmsi);
   if (known && known._updatedAt < aisExpiryCutoffMs()) dropAisVessel(mmsi);
-  // A polled answer can be older than what another one already gave.
-  else if (known && known._updatedAt > heardAt) return true;
+  // A polled answer can be older than what another one already gave. A time
+  // ahead of the clock says only that the clock was set back.
+  else if (
+    known &&
+    known._updatedAt > heardAt &&
+    known._updatedAt <= Date.now()
+  )
+    return true;
 
   if (messageType === 'ShipStaticData' || messageType === 'StaticDataReport') {
     const previous = _aisStreamStatic.get(mmsi) || {};
@@ -483,7 +491,7 @@ export function aisStreamRows(maxRows, area = null) {
   const newestFirst = (a, b) => b._updatedAt - a._updatedAt;
   safety.sort(newestFirst);
   vessels.sort(newestFirst);
-  if (area && vessels.length > maxRows) {
+  if (area && safety.length + vessels.length > maxRows) {
     const near = new Set(vessels.filter((row) => rowWithin(row, area)));
     vessels.sort((a, b) => near.has(b) - near.has(a));
   }

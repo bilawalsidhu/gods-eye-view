@@ -15210,6 +15210,17 @@ test('ships in a view too wide to load are never counted as none', async (t) => 
   assert.equal(result.ok, false);
   assert.equal(result.count, null);
   assert.match(result.error, /Zoom in to load ships/);
+
+  // Of the view itself, the same; with ships held from before, a part.
+  const inView = { layers: ['ais-live-vessels'], scope: { kind: 'view' } };
+  const none = await run('analyst_query', inView);
+  assert.equal(none.count, null);
+  assert.match(none.error, /Zoom in to load ships/);
+  setSnapshot({}, [vesselRow('HORMUZ-1', '477111222')]);
+  const held = await run('analyst_query', inView);
+  assert.equal(held.count, 1);
+  assert.equal(held.complete, false);
+  assert.match(held.coverageNote, /Zoom in to load ships/);
 });
 
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {

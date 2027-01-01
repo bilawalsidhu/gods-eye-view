@@ -85,9 +85,9 @@ function vesselRow(record, from) {
  * the server return all of them. The area lets a server answer for that
  * place alone; callers still keep only the vessels inside it.
  */
-function readVessels(services, signal, area) {
+async function readVessels(services, signal, area) {
   const center = area ? areaCenter(area) : null;
-  return services.vessels.getSnapshot(
+  const snapshot = await services.vessels.getSnapshot(
     {
       maxRows: ALL_VESSELS,
       ...(center
@@ -102,23 +102,29 @@ function readVessels(services, signal, area) {
     },
     { signal },
   );
+  if (snapshot.transportStatus === 'config-error')
+    throw new ToolError(
+      'unavailable',
+      `The ship feed is not set up: ${snapshot.feedError}`,
+    );
+  return snapshot;
 }
 
 /**
- * What of `area` a feed that reads by area has read, as the words its answer
- * adds. Throws when it read none of it: what it holds is of other places.
+ * The circle a feed that reads by area has read, when that is less than all of
+ * `area`, else null. Throws when it read none of it: what it holds is of other
+ * places.
  */
-function partReadNote(snapshot, area) {
+function partRead(snapshot, area) {
   const read = snapshot.areaRead;
-  if (read === undefined) return '';
+  if (read === undefined) return null;
   if (!read)
     throw new ToolError(
       'unavailable',
       'Ships in this area could not be read just now. Try again in a minute',
     );
-  return read.radiusKm < areaRadiusKm(area) * 0.99
-    ? ` Only ships within ${Math.round(read.radiusKm)} km of its center were read: ask about a smaller area for all of them.`
-    : '';
+  // The radius is asked for in tenths of a kilometre.
+  return read.radiusKm + 0.1 < areaRadiusKm(area) ? read : null;
 }
 
 function snapshotInfo(snapshot) {
@@ -176,7 +182,7 @@ export const vesselsInArea = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const center = areaCenter(area);
     const snapshot = await readVessels(services, signal, area);
-    const partRead = partReadNote(snapshot, area);
+    const part = partRead(snapshot, area);
     const wanted = args.type?.toLowerCase();
     const rows = snapshot.records
       .filter(
@@ -185,6 +191,10 @@ export const vesselsInArea = defineTool({
           // not a ship to count.
           isVessel(record) &&
           areaContains(area, { lat: record.latitude, lon: record.longitude }) &&
+          // Ships held from another read are not a count of this place.
+          (!part ||
+            distanceKm(part, { lat: record.latitude, lon: record.longitude }) <=
+              part.radiusKm) &&
           (!wanted ||
             (vesselType(record.type) ?? '').toLowerCase().includes(wanted)),
       )
@@ -198,7 +208,9 @@ export const vesselsInArea = defineTool({
         `${countNoun(rows.length, kind)} in ${countedWhere(area, isPlace)}` +
         (groups ? breakdownPhrase(groups, args.group_by) : '') +
         (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.') +
-        partRead,
+        (part
+          ? ` Only ships within ${Math.round(part.radiusKm)} km of its center were read: ask about a smaller area for all of them.`
+          : ''),
       data: {
         view: suggestView(services, { area, layers: ['ais-live-vessels'] }),
         counted_over: countedOver(area, isPlace),

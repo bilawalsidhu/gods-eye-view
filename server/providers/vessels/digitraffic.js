@@ -16,7 +16,7 @@
 import { parseRetryAfterMs } from '../../../src/sources/retryAfter.js';
 import { readResponseJsonCapped } from '../../../src/sources/httpBody.js';
 import { DEFAULT_CLOCK } from './ais-watchdog.js';
-import { AISSTREAM_STALE_MS } from './ais-store.js';
+import { AISSTREAM_STALE_MS, AIS_MAX_AHEAD_MS } from './ais-store.js';
 
 export const DIGITRAFFIC_LOCATIONS_URL =
   'https://meri.digitraffic.fi/api/ais/v1/locations';
@@ -194,7 +194,9 @@ export function createDigitrafficFeed({
       // Re-ingesting an unchanged fix would restart its retention, so a
       // vessel that went quiet hours ago would never leave the store.
       if (at <= cutoff || at <= (seen.get(mmsi) ?? 0)) continue;
-      if (ingest(envelope, at)) seen.set(mmsi, at);
+      // No believable time: taken, it would hide every true one after it.
+      if (at > clock.wall() + AIS_MAX_AHEAD_MS) continue;
+      if (ingest(envelope, Math.min(at, clock.wall()))) seen.set(mmsi, at);
     }
     for (const mmsi of seen.keys()) if (!listed.has(mmsi)) seen.delete(mmsi);
   }

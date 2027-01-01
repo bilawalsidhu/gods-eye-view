@@ -3994,6 +3994,25 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
+        // Layers that load nothing in a view this wide: what was found is of
+        // places loaded before, and finding none says nothing.
+        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
+        if (
+          zoomNotes.length &&
+          zoomNotes.length === requestedLayers.length &&
+          rawAnswer?.ok === true &&
+          rawAnswer.count === 0
+        )
+          return {
+            ok: false,
+            action: 'analyst_query',
+            code: 'FEED_UNAVAILABLE',
+            coverageStatus: 'unavailable',
+            complete: false,
+            count: null,
+            ...(turned || {}),
+            error: zoomNotes.join(' '),
+          };
         // The engine's read is the later one: a layer it read records from
         // (play crossed into its data while the others loaded) is not
         // also named as having none at the earlier time.
@@ -4049,10 +4068,15 @@ export function createGevActionRunner({
                       ]),
                     ],
                   }
-                : rawAnswer?.ok === true && rawAnswer.partial === true
+                : rawAnswer?.ok === true &&
+                    (rawAnswer.partial === true || zoomNotes.length > 0)
                   ? {
+                      partial: true,
                       complete: false,
                       coverageStatus: 'partial',
+                      ...(zoomNotes.length && !outsideLayers.length
+                        ? { coverageNote: zoomNotes.join(' ') }
+                        : {}),
                     }
                   : rawAnswer?.ok === true && !rawAnswer.coverageStatus
                     ? {
@@ -6504,6 +6528,7 @@ function evaluateLayerCoverage(
     // The view is too wide for the layer to load: waiting changes nothing,
     // except for the answer to a move just made.
     if (stats.status === 'zoom-in') {
+      if (stats.loading === true) return 'waiting';
       const answered = (stats.appliedGeneration || 0) > minGeneration;
       return didMove && !answered ? 'waiting' : 'unavailable';
     }

@@ -125,6 +125,7 @@ test('a view that fits the area allowed is read whole, and a wider one says how 
     ROTTERDAM,
     { lat: 60.49, lon: 4.49, radiusKm: 380 },
     { lat: 90, lon: 0, radiusKm: 10 },
+    { lat: 90, lon: 0, radiusKm: 30 },
     { lat: -17, lon: 179.9, radiusKm: 300 },
   ])
     assert.equal(
@@ -134,6 +135,10 @@ test('a view that fits the area allowed is read whole, and a wider one says how 
     );
   const pole = openWatersBox({ lat: 90, lon: 0, radiusKm: 10 }, 100);
   assert.deepEqual([pole.west, pole.east], [-180, 180]);
+  // Cut to less than every longitude, a box holds no circle around the pole.
+  assert.ok(
+    openWatersAreaRead({ lat: 90, lon: 0, radiusKm: 90 }, 100).radiusKm < 1,
+  );
   const wide = openWatersAreaRead({ lat: 40, lon: -30, radiusKm: 1500 }, 100);
   assert.ok(wide.radiusKm > 450 && wide.radiusKm < 560, `${wide.radiusKm}`);
 });
@@ -210,6 +215,20 @@ test('aids, stations and rescue aircraft keep what they are', () => {
   assert.equal(typeOf(244000003, 'vessel'), 'PositionReport');
 });
 
+test('a time ahead of the clock counts as now, and one far ahead is not believed', () => {
+  const now = Date.now();
+  const soon = openWatersEnvelopes(feature(244000015, { ageMs: -60_000 }), now);
+  assert.equal(soon.at, now);
+  assert.equal(
+    soon.envelopes.at(-1).MetaData.time_utc,
+    new Date(now).toISOString(),
+  );
+  assert.equal(
+    openWatersEnvelopes(feature(244000015, { ageMs: -86_400_000 }), now),
+    null,
+  );
+});
+
 test('a feature without an MMSI, a position or its time becomes nothing', () => {
   assert.equal(openWatersEnvelopes(feature(undefined)), null);
   assert.equal(
@@ -264,6 +283,21 @@ test('a cap keeps the vessels in view over newer ones elsewhere', (t) => {
   const [row] = aisStreamRows(1, ROTTERDAM).rows;
   assert.equal(row.mmsi, '244000012');
   assert.equal(aisStreamRows(1).rows[0].mmsi, '563000001');
+});
+
+test('a clock set back does not freeze the vessels already held', (t) => {
+  clearAisStreamCache();
+  t.after(clearAisStreamCache);
+  const put = (lon) => {
+    const report = openWatersEnvelopes(feature(244000014, { lon }));
+    for (const envelope of report.envelopes)
+      ingestAisStreamEnvelope(envelope, false, report.at);
+  };
+  put(4.1);
+  const earlier = Date.now() - 3_600_000;
+  t.mock.method(Date, 'now', () => earlier);
+  put(4.3);
+  assert.equal(aisStreamRows(10).rows[0].lon, 4.3);
 });
 
 // --- How often it asks ---------------------------------------------------
@@ -389,6 +423,29 @@ test('a restarted server, or a new token, still waits out a 429', async () => {
   assert.match(feed.snapshot().error, /429/);
   advance(541_000);
   assert.equal(await load(ROTTERDAM, 'new-token'), true);
+});
+
+test('a shorter 429 never shortens the wait another reader was given', async () => {
+  const gate = {
+    nextRequestMono: 0,
+    slowDownUntilMono: 0,
+    slowDownError: null,
+  };
+  const refused = (seconds) =>
+    setup({
+      gate,
+      respond: () => ({ status: 429, headers: { 'Retry-After': seconds } }),
+    });
+  await refused('600').load(ROTTERDAM);
+  const until = gate.slowDownUntilMono;
+  const late = refused('1');
+  late.advance(7_000);
+  // A request that was already out when the first refusal came.
+  gate.slowDownUntilMono = 0;
+  const answer = late.load(ROTTERDAM);
+  gate.slowDownUntilMono = until;
+  await answer;
+  assert.equal(gate.slowDownUntilMono, until);
 });
 
 test('an outage backs off: few requests an hour, and it reads as down', async () => {

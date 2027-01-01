@@ -624,11 +624,36 @@ test('a feed read by area says what it did not read', async () => {
   const part = await call({ ...whole, radiusKm: 12 }, 'vessels_in_area', {
     area: bay,
   });
-  assert.match(part.summary, /Only ships within 12 km of its center were read/);
+  assert.match(
+    part.summary,
+    /^2 vessels .*Only ships within 12 km of its center were read/,
+  );
+  const edge = await call({ ...whole, radiusKm: 5 }, 'vessels_in_area', {
+    area: bay,
+  });
+  assert.match(edge.summary, /^1 vessel /, 'one held from another read');
   assert.equal(part.data.read_within.radius_km, 12);
   await assert.rejects(
     call(null, 'vessels_in_area', { area: bay }),
     /could not be read just now/,
+  );
+  // The radius comes back in tenths of a kilometre.
+  const small = await call({ ...whole, radiusKm: 1 }, 'vessels_in_area', {
+    area: { ...bay, radius_km: 1.04 },
+  });
+  assert.doesNotMatch(small.summary, /Only ships/);
+  await assert.rejects(
+    composeCatalog({
+      tools: coreTools,
+      services: {
+        vessels: vessels({
+          areaRead: null,
+          transportStatus: 'config-error',
+          feedError: 'Check OPENWATERS_API_TOKEN.',
+        }),
+      },
+    }).call('vessels_in_area', { area: bay }),
+    /Check OPENWATERS_API_TOKEN/,
   );
   const missing = await call(null, 'find_vessel', { name: 'EVER GIVEN' });
   assert.match(missing.summary, /among the ships loaded so far/);

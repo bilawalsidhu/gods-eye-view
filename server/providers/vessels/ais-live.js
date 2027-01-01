@@ -190,7 +190,10 @@ export function aisLiveProxy() {
           truncated,
           worldwideVesselCount,
           worldwideVesselCountAt,
-        } = aisStreamRows(maxRows, view?.areaRead);
+        } = aisStreamRows(
+          maxRows,
+          view && requestedArea(incoming.searchParams),
+        );
         const totalCount =
           truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;
 
@@ -217,7 +220,9 @@ export function aisLiveProxy() {
             }),
             // What was read for this request: null when nothing was, and left
             // out by a feed that does not go by the view.
-            ...(view && { areaRead: view.areaRead }),
+            ...((view || provider.configError) && {
+              areaRead: view?.areaRead ?? null,
+            }),
             status: feed.status,
             error: feed.error,
             refreshing: !['live', 'zoom-in'].includes(feed.status),

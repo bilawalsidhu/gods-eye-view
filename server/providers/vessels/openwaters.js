@@ -21,7 +21,7 @@ import { readResponseJsonCapped } from '../../../src/sources/httpBody.js';
 import { discardBody } from '../common/http.js';
 import { providerUserAgent } from '../common/userAgent.js';
 import { DEFAULT_CLOCK } from './ais-watchdog.js';
-import { AISSTREAM_STALE_MS } from './ais-store.js';
+import { AISSTREAM_STALE_MS, AIS_MAX_AHEAD_MS } from './ais-store.js';
 
 export const OPENWATERS_VESSELS_URL = 'https://ais.openwaters.io/v1/vessels';
 /** A view still on screen is read again about once a minute, as the layer asks. */
@@ -37,7 +37,8 @@ const MAX_BYTES = 16 * 1024 * 1024;
 const BACKOFF_MS = Object.freeze([30_000, 60_000, 120_000, 300_000]);
 /** Wait after a refusal that only a changed setting can fix. */
 const REFUSED_MS = 3_600_000;
-const KM_PER_DEGREE = 111.32;
+/** On the sphere the ship tools and the map measure distances on. */
+const KM_PER_DEGREE = (6371 * Math.PI) / 180;
 /** Aids, stations and aircraft are drawn as what they are; net buoys are left out. */
 const KINDS = 'vessel,aton,base,sar';
 
@@ -78,7 +79,7 @@ function grown({ south, west, north, east }, parts) {
 /**
  * The box to ask for, covering a view: `{ south, west, north, east }`, where
  * `west` may be below -180 and `east` above 180. Its edges are whole degrees,
- * so small moves ask for the same box, or tenths where whole degrees would
+ * so small moves ask for the same box, or finer where whole degrees would
  * pass `maxAreaSqDeg`. A view that needs more than that gets the largest box
  * allowed about its centre.
  * @param {{lat: number, lon: number, radiusKm: number}} area
@@ -86,7 +87,7 @@ function grown({ south, west, north, east }, parts) {
  */
 export function openWatersBox(area, maxAreaSqDeg) {
   const exact = boxAround(area);
-  for (const parts of [1, 10]) {
+  for (const parts of [1, 10, 100]) {
     const box = grown(exact, parts);
     if ((box.north - box.south) * (box.east - box.west) <= maxAreaSqDeg)
       return box;
@@ -113,15 +114,20 @@ export function openWatersBox(area, maxAreaSqDeg) {
 export function openWatersAreaRead(area, maxAreaSqDeg) {
   const { lat, lon, radiusKm } = area;
   const box = openWatersBox(area, maxAreaSqDeg);
-  const shrink = lonShrink(lat);
-  const reach = Math.min(
-    box.south === -90 ? Infinity : lat - box.south,
-    box.north === 90 ? Infinity : box.north - lat,
+  const south = box.south === -90 ? Infinity : lat - box.south;
+  const north = box.north === 90 ? Infinity : box.north - lat;
+  const radians = Math.PI / 180;
+  const side = Math.min(lon - box.west, box.east - lon);
+  // The distance from the centre to the meridian the box ends at: a box that
+  // holds a pole but not every longitude has no circle around the pole.
+  const across =
     box.east - box.west >= 360
       ? Infinity
-      : Math.min(lon - box.west, box.east - lon) * shrink,
-  );
-  return { lat, lon, radiusKm: Math.min(radiusKm, reach * KM_PER_DEGREE) };
+      : Math.asin(
+          Math.sin(Math.min(side, 90) * radians) * Math.cos(lat * radians),
+        ) / radians;
+  const reachKm = Math.max(0, Math.min(south, north, across)) * KM_PER_DEGREE;
+  return { lat, lon, radiusKm: Math.min(radiusKm, reachKm) };
 }
 
 /** The box as `bbox` parameters, in two parts where it crosses 180 degrees. */
@@ -157,17 +163,20 @@ function positionMessageType({ kind, mmsi }) {
 
 /**
  * A feature as AISStream envelopes: a vessel's static data, when it has any,
- * then its position. Empty without an MMSI, a position or its time.
+ * then its position. Null without an MMSI, a position or a believable time.
  * @param {object} feature
+ * @param {number} [now] The wall clock.
  * @returns {{at: number, envelopes: object[]}|null}
  */
-export function openWatersEnvelopes(feature) {
+export function openWatersEnvelopes(feature, now = Date.now()) {
   const properties = feature?.properties ?? {};
   const mmsi = finite(properties.mmsi);
   const [lon, lat] = feature?.geometry?.coordinates ?? [];
-  const at = Date.parse(properties.position_at);
+  // A time a little ahead of this clock counts as now.
+  const fixAt = Date.parse(properties.position_at);
+  const at = Math.min(fixAt, now);
   if (!mmsi || finite(lon) === null || finite(lat) === null) return null;
-  if (!Number.isFinite(at)) return null;
+  if (!(fixAt <= now + AIS_MAX_AHEAD_MS)) return null;
   const messageType = positionMessageType(properties);
   const envelopes = [];
   const aid = messageType === 'AidsToNavigationReport';
@@ -210,6 +219,7 @@ export function openWatersEnvelopes(feature) {
   return { at, envelopes };
 }
 
+const SLOW_DOWN_ERROR = 'Open Waters asked this client to slow down (HTTP 429)';
 const GATE = Symbol.for('gods-eye-view.openwaters.gate');
 const newGate = () => ({
   nextRequestMono: 0,
@@ -252,8 +262,15 @@ export function createOpenWatersFeed({
   /** Boxes read lately: `{ box, at, wall }`, `at` on the monotonic clock. */
   let recent = [];
 
-  function failure(message, { retryAfterMs = 0, refused = false, slowDown = false } = {}) {
-    return Object.assign(new Error(message), { retryAfterMs, refused, slowDown });
+  function failure(
+    message,
+    { retryAfterMs = 0, refused = false, slowDown = false } = {},
+  ) {
+    return Object.assign(new Error(message), {
+      retryAfterMs,
+      refused,
+      slowDown,
+    });
   }
 
   async function read(box, token, signal) {
@@ -278,14 +295,18 @@ export function createOpenWatersFeed({
       throw failure('Open Waters could not be reached');
     }
     if (!response.ok) {
-      await discardBody(response);
       const code = response.status;
+      const retryAfterMs = parseRetryAfterMs(
+        response.headers.get('retry-after'),
+        clock.wall(),
+      );
+      // Noted at once: it holds for the address, whatever becomes of this
+      // reader while the body is dropped.
+      if (code === 429) slowDown(Math.max(BACKOFF_MS[0], retryAfterMs || 0));
+      await discardBody(response);
       if (code === 429)
-        throw failure('Open Waters asked this client to slow down (HTTP 429)', {
-          retryAfterMs: parseRetryAfterMs(
-            response.headers.get('retry-after'),
-            clock.wall(),
-          ),
+        throw failure(SLOW_DOWN_ERROR, {
+          retryAfterMs,
           slowDown: true,
         });
       if (code === 401)
@@ -310,6 +331,15 @@ export function createOpenWatersFeed({
     return payload.features;
   }
 
+  /** Hold every reader for this long, or for as long as one is held already. */
+  function slowDown(waitMs) {
+    gate.slowDownUntilMono = Math.max(
+      gate.slowDownUntilMono,
+      clock.mono() + waitMs,
+    );
+    gate.slowDownError = SLOW_DOWN_ERROR;
+  }
+
   function onFailure(cause) {
     failures += 1;
     error = cause?.message || 'Open Waters request failed';
@@ -325,11 +355,7 @@ export function createOpenWatersFeed({
         ? 'down'
         : 'reconnecting';
     refusedUntilMono = clock.mono() + wait;
-    if (cause?.slowDown)
-      Object.assign(gate, {
-        slowDownUntilMono: refusedUntilMono,
-        slowDownError: error,
-      });
+    if (cause?.slowDown) slowDown(wait);
   }
 
   async function request(box, token) {
@@ -346,11 +372,9 @@ export function createOpenWatersFeed({
       if (owner !== generation) return;
       const cutoff = clock.wall() - AISSTREAM_STALE_MS;
       for (const feature of features) {
-        const report = openWatersEnvelopes(feature);
+        const report = openWatersEnvelopes(feature, clock.wall());
         if (!report || report.at <= cutoff) continue;
-        // A time ahead of this clock counts as now.
-        const at = Math.min(report.at, clock.wall());
-        for (const envelope of report.envelopes) ingest(envelope, at);
+        for (const envelope of report.envelopes) ingest(envelope, report.at);
       }
       status = 'live';
       error = null;
@@ -389,8 +413,7 @@ export function createOpenWatersFeed({
       if (readAt !== null) return readAt;
       const now = clock.mono();
       if (signal?.aborted || now >= deadline) return null;
-      if (now < Math.max(refusedUntilMono, gate.slowDownUntilMono))
-        return null;
+      if (now < Math.max(refusedUntilMono, gate.slowDownUntilMono)) return null;
       if (inFlight) await inFlight;
       else if (now < gate.nextRequestMono)
         await sleep(gate.nextRequestMono - now);

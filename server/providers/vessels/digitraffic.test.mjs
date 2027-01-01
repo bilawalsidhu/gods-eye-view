@@ -321,6 +321,22 @@ test('metadata alone rate-limited waits as long as Retry-After says', async () =
   assert.equal(metadataReads(), 2);
 });
 
+test('a position dated far ahead is left out, and a true one after it is not', async () => {
+  let ts = NOW + 86_400_000;
+  const { feed, time, positions } = setup({
+    respond: (url) =>
+      url === DIGITRAFFIC_LOCATIONS_URL
+        ? collection(feature(230100100, { ts }))
+        : [],
+  });
+  await feed.ensure();
+  assert.equal(positions().length, 0);
+  time.advance(DIGITRAFFIC_POLL_MS);
+  ts = NOW + 10_000;
+  await feed.ensure();
+  assert.equal(positions().length, 1);
+});
+
 test('a second request while a poll is out does not start another', async () => {
   const { feed, urls } = setup();
   const first = feed.ensure();
