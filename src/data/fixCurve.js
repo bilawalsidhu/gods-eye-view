@@ -207,11 +207,60 @@ export function fixCurve(
   };
 }
 
+/**
+ * A cached curve with the inputs it was built from. The positions'
+ * coordinates are kept too: a position object can be moved in place.
+ */
+function curveEntry(fromPos, fromMs, fromTrackDeg, toPos, toMs, toTrackDeg) {
+  return {
+    fromPos,
+    toPos,
+    fromMs,
+    toMs,
+    fromTrackDeg,
+    toTrackDeg,
+    fx: fromPos.x,
+    fy: fromPos.y,
+    fz: fromPos.z,
+    tx: toPos?.x,
+    ty: toPos?.y,
+    tz: toPos?.z,
+    curve: fixCurve(fromPos, fromMs, fromTrackDeg, toPos, toMs, toTrackDeg),
+  };
+}
+
+/** Whether `entry` was built from these inputs. */
+function entryMatches(
+  entry,
+  fromPos,
+  fromMs,
+  fromTrackDeg,
+  toPos,
+  toMs,
+  toTrackDeg,
+) {
+  return (
+    entry.fromPos === fromPos &&
+    entry.toPos === toPos &&
+    entry.fromMs === fromMs &&
+    entry.toMs === toMs &&
+    entry.fromTrackDeg === fromTrackDeg &&
+    entry.toTrackDeg === toTrackDeg &&
+    entry.fx === fromPos.x &&
+    entry.fy === fromPos.y &&
+    entry.fz === fromPos.z &&
+    entry.tx === toPos?.x &&
+    entry.ty === toPos?.y &&
+    entry.tz === toPos?.z
+  );
+}
+
 const cache = new WeakMap();
 
 /**
  * `fixCurve` for two report objects that keep their position object, kept
- * per earlier report's position until either report changes.
+ * per earlier report's position until either report changes. Each position
+ * keeps its curve while it lives: for a trail, which draws every pair.
  */
 export function fixCurveCached(
   fromPos,
@@ -225,20 +274,10 @@ export function fixCurveCached(
   const hit = cache.get(fromPos);
   if (
     hit &&
-    hit.toPos === toPos &&
-    hit.fromMs === fromMs &&
-    hit.toMs === toMs &&
-    hit.fromTrackDeg === fromTrackDeg &&
-    hit.toTrackDeg === toTrackDeg &&
-    hit.fx === fromPos.x &&
-    hit.fy === fromPos.y &&
-    hit.fz === fromPos.z &&
-    hit.tx === toPos.x &&
-    hit.ty === toPos.y &&
-    hit.tz === toPos.z
+    entryMatches(hit, fromPos, fromMs, fromTrackDeg, toPos, toMs, toTrackDeg)
   )
     return hit.curve;
-  const curve = fixCurve(
+  const entry = curveEntry(
     fromPos,
     fromMs,
     fromTrackDeg,
@@ -246,21 +285,62 @@ export function fixCurveCached(
     toMs,
     toTrackDeg,
   );
-  cache.set(fromPos, {
-    toPos,
+  cache.set(fromPos, entry);
+  return entry.curve;
+}
+
+/** @constant {number} Curves `fixCurveKept` keeps per owner, the latest asked for. */
+export const CURVES_KEPT_PER_OWNER = 2;
+
+const keptByOwner = new WeakMap();
+
+/**
+ * `fixCurve` kept for `owner` (a contact's position history): only the
+ * CURVES_KEPT_PER_OWNER curves last asked for, the pair a contact is drawn
+ * on and the one before it. A contact is drawn on one pair at a time, so
+ * curves for the other fixes of its history would only hold memory.
+ * The same inputs give the same curve object while it is kept.
+ * @param {object} owner
+ */
+export function fixCurveKept(
+  owner,
+  fromPos,
+  fromMs,
+  fromTrackDeg,
+  toPos,
+  toMs,
+  toTrackDeg,
+) {
+  if (!fromPos || typeof fromPos !== 'object') return null;
+  let kept = keptByOwner.get(owner);
+  if (!kept) keptByOwner.set(owner, (kept = []));
+  for (let i = 0; i < kept.length; i++) {
+    const hit = kept[i];
+    if (
+      !entryMatches(hit, fromPos, fromMs, fromTrackDeg, toPos, toMs, toTrackDeg)
+    )
+      continue;
+    for (let j = i; j > 0; j--) kept[j] = kept[j - 1];
+    kept[0] = hit;
+    return hit.curve;
+  }
+  const entry = curveEntry(
+    fromPos,
     fromMs,
-    toMs,
     fromTrackDeg,
+    toPos,
+    toMs,
     toTrackDeg,
-    fx: fromPos.x,
-    fy: fromPos.y,
-    fz: fromPos.z,
-    tx: toPos?.x,
-    ty: toPos?.y,
-    tz: toPos?.z,
-    curve,
-  });
-  return curve;
+  );
+  if (kept.length < CURVES_KEPT_PER_OWNER) kept.push(entry);
+  for (let j = kept.length - 1; j > 0; j--) kept[j] = kept[j - 1];
+  kept[0] = entry;
+  return entry.curve;
+}
+
+/** How many curves `fixCurveKept` keeps for `owner`. */
+export function curvesKeptFor(owner) {
+  return keptByOwner.get(owner)?.length ?? 0;
 }
 
 /** The piece of `curve` drawn at `tMs` (the last one past its end). */
