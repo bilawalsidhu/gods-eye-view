@@ -159,14 +159,12 @@ export class DetectionOffView {
     const y = xyz[1];
     const z = xyz[2];
     const p = this._sides;
-    if (
-      !(
-        x * p[0] + y * p[1] + z * p[2] + p[16] < 0 ||
-        x * p[4] + y * p[5] + z * p[6] + p[17] < 0 ||
-        x * p[8] + y * p[9] + z * p[10] + p[18] < 0 ||
-        x * p[12] + y * p[13] + z * p[14] + p[19] < 0
-      )
-    )
+    if (!(
+      x * p[0] + y * p[1] + z * p[2] + p[16] < 0 ||
+      x * p[4] + y * p[5] + z * p[6] + p[17] < 0 ||
+      x * p[8] + y * p[9] + z * p[10] + p[18] < 0 ||
+      x * p[12] + y * p[13] + z * p[14] + p[19] < 0
+    ))
       return false;
     const r2 = x * x + y * y + z * z;
     if (!(r2 <= LOW_R2 && r2 >= LEAST_R2)) return false;
