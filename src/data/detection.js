@@ -2102,7 +2102,7 @@ function _beginOffView(vp, width, height, groupBrackets, rowCount) {
       _candXYZ[1] = _rowXYZ[o + 1];
       _candXYZ[2] = _rowXYZ[o + 2];
     }
-    _offView.noteHigh(_candXYZ);
+    _offView.noteHigh(cols, _rowSlot[i], _candXYZ);
   }
 }
 

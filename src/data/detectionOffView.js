@@ -112,10 +112,13 @@ export class DetectionOffView {
 
   /**
    * Note the contact at `xyz[0..2]` if it is high and in view: those that may
-   * share its cell are read.
+   * share its cell are read. One whose bracket may reach further than
+   * `REACH_PX` is noted wherever it is.
+   * @param {import('./detectionSource.js').DetectionColumns} cols
+   * @param {number} slot
    * @param {Float64Array} xyz
    */
-  noteHigh(xyz) {
+  noteHigh(cols, slot, xyz) {
     const x = xyz[0];
     const y = xyz[1];
     const z = xyz[2];
@@ -123,7 +126,10 @@ export class DetectionOffView {
     if (r2 <= HIGH_R2) return;
     const p = this._sides;
     for (let o = 0; o < 16; o += 4)
-      if (x * p[o] + y * p[o + 1] + z * p[o + 2] + p[o + 3] < 0) return;
+      if (x * p[o] + y * p[o + 1] + z * p[o + 2] + p[o + 3] < 0) {
+        if (bracketWithinReach(cols, slot)) return;
+        break;
+      }
     if (this._highCount >= MAX_HIGH) {
       this.on = false;
       return;
@@ -173,6 +179,10 @@ export class DetectionOffView {
  * reaches no further than `REACH_PX` or `REACH_M` wherever it is seen from.
  */
 function bracketWithinReach(cols, slot) {
+  if (cols.packed) {
+    const { bracketHalfWidth: w, bracketHalfHeight: h } = cols.records[slot];
+    return (w == null || w <= REACH_PX) && (h == null || h <= REACH_PX);
+  }
   // Placed and sized anew this frame by its layer.
   if (cols.overrideFrame[slot] === cols.frame && cols.frame !== 0) return false;
   const kind = cols.sizeKind[slot];

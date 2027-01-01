@@ -133,7 +133,7 @@ test('no contact passed over shares a group cell with one in view, seen from any
         ),
       );
     off.begin(vp, WIDTH, HEIGHT, worldCellWidthMeters(level));
-    for (const p of points) off.noteHigh(p);
+    for (const p of points) off.noteHigh(cols, 0, p);
     if (!off.on) continue;
     const inView = new Map();
     points.forEach((p, i) => {
@@ -246,12 +246,18 @@ test('a contact that cannot be told is read', () => {
   );
   assert.equal(off.passes(oneSlot(SIZE_ICON, []), 0, far), false);
   assert.equal(off.passes(oneSlot(), 0, at(30, 0, 400_000)), false, 'high');
+  const wide = oneSlot(SIZE_FIXED, [300, 300]);
+  off.noteHigh(oneSlot(), 0, at(30, 0, 60_000));
+  assert.equal(off.passes(oneSlot(), 0, far), true, 'under one out of view');
+  off.noteHigh(wide, 0, at(30, 0, 60_000));
+  assert.equal(off.passes(oneSlot(), 0, far), false, 'its bracket may show');
+  begin();
   assert.equal(
     off.passes(oneSlot(), 0, Float64Array.of(Number.NaN, 0, 0)),
     false,
   );
   // More high contacts in view than are kept, and cells as wide as the globe.
-  for (let i = 0; i < 80; i++) off.noteHigh(at(0, 0, 25_000 + i));
+  for (let i = 0; i < 80; i++) off.noteHigh(oneSlot(), 0, at(0, 0, 25_000 + i));
   assert.equal(off.on, false);
   off.begin(vp, WIDTH, HEIGHT, 5_000_000);
   assert.equal(off.on, false);
