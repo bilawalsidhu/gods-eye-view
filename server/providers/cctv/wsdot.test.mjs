@@ -4,14 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCctvCatalog } from './catalog.js';
-import {
-  WSDOT_CAMERAS_URL,
-  WSDOT_MAX_CATALOG_BYTES,
-} from './constants.js';
-import {
-  loadWsdotSourcesFromOpenData,
-  webMercatorToWgs84,
-} from './sources.js';
+import { WSDOT_CAMERAS_URL, WSDOT_MAX_CATALOG_BYTES } from './constants.js';
+import { loadWsdotSourcesFromOpenData, webMercatorToWgs84 } from './sources.js';
 
 /** Set (or, for `undefined`, delete) environment variables for one test. */
 function withEnv(t, env) {
@@ -271,6 +265,8 @@ test('CCTV_WSDOT_ENABLED=0 skips the WSDOT request', async (t) => {
     CCTV_PREFER_AUSTIN: undefined,
     CCTV_MAX_SOURCES: undefined,
     CCTV_WSDOT_ENABLED: undefined,
+    CCTV_ENCARNACION_ENABLED: '0',
+    CCTV_ALTO_PARANA_ENABLED: '0',
     CCTV_WSDOT_MAX_SOURCES: undefined,
   });
   const requested = [];

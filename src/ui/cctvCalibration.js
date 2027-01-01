@@ -183,7 +183,8 @@ export function _beginCctvCalValueEdit(chip) {
  */
 export function presentCctvCalibration(state, enabled) {
   const activeCamera = state?.activeCamera || null;
-  const canCalibrate = !!enabled && !!activeCamera;
+  const canCalibrate =
+    !!enabled && !!activeCamera && activeCamera.feedType !== 'embed';
   const adjustOn = !!state?.calibrationMode;
   const values = {};
   // The number alone, with its unit, for the tools' label/value grid.
