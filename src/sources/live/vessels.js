@@ -88,6 +88,14 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
   };
 }
 
+/** A `{ lat, lon, radiusKm }` circle, or null when it is not one. */
+function areaCircle(area) {
+  const lat = finite(area?.lat),
+    lon = finite(area?.lon),
+    radiusKm = positive(area?.radiusKm);
+  return coordinates(lat, lon) && radiusKm ? { lat, lon, radiusKm } : null;
+}
+
 /**
  * A vessel snapshot from a `{ rows }` payload. `idFor(row)` gives a row's
  * stable id (its MMSI or identifier by default); rows are deduped by that id,
@@ -99,7 +107,7 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
 export function vesselSnapshot(
   payload,
   {
-    source = 'AISStream',
+    source = 'AIS',
     coverage = 'received AIS positions',
     idFor = defaultVesselId,
     referenceFor = null,
@@ -137,9 +145,11 @@ export function vesselSnapshot(
     complete: records.length === rows.length && !payload?.refreshing,
     rejectedCount: rows.length - records.length,
     observedAtMs,
+    // An area read with no vessels in it is as current as one with some.
     freshness: payload?.refreshing
       ? 'stale'
-      : observedAtMs == null
+      : observedAtMs == null &&
+          !(rows.length === 0 && payload?.countScope === 'view')
         ? 'unknown'
         : 'current',
     stale: Boolean(payload?.refreshing),
@@ -151,9 +161,16 @@ export function vesselSnapshot(
     silentForMs: finite(payload?.silentForMs),
     reconnectAttempt: finite(payload?.reconnectAttempt),
     rawRowCount: rows.length,
+    // Why the feed is not delivering, in the server's words.
+    feedError: typeof payload?.error === 'string' ? payload.error : null,
     // How far the feed's own coverage reaches, as the server states it.
     countScope:
       typeof payload?.countScope === 'string' ? payload.countScope : null,
+    // A feed read for the area asked about: the circle it read, null when it
+    // read none. Left out by a feed that holds all of its coverage.
+    ...(payload?.areaRead !== undefined && {
+      areaRead: areaCircle(payload.areaRead),
+    }),
   };
 }
 

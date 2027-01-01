@@ -65,8 +65,8 @@ test('rejects missing, hidden, key-required, unavailable, and auth-failed rows',
   );
 });
 
-test('cold AIS and FIRMS require vouching, keyRequired: false, keyConfigured: true, or a prior update', () => {
-  for (const id of ['ais-live-vessels', 'local-firms']) {
+test('cold FIRMS requires vouching, keyRequired: false, keyConfigured: true, or a prior update', () => {
+  for (const id of ['local-firms']) {
     // Unvouched cold feed without server key confirmation is rejected.
     assert.equal(
       layerOfferable({ id, stats: {} }),
@@ -108,6 +108,7 @@ test('non-keyed layers are offerable cold unless explicitly blocked', () => {
     'flights',
     'military',
     'earthquakes',
+    'ais-live-vessels',
     'weather-radar',
     'transit',
     'traffic',

@@ -15192,6 +15192,26 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.equal(card.coverageStatus, 'loading');
 });
 
+test('ships in a view too wide to load are never counted as none', async (t) => {
+  const { run, setSnapshot } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 500_000 },
+    appliedGeneration: 2,
+    loading: false,
+  });
+  setSnapshot({
+    status: 'zoom-in',
+    statusMessage: 'Zoom in to load ships',
+    appliedGeneration: 3,
+  });
+  const result = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.count, null);
+  assert.match(result.error, /Zoom in to load ships/);
+});
+
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
   const from = async (height) => {
     const { run, viewer } = makeAisCoverageRunner(t, {

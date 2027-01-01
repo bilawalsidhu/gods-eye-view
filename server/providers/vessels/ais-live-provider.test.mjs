@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { WebSocketServer } from 'ws';
 import { until } from '../../../src/testSupport/until.mjs';
 import { aisLiveProxy } from './ais-live.js';
+import { clearAisStreamCache } from './ais-store.js';
 import {
   DIGITRAFFIC_LOCATIONS_URL,
   DIGITRAFFIC_VESSELS_URL,
@@ -33,7 +34,8 @@ function install(plugin) {
       },
     };
     await routes.get('/api/vessels')(
-      { url: `/api/vessels${url}`, method: 'GET' },
+      // The mount strips its own path, as the dev server's does.
+      { url: url.startsWith('/') ? url : `/${url}`, method: 'GET' },
       response,
     );
     return { ...response, json: () => JSON.parse(response.body) };
@@ -48,9 +50,6 @@ const ENV_KEYS = [
   'AISSTREAM_MESSAGE_TYPES',
   'AISSTREAM_SILENCE_TIMEOUT_MS',
   'OPENWATERS_API_TOKEN',
-  'OPENWATERS_BOUNDING_BOXES',
-  'OPENWATERS_MAX_AREA_SQ_DEG',
-  'OPENWATERS_URL',
 ];
 
 /** Run a test under exactly these settings; every other AIS setting is unset. */
@@ -141,8 +140,8 @@ const position = (mmsi, lat, lon) =>
     },
   });
 
-test('with no key and no setting, the first request already carries Digitraffic vessels', async (t) => {
-  environment(t, {});
+test('the first request already carries Digitraffic vessels', async (t) => {
+  environment(t, { AIS_PROVIDER: 'digitraffic' });
   const asked = fakeDigitraffic(t, [feature(230777001, 24.95, 60.15)]);
   const { request } = start(t);
 
@@ -163,7 +162,7 @@ test('with no key and no setting, the first request already carries Digitraffic 
 });
 
 test('Digitraffic is asked again no sooner than its poll interval', async (t) => {
-  environment(t, {});
+  environment(t, { AIS_PROVIDER: 'digitraffic' });
   const asked = fakeDigitraffic(t, [feature(230777002, 24.9, 60.1)]);
   const { request } = start(t);
   await request();
@@ -173,8 +172,29 @@ test('Digitraffic is asked again no sooner than its poll interval', async (t) =>
   assert.equal(asked.length, first, 'three requests in a second make one poll');
 });
 
+test('ships turned back on after a pause come with current positions', async (t) => {
+  environment(t, { AIS_PROVIDER: 'digitraffic' });
+  let lon = 24.9;
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    url === DIGITRAFFIC_LOCATIONS_URL
+      ? Response.json({
+          type: 'FeatureCollection',
+          features: [feature(230777006, lon, 60.1)],
+        })
+      : Response.json([]),
+  );
+  const { request } = start(t);
+  await request();
+  const wall = Date.now() + 600_000;
+  const mono = performance.now() + 600_000;
+  t.mock.method(Date, 'now', () => wall);
+  t.mock.method(performance, 'now', () => mono);
+  lon = 25.4;
+  assert.equal((await request()).json().rows[0].lon, 25.4);
+});
+
 test('a Digitraffic outage reads as an outage and keeps the vessels already held', async (t) => {
-  environment(t, {});
+  environment(t, { AIS_PROVIDER: 'digitraffic' });
   let down = false;
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (down) return new Response('', { status: 503 });
@@ -258,82 +278,150 @@ test('switching away from AISStream hangs up its socket and drops its vessels', 
 
 // --- Open Waters -------------------------------------------------------
 
-const OPEN_WATERS = {
-  AIS_PROVIDER: 'openwaters',
-  OPENWATERS_API_TOKEN: 'ow-token',
-  OPENWATERS_BOUNDING_BOXES: '[[[59,10],[61,12]]]',
-  AISSTREAM_SILENCE_TIMEOUT_MS: '0',
-};
+let openWatersMono = performance.now();
+const ROTTERDAM = '?lat=51.95000&lon=4.10000&radius_km=40.0';
 
-test('Open Waters subscribes with its token and box, and says who it is', async (t) => {
-  const openWaters = await upstream(t, (socket) =>
-    socket.send(position(230888001, 60, 11)),
-  );
-  environment(t, { ...OPEN_WATERS, OPENWATERS_URL: openWaters.url });
-  const { request } = start(t);
-
-  await request();
-  await until(async () =>
-    (await request()).json().rows.some((row) => row.mmsi === '230888001'),
-  );
-  const body = (await request()).json();
-  assert.equal(body.source, 'Open Waters');
-  assert.equal(body.countScope, 'configured-region');
-  const [subscription] = openWaters.seen.subscriptions;
-  assert.equal(subscription.APIKey, 'ow-token');
-  assert.deepEqual(subscription.BoundingBoxes, [
-    [
-      [59, 10],
-      [61, 12],
-    ],
-  ]);
-  assert.match(openWaters.seen.headers[0]['user-agent'], /gods-eye-view/);
-});
-
-test('a new Open Waters box is subscribed at once, without the old box’s vessels', async (t) => {
-  const openWaters = await upstream(t, (socket, { BoundingBoxes }) =>
-    socket.send(
-      BoundingBoxes[0][0][0] === 59
-        ? position(230888002, 60, 11)
-        : position(230888003, 56, 11),
-    ),
-  );
-  environment(t, { ...OPEN_WATERS, OPENWATERS_URL: openWaters.url });
-  const { request } = start(t);
-  const shown = async () =>
-    (await request()).json().rows.map((row) => row.mmsi);
-  await until(async () => (await shown()).includes('230888002'));
-
-  process.env.OPENWATERS_BOUNDING_BOXES = '[[[55,10],[57,12]]]';
-  await until(async () => (await shown()).includes('230888003'));
-  assert.deepEqual(await shown(), ['230888003']);
-  assert.equal(openWaters.seen.connections, 2);
-});
-
-test('an Open Waters box over the cap is refused before any connection', async (t) => {
-  const openWaters = await upstream(t);
-  environment(t, {
-    ...OPEN_WATERS,
-    OPENWATERS_URL: openWaters.url,
-    OPENWATERS_BOUNDING_BOXES: '[[[40,0],[60,30]]]',
+/** Stand in for Open Waters; returns the URLs that were asked for. */
+function fakeOpenWaters(t, respond) {
+  const asked = [];
+  clearAisStreamCache();
+  // The gap between requests outlives a test's plugin: start past the last.
+  const mono = (openWatersMono += 60_000);
+  t.mock.method(performance, 'now', () => mono);
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(new URL(url));
+    return respond();
   });
+  return asked;
+}
+
+const openWatersVessels = (...mmsis) =>
+  Response.json({
+    type: 'FeatureCollection',
+    attribution: {},
+    features: mmsis.map((mmsi) => ({
+      type: 'Feature',
+      id: mmsi,
+      geometry: { type: 'Point', coordinates: [4.1, 51.95] },
+      properties: {
+        mmsi,
+        kind: 'vessel',
+        position_at: new Date(Date.now() - 5_000).toISOString(),
+      },
+    })),
+  });
+
+test('with no setting, a view’s first request already carries its Open Waters vessels', async (t) => {
+  environment(t, {});
+  const asked = fakeOpenWaters(t, () => openWatersVessels(244000101));
   const { request } = start(t);
 
-  const body = (await request()).json();
-  assert.equal(body.status, 'config-error');
-  assert.match(body.error, /600 sq degrees.*400 sq degrees/);
-  assert.equal(body.source, 'Open Waters');
-  await request();
-  assert.equal(openWaters.seen.connections, 0, 'it never connected');
+  const response = await request(ROTTERDAM);
+  const body = response.json();
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['x-feed-source'], 'Open Waters');
+  assert.equal(body.status, 'live');
+  assert.equal(body.refreshing, false);
+  assert.equal(body.countScope, 'view');
+  assert.deepEqual(
+    body.rows.map((row) => row.mmsi),
+    ['244000101'],
+  );
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].hostname, 'ais.openwaters.io');
 });
 
-test('an Open Waters token that is missing is a configuration error, not a missing AISStream key', async (t) => {
-  environment(t, { ...OPEN_WATERS, OPENWATERS_API_TOKEN: undefined });
+test('a view too wide to load asks nobody, keeps the vessels held and says to zoom in', async (t) => {
+  environment(t, {});
+  const asked = fakeOpenWaters(t, () => openWatersVessels(244000102));
   const { request } = start(t);
-  const response = await request();
-  assert.equal(response.statusCode, 200);
+
+  const first = (await request()).json();
+  assert.equal(first.status, 'zoom-in');
+  assert.equal(first.refreshing, false);
+  assert.deepEqual(first.rows, []);
+  assert.equal(asked.length, 0);
+
+  await request(ROTTERDAM);
+  const wide = (await request()).json();
+  assert.equal(wide.status, 'zoom-in');
+  assert.equal(wide.rows.length, 1);
+  assert.equal(asked.length, 1);
+});
+
+test('a track request and the background tick ask Open Waters nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  environment(t, {});
+  const asked = fakeOpenWaters(t, () => openWatersVessels(244000103));
+  const { request } = start(t);
+  await request(ROTTERDAM);
+  const track = (
+    await request('/track?mmsi=244000103&lat=1&lon=1&radius_km=9')
+  ).json();
+  // One fix is no track yet, and vessel rows are no track at all.
+  assert.deepEqual(track.samples, []);
+  assert.equal(track.rows, undefined);
+  t.mock.timers.tick(600_000);
+  assert.equal(asked.length, 1);
+});
+
+test('an answer says what was read of the area asked about', async (t) => {
+  environment(t, {});
+  fakeOpenWaters(t, () => openWatersVessels(244000104));
+  const { request } = start(t);
+  assert.equal((await request()).json().areaRead, null);
+  const near = (await request(ROTTERDAM)).json().areaRead;
+  assert.deepEqual(near, { lat: 51.95, lon: 4.1, radiusKm: 40 });
+});
+
+test('another area failing does not put its error on one already read', async (t) => {
+  environment(t, {});
+  let ok = true;
+  const asked = fakeOpenWaters(t, () =>
+    ok ? openWatersVessels(244000105) : new Response('', { status: 503 }),
+  );
+  const { request } = start(t);
+  await request(ROTTERDAM);
+  ok = false;
+  const mono = (openWatersMono += 10_000);
+  t.mock.method(performance, 'now', () => mono);
+  const failed = (await request('?lat=1.2&lon=103.8&radius_km=40')).json();
+  assert.equal(failed.status, 'reconnecting');
+  assert.equal(failed.areaRead, null);
+  const held = (await request(ROTTERDAM)).json();
+  assert.equal(held.status, 'live');
+  assert.equal(held.error, null);
+  assert.equal(asked.length, 2);
+});
+
+test('a token that cannot be sent is refused without being repeated', async (t) => {
+  environment(t, { OPENWATERS_API_TOKEN: 'top\nsecret' });
+  const asked = fakeOpenWaters(t, () => openWatersVessels());
+  const { request } = start(t);
+  const response = await request(ROTTERDAM);
   assert.equal(response.json().status, 'config-error');
   assert.match(response.json().error, /OPENWATERS_API_TOKEN/);
+  assert.ok(!response.body.includes('secret'));
+  assert.equal(asked.length, 0);
+});
+
+test('a refused Open Waters token says which setting to change, zoomed in or not', async (t) => {
+  environment(t, { OPENWATERS_API_TOKEN: 'bad' });
+  fakeOpenWaters(t, () => new Response('', { status: 401 }));
+  const { request } = start(t);
+  for (const view of [ROTTERDAM, '']) {
+    const body = (await request(view)).json();
+    assert.equal(body.status, 'config-error');
+    assert.match(body.error, /OPENWATERS_API_TOKEN/);
+  }
+});
+
+test('AIS_PROVIDER=aisstream without a server of its own connects nothing and says why', async (t) => {
+  environment(t, { AIS_PROVIDER: 'aisstream', AISSTREAM_API_KEY: 'old' });
+  const { request } = start(t);
+  const body = (await request()).json();
+  assert.equal(body.status, 'config-error');
+  assert.match(body.error, /AISStream closed/);
 });
 
 test('an unknown AIS_PROVIDER connects nothing and says why', async (t) => {
@@ -346,29 +434,8 @@ test('an unknown AIS_PROVIDER connects nothing and says why', async (t) => {
   assert.deepEqual(asked, []);
 });
 
-test('when Open Waters refuses the box, the feed reads config-error and does not reconnect', async (t) => {
-  const openWaters = await upstream(t, (socket) =>
-    socket.send(
-      JSON.stringify({ error: 'Bounding Box Not Allowed For This Key' }),
-    ),
-  );
-  environment(t, { ...OPEN_WATERS, OPENWATERS_URL: openWaters.url });
-  const { request } = start(t);
-
-  await request();
-  await until(async () => (await request()).json().status === 'config-error');
-  const body = (await request()).json();
-  assert.equal(body.error, 'Bounding Box Not Allowed For This Key');
-  assert.ok(
-    body.nextAttemptAt - Date.now() > 3_000_000,
-    'the next try is about an hour away',
-  );
-  for (let i = 0; i < 5; i += 1) await request();
-  assert.equal(openWaters.seen.connections, 1);
-});
-
 test('only a worldwide AISStream feed gives a layer count', async (t) => {
-  environment(t, {});
+  environment(t, { AIS_PROVIDER: 'digitraffic' });
   fakeDigitraffic(t, [feature(230777005, 24.9, 60.1)]);
   const { plugin, request } = start(t);
   await request();

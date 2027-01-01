@@ -104,12 +104,36 @@ function readVessels(services, signal, area) {
   );
 }
 
+/**
+ * What of `area` a feed that reads by area has read, as the words its answer
+ * adds. Throws when it read none of it: what it holds is of other places.
+ */
+function partReadNote(snapshot, area) {
+  const read = snapshot.areaRead;
+  if (read === undefined) return '';
+  if (!read)
+    throw new ToolError(
+      'unavailable',
+      'Ships in this area could not be read just now. Try again in a minute',
+    );
+  return read.radiusKm < areaRadiusKm(area) * 0.99
+    ? ` Only ships within ${Math.round(read.radiusKm)} km of its center were read: ask about a smaller area for all of them.`
+    : '';
+}
+
 function snapshotInfo(snapshot) {
   return {
     source: snapshot.source ?? null,
     coverage: snapshot.coverage ?? null,
     observed_at: isoTime(snapshot.observedAtMs),
     freshness: snapshot.freshness ?? 'unknown',
+    ...(snapshot.areaRead && {
+      read_within: {
+        lat: round(snapshot.areaRead.lat, 4),
+        lon: round(snapshot.areaRead.lon, 4),
+        radius_km: round(snapshot.areaRead.radiusKm, 1),
+      },
+    }),
   };
 }
 
@@ -152,6 +176,7 @@ export const vesselsInArea = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const center = areaCenter(area);
     const snapshot = await readVessels(services, signal, area);
+    const partRead = partReadNote(snapshot, area);
     const wanted = args.type?.toLowerCase();
     const rows = snapshot.records
       .filter(
@@ -172,7 +197,8 @@ export const vesselsInArea = defineTool({
       summary:
         `${countNoun(rows.length, kind)} in ${countedWhere(area, isPlace)}` +
         (groups ? breakdownPhrase(groups, args.group_by) : '') +
-        (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.'),
+        (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.') +
+        partRead,
       data: {
         view: suggestView(services, { area, layers: ['ais-live-vessels'] }),
         counted_over: countedOver(area, isPlace),
@@ -191,8 +217,9 @@ export const findVessel = defineTool({
   name: 'find_vessel',
   title: 'Find a vessel',
   description:
-    'Find ships currently reported anywhere by MMSI, IMO number or name. ' +
-    'Names match when they contain the given text.',
+    'Find ships currently reported by MMSI, IMO number or name. ' +
+    'Names match when they contain the given text. Some feeds are read only ' +
+    'around places already looked at; the answer says so.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -226,7 +253,9 @@ export const findVessel = defineTool({
     return {
       summary: rows.length
         ? `Found ${countNoun(rows.length, 'vessel')} with ${key} ${args[key]}.`
-        : `No vessel with ${key} ${args[key]} is currently reported.`,
+        : snapshot.areaRead === undefined
+          ? `No vessel with ${key} ${args[key]} is currently reported.`
+          : `No vessel with ${key} ${args[key]} is among the ships loaded so far. Ships load only around places looked at, so it may be elsewhere.`,
       data: {
         // Ships cannot be followed from a link; one match is framed closely.
         view:

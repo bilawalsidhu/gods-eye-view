@@ -25,6 +25,8 @@ import {
   AIS_REFUSED_STATUSES,
   AIS_HEALTHY_STATUSES,
   AIS_STATUS_REASON,
+  AIS_ZOOM_IN_HINT,
+  AIS_ZOOM_IN_STATUS,
   REFRESH_MS,
   FOCUS_EVIDENCE_DEV,
   VESSEL_LIFT_M,
@@ -481,14 +483,17 @@ export function createQueries({
       typeof payload?.status === 'string' ? payload.status : null;
     const lastMessageAt = payload?.lastMessageAt ?? null;
     const acceptedRowCount = acceptedRows.length;
+    // No vessels is an answer, not a feed still to deliver: an area read with
+    // none in it, or a view too wide to be read.
     const emptyCoverage =
       rawRows.length === 0 &&
-      payload?.rawRowCount === 0 &&
-      payload?.complete === true &&
-      payload?.freshness === 'current' &&
-      AIS_HEALTHY_STATUSES.has(transportStatus) &&
-      Number.isFinite(Number(lastMessageAt)) &&
-      Number(lastMessageAt) > 0;
+      (transportStatus === AIS_ZOOM_IN_STATUS ||
+        (payload?.rawRowCount === 0 &&
+          payload?.complete === true &&
+          payload?.freshness === 'current' &&
+          AIS_HEALTHY_STATUSES.has(transportStatus) &&
+          Number.isFinite(Number(lastMessageAt)) &&
+          Number(lastMessageAt) > 0));
     return {
       emptyCoverage,
       transportStatus,
@@ -594,9 +599,7 @@ export function createQueries({
 
     icon: 'directions_boat',
 
-    source: 'AISStream',
-    // Without an AISStream key the feed cannot start; the panel names the key.
-    requiresKeyId: 'aisstream',
+    source: 'AIS',
 
     updateInterval: REFRESH_MS,
 
@@ -1247,6 +1250,9 @@ export function createQueries({
         ) === true;
       const waitingForFirstPosition =
         state.feed.firstConnectPhase === 'loading';
+      const zoomIn =
+        !followsClock(vesselState) &&
+        state.feed.transportStatus === AIS_ZOOM_IN_STATUS;
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
@@ -1268,7 +1274,10 @@ export function createQueries({
         status:
           timedFailed || state.feed.firstConnectPhase === 'unavailable'
             ? 'unavailable'
-            : undefined,
+            : zoomIn
+              ? AIS_ZOOM_IN_STATUS
+              : undefined,
+        ...(zoomIn && { statusMessage: AIS_ZOOM_IN_HINT }),
         ...(timedFailed && { timedReadFailed: true }),
         transportStatus: state.feed.transportStatus,
         keyRequired: state.feed.transportStatus === 'missing-key',

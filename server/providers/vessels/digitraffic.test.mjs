@@ -303,6 +303,24 @@ test('metadata that fails to load does not fail the poll', async () => {
   assert.equal(warnings.length, 1);
 });
 
+test('metadata alone rate-limited waits as long as Retry-After says', async () => {
+  const { feed, time, urls } = setup({
+    respond: (url) =>
+      url === DIGITRAFFIC_LOCATIONS_URL
+        ? collection(feature(230100100))
+        : { status: 429, headers: { 'Retry-After': '300' } },
+  });
+  const metadataReads = () =>
+    urls().filter((url) => url === DIGITRAFFIC_VESSELS_URL).length;
+  for (let waited = 0; waited < 299_000; waited += DIGITRAFFIC_POLL_MS) {
+    await feed.ensure();
+    time.advance(DIGITRAFFIC_POLL_MS);
+  }
+  assert.equal(metadataReads(), 1);
+  await feed.ensure();
+  assert.equal(metadataReads(), 2);
+});
+
 test('a second request while a poll is out does not start another', async () => {
   const { feed, urls } = setup();
   const first = feed.ensure();

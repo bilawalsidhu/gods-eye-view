@@ -720,6 +720,7 @@
       "server/providers/vessels/ais-stream-adapter.js",
       "server/providers/vessels/ais-watchdog.js",
       "server/providers/vessels/digitraffic.js",
+      "server/providers/vessels/openwaters.js",
       "src/data/adsbLolFallback.js",
       "src/data/units.js",
       "src/data/vesselTypes.js",

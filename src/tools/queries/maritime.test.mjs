@@ -611,3 +611,25 @@ test('vessels in an area leave out stations, SAR aircraft and distress beacons',
     '538001234',
   ]);
 });
+
+test('a feed read by area says what it did not read', async () => {
+  const call = (areaRead, tool, args) =>
+    composeCatalog({
+      tools: coreTools,
+      services: { vessels: vessels({ areaRead }) },
+    }).call(tool, args);
+  const whole = { lat: 37.78, lon: -122.4, radiusKm: 20 };
+  const all = await call(whole, 'vessels_in_area', { area: bay });
+  assert.equal(all.summary, '2 vessels in 20 km around 37.780, -122.400.');
+  const part = await call({ ...whole, radiusKm: 12 }, 'vessels_in_area', {
+    area: bay,
+  });
+  assert.match(part.summary, /Only ships within 12 km of its center were read/);
+  assert.equal(part.data.read_within.radius_km, 12);
+  await assert.rejects(
+    call(null, 'vessels_in_area', { area: bay }),
+    /could not be read just now/,
+  );
+  const missing = await call(null, 'find_vessel', { name: 'EVER GIVEN' });
+  assert.match(missing.summary, /among the ships loaded so far/);
+});

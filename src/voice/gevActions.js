@@ -3772,7 +3772,10 @@ export function createGevActionRunner({
               complete: false,
               count: null,
               ...(turned || {}),
-              error: `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+              error: [
+                `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+                ...zoomInNotes(dataManager, requestedLayers),
+              ].join(' '),
             };
           }
           const loadingIds = unready.layersStillLoading;
@@ -6498,6 +6501,12 @@ function evaluateLayerCoverage(
     } else if ('appliedAtMs' in stats && stats.appliedAtMs !== null) {
       return 'waiting';
     }
+    // The view is too wide for the layer to load: waiting changes nothing,
+    // except for the answer to a move just made.
+    if (stats.status === 'zoom-in') {
+      const answered = (stats.appliedGeneration || 0) > minGeneration;
+      return didMove && !answered ? 'waiting' : 'unavailable';
+    }
     if (target) {
       if (!areaCoversTarget(stats.appliedArea, target)) return 'waiting';
     }
@@ -6539,6 +6548,16 @@ function loadedAreaOf(dataManager, layerId) {
   if (evaluateLayerCoverage(stats, { expectedAtMs }) !== 'ready') return null;
   const degrees = (value) => Math.round(Number(value) * 1e4) / 1e4;
   return { lat: degrees(area.lat), lon: degrees(area.lon), km };
+}
+
+/** What layers waiting for a closer view ask for, as sentences. */
+function zoomInNotes(dataManager, layerIds) {
+  return layerIds.flatMap((layerId) => {
+    const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+    return stats?.status === 'zoom-in' && stats.statusMessage
+      ? [`${stats.statusMessage}.`]
+      : [];
+  });
 }
 
 /** Whether a coverage check has settled: waiting longer changes nothing. */
