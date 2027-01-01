@@ -192,7 +192,7 @@ export function aisLiveProxy() {
           worldwideVesselCountAt,
         } = aisStreamRows(
           maxRows,
-          view && requestedArea(incoming.searchParams),
+          view && (view.areaRead ?? requestedArea(incoming.searchParams)),
         );
         const totalCount =
           truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;

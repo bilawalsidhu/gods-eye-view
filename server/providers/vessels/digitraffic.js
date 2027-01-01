@@ -189,14 +189,16 @@ export function createDigitrafficFeed({
       const envelope = digitrafficPositionEnvelope(feature);
       if (!envelope) continue;
       const { MMSI: mmsi, time_utc: fixTime } = envelope.MetaData;
-      const at = Date.parse(fixTime);
+      const fixAt = Date.parse(fixTime);
+      // A time a little ahead of this clock counts as now.
+      const at = Math.min(fixAt, clock.wall());
       listed.add(mmsi);
       // Re-ingesting an unchanged fix would restart its retention, so a
       // vessel that went quiet hours ago would never leave the store.
       if (at <= cutoff || at <= (seen.get(mmsi) ?? 0)) continue;
       // No believable time: taken, it would hide every true one after it.
-      if (at > clock.wall() + AIS_MAX_AHEAD_MS) continue;
-      if (ingest(envelope, Math.min(at, clock.wall()))) seen.set(mmsi, at);
+      if (fixAt > clock.wall() + AIS_MAX_AHEAD_MS) continue;
+      if (ingest(envelope, at)) seen.set(mmsi, at);
     }
     for (const mmsi of seen.keys()) if (!listed.has(mmsi)) seen.delete(mmsi);
   }

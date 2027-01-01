@@ -3994,25 +3994,15 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
-        // Layers that load nothing in a view this wide: what was found is of
-        // places loaded before, and finding none says nothing.
-        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
-        if (
-          zoomNotes.length &&
-          zoomNotes.length === requestedLayers.length &&
-          rawAnswer?.ok === true &&
-          rawAnswer.count === 0
-        )
+        if (rawAnswer?.code === 'FEED_UNAVAILABLE')
           return {
-            ok: false,
-            action: 'analyst_query',
-            code: 'FEED_UNAVAILABLE',
+            ...rawAnswer,
             coverageStatus: 'unavailable',
             complete: false,
             count: null,
             ...(turned || {}),
-            error: zoomNotes.join(' '),
           };
+        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
         // The engine's read is the later one: a layer it read records from
         // (play crossed into its data while the others loaded) is not
         // also named as having none at the earlier time.
@@ -10986,6 +10976,24 @@ async function runAnalystQuery(
       isCurrent,
       beforeCommit: async (candidate, details = null) => {
         executionMeta = details;
+        // Layers that load nothing in a view this wide: what was found is of
+        // places loaded before, and finding none says nothing.
+        const asked = args.followUp ? [] : args.layers || [];
+        const zoomedOut = asked.filter(
+          (layerId) => zoomInNotes(dataManager, [layerId]).length,
+        );
+        if (
+          zoomedOut.length &&
+          zoomedOut.length === asked.length &&
+          candidate.count === 0
+        )
+          return {
+            refusal: {
+              ok: false,
+              code: 'FEED_UNAVAILABLE',
+              error: zoomInNotes(dataManager, zoomedOut).join(' '),
+            },
+          };
         const projected = await aircraftProximityWindowForQuery(
           dataManager,
           args,
@@ -11007,7 +11015,9 @@ async function runAnalystQuery(
         entityWindow = projected?.answer || null;
         const extraEntries = (
           Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
-        ).map(unansweredLayerEntry);
+        )
+          .concat(zoomedOut)
+          .map(unansweredLayerEntry);
         const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
         if (unansweredExtra.length) {
           const baseMemory = projected?.memory || {};

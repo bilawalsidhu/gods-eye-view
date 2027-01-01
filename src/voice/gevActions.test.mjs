@@ -15221,6 +15221,14 @@ test('ships in a view too wide to load are never counted as none', async (t) => 
   assert.equal(held.count, 1);
   assert.equal(held.complete, false);
   assert.match(held.coverageNote, /Zoom in to load ships/);
+  const followUp = { followUp: true, sortBy: 'speedKts' };
+  const later = await run('analyst_query', followUp);
+  assert.equal(later.count, 1);
+  assert.equal(later.complete, false, 'a part stays a part');
+  // A refusal leaves the last answer to be followed up.
+  setSnapshot({}, []);
+  assert.equal((await run('analyst_query', inView)).count, null);
+  assert.equal((await run('analyst_query', followUp)).count, 1);
 });
 
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
