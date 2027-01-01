@@ -315,17 +315,6 @@ export function createFleetModelLayer({
     };
   }
 
-  function drawingPixelRatio() {
-    const renderer = rendererOf(viewer);
-    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
-    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
-    const canvas = renderer?.canvas;
-    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
-      return canvas.height / canvas.clientHeight;
-    }
-    return 1;
-  }
-
   function refreshEligibility(items, prefs, eye) {
     const all = prefs.models3dMode === 'all';
     const cap = all ? policy.capAll : policy.cap;
@@ -575,13 +564,7 @@ export function createFleetModelLayer({
   }
 
   /** Per-frame handoff `minPixelSize` matching smooth-maxed sprites, or 0 at deep zoom / badge layers. */
-  function handoffMinPixelSize(
-    item,
-    eye,
-    viewportHeight,
-    tanHalfFovy,
-    pixelRatio = 1,
-  ) {
+  function handoffMinPixelSize(item, eye, viewportHeight, tanHalfFovy) {
     if (
       item.matchSpriteScale === false ||
       !(item.trueSizeM > 0) ||
@@ -602,7 +585,8 @@ export function createFleetModelLayer({
       trueSizeM: item.trueSizeM,
       modelDiameterM: fleetModelDiameterM(item.spec),
     });
-    return quantizeMinPx(cssPx * pixelRatio);
+    // CSS pixels: the renderer applies its own pixel ratio.
+    return quantizeMinPx(cssPx);
   }
 
   const horizonScratch = vec();
@@ -653,7 +637,6 @@ export function createFleetModelLayer({
         : 0;
       const tanHalfFovy =
         dissolveEnabled && eye.fovy > 0 ? Math.tan(eye.fovy / 2) : 0;
-      const pixelRatio = dissolveEnabled ? drawingPixelRatio() : 1;
       // Lift both eye and target to at least HORIZON_LIFT_M above WGS84 so
       // sea-level and coastal models in negative-geoid regions (e.g. US East
       // Coast / Atlantic, geoid ≈ -28 m) match GPU icon horizon culling and
@@ -712,13 +695,7 @@ export function createFleetModelLayer({
           continue;
         }
         const minPixelSize = dissolveEnabled
-          ? handoffMinPixelSize(
-              item,
-              eye,
-              viewportHeight,
-              tanHalfFovy,
-              pixelRatio,
-            )
+          ? handoffMinPixelSize(item, eye, viewportHeight, tanHalfFovy)
           : 0;
         // Placed before the readiness test: its first drawn frame is here.
         const wasShown = record.sent?.show === true;

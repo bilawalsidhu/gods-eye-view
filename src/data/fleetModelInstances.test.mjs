@@ -789,7 +789,7 @@ test('negative-geoid low-altitude orbit keeps 3D ship models visible instead of 
   layer.destroy();
 });
 
-test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symScaleCurve', () => {
+test('handoff minPixelSize is CSS pixels at every drawing-buffer pixelRatio', () => {
   const shipSpec = vesselModelSpec(set, { type: '70', length: 100, beam: 16 });
   // Camera at 3,500 m => mpp ≈ 4.04 m/px, trueSizeM 114 m => truePx ≈ 28.2 px (inside [addPx, symPx + 8)).
   const runWith = (pixelRatio) => {
@@ -846,8 +846,6 @@ test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symS
   const at1x = runWith(1);
   const at2x = runWith(2);
   assert.ok(at1x > 0, `expected handoff minPixelSize > 0 at 1x, got ${at1x}`);
-  assert.ok(
-    Math.abs(at2x - at1x * 2) <= 0.5,
-    `expected 2x drawing-buffer minPixelSize (${at2x}) ≈ 2× 1x (${at1x})`,
-  );
+  // Cesium's getPixelSize already applies the scene's pixel ratio to it.
+  assert.equal(at2x, at1x);
 });

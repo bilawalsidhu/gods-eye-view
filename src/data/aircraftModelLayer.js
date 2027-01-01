@@ -703,8 +703,8 @@ export function createAircraftModels({
       trueSizeM,
       modelDiameterM: 2 * spec.nativeRadiusM * (spec.scale || 1),
     });
-    const ratio = viewport.pixelRatio > 0 ? viewport.pixelRatio : 1;
-    return quantizeMinPx(cssPx * ratio);
+    // CSS pixels: the renderer applies its own pixel ratio.
+    return quantizeMinPx(cssPx);
   }
 
   /**

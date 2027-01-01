@@ -8,12 +8,7 @@ import { fromRadians } from '../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../geo/frames.js';
 import { orbitShellKm } from '../layers/satellites/orbitShell.js';
 import { copyInto, distance, hypot3, smoothstep, vec } from '../geo/vector.js';
-import {
-  canvasOf,
-  drawOf,
-  findCamera,
-  rendererOf,
-} from '../render/rendererOf.js';
+import { canvasOf, drawOf, findCamera } from '../render/rendererOf.js';
 import {
   ORBIT_CLOSE_ALPHA_FLOOR,
   stationTrackedOn,
@@ -532,18 +527,6 @@ export function createStationModel(
       stationTrackedOn(norad, tracked, layerState._dockedCompanions) ||
       (tracked !== null && dockedByOrbit.has(tracked))
     );
-  }
-
-  /** Drawing-buffer pixels per CSS pixel for matching `minimumPixelSize` on high-DPI displays. */
-  function _drawingPixelRatio() {
-    const renderer = rendererOf(layerState._viewer);
-    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
-    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
-    const canvas = canvasOf(layerState._viewer);
-    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
-      return canvas.height / canvas.clientHeight;
-    }
-    return 1;
   }
 
   /**
@@ -1068,7 +1051,8 @@ export function createStationModel(
       spec.maxDistanceM,
       dotMatchPx,
     );
-    item.minPixelSize = currentMinPx * _drawingPixelRatio();
+    // CSS pixels: the renderer applies its own pixel ratio.
+    item.minPixelSize = currentMinPx;
     item.orientation = stationModelOrientation(
       scratchPosition,
       axes,
