@@ -7077,6 +7077,13 @@ CCTV, ALPR, installations, datacenters and dams:
   out (`1 - s`). With all five static layers disabled, flights render identically
   to baseline.
 
+A detection paint passes over the contacts well outside the view that have no
+box and are not tracked (`src/data/detectionOffView.js`): it does not project,
+test or measure them. What is drawn does not change. A contact is passed over
+only when no part of its bracket can be on the screen and no contact on the
+screen can share its group cell, so every group's count is the same. With a
+sensor that warps the view, or group cells too wide to tell, all are read.
+
 The sprites are pre-baked SVG icons, built once per visual key and rasterised
 once into the shared GPU icon atlas; no sprite is drawn on a canvas per frame
 (the close-in ALPR overlay paints its cached badge image there, as it always

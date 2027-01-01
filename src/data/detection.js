@@ -45,6 +45,7 @@ import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import { declareDetectionFields } from './detectionFields.js';
 import { FarContacts } from './detectionFar.js';
+import { DetectionOffView } from './detectionOffView.js';
 import {
   DetectionRowReader,
   FLAG_ALERT,
@@ -2072,6 +2073,37 @@ function _readRow(cols, slot, rowIndex) {
   _candXYZ[1] = _rowXYZ[o + 1];
   _candXYZ[2] = _rowXYZ[o + 2];
   return true;
+}
+
+/** Which rows a sweep passes over as well outside the view. */
+const _offView = new DetectionOffView();
+
+/**
+ * Start `_offView` for this paint's sweep of its rows, the high contacts in
+ * view noted where group cells are drawn. A sensor that warps the view has
+ * every row read.
+ */
+function _beginOffView(vp, width, height, groupBrackets, rowCount) {
+  if (_sensor.warp) {
+    _offView.on = false;
+    return;
+  }
+  const cellMeters = groupBrackets ? _bracketGroups.cellMeters : 0;
+  if (!_offView.begin(vp, width, height, cellMeters)) return;
+  for (let i = 0; i < rowCount && _offView.on; i++) {
+    const cols = _rowCols[i];
+    if (cols.packed) {
+      const obj = cols.records[_rowSlot[i]];
+      if (!obj?.position) continue;
+      _readCandidate(obj);
+    } else {
+      const o = i * 3;
+      _candXYZ[0] = _rowXYZ[o];
+      _candXYZ[1] = _rowXYZ[o + 1];
+      _candXYZ[2] = _rowXYZ[o + 2];
+    }
+    _offView.noteHigh(_candXYZ);
+  }
 }
 
 /** A row's source id: a packed object's as detection names it, a slot's id. */
@@ -8527,6 +8559,7 @@ function _drawOverlay(frame) {
       // The range a source's row was last found in: its end, its layer.
       let rangeEnd = 0;
       let rangeLayer = null;
+      _beginOffView(viewProjection, width, height, groupBrackets, rowCount);
       for (let i = 0; i < rowCount; i++) {
         const cols = _rowCols[i];
         const slot = _rowSlot[i];
@@ -8648,6 +8681,15 @@ function _drawOverlay(frame) {
         } else {
           state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
         }
+        // As a solve passes it over (`_solveOverlay`).
+        if (
+          !state &&
+          _offView.on &&
+          !cols.packed &&
+          !isTracked &&
+          _offView.passes(cols, slot, _candXYZ)
+        )
+          continue;
 
         // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
         // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
@@ -9944,6 +9986,13 @@ function _solveOverlay(pass) {
   // test it takes before needs one.
   const rowCount = pass.rowCount;
   phaseBegin(PHASE_SWEEP);
+  _beginOffView(
+    pass.viewProjection,
+    pass.width,
+    pass.height,
+    pass.groupBrackets,
+    rowCount,
+  );
   for (let i = 0; i < rowCount; i++) {
     const cols = _rowCols[i];
     const slot = _rowSlot[i];
@@ -9981,6 +10030,16 @@ function _solveOverlay(pass) {
       if (held !== undefined && held._boxState !== state)
         held._boxState = state;
     }
+    // Well outside the view, with no box to let go: nothing below is drawn
+    // or counted for it.
+    if (
+      !state &&
+      _offView.on &&
+      !cols.packed &&
+      (flags & FLAG_TRACKED) === 0 &&
+      _offView.passes(cols, slot, _candXYZ)
+    )
+      continue;
     // A glyph drawn at its level of detail, untracked, with no box and no
     // aircraft rect to give: the tests below only let a box go, and it has
     // none, before it is passed over (below).

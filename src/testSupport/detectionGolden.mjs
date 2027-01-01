@@ -3430,6 +3430,78 @@ export const SCENES = Object.freeze({
   },
 
   /**
+   * Airports' crowds and ships over a continent, most well outside the view
+   * and some across its sides, and satellites over them, panned, zoomed in,
+   * then tilted: what a sweep passes over as outside the view
+   * (`detectionOffView.js`) leaves every group's count as it was.
+   */
+  portOffView: {
+    camera: { lon: 2, lat: 47, height: 2_300_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 44,
+    dtMs: 40,
+    build(random) {
+      const hub = (i) => [
+        -32 + (i % 12) * 6,
+        24 + (Math.floor(i / 12) % 7) * 6,
+      ];
+      const flights = portContacts(
+        random,
+        1_400,
+        'po',
+        (i) => {
+          const [lon, lat] = hub(i);
+          const near = (random() + random() - 1) * 1.1;
+          return [lon + near, lat + (random() - 0.5), 3_000 + random() * 9_000];
+        },
+        (obj, i, r) =>
+          i % 4 === 0
+            ? null
+            : portLerp(obj, (r() - 0.5) * 0.2, (r() - 0.5) * 0.2, 4_000),
+      );
+      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+      const vessels = portContacts(
+        random,
+        300,
+        'pw',
+        () => [-30 + random() * 60, 25 + random() * 40, 0],
+        null,
+        { type: 'SEA', metric: '12 kn' },
+      );
+      const satellites = portContacts(
+        random,
+        160,
+        'pz',
+        () => [
+          -25 + random() * 55,
+          25 + random() * 45,
+          350_000 + random() * 9e5,
+        ],
+        (obj, i, r) => portLerp(obj, 0.05 + r() * 0.06, 0.02, 1_000),
+        { type: 'SAT' },
+      );
+      return [
+        { id: 'flights', port: true, objects: flights },
+        { id: 'ais-live-vessels', port: true, objects: vessels },
+        { id: 'satellites', port: true, objects: satellites },
+      ];
+    },
+    step(f, world) {
+      const tilted = f >= 30;
+      world.aim({
+        lon: 2 + f * 0.25,
+        lat: 47 - (tilted ? 6 : 0),
+        height: 2_300_000 - f * 30_000,
+        ...(tilted ? { pitch: -0.95 } : {}),
+      });
+      if (f === 16) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 44, groupFrames: 40, satOnscreenFrames: 40 },
+  },
+
+  /**
    * Satellites handing a source, on one-second glides made anew from where
    * each is every 20 frames, the ISS placed by its card, some hidden by
    * what the camera sees (a model shown in its place, a class hidden) and
