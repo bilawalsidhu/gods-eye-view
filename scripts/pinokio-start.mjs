@@ -2,7 +2,7 @@
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyPinokioEnvironment } from './pinokio-environment.mjs';
+import { applyPinokioEnvironment, restrictPinokioEnvironment } from './pinokio-environment.mjs';
 import { isDirectInvocation } from './pinokio-install.mjs';
 import { validatePinokioSharing } from './pinokio-preflight.mjs';
 
@@ -27,6 +27,7 @@ export async function loadViteFromCanonicalRoot(
 
 async function start() {
   applyPinokioEnvironment();
+  restrictPinokioEnvironment();
   validatePinokioSharing();
   const port = launchPort(process.env.PORT);
   // Provider Settings routes credential writes to pinokio/ENVIRONMENT (never

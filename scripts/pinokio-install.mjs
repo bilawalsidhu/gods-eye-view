@@ -3,7 +3,7 @@ import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyPinokioEnvironment } from './pinokio-environment.mjs';
+import { applyPinokioEnvironment, restrictPinokioEnvironment } from './pinokio-environment.mjs';
 import { formatSetupReport, inspectSetup, npmProcessSpec } from './setup-doctor.mjs';
 
 const MODULE_PATH = fileURLToPath(import.meta.url);
@@ -23,6 +23,7 @@ export function runChecked(command, args, { shell = false } = {}) {
 
 export function installPinokioDependencies() {
   applyPinokioEnvironment();
+  restrictPinokioEnvironment();
   rmSync(READY_FILE, { force: true });
   const npm = npmProcessSpec(['ci']);
   runChecked(npm.command, npm.args, { shell: npm.shell });

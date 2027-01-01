@@ -20,7 +20,7 @@ async function launch(overrides = {}, dotenv = '', omitCctv = false) {
     await fs.mkdir(path.join(root, 'bin'));
     await fs.mkdir(path.join(root, 'src', 'data'), { recursive: true });
     await fs.copyFile(new URL('../data/cctv.js', import.meta.url), path.join(root, 'src', 'data', 'cctv.js'));
-    for (const name of ['dev-cctv.sh', 'dev-fresh.sh', 'read-dotenv-value.mjs']) {
+    for (const name of ['dev-cctv.sh', 'dev-fresh.sh', 'read-dotenv-value.mjs', 'project-root.mjs']) {
       await fs.copyFile(new URL(`../../scripts/${name}`, import.meta.url), path.join(root, 'scripts', name));
     }
     await fs.mkdir(path.join(root, 'src', 'standalone'), { recursive: true });
