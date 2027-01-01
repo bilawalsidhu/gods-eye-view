@@ -2,7 +2,7 @@
 
 `gods-eye-view/infrastructure` exports `createInfrastructureLayers(services)`.
 It returns fresh datacenter and dam layers in that order, with the existing IDs,
-appearance, label budgets and bundled public datasets. Importing the module or
+appearance, label budgets and bundled public datasets, including the separately attributed IGN Argentina dam supplement. Importing the module or
 calling the factory does not load data, create a viewer, or start the application.
 The asset URLs resolve relative to the module; Vite rewrites them for production
 base paths. This browser source export expects a Vite-compatible asset build.
@@ -113,6 +113,6 @@ exports the existing LOD policy helpers. Consumers use the package exports,
 which do not import standalone application globals.
 
 Dataset files and source/license notices remain under `src/data/local_data/`.
-Their input counts are 4,352 datacenter features and 706 dam features. A multipart
+Their input counts are 4,352 datacenter features and 827 dam (706 OSM and 121 IGN) features. A multipart
 geometry draws as several parts, each with its own stem; part and stem counts are
 different measurements from feature counts.
