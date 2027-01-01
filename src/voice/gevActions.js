@@ -10982,15 +10982,18 @@ async function runAnalystQuery(
         executionMeta = details;
         // Layers that load nothing in a view this wide: what was found is of
         // places loaded before, and finding none says nothing.
-        const asked = args.followUp ? [] : args.layers || [];
+        const leftOut = (extraUnanswered || [])
+          .filter(Boolean)
+          .map((entry) => entry.layerId ?? entry);
+        const asked = args.followUp
+          ? []
+          : [...new Set([...(args.layers || []), ...leftOut])];
         const zoomedOut = asked.filter(
           (layerId) => zoomInNotes(dataManager, [layerId]).length,
         );
         if (
           zoomedOut.length &&
           zoomedOut.length === asked.length &&
-          // With others still loading, the answer is a part, and names them.
-          !extraUnanswered?.length &&
           candidate.count === 0
         )
           return {
@@ -11022,7 +11025,7 @@ async function runAnalystQuery(
         const extraEntries = (
           Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
         )
-          .concat(zoomedOut)
+          .concat(zoomedOut.filter((layerId) => !leftOut.includes(layerId)))
           .map(unansweredLayerEntry);
         const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
         if (unansweredExtra.length) {

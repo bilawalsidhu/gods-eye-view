@@ -15270,6 +15270,48 @@ test('a layer that asks to zoom in does not hide that another is still loading',
   assert.match(JSON.stringify(answer), /Zoom in to load stations/);
 });
 
+test('layers that all ask to zoom in are refused together, and the last answer kept', async (t) => {
+  const { run, setSnapshot } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 300_000 },
+    appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 400 },
+    loading: false,
+    rows: [vesselRow('HORMUZ-1', '477111222')],
+    extraModules: {
+      bikeshare: {
+        getStats: () => ({
+          count: 0,
+          lastUpdate: Date.now(),
+          status: 'zoom-in',
+          statusMessage: 'Zoom in to load stations',
+        }),
+        getAnalystRecords: () => [],
+      },
+    },
+  });
+  const before = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(before.count, 1);
+  setSnapshot(
+    { status: 'zoom-in', statusMessage: 'Zoom in to load ships' },
+    [],
+  );
+  const refused = await run('analyst_query', {
+    layers: ['bikeshare', 'ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.count, null);
+  assert.match(refused.error, /Zoom in to load stations/);
+  assert.match(refused.error, /Zoom in to load ships/);
+  const later = await run('analyst_query', {
+    followUp: true,
+    sortBy: 'speedKts',
+  });
+  assert.equal(later.count, 1);
+});
+
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
   const from = async (height) => {
     const { run, viewer } = makeAisCoverageRunner(t, {
