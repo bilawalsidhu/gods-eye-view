@@ -195,10 +195,12 @@ export function createDigitrafficFeed({
       listed.add(mmsi);
       // Re-ingesting an unchanged fix would restart its retention, so a
       // vessel that went quiet hours ago would never leave the store.
-      if (at <= cutoff || at <= (seen.get(mmsi) ?? 0)) continue;
+      const last = seen.get(mmsi);
+      if (at <= cutoff || fixAt === last?.fixAt || at <= last?.at) continue;
       // No believable time: taken, it would hide every true one after it.
       if (fixAt > clock.wall() + AIS_MAX_AHEAD_MS) continue;
-      if (ingest(envelope, at)) seen.set(mmsi, at);
+      envelope.MetaData.time_utc = new Date(at).toISOString();
+      if (ingest(envelope, at)) seen.set(mmsi, { fixAt, at });
     }
     for (const mmsi of seen.keys()) if (!listed.has(mmsi)) seen.delete(mmsi);
   }

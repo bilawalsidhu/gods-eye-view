@@ -466,14 +466,14 @@ function rowWithin(row, { lat, lon, radiusKm }) {
  * those, then aids to navigation, stations and platforms. A capped request
  * keeps a distress signal and never gives up a ship for a buoy.
  * @param {number} maxRows
- * @param {{lat: number, lon: number, radiusKm: number}|null} [area] Where the
- *   client is looking: its vessels come before the others, so a cap never
- *   gives them up for newer ones elsewhere.
+ * @param {Array<{lat: number, lon: number, radiusKm: number}>} [areas] Where
+ *   the client is looking, and what was read of it: a vessel in more of them
+ *   comes first, so a cap never gives it up for a newer one elsewhere.
  * @returns {{rows: Array<object>, truncated: boolean, worldwideVesselCount: ?number,
  *   worldwideVesselCountAt: ?string}}
  *   The worldwide ship total is unknown if any fresh ship was heard regionally.
  */
-export function aisStreamRows(maxRows, area = null) {
+export function aisStreamRows(maxRows, areas = []) {
   const cutoff = aisExpiryCutoffMs();
   const safety = [];
   const vessels = [];
@@ -491,9 +491,14 @@ export function aisStreamRows(maxRows, area = null) {
   const newestFirst = (a, b) => b._updatedAt - a._updatedAt;
   safety.sort(newestFirst);
   vessels.sort(newestFirst);
-  if (area && safety.length + vessels.length > maxRows) {
-    const near = new Set(vessels.filter((row) => rowWithin(row, area)));
-    vessels.sort((a, b) => near.has(b) - near.has(a));
+  if (areas.length && safety.length + vessels.length > maxRows) {
+    const inAreas = new Map(
+      vessels.map((row) => [
+        row,
+        areas.filter((area) => rowWithin(row, area)).length,
+      ]),
+    );
+    vessels.sort((a, b) => inAreas.get(b) - inAreas.get(a));
   }
   const head = safety.splice(
     0,

@@ -280,9 +280,15 @@ test('a cap keeps the vessels in view over newer ones elsewhere', (t) => {
   ])
     for (const envelope of report.envelopes)
       ingestAisStreamEnvelope(envelope, false, report.at);
-  const [row] = aisStreamRows(1, ROTTERDAM).rows;
+  const [row] = aisStreamRows(1, [ROTTERDAM]).rows;
   assert.equal(row.mmsi, '244000012');
   assert.equal(aisStreamRows(1).rows[0].mmsi, '563000001');
+  // What was read comes before the rest of the view, and that before elsewhere.
+  const wide = { lat: 1.2, lon: 90, radiusKm: 2_000 };
+  const read = { ...ROTTERDAM };
+  const ids = (areas) => aisStreamRows(1, areas).rows[0].mmsi;
+  assert.equal(ids([wide]), '563000001');
+  assert.equal(ids([read, { ...read, radiusKm: 20_100 }]), row.mmsi);
 });
 
 test('a clock set back does not freeze the vessels already held', (t) => {

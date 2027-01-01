@@ -337,6 +337,27 @@ test('a position dated far ahead is left out, and a true one after it is not', a
   assert.equal(positions().length, 1);
 });
 
+test('a position a little ahead of the clock counts as now, once', async () => {
+  let ts = NOW + 300_000;
+  const { feed, time, positions } = setup({
+    respond: (url) =>
+      url === DIGITRAFFIC_LOCATIONS_URL
+        ? collection(feature(230100101, { ts }))
+        : [],
+  });
+  await feed.ensure();
+  assert.equal(positions().length, 1);
+  assert.equal(positions()[0].MetaData.time_utc, new Date(NOW).toISOString());
+  time.advance(DIGITRAFFIC_POLL_MS);
+  await feed.ensure();
+  assert.equal(positions().length, 1, 'the same position is not taken again');
+  ts = NOW + DIGITRAFFIC_POLL_MS;
+  await feed.ensure();
+  time.advance(DIGITRAFFIC_POLL_MS);
+  await feed.ensure();
+  assert.equal(positions().length, 2, 'a true one after it is');
+});
+
 test('a second request while a poll is out does not start another', async () => {
   const { feed, urls } = setup();
   const first = feed.ensure();
