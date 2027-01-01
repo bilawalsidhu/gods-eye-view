@@ -67,7 +67,7 @@ const CAL_ROWS = [
         <div class="cctv-tools__toggles">
           <label class="gev-tool-toggle">
             <span class="gev-tool-toggle__name">{{ t('Projection') }}</span>
-            <UiToggle id="cctv-projection-btn" :pressed="projectionOn" pressed-class="is-on" :label="t('Projection')" :disabled="view?.toggleDisabled" />
+            <UiToggle id="cctv-projection-btn" :pressed="projectionOn" pressed-class="is-on" :label="t('Projection')" :disabled="view?.toggleDisabled || view?.embedded" />
           </label>
           <label class="gev-tool-toggle" :title="t('Off, on, then viewshed')">
             <span class="gev-tool-toggle__name">{{ t('Coverage') }}</span>

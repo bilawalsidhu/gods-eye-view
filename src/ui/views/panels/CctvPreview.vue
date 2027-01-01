@@ -1,4 +1,5 @@
 <script setup>
+import { createCctvEmbed } from '../../cctvEmbed.js';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../../i18n/index.js';
@@ -51,6 +52,20 @@ const lastStill = computed(() => {
 });
 const src = computed(() => lastStill.value || (!camerasOff.value && liveSrc.value) || '');
 
+const playerHost = ref(null);
+const playerCamera = computed(() => props.shown && props.pageShown && matchesActive.value && !camerasOff.value ? view.value?.player : null);
+watch(playerHost, (host, _, cleanup) => {
+  if (!host) return;
+  const player = createCctvEmbed(host);
+  const refresh = () => player.update(playerCamera.value, !document.hidden);
+  const stop = watch(playerCamera, refresh, { immediate: true, flush: 'post' });
+  document.addEventListener('visibilitychange', refresh);
+  cleanup(() => {
+    document.removeEventListener('visibilitychange', refresh);
+    stop();
+    player.destroy();
+  });
+}, {flush:'post'});
 const quebecCamera = computed(() => props.shown && matchesActive.value && !camerasOff.value && view.value?.hasQuebecPlayer);
 const quebecHost = ref(null);
 watch([quebecHost, () => props.cameraId], ([host, id], _, onCleanup) => {
@@ -173,7 +188,8 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
 
 <template>
   <section class="cctv-preview">
-    <div v-if="quebecCamera" ref="quebecHost"></div>
+    <div v-if="playerCamera" ref="playerHost" class="cctv-preview__player"></div>
+    <div v-else-if="quebecCamera" ref="quebecHost"></div>
     <div v-else class="cctv-preview__frame" :class="{ 'is-empty': !src && !hasCanvas }">
       <div v-if="wantsCanvas" v-show="showCanvas" ref="videoHost" class="cctv-preview__video" role="img" :aria-label="liveName"></div>
       <img v-if="src && !showCanvas" :src="src" :alt="name || t('Camera frame')" />

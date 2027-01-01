@@ -196,7 +196,12 @@ export function createCards({
     // Cards go only on the icons the view pass shows (refreshHorizonCulling).
     for (const record of layerState._viewRecords) {
       const id = record.camera.id;
-      if (id === activeId || !record.position) continue;
+      if (
+        id === activeId ||
+        !record.position ||
+        record.camera.feedType === 'embed'
+      )
+        continue;
       let inView = false;
       let sx = NaN;
       let sy = NaN;
@@ -409,7 +414,12 @@ export function createCards({
 
     const push = (id, { pinned = false, active = false } = {}) => {
       const record = layerState._recordById.get(id);
-      if (!record?.position || (!active && record.viewGrouped)) return;
+      if (
+        !record?.position ||
+        record.camera?.feedType === 'none' ||
+        (!active && record.viewGrouped)
+      )
+        return;
       if (glowMode && pinned && !active) {
         const cluster = layerState._glowClusters?.get(id);
         const isCluster = Boolean(cluster && cluster.count > 1);
@@ -485,6 +495,11 @@ export function createCards({
     refreshMs,
     { userGesture = false } = {},
   ) {
+    if (
+      record.camera?.feedType === 'embed' ||
+      record.camera?.feedType === 'none'
+    )
+      return;
     if (typeof document !== 'undefined' && document.hidden && !userGesture)
       return;
     const cameraId = record.camera.id;

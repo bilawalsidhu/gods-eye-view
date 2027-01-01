@@ -205,18 +205,26 @@ export function createSelection({
     // catalog-prior altitude — if that prior is off, the clamp is measured
     // from a shifted origin, but a re-activation after the one-shot snap
     // lands re-probes from real ground, so it self-corrects.
-    parts.geometry.runActivationObstructionProbe(record);
+    const embedded = record.camera.feedType === 'embed';
+    if (!embedded) parts.geometry.runActivationObstructionProbe(record);
+    else {
+      layerState._calibrationMode = false;
+      layerState._gizmo?.setEnabled(false);
+      services.render.releaseContinuousRender('cctv-adjust');
+    }
     // Coverage is activation-lazy even while the mode is OFF: the active
     // camera's projection representation must be ready without materializing
     // any idle neighbor. The following geometry rewrite welds these entities to
     // the current sampled positions.
-    parts.geometry.ensureActiveCoverageEntities(record);
-    if (
-      parts.model.isExplicitActiveCamera?.(record.camera.id) ||
-      parts.model.isPrefetchAltitudeAllowed?.() !== false
-    ) {
-      parts.projection.ensureProjectionRuntime(record);
-      parts.frames.refreshProjectionImage(record, true);
+    if (!embedded) {
+      parts.geometry.ensureActiveCoverageEntities(record);
+      if (
+        parts.model.isExplicitActiveCamera?.(record.camera.id) ||
+        parts.model.isPrefetchAltitudeAllowed?.() !== false
+      ) {
+        parts.projection.ensureProjectionRuntime(record);
+        parts.frames.refreshProjectionImage(record, true);
+      }
     }
     // An explicit user (re)select re-arms one real ground sample for the
     // newly-active camera, then freezes. Idle neighbors keep their resolved state.
@@ -230,7 +238,7 @@ export function createSelection({
     // Ground under the plane's footprint (DEM, cached proxy) for cameras
     // without a shipped precompute for this pose — only the camera the user
     // is looking at ever asks.
-    void parts.ground.resolveFootprintGround(record);
+    if (!embedded) void parts.ground.resolveFootprintGround(record);
     record.activationDone = true;
     // The active icon always shows and the previous one rejoins its cell.
     // Restyle coverage after the view pass sets grouping. Its coverage

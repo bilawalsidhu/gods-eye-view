@@ -941,3 +941,49 @@ of 50 or more, which cannot be mg/m³ and keeps its label. Each view colours, ra
 legend on one scale (the US AQI, or the pollutant's EEA hourly bands). It is the
 one index everywhere: no network's own index is used or shown, and Canada's
 AQHI is retired.
+
+## External CCTV players
+
+Public CCTV players may also use the operator's Twitch channel, Angelcam
+broadcast iframe or Roundshot panorama. These provider-owned players retain
+controls, attribution and access rules; their video/image resources are not
+extracted or proxied. Public accessibility is not an open media license. Only
+independently public operator links belong in a catalog, excluding operators
+that expressly restrict republication. Twitch requires the actual embedding
+hostname ([official embed documentation](https://dev.twitch.tv/docs/embed/video-and-clips/));
+Angelcam uses its [public broadcast iframe](https://help.angelcam.com/en/articles/1160742-working-with-broadcasting-embed-codes).
+The separate Argentina catalog supplies its own source and verification evidence.
+
+- **Other public CCTV players.** Selecting Twitch, Angelcam or Roundshot loads that provider's third-party player, which may use cookies and analytics under its own terms. YouTube alone uses the privacy-enhanced host. The separate official-page link remains available outside the iframe sandbox.
+
+- **YouTube CCTV examples (Argentina, opt-in).** `config/cctv_sources.youtube.json` contains public player links for [Argentina News' Obelisco view](https://www.youtube.com/watch?v=r8Busmkpsh8) and [UADE's Campus Buenos Aires view](https://www.youtube.com/watch?v=NfsyRx50gAI). Discovered on SkylineWebcams' [Obelisco](https://www.skylinewebcams.com/es/webcam/argentina/buenos-aires/buenos-aires/obelisco.html) and [panorama](https://www.skylinewebcams.com/es/webcam/argentina/buenos-aires/buenos-aires/panorama.html) pages on 2026-10-15; YouTube's public oEmbed metadata identifies the original channels. [UADE's own homepage](https://www.uade.edu.ar/) embeds the same video and gives the campus address, Lima 757. Rounded anchors identify the Obelisco area and UADE campus, not verified camera positions; [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright) supplies the landmark/campus locations (UADE node 12920363173), under ODbL. The Obelisco landmark is also identified by [Buenos Aires' official tourism page](https://turismo.buenosaires.gob.ar/es/otros-establecimientos/obelisco). Original channel credits appear in the camera panel. Playback uses [YouTube's official iframe](https://developers.google.com/youtube/player_parameters) in privacy-enhanced mode, subject to the uploader's embedding permission and YouTube's access rules. No open video license is asserted; no video, thumbnail, expiring stream URL or restricted token is copied, proxied or recorded. Video IDs may change when broadcasts restart. Skyline's [FAQ](https://www.skylinewebcams.com/es/support/faq.html) restricts embedding its own live streams to camera hosts; those streams are excluded. ArgosAtlas's private/paywalled catalog is not a data source for this feature.
+
+### Argentina public webcam catalog and public players
+
+The opt-in [Argentina webcam catalog](docs/CCTV-ARGENTINA.md) stores public
+operator URLs and attribution for 64 feeds, with a dated verification survey.
+Media is fetched at runtime, not bundled. YouTube, Twitch, Angelcam and Roundshot
+use provider-owned players and require the separate public-player integration.
+Public access is not an open media license: each operator retains its rights.
+The Mendoza municipal terrace player explicitly declares CC BY 4.0. OSM-derived
+approximate anchors retain object links and © OpenStreetMap contributors
+attribution under the [ODbL](https://www.openstreetmap.org/copyright).
+IPCamLive's documented public snapshots provide periodically updated stills for
+Comodoro, Las Heras and Cerro Bayo, not continuous video. The Vines' public still
+keeps its watermark; Roundshot keeps capture dates and provider controls.
+Operators expressly restricting republication are excluded. The survey retains
+those exclusion decisions and the original source pages, without subscription
+data, signed media URLs or tokens. Misiones belongs to its existing PR #1145.
+Varitech is excluded here and belongs to the separate opt-in pack in #1147,
+with its [provider restrictions](https://varitech.ar/terminos); the survey keeps
+its historical receipts under `separatePacks`.
+
+Public CCTV players may also use the operator's Twitch channel, Angelcam
+broadcast iframe or Roundshot panorama. These provider-owned players retain
+controls, attribution and access rules; their video/image resources are not
+extracted or proxied. Public accessibility is not an open media license. Only
+independently public operator links belong in a catalog, excluding operators
+that expressly restrict republication. Twitch requires the actual embedding
+hostname ([official embed documentation](https://dev.twitch.tv/docs/embed/video-and-clips/));
+Angelcam uses its [public broadcast iframe](https://help.angelcam.com/en/articles/1160742-working-with-broadcasting-embed-codes).
+The separate Argentina catalog supplies its own source and verification evidence.

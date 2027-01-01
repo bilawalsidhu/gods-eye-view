@@ -188,7 +188,10 @@ export function createModel({
 
   /** Québec source pages and browser-played MP4s use the DOM overlay path. */
   function isBrowserOverlayCamera(camera) {
-    return String(camera?.sourceKind || '').startsWith('quebec-');
+    return (
+      camera?.feedType === 'embed' ||
+      String(camera?.sourceKind || '').startsWith('quebec-')
+    );
   }
 
   /**
@@ -445,7 +448,7 @@ export function createModel({
     let coldFill = false;
     const consider = (id) => {
       const record = layerState._recordById.get(id);
-      if (!record) return;
+      if (!record || record.camera?.feedType === 'embed') return;
       const slot = parts.cards.ensureCardFrameSlot(id);
       if (layerState._cardFetchPendingIds.has(id)) {
         // An in-flight first-frame fetch keeps cold-fill mode active without

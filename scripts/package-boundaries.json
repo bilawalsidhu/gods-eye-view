@@ -611,7 +611,10 @@
       "src/ui/views/mount.js",
       "src/ui/views/SceneChromeBase.vue",
       "src/ui/openDialogs.js",
-      "src/ui/kit/UiDialogHeader.vue"
+      "src/ui/kit/UiDialogHeader.vue",
+      "src/ui/cctvEmbed.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -943,7 +946,8 @@
       "src/localRequestGate.mjs",
       "src/sources/cctvTypes.js",
       "src/sources/httpBody.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "src/sources/youtube.js"
     ],
     "external": []
   },
@@ -4713,7 +4717,9 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
@@ -7348,7 +7354,9 @@
       "src/workflows/runText.js",
       "src/workflows/runs.js",
       "src/ui/openDialogs.js",
-      "src/ui/kit/UiDialogHeader.vue"
+      "src/ui/kit/UiDialogHeader.vue",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8401,7 +8409,9 @@
       "src/layers/usTfr/source.js",
       "src/time/timedReads.js",
       "src/app/composeCatalog.js",
-      "src/layers/gnss/model.js"
+      "src/layers/gnss/model.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -9181,7 +9191,7 @@
   },
   "cctv-types-source": {
     "exports": ["./sources/cctv-types"],
-    "modules": ["src/sources/cctvTypes.js"],
+    "modules": ["src/sources/cctvTypes.js", "src/sources/youtube.js"],
     "external": []
   },
   "regional-source": {
@@ -11944,7 +11954,9 @@
       "src/layers/cctv/sourcePolicy.js",
       "src/layers/cctv/state.js",
       "src/layers/cctv/testing.js",
-      "src/layers/cctv/videoPlayback.js"
+      "src/layers/cctv/videoPlayback.js",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js"
     ],
     "external": ["satellite.js", "hls.js"]
   },
@@ -12478,7 +12490,10 @@
       "src/workflows/runText.js",
       "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiToggle.vue",
-      "src/ui/views/panels/PanelToggleRow.vue"
+      "src/ui/views/panels/PanelToggleRow.vue",
+      "src/sources/cctvTypes.js",
+      "src/sources/youtube.js",
+      "src/ui/cctvEmbed.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -13116,7 +13131,8 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/sources/youtube.js"
     ],
     "external": [
       "@jtarrio/signals",
