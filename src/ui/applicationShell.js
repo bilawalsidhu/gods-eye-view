@@ -37,6 +37,7 @@ import {
   STREET_LEVEL_PHOTO_REQUEST_EVENT,
 } from './streetLevelEvents.js';
 import { createWildlifeSightingCard } from './wildlifeSightingCard.js';
+import { createUfoEncounterCard } from './ufoEncounterCard.js';
 import { RadioControls } from './radio.js';
 import { LiveControls } from './liveControls.js';
 import { LocalSdrControls } from './localSdrControls.js';
@@ -848,6 +849,7 @@ export class StyleManager extends ShellFacade {
     this._initCctvPanel();
     this._initStreetLevelControls();
     this._initWildlifeSightingCard();
+    this._initUfoEncounterCard();
     this._initGlobalContextPanel();
     this._initSpaceMissionsPanel();
     this._initLocationControls();
@@ -1314,9 +1316,25 @@ export class StyleManager extends ShellFacade {
     return this._runExplicitNavigation('camera', () => focus(cameraId));
   }
 
+  /** Keep one flyout-style card anchored to the selected UFO / UAP encounter. */
+  _initUfoEncounterCard() {
+    this._ufoEncounterCard?.destroy();
+    this._ufoEncounterCard = null;
+    const layer =
+      this.layerManager?.getLayer?.('ufo-encounters') ??
+      this.services?.ufoEncountersLayer;
+    if (!layer) return;
+    this._ufoEncounterCard = createUfoEncounterCard({
+      layer,
+      ui: this._ui,
+      viewer: this.viewer,
+    });
+  }
+
   /** Keep one compact card anchored to the selected wildlife sighting. */
   _initWildlifeSightingCard() {
     this._wildlifeSightingCard?.destroy();
+    this._ufoEncounterCard?.destroy();
     this._wildlifeSightingCard = null;
     const layer = this.services.wildlifeSightingsLayer;
     if (!layer) return;
