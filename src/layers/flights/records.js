@@ -579,7 +579,12 @@ export class FlightRecords {
       typeCode,
       typeLookedUp,
       wrongType,
-      typeName: typeWrong ? null : (airframe?.typeName ?? null),
+      typeName: typeWrong
+        ? null
+        : (airframe?.typeName ?? observation.typeName ?? null),
+      typeFromDatabase: feedType
+        ? observation.typeFromDatabase === true
+        : airframe?.typeFromDatabase === true,
       registration: lookedUpRegistration ?? ownRegistration,
       airline: lookedUpAirline ?? ownOperator,
       ownRegistration,
@@ -786,6 +791,7 @@ function airframeFacts(meta) {
     typeCode: meta.typeCode,
     typeLookedUp: meta.typeLookedUp,
     wrongType: meta.wrongType,
+    typeFromDatabase: meta.typeFromDatabase,
     typeName: meta.typeName,
     registration: meta.registration,
     airline: meta.airline,
