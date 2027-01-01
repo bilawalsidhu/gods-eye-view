@@ -366,3 +366,48 @@ test('every status poll failing over cached points reads STALE, not fresh', asyn
   assert.equal(stats.stale, true);
   assert.equal(stats.lastUpdate, loadedAt, 'a failed poll advanced freshness');
 });
+
+// A city whose first load fails leaves the active set, and the status poll
+// only refreshes active cities. Without a retry the failure stood until the
+// camera moved, so a parked camera kept LOAD FAILED after the network came back.
+
+test('the status poll retries a city whose first load failed', async () => {
+  const layer = makeLiveLayer();
+  await layer.moveTo(BUFFALO_ONLY);
+  layer.source.dead.add(BUFFALO);
+  await layer.enable();
+  assert.equal(layer.stats().error, 'GBFS fetch error');
+
+  layer.source.dead.clear();
+  await layer.poll();
+  const stats = layer.stats();
+  assert.equal(stats.count, 1, 'the poll did not retry Buffalo');
+  assert.equal(stats.error, undefined);
+  assert.equal(stats.degraded, undefined);
+});
+
+test('the status poll retries a failed city beside one that renders', async () => {
+  const layer = makeLiveLayer();
+  layer.source.dead.add(BUFFALO);
+  await layer.enable();
+  assert.equal(layer.stats().degraded, true);
+
+  layer.source.dead.clear();
+  await layer.poll();
+  const stats = layer.stats();
+  assert.equal(stats.count, 2, 'the poll did not retry Buffalo');
+  assert.equal(stats.degraded, undefined);
+  assert.equal(stats.error, undefined);
+});
+
+test('a city that is still down keeps its failure through the poll', async () => {
+  const layer = makeLiveLayer();
+  await layer.moveTo(BUFFALO_ONLY);
+  layer.source.dead.add(BUFFALO);
+  await layer.enable();
+
+  await layer.poll();
+  const stats = layer.stats();
+  assert.equal(stats.count, 0);
+  assert.equal(stats.error, 'GBFS fetch error');
+});

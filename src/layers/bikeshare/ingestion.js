@@ -154,13 +154,19 @@ export function createIngestion({ state: layerState, parts, source }) {
   }
   const methods = {
     /**
-     * Periodic update tick — re-fetches station status for all active cities
-     * and refreshes point colors/sizes. Called by the layer manager at
-     * STATUS_POLL_MS intervals.
+     * Periodic update tick — retries in-range cities whose load failed,
+     * re-fetches station status for all active cities and refreshes point
+     * colors/sizes. Called by the layer manager at STATUS_POLL_MS intervals.
      * @returns {Promise<void>}
      */
     async update() {
-      if (!layerState._enabled || layerState._activeCityIds.size === 0) return;
+      if (!layerState._enabled) return;
+      // A city whose first load failed left the active set, and nothing below
+      // polls an inactive city: re-run the proximity check so the poll retries
+      // it instead of leaving the failure until the camera moves.
+      if (layerState._failedCityIds.size > 0)
+        await parts.viewport.runProximityCheck();
+      if (layerState._activeCityIds.size === 0) return;
 
       const generation = layerState._proximityGeneration;
       const cityIds = Array.from(layerState._activeCityIds);
