@@ -199,7 +199,9 @@ export function buildCapabilitySummary(
     voice: configured('OPENAI_API_KEY')
       ? 'available'
       : 'off until an OpenAI key is added, or a Codex ChatGPT sign-in is selected in Provider Settings (experimental)',
-    vessels: configured('AISSTREAM_API_KEY') ? 'live AISStream feed' : 'off until an AISStream key is added',
+    vessels: configured('AISSTREAM_API_KEY')
+      ? 'live AISStream feed until it shuts down on 31 Dec 2026, then Digitraffic, Finland and the Baltic only'
+      : 'Digitraffic feed, Finland and the Baltic only (AIS_PROVIDER picks another feed)',
     fires: configured('FIRMS_MAP_KEY') ? 'live NASA FIRMS feed' : 'off until a FIRMS key is added',
     traffic: configured('TOMTOM_API_KEY') ? 'live TomTom flow' : 'built-in traffic simulation',
     missions: configured('LL2_API_TOKEN')

@@ -5588,5 +5588,7 @@
   "Any strong earthquakes this week?": "Gab es diese Woche starke Erdbeben?",
   "Take me to Tokyo": "Bring mich nach Tokio",
   "Try “{example}”": "Probier „{example}“",
-  "No recent questions": "Keine letzten Fragen"
+  "No recent questions": "Keine letzten Fragen",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Nur Finnland und die Ostsee. Es gibt keinen kostenlosen weltweiten AIS-Feed.",
+  "feed settings rejected — {detail}": "Feed-Einstellungen abgelehnt – {detail}"
 }

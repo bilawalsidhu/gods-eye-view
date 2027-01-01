@@ -5964,5 +5964,7 @@
   "Any strong earthquakes this week?": "Чи були сильні землетруси цього тижня?",
   "Take me to Tokyo": "Перенеси мене до Токіо",
   "Try “{example}”": "Спробуйте «{example}»",
-  "No recent questions": "Немає нещодавніх запитань"
+  "No recent questions": "Немає нещодавніх запитань",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Лише Фінляндія та Балтика. Безкоштовного глобального потоку AIS не існує.",
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
 }

@@ -6340,5 +6340,7 @@
   "Any strong earthquakes this week?": "هل وقعت زلازل قوية هذا الأسبوع؟",
   "Take me to Tokyo": "خذني إلى طوكيو",
   "Try “{example}”": "جرّب «{example}»",
-  "No recent questions": "لا توجد أسئلة حديثة"
+  "No recent questions": "لا توجد أسئلة حديثة",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "فنلندا وبحر البلطيق فقط. لا يوجد مصدر AIS عالمي مجاني.",
+  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}"
 }

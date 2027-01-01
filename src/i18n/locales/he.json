@@ -5776,5 +5776,7 @@
   "Any strong earthquakes this week?": "היו רעידות אדמה חזקות השבוע?",
   "Take me to Tokyo": "קח אותי לטוקיו",
   "Try “{example}”": "נסה „{example}”",
-  "No recent questions": "אין שאלות אחרונות"
+  "No recent questions": "אין שאלות אחרונות",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "פינלנד והים הבלטי בלבד. אין פיד AIS עולמי חינמי.",
+  "feed settings rejected — {detail}": "הגדרות הפיד נדחו — {detail}"
 }

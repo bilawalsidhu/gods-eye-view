@@ -5588,5 +5588,7 @@
   "Any strong earthquakes this week?": "Några kraftiga jordbävningar i veckan?",
   "Take me to Tokyo": "Ta mig till Tokyo",
   "Try “{example}”": "Prova ”{example}”",
-  "No recent questions": "Inga senaste frågor"
+  "No recent questions": "Inga senaste frågor",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Endast Finland och Östersjön. Det finns inget gratis globalt AIS-flöde.",
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
 }

@@ -5400,5 +5400,7 @@
   "Any strong earthquakes this week?": "本週有強震嗎？",
   "Take me to Tokyo": "帶我去東京",
   "Try “{example}”": "試試“{example}”",
-  "No recent questions": "暫無最近的提問"
+  "No recent questions": "暫無最近的提問",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "僅限芬蘭和波羅的海。目前沒有免費的全球 AIS 數據源。",
+  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}"
 }

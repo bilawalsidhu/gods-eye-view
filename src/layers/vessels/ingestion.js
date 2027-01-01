@@ -305,6 +305,7 @@ export function createIngestion({
             : new Date(snapshot.observedAtMs).toISOString(),
         silentForMs: snapshot.silentForMs,
         reconnectAttempt: snapshot.reconnectAttempt,
+        countScope: snapshot.countScope,
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
       };
@@ -462,6 +463,7 @@ export function createIngestion({
     feed.loaded = true;
     feed.loadingLabel = '';
     feed.transportStatus = snapshot.transportStatus;
+    feed.countScope = payload?.countScope ?? null;
     feed.nextAttemptAt = Number(payload?.nextAttemptAt) || null;
     feed.lastMessageAt = snapshot.lastMessageAt;
     feed.rawRowCount = snapshot.rawRowCount;
@@ -588,6 +590,8 @@ export function createVesselFeed() {
     count: 0,
     newestPositionAt: null,
     transportStatus: null,
+    /** The server's statement of how far its feed reaches ('regional' for Digitraffic). */
+    countScope: null,
     nextAttemptAt: null,
     lastMessageAt: null,
     rawRowCount: 0,

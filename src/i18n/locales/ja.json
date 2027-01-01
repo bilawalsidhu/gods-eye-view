@@ -5400,5 +5400,7 @@
   "Any strong earthquakes this week?": "今週、強い地震はあった？",
   "Take me to Tokyo": "東京へ連れて行って",
   "Try “{example}”": "「{example}」と聞いてみる",
-  "No recent questions": "最近の質問はありません"
+  "No recent questions": "最近の質問はありません",
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "フィンランドとバルト海のみ。無料の全世界AISフィードはありません。",
+  "feed settings rejected — {detail}": "フィード設定が拒否されました：{detail}"
 }

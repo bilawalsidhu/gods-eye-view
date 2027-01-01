@@ -234,4 +234,20 @@ export const AIS_DEGRADED_STATUSES = new Set([
   'reconnecting',
   'down',
   'auth-failed',
+  'config-error',
 ]);
+
+/**
+ * Statuses that wait for someone to change a key or a setting, so a countdown
+ * to the next attempt would imply waiting is the fix.
+ */
+export const AIS_REFUSED_STATUSES = new Set(['auth-failed', 'config-error']);
+
+/**
+ * What the layer row says while the feed covers one region by nature
+ * (`countScope: 'regional'`): no free live AIS feed covers the world, so a
+ * region's vessels must not read as all of them.
+ */
+export const AIS_REGIONAL_NOTE = msg(
+  'Finland and the Baltic only. No free worldwide AIS feed exists.',
+);
