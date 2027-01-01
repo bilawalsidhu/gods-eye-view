@@ -22,6 +22,7 @@ function frameUrlFor(
   refreshMs = ACTIVE_FRAME_REFRESH_MS,
   { snapshotOnly = false, liveOnly = false } = {},
 ) {
+  if (camera.feedType === 'embed') return null;
   const cadenceMs = Math.max(
     1000,
     safeNumber(refreshMs, ACTIVE_FRAME_REFRESH_MS),
@@ -42,6 +43,7 @@ function frameUrlFor(
   return `${FRAME_ENDPOINT}/${encodeURIComponent(camera.id)}?${params.toString()}`;
 }
 function mediaUrlFor(camera, grant = '') {
+  if (camera.feedType === 'embed') return null;
   const url = `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
   return grant ? `${url}&grant=${encodeURIComponent(grant)}` : url;
 }
@@ -89,6 +91,8 @@ export function createCctvSource({
       { signal, refreshMs, snapshotOnly = false, liveOnly = false } = {},
     ) {
       signal?.throwIfAborted();
+      if (camera.feedType === 'embed')
+        throw new Error('Embedded camera frames are not available');
       const response = await fetchImpl(
         frameUrlFor(camera, refreshMs, { snapshotOnly, liveOnly }),
         {

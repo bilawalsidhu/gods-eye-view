@@ -436,7 +436,8 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     if (!records?.length) return new Set();
     // Coverage emphasis is relative to a selected camera. Without one, do not
     // invent an arbitrary catalog-order cohort.
-    if (!activeRecord) return new Set();
+    if (!activeRecord || activeRecord.camera?.feedType === 'embed')
+      return new Set();
 
     const activeCamera = activeRecord.camera;
     const activeId = activeCamera.id;
@@ -471,7 +472,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
         sawActive = true;
         continue;
       }
-      if (maxNeighbors === 0) continue;
+      if (maxNeighbors === 0 || record.camera?.feedType === 'embed') continue;
       const cam = record.camera;
       if (
         finiteActiveLat &&
@@ -529,7 +530,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
    */
 
   function coverageNeighborCount(targetRecord) {
-    if (!targetRecord) return 0;
+    if (!targetRecord || targetRecord.camera?.feedType === 'embed') return 0;
     // The summary asks on every notification; scan the catalog only when the
     // camera, its pose or the catalog changed.
     const { id, lat, lon, rangeM } = targetRecord.camera;
@@ -541,7 +542,8 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     const targetCamera = targetRecord.camera;
     const finiteTargetLat = Number.isFinite(lat);
     for (const record of layerState._records) {
-      if (record === targetRecord) continue;
+      if (record === targetRecord || record.camera?.feedType === 'embed')
+        continue;
       const cam = record.camera;
       const overlapKm = ((rangeM + cam.rangeM) / 1000) * 0.92;
       if (
@@ -690,7 +692,12 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     const created = [];
     if (typeof buildEntities !== 'function') return created;
     for (const record of Array.isArray(records) ? records : []) {
-      if (!record || record.coverageEntities?.length || !isEligible(record))
+      if (
+        !record ||
+        record.camera?.feedType === 'embed' ||
+        record.coverageEntities?.length ||
+        !isEligible(record)
+      )
         continue;
       const entities = buildEntities(record);
       record.coverageEntities = Array.isArray(entities)

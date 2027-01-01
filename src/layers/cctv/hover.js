@@ -61,6 +61,7 @@ export function createHover({
     const isClusterSummary = Boolean(cluster && cluster.count > 1);
     const isStillEligible =
       !!record &&
+      record.camera.feedType !== 'embed' &&
       cameraId !== layerState._activeCameraId &&
       !layerState._cardIds.has(cameraId) &&
       !parts.model.isBrowserOverlayCamera(record.camera) &&

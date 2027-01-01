@@ -66,14 +66,24 @@ export function presentCctvPanel(state, enabled) {
   // promotes to CALIBRATED and RESET CAL clears.
   const badge = activeCamera?.calBadge || null;
   const dirty = !!activeCamera?.calDirty;
-  const calBadge = dirty ? 'edited' : badge || '';
+  const embedded = enabled && activeCamera?.feedType === 'embed';
+  const calBadge = embedded ? '' : dirty ? 'edited' : badge || '';
   const status = CAL_STATUS_WORDS[calBadge];
   return {
     enabled,
+    embedded,
+    player: embedded
+      ? {
+          name: activeCamera.name,
+          feedType: activeCamera.feedType,
+          embedUrl: activeCamera.embedUrl,
+          sourcePageUrl: activeCamera.sourcePageUrl,
+        }
+      : null,
     hasLiveSnapshot: Boolean(activeCamera?.liveSnapshotUrl),
     activeCredit: (enabled && activeCamera?.credit) || '',
     framePose:
-      enabled && activeCamera
+      enabled && activeCamera && !embedded
         ? {
             heading: roundHeadingDegrees(activeCamera.headingDeg),
             estimated: Boolean(activeCamera.headingEstimated),
@@ -120,13 +130,19 @@ export function presentCctvPanel(state, enabled) {
       sec: Number.isFinite(state?.autoHopSec) ? state.autoHopSec : null,
     },
     projection: {
-      active: showProjection,
-      text: showProjection ? t('PROJECTION ON') : t('PROJECTION OFF'),
+      active: showProjection && !embedded,
+      text: embedded
+        ? t('PLAYER IN PANEL')
+        : showProjection
+          ? t('PROJECTION ON')
+          : t('PROJECTION OFF'),
     },
     quality: {
-      label: dirty
-        ? t('CAL · EDITED (UNSAVED)')
-        : t('CAL · {badge}', { badge: _calBadgeLabel(badge) }),
+      label: embedded
+        ? t('LOCATION · APPROXIMATE')
+        : dirty
+          ? t('CAL · EDITED (UNSAVED)')
+          : t('CAL · {badge}', { badge: _calBadgeLabel(badge) }),
       calBadge,
       // The same, as a sentence for the camera tools.
       status: status ? t(status) : '',
@@ -145,6 +161,15 @@ function metaText(state, enabled, activeCamera, catalogCount) {
     const provider = cctvSourceLabelText(
       activeCamera.sourceLabel || activeCamera.provider || 'Configured Source',
     );
+    if (activeCamera.feedType === 'embed')
+      return [
+        activeCamera.city,
+        provider,
+        activeCamera.locationNote ||
+          t('Approximate location; coverage not calibrated.'),
+      ]
+        .filter(Boolean)
+        .join(' · ');
     const statusMsg =
       activeCamera.sourceMessage && !isCctvLiveFrameFallback(activeCamera)
         ? ` · ${cctvSourceMessageText(activeCamera.sourceMessage)}`
