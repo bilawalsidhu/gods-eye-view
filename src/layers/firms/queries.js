@@ -49,6 +49,11 @@ import {
 const LISTED_A_PAINT = 6_000;
 /** And those looked at a paint, to count the new ones first. */
 const COUNTED_A_PAINT = 30_000;
+/**
+ * And those a bigger cap adds a paint: all new to the list, so each costs
+ * more than a refresh's, most of which are listed already.
+ */
+const ADDED_A_PAINT = 3_000;
 /** The furthest a playing timeline's next snapshot is past the one before. */
 const NEXT_SNAPSHOT_MS = 2 * HOUR_MS;
 
@@ -593,13 +598,14 @@ export function createQueries({
      * as a walk made again would leave it (`recapWalk`); when only the
      * anchor heights change (`fireAnchorRevision`) just its points are
      * read again. A refresh of many fires is listed over several paints
-     * (`listPart`), the walk before read until it is. The floor cells its
+     * (`listPart`), and so are the many a bigger cap adds (`listOn`), the
+     * walk before read until they are. The floor cells its
      * fires read are pinned (`pinFireAnchor`) while they are listed, so they
      * stay however long nothing reads them. Null (objects instead,
      * `getDetectableObjects`) at orbital heights, where the walk is kept
      * unpinned for the way back (`quietWalk`), and for `drawnOnly` asks;
-     * an ask with no query reads the last walk (and lists its part of a
-     * refresh being listed).
+     * an ask with no query reads the last walk (and lists its part of what
+     * is being listed).
      */
     getDetectionSource(query) {
       if (!query) {
@@ -613,6 +619,11 @@ export function createQueries({
             coming.maxCount,
             coming.revision,
           );
+        else if (
+          growing.maxCount !== 0 &&
+          detect.fires === layerState._firesByFrp
+        )
+          listOn();
         return detect.source;
       }
       const wasUsed = detect.used;
@@ -665,13 +676,22 @@ export function createQueries({
         if (revision === null || detect.revision !== revision)
           moveWalk(detect.count);
       } else if (isNew) walkInto(fires, selectedFire, maxCount);
-      else if (detect.maxCount !== maxCount) recapWalk(maxCount);
-      else if (
-        detect.quiet ||
-        revision === null ||
-        detect.revision !== revision
-      )
-        moveWalk(detect.count);
+      else if (mayListOn(maxCount, revision, wasUsed)) {
+        if (detect.revision !== revision) {
+          growing.moved = true;
+          moveWalk(growing.shown);
+        }
+        if (listOn()) takeListedOn();
+      } else {
+        dropParts();
+        if (detect.maxCount !== maxCount) recapWalk(maxCount);
+        else if (
+          detect.quiet ||
+          revision === null ||
+          detect.revision !== revision
+        )
+          moveWalk(detect.count);
+      }
       detect.quiet = false;
       detect.revision = revision;
       detect.used = true;
@@ -946,6 +966,11 @@ export function createQueries({
     walkedAt: [],
     firesAt: [],
   };
+  // The walk while a bigger cap lists on in parts (`listOn`): it is the walk
+  // at a cap it has reached (`detect.maxCount`), but the order read until all
+  // are listed is the one before, its first `shown`. `moved`: the anchors
+  // changed meanwhile. No `maxCount`: none is.
+  const growing = { maxCount: 0, shown: 0, moved: false };
   detect.source.describe = (slot) => detect.bySlot[slot] ?? null;
   // A day's fires are worldwide, and near the ground nearly all are past the
   // horizon: detection leaves those out once a collection, not every paint.
@@ -1111,6 +1136,7 @@ export function createQueries({
     return (
       wasUsed &&
       !detect.quiet &&
+      growing.maxCount === 0 &&
       detect.count > 0 &&
       fires.length > LISTED_A_PAINT &&
       isSameSelection(fires, selectedFire) &&
@@ -1233,8 +1259,70 @@ export function createQueries({
     orderWalk(coming.maxCount);
   }
 
-  /** Let go of a refresh listed in part: the fires only it lists. */
+  /**
+   * Whether the fires a bigger cap adds are listed over several paints, the
+   * walk before read until they are; begun here. Coming below some 2,600 km
+   * detection asks for every fire drawn: an application drawing in place of
+   * the markers (`setMarkerStandIn`) may ask here for every fire instead, and
+   * a day's listed in one paint hold it for some hundred ms. Only for a walk being read, of
+   * the same fires and selection, whose anchors say when they change.
+   */
+  function mayListOn(maxCount, revision, wasUsed) {
+    if (!wasUsed || detect.quiet || revision === null) return false;
+    if (growing.maxCount !== 0) return growing.maxCount === maxCount;
+    const most = Math.min(detect.fires.length, maxCount);
+    if (detect.count === 0 || most - detect.walked <= ADDED_A_PAINT)
+      return false;
+    growing.maxCount = maxCount;
+    growing.shown = detect.count;
+    growing.moved = false;
+    detect.source.listing = true;
+    reserveWalk(
+      detect.fires,
+      detect.selected,
+      detect.at,
+      detect.walked,
+      maxCount,
+      0,
+    );
+    return true;
+  }
+
+  /**
+   * One paint's part of listing on to a bigger cap: the walk goes on from
+   * where it stopped, in order, and nothing listed is read again.
+   * @returns {boolean} Whether all are listed.
+   */
+  function listOn() {
+    const { fires, selected } = detect;
+    const cap = Math.min(growing.maxCount, detect.walked + ADDED_A_PAINT);
+    walkOn(fires, selected, detect.at, detect.walked, cap, detect.listed);
+    detect.maxCount = cap;
+    return detect.at === fires.length || cap === growing.maxCount;
+  }
+
+  /** All a bigger cap adds are listed: the order is theirs too. */
+  function takeListedOn() {
+    const { maxCount, moved } = growing;
+    growing.maxCount = 0;
+    detect.source.listing = false;
+    // Points read before the anchors changed are read again.
+    if (moved) moveWalk(detect.count);
+    orderWalk(maxCount);
+  }
+
+  /**
+   * Let go of what is listed in part: of a refresh, the fires only it lists;
+   * of a bigger cap, nothing, the walk left at the cap it has reached.
+   */
   function dropParts() {
+    if (growing.maxCount !== 0) {
+      growing.maxCount = 0;
+      detect.source.listing = false;
+      // Its points are read again by the next ask, if the anchors changed.
+      if (growing.moved) detect.revision = undefined;
+      orderWalk(detect.maxCount);
+    }
     if (coming.fires === null) return;
     const src = detect.source;
     for (const [key, fire] of detect.next) {
@@ -1306,7 +1394,7 @@ export function createQueries({
    * The walk at another cap, the fires and the selection the same: what a
    * walk made again at `maxCount` would leave. Its listed fires are read
    * again (as `walkInto` reads them), then a bigger cap lists on from where
-   * the walk stopped; a smaller one ends it where that cap would have, the
+   * the walk stopped (many over several paints instead, `listOn`); a smaller one ends it where that cap would have, the
    * fires past it let go (unpinned, their slots freed) in the order
    * `walkInto` lets them go.
    */

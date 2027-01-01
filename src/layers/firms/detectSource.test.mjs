@@ -986,3 +986,138 @@ test('a refresh without the selected fire, or with another picked, is listed at 
     assertListedAsWhole(layer);
   }
 });
+
+const FEW = { ...EVERY, maxCount: 300 };
+
+/** The rows a layer made anew lists for `layer`'s fires and selection. */
+function rowsAnew(layer, query) {
+  const whole = firmsLayer(1);
+  whole.height.value = layer.height.value;
+  // Copies, with nothing a layer keeps on its fires: `layer`'s keep theirs.
+  const copies = new Map();
+  for (const fire of layer.layerState._firesByFrp) {
+    const copy = { ...fire };
+    for (const name of Object.keys(copy))
+      if (/^_|osition/.test(name)) delete copy[name];
+    copies.set(fire, copy);
+  }
+  whole.layerState._firesByFrp = [...copies.values()];
+  whole.layerState._selectedFire =
+    copies.get(layer.layerState._selectedFire) ?? null;
+  return rows(whole.methods.getDetectionSource(query));
+}
+
+test('the many fires a bigger cap adds are listed over several paints, the walk before read until then', () => {
+  const layer = firmsLayer(7_500);
+  const source = layer.methods.getDetectionSource(FEW);
+  const before = rows(source);
+  let grows = 0;
+  const growSlots = source._growSlots;
+  source._growSlots = function (size) {
+    grows++;
+    return growSlots.call(this, size);
+  };
+  const reads = layer.counts.reads;
+  for (const listed of [3_300, 6_300]) {
+    assert.equal(layer.methods.getDetectionSource(EVERY), source);
+    assert.equal(source.listing, true);
+    assert.deepEqual(rows(source), before);
+    assert.equal(source.slots.size, listed);
+  }
+  layer.methods.getDetectionSource(EVERY);
+  assert.equal(source.listing, false);
+  assert.equal(source.count, 7_500);
+  assert.equal(grows, 1, 'every column grown once');
+  assert.equal(
+    layer.counts.reads - reads,
+    7_200,
+    'no fire listed before is read again',
+  );
+  assert.equal(layer.counts.pinned.size, 7_500);
+  assert.deepEqual(rows(source), rowsAnew(layer, EVERY));
+});
+
+test('paints that read the last walk list on too, and only an ask with a query takes it', () => {
+  const layer = firmsLayer(7_500);
+  const source = layer.methods.getDetectionSource(FEW);
+  const before = rows(source);
+  layer.methods.getDetectionSource(EVERY);
+  for (let i = 0; i < 5; i++) layer.methods.getDetectionSource(null);
+  assert.equal(source.listing, true);
+  assert.equal(source.slots.size, 7_500);
+  assert.deepEqual(rows(source), before);
+  layer.methods.getDetectionSource(EVERY);
+  assert.equal(source.listing, false);
+  assert.deepEqual(rows(source), rowsAnew(layer, EVERY));
+});
+
+test('the cap before, a pick or a refresh met while listing on shows at once', () => {
+  for (const change of ['cap', 'reached', 'pick', 'refresh', 'both']) {
+    const layer = firmsLayer(7_500);
+    const { layerState, methods } = layer;
+    layerState._allFires = layer.fires;
+    const source = methods.getDetectionSource(FEW);
+    methods.getDetectionSource(EVERY);
+    let query = EVERY;
+    if (change === 'cap') query = FEW;
+    // The cap the walk has just reached.
+    else if (change === 'reached') query = { ...EVERY, maxCount: 3_300 };
+    else if (change === 'pick') layerState._selectedFire = layer.fires[7_000];
+    else refreshFires(layer, 300, 500);
+    // A refresh, asked for with the cap the walk has just reached.
+    if (change === 'both') query = { ...EVERY, maxCount: 3_300 };
+    methods.getDetectionSource(query);
+    methods.getDetectionSource(null);
+    assert.equal(source.listing, false, change);
+    assert.deepEqual(rows(source), rowsAnew(layer, query), change);
+    assert.equal(layer.counts.pinned.size, source.count, change);
+    assert.equal(source.slots.size, source.count, change);
+  }
+});
+
+test('whatever comes while listing on, the walk read is the one before or one made anew', () => {
+  let state = 11;
+  const random = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  const layer = firmsLayer(7_000);
+  const { layerState, methods } = layer;
+  let listing = 0;
+  let before = null;
+  let query = FEW;
+  for (let step = 0; step < 120; step++) {
+    const roll = random();
+    let asked = query;
+    if (roll < 0.25) asked = query = query === FEW ? EVERY : FEW;
+    else if (roll < 0.3)
+      layerState._selectedFire =
+        random() < 0.3 ? null : layer.fires[Math.floor(random() * 7_000)];
+    else if (roll < 0.35)
+      layerState._firesByFrp = layer.fires.filter(() => random() < 0.95);
+    else if (roll < 0.45) {
+      layer.height.value = Math.floor(random() * 500);
+      layer.revision.value++;
+      before = null;
+    } else if (roll < 0.5)
+      layer.setCameraHeight(random() < 0.5 ? 20_000_000 : 1_000_000);
+    else if (roll < 0.52) asked = { ...query, drawnOnly: true };
+    else if (roll < 0.65) asked = null;
+    const source = methods.getDetectionSource(asked);
+    if (source === null) {
+      layer.setCameraHeight(1_000_000);
+      before = null;
+      continue;
+    }
+    if (source.listing) {
+      listing++;
+      if (before && asked) assert.deepEqual(rows(source), before);
+    } else if (asked) {
+      before = rows(source);
+      assert.deepEqual(before, rowsAnew(layer, query), `step ${step}`);
+      assert.equal(source.slots.size, source.count, `step ${step}`);
+      assert.equal(layer.counts.pinned.size, source.count, `step ${step}`);
+    }
+  }
+  assert.ok(listing > 10, `${listing} asks met it listing`);
+});
