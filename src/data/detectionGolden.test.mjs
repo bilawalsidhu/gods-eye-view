@@ -454,6 +454,7 @@ const PORT_SCENES = [
   'portFlyOverSatAfter',
   'portCap',
   'portOffView',
+  'portOffViewPan',
 ];
 
 test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {

@@ -7079,9 +7079,11 @@ CCTV, ALPR, installations, datacenters and dams:
 
 A detection paint passes over the contacts well outside the view that have no
 box and are not tracked (`src/data/detectionOffView.js`): it does not project,
-test or measure them. What is drawn does not change. A contact is passed over
-only when no part of its bracket can be on the screen and no contact on the
-screen can share its group cell, so every group's count is the same. With a
+test or measure them. A contact is passed over only when no part of its bracket
+can be on the screen and no contact on the screen can share its group cell, so
+every group's count is the same. A cell is first measured where it comes near
+the view, so after a pan one at the edge of being grouped may come out the other
+way. With a
 sensor that warps the view, or group cells too wide to tell, all are read.
 
 The sprites are pre-baked SVG icons, built once per visual key and rasterised

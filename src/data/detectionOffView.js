@@ -13,6 +13,11 @@
  * satellite) on the screen shares one with contacts far below and out of view,
  * so each such is noted first (`noteHigh`), and those under it are read.
  *
+ * A cell keeps its size on the screen, and whether it is grouped, until the
+ * view zooms or its count changes. So it has them from where it came near the
+ * view, not from further out: one at the edge of being grouped may come out
+ * the other way after a pan, as it may when the view is reached by a zoom.
+ *
  * Where any of this cannot be told (a size that is no number, a view that is
  * warped), the contact is read as before.
  */

@@ -1618,6 +1618,47 @@ function portArc(obj, speedMps, trackDeg, turnRateDps, climbMps = 0) {
   };
 }
 
+/** The contacts of the `portOffView` scenes. */
+function buildOffView(random) {
+  const hub = (i) => [-32 + (i % 12) * 6, 24 + (Math.floor(i / 12) % 7) * 6];
+  const flights = portContacts(
+    random,
+    1_400,
+    'po',
+    (i) => {
+      const [lon, lat] = hub(i);
+      const near = (random() + random() - 1) * 1.1;
+      return [lon + near, lat + (random() - 0.5), 3_000 + random() * 9_000];
+    },
+    (obj, i, r) =>
+      i % 4 === 0
+        ? null
+        : portLerp(obj, (r() - 0.5) * 0.2, (r() - 0.5) * 0.2, 4_000),
+  );
+  for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
+  const vessels = portContacts(
+    random,
+    300,
+    'pw',
+    () => [-30 + random() * 60, 25 + random() * 40, 0],
+    null,
+    { type: 'SEA', metric: '12 kn' },
+  );
+  const satellites = portContacts(
+    random,
+    160,
+    'pz',
+    () => [-25 + random() * 55, 25 + random() * 45, 350_000 + random() * 9e5],
+    (obj, i, r) => portLerp(obj, 0.05 + r() * 0.06, 0.02, 1_000),
+    { type: 'SAT' },
+  );
+  return [
+    { id: 'flights', port: true, objects: flights },
+    { id: 'ais-live-vessels', port: true, objects: vessels },
+    { id: 'satellites', port: true, objects: satellites },
+  ];
+}
+
 /** Chrome of the `cards` scene: the title bar, a rail and the timeline. */
 const CARDS_HUD = Object.freeze([
   {
@@ -3442,52 +3483,7 @@ export const SCENES = Object.freeze({
     mode: 'DENSE',
     frames: 44,
     dtMs: 40,
-    build(random) {
-      const hub = (i) => [
-        -32 + (i % 12) * 6,
-        24 + (Math.floor(i / 12) % 7) * 6,
-      ];
-      const flights = portContacts(
-        random,
-        1_400,
-        'po',
-        (i) => {
-          const [lon, lat] = hub(i);
-          const near = (random() + random() - 1) * 1.1;
-          return [lon + near, lat + (random() - 0.5), 3_000 + random() * 9_000];
-        },
-        (obj, i, r) =>
-          i % 4 === 0
-            ? null
-            : portLerp(obj, (r() - 0.5) * 0.2, (r() - 0.5) * 0.2, 4_000),
-      );
-      for (const obj of flights) obj._icon = PORT_AIRCRAFT_ICON;
-      const vessels = portContacts(
-        random,
-        300,
-        'pw',
-        () => [-30 + random() * 60, 25 + random() * 40, 0],
-        null,
-        { type: 'SEA', metric: '12 kn' },
-      );
-      const satellites = portContacts(
-        random,
-        160,
-        'pz',
-        () => [
-          -25 + random() * 55,
-          25 + random() * 45,
-          350_000 + random() * 9e5,
-        ],
-        (obj, i, r) => portLerp(obj, 0.05 + r() * 0.06, 0.02, 1_000),
-        { type: 'SAT' },
-      );
-      return [
-        { id: 'flights', port: true, objects: flights },
-        { id: 'ais-live-vessels', port: true, objects: vessels },
-        { id: 'satellites', port: true, objects: satellites },
-      ];
-    },
+    build: buildOffView,
     step(f, world) {
       const tilted = f >= 30;
       world.aim({
@@ -3499,6 +3495,31 @@ export const SCENES = Object.freeze({
       if (f === 16) world.moveEnd.raise();
     },
     expect: { sourceFrames: 44, groupFrames: 40, satOnscreenFrames: 40 },
+  },
+
+  /**
+   * The crowds of `portOffView` at one height, where a group's cell keeps
+   * the size it was first measured at: panned away and back, then tilted.
+   */
+  portOffViewPan: {
+    camera: { lon: 2, lat: 47, height: 1_200_000 },
+    posed: true,
+    density: 100,
+    mode: 'DENSE',
+    frames: 50,
+    dtMs: 40,
+    build: buildOffView,
+    step(f, world) {
+      const tilted = f >= 36;
+      world.aim({
+        lon: 2 + 12 * Math.sin((Math.min(f, 36) / 36) * Math.PI),
+        lat: 47 - (tilted ? 4 : 0),
+        height: 1_200_000,
+        ...(tilted ? { pitch: -0.95 } : {}),
+      });
+      if (f === 18) world.moveEnd.raise();
+    },
+    expect: { sourceFrames: 50, groupFrames: 40 },
   },
 
   /**
