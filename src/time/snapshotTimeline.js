@@ -21,13 +21,24 @@ export const SNAPSHOT_PREFETCH_MS = 4_000;
  * carry fixes: at a high rate it passes over the steps between, whose
  * contacts the fixes either side of them place.
  */
-export const SNAPSHOT_EVERY_MS = 3_000;
+export const SNAPSHOT_EVERY_MS = 6_000;
 /**
- * The most of the timeline it passes over so: a layer keeps a contact that an
- * incomplete snapshot lacks for five minutes, so the next must come sooner,
- * with time to load; and one first seen between two comes with the later.
+ * How far, in real time at the clock's rate, the newest snapshot is still
+ * ahead of the time when a fast play asks for the next: a contact first seen
+ * between the two is loaded before its time comes.
  */
-export const SNAPSHOT_STRIDE_MAX_MS = 180_000;
+export const SNAPSHOT_AHEAD_MS = 2_000;
+/**
+ * The most of the timeline it passes over so: one first seen between two
+ * snapshots comes with the later.
+ */
+export const SNAPSHOT_STRIDE_MAX_MS = 360_000;
+
+/**
+ * The least of the timeline a layer keeps a contact for that an incomplete
+ * snapshot lacks (`keepMissingMs`).
+ */
+export const SNAPSHOT_KEEP_MISSING_MS = 5 * 60_000;
 
 /**
  * How far apart, in real time, the layers on one clock ask for their next
@@ -141,6 +152,11 @@ export function createSnapshotTimeline({
   // Each request's number; an answer to an older one is dropped.
   let sequence = 0;
   let inflight = null;
+  // Where the clock was as the last snapshot was applied, when the layer took
+  // its contacts as last seen (null: none yet), and how far it had come since
+  // the one before.
+  let appliedAt = null;
+  let appliedGapMs = 0;
   // The times of the newest and oldest snapshots applied since the last jump.
   let lead = null;
   let base = null;
@@ -291,6 +307,8 @@ export function createSnapshotTimeline({
         resume();
       }, SNAPSHOT_RETRY_MS);
     };
+    // Where the clock was as it was applied.
+    let takenAt = null;
     Promise.resolve()
       .then(() =>
         load(atMs, {
@@ -300,8 +318,9 @@ export function createSnapshotTimeline({
           // The rows are planned as they apply: what they tell is known by
           // then, not only once the load answers.
           applying: () => {
-            if (mine === sequence && !controller.signal.aborted)
-              held(atMs, replace);
+            if (mine !== sequence || controller.signal.aborted) return;
+            takenAt ??= clock.now();
+            held(atMs, replace);
           },
         }),
       )
@@ -317,6 +336,10 @@ export function createSnapshotTimeline({
           }
           settle(true);
           inflight = null;
+          takenAt ??= clock.now();
+          appliedGapMs =
+            replace || appliedAt === null ? 0 : takenAt - appliedAt;
+          appliedAt = takenAt;
           if (replace) refreshOwed = false;
           behind = told;
           held(atMs, replace, applied?.reachMs);
@@ -515,8 +538,12 @@ export function createSnapshotTimeline({
     }
     const step = timeline.stepMs;
     const stride = strideMs(state);
-    // Asked for as far ahead of the time as a step at a time would be.
-    if (lead + stride - step - timeMs >= prefetchMs(state)) {
+    // Asked for as far ahead of the time as a step at a time would be, and
+    // never later than SNAPSHOT_AHEAD_MS of play before the newest's time.
+    if (
+      lead + Math.min(stride - step, aheadMs(state)) - timeMs >=
+      prefetchMs(state)
+    ) {
       setGate(hold);
       return;
     }
@@ -568,6 +595,13 @@ export function createSnapshotTimeline({
       Math.max(step, reach - margin),
       Math.max(step, rate * SNAPSHOT_PREFETCH_MS) + turnMs(state, rate),
     );
+  }
+
+  // How much of its prefetch a play passing over steps may let go by: what
+  // leaves the newest snapshot SNAPSHOT_AHEAD_MS of play ahead of the time.
+  function aheadMs(state) {
+    const rate = Number.isFinite(state.rate) ? Math.abs(state.rate) : 1;
+    return rate * (SNAPSHOT_PREFETCH_MS - SNAPSHOT_AHEAD_MS);
   }
 
   // How much earlier than the first layer this one asks, in its turn among
@@ -712,6 +746,21 @@ export function createSnapshotTimeline({
     /** How many steps the snapshot being applied stands past the one before:
      *  a contact it lacks has been missing for as many. 1 for any other. */
     stepsApplied: () => inflight?.steps ?? 1,
+    /** How long (ms of the timeline) a layer keeps a contact since it was
+     *  last in a snapshot, while the one being applied is incomplete and
+     *  lacks it: as far as the clock came since the last was applied, however
+     *  late either was, and half as far as it had come to that one, so a
+     *  contact the last lacked too goes. */
+    keepMissingMs: () =>
+      Math.max(
+        SNAPSHOT_KEEP_MISSING_MS,
+        (appliedAt === null ? 0 : clock.now() - appliedAt) +
+          Math.max(
+            appliedGapMs,
+            (inflight?.steps ?? 1) * (timeline?.stepMs ?? 0),
+          ) /
+            2,
+      ),
     /** The source's timeline while the layer follows the clock, else null. */
     get timeline() {
       return started ? timeline : null;

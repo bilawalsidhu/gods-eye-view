@@ -349,7 +349,7 @@ case "${OPENSKY_AUTH_MODE}" in
     ;;
 esac
 [[ -n "${OPENAI_API_KEY}" ]] && echo "OpenAI key (voice + HUD summary): configured" || echo "OpenAI key (voice + HUD summary): not set — GEV MIC off unless a Codex ChatGPT sign-in is selected in Provider Settings (experimental)"
-[[ -n "${AISSTREAM_API_KEY}" ]] && echo "AISStream key (live vessels): configured" || echo "AISStream key (live vessels): not set — ships layer empty"
+[[ -n "${AISSTREAM_API_KEY}" ]] && echo "AISStream key (live vessels): configured (AISStream shuts down 31 Dec 2026; Digitraffic follows)" || echo "AISStream key (live vessels): not set — Digitraffic shows Finland and the Baltic only (AIS_PROVIDER picks another feed)"
 if [[ -n "${GOOGLE_MAPS_API_KEY}" ]]; then
   echo "Startup map: Google Photorealistic 3D Tiles (direct)"
 elif [[ -n "${CESIUM_ION_TOKEN}" ]]; then

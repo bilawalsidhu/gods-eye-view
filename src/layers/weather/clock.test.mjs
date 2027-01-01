@@ -645,3 +645,33 @@ test('played through, listeners hear of frames as they change, and of play stopp
   await flush();
   assert.equal(heard.at(-1)?.advancing, false, 'heard play stop');
 });
+
+test('the moment is the state’s mode and target, and reads no frame times', async (t) => {
+  const { clock, world } = harness(t);
+  const radar = product('radar', [0, 10, 20]);
+  let reads = 0;
+  const { getTimes } = radar;
+  radar.getTimes = () => {
+    reads++;
+    return getTimes();
+  };
+  clock.register(radar);
+  await flush();
+  const same = () => {
+    const { mode, target } = clock.getState();
+    assert.deepEqual(clock.getMoment(), { mode, target });
+    return clock.getMoment();
+  };
+  assert.equal(same().mode, 'latest');
+  world.seek(Date.parse(time(1)));
+  await flush();
+  assert.equal(same().target, time(1));
+  world.play({ rate: 60, continuous: true });
+  await flush();
+  assert.equal(same().mode, 'history');
+  reads = 0;
+  clock.getMoment();
+  assert.equal(reads, 0);
+  clock.getState();
+  assert.ok(reads > 0, 'the whole state does read them');
+});

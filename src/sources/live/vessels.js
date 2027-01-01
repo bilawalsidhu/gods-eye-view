@@ -151,6 +151,9 @@ export function vesselSnapshot(
     silentForMs: finite(payload?.silentForMs),
     reconnectAttempt: finite(payload?.reconnectAttempt),
     rawRowCount: rows.length,
+    // How far the feed's own coverage reaches, as the server states it.
+    countScope:
+      typeof payload?.countScope === 'string' ? payload.countScope : null,
   };
 }
 

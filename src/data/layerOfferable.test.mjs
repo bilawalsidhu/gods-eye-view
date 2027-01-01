@@ -24,6 +24,14 @@ test('rejects missing, hidden, key-required, unavailable, and auth-failed rows',
     }),
     false,
   );
+  assert.equal(
+    layerOfferable({
+      id: 'ais-live-vessels',
+      stats: { transportStatus: 'config-error', lastUpdate: 1 },
+    }),
+    false,
+    'a feed whose settings are refused will not load, however it is vouched',
+  );
   // auth-failed overrides vouched, keyRequired: false, keyConfigured: true, and lastUpdate.
   assert.equal(
     layerOfferable(

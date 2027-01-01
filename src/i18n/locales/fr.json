@@ -816,6 +816,7 @@
   "Add {name} to Data Layers": "Ajouter {name} au panneau Couches",
   "Add a Gemini API key in Provider Settings": "Ajoutez une clé API Gemini dans les paramètres des fournisseurs",
   "Add attachment": "Ajouter une pièce jointe",
+  "Add provider keys with Power Up, or change the color theme or the language": "Ajoutez des clés de fournisseur avec le bouton ALLUMER ou changez le thème de couleurs ou la langue",
   "Add the current view, style and layers as the next shot": "Ajouter la vue, le style et les couches actuels comme plan suivant",
   "Add the full Starlink broadband shell (thousands of extra points)": "Ajouter la couche complète de la constellation Starlink (des milliers de points en plus)",
   "Added": "Ajoutées",
@@ -1260,6 +1261,8 @@
   "Classes may lag: SATCAT unavailable": "Classes peut-être pas à jour : SATCAT indisponible",
   "Classic": "Classique",
   "Color theme": "Thème de couleurs",
+  "Color theme: {theme}": "Thème de couleurs : {theme}",
+  "Change the color theme": "Changer le thème de couleurs",
   "Classical": "Classique",
   "Classified": "Classifiés",
   "CLASSIFIED": "CLASSIFIÉS",
@@ -5774,6 +5777,6 @@
   "Take me to Tokyo": "Emmène-moi à Tokyo",
   "Try “{example}”": "Essayez « {example} »",
   "No recent questions": "Aucune question récente",
-  "Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "Rétablir les valeurs par défaut de Visuel : aspect Normal, thème de couleurs Classique, HUD, Sonar, qualité, fréquence d'images, ciel, lunette, étiquettes et effets",
-  "Add provider keys with Power Up, or change the language": "Ajoutez des clés de fournisseur avec le bouton ALLUMER ou changez la langue"
+  "Finland and the Baltic only. No free worldwide AIS feed exists.": "Finlande et Baltique uniquement. Il n'existe aucun flux AIS mondial gratuit.",
+  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}"
 }
