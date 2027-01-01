@@ -70,6 +70,31 @@ test('Header defaults to two-tone ALL-SOURCE // OSINT and caps host overrides <=
   assert.ok(longHandle.startsWith('CARTOGRAPHER // @'));
 });
 
+test('region labels near the edges of Europe, the Middle East and Africa', () => {
+  const cities = [
+    ['Mosul', 36.34, 43.13, 'MIDDLE EAST'],
+    ['Erbil', 36.19, 44.01, 'MIDDLE EAST'],
+    ['Aleppo', 36.2, 37.16, 'MIDDLE EAST'],
+    ['Jeddah', 21.49, 39.19, 'MIDDLE EAST'],
+    ['Algiers', 36.75, 3.06, 'AFRICA'],
+    ['Tunis', 36.81, 10.18, 'AFRICA'],
+    ['Khartoum', 15.5, 32.56, 'AFRICA'],
+    ['Asmara', 15.32, 38.93, 'AFRICA'],
+    ['Cairo', 30.04, 31.24, 'AFRICA'],
+    ['Port Said', 31.26, 32.31, 'AFRICA'],
+    ['Suez', 30.01, 32.55, 'AFRICA'],
+    ['Valletta', 35.9, 14.51, 'EUROPE'],
+    ['Heraklion', 35.34, 25.14, 'EUROPE'],
+    ['Malaga', 36.72, -4.42, 'EUROPE'],
+    ['Mojácar', 37.14, -1.85, 'EUROPE'],
+    ['Gaziantep', 37.07, 37.38, 'EUROPE'],
+  ];
+  assert.deepEqual(
+    cities.map(([city, lat, lon]) => `${city}: ${regionLabelFor(lat, lon)}`),
+    cities.map(([city, , , region]) => `${city}: ${region}`),
+  );
+});
+
 test('$0 local geography formats city+region, offshore, orbital, and enforces <= 44 chars', () => {
   assert.equal(regionLabelFor(37.79, -122.39), 'NORTH AMERICA');
   assert.equal(regionLabelFor(21.31, -157.86), 'NORTH PACIFIC');
