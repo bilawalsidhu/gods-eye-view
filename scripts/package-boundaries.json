@@ -1479,7 +1479,9 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": ["vue"]
   },
@@ -2359,7 +2361,9 @@
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
       "src/ui/followAboveSheet.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2406,7 +2410,10 @@
       "src/ui/styles/tokens.css",
       "src/ui/styles/map-cards.css",
       "src/ui/kit/colors.test.mjs",
-      "src/testSupport/cssPalette.mjs"
+      "src/testSupport/cssPalette.mjs",
+      "src/ui/styles/news.css",
+      "src/ui/styles/recent-imagery.css",
+      "src/ui/styles/gravity.css"
     ],
     "external": []
   },
@@ -7349,7 +7356,57 @@
       "src/workflows/runText.js",
       "src/workflows/runs.js",
       "src/ui/openDialogs.js",
-      "src/ui/kit/UiDialogHeader.vue"
+      "src/ui/kit/UiDialogHeader.vue",
+      "src/worldFocus.js",
+      "src/layers/recentImagery/sclCloud.js",
+      "src/layers/recentImagery/siteCloud.js",
+      "src/workflows/place.js",
+      "src/app/recentImageryWorkflow.js",
+      "src/app/directionsWorkflow.js",
+      "src/ui/directionsRunView.js",
+      "src/ui/views/panels/RecentImageryRunPanel.vue",
+      "src/ui/views/panels/DirectionsRunPanel.vue",
+      "src/ui/imageryHost.js",
+      "src/layers/recentImagery/placeArea.js",
+      "src/data/detectionFields.js",
+      "src/data/imageryExtensions.js",
+      "src/layers/recentImagery/displays.js",
+      "src/layers/recentImagery/channels.js",
+      "src/data/valhallaRoute.js",
+      "src/time/ageUnit.js",
+      "src/ui/dataAge.js",
+      "src/ui/ageTick.js",
+      "src/ui/followAboveSheet.js",
+      "src/layers/flights/trackedCues.js",
+      "src/layers/usTfr/cards.js",
+      "src/layers/usTfr/index.js",
+      "src/layers/usTfr/records.js",
+      "src/layers/usTfr/source.js",
+      "src/ui/worldAgeWatch.js",
+      "src/data/local_data/natural_earth/names/ar.json",
+      "src/data/local_data/natural_earth/names/de.json",
+      "src/data/local_data/natural_earth/names/es.json",
+      "src/data/local_data/natural_earth/names/fr.json",
+      "src/data/local_data/natural_earth/names/he.json",
+      "src/data/local_data/natural_earth/names/it.json",
+      "src/data/local_data/natural_earth/names/ja.json",
+      "src/data/local_data/natural_earth/names/pt.json",
+      "src/data/local_data/natural_earth/names/ru.json",
+      "src/data/local_data/natural_earth/names/sv.json",
+      "src/data/local_data/natural_earth/names/uk.json",
+      "src/data/local_data/natural_earth/names/zh-CN.json",
+      "src/data/local_data/natural_earth/names/zh-Hant.json",
+      "src/data/naturalEarthNames.js",
+      "src/time/timedReads.js",
+      "src/app/composeCatalog.js",
+      "src/app/toolsCore.js",
+      "src/layers/gnss/model.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8402,7 +8459,12 @@
       "src/layers/usTfr/source.js",
       "src/time/timedReads.js",
       "src/app/composeCatalog.js",
-      "src/layers/gnss/model.js"
+      "src/layers/gnss/model.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -10851,7 +10913,8 @@
       "src/tools/schema.js",
       "src/tools/services.js",
       "src/tools/servicesCore.js",
-      "src/voice/areaCandidateContract.js"
+      "src/voice/areaCandidateContract.js",
+      "src/layers/gravity/source.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
@@ -13117,7 +13180,12 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "@jtarrio/signals",
