@@ -18,6 +18,7 @@ import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
 import {
   hasNoVesselType,
   isVessel,
+  normalizeVesselType,
   vesselCategory,
   vesselKind,
 } from './vesselTypes.js';
@@ -767,10 +768,11 @@ export function readSpotlightRecordField(
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
-      if (record.shipType !== undefined) return record.shipType;
-      if (record.vesselType !== undefined) return record.vesselType;
+      if (record.shipType !== undefined) return shipTypeWords(record.shipType);
+      if (record.vesselType !== undefined)
+        return shipTypeWords(record.vesselType);
       return record.type !== undefined && record.type !== 'SEA'
-        ? record.type
+        ? shipTypeWords(record.type)
         : undefined;
     case 'vesselCategory':
       if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
@@ -834,6 +836,15 @@ export function readSpotlightRecordField(
     default:
       return record[field];
   }
+}
+
+/**
+ * A ship type in words: live feeds send AIS codes ("80"), and people ask for
+ * "tankers". Null for a code that names no type.
+ */
+function shipTypeWords(type) {
+  if (type === undefined || type === null) return type;
+  return normalizeVesselType(type) || null;
 }
 
 function readRecordField(record, field, layerId = null, refNowMs = null) {
@@ -2624,7 +2635,8 @@ export function buildSpotlightPredicate(spec = {}) {
         if (includesIgnoreCase(record.name, needle)) return true;
         if (includesIgnoreCase(readRecordField(record, 'operator'), needle))
           return true;
-        if (includesIgnoreCase(record.shipType, needle)) return true;
+        if (includesIgnoreCase(readRecordField(record, 'shipType'), needle))
+          return true;
         if (includesIgnoreCase(record.destination, needle)) return true;
         if (includesIgnoreCase(record.typeCode, needle)) return true;
         if (
