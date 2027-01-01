@@ -2084,7 +2084,13 @@ const _offView = new DetectionOffView();
  * every row read.
  */
 function _beginOffView(vp, width, height, groupBrackets, rowCount) {
-  if (_sensor.warp) {
+  // Only a source's rows are passed over, a layer's rows being all of a kind.
+  let sourced = false;
+  for (let s = 0, start = 0; s < _spanCount && !sourced; s++) {
+    sourced = start < _spanEnds[s] && !_rowCols[start].packed;
+    start = _spanEnds[s];
+  }
+  if (_sensor.warp || !sourced) {
     _offView.on = false;
     return;
   }
