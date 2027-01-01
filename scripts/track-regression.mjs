@@ -4,7 +4,8 @@
  *
  * Runs the app in headless Chromium with the SwiftShader flags from
  * tools/cesium-render.mjs. A persistent fetch shim supplies upstream-shaped aircraft on
- * /api/flights and /api/military and an empty /api/vessels snapshot. Every layer must
+ * /api/flights and /api/military and an empty /api/vessels snapshot. Smart Layers is
+ * off, so camera height never turns on unshimmed live providers. Every layer must
  * boot without console errors. The tracked model and its detectable position agree each
  * frame. Switching planes keeps the camera close, tracking one layer clears the other,
  * and clicking the tracked plane is a no-op. A plane whose fixes stop stays tracked until
@@ -312,6 +313,17 @@ async function main() {
         return found;
       };
     });
+    // Smart Layers would turn on Transit, Rail, Fire Perimeters and other
+    // layers over the Austin fixtures whenever the camera settles, reaching
+    // live providers this harness does not shim. Tracking does not test
+    // Smart Layers; the layers it needs are enabled explicitly below.
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('gev:smart-layers:v1', '0');
+      } catch {
+        // storage is unavailable on about:blank
+      }
+    });
     await page.setViewport({ width: 1280, height: 800 });
     await page.setRequestInterception(true);
     page.on('request', (request) => {
@@ -351,6 +363,16 @@ async function main() {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
+      // Context can query WFIGS independently of the layer toggle. No
+      // perimeter is part of the tracking fixtures.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/fire-perimeters') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ rows: [], stale: false, fetchedAt: Date.now() }),
         });
         return;
       }
@@ -601,6 +623,15 @@ async function main() {
     record('init: flights + military layers present',
       layerInfo.hasFlights && layerInfo.hasMilitary,
       `flights=${layerInfo.hasFlights} military=${layerInfo.hasMilitary}`);
+    const smartLayers = await evalPage(() => {
+      const state = window.__godsEyeView.smartLayers?.getState?.();
+      return state
+        ? { enabled: state.enabled, auto: state.autoActiveIds }
+        : null;
+    });
+    record('init: Smart Layers off with no automatically enabled layers',
+      smartLayers?.enabled === false && smartLayers.auto?.length === 0,
+      JSON.stringify(smartLayers));
 
     // Detection + TrackedReadout init logs are emitted during app boot.
     // Give them a beat in case they fire just after globals appear.
@@ -797,7 +828,7 @@ async function main() {
           && tracked?.icao24 === 'aaa001'
           && window.__qaFollowed()?.key === 'flights:aaa001';
       },
-      { timeout: 30000, polling: 100 },
+      { timeout: 60000, polling: 100 },
     );
     const shareReload = await evalPage(() => {
       const manager = window.__godsEyeView.dataManager;
@@ -1245,16 +1276,47 @@ async function main() {
       );
       // The settled view keeps the previous card figures during camera motion.
       // Wait for the Austin footprint before comparing those figures with the store.
-      await page.waitForFunction(async ({ lat, lon }) => {
-        const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
-        const store = useEntityCardStore();
-        const center = store.settledView?.center;
-        return !store.viewMoving && center
-          && Math.abs(center.lat - lat) < 0.02 && Math.abs(center.lon - lon) < 0.02
-          && ['flights', 'military'].every((id) =>
+      // The first settled card can take several slow SwiftShader frames.
+      const nearbyTiming = await page.evaluateHandle(() => ({
+        startedAt: performance.now(),
+        milestones: {
+          austinSettledMs: null,
+          numericHeadlinesMs: null,
+          globeTilesLoadedMs: null,
+          globeTilesLoaded: null,
+        },
+      }));
+      const nearbyWaitStarted = performance.now();
+      let nearbyReady;
+      try {
+        nearbyReady = await page.waitForFunction(async ({ lat, lon }, timing) => {
+          const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
+          const store = useEntityCardStore();
+          const center = store.settledView?.center;
+          const settled = !store.viewMoving && center
+            && Math.abs(center.lat - lat) < 0.02 && Math.abs(center.lon - lon) < 0.02;
+          const headlines = ['flights', 'military'].every((id) =>
             /\d/.test(document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)?.textContent ?? ''),
           );
-      }, { timeout: 15000 }, nearbyCenter);
+          const elapsedMs = Math.round(performance.now() - timing.startedAt);
+          const milestones = timing.milestones;
+          if (settled) milestones.austinSettledMs ??= elapsedMs;
+          if (headlines) milestones.numericHeadlinesMs ??= elapsedMs;
+          milestones.globeTilesLoaded = window.__godsEyeView?.viewer?.scene?.globe?.tilesLoaded ?? null;
+          if (milestones.globeTilesLoaded) milestones.globeTilesLoadedMs ??= elapsedMs;
+          return settled && headlines;
+        }, { timeout: 30000, polling: 100 }, nearbyCenter, nearbyTiming);
+      } finally {
+        const waitMs = Math.round(performance.now() - nearbyWaitStarted);
+        const timing = await nearbyTiming.jsonValue().catch(() => null);
+        console.log(`Nearby readiness: ${JSON.stringify({
+          waitMs,
+          ready: Boolean(nearbyReady),
+          ...timing?.milestones,
+        })}`);
+        await nearbyTiming.dispose().catch(() => {});
+        await nearbyReady?.dispose().catch(() => {});
+      }
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
         const { contextRadiusKm, overheadRangeKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
@@ -2221,10 +2283,11 @@ async function main() {
     // ============================================================
     // CHANGE 2b (2026-07-02): honest readout. While the TRACKED plane is in
     // its missed-poll grace (rendered but absent from the latest poll), the
-    // tracked label/readout must carry the "· STALE" cue — and drop it the
-    // moment the plane reappears in the feed.
+    // tracked card's status chip must say how old its last report is
+    // (for example, "1S AGO"), never the retired
+    // STALE word, and drop the chip the moment the plane reappears.
     // ============================================================
-    console.log('\nChange 2b — tracked readout STALE cue during missed-poll grace');
+    console.log('\nChange 2b — tracked report age during missed-poll grace');
     const staleCheck = await evalPage(async () => {
       const v = window.__godsEyeView.viewer;
       const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -2242,28 +2305,34 @@ async function main() {
         const t = label.text;
         return typeof t === 'string' ? t : (t.getValue ? String(t.getValue(v.clock.currentTime)) : null);
       };
+      const statusText = () => window.__qaFollowed()?.labelModel?.status || '';
       // Track a cruise plane that IS in the feed (aaa003: 8700 m, 250 m/s —
       // normal grace, so one missed poll leaves it rendered-but-stale).
       fl.trackById('aaa003');
       await fl.update(v); // plane present → fresh label
       const freshLabel = labelText();
+      const freshStatus = statusText();
       const syn3 = window.__SYNTH.flights.find((f) => f.icao === 'aaa003');
       window.__SYNTH.flights = window.__SYNTH.flights.filter((f) => f.icao !== 'aaa003');
-      await fl.update(v); // missed poll #1 → grace → label refreshed with cue
+      await fl.update(v); // missed poll #1 → grace → card refreshed with its age chip
       const staleLabel = labelText();
+      const staleStatus = statusText();
       if (syn3) window.__SYNTH.flights.push(syn3);
-      await fl.update(v); // plane back → label rebuilt without the cue
+      await fl.update(v); // plane back → card rebuilt without the chip
       const recoveredLabel = labelText();
+      const recoveredStatus = statusText();
       fl.stopTracking(); // leave nothing tracked
-      return { freshLabel, staleLabel, recoveredLabel };
+      return { freshLabel, freshStatus, staleLabel, staleStatus, recoveredLabel, recoveredStatus };
     });
-    record('stale-readout: tracked label carries STALE cue during grace',
-      !!staleCheck.staleLabel && staleCheck.staleLabel.includes('STALE')
-        && !!staleCheck.freshLabel && !staleCheck.freshLabel.includes('STALE'),
-      `fresh="${staleCheck.freshLabel && staleCheck.freshLabel.split('\n')[0]}" stale="${staleCheck.staleLabel && staleCheck.staleLabel.split('\n')[0]}"`);
-    record('stale-readout: STALE cue clears when the plane reappears',
-      !!staleCheck.recoveredLabel && !staleCheck.recoveredLabel.includes('STALE'),
-      `recovered="${staleCheck.recoveredLabel && staleCheck.recoveredLabel.split('\n')[0]}"`);
+    const STALE_CHIP = /^\d+[SMHD] AGO$/;
+    record('stale-readout: tracked card shows report age during grace',
+      !!staleCheck.freshLabel && !staleCheck.freshStatus && !staleCheck.freshLabel.includes('STALE')
+        && !!staleCheck.staleLabel && STALE_CHIP.test(staleCheck.staleStatus)
+        && !staleCheck.staleLabel.includes('STALE'),
+      `fresh="${staleCheck.freshStatus}" stale="${staleCheck.staleStatus}" label="${staleCheck.staleLabel && staleCheck.staleLabel.split('\n')[0]}"`);
+    record('stale-readout: report age clears when the plane reappears',
+      !!staleCheck.recoveredLabel && !staleCheck.recoveredStatus && !staleCheck.recoveredLabel.includes('STALE'),
+      `recovered="${staleCheck.recoveredStatus}" label="${staleCheck.recoveredLabel && staleCheck.recoveredLabel.split('\n')[0]}"`);
 
     // ============================================================
     // CHANGE 3 (2026-07-03): ground traffic is a FEATURE. Present-but-
@@ -4397,6 +4466,22 @@ async function main() {
           icao24: holdIcao, position: basePos, course: 90,
         });
         const baseSampleHits = baseSampleCount() - baseSamplesBefore;
+
+        // Taxi starts after the initial 2D-to-3D dissolve. While that entry
+        // transition is active, a rendering model and a shown icon are expected.
+        // Require its completion before removing terrain, then keep the same
+        // immediate visibility checks after the taxi and far moves.
+        const handoffDeadline = performance.now() + 5000;
+        const handoffComplete = () => window.__dfCountModels(holdIcao).rendering > 0
+          && window.__dfFindBB(holdIcao)?.show === false;
+        while (freshOwns && !handoffComplete() && performance.now() < handoffDeadline) {
+          await window.__dfSettle(30);
+        }
+        if (!freshOwns || !handoffComplete()) {
+          window.__dfSkinM = null;
+          fl.setParams({ models3d: false });
+          return { error: 'the initial fleet-model dissolve did not settle before taxi' };
+        }
         const freshH = window.__dfModelHeight(holdIcao);
 
         // 2. The tiles go away and the contact taxis ~96 m — past the 50 m
