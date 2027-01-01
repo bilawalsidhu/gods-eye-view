@@ -3994,7 +3994,12 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
-        if (rawAnswer?.code === 'FEED_UNAVAILABLE')
+        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
+        if (
+          rawAnswer?.code === 'FEED_UNAVAILABLE' &&
+          zoomNotes.length > 0 &&
+          zoomNotes.length === requestedLayers.length
+        )
           return {
             ...rawAnswer,
             coverageStatus: 'unavailable',
@@ -4002,7 +4007,6 @@ export function createGevActionRunner({
             count: null,
             ...(turned || {}),
           };
-        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
         // The engine's read is the later one: a layer it read records from
         // (play crossed into its data while the others loaded) is not
         // also named as having none at the earlier time.
@@ -10985,6 +10989,8 @@ async function runAnalystQuery(
         if (
           zoomedOut.length &&
           zoomedOut.length === asked.length &&
+          // With others still loading, the answer is a part, and names them.
+          !extraUnanswered?.length &&
           candidate.count === 0
         )
           return {

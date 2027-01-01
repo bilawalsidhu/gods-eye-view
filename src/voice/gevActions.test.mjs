@@ -15231,6 +15231,45 @@ test('ships in a view too wide to load are never counted as none', async (t) => 
   assert.equal((await run('analyst_query', followUp)).count, 1);
 });
 
+test('a layer that asks to zoom in does not hide that another is still loading', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
+  const { run } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 300_000 },
+    appliedArea: SF_BBOX,
+    loading: true,
+    extraModules: {
+      bikeshare: {
+        getStats: () => ({
+          count: 0,
+          lastUpdate: Date.now(),
+          status: 'zoom-in',
+          statusMessage: 'Zoom in to load stations',
+        }),
+        getAnalystRecords: () => [],
+      },
+    },
+  });
+  const pending = run('analyst_query', {
+    layers: ['bikeshare', 'ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  let done = false;
+  pending.then(() => {
+    done = true;
+  });
+  for (let i = 0; i < 80 && !done; i++) {
+    await turns();
+    t.mock.timers.tick(1000);
+  }
+  const answer = await pending;
+  assert.deepEqual(answer.layersStillLoading, ['ais-live-vessels']);
+  assert.notEqual(answer.complete, true);
+  assert.match(JSON.stringify(answer), /Zoom in to load stations/);
+});
+
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
   const from = async (height) => {
     const { run, viewer } = makeAisCoverageRunner(t, {
