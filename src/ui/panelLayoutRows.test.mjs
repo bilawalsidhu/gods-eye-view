@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import { coverStartPanels, startColumn } from './coveredStartPanels.js';
+import { coverStartPanels, startPanelsBottom } from './coveredStartPanels.js';
 import { PanelLayoutController } from './panelLayoutController.js';
 
 function rail() {
@@ -174,20 +174,19 @@ test('the World Timeline coming or going lays the rail out', async () => {
   }
 });
 
-test('the left stack lines up with chat while they share a column', async () => {
+test('chat docking under the left panels leaves their place and width alone', async () => {
   const r = rail();
   try {
     r.settle();
     const stack = r.row.ownerDocument.getElementById('left-panel-stack');
-    startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
-    assert.match(stack.style.getPropertyValue('--left-stack-x'), /36px/);
-    assert.equal(stack.style.width, '394px');
-    assert.equal(
-      stack.style.getPropertyValue('--side-panel-min-expanded-width'),
-      '394px',
-    );
-    assert.equal(stack.style.getPropertyValue('--start-column-width'), '394px');
+    const place = () =>
+      ['--left-stack-x', '--left-stack-safe-top', 'width'].map((name) =>
+        stack.style.getPropertyValue(name),
+      );
+    const alone = place();
+    startPanelsBottom.value = 431;
     assert.equal(r.settle(), 1);
+    assert.deepEqual(place(), alone);
     const before = r.layouts();
     const finished = [];
     stack.getAnimations = () => [
@@ -196,15 +195,13 @@ test('the left stack lines up with chat while they share a column', async () => 
         finish: () => finished.push(r.layouts() - before),
       },
     ];
-    startColumn.value = null;
+    startPanelsBottom.value = null;
     // At once: chat measures the panels as it leaves the column.
     assert.equal(r.layouts(), before + 1);
     assert.deepEqual(finished, [0, 1], 'measured and shown in place');
-    assert.equal(stack.style.getPropertyValue('--left-stack-x'), '');
-    assert.equal(stack.style.width, '');
     assert.equal(r.settle(), 1);
   } finally {
-    startColumn.value = null;
+    startPanelsBottom.value = null;
     await r.close();
   }
 });
@@ -212,7 +209,7 @@ test('the left stack lines up with chat while they share a column', async () => 
 test('panels chat uncovers in the same column are measured again', async () => {
   const r = rail();
   try {
-    startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+    startPanelsBottom.value = 431;
     const uncovered = coverStartPanels(() => {});
     r.settle();
     const stack = r.row.ownerDocument.getElementById('left-panel-stack');
@@ -231,7 +228,7 @@ test('panels chat uncovers in the same column are measured again', async () => {
     assert.equal(r.settle(), 1);
     assert.deepEqual([...new Set(finished)], ['visibility']);
   } finally {
-    startColumn.value = null;
+    startPanelsBottom.value = null;
     await r.close();
   }
 });

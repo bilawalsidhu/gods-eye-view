@@ -14,7 +14,7 @@ import {
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
-import { coverStartPanels, startColumn } from './coveredStartPanels.js';
+import { coverStartPanels, startPanelsBottom } from './coveredStartPanels.js';
 import { useVoiceStore } from './stores/voice.js';
 import { applicationPinia } from './vueRuntime.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
@@ -113,13 +113,13 @@ test('the screen edge step has chat leave the column that hides its switch', asy
   const sent = [];
   voice.controls = { emit: (name) => sent.push(name) };
   t.after(() => {
-    startColumn.value = null;
+    startPanelsBottom.value = null;
     voice.controls = controls;
   });
   const step = FEATURE_GUIDES.edge().at(-1);
   await step.prepare();
   assert.deepEqual(sent, [], 'nothing to leave');
-  startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+  startPanelsBottom.value = 431;
   await step.prepare();
   assert.deepEqual(sent, ['chat-step-aside']);
 });

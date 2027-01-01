@@ -1748,9 +1748,9 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
     min-height: 2.5rem;
   }
   /* What it lies over steps out of the way until it closes, minimizes or
-     shrinks; the side panels' icons stay. The minimized bar covers only the
-     bottom readout. The readouts keep their
-     sides in right-to-left languages, so the other pair is covered there.
+     shrinks; the side panels' icons and the readout above them stay. The
+     bottom readouts keep their sides in right-to-left languages, so the
+     other one is covered there.
      Clean view and recording hide chat, so nothing is covered. */
   body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
     #left-panel-stack
@@ -1765,24 +1765,12 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
   body[data-chat-beside-dock='split'] #left-panel-stack .ui-panel-edge {
     display: none;
   }
-  /* Clipped, not hidden: the left panels still stop above the readouts, so
+  /* Clipped, not hidden: the left panels still stop above the readout, so
      opening or minimizing chat never resizes them. */
-  html:not([dir='rtl'])
-    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
-      [data-chat-beside-dock='bar']
-    )
-    #intel-hud
-    :is(.hud-top-left, .hud-top-left *),
   html:not([dir='rtl'])
     body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]
     #intel-hud
     :is(.hud-bottom-left, .hud-bottom-left *),
-  html[dir='rtl']
-    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
-      [data-chat-beside-dock='bar']
-    )
-    #intel-hud
-    :is(.hud-top-right, .hud-top-right *),
   html[dir='rtl']
     body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]
     #intel-hud

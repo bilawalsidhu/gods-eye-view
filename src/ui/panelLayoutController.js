@@ -5,7 +5,11 @@ import { isPanelRailMutation } from './panelRailCatalog.js';
 import { isRailScrollerMutation } from './rightPanelRail.js';
 import { PanelRoom } from './panelRoom.js';
 import { holdLeftPanelEdge, panelEdge } from './panelEdge.js';
-import { startColumn, startPanelsCovered } from './coveredStartPanels.js';
+import {
+  startPanelsBottom,
+  startPanelsCovered,
+  startPanelsTop,
+} from './coveredStartPanels.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -402,12 +406,13 @@ export class PanelLayoutController {
       this._leftStackCockpitModeHandler,
     );
 
-    this._stopStartColumn = watch(
-      startColumn,
-      (column) => this._followStartColumn(column),
+    this._stopPanelsBottom = watch(
+      startPanelsBottom,
+      (bottom) => this._followPanelsBottom(bottom),
       { flush: 'sync' },
     );
-    if (startColumn.value) this._followStartColumn(startColumn.value);
+    if (startPanelsBottom.value !== null)
+      this._followPanelsBottom(startPanelsBottom.value);
     // Measured under chat, a panel's hidden content counted for nothing.
     this._stopCovered = watch(
       startPanelsCovered,
@@ -484,26 +489,15 @@ export class PanelLayoutController {
   }
 
   /**
-   * Line the left stack up with chat while the two share a column. At once,
-   * not with the next layout pass: chat measures the panels as it leaves.
+   * End the left panels above chat while it is docked under them. Given their
+   * height back, they are laid out at once, not with the next layout pass:
+   * chat measures them as it leaves.
    */
-  _followStartColumn(column) {
-    const stack = this._leftPanelStack;
-    if (!stack) return;
-    holdLeftPanelEdge(Boolean(column));
-    for (const [name, value] of [
-      [
-        '--left-stack-x',
-        column && `calc(${column.start}px + var(--panel-rail-clearance))`,
-      ],
-      ['width', column && `${column.width}px`],
-      ['--side-panel-min-expanded-width', column && `${column.width}px`],
-      ['--start-column-width', column && `${column.width}px`],
-    ])
-      if (value) stack.style.setProperty(name, value);
-      else stack.style.removeProperty(name);
+  _followPanelsBottom(bottom) {
+    if (!this._leftPanelStack) return;
+    holdLeftPanelEdge(bottom !== null);
     this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
-    if (column) return;
+    if (bottom !== null) return;
     // Twice: for this measurement, and for chat's.
     this._settleLeftEasing();
     this._layoutLeftPanelsNow();
@@ -549,15 +543,19 @@ export class PanelLayoutController {
       onCollapse: (panel, patch) => this._presentPanel(panel, patch),
       onRetry: () => this._scheduleLeftPanelLayout(),
       collapsedHeights: this._leftStackCollapsedHeights,
-      onAligned: () => this._scheduleRightPanelLayout(),
-      column: startColumn.value,
+      onAligned: (top) => {
+        startPanelsTop.value = top;
+        this._scheduleRightPanelLayout();
+      },
+      bottomLimit: startPanelsBottom.value,
     });
   }
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
     this._stopPanelEdge();
-    this._stopStartColumn?.();
+    this._stopPanelsBottom?.();
+    startPanelsTop.value = null;
     this._stopCovered?.();
     holdLeftPanelEdge(false);
     for (const field of [

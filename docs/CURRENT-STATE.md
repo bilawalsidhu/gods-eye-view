@@ -10906,22 +10906,24 @@ and the chat shows a matching message.
 
 From 721px wide, chat docks beside the command dock: its composer level with
 the dock and as tall, up to 25rem wide but ending at least 12px before the dock
-or a control an application hangs off the search bar's start. It shares the
-column under the title with the left panels, whose rail moves under the logo and
-stays in view: chat takes the lower half, and the open panel the rest at chat's
-width (`startColumn` in `src/ui/coveredStartPanels.js`, `data-chat-beside-dock`
-is `split` on the body). Opening chat opens no panel, and with none open chat
-keeps its height. When chat turns a layer on, the panel that holds its row opens
+or a control an application hangs off the search bar's start. Opening it moves
+nothing: the left rail and panels, Context and the readout under the title keep
+their places and widths. Chat fits itself to them, in the left panels' column
+beside their rail, from the line they start on (`startPanelsTop` in
+`src/ui/coveredStartPanels.js`) down to the dock. It takes the lower half, and
+an open panel ends above it (`startPanelsBottom`; `data-chat-beside-dock` is
+`split` on the body). Opening chat opens no panel, and with none open chat keeps
+its height. When chat turns a layer on, the panel that holds its row opens
 and shows it, unless chat takes the whole column. Expand in chat's header gives it the whole
 column over the open panel (`panel`), Shrink gives the panel its place back, and
 the choice is kept for the next opening. Asking for a left panel while chat
 covers it, from the rail, by a shortcut, a command or a guide, shrinks chat
-until it next opens. A column with under 512px has no room for both: there chat
+until it next opens. A column with under 452px has no room for both: there chat
 takes all of it, without Expand, and asking for a panel minimizes chat. While
-chat is open the readout under the title and the bottom-start readout are out of
-sight, and the left panels stay beside their rail whatever their edge switch
-says; minimized, chat's bar goes under the logo on the dock's line and hides only
-the bottom readout. Opening chat once closed always docks it, and Settings opened
+chat is open the bottom-start readout, which it covers, is out of sight, and the
+left panels stay beside their rail whatever their edge switch
+says; minimized, chat's bar goes under the logo on the dock's line and hides that
+readout too. Opening chat once closed always docks it, and Settings opened
 from chat take the same place. Where under 280px of width or 240px of height is
 left there, without the search bar, and in Cockpit, chat docks as the voice panel
 does.
