@@ -57,6 +57,8 @@ test('analyst: a ship type asked for in words matches the AIS codes live feeds s
   assert.equal(tankers.count, 3);
   assert.deepEqual(tankers.unknownValues, [{ field: 'shipType', records: 2 }]);
   assert.equal((await ask('eq', 'cargo')).count, 1);
+  assert.equal((await ask('eq', '80')).count, 1, 'a code still matches itself');
+  assert.equal((await ask('neq', '80')).count, 3);
   assert.equal((await ask('neq', 'tanker')).count, 2, 'the cargo ship and the one typed in other words');
 });
 

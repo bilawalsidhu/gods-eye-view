@@ -768,11 +768,11 @@ export function readSpotlightRecordField(
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
-      if (record.shipType !== undefined) return shipTypeWords(record.shipType);
+      if (record.shipType !== undefined) return namedShipType(record.shipType);
       if (record.vesselType !== undefined)
-        return shipTypeWords(record.vesselType);
+        return namedShipType(record.vesselType);
       return record.type !== undefined && record.type !== 'SEA'
-        ? shipTypeWords(record.type)
+        ? namedShipType(record.type)
         : undefined;
     case 'vesselCategory':
       if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
@@ -838,13 +838,29 @@ export function readSpotlightRecordField(
   }
 }
 
-/**
- * A ship type in words: live feeds send AIS codes ("80"), and people ask for
- * "tankers". Null for a code that names no type.
- */
-function shipTypeWords(type) {
+/** A ship type as its feed sends it, or null for a code that names no type. */
+function namedShipType(type) {
   if (type === undefined || type === null) return type;
-  return normalizeVesselType(type) || null;
+  return normalizeVesselType(type) ? type : null;
+}
+
+/**
+ * Whether a ship type passes a text filter. Live feeds send AIS codes ("80")
+ * and people ask for "tankers", so a code matches as itself and in words.
+ * @param {string|number|null|undefined} type
+ * @param {string} op `eq`, `neq` or `contains`.
+ * @param {string[]} lowerValues Lowercase values, any of which may match.
+ */
+export function matchesShipType(type, op, lowerValues) {
+  if (type === null || type === undefined) return false;
+  const raw = typeof type === 'string' ? type : String(type);
+  const words = normalizeVesselType(raw);
+  const matches =
+    op === 'contains' ? includesIgnoreCase : equalsTrimmedIgnoreCase;
+  for (const value of lowerValues) {
+    if (matches(raw, value) || matches(words, value)) return op !== 'neq';
+  }
+  return op === 'neq';
 }
 
 function readRecordField(record, field, layerId = null, refNowMs = null) {
@@ -2520,6 +2536,16 @@ export function buildSpotlightPredicate(spec = {}) {
             continue;
           }
         }
+        if (field === 'shipType' && ['eq', 'neq', 'contains'].includes(op)) {
+          checks.push((layerId, record) =>
+            matchesShipType(
+              readRecordField(record, field, layerId),
+              op,
+              lowerValues,
+            ),
+          );
+          continue;
+        }
         checks.push((layerId, record) => {
           const rawGot = readRecordField(record, field, layerId);
           const groupTags =
@@ -2627,6 +2653,7 @@ export function buildSpotlightPredicate(spec = {}) {
       );
     } else {
       const needle = stripped || lowerQuery;
+      const needles = [needle];
       const knownType = classifyAircraft({ typeCode: needle }) !== 'unknown';
       checks.push((layerId, record) => {
         if (knownType && isAircraftLayer(layerId))
@@ -2635,8 +2662,7 @@ export function buildSpotlightPredicate(spec = {}) {
         if (includesIgnoreCase(record.name, needle)) return true;
         if (includesIgnoreCase(readRecordField(record, 'operator'), needle))
           return true;
-        if (includesIgnoreCase(readRecordField(record, 'shipType'), needle))
-          return true;
+        if (matchesShipType(record.shipType, 'contains', needles)) return true;
         if (includesIgnoreCase(record.destination, needle)) return true;
         if (includesIgnoreCase(record.typeCode, needle)) return true;
         if (
