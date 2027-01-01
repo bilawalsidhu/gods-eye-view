@@ -135,8 +135,8 @@ export function createIngestion({
     }
   }
 
-  /** The loaded fires with these detection keys; only fires at a key's position are keyed. */
-  function firesWithKeys(keys) {
+  /** The fires with these detection keys, of the loaded ones or of `fires`; only fires at a key's position are keyed. */
+  function firesWithKeys(keys, fires = layerState._allFires) {
     const found = new Set();
     if (!keys.size) return found;
     const wanted = [...keys].map((key) => {
@@ -144,7 +144,7 @@ export function createIngestion({
       return { key, lat: Number(lat), lon: Number(lon) };
     });
     const resolved = new Set();
-    for (const fire of layerState._allFires) {
+    for (const fire of fires) {
       for (const { key, lat, lon } of wanted)
         if (
           !(Math.abs(fire.lat - lat) > 0.0001) &&

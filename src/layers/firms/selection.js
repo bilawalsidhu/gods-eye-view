@@ -103,9 +103,6 @@ export function createSelection({
     return layerState._pickIndexById.get(hit.id) ?? null;
   }
 
-  /** The shown detections by their key, for the shown set they were made from. */
-  let keyed = { fires: null, byKey: null };
-
   /**
    * Resolve a click to one of this layer's fire records through the
    * application's stand-in for its markers (`setMarkerStandIn`), or null:
@@ -119,14 +116,12 @@ export function createSelection({
     if (!screenPosition) return null;
     const record = layerState._standIn?.hitTest(screenPosition);
     if (!record) return null;
-    if (keyed.fires !== layerState._fires)
-      keyed = {
-        fires: layerState._fires,
-        byKey: new Map(
-          layerState._fires.map((fire) => [fireDetectionKey(fire), fire]),
-        ),
-      };
-    return keyed.byKey.get(fireDetectionKey(record)) ?? null;
+    const key = fireDetectionKey(record);
+    const [fire] = components.ingestion.firesWithKeys(
+      new Set([key]),
+      layerState._fires,
+    );
+    return fire ?? null;
   }
 
   /** Draw again after the held fires changed the shown set. */

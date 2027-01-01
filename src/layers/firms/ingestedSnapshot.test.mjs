@@ -2,12 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import * as Cesium from 'cesium';
 import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { collectShownAges, MINUTE_MS } from '../../ui/ageTick.js';
 import { layerSnapshot } from '../../data/layerSnapshot.js';
 import { worldClock } from '../../time/worldClock.js';
 import { setLocale } from '../../i18n/index.js';
+import { fireDetectionKey } from '../../data/firmsLabels.js';
+import { fakeInput } from '../../input/testDoubles.mjs';
+import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
+import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 
 // Selection and Spotlight dispatch window events: stub `window` under Node.
 globalThis.window ??= new EventTarget();
@@ -500,6 +505,87 @@ test('releaseMemory() frees the snapshot after the last listener unsubscribed', 
   await collect();
   assert.equal(refs.payload.deref(), undefined, 'the raw snapshot is freed');
   assert.equal(refs.fire.deref(), undefined, 'its adapted fires are freed');
+});
+
+/** A layer whose fires an application draws, and a click that selects one. */
+function layerWithStandIn(t, feed) {
+  // What drawing the glows and placing the card ask of the page.
+  const context = {
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect() {},
+  };
+  const canvas = { getContext: () => context, toDataURL: () => 'data:,' };
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => canvas };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  t.mock.method(Cesium.SceneTransforms, 'worldToWindowCoordinates', () => ({
+    x: 200,
+    y: 300,
+  }));
+  const { layer } = layerOn(t, feed);
+  const viewer = {
+    scene: { pick: () => null, canvas: {} },
+    dataSources: { add() {}, remove() {} },
+  };
+  bindFakeCesiumScene(viewer, { draw: fakeDrawPort() });
+  layer.attachShellServices({ imageryHost: () => ({ kind: 'none' }) });
+  const input = fakeInput(viewer);
+  let drawn = null;
+  layer.setMarkerStandIn({ hitTest: () => drawn });
+  return {
+    layer,
+    viewer,
+    /** Click the shown fire at `index`; its detection key. */
+    click(index) {
+      drawn = { ...layer.getShownFires()[index] };
+      input.click({ x: 400, y: 300 });
+      return fireDetectionKey(drawn);
+    },
+  };
+}
+
+const twoFires = async () => snapshot([fire(30, 75), fire(31, 4)]);
+
+test('releaseMemory() frees the fires after one was clicked, and the next load selects by click again', async (t) => {
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: twoFires,
+  });
+  await layer.enable(viewer);
+  const old = await (async () => {
+    assert.equal(click(0), layer.getSelectedInfo().id);
+    const refs = layer.getShownFires().map((each) => new WeakRef(each));
+    layer.disable();
+    assert.equal(layer.releaseMemory(), true);
+    return refs;
+  })();
+  await collect();
+  assert.deepEqual(
+    old.map((ref) => ref.deref()?.frp),
+    [undefined, undefined],
+    'the fires are freed',
+  );
+
+  await layer.enable(viewer);
+  assert.equal(layer.getSelectedInfo(), null);
+  assert.equal(click(1), layer.getSelectedInfo().id);
+  assert.equal(layer.getSelectedInfo().frp, 4);
+});
+
+test('a refresh frees the fires that left the feed after one was clicked', async (t) => {
+  let answer = await twoFires();
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => answer,
+  });
+  await layer.enable(viewer);
+  click(0);
+  const old = new WeakRef(layer.getShownFires()[1]);
+  answer = snapshot([fire(40, 20)]);
+  await layer.update();
+  await collect();
+  assert.equal(old.deref()?.frp, undefined);
 });
 
 for (const unsubscribe of [false, true]) {
