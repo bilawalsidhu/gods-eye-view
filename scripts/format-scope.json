@@ -2031,5 +2031,9 @@
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
   "src/ui/reachText.js",
-  "src/app/hostExtensionPoints.test.mjs"
+  "src/app/hostExtensionPoints.test.mjs",
+  "src/annotations/argentinaRegion.test.mjs",
+  "scripts/build-argentina-admin.mjs",
+  "scripts/lib/admin-pack-geometry.mjs",
+  "src/data/argentinaAdmin.test.mjs"
 ]

@@ -46,6 +46,7 @@ import {
   OSM_CREDIT,
   OPENMAPTILES_CREDIT,
   WOF_CREDIT,
+  IGN_ARGENTINA_ADMIN_CREDIT,
 } from '../data/dataCredits.js';
 import { createOutlineRungs } from './outlineRungs.js';
 import { exactPlace } from '../search/partialMatch.js';
@@ -1114,6 +1115,7 @@ export function createAnnotationResolver({
       geoboundaries: GEOBOUNDARIES_CREDIT,
       'us-census': US_CENSUS_CREDIT,
       wof: WOF_CREDIT,
+      'ign-argentina': IGN_ARGENTINA_ADMIN_CREDIT,
     }[admin.source];
     if (credit) registerDynamicCredit(viewer, credit);
   }
@@ -2589,14 +2591,16 @@ export function createAnnotationResolver({
    * @param {string} name  e.g. "Texas", "the Alps", "France", "Gulf of Mexico"
    * @param {AbortSignal} [signal]
    * @param {object} [placeSearch]
-   * @param {{budgetMs?: number}} [options]  `Infinity` waits for the lookup.
+   * @param {{budgetMs?: number, viewer?: Cesium.Viewer}} [options]
+   *   `Infinity` waits for the lookup. The viewer disambiguates IGN namesakes
+   *   and receives attribution; other countries keep their existing policy.
    * @returns {Promise<{name:string, ring:Array<[number,number]>, source:string, approximate?:true}|{name:string, ring:null, error:'region-timeout'}|null>}
    */
   async function resolveRegionRingForQuery(
     name,
     signal,
     placeSearch = unavailablePlaceSearch,
-    { budgetMs = REGION_FALLBACK_BUDGET_MS } = {},
+    { budgetMs = REGION_FALLBACK_BUDGET_MS, viewer } = {},
   ) {
     signal = lifetime
       ? signal
@@ -2617,19 +2621,28 @@ export function createAnnotationResolver({
     }
     // Bundled states/provinces/counties by name (offline); the main part only,
     // like the Natural Earth rung above.
-    const admin = await findAdminArea(q).catch(() => null);
+    let admin = await findAdminArea(q).catch(() => null);
     signal?.throwIfAborted();
-    if (admin)
-      return {
-        name: admin.name,
-        ring: [...admin.ring],
-        source: 'bundled-admin',
-      };
+    if (admin?.source === 'ign-argentina' && admin.candidates > 1) {
+      // The name-only pack lookup ranks by area without a nearby point.
+      // An analyst must instead use the camera or a geocoded anchor.
+      const near =
+        pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+      admin = near ? await findAdminArea(q, { near }).catch(() => null) : null;
+      signal?.throwIfAborted();
+    }
+    if (admin) return bundledAdminRegion(admin, admin.name, viewer);
     // A main strait the pack has no shape for: a curated approximate circle.
     const strait = findApproximateStrait(q);
     if (strait) return approximateRegion(strait.name, strait);
     const lookup = resolveAdminRegionRing(q, signal, placeSearch);
-    if (!Number.isFinite(budgetMs)) return lookup;
+    const finish = (region) => {
+      signal?.throwIfAborted();
+      if (region?.source === 'ign-argentina')
+        registerDynamicCredit(viewer, IGN_ARGENTINA_ADMIN_CREDIT);
+      return region;
+    };
+    if (!Number.isFinite(budgetMs)) return finish(await lookup);
     let timer;
     const timeout = new Promise((resolve) => {
       timer = setTimeout(
@@ -2638,10 +2651,20 @@ export function createAnnotationResolver({
       );
     });
     try {
-      return await Promise.race([lookup, timeout]);
+      return finish(await Promise.race([lookup, timeout]));
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Keep IGN's specific provenance through analyst coverage and follow-ups. */
+  function bundledAdminRegion(admin, name, viewer) {
+    creditAdminSource(viewer, admin);
+    return {
+      name,
+      ring: [...admin.ring],
+      source: admin.source === 'ign-argentina' ? admin.source : 'bundled-admin',
+    };
   }
 
   /** An approximate circular region in the analyst's region shape. */
@@ -2694,8 +2717,7 @@ export function createAnnotationResolver({
         scope,
       ).catch(() => null);
       signal?.throwIfAborted();
-      if (admin)
-        return { name: q, ring: [...admin.ring], source: 'bundled-admin' };
+      if (admin) return bundledAdminRegion(admin, q);
     }
     if (scope === 'city') {
       const place = await findPlaceAreaAt(

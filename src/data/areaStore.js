@@ -24,6 +24,7 @@ export const AREA_SOURCES = Object.freeze([
   'natural-earth',
   'geoboundaries',
   'us-census',
+  'ign-argentina',
   'wof',
   'datasf',
   'osm',

@@ -40,6 +40,7 @@ import {
   GEOBOUNDARIES_CREDIT,
   NATURAL_EARTH_CREDIT,
   US_CENSUS_CREDIT,
+  IGN_ARGENTINA_ADMIN_CREDIT,
   WOF_CREDIT,
   registerDynamicCredit,
 } from '../data/dataCredits.js';
@@ -124,6 +125,7 @@ const SOURCE_LABELS = Object.freeze({
   'natural-earth': 'Natural Earth',
   geoboundaries: 'geoBoundaries',
   'us-census': 'US Census',
+  'ign-argentina': 'IGN Argentina',
   wof: "Who's On First",
   datasf: 'DataSF',
   osm: 'OpenStreetMap',
@@ -211,6 +213,7 @@ function outlineOrigin(outlineSource) {
     case 'natural-earth':
     case 'geoboundaries':
     case 'us-census':
+    case 'ign-argentina':
     case 'wof':
     case 'datasf':
       return { source: outlineSource, rung: 'bundled' };
@@ -615,6 +618,7 @@ export function createVoiceAreas({
         'natural-earth': NATURAL_EARTH_CREDIT,
         geoboundaries: GEOBOUNDARIES_CREDIT,
         'us-census': US_CENSUS_CREDIT,
+        'ign-argentina': IGN_ARGENTINA_ADMIN_CREDIT,
         wof: WOF_CREDIT,
       }[source];
       if (credit) registerDynamicCredit(viewer, credit);
