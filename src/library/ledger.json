@@ -129,5 +129,6 @@
   ["usgs-stream-gage-height", "3j"],
   ["usgs-stream-discharge", "3k"],
   ["usgs-lake-reservoir-levels", "3l"],
-  ["usgs-spring-gauges", "3m"]
+  ["usgs-spring-gauges", "3m"],
+  ["noaa-awc-pireps", "3n"]
 ]
