@@ -879,6 +879,7 @@ export function createLocalAdsbLayer({
         markers: draw.icons({
           id: `${prefix}:markers`,
           horizonCull: true,
+          earthShadow: true,
           show: false,
         }),
         rings: draw.points({

@@ -9,6 +9,7 @@
  */
 import * as Cesium from 'cesium';
 import { toCartesian } from './common.js';
+import { shadowAmount, shadowPoints } from './earthShadow.js';
 
 /** What `patchPoints` did: points added too, or only changed in place. */
 export const POINTS_ADDED = 'added';
@@ -36,6 +37,16 @@ export function createPointSets({
   dotLook,
   toCartesianInto,
 }) {
+  /** A set's empty point collection. */
+  function makePoints(record) {
+    const points = new Cesium.PointPrimitiveCollection({
+      blendOption: pointBlendOf(record.spec.blend),
+    });
+    return record.spec.earthShadow
+      ? shadowPoints(points, () => shadowAmount(scene))
+      : points;
+  }
+
   function buildPoints(record) {
     let points = null;
     let dots = null;
@@ -46,9 +57,7 @@ export function createPointSets({
         record.spec.clampTo,
       );
       if (heightReference === Cesium.HeightReference.NONE) {
-        points ??= new Cesium.PointPrimitiveCollection({
-          blendOption: pointBlendOf(record.spec.blend),
-        });
+        points ??= makePoints(record);
         addPoint(record, points, item, position);
         continue;
       }
@@ -74,10 +83,7 @@ export function createPointSets({
     }
     // With no clamped dots, its points are drawn by one collection that
     // takes points added later where it is.
-    if (!dots)
-      points ??= new Cesium.PointPrimitiveCollection({
-        blendOption: pointBlendOf(record.spec.blend),
-      });
+    if (!dots) points ??= makePoints(record);
     record.patchable ??= new Map();
     record.pointHost = dots ? null : points;
     let host = points ?? dots;

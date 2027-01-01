@@ -157,6 +157,7 @@ const PANEL_GROUPS = [
       'military-installations',
       'drone-airspace',
       'us-tfr',
+      'sectional-charts',
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',

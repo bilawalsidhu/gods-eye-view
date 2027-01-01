@@ -388,6 +388,38 @@ async function main() {
       // positions), and so we can confirm the shim is live.
       window.__SYNTH = synth;
       window.__SYNTH_HITS = { opensky: 0, mil: 0 };
+      // Smart Layers would turn on transit, fires, cameras and other live feeds
+      // around the test aircraft, and the run would answer for their outages.
+      try {
+        window.localStorage.setItem('gev:smart-layers:v1', '0');
+      } catch {
+        // No storage: Smart Layers keeps its default.
+      }
+      // The height every read of the drawn surface answers with, in place of
+      // the ground. The app reads it through the query port, which takes it
+      // from the 3D tiles (`scene.sampleHeight`) or, on a globe with none, from
+      // the globe itself; so the port is the seam both maps share. Reads of the
+      // terrain alone (the camera's, the Context panel's) stay real. `height`
+      // is given radians, as Cesium's own `sampleHeight` is.
+      window.__qaSurfaceHeight = null;
+      window.__qaStubSurface = async (height) => {
+        window.__qaSurfaceHeight = height;
+        const { findQuery } = await import(`${window.__gevQaSourceBase || '/src'}/render/rendererOf.js`);
+        const query = findQuery(window.__godsEyeView.viewer);
+        if (query.__qaStubbed) return;
+        query.__qaStubbed = true;
+        const real = query.sampleHeightNow;
+        query.sampleHeightNow = (point, options) => {
+          if (options?.against === 'terrain') return real.call(query, point, options);
+          const radians = Math.PI / 180;
+          const metres = window.__qaSurfaceHeight(
+            Number.isFinite(point?.longitude)
+              ? point
+              : { longitude: point.lon * radians, latitude: point.lat * radians },
+          );
+          return Number.isFinite(metres) ? metres : null;
+        };
+      };
 
       const realFetch = window.fetch.bind(window);
       const jsonResponse = (obj) =>
@@ -432,6 +464,23 @@ async function main() {
             0, null, null, null, false, 0, // padding to match state-vector length
           ]));
           return Promise.resolve(jsonResponse({ time: Math.floor(Date.now() / 1000), states }));
+        }
+        // Terrain heights: flat ground near Austin's own height, so the floor
+        // checks never wait on (or are rate-limited by) the live service.
+        if (isAppRequest && url.pathname === '/api/terrain/heights') {
+          const geoid = -26.8;
+          const ellipsoid = 180;
+          const results = (url.searchParams.get('points') || '')
+            .split(';')
+            .filter(Boolean)
+            .map((point) => {
+              const [lon, lat] = point.split(',').map(Number);
+              return { lon, lat, elevation: ellipsoid - geoid, geoid, ellipsoid };
+            });
+          // Later than the poll that asked, as a network answer is.
+          return new Promise((resolve) => {
+            setTimeout(() => resolve(jsonResponse({ results })), 150);
+          });
         }
         // Trail backfill (fires on trackById). Stub with valid-but-empty
         // payloads so the deterministic run never 404s against the dev proxy.
@@ -674,11 +723,11 @@ async function main() {
     // REAL scene once per cell per poll. Under headless GL, Google tiles
     // sometimes stream at the synthetic-plane coords and sometimes don't, so
     // billboard datums varied run-to-run and flaked the ground/arrival
-    // groups. Stub sampleHeight to "no tiles anywhere" for the whole run; the
+    // groups. Stub the surface to "no tiles anywhere" for the whole run; the
     // ground-3d group REPLACES this with its counting 187.5 stub, restoring
     // the deterministic pre-round-5 datums everywhere else.
-    await evalPage(() => {
-      window.__godsEyeView.viewer.scene.sampleHeight = () => undefined;
+    await evalPage(async () => {
+      await window.__qaStubSurface(() => undefined);
     });
 
     // ============================================================
@@ -926,8 +975,8 @@ async function main() {
       await manager.setEnabled('military', true);
       await manager.layers.get('military').module.update(window.__godsEyeView.viewer);
     });
-    await evalPage(() => {
-      window.__godsEyeView.viewer.scene.sampleHeight = () => undefined;
+    await evalPage(async () => {
+      await window.__qaStubSurface(() => undefined);
     });
 
     // ============================================================
@@ -2221,10 +2270,10 @@ async function main() {
     // ============================================================
     // CHANGE 2b (2026-07-02): honest readout. While the TRACKED plane is in
     // its missed-poll grace (rendered but absent from the latest poll), the
-    // tracked label/readout must carry the "· STALE" cue — and drop it the
+    // tracked card must say how old its newest report is ("9S AGO") — and drop it the
     // moment the plane reappears in the feed.
     // ============================================================
-    console.log('\nChange 2b — tracked readout STALE cue during missed-poll grace');
+    console.log('\nChange 2b — tracked readout age cue during missed-poll grace');
     const staleCheck = await evalPage(async () => {
       const v = window.__godsEyeView.viewer;
       const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -2236,7 +2285,8 @@ async function main() {
         // the native read stays as a fallback so this probe still fails
         // loudly if BOTH surfaces are ever absent.
         const model = ent.labelModel;
-        if (model) return [model.title, ...(model.details || [])].filter(Boolean).join('\n');
+        // The age is the card's status chip.
+        if (model) return [model.title, model.status, ...(model.details || [])].filter(Boolean).join('\n');
         const label = ent.entity?.label;
         if (!label || !label.text) return null;
         const t = label.text;
@@ -2257,12 +2307,13 @@ async function main() {
       fl.stopTracking(); // leave nothing tracked
       return { freshLabel, staleLabel, recoveredLabel };
     });
-    record('stale-readout: tracked label carries STALE cue during grace',
-      !!staleCheck.staleLabel && staleCheck.staleLabel.includes('STALE')
-        && !!staleCheck.freshLabel && !staleCheck.freshLabel.includes('STALE'),
-      `fresh="${staleCheck.freshLabel && staleCheck.freshLabel.split('\n')[0]}" stale="${staleCheck.staleLabel && staleCheck.staleLabel.split('\n')[0]}"`);
-    record('stale-readout: STALE cue clears when the plane reappears',
-      !!staleCheck.recoveredLabel && !staleCheck.recoveredLabel.includes('STALE'),
+    const AGE_CUE = /^\d+[SMHD] AGO$/m;
+    record('stale-readout: tracked label carries the age cue during grace',
+      !!staleCheck.staleLabel && AGE_CUE.test(staleCheck.staleLabel)
+        && !!staleCheck.freshLabel && !AGE_CUE.test(staleCheck.freshLabel),
+      `fresh=${JSON.stringify(staleCheck.freshLabel)} stale=${JSON.stringify(staleCheck.staleLabel)}`);
+    record('stale-readout: age cue clears when the plane reappears',
+      !!staleCheck.recoveredLabel && !AGE_CUE.test(staleCheck.recoveredLabel),
       `recovered="${staleCheck.recoveredLabel && staleCheck.recoveredLabel.split('\n')[0]}"`);
 
     // ============================================================
@@ -2379,7 +2430,7 @@ async function main() {
     // is on the ground or in the air. No distinction."
     //  (a) a synthetic on_ground plane is model-ELIGIBLE (not skipped),
     //  (b) it gets a model under the existing cap (both layers),
-    //  (c) the model matrix height = stubbed scene.sampleHeight + the layer's
+    //  (c) the model matrix height = stubbed surface height + the layer's
     //      belly offset — the one-shot cached ground snap — NOT the buried/
     //      floating feed altitude (flights alt 150 m / military "ground" → 0 m),
     //  (d) the TRACKED grounded plane gets the standalone tracked model,
@@ -2443,11 +2494,11 @@ async function main() {
           flights: flights.getParams().models3d,
           military: military.getParams().models3d,
         };
-        const priorSampleHeight = scene.sampleHeight;
+        const priorSurfaceHeight = window.__qaSurfaceHeight;
         // Keep the previous run-wide no-height seam in the page. Functions cannot
         // cross the Puppeteer serialization boundary, so cleanup restores it from
         // this private slot instead of deleting the scene's own property.
-        window.__g3dPriorSampleHeight = priorSampleHeight;
+        window.__g3dPriorSurfaceHeight = priorSurfaceHeight;
         window.__g3dPriorTilesLoadedDescriptors = [gev.tileset, scene.globe]
           .filter(Boolean)
           .map((target) => ({ target, prior: Object.getOwnPropertyDescriptor(target, 'tilesLoaded') }));
@@ -2463,14 +2514,14 @@ async function main() {
           const globe = findGlobe(gev.viewer);
           const readiness = { tiles: globe?.isSettled('tiles'), surface: globe?.isSettled('surface') };
           const tilesForced = readiness.tiles === true && readiness.surface === true;
-          // Deterministic sampleHeight stub + call counter (headless has no real skin).
+          // Deterministic surface stub + call counter (headless has no real skin).
           window.__g3dSampleCalls = 0;
           window.__g3dSampleHits = { flights: 0, military: 0 };
           const fixturePoints = {
             flights: { lat: 30.2668, lon: -97.7445 },
             military: { lat: 30.2685, lon: -97.7470 },
           };
-          scene.sampleHeight = function (cartographic) {
+          await window.__qaStubSurface(function (cartographic) {
             window.__g3dSampleCalls += 1;
             // Attribute each sample to the fixture's distinct ~111 m mesh cell.
             // This prevents one successfully sampled contact from satisfying the
@@ -2489,7 +2540,7 @@ async function main() {
               }
             }
             return 187.5;
-          };
+          });
           return { tilesForced, readiness, priorModels3d };
         } catch (error) {
           // Setup is transactional: once the first fixture mutation lands, every
@@ -2503,7 +2554,7 @@ async function main() {
             }
           };
           attemptRollback('restore sampleHeight seam', () => {
-            scene.sampleHeight = priorSampleHeight;
+            window.__qaSurfaceHeight = priorSurfaceHeight;
           });
           for (const [index, { target, prior }] of window.__g3dPriorTilesLoadedDescriptors.entries())
             attemptRollback(`restore tilesLoaded owner ${index}`, () => {
@@ -2517,7 +2568,7 @@ async function main() {
             military.setParams({ models3d: priorModels3d.military });
           });
           attemptRollback('delete fixture globals', () => {
-            delete window.__g3dPriorSampleHeight;
+            delete window.__g3dPriorSurfaceHeight;
             delete window.__g3dPriorTilesLoadedDescriptors;
             delete window.__g3dSampleCalls;
             delete window.__g3dSampleHits;
@@ -2930,7 +2981,7 @@ async function main() {
         await attempt('refresh flights', () => fl.update(v));
         await attempt('refresh military', () => mil.update(v));
         await attempt('restore sampleHeight seam', () => {
-          v.scene.sampleHeight = window.__g3dPriorSampleHeight;
+          window.__qaSurfaceHeight = window.__g3dPriorSurfaceHeight;
         });
         for (const [index, { target, prior }] of window.__g3dPriorTilesLoadedDescriptors.entries())
           await attempt(`restore tilesLoaded owner ${index}`, () => {
@@ -2944,7 +2995,7 @@ async function main() {
           mil.setParams({ models3d: priorModels3d.military });
         });
         await attempt('delete fixture globals', () => {
-          delete window.__g3dPriorSampleHeight;
+          delete window.__g3dPriorSurfaceHeight;
           delete window.__g3dPriorTilesLoadedDescriptors;
           delete window.__g3dFindModel;
           delete window.__g3dSampleCalls;
@@ -3186,7 +3237,7 @@ async function main() {
       // DETERMINISTIC skin for the scenarios that need a model to draw.
       window.__dfSkinM = null;
       window.__dfSkinSamples = [];
-      window.__dfPriorSampleHeightDescriptor = Object.getOwnPropertyDescriptor(v.scene, 'sampleHeight');
+      window.__dfPriorSurfaceHeight = window.__qaSurfaceHeight;
       window.__dfPriorTilesLoadedDescriptors = [gev.tileset, v.scene.globe]
         .filter(Boolean)
         .map((target) => ({ target, prior: Object.getOwnPropertyDescriptor(target, 'tilesLoaded') }));
@@ -3206,7 +3257,7 @@ async function main() {
           sampleHits: window.__dfSkinSamples.length,
         };
       };
-      v.scene.sampleHeight = (cartographic) => {
+      await window.__qaStubSurface((cartographic) => {
         if (window.__dfSkinM == null) return undefined;
         const lat = Cesium.Math.toDegrees(Number(cartographic?.latitude));
         const lon = Cesium.Math.toDegrees(Number(cartographic?.longitude));
@@ -3215,7 +3266,7 @@ async function main() {
           if (window.__dfSkinSamples.length > 512) window.__dfSkinSamples.shift();
         }
         return window.__dfSkinM;
-      };
+      });
       fl.setParams({ models3d: false }); // billboards own the visual (T7 gate open)
       window.__dfFindBB = (id) => {
         return window.__qaFindIcon(id);
@@ -4335,7 +4386,7 @@ async function main() {
       // supplied by the harness rather than by the poll, which is exactly what a
       // taxi is; waiting out the 30 s render delay for the feed to move the
       // display would measure the same thing half a minute later.
-      const dfHold = await evalPage(async (modelViewM) => {
+      const dfHold = await evalPage(async (modelViewM, dissolveMs) => {
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         const v = window.__godsEyeView.viewer;
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -4393,6 +4444,11 @@ async function main() {
           fl.setParams({ models3d: false });
           return { skipped: `no fleet model rendered for ${holdIcao} in this browser` };
         }
+        // The icon dissolves out once its model shows, and is hidden after
+        // that: the interruption below is of a finished handoff.
+        const hiddenBy = Date.now() + dissolveMs + 2000;
+        while (window.__dfFindBB(holdIcao)?.show !== false && Date.now() < hiddenBy)
+          await window.__dfSettle(50);
         const freshOwns = ns._driveFleetModelHandoffForTest({
           icao24: holdIcao, position: basePos, course: 90,
         });
@@ -4452,7 +4508,7 @@ async function main() {
             Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(farPos, new Cesium.Cartesian3()),
           ),
         };
-      }, MODEL_VIEW_M);
+      }, MODEL_VIEW_M, MODEL_DISSOLVE_MS);
 
       if (dfHold.skipped) {
         skip('display-floor/hold: a taxi-invalidated ground snap holds the model through the resample backoff',
@@ -4500,10 +4556,8 @@ async function main() {
       await attempt('stop tracking', () => fl.stopTracking());
       await attempt('clear floor cells', () => window.__dfGf?._clearMeshFloorCellsForTest());
       await attempt('restore sampleHeight', () => {
-        if (!Object.hasOwn(window, '__dfPriorSampleHeightDescriptor')) return;
-        const prior = window.__dfPriorSampleHeightDescriptor;
-        if (prior) Object.defineProperty(v.scene, 'sampleHeight', prior);
-        else delete v.scene.sampleHeight;
+        if (!Object.hasOwn(window, '__dfPriorSurfaceHeight')) return;
+        window.__qaSurfaceHeight = window.__dfPriorSurfaceHeight;
       });
       for (const [index, { target, prior }] of (window.__dfPriorTilesLoadedDescriptors || []).entries())
         await attempt(`restore tilesLoaded owner ${index}`, () => {
@@ -4511,7 +4565,7 @@ async function main() {
           else delete target.tilesLoaded;
         });
       delete window.__dfPriorTilesLoadedDescriptors;
-      delete window.__dfPriorSampleHeightDescriptor;
+      delete window.__dfPriorSurfaceHeight;
       delete window.__dfGroundDiagnostics;
       delete window.__dfSkinSamples;
       delete window.__dfSkinM;

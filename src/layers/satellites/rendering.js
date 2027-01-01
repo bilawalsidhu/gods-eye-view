@@ -342,7 +342,11 @@ export function createRendering({
     const prefix = `satellites:${++instances}`;
     pointsShown = true;
     sets = {
-      points: draw.points({ id: `${prefix}:points`, show: pointsShown }),
+      points: draw.points({
+        id: `${prefix}:points`,
+        show: pointsShown,
+        earthShadow: true,
+      }),
       tracked: draw.points({ id: `${prefix}:tracked` }),
       // Ring clicks fall through to the satellites and the deselect.
       rings: draw.lines({

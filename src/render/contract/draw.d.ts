@@ -113,6 +113,12 @@ export interface SetSpec {
   id: string;
   /** Hide items beyond the ellipsoid's horizon, for sets drawn without depth test. */
   horizonCull?: boolean;
+  /**
+   * Points and GPU icons: seen from far out with Sun lighting on, items
+   * darken while the Earth is between them and the Sun. A renderer without
+   * Sun lighting ignores it.
+   */
+  earthShadow?: boolean;
   /** GPU icons outside the Earth-bound fleet: bound the current row positions in both
    * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
    * its anchor in CSS pixels. Omitted for surface sets. */

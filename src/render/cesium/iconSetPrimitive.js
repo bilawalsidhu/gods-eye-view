@@ -58,6 +58,7 @@ import {
   NEAR_IMAGE_DEVICE_PX,
 } from '../../data/iconAtlas.js';
 import { recedeFrame, recedeParams } from '../recession.js';
+import { EARTH_SHADOW_GLSL } from './earthShadow.js';
 import { rawTexture, webglContext } from './internals.js';
 import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
 
@@ -174,7 +175,7 @@ in vec4 style4; // trueSizeM (m), dissolveT0 (s), dissolveRate (1/s), true-size 
 #endif
 in vec4 color;
 in vec4 pickColor;
-
+${EARTH_SHADOW_GLSL}
 uniform float u_tau;
 #ifdef ICON_TRUE_SIZE
 uniform float u_wallTime;
@@ -200,6 +201,7 @@ out vec4 v_color;
 out vec4 v_pickColor;
 out float v_proxy;
 out float v_overDepth; // 1 for a row drawn over depth, on the near plane
+out float v_light; // 1 in sunlight, less in Earth's shadow
 #ifdef ICON_VIEW_SHEETS
 // A view row's frame: its cell in the sheet (v_uv is then this corner's
 // place in that cell, not in the atlas), and its far-zoom cross-fade weight
@@ -267,6 +269,7 @@ void main() {
   v_color = vec4(0.0);
   v_proxy = 0.0;
   v_overDepth = 0.0;
+  v_light = 1.0;
 #ifdef ICON_VIEW_SHEETS
   v_viewCell = -1.0;
   v_viewWeight = 1.0;
@@ -564,6 +567,7 @@ void main() {
   }
 #endif
   v_color = vec4(tintRgb, color.a * alpha);
+  v_light = earthShadowLight(world);
 }
 `;
 
@@ -589,6 +593,7 @@ in vec4 v_color;
 in vec4 v_pickColor;
 in float v_proxy;
 in float v_overDepth;
+in float v_light;
 
 // Filter the atlas premultiplied, but gamma correction and the draw
 // commands' source-alpha blend both take straight colour.
@@ -638,6 +643,7 @@ void main() {
     color.rgb *= itemTint.rgb;
   }
   color.a *= itemTint.a * u_setAlpha;
+  color.rgb *= v_light;
   // A pick proxy is picked wherever it covers, drawn or not.
   if (v_proxy > 0.5) color = vec4(1.0);
   if (color.a < 0.005) discard;
@@ -1037,6 +1043,7 @@ export class IconSetPrimitive {
     translucent,
     blend,
     drawOrder,
+    earthShadow,
     pickObject,
     views,
     alpha,
@@ -1091,6 +1098,7 @@ export class IconSetPrimitive {
     this._translucent = translucent ?? (() => false);
     this._blend = blend ?? (() => undefined);
     this._drawOrder = drawOrder ?? (() => 0);
+    this._earthShadow = earthShadow ?? (() => 0);
     this._pickObject = pickObject ?? null;
     this.alpha = 1;
     this._alpha = alpha ?? (() => this.alpha);
@@ -1162,6 +1170,7 @@ export class IconSetPrimitive {
       u_surfaceDepth: () => primitive._surfaceDepth,
       u_overDepthBias: () => primitive._overDepthBias,
       u_setAlpha: () => primitive._setAlpha,
+      u_earthShadow: () => primitive._earthShadow(),
     };
   }
 

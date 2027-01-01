@@ -60,6 +60,7 @@ test('every private field the app reaches is still declared by the installed Ces
   const fields = [
     [ENGINE, 'Scene/Scene.js', '_defaultView'],
     [ENGINE, 'Scene/Scene.js', '_picking'],
+    [ENGINE, 'Scene/PointPrimitiveCollection.js', '_uniforms'],
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],
     [ENGINE, 'Widget/CesiumWidget.js', '_renderLoopRunning'],
