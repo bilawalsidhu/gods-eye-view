@@ -1,6 +1,7 @@
 /** Card model for one selected fire-perimeter incident. Pure — no Cesium types. */
-import { formatNumber, t, tn } from '../../i18n/index.js';
+import { formatDate, formatNumber, t, tn } from '../../i18n/index.js';
 import { formatAge } from '../../data/ageFormat.js';
+import { INFONA_ESTIMATE_COLOR } from './records.js';
 
 export const PERIMETER_OVERLAY_SOURCE_ID = 'fire-perimeters';
 /** The overlay source of the fires' name labels at middle zoom. */
@@ -113,6 +114,7 @@ export function acresText(value) {
  * @returns {Object} World-overlay entry without `position`.
  */
 export function buildFireLabel(row, { gapPx, range }) {
+  const estimate = row.geometryKind === 'estimated-active-fire-area';
   const full = row.name || t('Unnamed incident');
   const chars = [...full];
   const name =
@@ -122,11 +124,15 @@ export function buildFireLabel(row, { gapPx, range }) {
   return {
     id: `${PERIMETER_LABEL_ID_PREFIX}${row.id}`,
     variant: 'label',
-    title: Number.isFinite(row.acres)
-      ? `${name} · ${acresText(row.acres)}`
-      : name,
+    title: estimate
+      ? t('FIRE ESTIMATE · {name}', { name })
+      : Number.isFinite(row.acres)
+        ? `${name} · ${acresText(row.acres)}`
+        : name,
     details: [],
-    accent: containmentAccent(row.containedPct),
+    accent: estimate
+      ? INFONA_ESTIMATE_COLOR
+      : containmentAccent(row.containedPct),
     priority: Number.isFinite(row.acres) ? row.acres : 0,
     interactive: true,
     accessibilityLabel: t('Select fire {name}', { name }),
@@ -149,6 +155,38 @@ export function buildFireLabel(row, { gapPx, range }) {
  * @returns {Object} World-overlay entry without `position`.
  */
 export function buildIncidentCard(row, nowMs, { link = null } = {}) {
+  if (row.geometryKind === 'estimated-active-fire-area') {
+    return {
+      id: `fire-perimeter-card:${row.id}`,
+      selected: true,
+      interactive: false,
+      title: t('FIRE ESTIMATE · {name}', { name: row.name || 'Paraguay' }),
+      details: [
+        Number.isFinite(row.hectares)
+          ? t('{area} ha estimated', {
+              area: formatNumber(row.hectares, { maximumFractionDigits: 2 }),
+            })
+          : t('Estimated area unknown'),
+        [row.district, row.department, 'Paraguay'].filter(Boolean).join(' · '),
+        t('INFONA · grouped thermal detections'),
+        row.reportTime != null
+          ? t('Report date: {date}', {
+              date: formatDate(row.reportTime, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                timeZone: 'UTC',
+              }),
+            })
+          : t('Report date unavailable'),
+      ],
+      accent: INFONA_ESTIMATE_COLOR,
+      priority: Number.MAX_SAFE_INTEGER,
+      gapPx: 15,
+      verticalOnly: true,
+      placement: 'above',
+    };
+  }
   // The row keeps WFIGS values as sent (AI tools read them); the card translates
   // the known cause, behavior and complexity values and the wording around them.
   const facts = [];

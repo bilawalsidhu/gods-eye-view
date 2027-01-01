@@ -2031,5 +2031,6 @@
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
   "src/ui/reachText.js",
-  "src/app/hostExtensionPoints.test.mjs"
+  "src/app/hostExtensionPoints.test.mjs",
+  "scripts/qa-fire-perimeters.mjs"
 ]

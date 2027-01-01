@@ -117,7 +117,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // set_layer_visibility adds "all".
     // osm_query adds liveFilters, for a live layer as one side.
     // ais-live-vessels adds lengthM.
-    '7bfac0f78d0db1e04d18d58df959c1868c20375b79b588bd8fa85a2b6029c5c8',
+    // INFONA adds source and estimated-area fields to the fire perimeter query.
+    'c5182e0d6ee01f198cdb1459b8386d635774575f4ca0c0305c99aee1b247bc2e',
   );
 });
 

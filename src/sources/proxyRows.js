@@ -8,7 +8,7 @@ import { readResponseJsonCapped } from './httpBody.js';
  * @param {{upstream: string, malformed: string, signal?: AbortSignal}} options
  *   `upstream` names the service in an HTTP error; `malformed` is the error
  *   for a body without rows.
- * @returns {Promise<{rows: object[], stale: boolean, fetchedAt: number|null}>}
+ * @returns {Promise<{rows: object[], stale: boolean, fetchedAt: number|null, sources?: object}>}
  */
 export async function fetchProxyRows(
   fetchImpl,
@@ -27,6 +27,7 @@ export async function fetchProxyRows(
   if (!Array.isArray(payload?.rows)) throw new Error(malformed);
   return {
     rows: payload.rows,
+    ...(payload.sources && { sources: payload.sources }),
     stale: payload.stale === true,
     fetchedAt: Number.isFinite(payload.fetchedAt) ? payload.fetchedAt : null,
   };

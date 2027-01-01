@@ -50,6 +50,8 @@ test('a truncated response pages until the feed is complete', async () => {
   let handler;
   const plugin = firePerimetersProxy({
     fetchImpl: async (url) => {
+      if (new URL(url).hostname === 'visor.infona.gov.py')
+        return Response.json({ features: [] });
       requests.push(new URL(String(url)).searchParams.get('resultOffset'));
       const page = requests.length;
       return Response.json({
@@ -89,7 +91,7 @@ test('an upstream failure surfaces its HTTP status', async () => {
   const source = createWfigsPerimeterSource({
     fetchImpl: async () => ({ ok: false, status: 503 }),
   });
-  await assert.rejects(source.getSnapshot(), /WFIGS HTTP 503/);
+  await assert.rejects(source.getSnapshot(), /Fire perimeters HTTP 503/);
 });
 
 test('a malformed successful response is never accepted as an empty snapshot', async () => {
@@ -118,6 +120,18 @@ test('response-body completion honors cancellation without replacing records', a
   await assert.rejects(source.getSnapshot({ signal: abort.signal }), {
     name: 'AbortError',
   });
+});
+
+test('partial source coverage remains visible to consumers of the row snapshot', async () => {
+  const status = {
+    infona: { status: 'ok', truncated: false },
+    wfigs: { status: 'unavailable', truncated: false },
+  };
+  const source = createWfigsPerimeterSource({
+    fetchImpl: async () => Response.json({ rows: [], sources: status }),
+  });
+  const snapshot = await source.getSnapshot();
+  assert.deepEqual(snapshot.sources, status);
 });
 
 test('a failed refresh serves the last snapshot marked stale for a day, then refuses', async () => {
@@ -152,7 +166,7 @@ test('a failed refresh serves the last snapshot marked stale for a day, then ref
   };
   const fresh = await ask();
   assert.equal(fresh.status, 200);
-  assert.equal(fresh.body.stale, undefined);
+  assert.equal(fresh.body.stale, false);
   up = false;
   clock += 23 * 60 * 60 * 1000;
   const stale = await ask();

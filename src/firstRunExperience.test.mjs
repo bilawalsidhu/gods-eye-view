@@ -1028,7 +1028,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '8f8d42912b21dfab602d23a4ba3adce83b34d32af2f02a390fe96263e9e69bd7',
+    '12e95f82e02a76de0500d10fa8afe5f3a64647466071105761999d2d52660a71',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1190,10 +1190,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
   // analyst_query's drawn scope names "my area" and the selected one.
   // osm_query adds conditions, near, farFrom, sortBy, sortDir and center.
-  assert.equal(block.length, 32012, 'serialized tool schema length drifted');
+  // INFONA adds source and estimated-area fields to the fire perimeter query.
+  assert.equal(block.length, 32088, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '522fcc58f910ca9bd3100e8f90a2c7eda5ae069fc464430c48828a62d2930304',
+    'b4d764068619b45bd805e4138c84af2eaf6f5639c96e7a1de5b46fe165a4cd13',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

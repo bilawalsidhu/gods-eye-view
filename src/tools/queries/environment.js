@@ -250,9 +250,10 @@ export const getFirePerimeters = defineTool({
   name: 'get_fire_perimeters',
   title: 'Wildfire perimeters',
   description:
-    'Mapped wildfire perimeters from the US WFIGS service in an area, ' +
+    'Mapped wildfire perimeters from US WFIGS and INFONA estimated fire areas in Paraguay, ' +
     'largest first, with size, containment, cause, personnel, and ' +
-    "`last_growth`: when each was last mapped (WFIGS mapping time, else the record's last edit).",
+    '`last_growth`: when last mapped (WFIGS mapping time or last edit). ' +
+    'INFONA groups thermal detections; containment and incident facts are unknown.',
   inputSchema: {
     type: 'object',
     properties: { area: AREA_SCHEMA, limit: LIMIT_SCHEMA },
@@ -288,6 +289,13 @@ export const getFirePerimeters = defineTool({
       .map((fire) => ({
         id: fire.id,
         name: fire.name,
+        source: fire.source || 'WFIGS',
+        geometry_kind: fire.geometryKind || 'incident-perimeter',
+        country_code: fire.countryCode || 'US',
+        hectares: fire.hectares ?? null,
+        department: fire.department ?? null,
+        district: fire.district ?? null,
+        report_date: isoTime(fire.reportTime),
         acres: round(fire.acres, 0),
         contained_pct: fire.containedPct,
         state: fire.state,
@@ -303,13 +311,25 @@ export const getFirePerimeters = defineTool({
         lon: round(fire.anchor.lon, 5),
       }))
       .sort((a, b) => (b.acres ?? 0) - (a.acres ?? 0));
+    const estimates = rows.filter(
+      (row) => row.geometry_kind === 'estimated-active-fire-area',
+    ).length;
+    const perimeters = rows.length - estimates;
+    const description =
+      estimates && perimeters
+        ? `${countNoun(perimeters, 'mapped wildfire perimeter')} and ${countNoun(estimates, 'estimated fire area')}`
+        : countNoun(
+            rows.length,
+            estimates ? 'mapped fire area' : 'mapped wildfire perimeter',
+          );
     return {
       summary:
-        `${countNoun(rows.length, 'mapped wildfire perimeter')} in ${area.label}` +
+        `${description} in ${area.label}` +
         (at ? ` as of ${at}` : '') +
         (stale ? ' (data may be stale).' : '.'),
       data: {
         view: suggestView(services, { area, layers: ['fire-perimeters'] }),
+        sources: snapshot.sources ?? null,
         stale,
         retrieved_at: isoTime(snapshot.fetchedAt),
         ...(at && { snapshot_at: at }),
