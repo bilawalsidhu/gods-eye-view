@@ -136,7 +136,8 @@ export class VesselRecords {
    * from where it was at the time the clock left; one they lack is judged
    * as any live refresh judges it (a partial refresh, the selected vessel),
    * by how old its newest fix is rather than when it was loaded, and holds
-   * at its last position meanwhile.
+   * at its last position meanwhile. `keepMissingMs`: how long since it was
+   * last in a refresh one an incomplete refresh lacks is kept.
    */
   reconcile(
     rows,
@@ -147,6 +148,7 @@ export class VesselRecords {
       replace = false,
       handover = false,
       follow = false,
+      keepMissingMs = PARTIAL_RETENTION_MS,
     },
     effects,
   ) {
@@ -251,7 +253,7 @@ export class VesselRecords {
       if (
         !complete &&
         Number.isFinite(record.receivedAtMs) &&
-        receivedAtMs - record.receivedAtMs < PARTIAL_RETENTION_MS
+        receivedAtMs - record.receivedAtMs < keepMissingMs
       ) {
         if (record === selectedRecord) {
           record.missedRefreshes = Math.max(1, record.missedRefreshes || 0);

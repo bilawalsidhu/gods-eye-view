@@ -3818,3 +3818,40 @@ test('a frame that lands as the layer turns off is not restaged by a host switch
   assert.equal(diagnostics.time, null);
   layer.destroy();
 });
+
+test('a row reads its status without the whole clock state, and works with a clock that offers only that', async (t) => {
+  const full = createWeatherClock();
+  let states = 0;
+  const { getState } = full;
+  full.getState = () => {
+    states++;
+    return getState();
+  };
+  const h = layerHarness({ clock: full });
+  t.after(() => {
+    h.layer.destroy();
+    full.destroy();
+  });
+  const update = h.layer.update();
+  await flush();
+  h.stages.at(-1).finish();
+  await update;
+  await flush();
+  states = 0;
+  const live = h.layer.getStats();
+  assert.equal(states, 0);
+  void seekTo(full, times[1]);
+  await flush();
+  h.stages.at(-1)?.finish();
+  await flush();
+  states = 0;
+  const past = h.layer.getStats();
+  assert.equal(states, 0);
+  assert.equal(past.atMs, Date.parse(times[1]));
+
+  // A host's own clock, with no moment of its own.
+  delete full.getMoment;
+  assert.deepEqual(h.layer.getStats(), past);
+  assert.ok(states > 0);
+  assert.equal(live.atMs, undefined);
+});

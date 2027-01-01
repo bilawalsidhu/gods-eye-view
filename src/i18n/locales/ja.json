@@ -648,6 +648,7 @@
   "Add {name} to Data Layers": "{name}をデータレイヤーに追加",
   "Add a Gemini API key in Provider Settings": "プロバイダー設定でGemini APIキーを追加してください",
   "Add attachment": "添付を追加",
+  "Add provider keys with Power Up, or change the color theme or the language": "［パワーアップ］でプロバイダーのキーを追加するか、カラーテーマや言語を変更します",
   "Add the current view, style and layers as the next shot": "現在の視点・スタイル・レイヤーを次のショットとして追加",
   "Add the full Starlink broadband shell (thousands of extra points)": "Starlinkブロードバンドシェル全体を追加（数千の追加ポイント）",
   "Added": "追加済み",
@@ -1088,6 +1089,8 @@
   "Classes may lag: SATCAT unavailable": "分類が古い可能性：SATCATを取得できません",
   "Classic": "クラシック",
   "Color theme": "カラーテーマ",
+  "Color theme: {theme}": "カラーテーマ：{theme}",
+  "Change the color theme": "カラーテーマを変更",
   "Classical": "クラシック",
   "Classified": "機密",
   "CLASSIFIED": "機密",
@@ -5397,7 +5400,5 @@
   "Any strong earthquakes this week?": "今週、強い地震はあった？",
   "Take me to Tokyo": "東京へ連れて行って",
   "Try “{example}”": "「{example}」と聞いてみる",
-  "No recent questions": "最近の質問はありません",
-  "Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "ビジュアルを既定に戻す：標準の見た目、カラーテーマ「クラシック」、HUD、ソナー、画質、フレームレート、空、スコープ、ラベル、エフェクト",
-  "Add provider keys with Power Up, or change the language": "［パワーアップ］でプロバイダーのキーを追加するか、言語を変更します"
+  "No recent questions": "最近の質問はありません"
 }

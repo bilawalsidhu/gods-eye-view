@@ -280,6 +280,14 @@ html[dir='rtl'] #gev-chat-input:placeholder-shown {
 #gev-chat-form:focus-within {
   border-color: rgb(var(--color-accent-bright-rgb) / 0.45);
 }
+#gev-chat-length {
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+#gev-chat-length[data-full='true'] {
+  color: var(--color-warning);
+}
 #gev-chat-send {
   width: 2rem;
   height: 2rem;

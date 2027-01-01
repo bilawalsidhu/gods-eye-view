@@ -8,6 +8,7 @@ import {
   NUM_FRP,
   NUM_SALIENCE,
 } from '../../data/detectionSource.js';
+import { worldClock } from '../../time/worldClock.js';
 import { createModel } from './model.js';
 import { createQueries } from './queries.js';
 
@@ -584,4 +585,404 @@ test('an orbital trip keeps the walk unpinned, and coming back lists nothing ane
   for (const n of layer.counts.pinned.values()) assert.equal(n, 1);
   layer.resetCaches();
   assert.equal(layer.counts.pinned.size, 0);
+});
+
+/** A day's records in the order a source gives them, `count` from `first`. */
+const dayRecords = Array.from({ length: 12 }, (_, i) => ({
+  lat: 10 + i * 0.01,
+  lon: 20 + i * 0.01,
+  frp: 5 + ((i * 37) % 150),
+  acqDate: '2026-12-01',
+  acqTime: '0800',
+}));
+
+test('a fire whose record comes again keeps its key, texts and anchor point, and lists as one made anew', () => {
+  for (const [from, to] of [
+    // The window moves on, back, not at all, past every fire, and to none.
+    [3, 12],
+    [0, 7],
+    [2, 9],
+    [9, 12],
+    [0, 0],
+  ]) {
+    const carried = firmsLayer(0);
+    const anew = firmsLayer(0);
+    const byFrp = (fires) => [...fires].sort((a, b) => b.frp - a.frp);
+    const first = dayRecords.slice(2, 9);
+    const held = adaptFirmsRecords(first);
+    for (const layer of [carried, anew])
+      layer.layerState._firesByFrp = byFrp(
+        layer === carried ? held : adaptFirmsRecords(first),
+      );
+    // One of them selected, then let go as the fires change.
+    for (const layer of [carried, anew]) {
+      layer.layerState._selectedFire = layer.layerState._firesByFrp[1];
+      layer.methods.getDetectionSource(QUERY);
+      layer.layerState._selectedFire = null;
+    }
+    const next = dayRecords.slice(from, to);
+    const again = adaptFirmsRecords(next, { records: first, fires: held });
+    const plain = adaptFirmsRecords(next);
+    assert.equal(again.length, plain.length);
+    again.forEach((fire, i) => {
+      const before = held[first.indexOf(next[i])];
+      assert.notEqual(fire, before);
+      assert.equal(fire._detKey, before?._detKey);
+      assert.equal(fire._anchorPoint, before?._anchorPoint);
+      assert.equal(fire.index, i);
+      assert.equal(fire.position, null);
+      assert.equal(fire.contextEntity, null);
+    });
+    carried.layerState._firesByFrp = byFrp(again);
+    anew.layerState._firesByFrp = byFrp(plain);
+    // The ground read higher since: both stand on it.
+    for (const layer of [carried, anew]) layer.height.value = 300;
+    const source = carried.methods.getDetectionSource(QUERY);
+    const expected = anew.methods.getDetectionSource(QUERY);
+    assert.deepEqual(source && rows(source), expected && rows(expected));
+    // Each listed fire's point pinned once, and no other.
+    assert.equal(carried.counts.pinned.size, next.length);
+    const points = new Set(again.map((fire) => fire._anchorPoint));
+    for (const [point, n] of carried.counts.pinned) {
+      assert.equal(n, 1);
+      assert.ok(points.has(point));
+    }
+  }
+});
+
+test("where a record was skipped, or the records are others, no fire takes over another's", () => {
+  const bad = { lat: 'x', lon: 1 };
+  const records = [dayRecords[0], bad, dayRecords[1]];
+  const fires = adaptFirmsRecords(records);
+  fires.forEach((fire, i) => (fire._detKey = `held-${i}`));
+  for (const next of [records, dayRecords.map((each) => ({ ...each }))])
+    for (const fire of adaptFirmsRecords(next, { records, fires }))
+      assert.equal(fire._detKey, undefined);
+  const whole = [dayRecords[0], dayRecords[1], dayRecords[2]];
+  const before = adaptFirmsRecords(whole);
+  before.forEach((fire, i) => (fire._detKey = `held-${i}`));
+  const skipped = adaptFirmsRecords([whole[0], bad, whole[1], whole[2]], {
+    records: whole,
+    fires: before,
+  });
+  assert.deepEqual(
+    skipped.map((fire) => fire._detKey),
+    ['held-0', 'held-1', 'held-2'],
+  );
+});
+
+/** A refresh of `layer`: its fires as new objects, less the first `gone`, and `added` new ones. */
+function refreshFires(layer, gone, added) {
+  const { layerState } = layer;
+  const kept = layerState._firesByFrp.slice(gone).map((fire) => ({
+    lat: fire.lat,
+    lon: fire.lon,
+    frp: fire.frp,
+    acqDate: '2026-12-01',
+    acqTime: '0800',
+  }));
+  const fresh = Array.from({ length: added }, (_, i) => ({
+    lat: -20 - i * 0.01,
+    lon: 50 + i * 0.01,
+    frp: 7 + ((i * 53) % 1400),
+    acqDate: '2026-12-01',
+    acqTime: '0900',
+  }));
+  const fires = adaptFirmsRecords([...kept, ...fresh]).sort(
+    (a, b) => b.frp - a.frp,
+  );
+  layerState._allFires = fires;
+  layerState._firesByFrp = fires;
+  return fires;
+}
+
+const EVERY = { mode: 'DENSE', maxCount: 200_000, seed: 0 };
+
+/** Ask until the refresh is listed; how many paints it took. */
+function paintsToList(layer) {
+  let paints = 1;
+  while (layer.methods.getDetectionSource(EVERY).listing) {
+    paints++;
+    assert.ok(paints < 100, 'the refresh is listed in the end');
+  }
+  return paints;
+}
+
+test('a refresh of many fires is listed over several paints, the walk before read until then', () => {
+  const layer = firmsLayer(7_500);
+  layer.layerState._allFires = layer.fires;
+  const before = rows(layer.methods.getDetectionSource(EVERY));
+  refreshFires(layer, 300, 500);
+  const source = layer.methods.getDetectionSource(EVERY);
+  assert.equal(source.listing, true);
+  assert.deepEqual(rows(source), before);
+  assert.equal(paintsToList(layer), 2);
+  assert.equal(source.listing, false);
+  const whole = firmsLayer(1);
+  whole.layerState._firesByFrp = layer.layerState._firesByFrp;
+  assert.deepEqual(rows(source), rows(whole.methods.getDetectionSource(EVERY)));
+  assert.equal(source.count, 7_700);
+});
+
+test('listed in parts, only the fires listed at the end stay pinned', () => {
+  const layer = firmsLayer(7_500);
+  layer.layerState._allFires = layer.fires;
+  layer.methods.getDetectionSource(EVERY);
+  refreshFires(layer, 300, 500);
+  paintsToList(layer);
+  assert.equal(layer.counts.pinned.size, 7_700);
+  layer.resetCaches();
+  assert.equal(layer.counts.pinned.size, 0);
+});
+
+test('a filter, a pick, a cap or another refresh met while listing in parts shows at once', () => {
+  for (const change of ['filter', 'pick', 'cap', 'refresh']) {
+    const layer = firmsLayer(7_500);
+    const { layerState, methods } = layer;
+    layerState._allFires = layer.fires;
+    methods.getDetectionSource(EVERY);
+    let fires = refreshFires(layer, 300, 500);
+    assert.equal(methods.getDetectionSource(EVERY).listing, true);
+    let query = EVERY;
+    if (change === 'filter') {
+      layerState._filter = { minFrp: 100 };
+      fires = layerState._firesByFrp = fires.filter((f) => f.frp >= 100);
+    } else if (change === 'pick') layerState._selectedFire = fires[40];
+    else if (change === 'cap') query = { ...EVERY, maxCount: 7_000 };
+    else fires = refreshFires(layer, 100, 0);
+    const source = methods.getDetectionSource(query);
+    assert.equal(source.listing, false, change);
+    const count = change === 'cap' ? 7_000 : fires.length;
+    assert.equal(source.count, count, change);
+    assert.equal(layer.counts.pinned.size, count, change);
+    assert.equal(source.slots.size, count, change);
+  }
+});
+
+test('a filter changed alone is listed at once, as are few fires', () => {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  methods.getDetectionSource(EVERY);
+  layerState._filter = { minFrp: 6 };
+  layerState._firesByFrp = layer.fires.filter((f) => f.frp >= 6);
+  assert.equal(
+    methods.getDetectionSource(EVERY).count,
+    layerState._firesByFrp.length,
+  );
+  const few = firmsLayer(200);
+  few.layerState._allFires = few.fires;
+  few.methods.getDetectionSource(EVERY);
+  refreshFires(few, 10, 20);
+  const source = few.methods.getDetectionSource(EVERY);
+  assert.equal(source.listing, false);
+  assert.equal(source.count, 210);
+});
+
+test('anchors that change while listing in parts are read for every fire', () => {
+  const layer = firmsLayer(7_500);
+  layer.layerState._allFires = layer.fires;
+  layer.methods.getDetectionSource(EVERY);
+  refreshFires(layer, 0, 500);
+  layer.methods.getDetectionSource(EVERY);
+  layer.height.value = 900;
+  layer.revision.value++;
+  paintsToList(layer);
+  const whole = firmsLayer(1);
+  whole.height.value = 900;
+  whole.layerState._firesByFrp = layer.layerState._firesByFrp;
+  assert.deepEqual(
+    rows(layer.methods.getDetectionSource(EVERY)),
+    rows(whole.methods.getDetectionSource(EVERY)),
+  );
+});
+
+test('leaving for orbital heights while listing in parts lets go of what was listed', () => {
+  const layer = firmsLayer(7_500);
+  layer.layerState._allFires = layer.fires;
+  const source = layer.methods.getDetectionSource(EVERY);
+  refreshFires(layer, 300, 500);
+  layer.methods.getDetectionSource(EVERY);
+  layer.setCameraHeight(9_000_000);
+  assert.equal(layer.methods.getDetectionSource(EVERY), null);
+  assert.equal(layer.counts.pinned.size, 0);
+  assert.equal(source.slots.size, 7_500);
+  layer.setCameraHeight(1_500_000);
+  assert.equal(layer.methods.getDetectionSource(EVERY).count, 7_700);
+});
+
+test('the fires before, come back while a refresh is listed in parts, are listed as they were', () => {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const before = rows(methods.getDetectionSource(EVERY));
+  // The same detections, some at another power.
+  for (const fire of refreshFires(layer, 300, 500)) fire.frp += 1;
+  assert.equal(methods.getDetectionSource(EVERY).listing, true);
+  layerState._allFires = layer.fires;
+  layerState._firesByFrp = layer.fires;
+  const source = methods.getDetectionSource(EVERY);
+  assert.equal(source.listing, false);
+  assert.deepEqual(rows(source), before);
+  assert.equal(source.slots.size, 7_500);
+  assert.equal(layer.counts.pinned.size, 7_500);
+});
+
+test('paints that read the last walk list their part too, and only an ask with a query takes it', () => {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const before = rows(methods.getDetectionSource(EVERY));
+  refreshFires(layer, 300, 500);
+  const source = methods.getDetectionSource(EVERY);
+  for (let i = 0; i < 6; i++) {
+    assert.equal(methods.getDetectionSource(null), source);
+    assert.equal(source.listing, true);
+    assert.deepEqual(rows(source), before);
+  }
+  assert.equal(methods.getDetectionSource(EVERY).listing, false);
+  assert.equal(source.count, 7_700);
+});
+
+test('refresh after refresh of new fires keeps no string of the fires gone', () => {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const source = methods.getDetectionSource(EVERY);
+  let most = 0;
+  for (let k = 0; k < 40; k++) {
+    const fires = adaptFirmsRecords(
+      Array.from({ length: 1_000 }, (_, i) => ({
+        lat: -40 + k + i * 0.0009,
+        lon: -100 + i * 0.01,
+        frp: 5 + (i % 50),
+        acqDate: '2026-12-01',
+        acqTime: '0900',
+      })),
+    );
+    layerState._allFires = layerState._firesByFrp = fires;
+    methods.getDetectionSource(EVERY);
+    assert.equal(source.count, fires.length);
+    most = Math.max(most, source.strings.length);
+  }
+  assert.ok(most < 20_000, `at most ${most} strings kept`);
+  assert.deepEqual(
+    rows(source).map((row) => row.cardEntryId),
+    layerState._firesByFrp.map((fire) => `fire:${fire._detKey}`),
+  );
+});
+
+test('a jump in time is listed at once, whether before a refresh or while one is listed in parts', () => {
+  try {
+    for (const listing of [false, true]) {
+      const layer = firmsLayer(7_500);
+      layer.layerState._allFires = layer.fires;
+      layer.methods.getDetectionSource(EVERY);
+      refreshFires(layer, 300, 500);
+      if (listing)
+        assert.equal(layer.methods.getDetectionSource(EVERY).listing, true);
+      worldClock.seek(Date.UTC(2026, 11, 1, listing ? 9 : 8));
+      const source = layer.methods.getDetectionSource(EVERY);
+      assert.equal(source.listing, false);
+      assert.equal(source.count, 7_700);
+    }
+  } finally {
+    worldClock.goLive();
+  }
+});
+
+test('fires for a time before, far on or live are listed at once, the next hour in parts', () => {
+  const hour = 3_600_000;
+  const at = Date.UTC(2026, 11, 1, 8);
+  for (const [next, inParts] of [
+    [at, true],
+    [at + hour, true],
+    [at + 3 * hour, false],
+    [at - hour, false],
+    [null, false],
+  ]) {
+    const layer = firmsLayer(7_500);
+    layer.layerState._allFires = layer.fires;
+    layer.layerState._at = at;
+    layer.methods.getDetectionSource(EVERY);
+    refreshFires(layer, 300, 500);
+    layer.layerState._at = next;
+    assert.equal(
+      layer.methods.getDetectionSource(EVERY).listing,
+      inParts,
+      String(next),
+    );
+  }
+});
+
+/** A layer of 7,500 fires with its 5,000th selected, listed; and its refresh, that fire selected again. */
+function refreshedWithSelected(maxCount = EVERY.maxCount) {
+  const layer = firmsLayer(7_500);
+  const { layerState, methods } = layer;
+  layerState._allFires = layer.fires;
+  const picked = (layerState._selectedFire = layer.fires[5_000]);
+  const query = { ...EVERY, maxCount };
+  methods.getDetectionSource(query);
+  const fires = refreshFires(layer, 300, 500);
+  layerState._selectedFire = fires.find(
+    (fire) => fire.lat === picked.lat && fire.lon === picked.lon,
+  );
+  assert.notEqual(layerState._selectedFire, picked);
+  return { layer, fires, query };
+}
+
+/** `layer`'s rows are those of its fires and selected fire listed at once by another. */
+function assertListedAsWhole(layer, query = EVERY) {
+  const whole = firmsLayer(1);
+  // Fires of its own: a fire keeps its pin and anchor point.
+  const { _firesByFrp, _selectedFire } = layer.layerState;
+  whole.layerState._firesByFrp = _firesByFrp.map((fire) => ({
+    ...fire,
+    _anchorPoint: undefined,
+    _pinnedPoint: undefined,
+  }));
+  whole.layerState._selectedFire =
+    whole.layerState._firesByFrp[_firesByFrp.indexOf(_selectedFire)] ?? null;
+  const source = layer.methods.getDetectionSource(query);
+  assert.equal(source.listing, false);
+  assert.deepEqual(rows(source), rows(whole.methods.getDetectionSource(query)));
+  assert.equal(layer.counts.pinned.size, source.count);
+  assert.equal(source.slots.size, source.count);
+}
+
+test('with a fire selected, a refresh that has it again is listed in parts, it first and at once', () => {
+  for (const maxCount of [EVERY.maxCount, 6_500]) {
+    const { layer, query } = refreshedWithSelected(maxCount);
+    const { layerState, methods } = layer;
+    const source = methods.getDetectionSource(query);
+    assert.equal(source.listing, true);
+    // The walk before is read, its selected fire the one selected now.
+    assert.equal(source.describe(source.order[0]), layerState._selectedFire);
+    assert.equal(source.flags[source.order[0]], FLAG_SKIP_LABEL | FLAG_TRACKED);
+    let paints = 1;
+    while (methods.getDetectionSource(query).listing)
+      assert.ok(++paints < 100, 'the refresh is listed in the end');
+    assertListedAsWhole(layer, query);
+    // A cap changed after goes on from this walk as from one made at once.
+    assertListedAsWhole(layer, { ...EVERY, maxCount: 6_200 });
+    assertListedAsWhole(layer, { ...EVERY, maxCount: 7_600 });
+  }
+});
+
+test('another fire picked, or none, while a refresh is listed in parts shows at once', () => {
+  for (const next of [40, null]) {
+    const { layer, fires } = refreshedWithSelected();
+    assert.equal(layer.methods.getDetectionSource(EVERY).listing, true);
+    layer.methods.getDetectionSource(null);
+    layer.layerState._selectedFire = next === null ? null : fires[next];
+    assertListedAsWhole(layer);
+  }
+});
+
+test('a refresh without the selected fire, or with another picked, is listed at once', () => {
+  for (const next of [40, null]) {
+    const { layer, fires } = refreshedWithSelected();
+    layer.layerState._selectedFire = next === null ? null : fires[next];
+    assertListedAsWhole(layer);
+  }
 });
