@@ -26,6 +26,7 @@ export function viewAreaMovedEnough(previous, next) {
     return true;
   const lat = ((previous.lat + next.lat) / 2) * (Math.PI / 180);
   const dLat = (next.lat - previous.lat) * 111.32;
-  const dLon = (next.lon - previous.lon) * 111.32 * Math.cos(lat);
+  const lonDelta = ((next.lon - previous.lon + 540) % 360) - 180;
+  const dLon = lonDelta * 111.32 * Math.cos(lat);
   return Math.hypot(dLat, dLon) >= previous.radiusKm * 0.25;
 }
