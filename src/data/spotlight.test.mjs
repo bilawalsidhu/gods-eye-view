@@ -2324,3 +2324,24 @@ test("a row's record is read only where no committed result answers", () => {
     reads: 4,
   });
 });
+
+test('a highlight by ship type matches AIS codes in words and as themselves', () => {
+  const ship = { shipType: '80', lat: 1, lon: 1 };
+  const passes = (op, value) =>
+    buildSpotlightPredicate({ filters: [{ field: 'shipType', op, value }] })(
+      'ais-live-vessels',
+      ship,
+    );
+  assert.equal(passes('contains', 'tanker'), true);
+  assert.equal(passes('eq', '80'), true);
+  assert.equal(passes('neq', '80'), false);
+  assert.equal(passes('neq', 'tanker'), false);
+  assert.equal(passes('eq', 'cargo'), false);
+});
+
+test("a text search reads a ship type, never another layer's own type", () => {
+  const search = buildSpotlightPredicate({ query: 'uake' });
+  assert.equal(search('earthquakes', { type: 'QUAKE', id: 'a' }), false);
+  const tankers = buildSpotlightPredicate({ query: 'tanker' });
+  assert.equal(tankers('ais-live-vessels', { shipType: '80', id: 'a' }), true);
+});

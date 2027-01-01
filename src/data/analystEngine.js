@@ -63,6 +63,7 @@ import {
   matchesSpotlightOperator,
   matchesVesselCategory,
   normalizeSpotlightTextValues,
+  matchesShipType,
   readSpotlightRecordField,
   resolveSpotlightCountryCode,
 } from './spotlight.js';
@@ -685,6 +686,9 @@ function compileFilters(filters, read) {
           return op === 'neq' ? !matched : matched;
         };
       }
+      if (field === 'shipType')
+        return (key, row) =>
+          matchesShipType(read(key, row, field), op, lowerValues);
       if (field === 'aircraftClass') {
         const mergedTargets = [];
         for (const v of textValues) {
