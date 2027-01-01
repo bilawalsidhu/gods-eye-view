@@ -1,5 +1,5 @@
-// Digitraffic (Fintraffic) AIS: the keyless live feed behind Live Vessels now
-// that AISStream is closing.
+// Digitraffic (Fintraffic) AIS: the live feed behind Live Vessels with
+// AIS_PROVIDER=digitraffic.
 //
 // Digitraffic publishes the latest position of each Class A vessel in Finnish
 // waters and the Baltic as one GeoJSON collection, and the vessels' static
@@ -16,7 +16,7 @@
 import { parseRetryAfterMs } from '../../../src/sources/retryAfter.js';
 import { readResponseJsonCapped } from '../../../src/sources/httpBody.js';
 import { DEFAULT_CLOCK } from './ais-watchdog.js';
-import { AISSTREAM_STALE_MS } from './ais-store.js';
+import { AISSTREAM_STALE_MS, AIS_MAX_AHEAD_MS } from './ais-store.js';
 
 export const DIGITRAFFIC_LOCATIONS_URL =
   'https://meri.digitraffic.fi/api/ais/v1/locations';
@@ -26,6 +26,8 @@ export const DIGITRAFFIC_VESSELS_URL =
 export const DIGITRAFFIC_POLL_MS = 30_000;
 /** Names, types and sizes rarely change; one fetch in ten minutes is plenty. */
 export const DIGITRAFFIC_METADATA_MS = 600_000;
+/** Shortest wait after a failed one. */
+const DIGITRAFFIC_METADATA_RETRY_MS = 60_000;
 
 const DIGITRAFFIC_USER = 'gods-eye-view';
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -113,7 +115,8 @@ export function digitrafficStaticEnvelope(vessel) {
  *
  * @param {Object} options
  * @param {(url: string, init: object) => Promise<Response>} [options.fetchImpl]
- * @param {(envelope: object) => boolean} options.ingest Hands one envelope to the vessel store.
+ * @param {(envelope: object, at?: number) => boolean} options.ingest Hands one
+ *   envelope, with its position's time, to the vessel store.
  * @param {{wall: function, mono: function}} [options.clock]
  * @param {(message: string) => void} [options.warn]
  * @param {number} [options.maxAgeMs] Oldest fix still worth storing.
@@ -186,12 +189,18 @@ export function createDigitrafficFeed({
       const envelope = digitrafficPositionEnvelope(feature);
       if (!envelope) continue;
       const { MMSI: mmsi, time_utc: fixTime } = envelope.MetaData;
-      const at = Date.parse(fixTime);
+      const fixAt = Date.parse(fixTime);
+      // A time a little ahead of this clock counts as now.
+      const at = Math.min(fixAt, clock.wall());
       listed.add(mmsi);
       // Re-ingesting an unchanged fix would restart its retention, so a
       // vessel that went quiet hours ago would never leave the store.
-      if (at <= cutoff || at <= (seen.get(mmsi) ?? 0)) continue;
-      if (ingest(envelope)) seen.set(mmsi, at);
+      const last = seen.get(mmsi);
+      if (at <= cutoff || fixAt === last?.fixAt || at <= last?.at) continue;
+      // No believable time: taken, it would hide every true one after it.
+      if (fixAt > clock.wall() + AIS_MAX_AHEAD_MS) continue;
+      envelope.MetaData.time_utc = new Date(at).toISOString();
+      if (ingest(envelope, at)) seen.set(mmsi, { fixAt, at });
     }
     for (const mmsi of seen.keys()) if (!listed.has(mmsi)) seen.delete(mmsi);
   }
@@ -204,11 +213,15 @@ export function createDigitrafficFeed({
       wantMetadata
         ? get(DIGITRAFFIC_VESSELS_URL, VESSELS_MAX_BYTES, signal).catch(
             (cause) => {
+              if (owner !== generation) return null;
               if (!metadataWarned)
                 warn(
                   `[Digitraffic] vessel metadata unavailable: ${cause.message}`,
                 );
               metadataWarned = true;
+              nextMetadataMono =
+                clock.mono() +
+                Math.max(DIGITRAFFIC_METADATA_RETRY_MS, cause.retryAfterMs);
               return null;
             },
           )

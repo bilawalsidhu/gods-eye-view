@@ -6,16 +6,16 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../i18n/index.js';
 import { translateFeedError } from '../ui/statusText.js';
 import aisLiveVesselsLayer from './aisLiveVessels.js';
+import { layerFeedState } from './feedState.js';
 import { createVesselSource } from '../sources/live/standalone.js';
 
 const { parts, _setAisRuntimeForTest, _setVesselStateForTest } =
   aisLiveVesselsLayer.testing;
 const { deriveAisFeedError } = parts.queries;
 
-const REGIONAL_NOTE =
-  'Finland and the Baltic only. No free worldwide AIS feed exists.';
-const AREA_ERROR =
-  'Open Waters boxes cover 600 sq degrees, over the 400 sq degrees the token allows. Narrow OPENWATERS_BOUNDING_BOXES.';
+const REGIONAL_NOTE = 'Finland and the Baltic only';
+const REFUSED_ERROR =
+  'Open Waters refused the token. Check OPENWATERS_API_TOKEN.';
 
 function apply(payload) {
   parts.ingestion.applyAisFeedSnapshot({}, { rows: [], ...payload });
@@ -30,12 +30,12 @@ test('a feed whose settings are refused names what to change and shows no countd
   });
   try {
     assert.equal(
-      deriveAisFeedError({ status: 'config-error', error: AREA_ERROR }, 0),
-      `feed settings rejected — ${AREA_ERROR}`,
+      deriveAisFeedError({ status: 'config-error', error: REFUSED_ERROR }, 0),
+      `feed settings rejected — ${REFUSED_ERROR}`,
     );
     apply({
       status: 'config-error',
-      error: AREA_ERROR,
+      error: REFUSED_ERROR,
       nextAttemptAt: now + 3_600_000,
       refreshing: true,
     });
@@ -46,7 +46,7 @@ test('a feed whose settings are refused names what to change and shows no countd
     );
     assert.equal(
       aisLiveVesselsLayer.getStats().error,
-      `feed settings rejected — ${AREA_ERROR}`,
+      `feed settings rejected — ${REFUSED_ERROR}`,
     );
   } finally {
     _setAisRuntimeForTest(null);
@@ -130,9 +130,96 @@ test('both new lines read in the UI language', () => {
     apply({ status: 'live', lastMessageAt: 9, countScope: 'regional' });
     assert.equal(
       aisLiveVesselsLayer.getRowControls().info,
-      'Solo Finlandia y el Báltico. No existe una fuente AIS mundial gratuita.',
+      'Solo Finlandia y el Báltico',
     );
   } finally {
     setLocale('en');
   }
+});
+
+/** The layer polling a server that answers `answer()`. */
+function polled(t, answer) {
+  t.after(() => _setVesselStateForTest({ enabled: false }));
+  _setVesselStateForTest({ viewer: {}, records: [], enabled: true });
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(answer(), { headers: { 'X-Feed-Source': 'Open Waters' } }),
+  );
+  return async () => {
+    await parts.ingestion.loadLivePositions({});
+    return aisLiveVesselsLayer.getStats();
+  };
+}
+
+test("a refused setting's reason reaches the row from the server", async (t) => {
+  const poll = polled(t, () => ({
+    source: 'Open Waters',
+    status: 'config-error',
+    error: REFUSED_ERROR,
+    refreshing: true,
+    rows: [],
+  }));
+  assert.equal(
+    (await poll()).error,
+    `feed settings rejected — ${REFUSED_ERROR}`,
+  );
+});
+
+test('a view too wide to load asks the user to zoom in, and is no fault', async (t) => {
+  const poll = polled(t, () => ({
+    source: 'Open Waters',
+    countScope: 'view',
+    status: 'zoom-in',
+    error: null,
+    refreshing: false,
+    lastMessageAt: null,
+    rows: [],
+  }));
+  const stats = await poll();
+  assert.equal(stats.status, 'zoom-in');
+  assert.equal(stats.statusMessage, 'Zoom in to load ships');
+  assert.equal(stats.error, null);
+  assert.equal(stats.stale, false);
+  assert.equal(layerFeedState(stats), 'nominal');
+});
+
+test('water with no ships in it is an empty answer, not a feed still waiting', async (t) => {
+  const readAt = Date.now();
+  const poll = polled(t, () => ({
+    source: 'Open Waters',
+    countScope: 'view',
+    status: 'live',
+    error: null,
+    refreshing: false,
+    lastMessageAt: readAt,
+    newestPositionAt: null,
+    rows: [],
+  }));
+  const stats = await poll();
+  assert.equal(stats.error, null);
+  assert.equal(stats.status, undefined);
+  assert.equal(stats.count, 0);
+  assert.equal(stats.stale, false);
+  assert.equal(stats.lastUpdate, readAt);
+});
+
+test('the layer covers what was read, and no place at all from too far out', async (t) => {
+  let answer = {};
+  const poll = polled(t, () => ({
+    source: 'Open Waters',
+    countScope: 'view',
+    status: 'live',
+    error: null,
+    refreshing: false,
+    lastMessageAt: Date.now(),
+    rows: [],
+    ...answer,
+  }));
+  const areaRead = { lat: 52, lon: 4, radiusKm: 380 };
+  answer = { areaRead };
+  assert.deepEqual((await poll()).appliedArea, areaRead);
+  answer = { areaRead: null, status: 'zoom-in' };
+  const stats = await poll();
+  // null would say every ship in the world is loaded.
+  assert.ok(!('appliedArea' in stats));
+  assert.equal(stats.status, 'zoom-in');
 });

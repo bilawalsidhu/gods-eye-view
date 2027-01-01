@@ -195,7 +195,7 @@ const CREDIT_EXPECTATIONS = {
   cctv: /Austin|Caltrans|Transport for London|TfL/i,
   radio: /Radio Browser/i,
   bikeshare: /GBFS|bikeshare/i,
-  'ais-live-vessels': /AISStream/i,
+  'ais-live-vessels': /Open Waters|Digitraffic|AISStream/i,
   'military-installations': /OpenStreetMap/i,
   'local-datacenters': /OpenStreetMap/i,
   'local-dams': /OpenStreetMap/i,
@@ -1089,9 +1089,10 @@ check({
   id: 'B8',
   group: 'B',
   desc: 'AIS vessel feed is live (/api/vessels)',
-  needsKey: 'AIS',
   run: async () => {
-    const r = await jget('/api/vessels', { timeoutMs: 40000 });
+    const r = await jget('/api/vessels?lat=51.95&lon=4.1&radius_km=40', {
+      timeoutMs: 40000,
+    });
     const rows = r.json?.rows?.length || 0;
     const status = r.json?.status;
     if (!r.ok) return fail(`HTTP ${r.status} status=${status}`);
@@ -1135,22 +1136,14 @@ check({
 check({
   id: 'B9',
   group: 'B',
-  desc: 'AIS without a key fails HONESTLY (503 + missing-key status, no reconnect loop)',
+  desc: 'AIS without an area asks the user to zoom in (200 + zoom-in status, no error)',
   run: async () => {
-    const guard = keyGuard('AIS', env.keys.AIS);
-    if (guard) return guard;
-    if (env.keys.AIS === true)
-      return skip('server HAS an AISStream key', 'N/A');
     const r = await jget('/api/vessels');
-    return r.status === 503 &&
-      r.json?.status === 'missing-key' &&
-      Array.isArray(r.json?.rows)
-      ? pass(
-          `503 status=missing-key, rows=[] — "${String(r.json?.error).slice(0, 60)}"`,
-        )
-      : fail(
-          `expected 503/missing-key, got ${r.status} ${r.text.slice(0, 120)}`,
-        );
+    if (r.json?.source !== 'Open Waters')
+      return skip('AIS_PROVIDER names another feed', 'N/A');
+    return r.ok && r.json.status === 'zoom-in' && Array.isArray(r.json.rows)
+      ? pass(`status=zoom-in, rows=${r.json.rows.length}`)
+      : fail(`expected 200/zoom-in, got ${r.status} ${r.text.slice(0, 120)}`);
   },
 });
 

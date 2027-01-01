@@ -306,6 +306,7 @@ export function createIngestion({
         silentForMs: snapshot.silentForMs,
         reconnectAttempt: snapshot.reconnectAttempt,
         countScope: snapshot.countScope,
+        error: snapshot.feedError,
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
       };
@@ -358,7 +359,12 @@ export function createIngestion({
         // Track the footprint and clock that actually landed in records, never
         // the pre-fetch `lastArea`, so callers waiting on a destination move
         // cannot treat an older viewport's completion as the new area.
-        feed.appliedArea = area ?? null;
+        // A feed read by area says what it read, which is less than asked for
+        // when the view is wide, and nothing (undefined) when it was too wide.
+        feed.appliedArea =
+          snapshot.areaRead === undefined
+            ? (area ?? null)
+            : (snapshot.areaRead ?? undefined);
         feed.appliedAtMs = timed ? atMs : null;
         feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
       }
@@ -523,9 +529,17 @@ export function createIngestion({
     // cached vessels are still drawable, so the chip cannot go quiet on an
     // outage the user is still looking at.
     feed.error = snapshot.error || payload?.reason || null;
-    feed.lastUpdate = Object.hasOwn(payload, 'observedAtMs')
-      ? payload.observedAtMs
-      : now();
+    // A view read with no vessels in it has no position to date it: its read
+    // does.
+    const emptyView =
+      payload?.countScope === 'view' &&
+      snapshot.emptyCoverage &&
+      payload.observedAtMs === null;
+    feed.lastUpdate = emptyView
+      ? snapshot.lastMessageAt
+      : Object.hasOwn(payload, 'observedAtMs')
+        ? payload.observedAtMs
+        : now();
     return { reconciled: true, ...snapshot };
   }
 
@@ -590,7 +604,7 @@ export function createVesselFeed() {
     count: 0,
     newestPositionAt: null,
     transportStatus: null,
-    /** The server's statement of how far its feed reaches ('regional' for Digitraffic). */
+    /** The server's statement of how far its feed reaches: 'regional' for Digitraffic, 'view' for Open Waters. */
     countScope: null,
     nextAttemptAt: null,
     lastMessageAt: null,

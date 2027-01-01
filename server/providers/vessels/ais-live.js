@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createAisStreamAdapter } from './ais-stream-adapter.js';
 import { resolveAisProvider } from './ais-provider.js';
-import { createDigitrafficFeed } from './digitraffic.js';
+import { createDigitrafficFeed, DIGITRAFFIC_POLL_MS } from './digitraffic.js';
+import { createOpenWatersFeed, openWatersAreaRead } from './openwaters.js';
 import { parseSilenceTimeoutEnv } from './ais-watchdog.js';
 import { clampInt } from '../common/query.js';
-import { providerUserAgent } from '../common/userAgent.js';
 import {
   AISSTREAM_CACHE_MAX,
   AISSTREAM_STALE_MS,
@@ -74,6 +74,8 @@ let _aisAdapter = null;
 let _aisProvider = resolveAisProvider({});
 /** @type {ReturnType<typeof createDigitrafficFeed>|null} */
 let _digitraffic = null;
+/** @type {ReturnType<typeof createOpenWatersFeed>|null} */
+let _openWaters = null;
 /** Wall time of the last /api/vessels request, which keeps Digitraffic polling. */
 let _aisLastRequestAt = 0;
 /** Whether the subscription in use is the default world box. */
@@ -95,16 +97,19 @@ let _aisWebSocketImpl;
  * keeps AISSTREAM_STALE_MS of rows, so only that much listening fills it), and
  * a response nothing was cut from.
  * @param {{worldwide: boolean, truncated: boolean, listeningMs: number,
- *   regional?: boolean}} scope `regional`: the provider covers one region
- *   by nature (Digitraffic), so no count of its vessels is a world count.
- * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'|'regional'}
+ *   regional?: boolean, view?: boolean}} scope `regional`: the provider
+ *   covers one region by nature (Digitraffic); `view`: it is read for the
+ *   area in view (Open Waters). Neither is a count of the world's vessels.
+ * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'|'regional'|'view'}
  */
 export function aisCountScope({
   worldwide,
   truncated,
   listeningMs,
   regional = false,
+  view = false,
 }) {
+  if (view) return 'view';
   if (regional) return 'regional';
   if (!worldwide) return 'configured-region';
   if (!(listeningMs >= AISSTREAM_STALE_MS)) return 'warming-up';
@@ -114,10 +119,10 @@ export function aisCountScope({
 /**
  * Vite plugin: live vessel cache.
  *
- * The feed is the one AIS_PROVIDER names (see ais-provider.js). AISStream and
- * Open Waters do not support browser CORS and need a private key, so the Vite
- * server keeps one backend websocket open; Digitraffic is polled. Either way
- * the Cesium layer reads a same-origin JSON snapshot.
+ * The feed is the one AIS_PROVIDER names (see ais-provider.js). Open Waters is
+ * asked for the area a request shows, Digitraffic is polled, and an
+ * AISStream-compatible server keeps one backend websocket open. Either way the
+ * Cesium layer reads a same-origin JSON snapshot.
  */
 export function aisLiveProxy() {
   function install(middlewares) {
@@ -127,9 +132,15 @@ export function aisLiveProxy() {
         res.setHeader('X-Feed-Source', provider.label);
         _aisLastRequestAt = Date.now();
         const poll = ensureAisFeed(provider);
-        // The first Digitraffic poll is awaited: the client asks once a
-        // minute, and an empty first answer would leave it blank until then.
-        if (poll && !aisFeedStatusSnapshot(provider).lastMessageAt) await poll;
+        // The first Digitraffic poll, and one after nobody asked for a while,
+        // is awaited: the client asks once a minute, and an empty or old
+        // answer would stay on its map until then.
+        if (
+          poll &&
+          Date.now() - (digitrafficFeed().snapshot().lastMessageAt ?? 0) >
+            DIGITRAFFIC_POLL_MS * 2
+        )
+          await poll;
         const incoming = new URL(req.url || '', 'http://localhost');
 
         // Track sub-route MUST be handled before the rows snapshot — this
@@ -169,17 +180,28 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
+        const view =
+          provider.id === 'openwaters' && !provider.configError
+            ? await readOpenWatersView(provider, incoming.searchParams, res)
+            : null;
         const now = Date.now();
         const {
           rows,
           truncated,
           worldwideVesselCount,
           worldwideVesselCountAt,
-        } = aisStreamRows(maxRows);
+        } = aisStreamRows(
+          maxRows,
+          view
+            ? [view.areaRead, requestedArea(incoming.searchParams)].filter(
+                Boolean,
+              )
+            : [],
+        );
         const totalCount =
           truncated && _aisSubscriptionWorldwide ? worldwideVesselCount : null;
 
-        const feed = aisFeedStatusSnapshot(provider);
+        const feed = view ?? aisFeedStatusSnapshot(provider);
 
         res.statusCode = feed.status === 'missing-key' ? 503 : 200;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -198,10 +220,16 @@ export function aisLiveProxy() {
               listeningMs:
                 _aisSubscribedAt === null ? 0 : now - _aisSubscribedAt,
               regional: provider.regional,
+              view: provider.id === 'openwaters',
+            }),
+            // What was read for this request: null when nothing was, and left
+            // out by a feed that does not go by the view.
+            ...((view || provider.configError) && {
+              areaRead: view?.areaRead ?? null,
             }),
             status: feed.status,
             error: feed.error,
-            refreshing: feed.status !== 'live',
+            refreshing: !['live', 'zoom-in'].includes(feed.status),
             newestPositionAt: newestAisPositionAt(rows),
             lastMessageAt: feed.lastMessageAt,
             // Honest-failure metadata: how long the feed has been quiet, which
@@ -301,12 +329,9 @@ function aisWebSocketImpl() {
  */
 function aisWatchdogPolicy() {
   if (_aisWatchdogPolicy) return _aisWatchdogPolicy;
-  const customSubscription =
-    _aisProvider.id === 'openwaters' ||
-    Boolean(
-      process.env.AISSTREAM_BOUNDING_BOXES ||
-      process.env.AISSTREAM_MESSAGE_TYPES,
-    );
+  const customSubscription = Boolean(
+    process.env.AISSTREAM_BOUNDING_BOXES || process.env.AISSTREAM_MESSAGE_TYPES,
+  );
   const override = parseSilenceTimeoutEnv(
     process.env.AISSTREAM_SILENCE_TIMEOUT_MS,
     (message) => console.warn(message),
@@ -323,10 +348,7 @@ function aisWatchdogPolicy() {
     // Overridable so the watchdog can be exercised end-to-end against a local
     // stand-in upstream without opening a connection to AISStream (which
     // allows only one per key).
-    url:
-      _aisProvider.id === 'openwaters'
-        ? _aisProvider.url
-        : process.env.AISSTREAM_URL || AISSTREAM_URL,
+    url: process.env.AISSTREAM_URL || AISSTREAM_URL,
   };
   return _aisWatchdogPolicy;
 }
@@ -343,10 +365,7 @@ function aisAdapter() {
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
       if (!WebSocketCtor) throw new Error('ws transport unavailable');
-      // Open Waters asks every client to identify itself.
-      return new WebSocketCtor(url, {
-        headers: { 'User-Agent': providerUserAgent('ais') },
-      });
+      return new WebSocketCtor(url);
     },
     resolveUrl: () => aisWatchdogPolicy().url,
     buildSubscription: () => {
@@ -383,30 +402,69 @@ function aisWatchdogBudgets() {
  * auth-failed state. Only a truncated digest is kept — never the key.
  */
 function aisKeyFingerprint() {
-  const key = aisStreamCredential();
+  const key = process.env.AISSTREAM_API_KEY;
   if (!key) return null;
   return createHash('sha256').update(String(key)).digest('hex').slice(0, 12);
-}
-
-/** The key or token the socket provider in use subscribes with. */
-function aisStreamCredential() {
-  return _aisProvider.id === 'openwaters'
-    ? _aisProvider.apiKey
-    : process.env.AISSTREAM_API_KEY;
 }
 
 /** The Digitraffic poller, built on first use. */
 function digitrafficFeed() {
   _digitraffic ||= createDigitrafficFeed({
-    ingest: (envelope) => ingestAisStreamEnvelope(envelope, false),
+    ingest: (envelope, at) => ingestAisStreamEnvelope(envelope, false, at),
     warn: (message) => console.warn(message),
   });
   return _digitraffic;
 }
 
-/** Which feed, over which Open Waters boxes, the store's vessels came from. */
-function aisCoverageKey({ id, boundingBoxes }) {
-  return JSON.stringify([id, boundingBoxes]);
+/** The Open Waters reader, built on first use. */
+function openWatersFeed() {
+  _openWaters ||= createOpenWatersFeed({
+    ingest: (envelope, at) => ingestAisStreamEnvelope(envelope, false, at),
+  });
+  return _openWaters;
+}
+
+/**
+ * Read Open Waters for the area a request shows, and say how that went.
+ * A request without an area is a view too wide to load: nothing is asked, and
+ * its status is `zoom-in` unless the settings themselves are refused.
+ * `areaRead` is the part of the area whose ships are in, or null.
+ */
+async function readOpenWatersView(provider, query, res) {
+  const area = requestedArea(query);
+  const feed = openWatersFeed();
+  const gone = new AbortController();
+  res.once?.('close', () => gone.abort());
+  const readAt = area
+    ? await feed.load({ area, ...provider, signal: gone.signal })
+    : null;
+  const snapshot = { ...feed.snapshot(), areaRead: null };
+  // This area's own read, whatever became of another's since.
+  if (readAt !== null)
+    return {
+      ...snapshot,
+      status: 'live',
+      error: null,
+      lastMessageAt: readAt,
+      nextAttemptAt: null,
+      areaRead: openWatersAreaRead(area, provider.maxAreaSqDeg),
+    };
+  if (snapshot.status === 'config-error') return snapshot;
+  if (!area) return { ...snapshot, status: 'zoom-in', error: null };
+  // The last request went well, but this area's turn has not come.
+  return snapshot.status === 'live'
+    ? { ...snapshot, status: 'connecting' }
+    : snapshot;
+}
+
+/** The area in a request's `lat`, `lon` and `radius_km`, or null. */
+function requestedArea(query) {
+  const [lat, lon, radiusKm] = ['lat', 'lon', 'radius_km'].map((name) =>
+    query.get(name) ? Number(query.get(name)) : Number.NaN,
+  );
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && radiusKm > 0
+    ? { lat, lon, radiusKm }
+    : null;
 }
 
 /**
@@ -418,14 +476,17 @@ function aisCoverageKey({ id, boundingBoxes }) {
 function ensureAisFeed(provider) {
   // A different provider, or none that can run, retires whatever was running:
   // a key removed from .env must hang up its socket, not leave it open.
-  // Vessels of another provider or box go with it: the new one's coverage note
-  // would be wrong about them.
-  const replaced = aisCoverageKey(provider) !== aisCoverageKey(_aisProvider);
+  // Vessels of another provider go with it: the new one's coverage note would
+  // be wrong about them.
+  const replaced =
+    provider.id !== _aisProvider.id || provider.token !== _aisProvider.token;
   if (replaced || provider.configError) retireAisFeeds();
   if (replaced) clearAisStreamCache();
   _aisProvider = provider;
-  if (provider.configError) return null;
-  if (provider.id !== 'digitraffic') {
+  // Open Waters is read for a request's own area (readOpenWatersView), never
+  // from the background tick.
+  if (provider.configError || provider.id === 'openwaters') return null;
+  if (provider.id === 'aisstream') {
     ensureAisStreamConnection();
     return null;
   }
@@ -447,7 +508,7 @@ function ensureAisStreamConnection() {
   }
   const policy = aisWatchdogPolicy();
   adapter.ensure({
-    hasKey: Boolean(aisStreamCredential()),
+    hasKey: Boolean(process.env.AISSTREAM_API_KEY),
     hasTransport: Boolean(aisWebSocketImpl()),
     silenceWatch: policy.silenceWatch,
     keyFingerprint: aisKeyFingerprint(),
@@ -534,6 +595,7 @@ function disposeAisStream() {
 /** Hang up the socket and stop the poller; the next ensure starts afresh. */
 function retireAisFeeds() {
   _digitraffic?.dispose();
+  _openWaters?.dispose();
   if (_aisAdapter) _aisAdapter.dispose();
   _aisSubscriptionWorldwide = false;
   _aisSubscribedAt = null;
@@ -545,13 +607,6 @@ function retireAisFeeds() {
 }
 
 function aisStreamSubscription() {
-  if (_aisProvider.id === 'openwaters') {
-    return {
-      APIKey: _aisProvider.apiKey,
-      BoundingBoxes: _aisProvider.boundingBoxes,
-      FilterMessageTypes: AISSTREAM_DEFAULT_MESSAGE_TYPES,
-    };
-  }
   return {
     APIKey: process.env.AISSTREAM_API_KEY,
     BoundingBoxes: parseJsonEnv(

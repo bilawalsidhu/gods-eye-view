@@ -293,20 +293,6 @@ test('on a phone the dialog fits the screen and its labels wrap', () => {
   );
 });
 
-test('a provider closed to new keys has no free-key tooltip and no sign-up link', async (t) => {
-  const { $ } = await fixture(t, { status: keySetupStatus({}) });
-  const closed = $('[data-key-id="aisstream"]');
-  assert.equal(closed.querySelector('.key-setup-get') === null, true);
-  assert.equal(closed.querySelector('.key-setup-tier') === null, true);
-  assert.equal(
-    closed.querySelector('input[data-env-var="AISSTREAM_API_KEY"]') !== null,
-    true,
-  );
-  const notice = closed.querySelector('.key-setup-unlocks').textContent;
-  assert.match(notice, /closed to new keys/);
-  assert.match(notice, /31 Dec 2026/);
-});
-
 test('the chip opens the dialog onto its first field; closing fades it and restores the status line', async (t) => {
   const { $, text } = await fixture(t);
   const chip = $('#key-setup-chip');

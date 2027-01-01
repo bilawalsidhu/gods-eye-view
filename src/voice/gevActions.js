@@ -3772,7 +3772,10 @@ export function createGevActionRunner({
               complete: false,
               count: null,
               ...(turned || {}),
-              error: `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+              error: [
+                `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+                ...zoomInNotes(dataManager, requestedLayers),
+              ].join(' '),
             };
           }
           const loadingIds = unready.layersStillLoading;
@@ -3991,6 +3994,19 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
+        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
+        if (
+          rawAnswer?.code === 'FEED_UNAVAILABLE' &&
+          zoomNotes.length > 0 &&
+          zoomNotes.length === requestedLayers.length
+        )
+          return {
+            ...rawAnswer,
+            coverageStatus: 'unavailable',
+            complete: false,
+            count: null,
+            ...(turned || {}),
+          };
         // The engine's read is the later one: a layer it read records from
         // (play crossed into its data while the others loaded) is not
         // also named as having none at the earlier time.
@@ -4046,10 +4062,15 @@ export function createGevActionRunner({
                       ]),
                     ],
                   }
-                : rawAnswer?.ok === true && rawAnswer.partial === true
+                : rawAnswer?.ok === true &&
+                    (rawAnswer.partial === true || zoomNotes.length > 0)
                   ? {
+                      partial: true,
                       complete: false,
                       coverageStatus: 'partial',
+                      ...(zoomNotes.length && !outsideLayers.length
+                        ? { coverageNote: zoomNotes.join(' ') }
+                        : {}),
                     }
                   : rawAnswer?.ok === true && !rawAnswer.coverageStatus
                     ? {
@@ -6498,6 +6519,13 @@ function evaluateLayerCoverage(
     } else if ('appliedAtMs' in stats && stats.appliedAtMs !== null) {
       return 'waiting';
     }
+    // The view is too wide for the layer to load: waiting changes nothing,
+    // except for the answer to a move just made.
+    if (stats.status === 'zoom-in') {
+      if (stats.loading === true) return 'waiting';
+      const answered = (stats.appliedGeneration || 0) > minGeneration;
+      return didMove && !answered ? 'waiting' : 'unavailable';
+    }
     if (target) {
       if (!areaCoversTarget(stats.appliedArea, target)) return 'waiting';
     }
@@ -6539,6 +6567,16 @@ function loadedAreaOf(dataManager, layerId) {
   if (evaluateLayerCoverage(stats, { expectedAtMs }) !== 'ready') return null;
   const degrees = (value) => Math.round(Number(value) * 1e4) / 1e4;
   return { lat: degrees(area.lat), lon: degrees(area.lon), km };
+}
+
+/** What layers waiting for a closer view ask for, as sentences. */
+function zoomInNotes(dataManager, layerIds) {
+  return layerIds.flatMap((layerId) => {
+    const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+    return stats?.status === 'zoom-in' && stats.statusMessage
+      ? [`${stats.statusMessage}.`]
+      : [];
+  });
 }
 
 /** Whether a coverage check has settled: waiting longer changes nothing. */
@@ -10942,6 +10980,29 @@ async function runAnalystQuery(
       isCurrent,
       beforeCommit: async (candidate, details = null) => {
         executionMeta = details;
+        // Layers that load nothing in a view this wide: what was found is of
+        // places loaded before, and finding none says nothing.
+        const leftOut = (extraUnanswered || [])
+          .filter(Boolean)
+          .map((entry) => entry.layerId ?? entry);
+        const asked = args.followUp
+          ? []
+          : [...new Set([...(args.layers || []), ...leftOut])];
+        const zoomedOut = asked.filter(
+          (layerId) => zoomInNotes(dataManager, [layerId]).length,
+        );
+        if (
+          zoomedOut.length &&
+          zoomedOut.length === asked.length &&
+          candidate.count === 0
+        )
+          return {
+            refusal: {
+              ok: false,
+              code: 'FEED_UNAVAILABLE',
+              error: zoomInNotes(dataManager, zoomedOut).join(' '),
+            },
+          };
         const projected = await aircraftProximityWindowForQuery(
           dataManager,
           args,
@@ -10963,7 +11024,9 @@ async function runAnalystQuery(
         entityWindow = projected?.answer || null;
         const extraEntries = (
           Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
-        ).map(unansweredLayerEntry);
+        )
+          .concat(zoomedOut.filter((layerId) => !leftOut.includes(layerId)))
+          .map(unansweredLayerEntry);
         const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
         if (unansweredExtra.length) {
           const baseMemory = projected?.memory || {};

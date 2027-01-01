@@ -5656,7 +5656,6 @@
   "{count} · last {when}": "{count} · الأخير {when}",
   "{count} · next {when}": "{count} · المرور {when}",
   "Back to the run": "العودة إلى التشغيل",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "بيانات مباشرة عن السفن حول العالم. AISStream مغلقة أمام المفاتيح الجديدة وتنتهي خدمتها في 31 ديسمبر 2026",
   "Imagery kind": "نوع الصور",
   "{name} day": "يوم {name}",
   "What am I seeing": "ماذا أرى",
@@ -6341,6 +6340,7 @@
   "Take me to Tokyo": "خذني إلى طوكيو",
   "Try “{example}”": "جرّب «{example}»",
   "No recent questions": "لا توجد أسئلة حديثة",
-  "Finland and the Baltic only. No free worldwide AIS feed exists.": "فنلندا وبحر البلطيق فقط. لا يوجد مصدر AIS عالمي مجاني.",
+  "Finland and the Baltic only": "فنلندا وبحر البلطيق فقط",
+  "Zoom in to load ships": "قرّب الخريطة لتحميل السفن",
   "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}"
 }

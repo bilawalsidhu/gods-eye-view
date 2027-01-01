@@ -5016,7 +5016,6 @@
   "{count} · last {when}": "{count} · 上次 {when}",
   "{count} · next {when}": "{count} · 下次 {when}",
   "Back to the run": "返回此次运行",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "全球实时船舶。AISStream 已停止受理新密钥，并将于 2026 年 12 月 31 日结束服务",
   "Imagery kind": "影像类型",
   "{name} day": "{name} 日",
   "What am I seeing": "我看到的是什么",
@@ -5401,6 +5400,7 @@
   "Take me to Tokyo": "带我去东京",
   "Try “{example}”": "试试“{example}”",
   "No recent questions": "暂无最近的提问",
-  "Finland and the Baltic only. No free worldwide AIS feed exists.": "仅限芬兰和波罗的海。目前没有免费的全球 AIS 数据源。",
+  "Finland and the Baltic only": "仅限芬兰和波罗的海",
+  "Zoom in to load ships": "放大以加载船舶",
   "feed settings rejected — {detail}": "数据源设置被拒绝——{detail}"
 }
