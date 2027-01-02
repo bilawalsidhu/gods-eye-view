@@ -715,11 +715,13 @@ registered as Melbourne feeds:
   [Ambae (Vanuatu)](https://www.windy.com/webcams/1739751599),
   [Launceston Airport (Tasmania)](https://www.windy.com/webcams/1793884592), and
   [Mount Quandong near Proserpine (QLD)](https://www.windy.com/webcams/1793898761).
-- **Three Gippsland Ports HLS URLs returned HTTP 404.** The
-  [operator's webcam page](https://gippslandports.vic.gov.au/boating/webcams/)
-  identifies the two Lakes Entrance cameras (Jemmy's Point and Flagstaff) and
-  the Bastion Point camera at Mallacoota. It uses a different player and states
-  that viewing time is limited; the dead Camera Wall URLs are not enabled.
+- **Gippsland Ports:** The original Camera Wall playlists returned HTTP 404.
+  Replacement HLS playlists were verified against the official player metadata:
+  `51dqyafmp42pu0h8x` is Jemmy's Point, `5146zvxvapsqkzbcx` is Flagstaff, and
+  `3erwicy4gasfzult2` is the Bastion Point camera at Mallacoota. All three
+  playlists responded when checked. These are current stream IDs, not permanent
+  camera links. Use the [operator's webcam page](https://gippslandports.vic.gov.au/boating/webcams/),
+  which keeps the operator's 25-minute viewing limit in place.
 - **Moorabbin Airport 135°:** ArgosAtlas serves a JPEG but no source or reuse
   terms were verified for that entry. The [official Airservices camera page](https://weathercams.airservicesaustralia.com/asa-airports/moorabbin-aero/)
   restricts the images to aviation use.
