@@ -4,17 +4,13 @@ import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { useDisplayStore } from '../../stores/display.js';
-import { useThemePickerStore } from '../../stores/themePicker.js';
-import ThemePicker from './ThemePicker.vue';
 import VisualLooks from './VisualLooks.vue';
 
-// The looks (VisualLooks), the map source and the color theme (ThemePicker) at
-// the top of the Visual panel. The first two are the choices the command dock's
-// tray offers, through the same Display store actions, so either surface stays
-// in step with the other.
+// The looks (VisualLooks) and the map source at the top of the Visual panel.
+// The same choices the command dock's tray offers, through the same Display
+// store actions, so either surface stays in step with the other.
 const display = useDisplayStore();
 const { mapSource, mapSourceControls, mapLayers } = storeToRefs(display);
-const { shown: themesShown } = storeToRefs(useThemePickerStore());
 
 function selectMapSource(chip) {
   if (!chip.available) return;
@@ -59,6 +55,5 @@ function selectMapSource(chip) {
         @update:model-value="layer.onChange($event)"
       />
     </template>
-    <ThemePicker v-if="themesShown" />
   </section>
 </template>

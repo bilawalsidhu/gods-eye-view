@@ -15,8 +15,8 @@ const row = (mmsi, fields = {}) => ({
   ...fields,
 });
 
-function store() {
-  const records = new VesselRecords({ now: () => 5_000_000 });
+function store(now = () => 5_000_000) {
+  const records = new VesselRecords({ now });
   const events = [];
   const effects = {
     add: (record) => events.push(['add', record.mmsi]),
@@ -50,6 +50,31 @@ test('rows at another time stand in for every vessel, selected or not', () => {
     ['removed', '222'],
   ]);
   assert.equal(probe.records.byId.get('111').motion, null);
+});
+
+test('an incomplete snapshot keeps the vessels it lacks as long as the play says', () => {
+  for (const [keepMissingMs, kept] of [
+    [undefined, false],
+    [540_000, true],
+  ]) {
+    let now = 5_000_000;
+    const probe = store(() => now);
+    probe.reconcile([row('111'), row('222')], { follow: true });
+    now += 360_000;
+    probe.reconcile([row('111')], {
+      complete: false,
+      follow: true,
+      ...(keepMissingMs && { keepMissingMs }),
+    });
+    assert.equal(probe.records.byId.has('222'), kept);
+    now += 360_000;
+    probe.reconcile([row('111')], {
+      complete: false,
+      follow: true,
+      ...(keepMissingMs && { keepMissingMs }),
+    });
+    assert.equal(probe.records.byId.has('222'), false);
+  }
 });
 
 test('following the clock, a vessel keeps where its fix moved from', () => {
@@ -552,5 +577,45 @@ test('a failed read at the time is told in the stats: the time shown at once, on
   } finally {
     source.getSnapshot = getSnapshot;
     vesselState.timeline = timeline;
+  }
+});
+
+test('an incomplete snapshot of a play keeps the vessels it lacks for as long as the timeline says', async () => {
+  const { observation, setupVesselLayer } =
+    await import('./vesselLayerFixture.mjs');
+  for (const [keepMissingMs, kept] of [
+    [Infinity, 2],
+    [0, 1],
+  ]) {
+    const { layer } = await setupVesselLayer([
+      observation('244100001'),
+      observation('244100002'),
+    ]);
+    const { vesselState, parts } = layer.testing;
+    const { timeline } = vesselState;
+    const { getSnapshot } = vesselState._source;
+    vesselState.timeline = {
+      ...timeline,
+      active: () => true,
+      keepMissingMs: () => keepMissingMs,
+    };
+    vesselState._source.getSnapshot = async (...args) => {
+      const whole = await getSnapshot(...args);
+      return {
+        ...whole,
+        records: whole.records.slice(0, 1),
+        complete: false,
+      };
+    };
+    try {
+      assert.notEqual(
+        await parts.ingestion.loadAt(1_000_000, { replace: false }),
+        false,
+      );
+      assert.equal(vesselState.state.records.byId.size, kept);
+    } finally {
+      vesselState._source.getSnapshot = getSnapshot;
+      vesselState.timeline = timeline;
+    }
   }
 });

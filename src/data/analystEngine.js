@@ -63,6 +63,7 @@ import {
   matchesSpotlightOperator,
   matchesVesselCategory,
   normalizeSpotlightTextValues,
+  matchesShipType,
   readSpotlightRecordField,
   resolveSpotlightCountryCode,
 } from './spotlight.js';
@@ -685,6 +686,9 @@ function compileFilters(filters, read) {
           return op === 'neq' ? !matched : matched;
         };
       }
+      if (field === 'shipType')
+        return (key, row) =>
+          matchesShipType(read(key, row, field), op, lowerValues);
       if (field === 'aircraftClass') {
         const mergedTargets = [];
         for (const v of textValues) {
@@ -1058,7 +1062,7 @@ export function createAnalystEngine(providers) {
    *   slices) returns CANCELLED and never replaces the follow-up memory.
    *   `beforeCommit` lets a caller finish required async projection work and
    *   optionally supply the exact cohort that was presented before memory is
-   *   changed.
+   *   changed, or a `refusal` to answer with, which leaves memory as it was.
    * @returns {Promise<object>} Result or refusal.
    */
   async function query(
@@ -1640,6 +1644,7 @@ export function createAnalystEngine(providers) {
           })) || null
         : null;
     if (!isCurrent()) return cancelled();
+    if (memoryOverride?.refusal) return memoryOverride.refusal;
     lastResult = {
       matched: memoryOverride?.matched || selection.matched,
       recordsAt,

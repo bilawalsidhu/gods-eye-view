@@ -1442,7 +1442,12 @@ export function createSmartLayersController({
    */
   const retireAutoUnavailableLayers = (targetLayerId = null) => {
     if (destroyed || !smartEnabled || isPaused() || isClearAllActive()) return;
-    const rows = readRows();
+    // Every layer's news comes here, several times a second: only the rows of
+    // layers it may retire are made.
+    if (!autoActiveIds.size) return;
+    if (targetLayerId && !autoActiveIds.has(targetLayerId)) return;
+    const target = targetLayerId ? readRow(targetLayerId) : null;
+    const rows = targetLayerId ? (target ? [target] : []) : readRows();
     if (!rows.length) return;
     let changed = false;
     for (const row of rows) {

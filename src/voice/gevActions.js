@@ -454,6 +454,8 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/** How long it waits for a layer that has loaded around the view and reads nothing more. */
+const ANALYST_IDLE_LAYER_MS = 2500;
 /**
  * Whether a layer's coverage wait ended with it still loading: not ready, not
  * failed, and not at a time outside its data.
@@ -3694,23 +3696,28 @@ export function createGevActionRunner({
             }
             const readiness = await Promise.all(
               viewportLayers.map(async (layerId) => {
-                const remaining = Math.max(
-                  0,
-                  ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
-                );
-                const outcome = await waitForLayerCoverageAtMost(
-                  dataManager,
-                  layerId,
-                  {
-                    signal: queryAbort.signal,
-                    isCurrent: queryStillCurrent,
-                    target: autoFlyTarget,
-                    expectedAtMs,
-                    minGeneration: baselineGenerations.get(layerId) ?? 0,
-                    didMove: didAutoFly,
-                  },
-                  remaining,
-                );
+                const wait = (most) =>
+                  waitForLayerCoverageAtMost(
+                    dataManager,
+                    layerId,
+                    {
+                      signal: queryAbort.signal,
+                      isCurrent: queryStillCurrent,
+                      target: autoFlyTarget,
+                      expectedAtMs,
+                      minGeneration: baselineGenerations.get(layerId) ?? 0,
+                      didMove: didAutoFly,
+                    },
+                    Math.max(0, most - (Date.now() - startedAt)),
+                  );
+                const idle = () =>
+                  !didAutoFly && loadedAreaOf(dataManager, layerId);
+                let outcome = idle()
+                  ? await wait(ANALYST_IDLE_LAYER_MS)
+                  : { status: 'loading' };
+                // A read can have begun meanwhile (the refresh above).
+                if (outcome.status === 'loading' && !idle())
+                  outcome = await wait(ANALYST_FIRST_DATA_MS);
                 return { layerId, ...outcome };
               }),
             );
@@ -3765,7 +3772,10 @@ export function createGevActionRunner({
               complete: false,
               count: null,
               ...(turned || {}),
-              error: `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+              error: [
+                `${requestedLayers.map(layerName).join(', ')} ${requestedLayers.length > 1 ? 'are' : 'is'} unavailable right now.`,
+                ...zoomInNotes(dataManager, requestedLayers),
+              ].join(' '),
             };
           }
           const loadingIds = unready.layersStillLoading;
@@ -3849,6 +3859,29 @@ export function createGevActionRunner({
               ...(didAutoFly ? { autoFlew: true } : {}),
               ...(turned || {}),
               layersStillLoading: loadingIds,
+            };
+          }
+          // Around the view the layer has all it reads, at the time shown:
+          // asked again, it would answer the same.
+          const loadedArea =
+            loadingIds.length === 1 && !didAutoFly
+              ? loadedAreaOf(dataManager, loadingIds[0])
+              : null;
+          if (loadedArea) {
+            const { lat, lon, km } = loadedArea;
+            return {
+              ok: false,
+              action: 'analyst_query',
+              code: 'AREA_NOT_LOADED',
+              coverageStatus: 'partial',
+              complete: false,
+              count: null,
+              ...(unready.layersUnavailable
+                ? { layersUnavailable: unready.layersUnavailable }
+                : {}),
+              ...(turned || {}),
+              loadedArea,
+              error: `${layerName(loadingIds[0])} has loaded only what lies within ${km} km of ${lat}, ${lon} (the view), and waiting brings no more. For those, ask again with scope ${JSON.stringify({ kind: 'radius', center: { lat, lon }, km })} and say how far they reach; for the whole area, fly there first.`,
             };
           }
           return {
@@ -3961,6 +3994,19 @@ export function createGevActionRunner({
 
         const rawAnswer = await query();
         if (!queryStillCurrent()) return cancelledAnswer(turned || {});
+        const zoomNotes = zoomInNotes(dataManager, requestedLayers || []);
+        if (
+          rawAnswer?.code === 'FEED_UNAVAILABLE' &&
+          zoomNotes.length > 0 &&
+          zoomNotes.length === requestedLayers.length
+        )
+          return {
+            ...rawAnswer,
+            coverageStatus: 'unavailable',
+            complete: false,
+            count: null,
+            ...(turned || {}),
+          };
         // The engine's read is the later one: a layer it read records from
         // (play crossed into its data while the others loaded) is not
         // also named as having none at the earlier time.
@@ -4016,10 +4062,15 @@ export function createGevActionRunner({
                       ]),
                     ],
                   }
-                : rawAnswer?.ok === true && rawAnswer.partial === true
+                : rawAnswer?.ok === true &&
+                    (rawAnswer.partial === true || zoomNotes.length > 0)
                   ? {
+                      partial: true,
                       complete: false,
                       coverageStatus: 'partial',
+                      ...(zoomNotes.length && !outsideLayers.length
+                        ? { coverageNote: zoomNotes.join(' ') }
+                        : {}),
                     }
                   : rawAnswer?.ok === true && !rawAnswer.coverageStatus
                     ? {
@@ -6468,6 +6519,13 @@ function evaluateLayerCoverage(
     } else if ('appliedAtMs' in stats && stats.appliedAtMs !== null) {
       return 'waiting';
     }
+    // The view is too wide for the layer to load: waiting changes nothing,
+    // except for the answer to a move just made.
+    if (stats.status === 'zoom-in') {
+      if (stats.loading === true) return 'waiting';
+      const answered = (stats.appliedGeneration || 0) > minGeneration;
+      return didMove && !answered ? 'waiting' : 'unavailable';
+    }
     if (target) {
       if (!areaCoversTarget(stats.appliedArea, target)) return 'waiting';
     }
@@ -6485,6 +6543,40 @@ function evaluateLayerCoverage(
     }
   }
   return 'ready';
+}
+
+/**
+ * The circle a layer that loads around the view has loaded, at the world
+ * clock's time, when it reads nothing more: its middle and its radius in whole
+ * km. Null while it loads, when it holds the whole world, or when it does not
+ * say.
+ * @returns {{lat: number, lon: number, km: number}|null}
+ */
+function loadedAreaOf(dataManager, layerId) {
+  let stats = null;
+  try {
+    stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+  } catch {
+    return null;
+  }
+  const area = stats?.appliedArea;
+  // A little under it, as the middle is rounded.
+  const km = Math.floor(Number(area?.radiusKm) - 0.1);
+  if (stats?.loading !== false || !(km >= 1)) return null;
+  const expectedAtMs = worldClock.isLive() ? null : worldClock.now();
+  if (evaluateLayerCoverage(stats, { expectedAtMs }) !== 'ready') return null;
+  const degrees = (value) => Math.round(Number(value) * 1e4) / 1e4;
+  return { lat: degrees(area.lat), lon: degrees(area.lon), km };
+}
+
+/** What layers waiting for a closer view ask for, as sentences. */
+function zoomInNotes(dataManager, layerIds) {
+  return layerIds.flatMap((layerId) => {
+    const stats = dataManager.layers?.get?.(layerId)?.module?.getStats?.();
+    return stats?.status === 'zoom-in' && stats.statusMessage
+      ? [`${stats.statusMessage}.`]
+      : [];
+  });
 }
 
 /** Whether a coverage check has settled: waiting longer changes nothing. */
@@ -10888,6 +10980,29 @@ async function runAnalystQuery(
       isCurrent,
       beforeCommit: async (candidate, details = null) => {
         executionMeta = details;
+        // Layers that load nothing in a view this wide: what was found is of
+        // places loaded before, and finding none says nothing.
+        const leftOut = (extraUnanswered || [])
+          .filter(Boolean)
+          .map((entry) => entry.layerId ?? entry);
+        const asked = args.followUp
+          ? []
+          : [...new Set([...(args.layers || []), ...leftOut])];
+        const zoomedOut = asked.filter(
+          (layerId) => zoomInNotes(dataManager, [layerId]).length,
+        );
+        if (
+          zoomedOut.length &&
+          zoomedOut.length === asked.length &&
+          candidate.count === 0
+        )
+          return {
+            refusal: {
+              ok: false,
+              code: 'FEED_UNAVAILABLE',
+              error: zoomInNotes(dataManager, zoomedOut).join(' '),
+            },
+          };
         const projected = await aircraftProximityWindowForQuery(
           dataManager,
           args,
@@ -10909,7 +11024,9 @@ async function runAnalystQuery(
         entityWindow = projected?.answer || null;
         const extraEntries = (
           Array.isArray(extraUnanswered) ? extraUnanswered.filter(Boolean) : []
-        ).map(unansweredLayerEntry);
+        )
+          .concat(zoomedOut.filter((layerId) => !leftOut.includes(layerId)))
+          .map(unansweredLayerEntry);
         const unansweredExtra = extraEntries.map(({ layerKey }) => layerKey);
         if (unansweredExtra.length) {
           const baseMemory = projected?.memory || {};

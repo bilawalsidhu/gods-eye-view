@@ -551,7 +551,7 @@ const COMMANDS = Object.freeze([
     'open-display',
     msg('Open Visual'),
     'visual display settings presets looks styles panel open',
-    'palette',
+    'tune',
     {
       kind: 'panel',
       action: 'open',

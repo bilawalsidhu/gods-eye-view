@@ -175,3 +175,77 @@ test('non-finite frp/brightness → 0; empty input → []', () => {
   assert.deepEqual(adaptFirmsRecords([]), []);
   assert.deepEqual(adaptFirmsRecords(null), []);
 });
+
+test('fires whose records come again read as if adapted anew, whatever came or went', () => {
+  const confidences = ['n', 'low', 87, '', null, 'high'];
+  const records = Array.from({ length: 60 }, (_, i) =>
+    proxyRecord({
+      lat: 10 + i / 7,
+      lon: String(20 + i / 3),
+      frp: i % 9 ? i / 10 : 'none',
+      confidence: confidences[i % 6],
+      brightness: i % 5 ? 300 + i : null,
+      daynight: i % 2 ? 'D' : 'N',
+      acqTime: String(100 + i),
+      satellite: i % 4 ? 'N20' : undefined,
+      instrument: i % 3 ? 'VIIRS' : 'MODIS',
+    }),
+  );
+  const first = records.slice(0, 40);
+  const before = { records: first, fires: adaptFirmsRecords(first) };
+  before.fires[20]._detKey = 'kept';
+  for (const list of [
+    records.slice(10),
+    records,
+    [...records.slice(5, 20), ...records.slice(30)],
+    [proxyRecord({ lat: 'x' }), ...records.slice(3, 50)],
+  ]) {
+    const again = adaptFirmsRecords(list, before);
+    for (const fire of again)
+      if (fire._detKey === 'kept') fire._detKey = undefined;
+    assert.deepEqual(again, adaptFirmsRecords(list));
+    for (const fire of again) assert.ok(!before.fires.includes(fire));
+  }
+});
+
+test('a source that fills one array again gets its new fires, with nothing of those before', () => {
+  const records = [proxyRecord(), proxyRecord({ lat: 1, frp: 9 })];
+  const before = { records, fires: adaptFirmsRecords(records) };
+  before.fires[0]._detKey = 'gone';
+  records[0] = proxyRecord({ lat: 2, frp: 3 });
+  assert.deepEqual(
+    adaptFirmsRecords(records, before),
+    adaptFirmsRecords(records),
+  );
+});
+
+test('an empty entry after the fires held is skipped, as when adapted anew', () => {
+  const record = proxyRecord();
+  const before = { records: [record], fires: adaptFirmsRecords([record]) };
+  const list = [record, undefined, null, proxyRecord({ lat: 3 })];
+  assert.deepEqual(adaptFirmsRecords(list, before), adaptFirmsRecords(list));
+});
+
+test('reused mixed-source fires retain provider identity and unknown GOES measurements', () => {
+  const nasa = proxyRecord();
+  const goes = proxyRecord({
+    provider: 'conae-goes',
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    frp: null,
+    confidence: null,
+    brightness: null,
+    acqMs: Date.UTC(2026, 6, 16),
+  });
+  const records = [nasa, goes];
+  const fires = adaptFirmsRecords(records);
+  fires[1]._detKey = 'conae-key';
+  const next = adaptFirmsRecords([...records], { records, fires });
+  assert.equal(next[0].provider, 'firms');
+  assert.equal(next[1].provider, 'conae-goes');
+  assert.equal(next[1].frp, null);
+  assert.equal(next[1].confidence, null);
+  assert.equal(next[1].brightness, null);
+  assert.equal(next[1].acqMs, goes.acqMs);
+  assert.equal(next[1]._detKey, 'conae-key');
+});

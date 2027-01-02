@@ -470,6 +470,13 @@ export function formatDate(value, options) {
   return cachedFormatter('date', Intl.DateTimeFormat, options).format(value);
 }
 
+/** The page's time zone at a time, as its language writes it: "UTC", "GMT+1". */
+export function formatTimeZone(value) {
+  return cachedFormatter('date', Intl.DateTimeFormat, { timeZoneName: 'short' })
+    .formatToParts(value)
+    .find((part) => part.type === 'timeZoneName').value;
+}
+
 const UTC_STAMP = Object.freeze({
   year: 'numeric',
   month: 'short',
