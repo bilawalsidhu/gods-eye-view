@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Joint regression gate. Run ONLY after temporarily merging #1426 into #1146:
+/** Joint regression gate. Mixed FIRMS and CONAE fixtures:
  * node --test scripts/qa-conae-intensity.mjs
  * Deterministic fixtures; does not establish live-provider availability.
  */
@@ -63,9 +63,14 @@ async function harness(fires = mixed, params = null) {
   const state = createFirmsState({ services, config });
   if (params) state._filter = { ...params };
   state._enabled = true;
-  state._dataSource = {};
+  state._initialized = true;
   const components = {
-    rendering: { renderCurrentLod() {} },
+    rendering: {
+      renderCurrentLod() {},
+      holdFireNews() {},
+      releaseFireNews() {},
+      resetShownMemo() {},
+    },
     selection: {
       clearFireSelection() {
         state._selectedFire = null;
@@ -142,9 +147,10 @@ test('mixed ingestion, agent and analyst queries agree for defaults and restrict
   assert.equal(unknown.source, 'CONAE GOES');
   assert.equal(unknown.acquired, '2026-10-27T11:59:00.000Z');
   assert.match(getActiveFires.description, /not confirmed wildfire/);
-  state._selectedFire = state._fires[0];
+  const selected = (state._selectedFire = state._fires[0]);
   query.setParams({ minFrp: 20, confidence: 'high' });
-  assert.equal(state._selectedFire, null);
+  assert.equal(state._selectedFire, selected);
+  assert.deepEqual(state._fires, [selected]);
 });
 
 test('CONAE alone needs no NASA key and restrictive filters do not mutate unknown measurements', async () => {
@@ -170,24 +176,23 @@ test('six measured colors and neutral unknown agree across sprites, cards and ag
   const { state, components } = await harness();
   const model = components.model;
   for (const [frp, color] of [
-    [0, 'blue'],
-    [5, 'teal'],
-    [20, 'lime'],
-    [50, 'amber'],
-    [100, 'orange'],
-    [300, 'red'],
+    [0, 'ember'],
+    [5, 'red'],
+    [20, 'flame'],
+    [50, 'orange'],
+    [100, 'gold'],
+    [300, 'white-hot'],
     [null, 'unknown'],
   ]) {
     const [fire] = adaptFirmsRecords([{ ...goes, frp }]);
     assert.equal(model.detectionColorStop(fire).name, color);
     assert.equal(
       model.buildSelectedFireCard(fire, now).accent,
-      model.cellAccent(frp),
+      model.cellCardAccent({ maxFrp: frp }),
     );
-    assert.deepEqual(
-      model.heatColor(frp, 1),
-      model.detectionColorStop(fire).color,
-    );
+    const rgb = model.detectionColorStop(fire).color.slice(0, 3);
+    const bytes = rgb.map((c) => Math.round(c * 255));
+    assert.equal(model.cellCardAccent({ maxFrp: frp }), bytes.join(', '));
   }
   state._fires = adaptFirmsRecords([goes, { ...goes, lon: -55.8 }]);
   state._cellCacheByGrid.clear();
@@ -208,7 +213,7 @@ test('six measured colors and neutral unknown agree across sprites, cards and ag
       {
         cell: cells[0],
         position: {},
-        accent: model.cellAccent(cells[0].maxFrp),
+        accent: model.cellCardAccent(cells[0]),
       },
       now,
     ).title,

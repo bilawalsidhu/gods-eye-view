@@ -307,6 +307,10 @@ test('unpublished FRP has a neutral color, distinct from measured zero in sprite
     { ...raw, frp: 0 },
   ]);
   assert.equal(model.detectionColorStop(unknown).name, 'unknown');
+  assert.deepEqual(
+    model.detectionColorStop(unknown).color.map((c) => Math.round(c * 255)),
+    [148, 163, 184, 255],
+  );
   assert.notEqual(model.detectionColorStop(zero).name, 'unknown');
   const card = model.buildSelectedFireCard(unknown, NOW);
   assert.equal(card.accent, '148, 163, 184');

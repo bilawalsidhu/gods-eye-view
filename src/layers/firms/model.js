@@ -1,3 +1,4 @@
+import { hexColor } from '../../render/color.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { rectangleHeight, rectangleWidth } from '../../geo/rectangle.js';
 import {
@@ -31,7 +32,7 @@ export function fireId(fire) {
 // Unknown intensity is outside the measured FRP ramp, including measured zero.
 const UNKNOWN_FRP_STOP = Object.freeze({
   name: 'unknown',
-  color: [148, 163, 184],
+  color: Object.freeze(hexColor('#94a3b8')),
 });
 const UNKNOWN_FRP_ACCENT = '148, 163, 184';
 
