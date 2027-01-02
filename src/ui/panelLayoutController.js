@@ -2,8 +2,10 @@
 import { watch } from 'vue';
 import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
+import { isRailScrollerMutation } from './rightPanelRail.js';
 import { PanelRoom } from './panelRoom.js';
-import { panelEdge } from './panelEdge.js';
+import { holdLeftPanelEdge, panelEdge } from './panelEdge.js';
+import { startColumn, startPanelsCovered } from './coveredStartPanels.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
 /** The fixed UI regions either accordion's lane can meet. */
@@ -98,6 +100,9 @@ export class PanelLayoutController {
     this._watchedRowWords = new Set();
     this._rightStackHudTransitionHandler = null;
     this._rightStackLayoutFrame = null;
+    // Whether more than what the panels' scrollers hold changed since the
+    // last pass.
+    this._rightStackChanged = true;
     this._rightStackMutationObserver = null;
     this._rightStackPreferredPanelId = null;
     this._rightStackReconsiderAutoCollapse = false;
@@ -162,6 +167,10 @@ export class PanelLayoutController {
               record.target === stack &&
               record.attributeName === 'data-corner-reserve',
           ),
+          contentsOnly: records.every(
+            (record) =>
+              isPanelRailMutation(record) || isRailScrollerMutation(record),
+          ),
         });
       });
       this._rightStackMutationObserver.observe(stack, {
@@ -206,8 +215,12 @@ export class PanelLayoutController {
     this._scheduleRightPanelLayout();
   }
 
-  _scheduleRightPanelLayout({ reconsiderAutoCollapse = false } = {}) {
+  _scheduleRightPanelLayout({
+    reconsiderAutoCollapse = false,
+    contentsOnly = false,
+  } = {}) {
     if (this.destroyed) return;
+    if (!contentsOnly) this._rightStackChanged = true;
     if (reconsiderAutoCollapse) this._rightStackReconsiderAutoCollapse = true;
     if (!this._rightPanelStack || this._rightStackLayoutFrame !== null) return;
     this._rightStackLayoutFrame = requestAnimationFrame(() => {
@@ -224,7 +237,9 @@ export class PanelLayoutController {
           this._presentPanel(panel, { collapsed: false, auto: null });
         }
       }
-      this._syncRightPanelAdaptiveLayout();
+      const contentsOnly = !this._rightStackChanged;
+      this._rightStackChanged = false;
+      this._syncRightPanelAdaptiveLayout({ contentsOnly });
       this._settlePanelRoom();
     });
   }
@@ -261,9 +276,10 @@ export class PanelLayoutController {
     });
   }
 
-  _syncRightPanelAdaptiveLayout() {
+  _syncRightPanelAdaptiveLayout({ contentsOnly = false } = {}) {
     if (this.destroyed) return;
     layoutRightPanelRail({
+      contentsOnly,
       stack: this._rightPanelStack,
       obstacles: document.querySelectorAll(RIGHT_STACK_OBSTACLE_SELECTOR),
       windowRef: window,
@@ -386,6 +402,22 @@ export class PanelLayoutController {
       this._leftStackCockpitModeHandler,
     );
 
+    this._stopStartColumn = watch(
+      startColumn,
+      (column) => this._followStartColumn(column),
+      { flush: 'sync' },
+    );
+    if (startColumn.value) this._followStartColumn(startColumn.value);
+    // Measured under chat, a panel's hidden content counted for nothing.
+    this._stopCovered = watch(
+      startPanelsCovered,
+      (covered) => {
+        if (covered) return;
+        this._leftPanelsUncovered = true;
+        this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
+      },
+      { flush: 'sync' },
+    );
     this._scheduleLeftPanelLayout();
   }
 
@@ -396,20 +428,26 @@ export class PanelLayoutController {
     this._leftStackLayoutFrame = requestAnimationFrame(() => {
       if (this.destroyed) return;
       this._leftStackLayoutFrame = null;
-      // Whatever showed a panel since (a mode, a class), its content is
-      // current before this pass measures it.
-      flushDisplayedPanelContent();
-      if (this._leftStackReconsiderAutoCollapse) {
-        this._leftStackReconsiderAutoCollapse = false;
-        for (const panel of this._leftPanelStack.querySelectorAll(
-          '.layout-auto-collapsed',
-        )) {
-          this._presentPanel(panel, { collapsed: false, auto: null });
-        }
-      }
-      this._syncLeftPanelAdaptiveLayout();
-      this._settlePanelRoom();
+      if (this._leftPanelsUncovered) this._settleLeftEasing();
+      this._leftPanelsUncovered = false;
+      this._layoutLeftPanelsNow();
     });
+  }
+
+  _layoutLeftPanelsNow() {
+    // Whatever showed a panel since (a mode, a class), its content is
+    // current before this pass measures it.
+    flushDisplayedPanelContent();
+    if (this._leftStackReconsiderAutoCollapse) {
+      this._leftStackReconsiderAutoCollapse = false;
+      for (const panel of this._leftPanelStack.querySelectorAll(
+        '.layout-auto-collapsed',
+      )) {
+        this._presentPanel(panel, { collapsed: false, auto: null });
+      }
+    }
+    this._syncLeftPanelAdaptiveLayout();
+    this._settlePanelRoom();
   }
 
   /**
@@ -445,6 +483,50 @@ export class PanelLayoutController {
     return Boolean(words) && this._watchedRowWords.has(words);
   }
 
+  /**
+   * Line the left stack up with chat while the two share a column. At once,
+   * not with the next layout pass: chat measures the panels as it leaves.
+   */
+  _followStartColumn(column) {
+    const stack = this._leftPanelStack;
+    if (!stack) return;
+    holdLeftPanelEdge(Boolean(column));
+    for (const [name, value] of [
+      [
+        '--left-stack-x',
+        column && `calc(${column.start}px + var(--panel-rail-clearance))`,
+      ],
+      ['width', column && `${column.width}px`],
+      ['--side-panel-min-expanded-width', column && `${column.width}px`],
+      ['--start-column-width', column && `${column.width}px`],
+    ])
+      if (value) stack.style.setProperty(name, value);
+      else stack.style.removeProperty(name);
+    this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
+    if (column) return;
+    // Twice: for this measurement, and for chat's.
+    this._settleLeftEasing();
+    this._layoutLeftPanelsNow();
+    this._settleLeftEasing();
+  }
+
+  /**
+   * End what still eases the left panels into place or into view: until then
+   * they measure as they were, and hidden content measures empty.
+   */
+  _settleLeftEasing() {
+    const stack = this._leftPanelStack;
+    for (const easing of stack.getAnimations?.({ subtree: true }) ?? []) {
+      const target = easing.effect?.target;
+      if (
+        easing.transitionProperty === 'visibility' ||
+        target === stack ||
+        target?.parentElement === stack
+      )
+        easing.finish();
+    }
+  }
+
   _syncLeftPanelAdaptiveLayout() {
     if (this.destroyed) return;
     this._watchRowWords();
@@ -468,12 +550,16 @@ export class PanelLayoutController {
       onRetry: () => this._scheduleLeftPanelLayout(),
       collapsedHeights: this._leftStackCollapsedHeights,
       onAligned: () => this._scheduleRightPanelLayout(),
+      column: startColumn.value,
     });
   }
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
     this._stopPanelEdge();
+    this._stopStartColumn?.();
+    this._stopCovered?.();
+    holdLeftPanelEdge(false);
     for (const field of [
       '_leftStackLayoutFrame',
       '_rightStackLayoutFrame',

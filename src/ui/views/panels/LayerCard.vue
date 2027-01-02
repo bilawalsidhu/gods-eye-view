@@ -51,7 +51,7 @@ const props = defineProps({
   /** Mark the first row Nearest (not at globe, where the label says it). */
   nearestBadge: { type: Boolean, default: true },
   selectItem: { type: Function, default: null },
-  /** What the list is measured from (the view, the item and radius): a new one starts at page one. */
+  /** The item, radius and search the list is read for: a new one starts at page one. */
   pageKey: { type: String, default: '' },
   /** The panel around the card keeps row focus (Inspect); else `focus-lost`. */
   externalFocus: { type: Boolean, default: true },

@@ -22,7 +22,7 @@
     rgb(var(--color-surface-rgb) / 0.9)
   );
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.38);
-  border-radius: 0.42rem;
+  border-radius: calc(0.42rem * var(--corner-scale));
   box-shadow:
     0 0.4rem 1.6rem rgb(var(--color-black-rgb) / 0.5),
     0 0 1.2rem rgb(var(--color-accent-rgb) / 0.07);
@@ -186,7 +186,7 @@
   padding: 0.6rem 0.7rem;
   background: rgb(var(--color-accent-deep-rgb) / 0.14);
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.15);
-  border-radius: 0.42rem;
+  border-radius: calc(0.42rem * var(--corner-scale));
 }
 
 .key-setup-row > * {

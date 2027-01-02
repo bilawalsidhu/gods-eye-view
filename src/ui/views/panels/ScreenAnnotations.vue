@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t, tn } from '../../../i18n/index.js';
+import { isolate, t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
@@ -50,6 +50,15 @@ const drawStyle = (mark, child) =>
   mark.drawn && child.attrs.class?.includes('gev-draw')
     ? { strokeDasharray: 'none', ...display(child.display) }
     : display(child.display);
+// Each part of a label keeps its own order in right-to-left text. The name is
+// taken off first: a separator inside it is its own ("7 East · 5 West").
+const labelText = ({ text, name }) =>
+  name && text.startsWith(name)
+    ? isolate(name) +
+      text
+        .slice(name.length)
+        .replace(/(?<= [·—] ).+?(?= [·—] |$)/gu, (part) => isolate(part))
+    : isolate(text);
 const cardStyle = (child) =>
   child.selected ? { stroke: child.fill } : undefined;
 </script>
@@ -127,10 +136,10 @@ const cardStyle = (child) =>
                   class="gev-anno-text gev-anno-bubble-text"
                 >
                   <tspan class="gev-anno-bubble-name" x="12" y="19">{{
-                    child.bubble.name
+                    isolate(child.bubble.name)
                   }}</tspan>
                   <tspan v-if="child.bubble.fact" x="12" y="36">{{
-                    child.bubble.fact
+                    isolate(child.bubble.fact)
                   }}</tspan>
                 </text>
               </template>
@@ -169,7 +178,7 @@ const cardStyle = (child) =>
                 :x="child.textX"
                 y="14.5"
               >
-                {{ child.text }}
+                {{ labelText(child) }}
               </text>
               </template>
             </g>

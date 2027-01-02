@@ -100,7 +100,8 @@ function harness() {
     callsign: `C${id}`,
     baroAltitudeM: 9_000,
     onGround: false,
-    speedMps: 220,
+    // A speed every category flies at.
+    speedMps: 60,
     courseDeg: 90,
     positionTimeMs: Date.now() - 5_000,
     ...fields,

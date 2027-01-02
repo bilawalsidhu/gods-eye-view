@@ -5,7 +5,7 @@
   display: inline-flex;
   min-width: 0;
   border: 1px solid var(--glass-border-hover);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   overflow: hidden;
 }
 .ui-segmented[hidden],

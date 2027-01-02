@@ -93,6 +93,7 @@ import { useHudStore } from './stores/hud.js';
 import { useDisplayStore } from './stores/display.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useLocaleStore } from './stores/locale.js';
+import { useThemePickerStore } from './stores/themePicker.js';
 import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -124,6 +125,8 @@ export class StyleManager extends ShellFacade {
    * @param {object} [options]
    * @param {boolean} [options.localePicker=true] - false removes the language
    *   picker, for a host that offers its own language choice.
+   * @param {boolean} [options.themePicker=true] - false removes the color
+   *   theme picker, for a host that offers the themes elsewhere.
    * @param {{lon: number, lat: number, height: number, heading?: number,
    *   pitch?: number}|null} [options.homeView] - where the title's logo goes
    *   back to (degrees): the view the app started from.
@@ -145,6 +148,7 @@ export class StyleManager extends ShellFacade {
       requestServices,
       initialShareCode = null,
       localePicker = true,
+      themePicker = true,
       homeView = null,
       startLayers = [],
       keepClearedStartLayers,
@@ -157,6 +161,7 @@ export class StyleManager extends ShellFacade {
     const creditAirports = () =>
       registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
+    this._themePickerEnabled = themePicker;
     const {
       IntelHUD,
       trackHudCursor,
@@ -288,6 +293,11 @@ export class StyleManager extends ShellFacade {
       pinia,
       pickWorld: services.pickWorldFromScreen,
       pickWorldAsync: services.pickWorldFromScreenAsync,
+      groundFloors: {
+        cachedGroundFloor: services.cachedGroundFloor,
+        warmGroundFloor: services.warmGroundFloor,
+        resolveGroundFloorCells: services.resolveGroundFloorCells,
+      },
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
@@ -965,6 +975,9 @@ export class StyleManager extends ShellFacade {
     this._lifetime.own(
       onLocaleChange(() => nextTick(() => this._sizeDisplayLabelColumn())),
     );
+    // The color theme picker stands beside it, unless the host has its own.
+    if (this._themePickerEnabled)
+      useThemePickerStore(applicationPinia()).shown = true;
     // A host that offers its own language choice shows no picker.
     if (this._localePickerEnabled === false) return;
     this._publishLocalePicker();
@@ -2154,6 +2167,7 @@ export class StyleManager extends ShellFacade {
     this._locationNavigation.destroy();
     this._lifetime.destroy();
     useLocaleStore(applicationPinia()).publishPicker(null);
+    useThemePickerStore(applicationPinia()).shown = false;
     this._recording.destroy();
     this._mobileShell?.destroy();
     this._panelNavigation?.destroy();

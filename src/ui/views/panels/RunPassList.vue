@@ -368,7 +368,7 @@ function pick(index) {
         <p class="run-passes__figure" :class="{ 'run-passes__figure--now': cardUp }" data-run-pass-countdown>{{ countdown }}</p>
         <dl class="mission-card__rows run-passes__facts">
           <div v-for="fact in facts" :key="fact.key" class="mission-card__row" :data-fact="fact.key">
-            <dt>{{ fact.label }}</dt>
+            <dt>{{ fact.zone ? `${fact.label} · ${fact.zone}` : fact.label }}</dt>
             <dd dir="auto" :title="fact.key === 'visible' ? fact.value : null">{{ fact.value }}</dd>
           </div>
         </dl>

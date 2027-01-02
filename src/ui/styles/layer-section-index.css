@@ -74,7 +74,7 @@
   white-space: nowrap;
   background: rgb(var(--color-surface-rgb) / 0.88);
   border: 1px solid rgb(var(--color-white-rgb) / 0.1);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   transform: translateY(-50%);
   pointer-events: none;
   animation: layer-section-index-label 120ms ease both;

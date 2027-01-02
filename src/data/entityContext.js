@@ -14,7 +14,6 @@ import {
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
-  skyFrustumTest,
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
@@ -42,6 +41,12 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
+import {
+  boxReach,
+  recordFrameTest,
+  viewFrameBoxTest,
+  viewFrameTest,
+} from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -3193,16 +3198,20 @@ function cameraGroundPoint(eye, center) {
 
 /**
  * Test a position against the settled view used for Context counts and rows.
- * `skyFrustum` (a view with only sky in it, see `skyFrustumTest`) counts only
+ * `skyFrustum` (a view with only sky in it, see `viewFrameTest`) counts only
  * airborne points inside the camera's frame.
  */
 export function inViewTest(
   rect,
   center,
-  { hemisphere, clipViewport, heightM, eye, corners, skyFrustum } = {},
+  { hemisphere, clipViewport, heightM, eye, corners, frame, skyFrustum } = {},
 ) {
+  if (frame && clipViewport && !hemisphere) {
+    const framed = viewFrameTest(frame);
+    if (framed) return framed;
+  }
   if (skyFrustum) {
-    const test = skyFrustumTest(skyFrustum);
+    const test = viewFrameTest(skyFrustum);
     return (at, altitudeM) =>
       Boolean(test) &&
       Number.isFinite(altitudeM) &&
@@ -3305,6 +3314,7 @@ export function inViewTest(
  * @param {InspectorSummaryOptions} [options.inspector] Enable the Inspector's scoped result.
  * @param {number} [options.heightM] Camera height, for the globe view's cap.
  * @param {{lat: number, lon: number}} [options.eye] The ground under the camera.
+ * @param {?object} [options.frame] Camera frame for viewport membership.
  * @param {?object} [options.skyFrustum] A view with only sky in it: the camera's frame (see `inViewTest`).
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
@@ -3326,6 +3336,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame = null,
     skyFrustum = null,
     shownLayerName,
     throwOnReadError = false,
@@ -3353,6 +3364,7 @@ export function viewSummaryForLayer(
     heightM,
     eye,
     corners,
+    frame,
     skyFrustum,
   });
   const lineVisible =
@@ -3365,17 +3377,36 @@ export function viewSummaryForLayer(
   const rankFrom = inspector?.nearestOnly ? seenFrom : center;
   const { x: cx, y: cy, z: cz } = unitVector(rankFrom.lat, rankFrom.lon);
   const vector = { x: 0, y: 0, z: 0 };
-  const scoreInView = (at, altitudeM) => {
-    if (!member(at, altitudeM)) return -Infinity;
+  const inFrame =
+    frame && clipViewport && !hemisphere && recordFrameTest(frame, Date.now());
+  // Lines and areas are tested on the ground, where the frame's box test is.
+  const mayShow = inFrame ? viewFrameBoxTest(frame) : null;
+  const pointInView = (at, point) => {
+    if (!at) return false;
+    if (inFrame) return inFrame(layerId, point, null, at);
+    const height =
+      isSatelliteLayer || (aircraft && point.onGround === false)
+        ? (point.altitudeM ?? point.renderAltitudeM)
+        : null;
+    return member(at, height);
+  };
+  const scoreAt = (at) => {
     const { x, y, z } =
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
-  // Airborne contacts with no reported altitude are visible at their drawn height.
-  const seenHeightM = (point) =>
-    isSatelliteLayer || (aircraft && point?.onGround === false)
-      ? (point?.altitudeM ?? point?.renderAltitudeM)
-      : null;
+  const scoreInView = (at) => (member(at) ? scoreAt(at) : -Infinity);
+  // No place in `box` scores more than this (a hair over, for rounding).
+  const bestScoreIn = (box) => {
+    const lat = (box.south + box.north) / 2;
+    const { x, y, z } = unitVector(lat, (box.west + box.east) / 2, vector);
+    const angle =
+      Math.acos(Math.max(-1, Math.min(1, cx * x + cy * y + cz * z))) -
+      boxReach(box, lat) -
+      1e-7;
+    // A score can round to just over 1.
+    return angle > 0 ? Math.cos(angle) : Infinity;
+  };
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3533,7 +3564,8 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      score = scoreInView(at, seenHeightM(point));
+      if (pointInView(at, point)) score = scoreAt(at);
+      else if (indexed) continue;
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3544,11 +3576,22 @@ export function viewSummaryForLayer(
           }
         }
       }
+      const box = inspector?.index?.boxOf?.(point);
+      // Nothing left to read of a record the frame shows no part of.
+      if (score === -Infinity && box && mayShow && !mayShow(box)) continue;
       // Read only where a line is looked for: a record's outline may be
-      // made when read.
+      // made when read. One already in view is counted: its line only says
+      // how near it is, for the rows kept.
       const geojsonKey = isGeoJsonKey(point?.key);
+      const needsOutline =
+        !box ||
+        score === -Infinity ||
+        score < minimumScore ||
+        page ||
+        keeps(best, keep, bestScoreIn(box));
       const paths =
-        (geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect)
+        needsOutline &&
+        ((geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect))
           ? point?.[CONTEXT_LINES]
           : null;
       const geojson = paths && geojsonKey;
@@ -3583,7 +3626,7 @@ export function viewSummaryForLayer(
       }
       if (
         score === -Infinity &&
-        insideBoxLatitude(inspector?.index?.boxOf?.(point), center) &&
+        insideBoxLatitude(box, center) &&
         areaContains(point?.[CONTEXT_AREA], center)
       ) {
         at = { lat: center.lat, lon: center.lon, lineAnchor: true };
@@ -3656,7 +3699,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(at, seenHeightM(point)) !== -Infinity
+              : pointInView(at, point)
           )
             continue;
           if (
@@ -3820,6 +3863,7 @@ export function viewSummaryForLayer(
                     corners,
                     eye,
                     heightM,
+                    frame,
                   ])
                 : '',
             }
