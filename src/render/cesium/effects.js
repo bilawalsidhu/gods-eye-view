@@ -89,18 +89,23 @@ export const SHARPEN_SHADER = /* glsl */ `
 
 /**
  * The bloom stage's uniforms for a strength, 0..1: none below
- * `BLOOM_FLOOR`, then eased from a faint glow to a wide one.
+ * `BLOOM_FLOOR`, then a glow that only grows. Cesium's contrast-bias pass
+ * maps a pixel of HSB brightness B to `4 * (B - threshold)` at the fixed
+ * contrast 155 (slope 4), stored 0..1, so the threshold below which nothing
+ * glows falls from 1 (only white) to 0.35 while the blur widens.
+ * (The curve this replaces started at contrast 255, slope ~129: a hard
+ * full-white glow just above the floor that then weakened as it rose.)
  * @param {number} strength
  */
 export function bloomUniforms(strength) {
   const s = strength <= BLOOM_FLOOR ? 0 : (strength - BLOOM_FLOOR) / 0.94;
-  const eased = s * s * (3 - 2 * s);
+  const threshold = 1 - 0.65 * Math.sqrt(s);
   return {
-    contrast: 255 - eased * 168,
-    brightness: -0.5 + eased * 0.36,
-    sigma: 0.28 + eased * 6.3,
-    delta: 0.2 + eased * 2.25,
-    stepSize: 1 + eased * 1.25,
+    contrast: 155,
+    brightness: 0.375 - threshold,
+    sigma: 1 + s * 4,
+    delta: 1 + s * 1.25,
+    stepSize: 1 + s,
   };
 }
 

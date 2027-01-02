@@ -343,7 +343,9 @@ test('bloom retains its dead zone, normalized intensity and independent toggle',
   f.effects.applyBloomIntensity(200);
   assert.equal(f.bloom.enabled, true);
   assert.equal(f.bloom.uniforms.glowOnly, false);
-  assert.equal(f.bloom.uniforms.contrast, 87);
+  assert.equal(f.bloom.uniforms.contrast, 155);
+  // Full strength: the lowest glow threshold (bloomUniforms, effects.js).
+  assert.ok(Math.abs(f.bloom.uniforms.brightness - 0.025) < 1e-9);
   f.effects.setBloomEnabled(false);
   assert.equal(f.effects.bloomIntensity, 200);
   assert.equal(f.bloom.enabled, false);

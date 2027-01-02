@@ -4,6 +4,7 @@ import {
   buildStarPack,
   parseBscRecord,
 } from '../../scripts/build-bright-stars.mjs';
+import { buildHygPack, splitCsvLine } from '../../scripts/build-hyg-stars.mjs';
 import {
   CUBE_FACES,
   cubeFaceDirection,
@@ -55,6 +56,34 @@ test('the star pack is a flat, rounded column array that counts its drops', () =
   assert.equal(pack.meta.count, 2);
   assert.equal(pack.meta.dropped, 1);
   assert.equal(pack.meta.fetched, '2026-10-19');
+});
+
+// The HYG header and three rows cut to the columns the build reads: the Sun,
+// Sirius and a faint star past the limit; quoting as the database has it.
+const HYG = [
+  '"id","hip","proper","ra","dec","mag","ci"',
+  '0,,Sol,0.0,0.0,-26.7,0.656',
+  '32263,32349,Sirius,6.752481,-16.716116,-1.44,0.009',
+  '99999,,"",1.0,2.0,9.1,',
+  '100000,,"Faint, quoted",2.0,3.0,8.0,',
+].join('\n');
+
+test('HYG rows split on commas outside quotes', () => {
+  assert.deepEqual(splitCsvLine('1,"a, b",,"c ""d"""'), [
+    '1',
+    'a, b',
+    '',
+    'c "d"',
+  ]);
+});
+
+test('the HYG pack keeps stars to the limit, without the Sun', () => {
+  const pack = buildHygPack(HYG, { fetched: '2026-12-23', limit: 8.5 });
+  assert.deepEqual(pack.stars, [101.287, -16.716, -1.44, 0.01, 30, 3, 8, null]);
+  assert.equal(pack.meta.count, 2);
+  assert.equal(pack.meta.dropped, 0);
+  assert.equal(pack.meta.license, 'CC BY-SA 4.0');
+  assert.equal(pack.meta.limit, 8.5);
 });
 
 test('cube faces use the WebGL major-axis layout', () => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the soft Milky Way cube map in src/data/local_data/sky/ from the ESO
+ * Build the Milky Way cube map in src/data/local_data/sky/ from the ESO
  * all-sky Milky Way panorama.
  *
  * Source page: https://www.eso.org/public/images/eso0932a/
@@ -33,15 +33,16 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const FACE_SIZE = 1024;
-export const BLUR_DEG = 0.4;
-// Faint glow is grain of unresolved stars and needs the wide blur; bright
-// parts keep the fine one and their dust lanes. FAINT_RANGE (fraction of
-// black-to-white) is where the two blend.
-export const FAINT_BLUR_DEG = 2;
+export const FACE_SIZE = 2048;
+export const BLUR_DEG = 0.06;
+// Only enough blur to round off the square opening (OPEN_RADIUS); the glow is
+// drawn dim (MILKY_WAY_INTENSITY), so its grain and dust lanes stay as the
+// panorama has them. FAINT_RANGE (fraction of black-to-white) is where the
+// fine and faint blurs blend, should they differ.
+export const FAINT_BLUR_DEG = 0.06;
 const FAINT_RANGE = [0.005, 0.08];
-const WORK_WIDTH = 4096;
-const OPEN_RADIUS = 3;
+const WORK_WIDTH = 6000;
+const OPEN_RADIUS = 2;
 const WEBP_QUALITY = 96;
 // The median sky is black: above it the glow away from the plane reads as
 // grey blotches. SOFT_KNEE eases the cut in so it draws no edges.

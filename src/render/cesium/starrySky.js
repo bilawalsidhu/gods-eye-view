@@ -89,13 +89,14 @@ void main()
 `;
 
 const STAR_FS = `
+uniform float u_starVisibility;
 in vec4 v_color;
 in float v_sigma;
 in float v_radius;
 void main()
 {
     vec2 offset = (gl_PointCoord - 0.5) * (2.0 * v_radius);
-    float alpha = v_color.a *
+    float alpha = v_color.a * u_starVisibility *
         exp(-0.5 * dot(offset, offset) / (v_sigma * v_sigma));
     if (alpha < 1.0 / 512.0) discard;
     out_FragColor = vec4(czm_gammaCorrect(v_color.rgb) * alpha, alpha);
@@ -167,6 +168,8 @@ export class StarrySky {
     this.milkyWayIntensity = MILKY_WAY_INTENSITY;
     /** 0..1 multiplier a style sets to hide the glow (see visualEffects.js). */
     this.milkyWayVisibility = 1;
+    /** 0..1 multiplier on the catalogue stars (glare from the Sun, dayNight.js). */
+    this.starVisibility = 1;
     this._requestRender = requestRender;
     this._rotation = Cesium.Matrix3.clone(Cesium.Matrix3.IDENTITY);
     this._rotationTime = undefined;
@@ -197,7 +200,10 @@ export class StarrySky {
       u_faceRead: () => this._faceRead,
       u_intensity: () => this.milkyWayIntensity * this.milkyWayVisibility,
     };
-    this._starUniforms = uniforms;
+    this._starUniforms = {
+      ...uniforms,
+      u_starVisibility: () => this.starVisibility,
+    };
     const commands = [];
     this._commands = commands;
     // The environment pass reads `derivedCommands` (log depth, HDR, picking)

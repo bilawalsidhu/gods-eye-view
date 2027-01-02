@@ -47,12 +47,12 @@ test('brightness grows with each magnitude and stops at the catalogue limit', ()
 });
 
 test('brighter stars are never smaller or fainter, and both ends clamp', () => {
-  let previous = starAppearance(8);
+  let previous = starAppearance(9);
   assert.deepEqual(previous, {
     sigmaPx: STAR_MIN_SIGMA_PX,
     alpha: STAR_MIN_ALPHA,
   });
-  for (let vmag = 7.5; vmag >= -1.5; vmag -= 0.25) {
+  for (let vmag = 8.5; vmag >= -1.5; vmag -= 0.25) {
     const next = starAppearance(vmag);
     assert.ok(next.sigmaPx >= previous.sigmaPx, `σ shrank at ${vmag}`);
     assert.ok(next.alpha >= previous.alpha, `alpha dropped at ${vmag}`);
@@ -95,11 +95,11 @@ test('vertex data is interleaved per star', () => {
   close(vertices[7], starAppearance(1).alpha, 1e-6);
 });
 
-test('the committed catalogue holds the Yale Bright Star Catalogue', () => {
+test('the committed catalogue holds HYG v4.1 to magnitude 8.5', () => {
   const pack = JSON.parse(readFileSync(skyFile('bright_stars.json'), 'utf8'));
   assert.deepEqual(pack.meta.columns, ['raDeg', 'decDeg', 'vmag', 'bv']);
   assert.equal(pack.stars.length, pack.meta.count * 4);
-  assert.equal(pack.meta.count, 9096);
+  assert.equal(pack.meta.count, 61816);
   let brightest = 0;
   for (let i = 0; i < pack.stars.length; i += 4) {
     const [ra, dec, vmag] = pack.stars.slice(i, i + 4);
@@ -107,10 +107,10 @@ test('the committed catalogue holds the Yale Bright Star Catalogue', () => {
     assert.ok(Number.isFinite(vmag));
     if (vmag < pack.stars[brightest + 2]) brightest = i;
   }
-  // Sirius, α CMa: 06h45m08.9s −16°42′58″, V = −1.46.
+  // Sirius, α CMa: 06h45m08.9s −16°42′58″, V = −1.44 (Hipparcos).
   assert.deepEqual(
     pack.stars.slice(brightest, brightest + 4),
-    [101.287, -16.716, -1.46, 0],
+    [101.287, -16.716, -1.44, 0.01],
   );
   assert.equal(buildStarVertices(pack).count, pack.meta.count);
 });
@@ -121,6 +121,7 @@ test('sky assets stay inside the 5 MB budget', () => {
     ...['px', 'nx', 'py', 'ny', 'pz', 'nz'].map(
       (face) => `milkyway_${face}.webp`,
     ),
+    'earth_at_night.jpg',
   ];
   const total = files.reduce(
     (sum, name) => sum + statSync(skyFile(name)).size,

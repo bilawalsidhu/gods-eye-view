@@ -262,17 +262,23 @@ test('bloom keeps its dead zone and eased uniforms, and is given back', () => {
   assert.deepEqual(f.bloom, f.original);
 });
 
-test('the bloom mapping matches the eased curve', () => {
+test('the bloom mapping only grows with strength', () => {
   assert.deepEqual(bloomUniforms(0), {
-    contrast: 255,
-    brightness: -0.5,
-    sigma: 0.28,
-    delta: 0.2,
+    contrast: 155,
+    brightness: -0.625,
+    sigma: 1,
+    delta: 1,
     stepSize: 1,
   });
-  const full = bloomUniforms(1);
-  assert.ok(Math.abs(full.contrast - 87) < 1e-9);
-  assert.ok(Math.abs(full.sigma - 6.58) < 1e-9);
+  let last = bloomUniforms(0.06);
+  for (let pct = 7; pct <= 100; pct++) {
+    const next = bloomUniforms(pct / 100);
+    assert.equal(next.contrast, 155);
+    assert.ok(next.brightness > last.brightness, `brightness rises at ${pct}%`);
+    assert.ok(next.sigma > last.sigma, `blur widens at ${pct}%`);
+    last = next;
+  }
+  assert.ok(Math.abs(bloomUniforms(1).brightness - 0.025) < 1e-9);
 });
 
 test('sharpen at 0 runs no pass and keeps its amount while off', () => {
