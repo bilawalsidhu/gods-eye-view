@@ -703,14 +703,18 @@ tunnel alignments, using [OpenStreetMap contributors (ODbL)](https://www.openstr
 The CBD pin is a landmark-based area estimate, not a confirmed mount. The new
 traffic and CBD entries record positional uncertainty and do not define camera pose.
 
-Twelve Camera Wall entries were checked and left out:
+The other twelve Camera Wall entries are linked here for reference, but are not
+registered as Melbourne feeds:
 
-- **Eight Windy entries are outside Victoria.** Windy's player titles identify
-  them as Gouaro Bay (New Caledonia, `1454734578`), Aldinga Airfield (SA,
-  `1624671412`), Moranbah Airport (QLD, `1701327133`), Darwin Airport (NT,
-  `1701328846`), Long Reef Golf Club (NSW, `1724350907`), Ambae (Vanuatu,
-  `1739751599`), Launceston Airport (Tasmania, `1793884592`), and Mount Quandong
-  near Proserpine (QLD, `1793898761`).
+- **Eight Windy entries are outside Victoria.** View them through Windy:
+  [Gouaro Bay (New Caledonia)](https://www.windy.com/webcams/1454734578),
+  [Aldinga Airfield (SA)](https://www.windy.com/webcams/1624671412),
+  [Moranbah Airport (QLD)](https://www.windy.com/webcams/1701327133),
+  [Darwin Airport (NT)](https://www.windy.com/webcams/1701328846),
+  [Long Reef Golf Club (NSW)](https://www.windy.com/webcams/1724350907),
+  [Ambae (Vanuatu)](https://www.windy.com/webcams/1739751599),
+  [Launceston Airport (Tasmania)](https://www.windy.com/webcams/1793884592), and
+  [Mount Quandong near Proserpine (QLD)](https://www.windy.com/webcams/1793898761).
 - **Three Gippsland Ports HLS URLs returned HTTP 404.** The
   [operator's webcam page](https://gippslandports.vic.gov.au/boating/webcams/)
   identifies the two Lakes Entrance cameras (Jemmy's Point and Flagstaff) and
