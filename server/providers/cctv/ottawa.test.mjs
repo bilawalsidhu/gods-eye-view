@@ -4,14 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCctvCatalog } from './catalog.js';
-import {
-  OTTAWA_CAMERAS_URL,
-  OTTAWA_IMAGE_ORIGIN,
-} from './constants.js';
-import {
-  fallbackHeadingFromId,
-  pinnedCameraUrl,
-} from './normalize.js';
+import { OTTAWA_CAMERAS_URL, OTTAWA_IMAGE_ORIGIN } from './constants.js';
+import { fallbackHeadingFromId, pinnedCameraUrl } from './normalize.js';
 import {
   _resetOttawaCertificateWarningForTest,
   loadOttawaSourcesFromOpenData,
@@ -65,7 +59,10 @@ test('without OTTAWA_CAMERA_CERTIFICATE the Ottawa pack is skipped with no reque
   });
   assert.deepEqual(await loadOttawaSourcesFromOpenData({}, {}), []);
   assert.deepEqual(
-    await loadOttawaSourcesFromOpenData({}, { OTTAWA_CAMERA_CERTIFICATE: '  ' }),
+    await loadOttawaSourcesFromOpenData(
+      {},
+      { OTTAWA_CAMERA_CERTIFICATE: '  ' },
+    ),
     [],
   );
   assert.equal(fetchMock.mock.callCount(), 0);
@@ -75,11 +72,17 @@ test('without OTTAWA_CAMERA_CERTIFICATE the Ottawa pack is skipped with no reque
 
 test('Ottawa frame URLs are signed only inside the opendata camera path', () => {
   assert.equal(
-    ottawaAuthorizedFrameUrl('https://traffic.ottawa.ca/opendata/camera?c=16', CERT),
+    ottawaAuthorizedFrameUrl(
+      'https://traffic.ottawa.ca/opendata/camera?c=16',
+      CERT,
+    ),
     'https://traffic.ottawa.ca/opendata/camera?c=16&certificate=CERT123&id=gev',
   );
   assert.equal(
-    ottawaAuthorizedFrameUrl('https://traffic.ottawa.ca/opendata/camera?c=16', {}),
+    ottawaAuthorizedFrameUrl(
+      'https://traffic.ottawa.ca/opendata/camera?c=16',
+      {},
+    ),
     '',
     'no certificate, no signed URL',
   );
@@ -202,6 +205,7 @@ test('CCTV catalog merges Ottawa cameras with a certificate and CCTV_OTTAWA_ENAB
     CCTV_SOURCES_FILE: undefined,
     CCTV_SOURCES_JSON: undefined,
     CCTV_FORCE_AUSTIN: undefined,
+    CCTV_MONTE_HERMOSO_ENABLED: '0',
     CCTV_PREFER_AUSTIN: undefined,
     CCTV_MAX_SOURCES: undefined,
     CCTV_OTTAWA_ENABLED: undefined,

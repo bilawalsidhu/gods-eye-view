@@ -32,6 +32,12 @@ before. The sky
 times the sky's direction, each face closed (an `ImageBitmap`) once it is on
 the GPU or the sky is destroyed; its own faces are read as before.
 
+CCTV includes Montevisión's public Peatonal Dufaur camera in Monte Hermoso,
+Argentina, as published by Noticias Monte Hermoso. The pack uses the existing
+HLS MPEG-TS relay and is disabled with `CCTV_MONTE_HERMOSO_ENABLED=0`.
+Its label and credit identify an approximate pedestrian-area map reference,
+and the synthetic bearing retains the estimated-heading presentation.
+
 Smart Layers (`src/smartLayers/`, `src/ui/smartLayersPresenter.js`,
 `src/ui/views/panels/SmartLayersSwitch.vue`) adapts an allowlisted set of data
 layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
