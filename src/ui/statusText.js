@@ -82,6 +82,33 @@ const FEED_ERROR_PATTERNS = [
         { count: formatNumber(Number(groups)) },
       ),
   ],
+  // Street Traffic running on simulated flow because the live flow failed
+  // (traffic/model.js trafficFeedPresentation); the reason is from flow.js.
+  [
+    /^SIMULATED — (.+)$/,
+    ([, reason]) =>
+      t('SIMULATED — {reason}', { reason: translateKnown(reason) }),
+  ],
+  // AIS feed states with a number or the server's detail in them
+  // (vessels/queries.js deriveAisFeedError); the fixed ones are catalog keys.
+  [
+    /^feed silent (\d+)s — no AIS data$/,
+    ([, seconds]) => t('feed silent {seconds}s — no AIS data', { seconds }),
+  ],
+  [
+    /^feed down — retrying slowly \(attempt (\d+)\)$/,
+    ([, attempt]) =>
+      t('feed down — retrying slowly (attempt {attempt})', { attempt }),
+  ],
+  [
+    /^reconnecting to feed… \(attempt (\d+)\)$/,
+    ([, attempt]) =>
+      t('reconnecting to feed… (attempt {attempt})', { attempt }),
+  ],
+  [
+    /^feed unavailable \((.+)\)$/,
+    ([, detail]) => `${t('feed unavailable')} (${detail})`,
+  ],
   [
     /^(.+) feed unavailable$/,
     ([, feed]) => t('{feed} feed unavailable', { feed: translateKnown(feed) }),
