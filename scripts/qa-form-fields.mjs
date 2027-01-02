@@ -19,13 +19,41 @@ const check = (name, passed, detail) => {
     console.log(JSON.stringify(detail));
   }
 };
-const openPanel = (id) =>
-  page.evaluate((panel) => {
-    window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
-      persist: false,
-      syncShare: false,
-    });
-  }, id);
+const openPanel = async (id) => {
+  await page.waitForFunction(
+    () =>
+      document.body.classList.contains('mobile-shell') ===
+      matchMedia('(max-width: 720px)').matches,
+    { timeout: 10_000, polling: 50 },
+  );
+  const sheet =
+    id === 'pp-toggles' ? 'more' : id === 'scene-panel' ? 'layers' : null;
+  await page.evaluate(
+    (panel, targetSheet) => {
+      if (
+        targetSheet &&
+        document.body.classList.contains('mobile-shell') &&
+        document.body.dataset.mobileSheet !== targetSheet
+      ) {
+        document
+          .querySelector(`#mobile-tab-bar [data-mobile-sheet="${targetSheet}"]`)
+          ?.click();
+      }
+      window.__godsEyeView.styleManager.setPanelCollapsed(panel, false, {
+        persist: false,
+        syncShare: false,
+      });
+    },
+    id,
+    sheet,
+  );
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+};
 const showHudLayout = async () => {
   await openPanel('pp-toggles');
   await page.waitForSelector('#hud-toggle', { visible: true });
