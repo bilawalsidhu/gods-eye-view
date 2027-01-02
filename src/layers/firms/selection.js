@@ -2,6 +2,7 @@ import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
+  isFireDetectionKey,
 } from '../../data/firmsLabels.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
@@ -83,7 +84,8 @@ export function createSelection({
     requestWorldFocus({
       kind: 'fire',
       id: fireDetectionKey(fire),
-      label: t('FIRE'),
+      label:
+        fire.provider === 'conae-goes' ? t('THERMAL DETECTION') : t('FIRE'),
       position: components.model.firePosition(fire),
       ...(Number.isFinite(rangeM) && rangeM > 0 ? { rangeM } : {}),
     });
@@ -103,9 +105,6 @@ export function createSelection({
     return layerState._pickIndexById.get(hit.id) ?? null;
   }
 
-  /** The shown detections by their key, for the shown set they were made from. */
-  let keyed = { fires: null, byKey: null };
-
   /**
    * Resolve a click to one of this layer's fire records through the
    * application's stand-in for its markers (`setMarkerStandIn`), or null:
@@ -119,14 +118,12 @@ export function createSelection({
     if (!screenPosition) return null;
     const record = layerState._standIn?.hitTest(screenPosition);
     if (!record) return null;
-    if (keyed.fires !== layerState._fires)
-      keyed = {
-        fires: layerState._fires,
-        byKey: new Map(
-          layerState._fires.map((fire) => [fireDetectionKey(fire), fire]),
-        ),
-      };
-    return keyed.byKey.get(fireDetectionKey(record)) ?? null;
+    const key = fireDetectionKey(record);
+    const [fire] = components.ingestion.firesWithKeys(
+      new Set([key]),
+      components.rendering.shownFires(),
+    );
+    return fire ?? null;
   }
 
   /** Draw again after the held fires changed the shown set. */
@@ -162,7 +159,7 @@ export function createSelection({
    */
   function pickById(id) {
     const key = String(id ?? '');
-    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    if (!layerState._enabled || !isFireDetectionKey(key)) return false;
     const [fire] = components.ingestion.firesWithKeys(new Set([key]));
     if (!fire) return false;
     if (fire !== layerState._selectedFire) selectFire(fire);
@@ -237,11 +234,11 @@ export function createSelection({
       id: recordId,
       layerId: id,
       layerName: name,
-      source: 'NASA FIRMS',
+      source: components.model.fireSource(fire),
       // Hidden with the layer: the context store reads its `show`.
       dataSource: layerState._visibility,
       // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
-      label: `Fire · FRP ${components.model.formatFrp(fire.frp)} MW`,
+      label: components.model.detectionLabel(fire),
       latitude: fire.lat,
       longitude: fire.lon,
       properties: {

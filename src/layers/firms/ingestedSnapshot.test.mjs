@@ -2,15 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import * as Cesium from 'cesium';
 import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { applySpotlight, clearSpotlight } from '../../data/spotlight.js';
 import { collectShownAges, MINUTE_MS } from '../../ui/ageTick.js';
 import { layerSnapshot } from '../../data/layerSnapshot.js';
 import { worldClock } from '../../time/worldClock.js';
+import { fireDetectionKey } from '../../data/firmsLabels.js';
 import { setLocale } from '../../i18n/index.js';
+import { fakeInput } from '../../input/testDoubles.mjs';
+import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
+import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 
 // Selection and Spotlight dispatch window events: stub `window` under Node.
 globalThis.window ??= new EventTarget();
+globalThis.CustomEvent ??= class extends Event {
+  constructor(type, options) {
+    super(type);
+    this.detail = options?.detail;
+  }
+};
 
 // The memory tests run gc() to check the layer lets go of old fires.
 v8.setFlagsFromString('--expose-gc');
@@ -502,6 +513,151 @@ test('releaseMemory() frees the snapshot after the last listener unsubscribed', 
   assert.equal(refs.fire.deref(), undefined, 'its adapted fires are freed');
 });
 
+/** A layer whose fires an application draws, and a click that selects one. */
+function layerWithStandIn(t, feed) {
+  // What drawing the glows and placing the card ask of the page.
+  const context = {
+    createRadialGradient: () => ({ addColorStop() {} }),
+    fillRect() {},
+  };
+  const canvas = { getContext: () => context, toDataURL: () => 'data:,' };
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => canvas };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  t.mock.method(Cesium.SceneTransforms, 'worldToWindowCoordinates', () => ({
+    x: 200,
+    y: 300,
+  }));
+  const { layer } = layerOn(t, feed);
+  const viewer = {
+    scene: { pick: () => null, canvas: {} },
+    dataSources: { add() {}, remove() {} },
+  };
+  bindFakeCesiumScene(viewer, { draw: fakeDrawPort() });
+  layer.attachShellServices({ imageryHost: () => ({ kind: 'none' }) });
+  const input = fakeInput(viewer);
+  let drawn = null;
+  layer.setMarkerStandIn({ hitTest: () => drawn });
+  return {
+    layer,
+    viewer,
+    /** Without an index, repeat the last hit even if the drawing is stale. */
+    click(index) {
+      if (index !== undefined) drawn = { ...layer.getShownFires()[index] };
+      input.click({ x: 400, y: 300 });
+      return fireDetectionKey(drawn);
+    },
+  };
+}
+
+const twoFires = async () => snapshot([fire(30, 75), fire(31, 4)]);
+
+test('releaseMemory() frees the fires after one was clicked, and the next load selects by click again', async (t) => {
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: twoFires,
+  });
+  await layer.enable(viewer);
+  const old = await (async () => {
+    assert.equal(click(0), layer.getSelectedInfo().id);
+    const refs = layer.getShownFires().map((each) => new WeakRef(each));
+    layer.disable();
+    assert.equal(layer.releaseMemory(), true);
+    return refs;
+  })();
+  await collect();
+  assert.deepEqual(
+    old.map((ref) => ref.deref()?.frp),
+    [undefined, undefined],
+    'the fires are freed',
+  );
+
+  await layer.enable(viewer);
+  assert.equal(layer.getSelectedInfo(), null);
+  assert.equal(click(1), layer.getSelectedInfo().id);
+  assert.equal(layer.getSelectedInfo().frp, 4);
+});
+
+test('a refresh frees the fires that left the feed after one was clicked', async (t) => {
+  let answer = await twoFires();
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => answer,
+  });
+  await layer.enable(viewer);
+  click(0);
+  const old = new WeakRef(layer.getShownFires()[1]);
+  answer = snapshot([fire(40, 20)]);
+  await layer.update();
+  await collect();
+  assert.equal(old.deref()?.frp, undefined);
+});
+
+test('stand-in clicks distinguish providers and respect filters across queued refreshes', async (t) => {
+  // Only the provider distinguishes these two keys.
+  const nasa = { ...fire(-27, 75), satellite: 'GOES-19' };
+  const goes = {
+    ...nasa,
+    provider: 'conae-goes',
+    acqMs: Date.UTC(2026, 10, 4, 12),
+    instrument: 'GOES',
+    frp: null,
+    confidence: null,
+  };
+  let reads = 0;
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => {
+      reads++;
+      return snapshot([nasa, goes]);
+    },
+  });
+  await layer.enable(viewer);
+  const nasaKey = click(0);
+  assert.equal(layer.getSelectedInfo().id, nasaKey);
+  const goesKey = click(1);
+  assert.match(goesKey, /^conae-goes:/);
+  assert.equal(goesKey.replace('conae-goes:', 'firms:'), nasaKey);
+  assert.equal(layer.getSelectedInfo().id, goesKey);
+
+  layer.setParams({ confidence: 'high' });
+  await Promise.all([layer.update(), layer.update(), layer.update()]);
+  assert.equal(reads, 3, 'initial load, one read and one follow-up');
+  assert.equal(layer.getSelectedInfo().id, goesKey);
+  assert.equal(layer.getSelectedInfo().source, 'CONAE GOES');
+  assert.deepEqual(frps(layer.getShownFires()), [75, null]);
+  layer.clearSelection(goesKey);
+  assert.deepEqual(frps(layer.getShownFires()), [75]);
+  click();
+  assert.equal(layer.getSelectedInfo(), null, 'filtered CONAE hit is stale');
+
+  assert.ok(layer.pickById(goesKey), 'Context can still hold a hidden hit');
+  assert.equal(click(0), nasaKey);
+  assert.equal(layer.getSelectedInfo().id, nasaKey);
+  applySpotlight({
+    layers: [layer.id],
+    mode: 'exclude',
+    filters: [{ field: 'frp', op: 'eq', value: 75 }],
+  });
+  assert.equal(layer.getSelectedInfo().id, nasaKey, 'the card stays selected');
+  assert.deepEqual(layer.getShownFires(), []);
+  layer.clearSelection(nasaKey);
+  click();
+  assert.equal(layer.getSelectedInfo(), null, 'Spotlight hides the marker');
+});
+
+test('a stand-in click resolves duplicate keys to the first shown fire like Context', async (t) => {
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => snapshot([fire(30, 4), fire(30, 75)]),
+  });
+  await layer.enable(viewer);
+  const key = click(1);
+  assert.equal(layer.getSelectedInfo().frp, 4);
+  layer.clearSelection(key);
+  assert.ok(layer.pickById(key));
+  assert.equal(layer.getSelectedInfo().frp, 4);
+});
+
 for (const unsubscribe of [false, true]) {
   const scenario = unsubscribe
     ? 'after the last unsubscribe'
@@ -529,3 +685,310 @@ for (const unsubscribe of [false, true]) {
     assert.equal(old.deref(), undefined);
   });
 }
+
+test('queued mixed-source reads preserve partial status, attribution and unknowns', async (t) => {
+  const goes = {
+    ...fire(-27, null),
+    provider: 'conae-goes',
+    confidence: null,
+    brightness: null,
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    acqMs: Date.UTC(2026, 11, 18),
+  };
+  const nasa = fire(-28, 75);
+  const partial = snapshot([goes], {
+    sourceLabel: 'CONAE GOES',
+    sources: [
+      { source: 'NASA FIRMS', ok: false, count: 0 },
+      { source: 'CONAE GOES', ok: true, count: 1 },
+    ],
+  });
+  const recovered = snapshot([goes, nasa], {
+    sourceLabel: 'NASA FIRMS + CONAE GOES',
+    sources: [
+      { source: 'NASA FIRMS', ok: true, count: 1 },
+      { source: 'CONAE GOES', ok: true, count: 1 },
+    ],
+  });
+  const reads = [];
+  const { layer, heard } = layerOn(t, {
+    getSnapshot: () => new Promise((resolve) => reads.push(resolve)),
+  });
+  const enabling = layer.enable(null);
+  await flush();
+  const update = layer.update();
+  const coalesced = layer.update();
+  assert.equal(reads.length, 1);
+  reads.shift()(partial);
+  await enabling;
+  await flush();
+  assert.equal(heard.count, 1);
+  assert.equal(layer.ingestedSnapshot(), partial);
+  assert.equal(layer.source, 'CONAE GOES');
+  assert.deepEqual(layer.getStats().sources, partial.sources);
+  assert.equal(layer.getStats().error, null);
+  assert.equal(layer.getStats().partial, true);
+  assert.equal(layer.getStats().loading, true);
+  assert.equal(
+    layerSnapshot({ id: 'local-firms', enabled: true, stats: layer.getStats() })
+      .feedState,
+    'loading',
+  );
+  assert.equal(layer.getStats().keyRequired, false);
+  assert.equal(layer.getShownFires()[0].provider, 'conae-goes');
+  assert.equal(layer.getShownFires()[0].frp, null);
+  assert.equal(layer.getShownFires()[0].confidence, null);
+  layer.setParams({ minFrp: 20, confidence: 'high' });
+  assert.deepEqual(layer.getShownFires(), []);
+  const before = heard.count;
+  assert.equal(reads.length, 1);
+  reads.shift()(recovered);
+  await Promise.all([update, coalesced]);
+  assert.equal(heard.count, before + 1);
+  assert.equal(layer.ingestedSnapshot(), recovered);
+  assert.equal(layer.source, 'NASA FIRMS + CONAE GOES');
+  assert.deepEqual(layer.getStats().sources, recovered.sources);
+  assert.equal(layer.getStats().error, null);
+  assert.deepEqual(frps(layer.getShownFires()), [75]);
+  layer.setParams({ minFrp: 0, confidence: 'all' });
+  assert.deepEqual(frps(layer.getShownFires()), [null, 75]);
+  assert.deepEqual(
+    layer.getShownFires().map((record) => record.provider),
+    ['conae-goes', 'firms'],
+  );
+});
+
+test('a CONAE selection survives a filtered refresh and has a stable Context key', async (t) => {
+  const goes = {
+    ...fire(-27, null),
+    provider: 'conae-goes',
+    confidence: null,
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    acqMs: Date.UTC(2026, 11, 18),
+  };
+  const { layer } = layerOn(t, {
+    getSnapshot: async () => snapshot([goes, fire(-27, 75)]),
+  });
+  await layer.enable(null);
+  const key = fireDetectionKey(layer.getShownFires()[0]);
+  assert.ok(layer.pickById(key));
+  const record = layer.getContextRecord(key);
+  assert.equal(record.source, 'CONAE GOES');
+  assert.equal(record.confidence, null);
+  assert.equal(record.frp, null);
+  layer.setParams({ minFrp: 20, confidence: 'high' });
+  const seen = [];
+  const off = layer.subscribeFires(() => seen.push(layer.getSelectedInfo()));
+  await layer.update();
+  off();
+  assert.deepEqual(
+    seen.map((record) => record?.id),
+    [key],
+  );
+  assert.equal(seen[0].source, 'CONAE GOES');
+  assert.deepEqual(frps(layer.getShownFires()), [null, 75]);
+  layer.clearSelection(key);
+  assert.deepEqual(frps(layer.getShownFires()), [75]);
+});
+
+test('a broken subscriber cannot turn a partial feed into a failed read', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let answer = snapshot([fire(30, 75)], {
+    sourceLabel: 'NASA FIRMS',
+    sources: [
+      { source: 'NASA FIRMS', ok: true, count: 1 },
+      { source: 'CONAE GOES', ok: false, count: 0 },
+    ],
+  });
+  const { layer } = layerOn(t, {
+    getSnapshot: async () => {
+      if (!answer) throw new Error('offline');
+      return answer;
+    },
+  });
+  const seen = [];
+  const broken = layer.subscribeFires(() => {
+    throw new Error('listener');
+  });
+  const off = layer.subscribeFires(() => seen.push(layer.getStats()));
+  await layer.enable(null);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].loading, false);
+  assert.equal(seen[0].error, null);
+  assert.equal(seen[0].partial, true);
+  assert.match(seen[0].loadingLabel, /PARTIAL.*CONAE GOES/);
+  assert.equal(layer.getStats().error, seen[0].error);
+  assert.equal(layer.source, 'NASA FIRMS');
+  answer = null;
+  await layer.update();
+  assert.equal(seen.length, 1);
+  answer = { keyRequired: true };
+  await layer.update();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].loading, false);
+  assert.equal(seen[1].keyRequired, true);
+  broken();
+  off();
+});
+
+test('shown lists are read-only and unchanged filter results are silent', async (t) => {
+  const { layer, heard } = layerOn(t, {
+    getSnapshot: async () => snapshot([fire(30, 75)]),
+  });
+  await layer.enable(null);
+  const shown = layer.getShownFires();
+  assert.ok(Object.isFrozen(shown));
+  layer.setParams({ minFrp: 20 });
+  assert.equal(layer.getShownFires(), shown);
+  assert.equal(heard.count, 1);
+  layer.disable();
+  assert.ok(Object.isFrozen(layer.getShownFires()));
+  assert.equal(layer.getShownFires(), layer.getShownFires());
+});
+
+// Paired detections have the same time, position and satellite. Only the
+// provider distinguishes their keys. The GOES records have no reported FRP.
+function mixedPairs() {
+  return Array.from({ length: 3750 }, (_, i) => {
+    const nasa = { ...fire(-27 + i / 1000, 75), satellite: 'GOES-19' };
+    return [
+      nasa,
+      {
+        ...nasa,
+        provider: 'conae-goes',
+        instrument: 'GOES',
+        acqMs: Date.UTC(2026, 10, 4, 12),
+        frp: null,
+        confidence: null,
+      },
+    ];
+  }).flat();
+}
+
+test('mixed walk keeps a selected GOES slot through queued reads and switches providers immediately', async (t) => {
+  const records = mixedPairs();
+  let reads = 0;
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => {
+      reads++;
+      return snapshot([...records]);
+    },
+  });
+  viewer.camera = { positionCartographic: { height: 1_500_000 } };
+  await layer.enable(viewer);
+  const nasa = fireDetectionKey(layer.getShownFires()[0]);
+  const goes = click(1);
+  assert.equal(goes.replace('conae-goes:', 'firms:'), nasa);
+  const query = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(query);
+  const slot = source.order[0];
+  assert.equal(source.ids[slot], goes);
+  assert.notEqual(source.slotOf(nasa), slot);
+  const before = source.describe(slot);
+  await Promise.all([layer.update(), layer.update(), layer.update()]);
+  assert.equal(reads, 3);
+  assert.equal(layer.getDetectionSource(query).listing, true);
+  assert.equal(source.order[0], slot);
+  assert.notEqual(source.describe(slot), before);
+  assert.equal(source.describe(slot), layer.getShownFires()[1]);
+  assert.equal(layer.getSelectedInfo().frp, null);
+  layer.getDetectionSource(null);
+  assert.equal(click(0), nasa);
+  assert.equal(layer.getDetectionSource(query).listing, false);
+  assert.equal(source.ids[source.order[0]], nasa);
+  assert.equal(source.count, 7500);
+  assert.equal(click(1), goes);
+  layer.setParams({ confidence: 'high' });
+  assert.equal(layer.getDetectionSource(query).count, 3751);
+  assert.equal(source.ids[source.order[0]], goes);
+  layer.clearSelection(goes);
+  assert.equal(layer.getDetectionSource(query).count, 3750);
+  assert.equal(source.slots.has(goes), false);
+  assert.ok(source.slots.has(nasa));
+});
+
+test('mixed walk releases both providers after a completed refresh and during zoom', async (t) => {
+  let records = mixedPairs();
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => snapshot([...records]),
+  });
+  viewer.camera = { positionCartographic: { height: 1_500_000 } };
+  await layer.enable(viewer);
+  const goes = click(1);
+  const all = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(all);
+  const gone = layer
+    .getShownFires()
+    .slice(-2)
+    .map((f) => new WeakRef(f));
+  records = records.slice(0, -2);
+  await layer.update();
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  layer.getDetectionSource(null);
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  assert.equal(source.count, 7498);
+  assert.equal(source.slots.size, 7498);
+  assert.equal(source.ids[source.order[0]], goes);
+  await collect();
+  assert.deepEqual(
+    gone.map((ref) => ref.deref()?.provider),
+    [undefined, undefined],
+  );
+
+  const few = { ...all, maxCount: 300 };
+  layer.getDetectionSource(few);
+  const current = layer
+    .getShownFires()
+    .slice(0, 2)
+    .map((f) => new WeakRef(f));
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  assert.equal(source.count, 300);
+  assert.equal(source.slots.size, 3300);
+  layer.disable();
+  assert.equal(layer.releaseMemory(), true);
+  assert.equal(source.listing, false);
+  assert.equal(source.slots.size, 0);
+  await collect();
+  assert.deepEqual(
+    current.map((ref) => ref.deref()?.provider),
+    [undefined, undefined],
+  );
+});
+
+test('mixed walk prelists zoom in batches without exposing the tail or losing a held GOES fire', async (t) => {
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => snapshot(mixedPairs()),
+  });
+  viewer.camera = { positionCartographic: { height: 3_000_000 } };
+  await layer.enable(viewer);
+  const goes = click(7499);
+  const ahead = { mode: 'DENSE', maxCount: 300, ahead: 7500 };
+  const all = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(ahead);
+  const keys = () =>
+    Array.from(source.order.slice(0, source.count), (s) => source.ids[s]);
+  const first = keys();
+  assert.equal(first.length, 300);
+  assert.equal(first[0], goes);
+  for (const size of [3300, 6300, 7500]) {
+    layer.getDetectionSource(ahead);
+    assert.equal(source.slots.size, size);
+    assert.deepEqual(keys(), first);
+  }
+  viewer.camera.positionCartographic.height = 1_500_000;
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  const expected = [...layer.getShownFires()]
+    .sort((a, b) => b.frp - a.frp)
+    .map(fireDetectionKey);
+  assert.equal(expected.pop(), goes);
+  assert.deepEqual(keys(), [goes, ...expected]);
+
+  layer.getDetectionSource({ ...all, maxCount: 300 });
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  layer.setParams({ minFrp: 20 });
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  assert.equal(source.slots.size, 3751);
+  assert.deepEqual(keys(), [goes, ...expected.slice(0, 3750)]);
+});

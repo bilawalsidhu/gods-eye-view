@@ -1,5 +1,16 @@
 # God's Eye View Current State
 
+Active Fires optionally includes CONAE’s `FocosGOES_24hs` WFS product when
+`CONAE_GOES_ENABLED=1`. It uses the existing `/api/firms` snapshot and map layer,
+with an independent 10-minute memory cache, fixed upstream URL, bounded reads,
+single-flight refresh and failure backoff. FIRMS retains its key, quota and
+30-minute memory/disk cache. Either provider can run alone; partial failures
+and stale data remain visible. CONAE acquisition dates explicitly identify
+UTC-3 and are converted to UTC. Missing GOES confidence remains null in cards,
+selection context and analyst records. These are thermal observations, not
+confirmed wildfire incidents. See [CONAE-GOES.md](CONAE-GOES.md) for the source
+contract, implementation rationale and live-source verification limits.
+
 This is the current runtime/source-of-truth snapshot for the project.
 Which module owns each part of the UI is in [UI ownership](UI-OWNERSHIP.md).
 

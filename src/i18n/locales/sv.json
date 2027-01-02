@@ -654,7 +654,6 @@
   "≥ {value} MW": "≥ {value} MW",
   "⌖ LOWER GORGE": "⌖ NEDRE RAVINEN",
   "■ RELEASE CAMERA": "■ SLÄPP KAMERAN",
-  "▲ {frp} MW": "▲ {frp} MW",
   "▶ PLAY": "▶ SPELA",
   "▶ PLAY SCENE": "▶ SPELA SCEN",
   "▶ PLAY SHOT": "▶ SPELA TAGNING",
@@ -1878,7 +1877,6 @@
   "Finish ChatGPT sign-in in the browser. Waiting for it to complete…": "Slutför ChatGPT-inloggningen i webbläsaren. Väntar på att den ska bli klar …",
   "fire": "brand",
   "FIRE": "BRAND",
-  "FIRE · {frp} MW": "BRAND · {frp} MW",
   "FIRE · {name}": "BRAND · {name}",
   "Fire · FRP {frp} MW": "Brand · FRP {frp} MW",
   "fire behavior|Active": "Aktiv",
@@ -5590,5 +5588,21 @@
   "No recent questions": "Inga senaste frågor",
   "Finland and the Baltic only": "Endast Finland och Östersjön",
   "Zoom in to load ships": "Zooma in för att ladda fartyg",
-  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}",
+  "confidence not published": "konfidens ej publicerad",
+  "THERMAL DETECTION · {frp}": "TERMISK DETEKTION · {frp}",
+  "FIRE · {frp}": "BRAND · {frp}",
+  "CONAE GOES · thermal anomaly, not a confirmed wildfire": "CONAE GOES · termisk avvikelse, ingen bekräftad skogsbrand",
+  "confidence n/a": "konfidens ej tillgänglig",
+  "▲ {frp}": "▲ {frp}",
+  "{count} DETECTIONS": {
+    "one": "{count} DETEKTION",
+    "other": "{count} DETEKTIONER"
+  },
+  "FRP n/a": "FRP ej tillgänglig",
+  "{value} MW": "{value} MW",
+  "FRP {value}": "FRP {value}",
+  "Thermal detection · {frp}": "Termisk detektion · {frp}",
+  "THERMAL DETECTION": "TERMISK DETEKTION",
+  "PARTIAL · {sources} unavailable": "DELVIS · {sources} ej tillgängliga"
 }

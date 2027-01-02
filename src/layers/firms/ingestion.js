@@ -63,7 +63,13 @@ export function createIngestion({
       // The fires change in several steps below; listeners hear once, after.
       components.rendering.holdFireNews();
       layerState._keyRequired = false;
+      layerState._sources = Array.isArray(payload.sources)
+        ? payload.sources
+        : [];
+      // Preserve upstream partial-feed semantics: only an outright failed
+      // refresh sets error; named missing providers remain in sources.
       layerState._error = null;
+      layerState._sourceLabel = payload.sourceLabel || config.source;
       layerState._stale = Boolean(payload?.stale);
       // A snapshot of the 24 hours to a set time names it; one of the
       // trailing 24 hours to now does not.
@@ -135,8 +141,8 @@ export function createIngestion({
     }
   }
 
-  /** The loaded fires with these detection keys; only fires at a key's position are keyed. */
-  function firesWithKeys(keys) {
+  /** The fires with these detection keys, of the loaded ones or of `fires`; only fires at a key's position are keyed. */
+  function firesWithKeys(keys, fires = layerState._allFires) {
     const found = new Set();
     if (!keys.size) return found;
     const wanted = [...keys].map((key) => {
@@ -144,7 +150,7 @@ export function createIngestion({
       return { key, lat: Number(lat), lon: Number(lon) };
     });
     const resolved = new Set();
-    for (const fire of layerState._allFires) {
+    for (const fire of fires) {
       for (const { key, lat, lon } of wanted)
         if (
           !(Math.abs(fire.lat - lat) > 0.0001) &&

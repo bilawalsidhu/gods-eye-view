@@ -96,6 +96,50 @@ test('impossible acquisition dates stay untimed instead of rolling forward', () 
   assert.equal(leap.acqMs, Date.UTC(2024, 1, 29, 0, 45));
 });
 
+test('FIRMS rejects missing, malformed and out-of-range acquisition fields without losing detections', () => {
+  const invalid = [
+    ['2026-02-29', '1200'],
+    ['2026-00-01', '1200'],
+    ['2026-01-00', '1200'],
+    ['2026-01-32', '1200'],
+    ['2026-07-16junk', '1200'],
+    ['2026-07-16', null],
+    ['2026-07-16', undefined],
+    ['2026-07-16', ''],
+    ['2026-07-16', '24:00'],
+    ['2026-07-16', '2360'],
+    ['2026-07-16', '-1'],
+    [null, '1200'],
+  ];
+  const cache = new Map();
+  for (const [date, time] of invalid) {
+    assert.equal(parseAcquisitionMs(date, time, cache), 0, `${date}:${time}`);
+    const [fire] = adaptFirmsRecords([
+      proxyRecord({ acqDate: date, acqTime: time }),
+    ]);
+    assert.equal(fire.acqMs, 0, `${date}:${time}`);
+    assert.equal(fire.index, 0); // Untimed observations remain selectable.
+  }
+  assert.equal(parseAcquisitionMs('2026-02-29', '1200', cache), 0);
+  assert.ok(cache.has('2026-02-29:1200'));
+});
+
+test('FIRMS preserves leap day, midnight, the last minute and UTC day boundaries', () => {
+  for (const [date, time, expected] of [
+    ['2024-02-29', '2359', Date.UTC(2024, 1, 29, 23, 59)],
+    ['2026-02-28', '2359', Date.UTC(2026, 1, 28, 23, 59)],
+    ['2026-03-01', '0', Date.UTC(2026, 2, 1)],
+    ['2026-12-31', '2359', Date.UTC(2026, 11, 31, 23, 59)],
+    ['2027-01-01', '0000', Date.UTC(2027, 0, 1)],
+  ]) {
+    assert.equal(parseAcquisitionMs(date, time), expected, `${date}:${time}`);
+    const [fire] = adaptFirmsRecords([
+      proxyRecord({ acqDate: date, acqTime: time }),
+    ]);
+    assert.equal(fire.acqMs, expected);
+  }
+});
+
 test('daynight "D" → night false', () => {
   const [fire] = adaptFirmsRecords([proxyRecord({ daynight: 'D' })]);
   assert.equal(fire.night, false);
@@ -180,4 +224,28 @@ test('an empty entry after the fires held is skipped, as when adapted anew', () 
   const before = { records: [record], fires: adaptFirmsRecords([record]) };
   const list = [record, undefined, null, proxyRecord({ lat: 3 })];
   assert.deepEqual(adaptFirmsRecords(list, before), adaptFirmsRecords(list));
+});
+
+test('reused mixed-source fires retain provider identity and unknown GOES measurements', () => {
+  const nasa = proxyRecord();
+  const goes = proxyRecord({
+    provider: 'conae-goes',
+    instrument: 'GOES',
+    satellite: 'GOES-19',
+    frp: null,
+    confidence: null,
+    brightness: null,
+    acqMs: Date.UTC(2026, 6, 16),
+  });
+  const records = [nasa, goes];
+  const fires = adaptFirmsRecords(records);
+  fires[1]._detKey = 'conae-key';
+  const next = adaptFirmsRecords([...records], { records, fires });
+  assert.equal(next[0].provider, 'firms');
+  assert.equal(next[1].provider, 'conae-goes');
+  assert.equal(next[1].frp, null);
+  assert.equal(next[1].confidence, null);
+  assert.equal(next[1].brightness, null);
+  assert.equal(next[1].acqMs, goes.acqMs);
+  assert.equal(next[1]._detKey, 'conae-key');
 });
