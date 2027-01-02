@@ -1,1 +1,0 @@
-- Scrubbing the timeline a long way no longer makes vessels, flights and military flights vanish until the new time loads: each is held at its nearest known position, then moves to where it was once that time has loaded (Sameh Khamis, #2158).

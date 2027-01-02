@@ -1,12 +1,12 @@
 /** Smallest area asked for around the view, in kilometres. */
 export const VIEW_AREA_MIN_RADIUS_KM = 10;
-/** Largest area asked for; a wider view asks for every vessel instead. */
+/** Largest area asked for; a wider view names none, and its source decides what that gives. */
 export const VIEW_AREA_MAX_RADIUS_KM = 450;
 
 /**
  * The radius worth asking for from a camera this high, in kilometres: about
  * the height, so the area covers what a camera looking down shows. Null when
- * the view is wide enough that every vessel is wanted.
+ * the view is too wide to name an area.
  */
 export function viewAreaRadiusKm(heightM) {
   if (!Number.isFinite(heightM)) return null;
