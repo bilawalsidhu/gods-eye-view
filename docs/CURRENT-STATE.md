@@ -32,6 +32,18 @@ before. The sky
 times the sky's direction, each face closed (an `ImageBitmap`) once it is on
 the GPU or the sky is destroyed; its own faces are read as before.
 
+CCTV offers eleven opt-in Varitech JPEG webcams in Cerro Catedral, Chapelco and La Hoya.
+The pack is off by default. The deployment operator must first establish permission
+for automated retrieval, caching and display to its users, then set
+`CCTV_VARITECH_ENABLED=1` in the server environment and restart. Activation or
+acceptance of GEV terms does not grant or verify provider permission; see the
+[activation and authorization guide](../DATA_SOURCES.md#varitech-ski-resort-webcams-argentina).
+Requested frames use the existing
+snapshot path and a five-minute cache; `/api/cctv/media` returns 404 for stills. Names and per-camera credits
+identify approximate resort-area coordinates; low-confidence bearings keep the
+existing estimated-heading presentation. No camera images are bundled. Provider
+terms and geographic provenance are recorded in DATA_SOURCES.md and the catalog.
+
 Smart Layers (`src/smartLayers/`, `src/ui/smartLayersPresenter.js`,
 `src/ui/views/panels/SmartLayersSwitch.vue`) adapts an allowlisted set of data
 layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
