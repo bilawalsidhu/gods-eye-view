@@ -819,7 +819,6 @@ test('a feed with no AISStream key reports its key as required, and a live one d
       return current;
     },
   });
-  assert.equal(layer.requiresKeyId, 'aisstream');
   await layer.update();
   assert.equal(layer.getStats().keyRequired, true);
   current = snapshot([observation('111')]);

@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { formatTimeZone } from '../../../i18n/index.js';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
@@ -24,6 +25,8 @@ const AREA = {
 };
 const MIN = 60_000;
 const at = (minutes) => new Date(Date.now() + minutes * MIN).toISOString();
+// The time zone the first row of a card and each day's heading name.
+const zone = formatTimeZone(Date.now());
 
 /** A pass of `name` rising `rise` minutes from now and lasting `minutes`. */
 function pass(rise, minutes, { name = 'ISS (ZARYA)', ...more } = {}) {
@@ -139,7 +142,7 @@ test('the card names the next pass, counts down to it and lists its facts', asyn
   assert.match(text($('[data-run-pass-countdown]')), /^in 1 h 1\d min$/);
   assert.deepEqual(
     $$('[data-run-pass-card] dt').map(text),
-    ['Rises', 'Highest', 'Sets', 'Lasts', 'Visible'],
+    [`Rises · ${zone}`, 'Highest', 'Sets', 'Lasts', 'Visible'],
   );
   assert.equal(text($('[data-run-pass-card] [data-fact="lasts"] dd')), '6 min');
   // Visible keeps to one line; a value cut short is still read in full here.
@@ -316,6 +319,8 @@ test('an imaging pass: the card says when it images the place, how far its track
     $$('[data-run-pass-card] dt').map(text),
     ['Images it', 'Ground track', 'Sun', 'Highest', 'Sensor'],
   );
+  assert.ok(text($('[data-run-pass-card] [data-fact="images"] dd')).endsWith(` ${zone}`));
+  assert.ok(text($('.run-passes__day-label')).endsWith(`, ${zone}`));
   assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '50 km away · swath reaches 145 km');
   assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
   assert.equal(text($('[data-run-pass-card] [data-fact="highest"] dd')), '86°');
@@ -669,7 +674,7 @@ test('Every pass overhead: a satellite without sensor data rises and sets, one i
   const plain = pass(30, 9, { name: 'NONAME-1', passes: 2, visible: undefined });
   const dark = satellite('LANDSAT 9', 60, { coverage: 'swath-dark' });
   await mount(t, { back: 24, evidence: [plain, dark] });
-  assert.deepEqual($$('[data-run-pass-card] dt').map(text), ['Rises', 'Highest', 'Sets', 'Lasts']);
+  assert.deepEqual($$('[data-run-pass-card] dt').map(text), [`Rises · ${zone}`, 'Highest', 'Sets', 'Lasts']);
   assert.equal(text($('[data-run-pass-label]')), 'Next pass · NONAME-1');
   $('[data-run-pass-row="1"]').click();
   await nextTick();

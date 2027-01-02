@@ -150,6 +150,21 @@ test('military records keep bounded partial retention and release metadata only 
   );
 });
 
+test('a military contact an incomplete snapshot lacks is kept as long as a fast play says', () => {
+  const records = store();
+  const { meta } = records.receive(observation(), context());
+  const absent = (afterMs, keepMissingMs) =>
+    records.absence('aaa001', {
+      complete: false,
+      nowMs: meta.observedReceiptMs + afterMs,
+      ...(keepMissingMs && { keepMissingMs }),
+    });
+  assert.equal(absent(360_000), 'stale', 'five minutes when not told');
+  records.missingPolls.clear();
+  assert.equal(absent(360_000, 540_000), 'retain');
+  assert.equal(absent(720_000, 540_000), 'stale');
+});
+
 test('complete military snapshots age out vanished aircraft and retain position-less ones unless landed', () => {
   const records = store();
   for (const id of ['aaa001', 'aaa002', 'aaa003'])

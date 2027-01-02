@@ -137,7 +137,7 @@ export const VESSEL_FOCUS_RADIUS_M = 3000;
 export const SOURCE_LABEL = {
   flights: 'OpenSky',
   military: 'adsb.lol',
-  'ais-live-vessels': 'AISStream',
+  'ais-live-vessels': 'AIS',
   'military-installations': 'OpenStreetMap',
 };
 

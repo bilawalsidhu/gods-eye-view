@@ -8143,3 +8143,76 @@ test('a retired layer whose module releases on disable is refunded on a constrai
     ctrl.destroy();
   }
 });
+
+test('news of a layer Smart Layers did not turn on makes no rows; of one it did, only that row', async () => {
+  const { timers, advance } = fakeTimers();
+  const fm = fakeManager({ enabled: ['flights', 'satellites'] });
+  const activity = new Set();
+  let all = 0;
+  const made = [];
+  const failed = new Set();
+  const ids = Object.keys(LAYER_POLICY);
+  // Made one at a time, as the data manager makes them.
+  fm.manager.getLayerRow = (id) => {
+    if (!ids.includes(id)) return null;
+    made.push(id);
+    return {
+      id,
+      enabled: fm.manager.isEnabled(id),
+      lifecycleState: 'idle',
+      showInTogglePanel: true,
+      stats: failed.has(id)
+        ? { lastUpdate: null, error: 'Unavailable' }
+        : { lastUpdate: 1 },
+    };
+  };
+  fm.manager.getAll = () => {
+    all++;
+    return ids.map((id) => fm.manager.getLayerRow(id));
+  };
+  fm.manager.subscribeActivity = (fn) => {
+    activity.add(fn);
+    return () => activity.delete(fn);
+  };
+  const news = (layerId, type = 'panel') => {
+    all = 0;
+    made.length = 0;
+    for (const fn of [...activity]) fn({ type, layerId });
+  };
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fakeCamera().camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'satellites'],
+  });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.isAuto('satellites'), true);
+  assert.equal(ctrl.isAuto('weather-radar'), false);
+
+  news('weather-radar');
+  assert.equal(all, 0);
+  assert.deepEqual(made, []);
+
+  news('satellites');
+  assert.equal(all, 0);
+  assert.ok(made.length > 0 && made.every((id) => id === 'satellites'));
+  assert.equal(fm.manager.isEnabled('satellites'), true, 'it has data');
+
+  // Failed, it goes at news of itself, and at news that names no layer.
+  failed.add('satellites');
+  news('flights', 'status');
+  await advance(10);
+  assert.equal(fm.manager.isEnabled('satellites'), true, 'not its news');
+  news('satellites', 'status');
+  await advance(10);
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(ctrl.isAuto('satellites'), false);
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  failed.add('flights');
+  news(undefined, 'status');
+  await advance(10);
+  assert.ok(all > 0);
+  assert.equal(fm.manager.isEnabled('flights'), false);
+  ctrl.destroy();
+});

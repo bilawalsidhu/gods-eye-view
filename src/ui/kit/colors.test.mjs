@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'vue/compiler-sfc';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { PAGE_THEMES } from '../pageTheme.js';
 import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 
 const names = new Set(
@@ -135,35 +134,12 @@ const CONTEXT_TONES = [
   color,
 ]);
 
-// The Visual panel shows every color theme at once, while the palette holds
-// only the one in use: each tile's surface and accent, read off the palette.
-const THEME_SWATCHES = ['classic', ...PAGE_THEMES].flatMap((theme) => {
-  const root = postcss.parse(read(PALETTE));
-  const wanted = theme === 'classic' ? ':root' : `:root[data-theme='${theme}']`;
-  const block = root.nodes.find((node) => node.selector === wanted);
-  return ['--color-surface-raised-rgb', '--color-accent-rgb'].map((channel) => {
-    const { value } = block.nodes.find((node) => node.prop === channel);
-    const hex = value
-      .split(' ')
-      .map((part) => Number(part).toString(16).padStart(2, '0'));
-    return [
-      'visual-panel.css',
-      `[data-theme-option='${theme}'] .visual-presets__swatch`,
-      'background',
-      `#${hex.join('')}`,
-    ];
-  });
-});
-
 const signature = (file, rule, property, color, embedded) =>
   JSON.stringify([file, selector(rule), property, color, embedded]);
 const allowances = () =>
   [
     ...EMBEDDED_PAINT.map((entry) => [...entry, true]),
-    ...[...BRAND_PAINT, ...CONTEXT_TONES, ...THEME_SWATCHES].map((entry) => [
-      ...entry,
-      false,
-    ]),
+    ...[...BRAND_PAINT, ...CONTEXT_TONES].map((entry) => [...entry, false]),
   ].map(([file, ...rest]) => signature('src/ui/styles/' + file, ...rest));
 
 const channelName = /^--color-[\w-]+-rgb$/;

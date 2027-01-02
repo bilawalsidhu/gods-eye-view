@@ -57,6 +57,14 @@ export function formatRunTime(iso) {
   return Number.isFinite(at) ? formatDate(at, TIME) : '';
 }
 
+/** The same with its time zone: "Dec 31, 3:08 PM UTC". */
+export function formatZonedRunTime(iso) {
+  const at = Date.parse(iso);
+  return Number.isFinite(at)
+    ? formatDate(at, { ...TIME, timeZoneName: 'short' })
+    : '';
+}
+
 /** When a run last ran: Run again restarts it; a queued run has only its making. */
 export function runRanAt(run) {
   return run.startedAt ?? run.createdAt;
