@@ -688,6 +688,12 @@ id. A non-empty local pack replaces the live open-data camera packs unless
 `CCTV_FORCE_AUSTIN=1` is set. The packs under `config/` show the schema, and a
 pack's cameras keep their own source's license and attribution.
 
+The optional Melbourne pack (`config/cctv_sources.melbourne.json`) lists outdoor
+snapshots from Beaumaris Yacht Club, Carrum Sailing and Motor Boat Club,
+Sandringham Yacht Club, and Transurban. Attribution is recorded on each camera.
+The pack does not bundle images or contain login values; the server requests
+snapshots at runtime. Reuse terms are not yet verified for these sources.
+
 ---
 
 ## Weather sources
