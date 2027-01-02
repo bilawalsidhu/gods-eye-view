@@ -10,6 +10,7 @@ import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import { presentCctvCalibration } from './cctvCalibration.js';
 import { CAL_STATUS_WORDS } from '../data/cctvCalibrationWords.js';
 import { roundHeadingDegrees } from '../data/headingDegrees.js';
+import { publicHttpsUrl } from '../sources/httpUrl.js';
 import {
   MOBILE_SHELL_CLASS,
   MOBILE_SHEET_ATTR,
@@ -68,8 +69,12 @@ export function presentCctvPanel(state, enabled) {
   const dirty = !!activeCamera?.calDirty;
   const calBadge = dirty ? 'edited' : badge || '';
   const status = CAL_STATUS_WORDS[calBadge];
+  const providerPage = enabled ? publicHttpsUrl(activeCamera?.sourceUrl) : null;
   return {
     enabled,
+    providerPage: providerPage
+      ? `${providerPage}${new URL(activeCamera.sourceUrl).hash}`
+      : '',
     hasLiveSnapshot: Boolean(activeCamera?.liveSnapshotUrl),
     activeCredit: (enabled && activeCamera?.credit) || '',
     framePose:
