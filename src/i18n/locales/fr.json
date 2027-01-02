@@ -5778,5 +5778,20 @@
   "No recent questions": "Aucune question récente",
   "Finland and the Baltic only": "Finlande et Baltique uniquement",
   "Zoom in to load ships": "Zoomez pour charger les navires",
-  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}"
+  "feed settings rejected — {detail}": "paramètres du flux refusés — {detail}",
+  "SMN · {station} · {distance}": "SMN · Station {station} · {distance}",
+  "{distance} KM FROM QUERY": "À {distance} KM DU POINT DEMANDÉ",
+  "WIND {speed} KM/H {direction}": "VENT {speed} KM/H {direction}",
+  "UNKNOWN STATION": "STATION INCONNUE",
+  "MODEL {time} UTC": "MODÈLE {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "Modèle atmosphérique par Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · OBSERVATION DE STATION SMN",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "Station au sol {id} ; les conditions peuvent différer à la position sélectionnée et à l’altitude de vol.",
+  "RH {percent}%": "HR {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "{station} · {distance} KM FROM LOCATION": "{station} · À {distance} KM DU LIEU",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · OBSERVATION DE STATION",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · MÉTÉO INDISPONIBLE",
+  "SMN OBS": "OBS. SMN",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "SIGNALÉ À {time} · FUSEAU HORAIRE NON PRÉCISÉ"
 }

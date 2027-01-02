@@ -71,7 +71,9 @@
     "{n} MW",
     "HUD",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "de": [
     "1 h",
@@ -361,7 +363,8 @@
     "{n} min",
     "{n} ac",
     "{area} · {span}",
-    "key hint|NADIR"
+    "key hint|NADIR",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "es": [
     "1 h",
@@ -916,7 +919,8 @@
     "Guide",
     "Style",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "it": [
     "1 h",
@@ -1210,7 +1214,9 @@
     "HUD",
     "{n} ac",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ja": [
     "1090 MHz",
@@ -1322,7 +1328,8 @@
     "Wikipedia",
     "HUD",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC"
   ],
   "pt": [
     "1 h",
@@ -1565,7 +1572,9 @@
     "HUD",
     "{n} ac",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "ru": [
     "1900–1945",
@@ -1916,7 +1925,9 @@
     "{time} UTC",
     "{utc} UTC",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -2023,7 +2034,9 @@
     "km²",
     "{n} mm",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2130,7 +2143,9 @@
     "km²",
     "{n} mm",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "NATURAL EARTH · OPEN-METEO · UTC",
+    "SMN · {station} · {distance}"
   ],
   "he": [
     "1090 MHz",

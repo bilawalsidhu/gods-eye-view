@@ -6342,5 +6342,20 @@
   "No recent questions": "لا توجد أسئلة حديثة",
   "Finland and the Baltic only": "فنلندا وبحر البلطيق فقط",
   "Zoom in to load ships": "قرّب الخريطة لتحميل السفن",
-  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}"
+  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}",
+  "SMN · {station} · {distance}": "SMN · {station} · {distance}",
+  "{distance} KM FROM QUERY": "على بُعد {distance} كم من موقع الاستعلام",
+  "WIND {speed} KM/H {direction}": "الرياح {speed} كم/ساعة {direction}",
+  "UNKNOWN STATION": "محطة غير معروفة",
+  "MODEL {time} UTC": "النموذج {time} UTC",
+  "Atmospheric model by Open-Meteo.com": "نموذج الغلاف الجوي من Open-Meteo.com",
+  "NATURAL EARTH · SMN STATION OBSERVATION": "NATURAL EARTH · رصد محطة SMN",
+  "Ground station {id}; conditions may differ at the selected position and flight altitude.": "المحطة الأرضية {id}؛ قد تختلف الظروف عند الموقع المحدد وارتفاع الطيران.",
+  "RH {percent}%": "الرطوبة النسبية {percent}%",
+  "NATURAL EARTH · OPEN-METEO · UTC": "NATURAL EARTH · OPEN-METEO · UTC",
+  "{station} · {distance} KM FROM LOCATION": "{station} · على بُعد {distance} كم من الموقع",
+  "DMH / DINAC · STATION OBSERVATION": "DMH / DINAC · رصد محطة",
+  "NATURAL EARTH · WEATHER UNAVAILABLE": "NATURAL EARTH · الطقس غير متاح",
+  "SMN OBS": "رصد SMN",
+  "REPORTED {time} · TIME ZONE UNSPECIFIED": "وقت التقرير {time} · المنطقة الزمنية غير محددة"
 }

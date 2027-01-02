@@ -2031,5 +2031,9 @@
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
   "src/ui/reachText.js",
-  "src/app/hostExtensionPoints.test.mjs"
+  "src/app/hostExtensionPoints.test.mjs",
+  "server/providers/regional/smn.test.mjs",
+  "src/ui/cockpitSmnWeather.test.mjs",
+  "server/providers/regional/briefing.test.mjs",
+  "server/providers/regional/dmh.test.mjs"
 ]
