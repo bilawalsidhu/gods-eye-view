@@ -144,6 +144,12 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   return fed;
 }
 
+/** The tool catalog loader with the current view box, as place names need. */
+export function viewCatalog(loadCatalog, viewer) {
+  if (typeof loadCatalog !== 'function') return null;
+  return () => loadCatalog({ viewBounds: () => viewBoundsOf(viewer) });
+}
+
 /** Compose the standalone action runner with the voice controls. */
 export function initGevVoiceCommands(options) {
   const canvas = canvasOf(options.viewer);
@@ -173,6 +179,8 @@ export function initGevVoiceCommands(options) {
     runner: withToolCatalog(
       createGevActionRunner({
         ...options,
+        // The aircraft lookup shares the catalog, so it needs the same view.
+        toolCatalog: viewCatalog(options.toolCatalog, options.viewer),
         deixis,
         readVoicePanelOperation: () => commands?.captureVoicePanelOperation?.(),
       }),

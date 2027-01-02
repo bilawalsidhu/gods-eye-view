@@ -1028,7 +1028,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '8f8d42912b21dfab602d23a4ba3adce83b34d32af2f02a390fe96263e9e69bd7',
+    // track_entity adds lookupOnly and its description line.
+    'eaf2c589057e04c1faee34560743cbfd719fce150552a9b02fa1fb0c776665ba',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1145,6 +1146,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   for (const name of ['control_cockpit', 'analyst_query'])
     delete legacyTools.find((tool) => tool.name === name).parameters.properties
       .enableLayers;
+  // Aircraft feed lookup is a later track_entity extension: strip lookupOnly
+  // and restore the wording from before feed time and uncertainty guidance.
+  const trackEntity = legacyTools.find((tool) => tool.name === 'track_entity');
+  delete trackEntity.parameters.properties.lookupOnly;
+  trackEntity.description =
+    'Find and follow a specific aircraft (callsign/ICAO hex), ship (name/MMSI), or satellite (name/NORAD id) on enabled layers. Camera follows the entity.';
   // "all" is a later value of the layer argument.
   const layerId = legacyTools.find(
     (tool) => tool.name === 'set_layer_visibility',

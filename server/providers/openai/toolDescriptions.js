@@ -441,7 +441,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   track_entity: {
     description:
-      'Find and follow a specific aircraft (callsign/ICAO hex), ship (name/MMSI), or satellite (name/NORAD id) on enabled layers. Camera follows the entity.',
+      'Follow an aircraft, ship or satellite on layers. Camera follows it. lookupOnly:true: aircraft flight#/ICAO, no move.',
     $position: 1,
     parameters: {
       properties: {
