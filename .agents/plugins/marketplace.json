@@ -1,0 +1,20 @@
+{
+  "name": "gods-eye-view",
+  "interface": {
+    "displayName": "God's Eye View"
+  },
+  "plugins": [
+    {
+      "name": "gods-eye-view",
+      "source": {
+        "source": "local",
+        "path": "./plugins/gods-eye-view"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

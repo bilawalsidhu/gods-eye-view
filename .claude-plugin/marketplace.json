@@ -1,0 +1,25 @@
+{
+  "name": "gods-eye-view",
+  "description": "Agent skills for God's Eye View — the live 3D Earth intelligence console.",
+  "owner": {
+    "name": "Bilawal Sidhu",
+    "url": "https://github.com/bilawalsidhu"
+  },
+  "plugins": [
+    {
+      "name": "gods-eye-view",
+      "displayName": "God's Eye View",
+      "source": "./plugins/gods-eye-view",
+      "description": "Skills for querying live Earth data, setting up the God's Eye View MCP server, and opening the globe from Claude Code or Codex.",
+      "category": "productivity",
+      "keywords": [
+        "gods-eye-view",
+        "mcp",
+        "geospatial",
+        "osint",
+        "3d-globe",
+        "cesium"
+      ]
+    }
+  ]
+}

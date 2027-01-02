@@ -1,0 +1,45 @@
+{
+  "name": "gods-eye-view",
+  "version": "0.4.0",
+  "description": "Skills for God's Eye View: run the local app, set up its MCP server, query live public geospatial data, and open the globe from Codex.",
+  "author": {
+    "name": "Bilawal Sidhu",
+    "url": "https://github.com/bilawalsidhu"
+  },
+  "homepage": "https://godseyeview.ai",
+  "repository": "https://github.com/bilawalsidhu/gods-eye-view",
+  "license": "MIT",
+  "keywords": [
+    "gods-eye-view",
+    "mcp",
+    "geospatial",
+    "osint",
+    "3d-globe",
+    "cesium",
+    "adsb",
+    "ais",
+    "satellites",
+    "voice-control"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "God's Eye View",
+    "shortDescription": "Live Earth globe for agents",
+    "longDescription": "God's Eye View is a real-time intelligence console for planet Earth: a photorealistic 3D globe with live aircraft, ships, satellites, earthquakes, fires, CCTV, weather, and more. This plugin teaches coding agents how to run the local app, register its MCP server from a checkout, call the query tools with place/bbox/radius areas, open results in the in-conversation globe panel, configure optional provider keys, and keep contributor gates green.\n\nIntended users: people developing against or automating God's Eye View from Claude Code, Codex, or other agent hosts that load agent-skills marketplaces.\n\nLimitations: the MCP server reads a running local app (npm run dev or preview on http://localhost:4173 by default). Many layers work keyless; optional keys unlock Google 3D, voice, AIS, FIRMS, and other providers. Tools answer from public data feeds and do not replace authoritative operational systems.",
+    "developerName": "Bilawal Sidhu",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Interactive"
+    ],
+    "websiteURL": "https://godseyeview.ai",
+    "brandColor": "#007A8C",
+    "composerIcon": "./assets/composer-icon.png",
+    "logo": "./assets/logo.png",
+    "defaultPrompt": [
+      "Show San Diego in God's Eye View with military flights on.",
+      "List aircraft over Texas right now, then open that view.",
+      "How do I register the local MCP server for this checkout?"
+    ]
+  }
+}
