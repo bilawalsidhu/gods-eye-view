@@ -89,6 +89,14 @@ test('frame and media URLs preserve registered camera identity and encoded metad
   assert.deepEqual([...media.searchParams.keys()], ['ts']);
 });
 
+test('link-only cameras do not request frames or create media URLs', async () => {
+  const source = createCctvSource({ fetchImpl: () => assert.fail('unexpected fetch') });
+  const camera = { id: 'external-camera', feedType: 'link' };
+  assert.equal(source.getFrameUrl(camera), '');
+  assert.equal(source.getMediaUrl(camera), '');
+  await assert.rejects(source.getFrame(camera), /only on the provider site/);
+});
+
 test('media URLs carry the live-stream grant from the latest catalog', async () => {
   let grant = '00000000-0000-4000-8000-000000000001';
   const source = createCctvSource({

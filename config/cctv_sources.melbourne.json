@@ -427,5 +427,50 @@
     "positionSource": "Eastern CBD area estimated from sightlines to Flinders Street Station, St Paul’s Cathedral, Eureka Tower and Australia 108; camera mount unverified.",
     "sourceUrl": "https://www.myairportcams.com/",
     "license": "Courtesy MyAirportCams; reuse terms unverified. Approximate location uses OpenStreetMap landmark positions (ODbL)."
+  },
+  {
+    "id": "vic-gippsland-jemmys-point",
+    "name": "Jemmy’s Point",
+    "city": "Lakes Entrance",
+    "cityId": "lakes-entrance",
+    "provider": "Gippsland Ports",
+    "sourceKind": "configured",
+    "feedType": "link",
+    "sourceUrl": "https://gippslandports.vic.gov.au/boating/webcams/#lakes",
+    "lat": -37.8817,
+    "lon": 147.9643,
+    "accuracyM": 300,
+    "positionSource": "OpenStreetMap Jemmie’s Point lookout; camera mount unverified",
+    "license": "Official Gippsland Ports viewer only; media is not proxied. Approximate location uses OpenStreetMap (ODbL)."
+  },
+  {
+    "id": "vic-gippsland-flagstaff",
+    "name": "Flagstaff",
+    "city": "Lakes Entrance",
+    "cityId": "lakes-entrance",
+    "provider": "Gippsland Ports",
+    "sourceKind": "configured",
+    "feedType": "link",
+    "sourceUrl": "https://gippslandports.vic.gov.au/boating/webcams/#lakes",
+    "lat": -37.8886,
+    "lon": 147.9732,
+    "accuracyM": 1500,
+    "positionSource": "Approximate Lakes Entrance channel area from the operator description; camera mount unverified",
+    "license": "Official Gippsland Ports viewer only; media is not proxied. Approximate location uses OpenStreetMap (ODbL)."
+  },
+  {
+    "id": "vic-gippsland-bastion-point",
+    "name": "Bastion Point",
+    "city": "Mallacoota",
+    "cityId": "mallacoota",
+    "provider": "Gippsland Ports",
+    "sourceKind": "configured",
+    "feedType": "link",
+    "sourceUrl": "https://gippslandports.vic.gov.au/boating/webcams/#mallacoota",
+    "lat": -37.5711,
+    "lon": 149.7635,
+    "accuracyM": 300,
+    "positionSource": "OpenStreetMap Bastion Point boat ramp area; camera mount unverified",
+    "license": "Official Gippsland Ports viewer only; media is not proxied. Approximate location uses OpenStreetMap (ODbL)."
   }
 ]

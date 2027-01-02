@@ -186,9 +186,12 @@ export function createModel({
     );
   }
 
-  /** Québec source pages and browser-played MP4s use the DOM overlay path. */
+  /** These views live in the browser, not in the map's frame or projection pipeline. */
   function isBrowserOverlayCamera(camera) {
-    return String(camera?.sourceKind || '').startsWith('quebec-');
+    return (
+      camera?.feedType === 'link' ||
+      String(camera?.sourceKind || '').startsWith('quebec-')
+    );
   }
 
   /**

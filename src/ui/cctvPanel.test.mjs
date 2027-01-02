@@ -120,6 +120,17 @@ test('the camera tools keep their initial markup until the controls render', (t)
     assert.equal(byId(gone), null, gone);
 });
 
+test('link-only cameras expose only a safe provider page on an enabled layer', () => {
+  const sourceUrl = 'https://gippslandports.vic.gov.au/boating/webcams/#lakes';
+  const view = (feedType, url = sourceUrl, enabled = true) =>
+    presentCctvPanel({ activeCamera: { feedType, sourceUrl: url } }, enabled);
+  assert.equal(view('link').providerPage, sourceUrl);
+  assert.equal(view('link', sourceUrl, false).providerPage, '');
+  assert.equal(view('hls').providerPage, '');
+  assert.equal(view('link', 'javascript:alert(1)').providerPage, '');
+  assert.equal(view('link', 'https://127.0.0.1').providerPage, '');
+});
+
 test('a disabled layer disables every tool', async (t) => {
   const { controls, byId, store } = panel(t);
   controls._renderCctvState({ enabled: false, count: 3, cameraIndex: [] });

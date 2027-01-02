@@ -29,6 +29,7 @@ const cctv = useCctvStore();
 const { view, frame, sourceBadge, live, liveState } = storeToRefs(cctv);
 
 const matchesActive = computed(() => !props.cameraId || view.value?.activeCameraId === props.cameraId);
+const providerPage = computed(() => matchesActive.value && !camerasOff.value ? view.value?.providerPage : '');
 const same = computed(() => matchesActive.value && (!props.cameraId || frame.value?.cameraId === props.cameraId));
 const liveSrc = computed(() => (same.value ? frame.value?.src || '' : ''));
 const credit = computed(() => (same.value ? view.value?.activeCredit || '' : ''));
@@ -173,7 +174,8 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
 
 <template>
   <section class="cctv-preview">
-    <div v-if="quebecCamera" ref="quebecHost"></div>
+    <p v-if="providerPage"><a :href="providerPage" target="_blank" rel="noopener noreferrer">{{ t('Open on provider site') }}</a></p>
+    <div v-else-if="quebecCamera" ref="quebecHost"></div>
     <div v-else class="cctv-preview__frame" :class="{ 'is-empty': !src && !hasCanvas }">
       <div v-if="wantsCanvas" v-show="showCanvas" ref="videoHost" class="cctv-preview__video" role="img" :aria-label="liveName"></div>
       <img v-if="src && !showCanvas" :src="src" :alt="name || t('Camera frame')" />
