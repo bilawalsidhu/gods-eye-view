@@ -83,3 +83,4 @@ Abbreviated units and codes do not change: «{count} MEDD.».
 | card / label (on the map) / clear (layers)     | kort / etikett / stäng av                                       |
 | frame (weather, video) / image                 | bildruta / bild                                                 |
 | incident                                       | händelse                                                        |
+| AR view / Exit AR                              | AR-vy / avsluta AR                                              |

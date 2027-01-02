@@ -636,6 +636,7 @@
 body.ui-clean-view #first-run-launcher,
 body.recording-mode #first-run-launcher,
 body.cockpit-mode #first-run-launcher,
+body.ar-mode #first-run-launcher,
 body.scene-playback-mode #first-run-launcher {
   display: none;
 }
@@ -643,6 +644,7 @@ body.scene-playback-mode #first-run-launcher {
 body.ui-clean-view .first-run-backdrop,
 body.recording-mode .first-run-backdrop,
 body.cockpit-mode .first-run-backdrop,
+body.ar-mode .first-run-backdrop,
 body.scene-playback-mode .first-run-backdrop {
   display: none;
 }

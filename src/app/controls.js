@@ -2,11 +2,13 @@ import { catalogControlServices } from './catalog.js';
 import { StyleManager } from '../ui/composition.js';
 import { applyStartView, START_VIEW } from '../camera.js';
 import { initCockpitCloudEffects } from '../cockpitCloudEffects.js';
+import { createArView } from '../arView.js';
 import { createViewSky } from '../viewSky.js';
 import { createViewFrameRate } from '../viewFrameRate.js';
 import { createViewQuality } from '../viewQuality.js';
 import { findGlobe } from '../render/rendererOf.js';
 import { readSmartLayersEnabled } from '../smartLayers/preference.js';
+import { useArStore } from '../ui/stores/ar.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { t } from '../i18n/index.js';
@@ -21,7 +23,8 @@ export { START_VIEW };
  * picker, for a host that offers its own language choice (`switchLocale` from
  * the `./i18n` entry). `themePicker: false` removes the color theme picker, for
  * a host that offers the themes elsewhere (`setPageTheme` from the `./ui/theme`
- * entry). `startView` is where the camera starts (the whole
+ * entry). `arView: false` leaves out the AR view and its button.
+ * `startView` is where the camera starts (the whole
  * planet by default; a host may pass a city); a shared view flies from there.
  * `homeView` is where the title's logo goes back to (with the clock live): the
  * start view unless given, for a host whose `startView` only carries a view
@@ -65,6 +68,7 @@ export function createApplicationControls({
   initialShareCode = null,
   localePicker = true,
   themePicker = true,
+  arView: withArView = true,
   startView = START_VIEW,
   homeView = startView,
   startLayers = [],
@@ -127,6 +131,24 @@ export function createApplicationControls({
   defer(() => viewFrameRate.destroy());
   const viewQuality = createViewQuality({ store, quality: renderer?.quality });
   defer(() => viewQuality.destroy());
+  // The layers over the phone's camera, where the device can show them.
+  if (withArView) {
+    const arView = createArView(viewer, {
+      store: useArStore(applicationPinia()),
+      links: styleManager.shareLinkManager,
+      releaseFollow: () => styleManager.beginLocationNavigation(),
+      leaseGlobe: () =>
+        mapStackController?.acquireImageryComparison?.({
+          owner: 'ar-view',
+          switchPolicy: 'esri-if-photoreal',
+        }) ?? null,
+      hasLayers: () =>
+        Boolean(
+          styleManager.dataManager?.getAll().some(({ enabled }) => enabled),
+        ),
+    });
+    defer(() => arView.destroy());
+  }
 
   loaderStatus.textContent = styleManager.hasShareState
     ? t('Restoring shared view...')

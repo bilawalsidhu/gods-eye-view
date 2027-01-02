@@ -109,3 +109,4 @@ The `many` form is the `other` text with «di» after the number when a noun fol
 | NOT AN ALL-CLEAR                              | NON È UN VIA LIBERA                                          |
 | weather field / model / valid / issued        | campo / modello / valida / emessa                            |
 | click / click to …                            | fai clic / clic per …                                        |
+| AR view / Exit AR                             | vista AR / esci dalla AR                                     |

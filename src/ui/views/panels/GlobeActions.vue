@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
+import { useArStore } from '../../stores/ar.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import GlobeCompass from './GlobeCompass.vue';
 import UiButton from '../../kit/UiButton.vue';
@@ -15,6 +16,8 @@ import UiIcon from '../../kit/UiIcon.vue';
 const globe = useGlobeActionsStore();
 const { clearBusy, resetBusy, camera } = storeToRefs(globe);
 const { act } = globe;
+// Only a phone or tablet can show the AR view; elsewhere there is no button.
+const ar = useArStore();
 const tilted = computed(() => Boolean(camera.value?.tilted));
 </script>
 
@@ -28,6 +31,9 @@ const tilted = computed(() => Boolean(camera.value?.tilted));
   </UiButton>
   <UiButton id="tilt-map-view" :aria-label="tilted ? t('Return map to straight-down view') : t('Tilt map to oblique view')" :pressed="tilted" :title="t('Toggle straight-down and tilted map views')" @click="act('tilt')">
     <UiIcon name="view_in_ar" :size="null" />
+  </UiButton>
+  <UiButton v-if="ar.view?.supported" id="ar-view-btn" :aria-label="t('Look around with the camera (AR)')" :title="t('See the active layers over your camera, where they really are')" @click="ar.act('start')">
+    <UiIcon name="photo_camera" :size="null" />
   </UiButton>
   <GlobeCompass @click="act(globe.answers('toggleNorthLock') ? 'toggleNorthLock' : 'northUp')" />
   <UiButton id="reset-globe-view" :aria-label="resetBusy ? t('Resetting to full globe view') : t('Reset to full globe view')" :title="t('Reset camera and return to full globe view')" @click="act('reset')">

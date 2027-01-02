@@ -11,16 +11,19 @@ body:is(.has-world-timeline *, #world-timeline) {
   --world-timeline-lift: 66px;
 }
 
-/* Clean view, recording and the cockpit put the dock away; the bar goes too. */
+/* Clean view, recording, the cockpit and the AR view put the dock away; the
+   bar goes too. */
 body.ui-clean-view,
 body.recording-mode,
-body.cockpit-mode {
+body.cockpit-mode,
+body.ar-mode {
   --world-timeline-lift: 0px !important;
 }
 
 body.ui-clean-view #world-timeline,
 body.recording-mode #world-timeline,
-body.cockpit-mode #world-timeline {
+body.cockpit-mode #world-timeline,
+body.ar-mode #world-timeline {
   display: none;
 }
 

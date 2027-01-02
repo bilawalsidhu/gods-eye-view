@@ -116,3 +116,4 @@ Every form must keep `{count}`. For one and two, Arabic names the quantity with 
 | (debris-)dammed lake                       | بحيرة خلف سدّ (ركامي)                                      |
 | frame (bring into view)                    | إظهار في الإطار                                            |
 | story beat                                 | مرحلة القصة                                                |
+| AR view / Exit AR                          | عرض الواقع المعزز / الخروج من الواقع المعزز                |

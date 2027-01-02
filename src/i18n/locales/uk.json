@@ -5966,5 +5966,17 @@
   "No recent questions": "Немає нещодавніх запитань",
   "Finland and the Baltic only": "Лише Фінляндія та Балтика",
   "Zoom in to load ships": "Наблизьте карту, щоб завантажити судна",
-  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}",
+  "Allow the camera, motion sensors and location to look around": "Дозвольте доступ до камери, датчиків руху та геопозиції, щоб роззирнутися",
+  "Tip the phone towards the ground for a moment to find north": "Ненадовго нахиліть телефон до землі, щоб знайти північ",
+  "No motion sensors answered. Allow motion access for this site and try again.": "Датчики руху не відповіли. Дозвольте цьому сайту доступ до руху й спробуйте ще раз.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "Камеру вимкнено або заблоковано. Дозвольте цьому сайту доступ до камери й спробуйте ще раз.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "Геопозицію вимкнено або заблоковано. Дозвольте цьому сайту доступ до геопозиції й спробуйте ще раз.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "Немає ввімкнених шарів. Вийдіть і ввімкніть рейси або супутники, щоб побачити їх тут.",
+  "The AR view could not start. Try again.": "Не вдалося запустити AR-вигляд. Спробуйте ще раз.",
+  "AR view": "AR-вигляд",
+  "Line up with the compass": "Вирівняти за компасом",
+  "Exit AR": "Вийти з AR",
+  "Look around with the camera (AR)": "Роззирнутися через камеру (AR)",
+  "See the active layers over your camera, where they really are": "Увімкнені шари поверх зображення камери, там, де вони є насправді"
 }

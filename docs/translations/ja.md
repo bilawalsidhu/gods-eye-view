@@ -110,3 +110,4 @@ Translation source: abiyeenzo (#913).
 | reduced motion                            | 動きを減らす                            |
 | NOT AN ALL-CLEAR                          | 安全の保証ではありません                |
 | … Watch (scene titles: Earth, Orbital)    | 監視（地球監視, 軌道監視）              |
+| AR view / Exit AR                         | ARビュー / ARを終了                     |

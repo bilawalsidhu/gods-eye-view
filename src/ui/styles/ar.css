@@ -1,0 +1,132 @@
+/* The AR view (src/arView.js). The camera's video lies under the globe, whose
+   canvas is black but for the layers and adds onto it by `screen`. The body
+   isolates the blend; nothing else of the page shows but the layers' own
+   labels, the AR controls and the map's credits. */
+#ar-camera {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: rgb(var(--color-black-rgb));
+  /* `screen` only adds light: a dimmed daylight sky leaves it room to show. */
+  filter: brightness(0.65);
+}
+
+body.ar-mode {
+  /* The tab bar is hidden: the credits go down to the edge. */
+  --mobile-tab-space: var(--mobile-bottom-inset);
+
+  isolation: isolate;
+}
+
+/* The cards a tap on a contact opens are hidden here, so taps do nothing. */
+body.ar-mode #cesiumContainer {
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+body.ar-waiting :is(#cesiumContainer, #world-overlay-root) {
+  opacity: 0;
+}
+
+/* Descendants too: an open panel sets its own `visibility: visible`. */
+body.ar-mode
+  > :not(
+    .gev-view,
+    [id='cesium-credits'],
+    [id='gev-credits'],
+    [id='gev-credits-panel']
+  ),
+body.ar-mode
+  > :not(
+    .gev-view,
+    [id='cesium-credits'],
+    [id='gev-credits'],
+    [id='gev-credits-panel']
+  )
+  *,
+body.ar-mode
+  .gev-view
+  > :not(#cesiumContainer, #world-overlay-root, #ar-camera, #ar-view),
+body.ar-mode
+  .gev-view
+  > :not(#cesiumContainer, #world-overlay-root, #ar-camera, #ar-view)
+  *,
+body.ar-mode #scope-mask,
+body.ar-mode #celestial-ring {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Above the map's credits. */
+#ar-view {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 44px);
+  z-index: 300;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  max-width: 420px;
+  margin-inline: auto;
+  padding: 12px 14px;
+  background: rgb(var(--color-surface-rgb));
+  border: 1px solid var(--glass-border);
+  border-radius: calc(12px * var(--corner-scale));
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* Before the view opens the page is still there: clear of its bars. */
+body:not(.ar-mode) #ar-view {
+  top: 50%;
+  bottom: auto;
+  translate: 0 -50%;
+}
+
+#ar-view button {
+  color: var(--text-primary);
+}
+
+#ar-view p {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+#ar-view p:empty {
+  display: none;
+}
+
+#ar-view label {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+#ar-view label span {
+  grid-column: 1 / -1;
+}
+
+#ar-view output {
+  min-width: 5ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+#ar-view > div {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+@media (orientation: landscape) {
+  #ar-view {
+    max-width: 360px;
+    margin-inline: auto 0;
+  }
+}

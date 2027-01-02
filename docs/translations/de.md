@@ -107,3 +107,4 @@ Keep the verb in agreement: «{count} Station meldet» / «{count} Stationen mel
 | frame (weather, video) / image                 | Frame / Bild                                                           |
 | collapse / landslide (Bhote Koshi)             | Erdrutsch (not «Abbruch», which reads as "cancel")                     |
 | website (radio station)                        | Website (SENDER-WEBSITE; «Standort» is a physical site)                |
+| AR view / Exit AR                              | AR-Ansicht / AR beenden                                                |

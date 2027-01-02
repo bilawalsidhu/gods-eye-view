@@ -7993,10 +7993,51 @@ requests to the same shared surface, but full-globe `zoom-in` guidance is
 not presented as loading. Terminal completion, cancellation, and failure
 labels are centered in that surface without an empty detail slot.
 
+## AR view
+
+On a phone or tablet over HTTPS (or localhost), the top-center group has a
+camera button that shows the active layers over the device's camera
+(`src/arView.js`; the maths in `src/arPose.js`). It is not a WebXR session, so
+it works in Safari on iOS too. The button is absent on a device whose main
+pointer is not touch, and where the browser has no camera, motion or location
+API.
+
+The eye stands at the device's reported position, 2 m above the terrain, and
+takes its direction from the motion sensors on every reading, so each layer
+shows in its true direction with no change of its own. The canvas blends over
+the video by `screen`: the sky is switched off but for the sun and moon, and
+the globe is covered by one black imagery layer, which hides it and still hides
+what is below the horizon. Google 3D, which that layer cannot cover, gives way
+to the plain globe and comes back on exit.
+The field of view assumes a 65° long side for the camera, since browsers do not
+report one. Smart Layers pauses, and the layers already on stay as they are;
+with none on, the view says so.
+
+Android's absolute orientation counts from north. iOS gives a compass bearing
+only for the top of the phone, so it is read while the phone is tipped down and
+the view asks for that when it starts upright, showing no layer until then.
+Compasses are often several degrees off, and count from magnetic north, which
+no declination model corrects: **Line up with the compass** turns the view by
+hand and is kept in `localStorage` (`godsEyeView.arCompassCorrection`). Objects
+at street level are therefore placed much less exactly than aircraft and
+satellites.
+
+The video is drawn on the page and never recorded or sent. The address keeps
+the view from before: its writes are held until the eye has gone back. Layers and weather that load around the camera do ask their sources
+for the area around the device, as they do for any view there. Exit, `Escape`,
+leaving the page for another tab or app and any other camera move (a search, a
+followed contact) put the camera, field of view, sky, map and controls back and
+stop the video. A refused permission, a device without sensors or a camera
+another app takes says which one is missing and offers to try again. A host
+leaves the view out with `arView: false`.
+`QA_BASE_URL=http://localhost:4173 node scripts/qa-ar-view.mjs` goes through it
+on an emulated phone.
+
 ## Top-center actions and Reset Globe
 
 The top-center action group places Clear Layers to the left of
-Share, then Tilt Map and North Up, and Reset Globe to the right. The circular
+Share, then Tilt Map and North Up, and Reset Globe to the right. A phone or
+tablet also has the AR view's camera button, after Tilt Map. The circular
 `RESET GLOBE` action sits beside the top-center share control in map view.
 Cockpit hides the complete action group, both as a group and as individual
 controls, and provides a cockpit-styled `RESET` beside `EXIT COCKPIT`. Both

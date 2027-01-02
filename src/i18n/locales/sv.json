@@ -5590,5 +5590,17 @@
   "No recent questions": "Inga senaste frågor",
   "Finland and the Baltic only": "Endast Finland och Östersjön",
   "Zoom in to load ships": "Zooma in för att ladda fartyg",
-  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}",
+  "Allow the camera, motion sensors and location to look around": "Tillåt kamera, rörelsesensorer och plats för att se dig omkring",
+  "Tip the phone towards the ground for a moment to find north": "Luta telefonen mot marken en stund för att hitta norr",
+  "No motion sensors answered. Allow motion access for this site and try again.": "Inga rörelsesensorer svarade. Tillåt rörelseåtkomst för webbplatsen och försök igen.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "Kameran är avstängd eller blockerad. Tillåt kameraåtkomst för webbplatsen och försök igen.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "Platsen är avstängd eller blockerad. Tillåt platsåtkomst för webbplatsen och försök igen.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "Inga lager är på. Avsluta och slå på flyg eller satelliter för att se dem här.",
+  "The AR view could not start. Try again.": "AR-vyn kunde inte starta. Försök igen.",
+  "AR view": "AR-vy",
+  "Line up with the compass": "Rikta in mot kompassen",
+  "Exit AR": "Avsluta AR",
+  "Look around with the camera (AR)": "Se dig omkring med kameran (AR)",
+  "See the active layers over your camera, where they really are": "Se de aktiva lagren över kamerabilden, där de verkligen är"
 }

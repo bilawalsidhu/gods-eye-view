@@ -5590,5 +5590,17 @@
   "No recent questions": "Keine letzten Fragen",
   "Finland and the Baltic only": "Nur Finnland und die Ostsee",
   "Zoom in to load ships": "Hineinzoomen, um Schiffe zu laden",
-  "feed settings rejected — {detail}": "Feed-Einstellungen abgelehnt – {detail}"
+  "feed settings rejected — {detail}": "Feed-Einstellungen abgelehnt – {detail}",
+  "Allow the camera, motion sensors and location to look around": "Kamera, Bewegungssensoren und Standort erlauben, um sich umzusehen",
+  "Tip the phone towards the ground for a moment to find north": "Das Telefon kurz zum Boden neigen, um Norden zu finden",
+  "No motion sensors answered. Allow motion access for this site and try again.": "Kein Bewegungssensor hat geantwortet. Bewegungszugriff für diese Website erlauben und erneut versuchen.",
+  "The camera is off or blocked. Allow camera access for this site and try again.": "Die Kamera ist aus oder blockiert. Kamerazugriff für diese Website erlauben und erneut versuchen.",
+  "Your location is off or blocked. Allow location access for this site and try again.": "Der Standort ist aus oder blockiert. Standortzugriff für diese Website erlauben und erneut versuchen.",
+  "No layers are on. Exit and turn on flights or satellites to see them here.": "Keine Ebenen sind aktiv. AR beenden und Flüge oder Satelliten einschalten, um sie hier zu sehen.",
+  "The AR view could not start. Try again.": "Die AR-Ansicht konnte nicht gestartet werden. Erneut versuchen.",
+  "AR view": "AR-Ansicht",
+  "Line up with the compass": "Am Kompass ausrichten",
+  "Exit AR": "AR beenden",
+  "Look around with the camera (AR)": "Mit der Kamera umsehen (AR)",
+  "See the active layers over your camera, where they really are": "Die aktiven Ebenen im Kamerabild sehen, dort, wo sie wirklich sind"
 }

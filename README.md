@@ -85,6 +85,7 @@ We've got a plurality of sensor systems watching the planet right now. Satellite
 <summary><b>Everything else it does</b></summary>
 
 - **🛩️ Cockpit view:** Ride inside a tracked flight — the camera holds the terrain under you all the way down.
+- **📱 AR view:** On a phone or tablet, point the camera at the sky and see the aircraft, satellites and other layers you have on where they really are. In the browser, over HTTPS; no app to install.
 - **📡 Nearby** — On a selected item’s card, choose a radius from 25 to 1,000 km to explore nearby contacts. Open a contact for details or enter an aircraft’s cockpit from its card.
 - **🎯 Click-to-track anything:** Camera locks on, draws a fading trail, surfaces full metadata — and a tracked fire or vessel hands you off to the nearest live camera in one click.
 - **🖊️ Voice whiteboard:** Speak annotations onto the world — real boundary polygons, marks, and routes.
