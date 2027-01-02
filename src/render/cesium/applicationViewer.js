@@ -3,7 +3,11 @@ import { applyModelAtmosphereWorkaround } from '../../app/atmosphereCompat.js';
 import { frameRateCap } from '../../renderGovernor.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
 import { keepBufferReadCopies } from './bufferReadCopies.js';
-import { capGeometryWorkers } from './internals.js';
+import {
+  capGeometryWorkers,
+  forceNextResize,
+  resizeAtScale,
+} from './internals.js';
 import { browserMemoryClass, isConstrainedMemoryClass } from './memoryClass.js';
 import { StarrySky } from './starrySky.js';
 
@@ -96,6 +100,41 @@ export function resetViewportBeforeRender(scene) {
   return () => {
     if (event.raiseEvent === raiseThenReset) event.raiseEvent = raise;
   };
+}
+
+/**
+ * Keep the canvas within the GPU's largest texture and renderbuffer. Cesium
+ * sizes its framebuffers to the canvas with no limit, so a window larger than
+ * that stops the render loop. Such a window is drawn at the largest
+ * resolution that fits, worked out before each resize; `resolutionScale`
+ * still reads as it was set, and is drawn again once the window allows it.
+ * @param {Cesium.CesiumWidget} widget
+ * @param {{maximumTextureSize: number, maximumRenderbufferSize: number}}
+ *   [limits]
+ */
+export function limitDrawingBuffer(widget, limits = Cesium.ContextLimits) {
+  const { resize } = widget;
+  const fittedScale = () => {
+    const { canvas } = widget;
+    // Cesium's own ratio, before `resolutionScale` is applied: the same as
+    // `configurePixelRatio` in CesiumWidget.js.
+    const pixelRatio = widget.useBrowserRecommendedResolution
+      ? 1
+      : window.devicePixelRatio;
+    const longest =
+      Math.max(canvas.clientWidth, canvas.clientHeight) * pixelRatio;
+    const largest = Math.min(
+      limits.maximumTextureSize,
+      limits.maximumRenderbufferSize,
+    );
+    return Math.min(widget.resolutionScale, largest / longest);
+  };
+  widget.resize = function () {
+    resizeAtScale(this, fittedScale(), resize);
+  };
+  // Made with the canvas at full size already.
+  forceNextResize(widget);
+  widget.resize();
 }
 
 // The limit is the page's, not a viewer's: Cesium shares its workers.
@@ -202,6 +241,8 @@ export function createApplicationViewer({
     // required on touch-first screens. Mouse/trackpad sensitivity stays native.
     if (globalThis.matchMedia?.('(pointer: coarse)').matches)
       viewer.scene.screenSpaceCameraController.zoomFactor *= 3;
+    // A window larger than the GPU can draw stops the render loop.
+    limitDrawingBuffer(viewer.cesiumWidget);
     limitZoomOut(viewer);
     // Cesium's wheel zoom can ask for a turn about a zero axis.
     guardDegenerateRotation(viewer.camera);
