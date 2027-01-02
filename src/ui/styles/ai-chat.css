@@ -110,8 +110,8 @@
   :is(.gev-voice-panel, .gev-voice-card, .gev-voice-help-tray) {
   display: none;
 }
-/* Chat's header is the kit's (UiPanelHeader): the title, Settings, the
-   minimise button and the close. Its line of help sits under it. */
+/* Chat's header is the kit's (UiPanelHeader): the title, Recent, Settings,
+   the minimise button and the close. */
 .gev-panel-layout {
   display: flex;
   align-items: center;
@@ -121,15 +121,19 @@
   margin: 0;
   padding-inline: 0.75rem;
 }
-.gev-chat-tagline {
-  margin: 0;
-  padding: 0 0.75rem 0.6rem;
-  font-size: 0.7rem;
-  color: var(--text-secondary);
+/* Past questions, opened by the header's Recent button. */
+#gev-chat-recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 14rem;
+  overflow-y: auto;
+  padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--glass-border);
 }
-#gev-chat-panel[data-minimized='true'] .gev-chat-tagline {
-  display: none;
+#gev-chat-recent-list button {
+  flex-shrink: 0;
+  text-align: start;
 }
 #gev-chat-messages {
   min-height: 8rem;
@@ -158,6 +162,7 @@
 }
 #gev-chat-empty p {
   margin: 0 0 1rem;
+  text-wrap: balance;
 }
 #gev-chat-auth-note {
   margin: 0;
@@ -213,6 +218,10 @@
   color: rgb(var(--color-text-primary-rgb) / 0.78);
   font-size: 0.7rem;
 }
+/* An idle chat has nothing to report. */
+#gev-chat-status:empty {
+  padding-block: 0;
+}
 #gev-chat-form {
   display: flex;
   align-items: center;
@@ -239,6 +248,25 @@
   font: inherit;
   line-height: 1.2rem;
 }
+/* A long example stays on one line and fades out at its end, so the composer
+   keeps its height as the examples turn. */
+#gev-chat-input:placeholder-shown {
+  height: 2rem;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(
+    to right,
+    rgb(var(--color-black-rgb)) calc(100% - 0.75rem),
+    transparent
+  );
+}
+html[dir='rtl'] #gev-chat-input:placeholder-shown {
+  mask-image: linear-gradient(
+    to left,
+    rgb(var(--color-black-rgb)) calc(100% - 0.75rem),
+    transparent
+  );
+}
 #gev-chat-input::placeholder {
   color: rgb(var(--color-text-cool-rgb) / 0.82);
   opacity: 1;
@@ -251,6 +279,14 @@
 }
 #gev-chat-form:focus-within {
   border-color: rgb(var(--color-accent-bright-rgb) / 0.45);
+}
+#gev-chat-length {
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+#gev-chat-length[data-full='true'] {
+  color: var(--color-warning);
 }
 #gev-chat-send {
   width: 2rem;
@@ -899,7 +935,7 @@
   color: var(--text-secondary);
   font-size: 10px;
 }
-#gev-chat-suggestions button {
+:is(#gev-chat-suggestions, #gev-chat-recent-list) button {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -912,13 +948,13 @@
   font: 11px var(--font-sans);
   cursor: pointer;
 }
-#gev-chat-suggestions button:hover {
+:is(#gev-chat-suggestions, #gev-chat-recent-list) button:hover {
   background: rgb(var(--color-accent-bright-rgb) / 0.094117647059);
 }
 /* Touch: a suggestion clips its long text, so it is the tap area's height
    itself (tap-area.css). */
 @media (pointer: coarse) {
-  #gev-chat-suggestions button {
+  :is(#gev-chat-suggestions, #gev-chat-recent-list) button {
     min-height: var(--tap-area);
   }
 }
@@ -1597,7 +1633,9 @@
   background: rgb(var(--color-surface-blue-rgb) / 0.62);
   border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.24);
   border-radius: calc(0.5rem * var(--corner-scale));
-  text-align: start;
+  /* The page's side (right in rtl.css), also for a text whose own `dir` is
+     the other way. */
+  text-align: left;
 }
 .gev-chat-result [hidden] {
   display: none;
@@ -1653,6 +1691,14 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+  #command-dock
+    #gev-voice-control
+    #gev-voice-panel[data-context='chat']:not(
+      [data-minimized],
+      [data-beside-dock]
+    ) {
+    max-height: min(34rem, var(--gev-assistant-room, 34rem));
+  }
   /* Only the conversation shrinks, down to its 8rem minimum. Scroll the
      panel past complete controls when the rows no longer fit. */
   #command-dock
@@ -1663,6 +1709,85 @@
   }
   #gev-chat-messages {
     overscroll-behavior: auto;
+  }
+  /* Beside the dock (panelLayout.js) chat, and Settings opened from it, take
+     the height from the title down to the search bar's line, or the lower half
+     of it under the side panels. */
+  #command-dock
+    #gev-voice-control
+    :is(#gev-chat-panel, #gev-voice-panel)[data-beside-dock]:not(
+      [data-beside-dock='bar']
+    ) {
+    height: var(--gev-assistant-room);
+    max-height: var(--gev-assistant-room);
+  }
+  /* The composer's frame matches the search bar's height and ends level with
+     it: 8px under the frame, border included (COMPOSER_INSET). */
+  #gev-chat-panel[data-beside-dock] #gev-chat-form {
+    box-sizing: border-box;
+    min-height: 56px;
+  }
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-form {
+    margin-bottom: 7px;
+  }
+  #gev-chat-panel[data-beside-dock='bar'] #gev-chat-form {
+    min-height: 54px;
+  }
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-messages {
+    flex: 1 1 auto;
+  }
+  #gev-chat-panel[data-beside-dock]:not([data-beside-dock='bar'])
+    #gev-chat-empty {
+    margin-block: auto;
+  }
+  /* At half height the conversation gives way first, so the attachment menu
+     leaves the composer in view. */
+  #gev-chat-panel[data-beside-dock='split'] #gev-chat-messages {
+    min-height: 2.5rem;
+  }
+  /* What it lies over steps out of the way until it closes, minimizes or
+     shrinks; the side panels' icons stay. The minimized bar covers only the
+     bottom readout. The readouts keep their
+     sides in right-to-left languages, so the other pair is covered there.
+     Clean view and recording hide chat, so nothing is covered. */
+  body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
+    #left-panel-stack
+    > :not(.gev-panel-rail),
+  body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock='panel']
+    #left-panel-stack
+    > :not(.gev-panel-rail)
+    * {
+    visibility: hidden !important;
+  }
+  /* Sharing the column, the side panels stay beside their icons. */
+  body[data-chat-beside-dock='split'] #left-panel-stack .ui-panel-edge {
+    display: none;
+  }
+  /* Clipped, not hidden: the left panels still stop above the readouts, so
+     opening or minimizing chat never resizes them. */
+  html:not([dir='rtl'])
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
+      [data-chat-beside-dock='bar']
+    )
+    #intel-hud
+    :is(.hud-top-left, .hud-top-left *),
+  html:not([dir='rtl'])
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]
+    #intel-hud
+    :is(.hud-bottom-left, .hud-bottom-left *),
+  html[dir='rtl']
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]:not(
+      [data-chat-beside-dock='bar']
+    )
+    #intel-hud
+    :is(.hud-top-right, .hud-top-right *),
+  html[dir='rtl']
+    body:not(.ui-clean-view, .recording-mode)[data-chat-beside-dock]
+    #intel-hud
+    :is(.hud-bottom-right, .hud-bottom-right *) {
+    clip-path: inset(50%) !important;
   }
   #command-dock
     #gev-voice-control
@@ -1730,7 +1855,7 @@
   :is(.gev-chat-header, #gev-chat-status, #gev-chat-form) {
     flex-shrink: 0;
   }
-  /* Recent and quick commands share one row to swipe along, so the answers
+  /* Suggestions and quick commands share one row to swipe along, so the answers
      keep the height. */
   #gev-chat-suggestions {
     display: flex;
@@ -1760,7 +1885,6 @@
     align-items: center;
     padding: 0.25rem 0.75rem;
   }
-  #gev-chat-panel .gev-chat-tagline,
   #gev-chat-suggestions,
   #gev-chat-empty > svg {
     display: none;

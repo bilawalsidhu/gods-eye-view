@@ -6,6 +6,7 @@ import {
   PANEL_RAIL_FALLBACK_ICON,
   PANEL_RAIL_ITEMS,
 } from './panelRailCatalog.js';
+import { startPanelsCovered } from './coveredStartPanels.js';
 import { vRootClass } from './rail/rootClass.js';
 import { usePanelStore } from './stores/panels.js';
 
@@ -32,7 +33,13 @@ const items = computed(() =>
       };
     }),
 );
-const active = computed(() => panels.openPanelId(props.side));
+// Under chat no panel shows as open, and the rail keeps to its icons.
+const covered = computed(
+  () => props.side === 'left' && startPanelsCovered.value,
+);
+const active = computed(() =>
+  covered.value ? null : panels.openPanelId(props.side),
+);
 // A rail with one entry whose panel is open has nothing to offer: it hides,
 // and the panel's own header closes it (its ▶, Esc and the shortcut). Folded,
 // the panel's tab and the icon show again. Focus on the hidden icon moves to
@@ -62,7 +69,7 @@ const label = computed(() =>
     :active="active"
     :side="side"
     :label="label"
-    :panel-open="active !== null"
+    :panel-open="covered || active !== null"
     collapsible
     :class="{ 'ui-rail--sole-open': soleOpen }"
     v-root-class="{ [`${side}-rail-sole-open`]: soleOpen }"

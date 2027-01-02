@@ -7,6 +7,8 @@ import {
 import {
   classifyAircraft,
   isGroundTransmitter,
+  isJetCategory,
+  wrongAircraftType,
 } from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
 import {
@@ -226,10 +228,21 @@ export class FlightRecords {
       Boolean(feedType) &&
       (feedType !== 'ZVEH' || driving) &&
       (!groundCategory(category) || GROUND_FEED_TYPES.has(feedType));
-    const typeLookedUp = airframe?.typeLookedUp === true;
-    const typeCode = typeLookedUp
+    const typeLookedUp =
+      airframe?.typeLookedUp === true && Boolean(airframe.typeCode);
+    const givenType = typeLookedUp
       ? airframe.typeCode
       : ((keepFeedType ? feedType : null) ?? airframe?.typeCode ?? null);
+    // A small aircraft's type (a glider's) that this one's speed and height
+    // prove wrong is dropped for good, so it stays dropped on the approach.
+    const wrongType = wrongAircraftType(
+      givenType,
+      velocity,
+      Number.isFinite(reportedBaroAlt) ? reportedBaroAlt : reportedGeoAlt,
+      airframe?.wrongType,
+    );
+    const typeCode = givenType === wrongType ? null : givenType;
+    const typeWrong = typeCode === null && wrongType !== null;
     // The feed's own station type (GRND, TWR, GND): what the contact is,
     // whatever a lookup answers; held while the feed sends no type.
     const stationType = feedType
@@ -428,7 +441,11 @@ export class FlightRecords {
       !!prevMeta && (prevMeta.onGround === true) !== onGround;
     // Store flight metadata for click-to-track labels
     // OpenSky's integer category, or a feed's ADS-B emitter category ("C1").
-    const cat = stickyCategory(category, airframe?.category);
+    const givenCategory = stickyCategory(category, airframe?.category);
+    // Beside a wrong type, a small aircraft's category is no better: without
+    // it the model agrees with the class.
+    const cat =
+      typeWrong && !isJetCategory(givenCategory) ? null : givenCategory;
     // A route (and its airline) belongs to the callsign it was looked up for;
     // a new callsign drops it, so an old flight's route never shows under it.
     const routeHeld =
@@ -517,6 +534,7 @@ export class FlightRecords {
         callsign: nextCallsign,
         onGround: on_ground === true,
         transmitter,
+        wrongType,
       }),
       transmitter,
       // The feed's own flag, held while on the ground and still. Without a
@@ -560,7 +578,8 @@ export class FlightRecords {
       // across polls; the type is the feed's own until a lookup answers:
       typeCode,
       typeLookedUp,
-      typeName: airframe?.typeName ?? null,
+      wrongType,
+      typeName: typeWrong ? null : (airframe?.typeName ?? null),
       registration: lookedUpRegistration ?? ownRegistration,
       airline: lookedUpAirline ?? ownOperator,
       ownRegistration,
@@ -631,6 +650,7 @@ export class FlightRecords {
       tracked = false,
       nowMs = this.now(),
       polls = 1,
+      keepMissingMs = 300000,
     },
   ) {
     // A snapshot that stands for several polls (`polls`: a fast play passes
@@ -658,7 +678,7 @@ export class FlightRecords {
     // still takes the landed limit.
     if (
       (!complete || (retainIds?.has(id) && !likelyLanded)) &&
-      nowMs - (this.data.get(id)?.observedReceiptMs ?? 0) < 300000
+      nowMs - (this.data.get(id)?.observedReceiptMs ?? 0) < keepMissingMs
     )
       return 'retain';
     const limit = likelyLanded ? LANDED_MISSING_POLL_LIMIT : MISSING_POLL_LIMIT;
@@ -736,11 +756,14 @@ export class FlightRecords {
   keepLookedUpType(id, { typeCode, typeName, registration } = {}) {
     const facts = this.airframes.get(id);
     if (!facts) return false;
-    if (typeCode) {
+    // Beside a type found wrong, no small aircraft's is taken.
+    const wrongType = wrongAircraftType(typeCode, null, null, facts.wrongType);
+    const believed = !typeCode || typeCode !== wrongType;
+    if (typeCode && believed) {
       facts.typeCode = typeCode;
       facts.typeLookedUp = true;
     }
-    facts.typeName = typeName || facts.typeName;
+    if (believed) facts.typeName = typeName || facts.typeName;
     facts.registration = registration || facts.registration;
     return true;
   }
@@ -762,6 +785,7 @@ function airframeFacts(meta) {
   return {
     typeCode: meta.typeCode,
     typeLookedUp: meta.typeLookedUp,
+    wrongType: meta.wrongType,
     typeName: meta.typeName,
     registration: meta.registration,
     airline: meta.airline,

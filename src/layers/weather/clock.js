@@ -146,6 +146,7 @@ export function createWeatherClock({
     mode === 'latest'
       ? (timesFor(product).at(-1) ?? null)
       : selectFor(product.id, target);
+  const getMoment = () => ({ mode, target });
   const getState = () => ({
     mode,
     target,
@@ -271,6 +272,12 @@ export function createWeatherClock({
       return Promise.resolve(true);
     },
     getState,
+    /**
+     * `getState`'s mode and target alone: the rest reads and sorts every
+     * product's frame times, too much for a reader that asks often, such as a
+     * layer's row (`getStats`).
+     */
+    getMoment,
     subscribe(listener) {
       if (!destroyed) listeners.add(listener);
       return () => listeners.delete(listener);

@@ -7,6 +7,7 @@ import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLA
 import { CALLSIGN, RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { placeIdentity } from '../../placeCard.js';
+import { startPanelsCovered, uncoverStartPanels } from '../../coveredStartPanels.js';
 import {
   CONTEXT_SHOW_VIEW_EVENT,
   isVisibleDialogElement,
@@ -25,6 +26,7 @@ import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { defaultParams } from '../../../workflows/registry.js';
 import { workflowRefusal } from '../../omnibarWorkflows.js';
@@ -1034,9 +1036,15 @@ function togglePanel({ action, side, item }) {
       const button = doc.querySelector(`${rail}[data-rail-item="${item}"]`);
       if (!button) return false;
       if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      else if (where === 'left') uncoverStartPanels();
     } else {
       const open = doc.querySelector(`${rail}[aria-pressed="true"]`);
-      if (open && (!item || open.dataset.railItem === item)) open.click();
+      // Under chat the rail shows no panel as open, and its buttons only open.
+      const covered = where === 'left' && startPanelsCovered.value
+        ? doc.querySelector('#left-panel-stack > [data-panel-id]:not(.collapsed, [hidden])')?.id
+        : null;
+      if (covered && (!item || covered === item)) usePanelChromeStore().act('close', covered);
+      else if (open && (!item || open.dataset.railItem === item)) open.click();
     }
   }
   return true;

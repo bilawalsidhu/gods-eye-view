@@ -24,6 +24,7 @@ import ViewWeather from './ViewWeather.vue';
 import { useSmartLayersStore } from '../../stores/smartLayers.js';
 import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { frameMissing, layerColorScale, overlayStatus, readViewGroups } from '../../viewGroups.js';
+import { startPanelsCovered } from '../../coveredStartPanels.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNames.js';
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
@@ -69,7 +70,8 @@ const smart = useSmartLayersStore();
 const finder = useLayerFinderStore();
 const chrome = usePanelChromeStore();
 // The pointer to Data Layers has nothing to open while that panel is open.
-const dataLayersOpen = computed(() => chrome.panels['data-panel']?.collapsed === false);
+// Open and in view: chat beside the search bar can cover it.
+const dataLayersOpen = computed(() => chrome.panels['data-panel']?.collapsed === false && !startPanelsCovered.value);
 const { panels } = storeToRefs(chrome);
 const hasDataLayers = computed(() => Boolean(panels.value['data-panel']));
 const { view, viewWeather } = storeToRefs(store);

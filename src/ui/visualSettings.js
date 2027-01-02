@@ -1563,6 +1563,8 @@ export class VisualSettings {
     this.setPanelCollapsed('pp-toggles', false, {
       explicit: true,
       persist: false,
+      // The look was asked for, not the panel: chat over it stays open.
+      uncover: false,
     });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {

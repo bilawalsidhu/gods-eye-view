@@ -2161,6 +2161,14 @@ function refreshUiOccluders(timestamp, force = false) {
         continue;
       const rect = element.getBoundingClientRect?.();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      // Chat beside the search bar clips the readouts it covers and leaves
+      // their boxes for the panels' layout: nothing paints there.
+      if (
+        document.body?.dataset?.chatBesideDock &&
+        globalThis.window?.getComputedStyle?.(element)?.clipPath ===
+          'inset(50%)'
+      )
+        continue;
       let targetRect = rect;
       let surfaceRect = rect;
       if (element.matches?.('.ui-rail--expanded')) {
@@ -2275,7 +2283,12 @@ function markOccludersDirty() {
  */
 const OCCLUDER_ATTRIBUTE_OBSERVATION = Object.freeze({
   attributes: true,
-  attributeFilter: Object.freeze(['class', 'style', 'hidden']),
+  attributeFilter: Object.freeze([
+    'class',
+    'style',
+    'hidden',
+    'data-chat-beside-dock',
+  ]),
 });
 
 /**
@@ -2305,13 +2318,15 @@ function childListTouchesChrome(nodes) {
   return false;
 }
 
+const OCCLUDER_INVENTORY = WORLD_OVERLAY_OCCLUDER_SELECTORS.join(', ');
+
 /**
  * Shared MutationObserver callback for both observation scopes. Body-level
  * childList records are DISCOVERY only — they matter solely when the churn
  * adds or removes inventory chrome, so a ticking clock's text swaps and other
  * non-chrome element churn are dropped here. Attribute records can only
  * originate from an occluder element itself (element-scoped observation), so
- * they always invalidate. A batch the runtime failed to deliver falls back to
+ * they invalidate, except style writes to one that has left the inventory. A batch the runtime failed to deliver falls back to
  * the conservative pre-filter behavior.
  */
 function handleChromeMutations(records) {
@@ -2328,6 +2343,13 @@ function handleChromeMutations(records) {
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
     if (!record) continue;
+    // Chat dragged off the search bar's line stays observed but is no
+    // exclusion any more: each drag step only moves it.
+    if (
+      record.attributeName === 'style' &&
+      record.target?.matches?.(OCCLUDER_INVENTORY) === false
+    )
+      continue;
     if (
       record.type !== 'childList' ||
       childListTouchesChrome(record.addedNodes) ||

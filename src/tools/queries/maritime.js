@@ -85,9 +85,9 @@ function vesselRow(record, from) {
  * the server return all of them. The area lets a server answer for that
  * place alone; callers still keep only the vessels inside it.
  */
-function readVessels(services, signal, area) {
+async function readVessels(services, signal, area) {
   const center = area ? areaCenter(area) : null;
-  return services.vessels.getSnapshot(
+  const snapshot = await services.vessels.getSnapshot(
     {
       maxRows: ALL_VESSELS,
       ...(center
@@ -102,6 +102,29 @@ function readVessels(services, signal, area) {
     },
     { signal },
   );
+  if (snapshot.transportStatus === 'config-error')
+    throw new ToolError(
+      'unavailable',
+      `The ship feed is not set up: ${snapshot.feedError}`,
+    );
+  return snapshot;
+}
+
+/**
+ * The circle a feed that reads by area has read, when that is less than all of
+ * `area`, else null. Throws when it read none of it: what it holds is of other
+ * places.
+ */
+function partRead(snapshot, area) {
+  const read = snapshot.areaRead;
+  if (read === undefined) return null;
+  if (!read)
+    throw new ToolError(
+      'unavailable',
+      'Ships in this area could not be read just now. Try again in a minute',
+    );
+  // The radius is asked for in tenths of a kilometre.
+  return read.radiusKm + 0.1 < areaRadiusKm(area) ? read : null;
 }
 
 function snapshotInfo(snapshot) {
@@ -110,6 +133,13 @@ function snapshotInfo(snapshot) {
     coverage: snapshot.coverage ?? null,
     observed_at: isoTime(snapshot.observedAtMs),
     freshness: snapshot.freshness ?? 'unknown',
+    ...(snapshot.areaRead && {
+      read_within: {
+        lat: round(snapshot.areaRead.lat, 4),
+        lon: round(snapshot.areaRead.lon, 4),
+        radius_km: round(snapshot.areaRead.radiusKm, 1),
+      },
+    }),
   };
 }
 
@@ -152,6 +182,7 @@ export const vesselsInArea = defineTool({
     const area = await resolveArea(args.area, { services, signal });
     const center = areaCenter(area);
     const snapshot = await readVessels(services, signal, area);
+    const part = partRead(snapshot, area);
     const wanted = args.type?.toLowerCase();
     const rows = snapshot.records
       .filter(
@@ -160,6 +191,10 @@ export const vesselsInArea = defineTool({
           // not a ship to count.
           isVessel(record) &&
           areaContains(area, { lat: record.latitude, lon: record.longitude }) &&
+          // Ships held from another read are not a count of this place.
+          (!part ||
+            distanceKm(part, { lat: record.latitude, lon: record.longitude }) <=
+              part.radiusKm) &&
           (!wanted ||
             (vesselType(record.type) ?? '').toLowerCase().includes(wanted)),
       )
@@ -172,7 +207,10 @@ export const vesselsInArea = defineTool({
       summary:
         `${countNoun(rows.length, kind)} in ${countedWhere(area, isPlace)}` +
         (groups ? breakdownPhrase(groups, args.group_by) : '') +
-        (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.'),
+        (snapshot.freshness === 'stale' ? ' (data may be stale).' : '.') +
+        (part
+          ? ` Only ships within ${Math.round(part.radiusKm)} km of its center were read: ask about a smaller area for all of them.`
+          : ''),
       data: {
         view: suggestView(services, { area, layers: ['ais-live-vessels'] }),
         counted_over: countedOver(area, isPlace),
@@ -191,8 +229,9 @@ export const findVessel = defineTool({
   name: 'find_vessel',
   title: 'Find a vessel',
   description:
-    'Find ships currently reported anywhere by MMSI, IMO number or name. ' +
-    'Names match when they contain the given text.',
+    'Find ships currently reported by MMSI, IMO number or name. ' +
+    'Names match when they contain the given text. Some feeds are read only ' +
+    'around places already looked at; the answer says so.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -226,7 +265,9 @@ export const findVessel = defineTool({
     return {
       summary: rows.length
         ? `Found ${countNoun(rows.length, 'vessel')} with ${key} ${args[key]}.`
-        : `No vessel with ${key} ${args[key]} is currently reported.`,
+        : snapshot.areaRead === undefined
+          ? `No vessel with ${key} ${args[key]} is currently reported.`
+          : `No vessel with ${key} ${args[key]} is among the ships loaded so far. Ships load only around places looked at, so it may be elsewhere.`,
       data: {
         // Ships cannot be followed from a link; one match is framed closely.
         view:

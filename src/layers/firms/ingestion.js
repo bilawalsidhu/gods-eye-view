@@ -1,4 +1,5 @@
 import { adaptFirmsRecords } from '../../data/firmsAdapt.js';
+import { firesByPower } from '../../data/fireOrder.js';
 import { fireDetectionKey } from '../../data/firmsLabels.js';
 import {
   filterFires,
@@ -68,7 +69,10 @@ export function createIngestion({
       // trailing 24 hours to now does not.
       layerState._at = isSnapshotEnd(payload?.at) ? payload.at : null;
       const previousSelection = layerState._selectedFire;
-      layerState._allFires = adaptFirmsRecords(payload?.fires);
+      layerState._allFires = adaptFirmsRecords(payload?.fires, {
+        records: layerState._allFiresPayload?.fires,
+        fires: layerState._allFires,
+      });
       // The snapshot these came from: `ingestedSnapshot()` returns it, and a
       // stand-in gets it with them.
       layerState._allFiresPayload = payload;
@@ -76,9 +80,7 @@ export function createIngestion({
       components.rendering.resetShownMemo();
       // Sorted once per payload; applyFilter only filters, so a slider drag
       // over 200k detections never re-sorts.
-      layerState._allFiresByFrp = [...layerState._allFires].sort(
-        (a, b) => b.frp - a.frp,
-      );
+      layerState._allFiresByFrp = firesByPower(layerState._allFires);
       // The selection before stays drawn past the filter: applyFilter finds
       // its key in the new payload.
       applyFilter();

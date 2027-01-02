@@ -12,7 +12,8 @@
 
 /* ── Scene Director Panel ───────────────────── */
 #scene-panel {
-  --panel-expanded-width: 360px;
+  /* As wide as chat while they share a column. */
+  --panel-expanded-width: var(--start-column-width, 360px);
   /* Secondary text in Authoring: dimmer than labels, but legible on the globe. */
   --scene-quiet: rgb(var(--color-text-primary-rgb) / 0.62);
   position: fixed;

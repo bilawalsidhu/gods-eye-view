@@ -41,7 +41,12 @@ import {
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
-import { recordFrameTest, viewFrameTest } from '../geo/viewFrame.js';
+import {
+  boxReach,
+  recordFrameTest,
+  viewFrameBoxTest,
+  viewFrameTest,
+} from '../geo/viewFrame.js';
 import { KNOT_MPS } from './units.js';
 import { compassName } from './compass.js';
 
@@ -3374,6 +3379,8 @@ export function viewSummaryForLayer(
   const vector = { x: 0, y: 0, z: 0 };
   const inFrame =
     frame && clipViewport && !hemisphere && recordFrameTest(frame, Date.now());
+  // Lines and areas are tested on the ground, where the frame's box test is.
+  const mayShow = inFrame ? viewFrameBoxTest(frame) : null;
   const pointInView = (at, point) => {
     if (!at) return false;
     if (inFrame) return inFrame(layerId, point, null, at);
@@ -3389,6 +3396,17 @@ export function viewSummaryForLayer(
     return cx * x + cy * y + cz * z;
   };
   const scoreInView = (at) => (member(at) ? scoreAt(at) : -Infinity);
+  // No place in `box` scores more than this (a hair over, for rounding).
+  const bestScoreIn = (box) => {
+    const lat = (box.south + box.north) / 2;
+    const { x, y, z } = unitVector(lat, (box.west + box.east) / 2, vector);
+    const angle =
+      Math.acos(Math.max(-1, Math.min(1, cx * x + cy * y + cz * z))) -
+      boxReach(box, lat) -
+      1e-7;
+    // A score can round to just over 1.
+    return angle > 0 ? Math.cos(angle) : Infinity;
+  };
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3558,11 +3576,22 @@ export function viewSummaryForLayer(
           }
         }
       }
+      const box = inspector?.index?.boxOf?.(point);
+      // Nothing left to read of a record the frame shows no part of.
+      if (score === -Infinity && box && mayShow && !mayShow(box)) continue;
       // Read only where a line is looked for: a record's outline may be
-      // made when read.
+      // made when read. One already in view is counted: its line only says
+      // how near it is, for the rows kept.
       const geojsonKey = isGeoJsonKey(point?.key);
+      const needsOutline =
+        !box ||
+        score === -Infinity ||
+        score < minimumScore ||
+        page ||
+        keeps(best, keep, bestScoreIn(box));
       const paths =
-        (geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect)
+        needsOutline &&
+        ((geojsonKey && hemisphere) || !hemisphere || (clipViewport && rect))
           ? point?.[CONTEXT_LINES]
           : null;
       const geojson = paths && geojsonKey;
@@ -3597,7 +3626,7 @@ export function viewSummaryForLayer(
       }
       if (
         score === -Infinity &&
-        insideBoxLatitude(inspector?.index?.boxOf?.(point), center) &&
+        insideBoxLatitude(box, center) &&
         areaContains(point?.[CONTEXT_AREA], center)
       ) {
         at = { lat: center.lat, lon: center.lon, lineAnchor: true };

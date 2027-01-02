@@ -1,4 +1,9 @@
-import { classifyAircraft, isStationClass } from '../../data/aircraftClass.js';
+import {
+  AIRLINE_CALLSIGN,
+  classifyAircraft,
+  isStationClass,
+  wrongAircraftType,
+} from '../../data/aircraftClass.js';
 import * as ownHistoryWrites from './historyWrites.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { frustumPlanes, sphereOutside } from '../../geo/frustum.js';
@@ -145,12 +150,21 @@ export function createEnrichment({
             flightState._enrich.forget(`t:${icao24}`);
           return;
         }
-        // A looked-up type outranks the feed's own from now on.
-        if (data.typeCode) {
+        // A looked-up type outranks the feed's own from now on, unless the
+        // aircraft's flight proves it wrong: then neither it nor its name shows.
+        const wrongType = wrongAircraftType(
+          data.typeCode,
+          meta.velocity,
+          meta.altitude ?? meta.geoAltitudeM,
+          meta.wrongType,
+        );
+        meta.wrongType ??= wrongType;
+        const believed = !data.typeCode || data.typeCode !== wrongType;
+        if (data.typeCode && believed) {
           meta.typeCode = data.typeCode;
           meta.typeLookedUp = true;
         }
-        meta.typeName = data.typeName || meta.typeName;
+        if (believed) meta.typeName = data.typeName || meta.typeName;
         meta.registration = data.registration || meta.registration;
         if (meta.typeCode) {
           // A ground transmitter or a feed's station stays one whatever type
@@ -161,6 +175,7 @@ export function createEnrichment({
             callsign: meta.callsign,
             onGround: meta.onGround,
             transmitter: meta.transmitter,
+            wrongType: meta.wrongType,
           });
           if (klass !== meta.klass) {
             const previous = meta.klass;
@@ -201,7 +216,7 @@ export function createEnrichment({
     const cs = String(flightState.records.data.get(icao24)?.callsign || '')
       .trim()
       .toUpperCase();
-    return /^[A-Z]{3}\d/.test(cs) ? cs : '';
+    return AIRLINE_CALLSIGN.test(cs) ? cs : '';
   }
 
   function _requestRouteEnrichment(icao24) {

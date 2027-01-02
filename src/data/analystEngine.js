@@ -25,7 +25,7 @@
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
  *   resolveAreaScope(scope) → Promise<{ok:true, area:{areaId, name, level?, prepared,
- *     source, approximate}}|{ok:false, code, error}>  (area/drawn/annotation)
+ *     source, approximate, bboxOnly?, namedPlace?}}|{ok:false, code, error}>  (area/drawn/annotation)
  *     `level` (areaStore AREA_LEVELS) tells the card whether it may translate the name.
  *   getViewContext({signal}?) → {lat, lon, viewRadiusKm, frame?}  (lat/lon under
  *     the camera, viewRadiusKm only when viewFrameOf cannot supply a frame;
@@ -63,6 +63,7 @@ import {
   matchesSpotlightOperator,
   matchesVesselCategory,
   normalizeSpotlightTextValues,
+  matchesShipType,
   readSpotlightRecordField,
   resolveSpotlightCountryCode,
 } from './spotlight.js';
@@ -685,6 +686,9 @@ function compileFilters(filters, read) {
           return op === 'neq' ? !matched : matched;
         };
       }
+      if (field === 'shipType')
+        return (key, row) =>
+          matchesShipType(read(key, row, field), op, lowerValues);
       if (field === 'aircraftClass') {
         const mergedTargets = [];
         for (const v of textValues) {
@@ -1034,6 +1038,15 @@ export async function selectAnalystRows(
 }
 
 /**
+ * How an area asked for by name is counted: inside its outline, inside an
+ * approximate one, or in a box around it.
+ */
+function namedAreaKind({ prepared, approximate, bboxOnly }) {
+  if (bboxOnly || prepared.bboxOnly) return 'place_box';
+  return approximate ? 'place_approximate' : 'place_outline';
+}
+
+/**
  * Create an engine bound to live providers. All spatial/text/number logic is
  * in the pure helpers above; this closure only sequences and remembers.
  */
@@ -1049,7 +1062,7 @@ export function createAnalystEngine(providers) {
    *   slices) returns CANCELLED and never replaces the follow-up memory.
    *   `beforeCommit` lets a caller finish required async projection work and
    *   optionally supply the exact cohort that was presented before memory is
-   *   changed.
+   *   changed, or a `refusal` to answer with, which leaves memory as it was.
    * @returns {Promise<object>} Result or refusal.
    */
   async function query(
@@ -1299,6 +1312,7 @@ export function createAnalystEngine(providers) {
       rememberedPresentation?.scopeLabel || 'anywhere in the loaded data';
     let scopeDetail = rememberedPresentation?.display?.scope || scopeLabel;
     let scopeAreaLevel = rememberedPresentation?.display?.areaLevel || null;
+    let areaKind = rememberedPresentation?.areaKind || null;
     // A follow-up re-filters a set that was already scoped, so it only narrows
     // further when a new scope is given.
     const scope = spec.scope || { kind: followUp ? 'anywhere' : 'view' };
@@ -1362,6 +1376,7 @@ export function createAnalystEngine(providers) {
       // An approximate area says so in the words the model speaks, too.
       scopeLabel = `over ${region.name}${region.approximate ? ' (approximate outline)' : ''}`;
       scopeAreaLevel = region.level || null;
+      areaKind = namedAreaKind(resolvedScope);
       const regionSource = region.sourceLabel || region.source;
       scopeDetail = `${scopeLabel}${regionSource ? ` · ${regionSource}` : ''}`;
     } else if (
@@ -1397,6 +1412,7 @@ export function createAnalystEngine(providers) {
       scopeNote = `area:${area.areaId || scope.kind}`;
       scopeLabel = `inside ${area.name}${area.approximate ? ' (approximate outline)' : ''}`;
       scopeAreaLevel = area.level || null;
+      if (area.namedPlace) areaKind = namedAreaKind(area);
       const sourceLabel = area.sourceLabel || area.source;
       scopeDetail = `${scopeLabel}${sourceLabel ? ` · ${sourceLabel}` : ''}`;
       if (area.areaId) resolvedScope.areaId = area.areaId;
@@ -1616,6 +1632,7 @@ export function createAnalystEngine(providers) {
         : rememberedPresentation?.areaId
           ? { areaId: rememberedPresentation.areaId }
           : {}),
+      ...(areaKind ? { areaKind } : {}),
     };
     const memoryOverride =
       typeof beforeCommit === 'function'
@@ -1627,6 +1644,7 @@ export function createAnalystEngine(providers) {
           })) || null
         : null;
     if (!isCurrent()) return cancelled();
+    if (memoryOverride?.refusal) return memoryOverride.refusal;
     lastResult = {
       matched: memoryOverride?.matched || selection.matched,
       recordsAt,
@@ -1652,6 +1670,7 @@ export function createAnalystEngine(providers) {
           ...(result.centeredOn ? { centeredOn: result.centeredOn } : {}),
           ...(result.window ? { window: result.window } : {}),
           ...(result.areaId ? { areaId: result.areaId } : {}),
+          ...(areaKind ? { areaKind } : {}),
         },
       ),
     };
