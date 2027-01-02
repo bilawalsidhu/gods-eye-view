@@ -1,1 +1,0 @@
-- Place searches count every place inside an area whatever the list limit, buffers on very detailed outlines finish or say why not, areas of over 100,000 points run, and flight times round correctly. (Denis Groshev, @ZloyS, #2690.)
