@@ -7,6 +7,7 @@ import {
   createByteCache,
 } from './cogSource.js';
 import { cacheDecodedTiles, createCogOpener } from './cogWorker.js';
+import { withRetry } from './retryFetch.js';
 import { tiffEndingAt, serveRanges } from './testDoubles.mjs';
 import { until } from '../../testSupport/until.mjs';
 
@@ -476,6 +477,93 @@ test('a failed prefetch rejects nothing, and the read that needs the bytes fetch
   fail = false;
   const [bytes] = await source.fetch([{ offset: 0, length: 512 * KIB }]);
   assert.equal(bytes.byteLength, 512 * KIB);
+});
+
+function droppedBody() {
+  return new ReadableStream({
+    start(controller) {
+      controller.error(new TypeError('connection lost'));
+    },
+  });
+}
+
+test('reads overlapping a dropped prefetch share a download of just the blocks they need', async () => {
+  const server = recordingServer(16);
+  const ranges = [];
+  const source = rangeReader((url, init) => {
+    ranges.push(init.headers.Range);
+    if (ranges.length > 1) return server.fetchImpl(url, init);
+    // The headers have arrived, so fetch's HTTP retries are already over.
+    return new Response(droppedBody(), { status: 206 });
+  });
+  const ahead = source.prefetch([{ offset: 0, length: 16 }]);
+  const read = () => source.fetch([{ offset: 3, length: 4 }]);
+  const [[a], [b]] = await Promise.all([read(), read()]);
+  await ahead;
+  assert.deepEqual(new Uint8Array(a), server.file.subarray(3, 7));
+  assert.deepEqual(a, b);
+  assert.deepEqual(ranges, ['bytes=0-15', 'bytes=0-7']);
+});
+
+test('a failed demand read after a dropped prefetch is final', async () => {
+  let calls = 0;
+  const source = rangeReader(() => {
+    throw new TypeError(`failure ${++calls}`);
+  });
+  const ahead = source.prefetch(slice);
+  await assert.rejects(source.fetch(slice), /failure 2/);
+  await ahead;
+  assert.equal(calls, 2);
+});
+
+test('recovering a dropped prefetch shares the original 32-range limit', async () => {
+  const server = recordingServer(264);
+  let calls = 0;
+  const source = rangeReader((url, init) => {
+    if (++calls === 1) throw new TypeError('connection lost');
+    return server.fetchImpl(url, init);
+  });
+  const ahead = source.prefetch(slice);
+  // The first block is loading. The other 32 disjoint blocks use the budget.
+  const slices = Array.from({ length: 33 }, (_, i) => ({
+    offset: i * 8,
+    length: 1,
+  }));
+  await assert.rejects(source.fetch(slices), /too large/);
+  await ahead;
+  assert.equal(calls, 33);
+});
+
+test('an aborted reader leaves the prefetch without starting another request', async () => {
+  let calls = 0;
+  const source = rangeReader(() => {
+    calls++;
+    throw new TypeError('connection lost');
+  });
+  const controller = new AbortController();
+  const ahead = source.prefetch(slice);
+  const read = source.fetch(slice, controller.signal);
+  controller.abort(new TypeError('reader left'));
+  await assert.rejects(read, /reader left/);
+  await ahead;
+  assert.equal(calls, 1);
+});
+
+test('a dropped error body does not override Retry-After on a throttled prefetch', async () => {
+  let calls = 0;
+  const source = rangeReader(
+    withRetry(async () => {
+      calls++;
+      return new Response(droppedBody(), {
+        status: 429,
+        headers: { 'Retry-After': '60' },
+      });
+    }),
+  );
+  const ahead = source.prefetch(slice);
+  await assert.rejects(source.fetch(slice), /Content-Range/);
+  await ahead;
+  assert.equal(calls, 1);
 });
 
 test('an urgent read starts ahead of reads already queued', async () => {
