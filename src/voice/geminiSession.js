@@ -2617,7 +2617,7 @@ export class GeminiSessionController {
 
 export function createGeminiSession(options) {
   const controller = new GeminiSessionController(options);
-  const chat = createGeminiTextChat({
+  const chat = (options.createTextSession ?? createGeminiTextChat)({
     ...options,
     emit: (event) => {
       if (event.type === 'state') controller.status = event.state;
@@ -2634,6 +2634,7 @@ export function createGeminiSession(options) {
   controller.radio.isActive = () => !textOnly && controller.isActive();
   return {
     controller,
+    getTextAuthNote: () => chat.getAuthNote?.() ?? null,
     capabilities: {
       costControls: false,
       pushToTalk: true,

@@ -125,6 +125,8 @@ export function createApplicationToolsCore({
   importPictures = null,
   library = {},
   dataLibraryFactories = null,
+  createChatSettings = null,
+  mountTypedAgent = null,
   smartLayers = undefined,
   workflowCatalog = null,
   signal,
@@ -621,6 +623,7 @@ export function createApplicationToolsCore({
     if (window.__godsEyeView === debug) delete window.__godsEyeView;
   });
   voiceCommands = initGevVoiceCommands({
+    ...(createChatSettings ? { createChatSettings } : {}),
     ...voice,
     canStartVoice: () => !isStoriesOpen(),
     // An app may supply what open_stories does; the Stories page by default.
@@ -649,6 +652,24 @@ export function createApplicationToolsCore({
       delete window.__gevVoiceCommands;
   });
   debug.voiceCommands = voiceCommands;
+  // The default application supplies the typed agent, over the shared runner.
+  // The core host can omit it entirely.
+  const agentConsole = mountTypedAgent?.({
+    runAction: (name, args, options = {}) =>
+      voiceCommands.runner(name, args, {
+        ...options,
+        signal: options.signal
+          ? AbortSignal.any([signal, options.signal])
+          : signal,
+      }),
+  });
+  if (agentConsole) {
+    debug.agentConsole = agentConsole;
+    defer(() => {
+      if (debug.agentConsole === agentConsole) delete debug.agentConsole;
+      agentConsole.destroy();
+    });
+  }
   defer(
     installViews({
       shell: styleManager,
@@ -669,6 +690,7 @@ export function createApplicationToolsCore({
     sceneDirector,
     annotations,
     voiceCommands,
+    agentConsole,
     workflows,
     smartLayers: smartLayersController,
     areas: areaHost.api,

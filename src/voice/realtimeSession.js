@@ -5,6 +5,7 @@ import { GevRealtimeController } from './realtimeController.js';
 export function createRealtimeSession({
   emit,
   runAction,
+  createTextSession = createTextChat,
   createController = (options) => new GevRealtimeController(options),
   ...options
 }) {
@@ -14,7 +15,7 @@ export function createRealtimeSession({
     onSessionEvent: emit,
   });
   let textOnly = false;
-  const chat = createTextChat({
+  const chat = createTextSession({
     ...options,
     provider: 'openai',
     runAction,
@@ -33,6 +34,7 @@ export function createRealtimeSession({
     controller._radio.isActive = () => !textOnly && controller.isActive();
   return {
     controller,
+    getTextAuthNote: () => chat.getAuthNote?.() ?? null,
     capabilities: { costControls: true, pushToTalk: true },
     start: (settings) => {
       if (!settings?.textOnly) return startVoice(settings);

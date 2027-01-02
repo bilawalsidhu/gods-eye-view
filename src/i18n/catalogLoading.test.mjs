@@ -92,6 +92,7 @@ test('only the chosen locale loads, and it applies once loaded', async () => {
   assert.equal(i18n.getLocale(), 'ar');
   assert.notEqual(i18n.t('Close'), 'Close');
   assert.ok(i18n.getCatalog('ar'));
+  assert.equal(i18n.t('ChatGPT plan'), 'خطة ChatGPT');
   for (const other of ['de', 'he', 'ru', 'zh-CN'])
     assert.equal(i18n.getCatalog(other), null, `${other} stays unloaded`);
   assert.equal(i18n.t('no such message'), 'no such message', 'English');

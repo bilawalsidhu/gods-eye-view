@@ -55,6 +55,7 @@ export function createToolServicesCore({
   panelKey,
   viewBounds,
   keylessGeocoder = null,
+  summaryPresentation = {},
   language,
   cables = null,
 }) {
@@ -95,7 +96,7 @@ export function createToolServicesCore({
     events: createEventPackSource({ fetchImpl }),
     regional: requests.regional,
     terrain: requests.terrain,
-    summary: requests.summary,
+    summary: { ...requests.summary, ...summaryPresentation },
     features: requests.features,
     cyclones: createCycloneSource({ fetchImpl }),
     perimeters: createWfigsPerimeterSource({ fetchImpl }),

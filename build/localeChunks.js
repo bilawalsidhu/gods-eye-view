@@ -96,10 +96,11 @@ export function localeChunksPlugin() {
   };
 }
 
-// Match only the translator's catalog imports. The attribute may wrap, use
+// Match only the translator's catalog imports and the Arabic COMMAND
+// supplement. The attribute may wrap, use
 // either quote style or have a trailing comma.
 const CATALOG_IMPORT =
-  /(\bimport\s*\(\s*['"]\.\/locales\/[\w-]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*,?\s*\}\s*,?\s*\}\s*,?\s*\)/g;
+  /(\bimport\s*\(\s*['"]\.\/(?:locales\/[\w-]+|supplements\/command-ar)\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*,?\s*\}\s*,?\s*\}\s*,?\s*\)/g;
 
 /**
  * In dev, load a catalog as the module Vite makes of it. Vite's dev server

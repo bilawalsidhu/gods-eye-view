@@ -19,10 +19,19 @@ import {
   normalizeLocale,
   writeStoredLocale,
 } from './locale.js';
+// Node needs the JSON attribute. The dev-catalogs plugin removes it in Vite
+// dev, where JSON is served as JavaScript instead.
+
 // Each catalog is its own chunk, loaded when its locale is chosen: the page
 // loads only the language it starts in, and another one when it switches.
 const CATALOG_LOADERS = Object.freeze({
-  ar: () => import('./locales/ar.json', { with: { type: 'json' } }),
+  ar: async () => {
+    const [{ default: catalog }, { default: command }] = await Promise.all([
+      import('./locales/ar.json', { with: { type: 'json' } }),
+      import('./supplements/command-ar.json', { with: { type: 'json' } }),
+    ]);
+    return { default: { ...catalog, ...command } };
+  },
   de: () => import('./locales/de.json', { with: { type: 'json' } }),
   es: () => import('./locales/es.json', { with: { type: 'json' } }),
   fr: () => import('./locales/fr.json', { with: { type: 'json' } }),

@@ -13,11 +13,15 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 // dialog on its own while `open` is still true (an Escape it does not let
 // the page cancel), `browserClose` tells the owner. A DOM without
 // showModal() (a test's) leaves the dialog closed rather than failing.
+// With managed=false, an existing controller owns native disclosure and
+// dismissal (including a modeless show() instead of showModal()). The kit
+// still closes the dialog on unmount.
 // Attributes, classes, styles and listeners pass through to the dialog; the
 // content is the default slot. `element` is the dialog element.
 const props = defineProps({
   open: { type: Boolean, default: false },
   backdropDismiss: { type: Boolean, default: false },
+  managed: { type: Boolean, default: true },
 });
 const emit = defineEmits(['dismiss', 'browserClose', 'opened', 'closed']);
 const element = useTemplateRef('element');
@@ -31,11 +35,12 @@ function show() {
 }
 
 onMounted(() => {
-  if (props.open) show();
+  if (props.managed && props.open) show();
 });
 watch(
   () => props.open,
   (open) => {
+    if (!props.managed) return;
     if (open) return show();
     const dialog = element.value;
     if (!dialog) return;
@@ -51,16 +56,22 @@ onBeforeUnmount(() => {
 });
 
 function onCancel(event) {
+  if (!props.managed) return;
   event.preventDefault();
   emit('dismiss');
 }
 // The browser queues its close event, so one from an earlier close can land
 // after the dialog has been opened again; only a dialog still shut reports it.
 function onClose() {
-  if (!unmounting && props.open && !element.value?.open) emit('browserClose');
+  if (props.managed && !unmounting && props.open && !element.value?.open)
+    emit('browserClose');
 }
 function onClick(event) {
-  if (props.backdropDismiss && event.target === event.currentTarget)
+  if (
+    props.managed &&
+    props.backdropDismiss &&
+    event.target === event.currentTarget
+  )
     emit('dismiss');
 }
 

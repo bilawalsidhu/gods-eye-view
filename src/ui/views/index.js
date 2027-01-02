@@ -1,3 +1,4 @@
+import AgentConsoleView from './AgentConsoleView.vue';
 import SceneChromeView from './SceneChromeView.vue';
 import {
   CORE_APPLICATION_VIEWS,
@@ -12,6 +13,7 @@ import {
  */
 export const APPLICATION_VIEWS = Object.freeze({
   ...CORE_APPLICATION_VIEWS,
+  'agent-console': AgentConsoleView,
   'scene-chrome': SceneChromeView,
 });
 

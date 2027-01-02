@@ -9,6 +9,7 @@ import { ASSISTANT_NAME } from '../../../voice/control.js';
 import VoiceCard from './VoiceCard.vue';
 import VoiceVisualizer from './VoiceVisualizer.vue';
 import ChatPanel from './ChatPanel.vue';
+import ChatAccountSettings from './ChatAccountSettings.vue';
 import PanelLayoutButtons from './PanelLayoutButtons.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
@@ -125,8 +126,9 @@ const frameStyle = (panel) => ({
               <span class="gev-voice-provider-field__name">{{ t('AI Provider') }}</span>
               <UiSelect id="gev-voice-provider" :aria-label="t('AI Provider')" :title="view.provider.title" :model-value="view.provider.value" @update:model-value="emit('provider-change', $event)"><option v-for="option in view.provider.options" :key="option.value" :value="option.value">{{ option.label }}</option></UiSelect>
             </label>
-            <p class="gev-voice-settings-note">{{ t('The selected AI provider is shared by voice and chat.') }}</p>
+            <p class="gev-voice-settings-note">{{ view.chat.accountSettings?.provider === 'chatgpt' ? t('ChatGPT authorization is separate from voice.') : t('The selected AI provider is shared by voice and chat.') }}</p>
             <div id="gev-settings-chat">
+              <ChatAccountSettings v-if="view.chat.accountSettings" :settings="view.chat.accountSettings" @action="emit" />
               <label class="gev-voice-preference gev-voice-preference-toggle"><span>{{ t('Show quick commands') }}</span><UiToggle id="gev-chat-quick" :label="t('Show quick commands')" :pressed="Boolean(view.chat.quickChecked)" @change="emit('chat-quick-change', $event)" /></label>
               <p>{{ t('Chat replies are silent. No microphone access is needed.') }}</p>
             </div>

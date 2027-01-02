@@ -67,6 +67,11 @@ export function bindChatPreferences({
   render();
   return {
     render,
+    clear() {
+      recent = [];
+      resetHistory();
+      render();
+    },
     setQuick(value) {
       quick = Boolean(value);
       try {
