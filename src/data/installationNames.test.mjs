@@ -129,6 +129,7 @@ test('every shipped locale keeps a mapped name written in its own script', () =>
     it: latin,
     pt: latin,
     sv: latin,
+    tr: latin,
     ar: 'قاعدة بلد الجوية',
     he: 'רמת דוד',
     ru: cyrillic,

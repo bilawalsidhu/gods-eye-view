@@ -55,6 +55,7 @@ const SCRIPT_BY_LOCALE = Object.freeze({
   it: LATIN,
   pt: LATIN,
   sv: LATIN,
+  tr: LATIN,
   ar: /\p{Script_Extensions=Arabic}/u,
   he: /\p{Script_Extensions=Hebrew}/u,
   ru: CYRILLIC,
