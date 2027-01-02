@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { refreshOverlayLook } from '../../overlays/worldOverlayTokens.js';
 import { MAX_CARDS, eventCard } from './cards.js';
 
 const look = { severity: 3, category: 'strike', rim: 'confirmed', size: 20 };
@@ -24,15 +25,18 @@ function fakeBrowser(t) {
     {},
     {
       get: (_target, name) =>
-        name === 'measureText'
-          ? (text) => ({ width: String(text).length * 5 })
-          : name === 'createLinearGradient'
-            ? () => ({ addColorStop() {} })
-            : () => {},
+        name === 'clearRect'
+          ? () => paints++
+          : name === 'measureText'
+            ? (text) => ({ width: String(text).length * 5 })
+            : name === 'createLinearGradient'
+              ? () => ({ addColorStop() {} })
+              : () => {},
       set: () => true,
     },
   );
   let canvases = 0;
+  let paints = 0;
   globalThis.document = {
     createElement: () => {
       canvases++;
@@ -50,7 +54,7 @@ function fakeBrowser(t) {
       if (value === undefined) delete globalThis[name];
       else globalThis[name] = value;
   });
-  return { images, canvases: () => canvases };
+  return { images, canvases: () => canvases, paints: () => paints };
 }
 
 test('a card keeps one canvas per event while its age ticks', (t) => {
@@ -117,4 +121,17 @@ test('without a canvas no card is made and nothing is cached', (t) => {
   assert.equal(eventCard('none', view(), look), null);
   globalThis.document = undefined;
   assert.equal(eventCard('none', view(), look), null);
+});
+
+test('a card is painted again in the look of a new theme', (t) => {
+  const browser = fakeBrowser(t);
+  const plain = view({ image: null });
+  const first = eventCard('ev-look', plain, look);
+  const painted = browser.paints();
+  assert.ok(painted > 0);
+  eventCard('ev-look', plain, look);
+  assert.equal(browser.paints(), painted, 'nothing changed');
+  refreshOverlayLook();
+  assert.equal(eventCard('ev-look', plain, look), first);
+  assert.ok(browser.paints() > painted);
 });

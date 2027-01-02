@@ -4,7 +4,12 @@ import { createWorldClock } from './worldClock.js';
 import {
   createSnapshotTimeline,
   SNAPSHOT_HOLD_MARGIN_MS,
+  SNAPSHOT_AHEAD_MS,
+  SNAPSHOT_EVERY_MS,
+  SNAPSHOT_KEEP_MISSING_MS,
   SNAPSHOT_PREFETCH_MS,
+  SNAPSHOT_REST_MS,
+  SNAPSHOT_STRIDE_MAX_MS,
   SNAPSHOT_RETRY_MS,
   SNAPSHOT_WAIT_MS,
   snapshotAnswer,
@@ -19,6 +24,7 @@ function harness({
   spanMs,
   stepMs = STEP,
   live = () => true,
+  also = [],
 } = {}) {
   const t = {
     wall: WALL,
@@ -86,10 +92,29 @@ function harness({
     now: () => t.mono,
     ...timers,
   });
+  // Other layers following the same clock, and when each asks.
+  const others = also.map((id) => {
+    const asked = [];
+    const layer = createSnapshotTimeline({
+      id,
+      clock,
+      source: () => source,
+      load: async (atMs) => {
+        asked.push({ atMs, at: t.mono });
+        return true;
+      },
+      clear() {},
+      resumeLive: () => true,
+      now: () => t.mono,
+      ...timers,
+    });
+    return { layer, asked };
+  });
   return {
     t,
     clock,
     follower,
+    others,
     calls,
     pending,
     setCoverage(next) {
@@ -521,14 +546,15 @@ test('with fixes either side, a move back within them asks for its step once, cl
   });
   await h.answer();
   h.clock.pause();
-  // Paused past the outer half after the newest: the step there.
+  // Paused on a step after the newest: the step there.
   const newest = loads(h.calls).at(-1).atMs;
   h.clock.seek(newest + 3 * STEP + 1_000);
+  h.advance(SNAPSHOT_REST_MS);
   await flush();
   assert.deepEqual(loads(h.calls).at(-1), {
     type: 'load',
     atMs: newest + 3 * STEP,
-    replace: false,
+    replace: true,
   });
   await h.answer();
   // Beyond the fixes is a jump: the time is shown afresh, play held.
@@ -539,6 +565,190 @@ test('with fixes either side, a move back within them asks for its step once, cl
     atMs: at - 60 * STEP,
     replace: true,
   });
+  h.follower.stop();
+});
+
+test('paused, a move to the next step asks for it, however far the fixes might reach', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  // Within the step loaded: nothing more to ask for.
+  h.clock.seek(at + STEP - 1_000);
+  await flush();
+  assert.equal(loads(h.calls).length, 1);
+  // Its contacts' fixes may end anywhere past it: the step moved to is asked
+  // for, nothing cleared.
+  const before = h.calls.length;
+  h.clock.seek(at + STEP + 1_000);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  assert.deepEqual(h.calls.slice(before), [
+    { type: 'load', atMs: at + STEP, replace: true },
+  ]);
+  assert.equal(h.clock.getState().buffering, false);
+  // Moving within that step while it loads asks for nothing more.
+  h.clock.seek(at + STEP + 2_000);
+  await flush();
+  assert.equal(loads(h.calls).length, 2);
+  await h.answer();
+  h.clock.seek(at + STEP + 3_000);
+  await flush();
+  assert.equal(loads(h.calls).length, 2);
+  h.follower.stop();
+});
+
+test('paused, moves back and forth before anything loads end on the step of the time', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  // Back, forward past the loaded step, and back again: the earlier step is
+  // asked for afresh, the later one dropped.
+  h.clock.seek(at - STEP);
+  await flush();
+  h.clock.seek(at + STEP);
+  await flush();
+  assert.equal(h.pending.at(-1).signal.aborted, true);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  const later = h.pending.at(-1);
+  h.clock.seek(at - STEP);
+  await flush();
+  assert.equal(later.signal.aborted, true);
+  assert.deepEqual(loads(h.calls).at(-1), {
+    type: 'load',
+    atMs: at - STEP,
+    replace: true,
+  });
+  // Forward again and back to the step loaded: nothing still loading takes
+  // its place.
+  h.clock.seek(at + STEP);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  const count = loads(h.calls).length;
+  h.clock.seek(at);
+  await flush();
+  assert.equal(h.pending.at(-1).signal.aborted, true);
+  assert.equal(loads(h.calls).length, count);
+  h.follower.stop();
+});
+
+test('paused, a drag forward asks only for the step it comes to rest on', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (let step = 1; step <= 8; step++) {
+    h.clock.seek(at + step * STEP);
+    h.advance(SNAPSHOT_REST_MS - 1);
+    await flush();
+  }
+  assert.equal(loads(h.calls).length, 1);
+  h.advance(1);
+  await flush();
+  assert.deepEqual(loads(h.calls).slice(1), [
+    { type: 'load', atMs: at + 8 * STEP, replace: true },
+  ]);
+  // Playing on, or back at live, before it rests: nothing asked for it.
+  await h.answer();
+  h.clock.seek(at + 10 * STEP);
+  h.clock.goLive();
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  assert.equal(loads(h.calls).length, 2);
+  h.follower.stop();
+});
+
+test('play from a step moved on to while paused waits where the loaded fixes end', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  h.clock.seek(at + 20 * STEP);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  h.clock.play();
+  h.advance(1_000);
+  h.clock.coverageChanged();
+  await flush();
+  assert.equal(h.clock.getState().buffering, true);
+  await h.answer();
+  assert.equal(h.clock.getState().buffering, false);
+  h.follower.stop();
+});
+
+test('paused, a reload dropped by a move forward is asked for again back on its step', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  h.clock.seek(at + STEP);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  assert.equal(h.pending.at(-1).atMs, at + STEP);
+  h.clock.seek(at);
+  await flush();
+  assert.deepEqual(loads(h.calls).at(-1), {
+    type: 'load',
+    atMs: at,
+    replace: true,
+  });
+  assert.equal(h.pending.at(-1).signal.aborted, false);
+  h.follower.stop();
+});
+
+test('paused, a better answer told while a dropped step loaded is asked for back on the newest', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  h.clock.seek(at + STEP);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  h.clock.seek(at);
+  await flush();
+  assert.deepEqual(loads(h.calls).at(-1), {
+    type: 'load',
+    atMs: at,
+    replace: true,
+  });
+  assert.equal(h.pending.at(-1).signal.aborted, false);
+  h.follower.stop();
+});
+
+test('playing, a seek drops a step asked for while paused at another time', async () => {
+  const h = harness({ spanMs: 20 * STEP });
+  h.follower.start();
+  const at = WALL - 60 * STEP;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  h.clock.seek(at + 8 * STEP);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  const paused = h.pending.at(-1);
+  assert.equal(paused.atMs, at + 8 * STEP);
+  h.clock.play();
+  h.clock.seek(at + STEP);
+  await flush();
+  assert.equal(paused.signal.aborted, true);
   h.follower.stop();
 });
 
@@ -741,13 +951,209 @@ test('with fixes past each snapshot, a fast play asks for steps well ahead of th
   const ahead = RATE * SNAPSHOT_PREFETCH_MS;
   const newest = loads(h.calls).at(-1).atMs;
   const time = h.clock.now();
-  assert.ok(newest - time >= ahead, 'steps asked for ahead of the time');
-  assert.ok(newest - time < ahead + STEP, 'and no further');
+  // The next, passing over the steps between, is not due yet.
+  assert.ok(newest > time, 'steps asked for ahead of the time');
+  assert.ok(newest + RATE * SNAPSHOT_AHEAD_MS - time >= ahead);
+  assert.ok(
+    newest - time < RATE * SNAPSHOT_AHEAD_MS + SNAPSHOT_STRIDE_MAX_MS,
+    'and no further',
+  );
   assert.ok(
     loads(h.calls).every((call, k) => k === 0 || call.replace === false),
     'each in step with the last, moving contacts on',
   );
   h.follower.stop();
+});
+
+/** The times asked for while playing at `rate` for `forMs` of real time, and
+ * the harness they were asked of. */
+async function playedAt(rate, forMs) {
+  const h = harness({
+    spanMs: 1_200_000,
+    stepMs: 60_000,
+    coverage: { start: WALL - 14_400_000, end: WALL },
+  });
+  h.follower.start();
+  const at = WALL - 7_200_000;
+  h.furthest = 0;
+  h.nearest = Infinity;
+  h.steps = new Set();
+  const answerAll = async () => {
+    while (h.pending.length) {
+      h.steps.add(h.follower.stepsApplied());
+      const ahead = h.pending[0].atMs - h.clock.now();
+      h.furthest = Math.max(h.furthest, ahead);
+      if (h.clock.isPlaying() && h.clock.now() > at + 60_000)
+        h.nearest = Math.min(h.nearest, ahead);
+      await h.answer();
+    }
+  };
+  h.answerAll = answerAll;
+  h.clock.seek(at);
+  await flush();
+  await answerAll();
+  h.clock.setRate(rate);
+  h.clock.play();
+  for (let ms = 0; ms < forMs; ms += 100) {
+    h.advance(100);
+    h.clock.coverageChanged();
+    await flush();
+    await answerAll();
+  }
+  return { h, times: loads(h.calls).map((call) => call.atMs - at) };
+}
+
+test('with fixes past each snapshot, a fast play asks for a snapshot about every SNAPSHOT_EVERY_MS', async () => {
+  const { h, times } = await playedAt(60, 20_000);
+  const stride = 60 * SNAPSHOT_EVERY_MS;
+  assert.ok(times.length > 3);
+  times.forEach((time, k) => assert.equal(time, k * stride));
+  // Each is asked for while the newest is still ahead of the time, by about
+  // SNAPSHOT_AHEAD_MS of play, and no sooner.
+  assert.ok(h.nearest >= 60 * SNAPSHOT_AHEAD_MS + stride - 2 * 6_000);
+  assert.ok(h.furthest <= 60 * SNAPSHOT_AHEAD_MS + stride);
+  assert.deepEqual([...h.steps].sort(), [1, 6], 'the first, then each');
+  assert.equal(h.follower.stepsApplied(), 1, 'none being applied');
+  // Stopped, the snapshot of the very step it stopped at is asked for.
+  h.advance(1_100);
+  h.clock.pause();
+  h.clock.coverageChanged();
+  await flush();
+  const last = loads(h.calls).at(-1);
+  assert.equal(last.atMs, Math.floor(h.clock.now() / 60_000) * 60_000);
+  assert.equal(last.replace, true);
+  h.follower.stop();
+});
+
+/**
+ * Play `legs` (`{rate, forMs}`), each load after the first answered
+ * `delays[k]` ms after it is asked for (none: at once), or failed for
+ * 'fails'. For each applied: the clock then, and how long a contact it lacks
+ * is kept.
+ */
+async function appliedOver(legs, delays) {
+  const h = harness({
+    spanMs: 1_200_000,
+    stepMs: 60_000,
+    coverage: { start: WALL - 14_400_000, end: WALL },
+  });
+  h.follower.start();
+  h.clock.seek(WALL - 7_200_000);
+  await flush();
+  const applied = [{ at: h.clock.now(), keepMs: h.follower.keepMissingMs() }];
+  await h.answer();
+  let asked = 0;
+  let left = null;
+  h.clock.play();
+  for (const { rate, forMs } of legs) {
+    h.clock.setRate(rate);
+    for (let ms = 0; ms < forMs; ms += 100) {
+      h.advance(100);
+      h.clock.coverageChanged();
+      await flush();
+      if (!h.pending.length) continue;
+      left ??= delays[asked++] ?? 0;
+      if (left === 'fails') {
+        h.pending.shift().reject(new Error('down'));
+        left = null;
+        await flush();
+        continue;
+      }
+      if (left > 0) {
+        left -= 100;
+        continue;
+      }
+      left = null;
+      applied.push({
+        at: h.clock.now(),
+        keepMs: h.follower.keepMissingMs(),
+      });
+      await h.answer();
+    }
+  }
+  h.follower.stop();
+  return applied;
+}
+
+/** One snapshot's lack never takes a contact away; the next one's does, or,
+ * where some came close together around a late one, at most the fourth's
+ * (`within`), for those not seen for over SNAPSHOT_KEEP_MISSING_MS. */
+function keptThroughOne(applied, name, within = 2) {
+  for (let k = 1; k < applied.length; k++) {
+    const { at, keepMs } = applied[k];
+    assert.ok(at - applied[k - 1].at < keepMs, `${name}: kept at ${k}`);
+    const before = applied[k - within];
+    if (before && at - before.at > 2 * SNAPSHOT_KEEP_MISSING_MS)
+      assert.ok(at - before.at >= keepMs, `${name}: gone at ${k}`);
+  }
+}
+
+test('a contact one snapshot lacks is kept through it, however late it comes', async () => {
+  const fast = [{ rate: 60, forMs: 40_000 }];
+  const steady = await appliedOver(fast, []);
+  assert.ok(steady.length > 4);
+  keptThroughOne(steady, 'steady');
+  const late = await appliedOver(fast, [0, 0, 6_500, 0, 6_500]);
+  assert.ok(late.length > 4);
+  assert.ok(
+    late.some(({ at }, k) => k > 0 && at - late[k - 1].at > 540_000),
+    "over one and a half times the snapshots' distance",
+  );
+  keptThroughOne(late, 'late', 4);
+  const failed = await appliedOver(fast, [0, 0, 'fails', 0]);
+  assert.ok(
+    failed.some(({ at }, k) => k > 0 && at - failed[k - 1].at > 540_000),
+  );
+  keptThroughOne(failed, 'failed', 4);
+});
+
+test('slowed down after a fast play, a contact the next snapshot lacks is kept through it', async () => {
+  for (const [from, to] of [
+    [60, 1],
+    [60, 10],
+    [120, 1],
+    [300, 10],
+  ]) {
+    const applied = await appliedOver(
+      [
+        { rate: from, forMs: 15_000 },
+        { rate: to, forMs: 1_500_000 / to },
+      ],
+      [],
+    );
+    assert.ok(applied.length > 4);
+    keptThroughOne(applied, `${from}x to ${to}x`);
+  }
+});
+
+test('played a step at a time, a contact is kept SNAPSHOT_KEEP_MISSING_MS', async () => {
+  const applied = await appliedOver([{ rate: 10, forMs: 40_000 }], []);
+  assert.ok(applied.length > 4);
+  for (const { keepMs } of applied)
+    assert.equal(keepMs, SNAPSHOT_KEEP_MISSING_MS);
+});
+
+test('however fast it plays, snapshots stay within SNAPSHOT_STRIDE_MAX_MS of each other and no further ahead', async () => {
+  for (const rate of [120, 300]) {
+    const { h, times } = await playedAt(rate, 12_000);
+    assert.ok(times.length > 3);
+    times.forEach((time, k) =>
+      assert.equal(time, k * SNAPSHOT_STRIDE_MAX_MS, `${rate}x`),
+    );
+    // The furthest a snapshot's own fixes reach back: its span.
+    assert.ok(h.furthest <= 1_200_000);
+    h.follower.stop();
+  }
+});
+
+test('a play slower than a step in SNAPSHOT_EVERY_MS asks for every step', async () => {
+  for (const rate of [1, 10]) {
+    const { h, times } = await playedAt(rate, 300_000 / rate);
+    assert.ok(times.length > 3);
+    times.forEach((time, k) => assert.equal(time, k * 60_000));
+    assert.deepEqual([...h.steps], [1]);
+    h.follower.stop();
+  }
 });
 
 test('without fixes past each snapshot, a fast play still asks a step at a time', async () => {
@@ -924,5 +1330,249 @@ test('play drops a quiet reload still loading and loads the steps it needs', asy
     h.clock.now() <= at + STEP,
     'play holds at the step still loading, not past what is loaded',
   );
+  h.follower.stop();
+});
+
+test('a better answer told while the paused time still loads is asked for once that load is in', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  h.clock.seek(WALL - 600_000);
+  await flush();
+  // The first of the answer is drawn; the rest lands meanwhile.
+  h.setCoverage({ start: WALL - 3_600_000, end: WALL });
+  await flush();
+  assert.equal(loads(h.calls).length, 1, 'the load out is not dropped');
+  await h.answer();
+  assert.deepEqual(loads(h.calls), [
+    { type: 'load', atMs: WALL - 600_000, replace: true },
+    { type: 'load', atMs: WALL - 600_000, replace: true },
+  ]);
+  assert.equal(h.pending[0].quiet, true);
+  await h.answer();
+  assert.equal(h.pending.length, 0, 'asked once a notice');
+  assert.equal(
+    h.calls.some((call) => call.type === 'clear'),
+    false,
+  );
+});
+
+test('a better answer told before the time moved on is not asked for again', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  h.clock.seek(WALL - 1_800_000);
+  await flush();
+  h.setCoverage({ start: WALL - 3_600_000, end: WALL });
+  h.clock.seek(WALL - 600_000);
+  await flush();
+  await h.answer(1);
+  assert.deepEqual(
+    loads(h.calls).map(({ atMs }) => atMs),
+    [WALL - 1_800_000, WALL - 600_000],
+  );
+});
+
+test('paused after a fast play, the time shown is asked for, not the time ahead that was loaded', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  h.clock.seek(WALL - 1_800_000);
+  await flush();
+  await h.answer();
+  h.clock.setRate(5);
+  h.clock.play();
+  await flush();
+  await h.answer();
+  assert.ok(h.pending.length === 1, 'the step after loads');
+  const ahead = h.pending[0];
+  h.clock.pause();
+  await flush();
+  assert.equal(ahead.signal.aborted, true, 'a step ahead is not taken in');
+  const asked = h.pending.at(-1);
+  assert.equal(asked.atMs, WALL - 1_800_000);
+  assert.equal(asked.replace, true);
+  assert.equal(asked.quiet, true, 'the contacts shown stay meanwhile');
+  await h.answer(1);
+  assert.equal(h.pending.length, 1, 'nothing more while paused');
+  // Playing on asks for the steps ahead again.
+  h.clock.play();
+  await flush();
+  assert.equal(h.pending.at(-1).atMs, WALL - 1_800_000 + STEP);
+  assert.equal(h.pending.at(-1).replace, false);
+});
+
+test('paused with the snapshot of the time shown the newest, only the step ahead is dropped', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  h.clock.seek(WALL - 1_800_000);
+  await flush();
+  await h.answer();
+  h.clock.play();
+  await flush();
+  const ahead = h.pending[0];
+  h.clock.pause();
+  await flush();
+  assert.equal(ahead.signal.aborted, true);
+  assert.equal(h.pending.length, 1, 'nothing asked in its place');
+  assert.equal(loads(h.calls).length, 2);
+});
+
+test('paused on a snapshot the source told of more for while playing, it is asked for again', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  h.clock.seek(WALL - 1_800_000);
+  await flush();
+  await h.answer();
+  h.clock.play();
+  await flush();
+  for (const listener of h.coverageListeners) listener();
+  h.clock.pause();
+  await flush();
+  const asked = h.pending.at(-1);
+  assert.equal(asked.atMs, WALL - 1_800_000);
+  assert.equal(asked.replace, true);
+  assert.equal(asked.quiet, true);
+  await h.answer(h.pending.length - 1);
+  assert.equal(loads(h.calls).length, 3, 'asked for once');
+});
+
+test('moved on to the newest snapshot, an earlier step still loading does not take its place', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  const at = WALL - 1_800_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  h.clock.setRate(5);
+  h.clock.play();
+  await flush();
+  await h.answer();
+  h.clock.pause();
+  await flush();
+  const earlier = h.pending.at(-1);
+  assert.equal(earlier.atMs, at);
+  h.clock.seek(at + STEP);
+  await flush();
+  assert.equal(earlier.signal.aborted, true);
+  // Back again, the earlier step is asked for again.
+  h.clock.seek(at);
+  await flush();
+  assert.equal(h.pending.at(-1).atMs, at);
+  assert.equal(h.pending.at(-1).signal.aborted, false);
+});
+
+test('a move within the newest snapshot keeps the reload of it that is still loading', async () => {
+  const h = harness({ spanMs: 60 * STEP });
+  h.follower.start();
+  const at = WALL - 1_800_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const reload = h.pending.at(-1);
+  assert.equal(reload.atMs, at);
+  h.clock.seek(at + STEP - 1_000);
+  await flush();
+  assert.equal(reload.signal.aborted, false);
+  // On to the next step: once the time rests there, its snapshot stands in
+  // for every contact, as the reload it drops would have.
+  h.clock.seek(at + STEP);
+  await flush();
+  assert.equal(reload.signal.aborted, false);
+  h.advance(SNAPSHOT_REST_MS);
+  await flush();
+  assert.equal(reload.signal.aborted, true);
+  assert.deepEqual(loads(h.calls).at(-1), {
+    type: 'load',
+    atMs: at + STEP,
+    replace: true,
+  });
+});
+
+test('paused while the rows of the time shown go in, they all go in', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  const at = WALL - 1_800_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  h.clock.play();
+  h.advance(STEP + 100);
+  h.clock.coverageChanged();
+  await flush();
+  const next = h.pending.at(-1);
+  assert.equal(next.atMs, at + STEP);
+  next.applying();
+  h.clock.pause();
+  await flush();
+  assert.equal(next.signal.aborted, false);
+});
+
+test('a reload dropped by play is asked for again when paused on the same snapshot', async () => {
+  const h = harness({ spanMs: 6 * STEP });
+  h.follower.start();
+  const at = WALL - 1_800_000;
+  h.clock.seek(at);
+  await flush();
+  await h.answer();
+  for (const listener of h.coverageListeners) listener();
+  await flush();
+  const reload = h.pending.at(-1);
+  h.clock.play();
+  await flush();
+  assert.equal(reload.signal.aborted, true);
+  h.clock.pause();
+  await flush();
+  assert.equal(h.pending.at(-1).atMs, at);
+  assert.equal(h.pending.at(-1).replace, true);
+  assert.equal(h.pending.at(-1).signal.aborted, false);
+});
+
+test('layers following one clock ask for a snapshot in turns, each step by all; one that stops gives up its turn', async () => {
+  const h = harness({
+    spanMs: 1_200_000,
+    stepMs: 60_000,
+    coverage: { start: WALL - 14_400_000, end: WALL },
+    also: ['ships', 'buses'],
+  });
+  const [ships, buses] = h.others;
+  h.follower.start();
+  ships.layer.start();
+  buses.layer.start();
+  const at = WALL - 7_200_000;
+  h.clock.seek(at);
+  await flush();
+  while (h.pending.length) await h.answer();
+  h.clock.setRate(10);
+  h.clock.play();
+  const planes = [];
+  const play = async (ms) => {
+    for (let k = 0; k < ms; k += 100) {
+      h.advance(100);
+      h.clock.coverageChanged();
+      await flush();
+      while (h.pending.length) {
+        planes.push({ atMs: h.pending[0].atMs, at: h.t.mono });
+        await h.answer();
+      }
+    }
+  };
+  await play(40_000);
+  const askedAt = (list, atMs) => list.find((ask) => ask.atMs === atMs)?.at;
+  const steps = planes.slice(-3).map((ask) => ask.atMs);
+  assert.equal(steps.length, 3);
+  for (const step of steps) {
+    const turns = [buses.asked, ships.asked, planes].map((list) =>
+      askedAt(list, step),
+    );
+    assert.ok(turns.every(Number.isFinite), 'every layer asked for it');
+    assert.ok(turns[1] - turns[0] >= 1_000, 'buses, then ships');
+    assert.ok(turns[2] - turns[1] >= 1_000, 'then planes');
+  }
+  ships.layer.stop();
+  await play(20_000);
+  const last = planes.at(-1);
+  const gap = last.at - askedAt(buses.asked, last.atMs);
+  assert.ok(gap >= 1_000 && gap < 2_000, 'buses are next to planes now');
+  buses.layer.stop();
   h.follower.stop();
 });

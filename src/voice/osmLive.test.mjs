@@ -646,7 +646,7 @@ test('more far fires than can be spread into one call', async () => {
 
 test('two mapped kinds around live records share the searches', async () => {
   // Six fires, each more than a box away from the next.
-  const spread = Array.from({ length: 6 }, (_, i) => 
+  const spread = Array.from({ length: 6 }, (_, i) =>
     fire(i, 40 + (i % 2) * 5, i * 5),
   );
   const near = { what: 'hospitals', km: 5 };

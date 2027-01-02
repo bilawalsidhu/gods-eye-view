@@ -4,15 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LOCALE_SEARCH_THRESHOLD,
-  TYPEAHEAD_RESET_MS,
   buildLocaleOptions,
   createLocalNameReader,
   createLocalePickerModel,
-  filterLocaleOptions,
+} from './localePicker.js';
+import {
+  TYPEAHEAD_RESET_MS,
+  filterOptions,
   foldSearchText,
   moveActiveIndex,
   typeaheadIndex,
-} from './localePicker.js';
+} from './cornerPicker.js';
 import { LOCALES, LOCALE_NAMES } from '../i18n/locale.js';
 
 const NAMES = {
@@ -211,31 +213,31 @@ test('search folds case and diacritics, and matches either name or the code', ()
     nativeNames: NAMES,
     localName: createLocalNameReader('ru'),
   });
-  assert.deepEqual(codes(filterLocaleOptions(rows, 'espan')), ['es']);
-  assert.deepEqual(codes(filterLocaleOptions(rows, 'ESPAÑ')), ['es']);
-  assert.deepEqual(codes(filterLocaleOptions(rows, 'francais')), ['fr']);
-  assert.deepEqual(codes(filterLocaleOptions(rows, 'turkce')), ['tr']);
+  assert.deepEqual(codes(filterOptions(rows, 'espan')), ['es']);
+  assert.deepEqual(codes(filterOptions(rows, 'ESPAÑ')), ['es']);
+  assert.deepEqual(codes(filterOptions(rows, 'francais')), ['fr']);
+  assert.deepEqual(codes(filterOptions(rows, 'turkce')), ['tr']);
   assert.deepEqual(
-    codes(filterLocaleOptions(rows, 'испан')),
+    codes(filterOptions(rows, 'испан')),
     ['es'],
     'by the interface-language name',
   );
   assert.deepEqual(
-    codes(filterLocaleOptions(rows, 'УКРАИН')),
+    codes(filterOptions(rows, 'УКРАИН')),
     ['uk'],
     'й folds to и',
   );
   assert.deepEqual(
-    codes(filterLocaleOptions(rows, 'JA')),
+    codes(filterOptions(rows, 'JA')),
     ['ja'],
     'by the code',
   );
   assert.deepEqual(
-    codes(filterLocaleOptions(rows, '  ')),
+    codes(filterOptions(rows, '  ')),
     codes(rows),
     'empty keeps all',
   );
-  assert.deepEqual(filterLocaleOptions(rows, 'klingon'), []);
+  assert.deepEqual(filterOptions(rows, 'klingon'), []);
 });
 
 test('the search field appears only above the threshold', () => {

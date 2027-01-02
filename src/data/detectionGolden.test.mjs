@@ -453,6 +453,8 @@ const PORT_SCENES = [
   'portFlyOverIdless',
   'portFlyOverSatAfter',
   'portCap',
+  'portOffView',
+  'portOffViewPan',
 ];
 
 test('the scenes whose layers give detection sources are the same frames as the same layers handing objects', async (t) => {
@@ -507,6 +509,24 @@ test('sources sent through a transport that copies them as postMessage does, at 
     });
     assert.equal(compareWithGolden(readGolden(scene), frames), null, scene);
   }
+});
+
+test('a contact outside the view that counts in a group on its edge is not passed over: caught (portOffView)', async (t) => {
+  // Passed over just past the view's sides, no cell further out.
+  const mutant = mutantTree([
+    [
+      '(cellMeters > 0 ? CELL_REACH * cellMeters + LOW_SPAN_M : 0)',
+      '0',
+      'data/detectionOffView.js',
+    ],
+  ]);
+  t.after(() => mutant.dispose());
+  const { frames } = await runInChild({
+    scene: 'portOffView',
+    renderer: RENDERERS.cesium,
+    variant: `tree:${mutant.root}`,
+  });
+  assert.notEqual(compareWithGolden(readGolden('portOffView'), frames), null);
 });
 
 test('a row the layer hands whatever the horizon is not left out past it: caught (portLimb)', async (t) => {
@@ -574,8 +594,8 @@ test('between solves, the satellites a source does not collect as rows still cut
     ],
     'hidden by the spotlight': [
       [
-        '          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
-        '          false &&\n          _detectionSpotlightHidden(\n            spotlightActive,\n            false,',
+        '          isSpotlightReconciledHiddenAt(\n            kept.layerId,',
+        '          false &&\n          isSpotlightReconciledHiddenAt(\n            kept.layerId,',
       ],
     ],
     'drawn at level of detail only': [

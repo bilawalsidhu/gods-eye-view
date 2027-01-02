@@ -1,7 +1,7 @@
 {
   "name": "gods-eye-view",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A real-time intelligence console for planet Earth \u2014 photorealistic 3D globe, live aircraft/ships/satellites/earthquakes/CCTV, and hands-free voice control. Runs in a browser.",
   "type": "module",
   "license": "MIT",
@@ -691,6 +691,7 @@
     "./data/grown-column": "./src/data/grownColumn.js",
     "./ui/stores": "./src/ui/stores/index.js",
     "./ui/setup-place": "./src/ui/setupPlace.js",
+    "./ui/theme": "./src/ui/pageTheme.js",
     "./search/place-suggestions": "./src/search/placeSuggestions.js",
     "./sources/reference/core": "./src/sources/referenceCore.js",
     "./tools/services/core": "./src/tools/servicesCore.js",

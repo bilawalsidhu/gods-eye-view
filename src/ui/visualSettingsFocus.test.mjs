@@ -27,7 +27,9 @@ test('revealing parameters keeps keyboard focus in view but scrolls for a pointe
       _sliderPanel: { getBoundingClientRect: () => ({ top: 510 }) },
       _lifetime: { frame: (callback) => frames.push(callback) },
       _presentPanel() {},
-      setPanelCollapsed() {},
+      setPanelCollapsed(id, collapsed, options) {
+        assert.equal(options.uncover, false, 'chat stays open over the panel');
+      },
     });
     while (frames.length) frames.shift()();
   };

@@ -1,5 +1,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { viewFrameOf } from '../geo/viewFrame.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
 import {
   AIRLINE_DESIGNATORS,
   SPOTLIGHT_MATCH_COLOR_CSS,
@@ -29,8 +31,10 @@ import {
   isSpotlightHighlighted,
   isSpotlightMatch,
   isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledHighlighted,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
@@ -593,6 +597,39 @@ test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer
   const deShip = { id: 'v-de', mmsi: '211001122', type: 'Cargo' };
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-ru', ruShip), true);
   assert.equal(isSpotlightHidden('ais-live-vessels', 'v-de', deShip), false);
+});
+
+test('a frame region tests aircraft at their drawn height', () => {
+  const frame = viewFrameOf(poseAt(30.27, -97.74, 5000, 0, -20));
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  const air = { rawLat: 33.87, rawLon: -97.74, renderAltitudeM: 11000, onGround: false };
+  assert.equal(matches('flights', air), true);
+  assert.equal(matches('flights', { ...air, onGround: true }), false);
+  assert.equal(matches('flights', { ...air, rawLat: 30.27 }), false);
+});
+
+test('a frame region matches across the antimeridian', () => {
+  const frame = viewFrameOf(poseAt(-17, 179.9, 200000, 90, -70));
+  const layer = 'ais-live-vessels';
+  const matches = buildSpotlightPredicate({ layers: [layer], region: { frame } });
+  assert.equal(matches(layer, { lat: -17, lon: -178.5 }), true);
+  assert.equal(matches(layer, { lat: -17, lon: 178 }), false);
+  assert.equal(matches(layer, { lat: -17, lon: -175 }), false);
+});
+
+test('an unreadable frame matches nothing', () => {
+  const frame = { position: { x: 0, y: 0, z: 0 } };
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame } });
+  assert.equal(matches('flights', { lat: 30.36, lon: -97.74 }), false);
+});
+
+test('an aircraft entering the frozen frame matches on the next test', () => {
+  const pose = poseAt(30.27, -97.74, 5000, 0, -20);
+  const matches = buildSpotlightPredicate({ layers: ['flights'], region: { frame: viewFrameOf(pose) } });
+  const record = { rawLat: 30.18, rawLon: -97.74, renderAltitudeM: 9000 };
+  assert.equal(matches('flights', record), false);
+  record.rawLat = 30.9;
+  assert.equal(matches('flights', record), true);
 });
 
 test('spatial region scoping supports antimeridian bbox, polygon with holes, and center+radiusKm', () => {
@@ -2193,4 +2230,118 @@ test('a Spotlight altitude filter does not read an unknown altitude as 0 m', () 
   assert.equal(low('flights', unknownLive), false, 'live record');
   // A measured zero still matches.
   assert.equal(low('flights', { altitude: 0 }), true);
+});
+
+test("a row's record is read only where no committed result answers", () => {
+  const region = { center: { lat: 30, lon: -97 }, radiusKm: 100 };
+  const near = { lat: 30, lon: -97 };
+  const far = { lat: 50, lon: 10 };
+  const records = [near, far, near, far];
+  // The third and fourth were not visited.
+  const ids = ['a', 'b', 'c', 'd'];
+  let reads = 0;
+  const read = (source, slot) => {
+    reads++;
+    return source[slot];
+  };
+  const answers = (layerId) =>
+    ids.map((id, slot) => {
+      const match = isSpotlightReconciledMatchAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      const hidden = isSpotlightReconciledHiddenAt(
+        layerId,
+        id,
+        read,
+        records,
+        slot,
+      );
+      assert.equal(
+        match,
+        isSpotlightReconciledMatch(layerId, id, records[slot]),
+      );
+      assert.equal(
+        hidden,
+        isSpotlightReconciledHidden(layerId, id, records[slot]),
+      );
+      return [match, hidden];
+    });
+  const commit = (layerId) => {
+    beginSpotlightReconcile(layerId);
+    spotlightVisit(layerId, 'a', near);
+    spotlightVisit(layerId, 'b', far);
+    endSpotlightReconcile(layerId);
+  };
+  const readsOf = (layerId) => {
+    reads = 0;
+    const got = answers(layerId);
+    return { got, reads };
+  };
+
+  assert.equal(readsOf('flights').reads, 0, 'no spotlight');
+
+  applySpotlight({ mode: 'spotlight', layers: ['flights'], region });
+  assert.equal(readsOf('flights').reads, 4, 'nothing committed yet');
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 2,
+  });
+  assert.equal(readsOf('military').reads, 0, 'a layer it does not target');
+
+  applySpotlight({ mode: 'isolate', layers: ['flights'], region });
+  commit('flights');
+  assert.deepEqual(readsOf('flights'), {
+    got: [
+      [true, false],
+      [false, true],
+      [true, false],
+      [false, true],
+    ],
+    reads: 4,
+  });
+
+  // Satellites move past their committed place: always tested live.
+  applySpotlight({ mode: 'spotlight', layers: ['satellites'], region });
+  commit('satellites');
+  [records[0], records[1]] = [far, near];
+  assert.deepEqual(readsOf('satellites'), {
+    got: [
+      [false, false],
+      [true, false],
+      [true, false],
+      [false, false],
+    ],
+    reads: 4,
+  });
+});
+
+test('a highlight by ship type matches AIS codes in words and as themselves', () => {
+  const ship = { shipType: '80', lat: 1, lon: 1 };
+  const passes = (op, value) =>
+    buildSpotlightPredicate({ filters: [{ field: 'shipType', op, value }] })(
+      'ais-live-vessels',
+      ship,
+    );
+  assert.equal(passes('contains', 'tanker'), true);
+  assert.equal(passes('eq', '80'), true);
+  assert.equal(passes('neq', '80'), false);
+  assert.equal(passes('neq', 'tanker'), false);
+  assert.equal(passes('eq', 'cargo'), false);
+});
+
+test("a text search reads a ship type, never another layer's own type", () => {
+  const search = buildSpotlightPredicate({ query: 'uake' });
+  assert.equal(search('earthquakes', { type: 'QUAKE', id: 'a' }), false);
+  const tankers = buildSpotlightPredicate({ query: 'tanker' });
+  assert.equal(tankers('ais-live-vessels', { shipType: '80', id: 'a' }), true);
 });

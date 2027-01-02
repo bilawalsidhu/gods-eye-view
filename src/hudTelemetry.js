@@ -722,8 +722,14 @@ export function createSlewTracker() {
 /** Altitude (m) at or above which the "where" line shows broad region only. */
 export const HUD_WHERE_ORBITAL_ALT_M = 2_500_000;
 
+/** Altitude (m) below which the "where" line names the city in view, not the biggest around it. */
+export const HUD_WHERE_CLOSE_ALT_M = 20_000;
+
 /** Distance (km) within which a city reads directly without a NEAR/OFF qualifier. */
 export const HUD_WHERE_LOCAL_CITY_KM = 35;
+
+/** The same below `HUD_WHERE_CLOSE_ALT_M`: a city further off is only near what is in view. */
+export const HUD_WHERE_CLOSE_CITY_KM = 12;
 
 /** Maximum distance (km) from a bundled city before falling back to region only. */
 export const HUD_WHERE_MAX_CITY_KM = 150;
@@ -865,7 +871,11 @@ export function formatHudWhereLine({
   let primary;
   let secondary;
 
-  if (dist !== null && dist > HUD_WHERE_LOCAL_CITY_KM) {
+  const localKm =
+    Number.isFinite(altitudeM) && altitudeM < HUD_WHERE_CLOSE_ALT_M
+      ? HUD_WHERE_CLOSE_CITY_KM
+      : HUD_WHERE_LOCAL_CITY_KM;
+  if (dist !== null && dist > localKm) {
     if (isOcean) {
       primary = region;
       secondary = `OFF ${cleanCity}`;

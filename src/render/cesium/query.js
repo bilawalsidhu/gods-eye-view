@@ -29,6 +29,7 @@ import {
   createDepthReadback,
   depthReadbackSupported,
 } from './depthReadback.js';
+import { tilesetWithin } from './tilesetReach.js';
 
 /** Each query port's own teardown (`disposeCesiumQuery`). */
 const teardowns = new WeakMap();
@@ -41,6 +42,30 @@ const teardowns = new WeakMap();
  */
 export function disposeCesiumQuery(query) {
   teardowns.get(query)?.();
+}
+
+/** Each query port's answer to `surfaceWithin`. */
+const reaches = new WeakMap();
+
+/**
+ * Whether any surface a height is read from (`sampleHeightNow`) may lie
+ * within `reachM` metres of `point`, for a caller about to sample one: false
+ * only when none can, known without waiting for the GPU as a sample does.
+ * True too wherever it cannot be told: the globe or a set drawn as ground
+ * is part of the surface asked for, or terrain alone is.
+ * @param {import('../contract/query').QueryPort} query One made by `createCesiumQuery`.
+ * @param {{x: number, y: number, z: number}} point ECEF.
+ * @param {number} reachM
+ * @param {{against?: 'surface'|'tiles'|'terrain'}} [options]
+ * @returns {boolean}
+ */
+export function surfaceWithin(
+  query,
+  point,
+  reachM,
+  { against = 'surface' } = {},
+) {
+  return reaches.get(query)?.(point, reachM, against) ?? true;
 }
 
 /** The fewest things a bounded drill looks through (`QueryPort.drillPick`). */
@@ -287,22 +312,27 @@ export function createCesiumQuery({
     return drawHosts.has(primitive);
   }
 
-  /** Whether `host` holds a shown 3D tileset, in collections too. */
-  function tilesetShown(host) {
+  /** Whether a shown 3D tileset `host` holds, in collections too, `matches`. */
+  function someTileset(host, matches) {
     const n = host?.length ?? 0;
     for (let i = 0; i < n; i++) {
       const primitive = host.get(i);
       if (!primitive || primitive.show === false) continue;
-      if (primitive instanceof Cesium.Cesium3DTileset) return true;
-      if (
+      if (primitive instanceof Cesium.Cesium3DTileset) {
+        if (matches(primitive)) return true;
+      } else if (
         primitive instanceof Cesium.PrimitiveCollection &&
         !isDrawHost(primitive) &&
-        tilesetShown(primitive)
+        someTileset(primitive, matches)
       )
         return true;
     }
     return false;
   }
+
+  const any = () => true;
+  /** Whether `host` holds a shown 3D tileset, in collections too. */
+  const tilesetShown = (host) => someTileset(host, any);
 
   /**
    * Whether the drawn surface is the globe alone: shown, with no 3D tiles
@@ -760,6 +790,26 @@ export function createCesiumQuery({
         : null;
     },
   };
+  // `surfaceWithin`'s point and reach, kept: it is asked every frame.
+  let reachPoint = null;
+  let reachM = 0;
+  const inReach = (tileset) => tilesetWithin(tileset, reachPoint, reachM);
+  reaches.set(query, (point, reach, against) => {
+    if (
+      against === 'terrain' ||
+      (against !== 'tiles' && globeShown()) ||
+      (scene.verticalExaggeration ?? 1) !== 1 ||
+      groundSets()
+    )
+      return true;
+    reachPoint = point;
+    reachM = reach;
+    try {
+      return someTileset(scene.primitives, inReach);
+    } finally {
+      reachPoint = null;
+    }
+  });
   // Present exactly with the capability, as the contract types it.
   if (can('pickPosition')) {
     const pickPositionsAsync = (points) => {
