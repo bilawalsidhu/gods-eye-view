@@ -22,8 +22,11 @@ import {
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
   AIS_DEGRADED_STATUSES,
+  AIS_REFUSED_STATUSES,
   AIS_HEALTHY_STATUSES,
   AIS_STATUS_REASON,
+  AIS_ZOOM_IN_HINT,
+  AIS_ZOOM_IN_STATUS,
   REFRESH_MS,
   FOCUS_EVIDENCE_DEV,
   VESSEL_LIFT_M,
@@ -374,7 +377,7 @@ export function createQueries({
   function aisRetryInSec() {
     // A rejected key is terminal until someone changes it; an hour-long
     // countdown would imply waiting is the fix.
-    if (state.feed.transportStatus === 'auth-failed') return 0;
+    if (AIS_REFUSED_STATUSES.has(state.feed.transportStatus)) return 0;
     const at = Number(state.feed.nextAttemptAt);
     if (!Number.isFinite(at) || at <= 0) return 0;
     return Math.max(0, Math.ceil((at - vesselState._aisRuntime.now()) / 1000));
@@ -392,6 +395,12 @@ export function createQueries({
       // Actionable, not a countdown: retrying cannot fix a rejected credential,
       // so the chip asks the operator to do the one thing that can.
       return t('API key rejected — check AISSTREAM_API_KEY');
+    }
+    if (status === 'config-error') {
+      // The server's own sentence names the setting to change.
+      return t('feed settings rejected — {detail}', {
+        detail: String(payload?.error ?? '').trim(),
+      });
     }
     if (status === 'stale') {
       const silentSec = Math.round(Number(payload?.silentForMs) / 1000);
@@ -474,14 +483,17 @@ export function createQueries({
       typeof payload?.status === 'string' ? payload.status : null;
     const lastMessageAt = payload?.lastMessageAt ?? null;
     const acceptedRowCount = acceptedRows.length;
+    // No vessels is an answer, not a feed still to deliver: an area read with
+    // none in it, or a view too wide to be read.
     const emptyCoverage =
       rawRows.length === 0 &&
-      payload?.rawRowCount === 0 &&
-      payload?.complete === true &&
-      payload?.freshness === 'current' &&
-      AIS_HEALTHY_STATUSES.has(transportStatus) &&
-      Number.isFinite(Number(lastMessageAt)) &&
-      Number(lastMessageAt) > 0;
+      (transportStatus === AIS_ZOOM_IN_STATUS ||
+        (payload?.rawRowCount === 0 &&
+          payload?.complete === true &&
+          payload?.freshness === 'current' &&
+          AIS_HEALTHY_STATUSES.has(transportStatus) &&
+          Number.isFinite(Number(lastMessageAt)) &&
+          Number(lastMessageAt) > 0));
     return {
       emptyCoverage,
       transportStatus,
@@ -587,9 +599,7 @@ export function createQueries({
 
     icon: 'directions_boat',
 
-    source: 'AISStream',
-    // Without an AISStream key the feed cannot start; the panel names the key.
-    requiresKeyId: 'aisstream',
+    source: 'AIS',
 
     updateInterval: REFRESH_MS,
 
@@ -1240,6 +1250,9 @@ export function createQueries({
         ) === true;
       const waitingForFirstPosition =
         state.feed.firstConnectPhase === 'loading';
+      const zoomIn =
+        !followsClock(vesselState) &&
+        state.feed.transportStatus === AIS_ZOOM_IN_STATUS;
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
@@ -1261,7 +1274,10 @@ export function createQueries({
         status:
           timedFailed || state.feed.firstConnectPhase === 'unavailable'
             ? 'unavailable'
-            : undefined,
+            : zoomIn
+              ? AIS_ZOOM_IN_STATUS
+              : undefined,
+        ...(zoomIn && { statusMessage: AIS_ZOOM_IN_HINT }),
         ...(timedFailed && { timedReadFailed: true }),
         transportStatus: state.feed.transportStatus,
         keyRequired: state.feed.transportStatus === 'missing-key',

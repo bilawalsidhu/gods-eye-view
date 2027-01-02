@@ -96,10 +96,23 @@ export const DATA_CREDITS = [
       "· each photo keeps its author's free licence, credited beside it",
   },
   {
-    key: 'aisstream',
+    key: 'digitraffic-ais',
+    html:
+      'Live vessels (Finland and the Baltic): source Fintraffic / ' +
+      '<a href="https://www.digitraffic.fi/en/marine-traffic/" target="_blank" rel="noopener">digitraffic.fi</a>, ' +
+      'license <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
+  },
+  {
+    key: 'openwaters-ais',
     html:
       'Live vessels (AIS): ' +
-      '<a href="https://aisstream.io" target="_blank" rel="noopener">AISStream.io</a>',
+      '<a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a>. ' +
+      'Contains information from the Open Waters AIS volunteer database, available under the ' +
+      '<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>; ' +
+      'data delivered by <a href="https://www.barentswatch.no/en/articles/api-terms-and-conditions/" target="_blank" rel="noopener">BarentsWatch</a>; ' +
+      'data under the <a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">Norwegian Licence for Open Government Data (NLOD) 2.0</a> ' +
+      'distributed by the <a href="https://www.kystverket.no/sjotransport-og-havn/ais/tilgang-pa-ais-data/" target="_blank" rel="noopener">Norwegian Coastal Administration</a>; ' +
+      'source Fintraffic / <a href="https://www.digitraffic.fi/en/marine-traffic/" target="_blank" rel="noopener">digitraffic.fi</a>, license CC BY 4.0',
   },
   {
     key: 'celestrak',

@@ -234,4 +234,25 @@ export const AIS_DEGRADED_STATUSES = new Set([
   'reconnecting',
   'down',
   'auth-failed',
+  'config-error',
 ]);
+
+/**
+ * Statuses that wait for someone to change a key or a setting, so a countdown
+ * to the next attempt would imply waiting is the fix.
+ */
+export const AIS_REFUSED_STATUSES = new Set(['auth-failed', 'config-error']);
+
+/**
+ * What the layer row says while the feed covers one region by nature
+ * (`countScope: 'regional'`), so a region's vessels do not read as all of them.
+ */
+export const AIS_REGIONAL_NOTE = msg('Finland and the Baltic only');
+
+/**
+ * The status of a feed read for the area in view while the view is too wide
+ * for it to be read (`countScope: 'view'`): nothing is wrong, and the row asks
+ * the user to come closer.
+ */
+export const AIS_ZOOM_IN_STATUS = 'zoom-in';
+export const AIS_ZOOM_IN_HINT = msg('Zoom in to load ships');
