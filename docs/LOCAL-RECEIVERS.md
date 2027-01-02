@@ -85,3 +85,17 @@ dump978-fa. `rtl_test` lists the indexes.
 A tar1090 or readsb install on a Raspberry Pi already serves
 `http://<pi-address>/tar1090/data/aircraft.json`. Use the Pi's private address
 or its `.local` name.
+
+## Local CoT tap (read-only)
+
+`LOCAL_COT_TAP=host:port` names one local address that streams Cursor-on-Target
+`<event>` XML over plain TCP (a local relay or gateway; TLS and client
+certificates are out of scope). The address follows the same rule as the other
+taps: loopback, RFC1918 private IPv4, `localhost` or `*.local`, never a URL,
+never taken from the browser.
+
+The server keeps the latest report per `uid` until its CoT `stale` time (five
+minutes after receipt when an event has none), drops tasking and ping events
+(`t-…`) and the 0,0 placeholder position, caps the store at 2,000 tracks, and
+serves them at `/api/local-cot/tracks`. It never writes to the socket, so it
+cannot publish anything back. A layer that draws the tracks is a follow-up.
