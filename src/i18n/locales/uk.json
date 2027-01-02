@@ -5966,5 +5966,8 @@
   "No recent questions": "Немає нещодавніх запитань",
   "Finland and the Baltic only": "Лише Фінляндія та Балтика",
   "Zoom in to load ships": "Наблизьте карту, щоб завантажити судна",
-  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · реєстр місць розташування",
+  "CABA inventory unavailable": "Реєстр CABA недоступний",
+  "CABA Traffic Enforcement": "Контроль дорожнього руху CABA"
 }

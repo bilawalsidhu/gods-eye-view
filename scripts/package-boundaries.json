@@ -7349,6 +7349,9 @@
       "src/workflows/runText.js",
       "src/workflows/runs.js",
       "src/ui/openDialogs.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js",
       "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": [
@@ -8402,7 +8405,10 @@
       "src/layers/usTfr/source.js",
       "src/time/timedReads.js",
       "src/app/composeCatalog.js",
-      "src/layers/gnss/model.js"
+      "src/layers/gnss/model.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -13117,7 +13123,10 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/trafficEnforcement/index.js",
+      "src/layers/trafficEnforcement/source.js",
+      "src/layers/trafficEnforcement/records.js"
     ],
     "external": [
       "@jtarrio/signals",

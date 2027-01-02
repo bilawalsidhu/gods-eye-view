@@ -5778,5 +5778,8 @@
   "No recent questions": "Nessuna domanda recente",
   "Finland and the Baltic only": "Solo Finlandia e Baltico",
   "Zoom in to load ships": "Ingrandisci per caricare le navi",
-  "feed settings rejected — {detail}": "impostazioni del feed rifiutate: {detail}"
+  "feed settings rejected — {detail}": "impostazioni del feed rifiutate: {detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · inventario delle posizioni",
+  "CABA inventory unavailable": "Inventario CABA non disponibile",
+  "CABA Traffic Enforcement": "Controllo del traffico di CABA"
 }

@@ -36,6 +36,7 @@ import { createApplicationWildlifeSightings } from './layers/wildlifeSightings.j
 import { createApplicationCables } from './layers/submarineCables.js';
 import { createOsmOverlayLayers } from '../data/osmOverlays.js';
 import { createApplicationStreetLevel } from './layers/streetLevel.js';
+import { createCabaTrafficLayer } from '../layers/trafficEnforcement/index.js';
 import { createInfrastructureLayers } from '../data/infrastructure.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
 import { createBhoteKoshiEventLayer } from '../data/bhoteKoshiEvent.js';
@@ -280,6 +281,10 @@ export function composeApplicationCatalog({
           localGeoJsonServices,
           layerPresentation?.infrastructure,
         ),
+        createCabaTrafficLayer({
+          source: sources['caba-traffic-enforcement'],
+          services: localGeoJsonServices,
+        }),
         createApplicationCables({ source: sources.cables, surface }),
         hostOr('rail', {
           surface,

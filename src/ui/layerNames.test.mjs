@@ -6,9 +6,11 @@ import { FEED_SOURCE, COMBINED_SOURCE } from '../layers/localAdsb/status.js';
 import {
   LAYER_NAME_KEYS,
   PANEL_LABEL_KEYS,
+  layerNameForId,
   sourceLabel,
   sourceStatusLabel,
 } from './layerNames.js';
+import { translateFeedError } from './statusText.js';
 
 // Layers whose module name is a proper name and stays as it is in every
 // language: the Bhote Koshi pair belong to a scripted scene.
@@ -78,3 +80,42 @@ test('a provider name carries the fallback state or the age of data that stopped
     setLocale('en');
   }
 });
+
+for (const [locale, name, source, unavailable] of [
+  [
+    'en',
+    'CABA Traffic Enforcement',
+    'Buenos Aires Data · location inventory',
+    'CABA inventory unavailable',
+  ],
+  [
+    'es',
+    'Fiscalización de tránsito de CABA',
+    'Buenos Aires Data · inventario de ubicaciones',
+    'Inventario de CABA no disponible',
+  ],
+  [
+    'ru',
+    'Контроль дорожного движения CABA',
+    'Buenos Aires Data · реестр местоположений',
+    'Реестр CABA недоступен',
+  ],
+  ['zh-CN', 'CABA 交通执法', 'Buenos Aires Data · 位置清单', 'CABA 清单不可用'],
+]) {
+  test(`${locale}: CABA inventory labels and unavailable state follow the UI language`, () => {
+    setLocale(locale);
+    try {
+      assert.equal(layerNameForId('caba-traffic-enforcement'), name);
+      assert.equal(
+        sourceLabel('Buenos Aires Data · location inventory'),
+        source,
+      );
+      assert.equal(
+        translateFeedError('CABA inventory unavailable'),
+        unavailable,
+      );
+    } finally {
+      setLocale('en');
+    }
+  });
+}

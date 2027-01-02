@@ -2031,5 +2031,9 @@
   "src/data/reachArea.js",
   "src/data/reachArea.test.mjs",
   "src/ui/reachText.js",
-  "src/app/hostExtensionPoints.test.mjs"
+  "src/app/hostExtensionPoints.test.mjs",
+  "src/layers/trafficEnforcement/records.test.mjs",
+  "src/layers/trafficEnforcement/source.test.mjs",
+  "server/providers/cabaTraffic.test.mjs",
+  "scripts/qa-caba-traffic.mjs"
 ]

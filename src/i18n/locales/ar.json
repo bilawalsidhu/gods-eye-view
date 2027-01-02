@@ -6342,5 +6342,8 @@
   "No recent questions": "لا توجد أسئلة حديثة",
   "Finland and the Baltic only": "فنلندا وبحر البلطيق فقط",
   "Zoom in to load ships": "قرّب الخريطة لتحميل السفن",
-  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}"
+  "feed settings rejected — {detail}": "رُفضت إعدادات المصدر — {detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · جرد المواقع",
+  "CABA inventory unavailable": "جرد CABA غير متاح",
+  "CABA Traffic Enforcement": "مواقع الرقابة المرورية في CABA"
 }

@@ -5590,5 +5590,8 @@
   "No recent questions": "Inga senaste frågor",
   "Finland and the Baltic only": "Endast Finland och Östersjön",
   "Zoom in to load ships": "Zooma in för att ladda fartyg",
-  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · platsförteckning",
+  "CABA inventory unavailable": "Platsförteckningen för CABA är inte tillgänglig",
+  "CABA Traffic Enforcement": "Trafikövervakning i CABA"
 }

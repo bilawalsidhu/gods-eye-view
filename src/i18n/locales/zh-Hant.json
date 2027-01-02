@@ -5402,5 +5402,8 @@
   "No recent questions": "暫無最近的提問",
   "Finland and the Baltic only": "僅限芬蘭和波羅的海",
   "Zoom in to load ships": "放大以加載船舶",
-  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}"
+  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · 位置清單",
+  "CABA inventory unavailable": "CABA 清單不可用",
+  "CABA Traffic Enforcement": "CABA 交通執法"
 }

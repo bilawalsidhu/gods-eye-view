@@ -5402,5 +5402,8 @@
   "No recent questions": "最近の質問はありません",
   "Finland and the Baltic only": "フィンランドとバルト海のみ",
   "Zoom in to load ships": "ズームインして船舶を読み込み",
-  "feed settings rejected — {detail}": "フィード設定が拒否されました：{detail}"
+  "feed settings rejected — {detail}": "フィード設定が拒否されました：{detail}",
+  "Buenos Aires Data · location inventory": "Buenos Aires Data · 位置一覧",
+  "CABA inventory unavailable": "CABAの一覧を取得できません",
+  "CABA Traffic Enforcement": "CABA交通取締り"
 }

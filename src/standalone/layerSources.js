@@ -1,3 +1,4 @@
+import { createCabaTrafficSource } from '../layers/trafficEnforcement/source.js';
 import { createDirectionsSource } from '../layers/directions/source.js';
 import { createRecentImagerySource } from '../layers/recentImagery/source.js';
 import { createOpenFreeMapSource } from '../sources/openFreeMap.js';
@@ -63,6 +64,7 @@ export function createStandaloneLayerSources(
   });
   const defaults = {
     ...createReferenceSources(),
+    'caba-traffic-enforcement': createCabaTrafficSource(),
     directions: createDirectionsSource({ areaWithin: true }),
     'recent-imagery': createRecentImagerySource({
       // Opens the connection to the COG bucket while a Sentinel-2 search runs.
