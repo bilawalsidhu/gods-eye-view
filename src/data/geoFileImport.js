@@ -263,11 +263,11 @@ export function countGeoJsonGeometry(
         if (remaining === 0) {
           if (
             c.length < 2 ||
-            c.length > 3 ||
-            !c.every(Number.isFinite) ||
+            // Numbers past the height (a track's times) are not read.
+            !c.slice(0, 3).every(Number.isFinite) ||
             Math.abs(c[0]) > 180 ||
             Math.abs(c[1]) > 90 ||
-            (c.length === 3 && Math.abs(c[2]) > 1_000_000)
+            (c.length > 2 && Math.abs(c[2]) > 1_000_000)
           )
             throw new GeoImportError(
               msg('That GeoJSON has invalid coordinates.'),
